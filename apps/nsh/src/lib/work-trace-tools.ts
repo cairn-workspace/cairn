@@ -31,14 +31,25 @@ const MCP_BRAND_NAMES: Record<string, string> = {
   css: "CSS",
 };
 
-export function formatMcpServer(raw: string): string {
-  const spaced = raw
+const wordsOf = (raw: string): string[] =>
+  raw
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim();
-  if (!spaced) return raw;
-  return spaced
-    .split(/\s+/)
+    .split(/[\s_.-]+/)
+    .filter(Boolean);
+
+export function readableAppTool(server: string, tool: string): string {
+  const app = wordsOf(server).map((word) => word.toLowerCase());
+  const all = wordsOf(tool).map((word) => word.toLowerCase());
+  const words = all.length > app.length && app.every((word, i) => all[i] === word) ? all.slice(app.length) : all;
+  if (words.length === 0) return tool;
+  const [first, ...rest] = words.map((word) => MCP_BRAND_NAMES[word] ?? word);
+  return [`${first![0]!.toUpperCase()}${first!.slice(1)}`, ...rest].join(" ");
+}
+
+export function formatMcpServer(raw: string): string {
+  const words = wordsOf(raw);
+  if (words.length === 0) return raw;
+  return words
     .map((word) => {
       const lower = word.toLowerCase();
       return MCP_BRAND_NAMES[lower] ?? `${lower[0]!.toUpperCase()}${lower.slice(1)}`;
@@ -70,7 +81,7 @@ export interface DescribedTool {
 }
 
 export function describeMcpTool(server: string, toolName: string): DescribedTool {
-  return { title: `${formatMcpServer(server)} · ${toolName}`, icon: "plug" };
+  return { title: `${formatMcpServer(server)} · ${readableAppTool(server, toolName)}`, icon: "plug" };
 }
 
 export function describeTool(name: string): DescribedTool {

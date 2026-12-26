@@ -55,8 +55,8 @@ test("calledTool unwraps all MCP envelopes including mcp_call_tool, nested call_
     server: "google_drive",
     arguments: { query: "spec" },
   });
-  expect(describeMcpTool("github", "list_issues")).toEqual({ title: "GitHub · list_issues", icon: "plug" });
-  expect(describeTool("connector_linear__list_issues")).toEqual({ title: "Linear · list_issues", icon: "plug" });
+  expect(describeMcpTool("github", "list_issues")).toEqual({ title: "GitHub · List issues", icon: "plug" });
+  expect(describeTool("connector_linear__list_issues")).toEqual({ title: "Linear · List issues", icon: "plug" });
   const grouped = groupOarRecords(
     [
       {

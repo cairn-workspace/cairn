@@ -277,6 +277,7 @@ export {
   appNeedsLogin,
   appTrouble,
   connectedApps,
+  withAppToolTitle,
 } from "./app-store/connected-apps";
 export type { ConnectedApp } from "./app-store/connected-apps";
 export {

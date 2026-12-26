@@ -22,7 +22,7 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch } from "./work-trace-tools";
+import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, readableAppTool, stepMark, taskCheckoutBranch } from "./work-trace-tools";
 import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, stepMark, taskCheckoutBranch };
 
@@ -38,6 +38,7 @@ export interface WorkStep {
   title: string;
   tool?: ToolId;
   mcpServer?: string;
+  appTool?: { app: string; name: string };
   command?: string;
   description?: string;
   input?: string;
@@ -246,7 +247,7 @@ function tool(
   const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name);
   let s = ref ? calls.get(ref) : undefined;
   if (!s) {
-    s = { key: ref || key, kind: "tool", ...called, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "" };
+    s = { key: ref || key, kind: "tool", ...called, ...(serverLabel ? { mcpServer: serverLabel, appTool: { app: server!, name } } : {}), detail: "" };
     steps.push(s);
     if (ref) calls.set(ref, s);
   }
@@ -254,10 +255,13 @@ function tool(
     s.tool = called.tool;
     s.title = called.title;
     s.icon = called.icon;
-    if (serverLabel) s.mcpServer = serverLabel;
+    if (serverLabel) {
+      s.mcpServer = serverLabel;
+      s.appTool = { app: server!, name };
+    }
   }
   const cmd = serverLabel
-    ? name
+    ? readableAppTool(server!, name)
     : str(
         p.command,
         p.cmd,

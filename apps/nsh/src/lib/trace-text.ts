@@ -92,9 +92,8 @@ export function stepLine(step: WorkStep, locale: TraceLocale): string {
   return [toolTitle(step, locale), step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
 }
 
-export function latestStep(records: OarStreamRecord[], locale: TraceLocale): string {
-  const step = groupOarRecords(records, true).findLast((item) => item.kind === "work")?.steps?.at(-1);
-  return step ? stepLine(step, locale) : "";
+export function latestStep(records: OarStreamRecord[]): WorkStep | undefined {
+  return groupOarRecords(records, true).findLast((item) => item.kind === "work")?.steps?.at(-1);
 }
 
 export function activityLabel(raw: unknown, locale: TraceLocale) {

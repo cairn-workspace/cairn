@@ -294,6 +294,17 @@ export const mcpConnectorToolSchema = z
   .passthrough();
 export type McpConnectorTool = z.infer<typeof mcpConnectorToolSchema>;
 
+const CONNECTOR_TOOL_TITLE_MAX = 80;
+
+export function connectorToolTitles(tools: readonly McpConnectorTool[]): Record<string, string> {
+  const titles: Record<string, string> = {};
+  for (const { name, title, annotations } of tools) {
+    const shown = title?.trim() || annotations?.title?.trim();
+    if (shown && shown !== name) titles[name] = shown.slice(0, CONNECTOR_TOOL_TITLE_MAX);
+  }
+  return titles;
+}
+
 export const cachedConnectorToolsSchema = z.array(mcpConnectorToolSchema);
 
 export const CONNECTOR_TOOL_PREFIX = 'connector_';
@@ -356,6 +367,7 @@ export const mcpConnectorRecordSchema = z.object({
   status: mcpConnectorStatusSchema,
   statusReason: z.string().nullable(),
   toolCount: z.number().int().nullable(),
+  toolTitles: z.record(z.string(), z.string()).optional(),
   iconUrl: z.string().nullable().optional(),
   checkedAt: epochMs.nullable(),
   createdAt: epochMs,

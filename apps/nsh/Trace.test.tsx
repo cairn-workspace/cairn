@@ -227,7 +227,7 @@ test("every runtime's file tools name what they did and to which file", () => {
     ["编辑", "apps/web/src/app.css"],
     ["写入", "notes.md"],
     ["上传附件", "r.html"],
-    ["Linear", "list_issues"],
+    ["Linear", "List issues"],
     ["读取", "…/steps/73/media_0.png"],
   ]);
   expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
@@ -504,11 +504,11 @@ test("resolveTraceLocale normalizes BCP-47 English locales and describeTool form
   expect(resolveTraceLocale("en-GB")).toBe("en");
   expect(resolveTraceLocale("zh-CN")).toBe("zh");
   expect(resolveTraceLocale(undefined)).toBe("zh");
-  expect(describeTool("mcp__github__create_issue")).toEqual({ title: "GitHub · create_issue", icon: "plug" });
-  expect(describeTool("connector_linear__list_issues")).toEqual({ title: "Linear · list_issues", icon: "plug" });
-  expect(describeTool("connector_google_calendar__list_events")).toEqual({ title: "Google Calendar · list_events", icon: "plug" });
-  expect(describeTool("connector__notion__search_pages")).toEqual({ title: "Notion · search_pages", icon: "plug" });
-  expect(describeTool("mcp__google_drive__search_files")).toEqual({ title: "Google Drive · search_files", icon: "plug" });
+  expect(describeTool("mcp__github__create_issue")).toEqual({ title: "GitHub · Create issue", icon: "plug" });
+  expect(describeTool("connector_linear__list_issues")).toEqual({ title: "Linear · List issues", icon: "plug" });
+  expect(describeTool("connector_google_calendar__list_events")).toEqual({ title: "Google Calendar · List events", icon: "plug" });
+  expect(describeTool("connector__notion__search_pages")).toEqual({ title: "Notion · Search pages", icon: "plug" });
+  expect(describeTool("mcp__google_drive__search_files")).toEqual({ title: "Google Drive · Search files", icon: "plug" });
   expect(describeTool("mcp__cairn__dispatch_task")).toEqual({ tool: "dispatchTask", title: "Dispatch Worker", icon: "git-branch" });
   expect(describeTool("memory_write")).toEqual({ tool: "remember", title: "Remembered", icon: "sparkles" });
 });

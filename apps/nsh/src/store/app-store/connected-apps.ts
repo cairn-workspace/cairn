@@ -1,4 +1,5 @@
 import { t } from "../../i18n";
+import type { WorkStep } from "../../lib/work-trace";
 import { settingsCache } from "./state";
 
 export interface ConnectedApp {
@@ -8,6 +9,7 @@ export interface ConnectedApp {
   title: string;
   transport: string;
   status: string;
+  toolTitles: Record<string, string>;
 }
 
 export function connectedApps(): ConnectedApp[] {
@@ -22,8 +24,16 @@ export function connectedApps(): ConnectedApp[] {
       title: String(r.label ?? r.slug ?? "MCP"),
       transport: String(r.transport ?? "mcp"),
       status: String(r.status ?? ""),
+      toolTitles: (r.toolTitles ?? {}) as Record<string, string>,
     };
   });
+}
+
+export function withAppToolTitle(step: WorkStep): WorkStep {
+  const called = step.appTool;
+  if (!called) return step;
+  const title = connectedApps().find((app) => app.slug === called.app.toLowerCase())?.toolTitles[called.name];
+  return title ? { ...step, command: title } : step;
 }
 
 export const appNeedsLogin = (app: ConnectedApp) => app.status === "needs_auth" || app.status === "revoked";

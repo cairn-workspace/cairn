@@ -1,6 +1,7 @@
 import { getLocale, t } from "../../i18n";
 import { joinWords } from "../../lib/task-standing";
-import { latestStep } from "../../lib/trace-text";
+import { latestStep, stepLine } from "../../lib/trace-text";
+import { withAppToolTitle } from "./connected-apps";
 import { traceLocale, errorText } from "./state";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
@@ -403,7 +404,8 @@ async function followTaskStep(host: HostConfig, id: string) {
   };
   const receive = (fresh: OarStreamRecord[]) => {
     records = mergeRecords(records, fresh).slice(-TASK_STEP_RECORDS);
-    const step = latestStep(records, traceLocale());
+    const latest = latestStep(records);
+    const step = latest && stepLine(withAppToolTitle(latest), traceLocale());
     if (step && taskSteps()[id] !== step) taskSteps.update((all) => ({ ...all, [id]: step }));
   };
   taskStreams.set(id, close);

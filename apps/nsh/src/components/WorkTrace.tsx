@@ -6,7 +6,7 @@ import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, longStepDuration, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { fetchOarRecord } from "../api/oar-and-streams";
 import { cutRecordsOf, fullStepText, type StepText, stepImagePath, stepMark, type TraceItem, type WorkStep } from "../lib/work-trace";
-import { currentTodo, hostConfig, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
+import { currentTodo, hostConfig, loadSettingsSection, openAttachment, selfMachineId, settingsCache, traceLocale, withAppToolTitle } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -217,6 +217,13 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   const failed = () => s().status === "failed";
   return (
     <StepExpandCard testID="work-tool-card">
+      <If when={s().appTool}>
+        {(called) => (
+          <Text testID="work-tool-raw-name" class="px-2 pt-0.5 font-mono text-[12px] text-muted-foreground/70" style={{ numberOfLines: 1 }}>
+            {called().name}
+          </Text>
+        )}
+      </If>
       <If when={Boolean(input())}>
         <View class="group flex-row items-start gap-2 rounded-md bg-background/55 pl-3 pr-1.5 py-1.5">
           <View class="flex-1 min-w-0 py-0.5">
@@ -274,7 +281,10 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
 
 function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open: boolean) => void }) {
   const open = signal(false);
-  const s = () => props.step;
+  const s = () => withAppToolTitle(props.step);
+  effect(() => {
+    if (props.step.appTool && !untracked(settingsCache).apps) untracked(() => void loadSettingsSection("apps"));
+  });
   const running = () => props.active && s().status === "running";
   return (
     <TraceDisclosure
@@ -308,7 +318,7 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
               : toolTitle(s(), traceLocale())}
         </Text>
         <If when={Boolean(s().command)}>
-          <Text class="font-mono text-[13px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
+          <Text class={`${s().appTool ? "" : "font-mono "}text-[13px] text-muted-foreground/70 shrink`} style={{ numberOfLines: 1 }}>
             {s().command?.replace(/\s+/g, " ").slice(0, 84)}
           </Text>
         </If>
@@ -406,12 +416,12 @@ function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
     >
       <If when={props.current}>
         <ShimmerText testID="trace-current-step" class={`${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
-          {stepLine(props.steps.at(-1)!, traceLocale())}
+          {stepLine(withAppToolTitle(props.steps.at(-1)!), traceLocale())}
         </ShimmerText>
       </If>
       <If when={!props.current}>
         <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
-          {props.stopped ? traceText().attempted : groupTitle(props.steps, props.active, traceLocale())}
+          {props.stopped ? traceText().attempted : groupTitle(props.steps.map(withAppToolTitle), props.active, traceLocale())}
         </Text>
       </If>
     </TraceDisclosure>

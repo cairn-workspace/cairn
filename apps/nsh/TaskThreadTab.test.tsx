@@ -245,3 +245,26 @@ test("a step whose text was cut says so, loads all of it on request, and copies 
   expect(app.clipboard()).toBe(FULL_COMMAND);
   expect(reads).toBe(2);
 });
+
+test("a step in a connected app has the app's own title for it, else its name in words, and keeps the raw name inside", async () => {
+  const call = (seq: number, tool: string) => rec("oar-t1", seq, "tool", { callId: `c${seq}`, stage: "ended", result: "ok", tool, input: { q: "x" }, output: "ok" });
+  const app = await start({
+    "GET *api/teams/*/mcp-connectors": { status: 200, body: [{ id: "k1", slug: "linear", label: "Linear", transport: "http", status: "connected", toolTitles: { list_issues: "Browse Issues" } }] },
+    "GET *api/oar/sessions/oar-t1/records*": page(
+      rec("oar-t1", 1, "user", { text: "查一下" }),
+      call(2, "connector_linear__list_issues"),
+      call(3, "mcp__github__github_create_pull_request"),
+      rec("oar-t1", 4, "assistant", { text: "查好了。" }),
+    ),
+  });
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("查好了。");
+  await app.press("trace-turn");
+  await app.waitFor("Browse Issues");
+  expect(app.shows("Create pull request")).toBe(true);
+  expect(app.shows("list_issues")).toBe(false);
+  await app.press("work-tool-row >> nth=0");
+  await app.waitFor("work-tool-raw-name");
+  expect(app.shows("list_issues")).toBe(true);
+});

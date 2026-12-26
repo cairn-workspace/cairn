@@ -46,7 +46,9 @@ function fakeMcp(
       return new Response('nope', { status: 401 });
     const server = new McpServer({ name: 'fake', version: '1.0.0' });
     server.registerTool('one', { description: 'one' }, async () => ({ content: [] }));
-    server.registerTool('two', { description: 'two' }, async () => ({ content: [] }));
+    server.registerTool('two', { title: 'Second Tool', description: 'two' }, async () => ({
+      content: [],
+    }));
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -116,6 +118,7 @@ describe('MCP connectors', () => {
       headerNames: ['Authorization'],
       status: 'connected',
       toolCount: 2,
+      toolTitles: { two: 'Second Tool' },
       statusReason: null,
     });
     expect(mcp.seen[0]?.url).toBe('https://mcp.acme.test/mcp?key=QUERY-SECRET');

@@ -2,6 +2,7 @@ import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'nod
 import { isIP } from 'node:net';
 import {
   builtinMcpConflictKind,
+  connectorToolTitles,
   type MachineOarStdioMcpServer,
   type McpCatalogEntry,
   type McpConnectorAuthKind,
@@ -217,6 +218,7 @@ export function toConnectorRecord(
     authKind: row.authKind,
     account: row.authKind === 'github-app' ? githubAccountOf(deps, row.teamId) : null,
     toolCount: row.toolCount,
+    toolTitles: connectorToolTitles(row.toolsJson ?? []),
     iconUrl: row.iconUrl?.startsWith('data:image/') === true ? row.iconUrl : null,
     checkedAt: row.checkedAt,
     createdAt: row.createdAt,
