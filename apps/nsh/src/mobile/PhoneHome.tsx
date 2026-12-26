@@ -2,12 +2,13 @@ import { colorScheme, type JSX, Text, View } from "nsh";
 import { t } from "../i18n";
 import { Button } from "nsh/base";
 import { DiskCard } from "../components/DiskCard";
+import { ArtifactFileCard } from "../components/MessageAttachments";
 import { UpdatedNotice } from "../components/UpdatedNotice";
 import { signOf } from "../components/TaskGroup";
 import { footRoom } from "../lib/phone";
 import { projectColorValue } from "../lib/project-colors";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
-import { artifacts, bootstrapData, createProjectOpen, groupedProjects, openArtifact, openSettings, phoneRootTab, searchOpen, selectView, tasksBySection, todosForProject } from "../store/app-store";
+import { artifacts, bootstrapData, createProjectOpen, groupedProjects, openSettings, phoneRootTab, searchOpen, selectView, tasksBySection, todosForProject } from "../store/app-store";
 import { AccountFace } from "../ui/account-face";
 import { CairnMark, EngineMark, hasEngineMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -180,7 +181,7 @@ export function PhoneHome() {
             </If>
             <Each of={makeItems()} key={(a) => a.id}>
               {(artifact) => (
-                <HomeRow testID={`phone-make-row-${artifact().id}`} icon={<Icon name="file-text" size={18} tone="muted" />} title={artifact().fileName} onPress={() => openArtifact(artifact())} />
+                <ArtifactFileCard testID={`phone-make-row-${artifact().id}`} artifact={artifact()} />
               )}
             </Each>
           </View>
