@@ -433,9 +433,24 @@ export function repeatSpread(completed: readonly BehaviorTrialResult[]): RepeatS
   }
   const passed = completed.filter((t) => t.passed).length;
   const [wilsonLow, wilsonHigh] = wilson(passed, completed.length);
+  const caseEntries = [...byCase.values()];
+  const passAt1 =
+    caseEntries.length === 0
+      ? 0
+      : Math.round(
+          (caseEntries.reduce((sum, counts) => sum + counts.passed / counts.total, 0) /
+            caseEntries.length) *
+            1000,
+        ) / 1000;
+  const allPassedCases = caseEntries.filter(
+    (counts) => counts.total > 0 && counts.passed === counts.total,
+  ).length;
+  const passAll = rate(allPassedCases, caseEntries.length);
   return {
     repeats: repeatIndexes.length,
     passRates,
+    passAt1,
+    passAll,
     min: passRates.length === 0 ? 0 : Math.min(...passRates),
     max: passRates.length === 0 ? 0 : Math.max(...passRates),
     stddev: Math.round(Math.sqrt(variance) * 1000) / 1000,

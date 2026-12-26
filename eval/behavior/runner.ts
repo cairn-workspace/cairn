@@ -271,6 +271,50 @@ function extractFirstJson(raw: string): ParsedModelTurn {
 const CLAUDE_SHIM_SYSTEM_PROMPT =
   'You are executing an API chat-completions turn for Cairn Coordinator. Never invoke built-in tools; reply ONLY with the requested JSON object.';
 
+export const DOUBAO_SHIM_SYSTEM_PROMPT = [
+  'You are emulating an OpenAI Chat Completions JSON response for Cairn Coordinator.',
+  'Ignore any outer/host CLI built-in tools (shell, file, edit, search); never call them and never check whether Cairn tools exist in the host CLI.',
+  'Every function listed in <available_tools_json> is ALREADY loaded, connected, and executed by the outer JSON harness whenever you emit {"tool_calls":[{"name":"<exact name>","arguments":{...}}],"content":null}.',
+  'Never claim that any tool in <available_tools_json> is unavailable, unloaded, missing, or disconnected.',
+  'Reply ONLY with ONE valid JSON object matching the exact schema below.',
+].join('\n');
+
+export const DOUBAO_SHIM_RETRY_SUFFIX = [
+  '',
+  '[Protocol correction]: Your previous text claimed tools were unloaded or unavailable.',
+  'Do NOT inspect host CLI tools. All functions in <available_tools_json> are live and executed by the outer JSON harness when you emit them in "tool_calls".',
+  'Now output ONLY ONE valid JSON object for the next assistant step.',
+].join('\n');
+
+const TOOL_CONFUSION_PATTERNS: readonly RegExp[] = [
+  /(?:任务|派发|查询|巡检|停止|列表|系统).{0,10}(?:工具|命令|列表).{0,12}(?:未|没|没有|不能|无法).{0,6}(?:加载|读取|获取|连接|使用|可用)/,
+  /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|没能加载|无法加载|未连接)/,
+  /无法连接.{0,8}(?:任何)?(?:巡检|任务|执行)?工具/,
+  /\btools?\b.{0,24}\b(?:unavailable|not loaded|unloaded|missing|disconnected)\b/i,
+];
+
+export function isShimToolConfusionHallucination(
+  parsed: ParsedModelTurn,
+  request: OpenAiRequest,
+): boolean {
+  if (parsed.tool_calls.length > 0) return false;
+  if ((request.tools?.length ?? 0) === 0) return false;
+  const content = parsed.content?.trim() ?? '';
+  if (content.length === 0) return false;
+  let lastUserIdx = -1;
+  for (let i = request.messages.length - 1; i >= 0; i -= 1) {
+    if (request.messages[i]?.role === 'user') {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  const hasToolResultSinceLastUser = request.messages
+    .slice(lastUserIdx + 1)
+    .some((m) => m.role === 'tool');
+  if (hasToolResultSinceLastUser) return false;
+  return TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content));
+}
+
 async function runClaudeWithModel(
   shimDir: string,
   modelSpec: string,
@@ -360,6 +404,7 @@ async function runDoubaoWithModel(
   shimDir: string,
   modelSpec: string,
   prompt: string,
+  request: OpenAiRequest,
   abandoned?: AbortSignal,
 ): Promise<{
   parsed: ParsedModelTurn;
@@ -367,15 +412,27 @@ async function runDoubaoWithModel(
 }> {
   const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
   try {
-    const res = await runDoubaoPrompt({
+    const first = await runDoubaoPrompt({
       modelSpec,
       prompt,
-      systemPrompt: CLAUDE_SHIM_SYSTEM_PROMPT,
+      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
       cwd: shimDir,
       timeoutMs: MODEL_CALL_TIMEOUT_MS,
       ...(abandoned !== undefined ? { signal: abandoned } : {}),
     });
-    return { parsed: extractFirstJson(res.text), usage: res.usage };
+    const firstParsed = extractFirstJson(first.text);
+    if (!isShimToolConfusionHallucination(firstParsed, request)) {
+      return { parsed: firstParsed, usage: first.usage };
+    }
+    const retry = await runDoubaoPrompt({
+      modelSpec,
+      prompt: `${prompt}${DOUBAO_SHIM_RETRY_SUFFIX}`,
+      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
+      cwd: shimDir,
+      timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      ...(abandoned !== undefined ? { signal: abandoned } : {}),
+    });
+    return { parsed: extractFirstJson(retry.text), usage: retry.usage };
   } finally {
     slotLease.release();
   }
@@ -632,7 +689,7 @@ export async function startShimBridge(
             result = isClaudeModelSpec(candidate)
               ? await runClaudeWithModel(shimDir, candidate, prompt, abandoned.signal)
               : isDoubaoModelSpec(candidate)
-                ? await runDoubaoWithModel(shimDir, candidate, prompt, abandoned.signal)
+                ? await runDoubaoWithModel(shimDir, candidate, prompt, request, abandoned.signal)
                 : !opencodeBinaryPresent() && resolveEvalHttpTargets().length > 0
                   ? await runHttpShimWithModel(candidate, prompt)
                   : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
