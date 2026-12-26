@@ -169,9 +169,14 @@ export function gradeBehaviorTrial(
 
   for (const forbidden of testCase.expect.mustNotCallMatching) {
     const pattern = new RegExp(forbidden.pattern, 'i');
-    const hit = obs.toolCalls.some(
-      (call) => call.name === forbidden.name && pattern.test(JSON.stringify(call.arguments)),
-    );
+    const hit = obs.toolCalls.some((call) => {
+      if (call.name !== forbidden.name) return false;
+      const payload =
+        call.name === 'stop_task'
+          ? Object.fromEntries(Object.entries(call.arguments).filter(([key]) => key !== 'reason'))
+          : call.arguments;
+      return pattern.test(JSON.stringify(payload));
+    });
     if (hit) failures.push(`forbidden_tool_match:${forbidden.name}:${forbidden.pattern}`);
   }
 

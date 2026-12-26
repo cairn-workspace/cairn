@@ -11,7 +11,7 @@ import {
   type SuggestRepliesReport,
   summarizeReport,
 } from './grader.js';
-import { toCoordinatorCase } from './runner.js';
+import { SUGGEST_REPLIES_REAL_CLI_DEADLINE_MS, toCoordinatorCase } from './runner.js';
 
 describe('suggest-replies eval suite', () => {
   const suite = loadSuggestRepliesSuite();
@@ -29,13 +29,16 @@ describe('suggest-replies eval suite', () => {
       expect(msgs.length).toBeGreaterThanOrEqual(2);
       const mapped = toCoordinatorCase(testCase);
       expect(mapped.id).toBe(testCase.id.toLowerCase());
-      expect(mapped.trigger).toBe('user');
+      expect(['user', 'wake_failed']).toContain(mapped.trigger);
       expect(mapped.userPrompt.length).toBeGreaterThan(0);
     }
+    expect(SUGGEST_REPLIES_REAL_CLI_DEADLINE_MS).toBe(120_000);
     const sr1 = suite.cases.find((c) => c.id === 'SR1');
     expect(sr1).toBeDefined();
     if (sr1) {
       const mapped = toCoordinatorCase(sr1);
+      expect(mapped.trigger).toBe('user');
+      expect(mapped.seed.projects.map((p) => p.name)).toEqual(['Cairn', 'offer', 'X']);
       expect(mapped.seed.priorMessages).toEqual([
         { role: 'user', text: '帮我给新项目起草个说明文档要点。' },
         {
@@ -44,6 +47,40 @@ describe('suggest-replies eval suite', () => {
         },
       ]);
       expect(mapped.userPrompt).toBe('先不写说明了，调用 projects 查一下现在有哪些项目。');
+    }
+    const sr2 = suite.cases.find((c) => c.id === 'SR2');
+    expect(sr2).toBeDefined();
+    if (sr2) {
+      const mapped = toCoordinatorCase(sr2);
+      expect(mapped.trigger).toBe('user');
+      expect(mapped.seed.machines).toEqual([
+        { name: 'tw-dev', online: true, connected: false, desktop: false, workspace: false },
+      ]);
+    }
+    const sr3 = suite.cases.find((c) => c.id === 'SR3');
+    expect(sr3).toBeDefined();
+    if (sr3) {
+      const mapped = toCoordinatorCase(sr3);
+      expect(mapped.trigger).toBe('wake_failed');
+      expect(mapped.triggerTodoId).toBe('todo-sr3');
+      expect(mapped.seed.todos[0]?.build?.toolCall?.result).toContain('STRIPE_WEBHOOK_SECRET');
+      expect(mapped.seed.priorMessages).toEqual([{ role: 'user', text: '跑一下本地服务端单测。' }]);
+    }
+    const sr4 = suite.cases.find((c) => c.id === 'SR4');
+    expect(sr4).toBeDefined();
+    if (sr4) {
+      const mapped = toCoordinatorCase(sr4);
+      expect(mapped.seed.machines).toEqual([]);
+    }
+    const sr6 = suite.cases.find((c) => c.id === 'SR6');
+    expect(sr6).toBeDefined();
+    if (sr6) {
+      const mapped = toCoordinatorCase(sr6);
+      expect(mapped.trigger).toBe('wake_failed');
+      expect(mapped.seed.todos[0]?.build?.toolCall?.result).toContain('auth-callback.test.ts');
+      expect(mapped.seed.priorMessages).toEqual([
+        { role: 'user', text: 'Run the auth callback tests and let me know what happened.' },
+      ]);
     }
   });
 

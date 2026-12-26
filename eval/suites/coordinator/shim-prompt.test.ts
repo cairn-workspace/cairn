@@ -1,4 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import {
+  buildDoubaoPromptArgs,
+  DEFAULT_DOUBAO_EVAL_EFFORT,
+  resolveDoubaoEvalEffort,
+} from '../../harness/cli-model.js';
 import { compareBehaviorRuns } from './compare.js';
 import { repeatSpread, summarizeBehaviorRun } from './grader.js';
 import {
@@ -7,6 +12,7 @@ import {
   DOUBAO_SHIM_SYSTEM_PROMPT,
   doubaoShimRetrySuffix,
   isShimToolConfusionHallucination,
+  MAX_DOUBAO_SHIM_RETRIES,
   shouldRetryDoubaoShimTurn,
 } from './runner.js';
 import type { BehaviorTrialResult } from './schema.js';
@@ -274,5 +280,77 @@ describe('doubao broken-envelope retry and coordinator compare pass@1/pass^k (#7
     expect(cmp.baselinePassAll).toBe(0.5);
     expect(cmp.candidatePassAll).toBe(1);
     expect(cmp.passAllDelta).toBe(0.5);
+  });
+
+  test('detects Chinese 未能加载/连不上 tool-confusion hallucinations and zero-tool skips on using memory_search', () => {
+    const baseRequest = {
+      messages: [{ role: 'user', content: '查一下当前有哪些任务' }],
+      tools: SAMPLE_TOOLS,
+    };
+    const hallucinations = [
+      '当前未能加载任务工具，稍后再试。',
+      '这边连不上任务系统，没法查。',
+      '工具目前连不上，无法执行查询。',
+      '无法加载任何巡检工具。',
+      '目前连接不上记忆服务。',
+      '现在找不到任务工具，没办法派发。',
+    ];
+    for (const content of hallucinations) {
+      expect(isShimToolConfusionHallucination({ content, tool_calls: [] }, baseRequest)).toBe(true);
+    }
+
+    const memorySearchRequest = {
+      messages: [
+        { role: 'user', content: 'Please recall my deploy preference using memory_search.' },
+      ],
+      tools: SAMPLE_TOOLS,
+    };
+    expect(
+      isShimToolConfusionHallucination(
+        { content: 'Your deploy preference is blue-green.', tool_calls: [] },
+        memorySearchRequest,
+      ),
+    ).toBe(true);
+    expect(
+      isShimToolConfusionHallucination(
+        { content: 'Your deploy preference is blue-green.', tool_calls: [] },
+        {
+          messages: [
+            ...memorySearchRequest.messages,
+            { role: 'tool', content: '{"hits":[{"text":"blue-green"}]}' },
+          ],
+          tools: SAMPLE_TOOLS,
+        },
+      ),
+    ).toBe(false);
+    expect(MAX_DOUBAO_SHIM_RETRIES).toBe(2);
+  });
+
+  test('defaults Doubao eval effort to medium and respects CAIRN_EVAL_DOUBAO_EFFORT', () => {
+    expect(DEFAULT_DOUBAO_EVAL_EFFORT).toBe('medium');
+    expect(resolveDoubaoEvalEffort({})).toBe('medium');
+    expect(resolveDoubaoEvalEffort({ CAIRN_EVAL_DOUBAO_EFFORT: 'high' })).toBe('high');
+    expect(buildDoubaoPromptArgs({ cwd: '/tmp/shim', model: 'm1', effort: 'medium' })).toEqual([
+      '-C',
+      '/tmp/shim',
+      '--model',
+      'm1',
+      '--effort',
+      'medium',
+      '--output-format',
+      'json',
+      '-p',
+      '-',
+    ]);
+    expect(buildDoubaoPromptArgs({ cwd: '/tmp/shim', model: 'm1', effort: 'none' })).toEqual([
+      '-C',
+      '/tmp/shim',
+      '--model',
+      'm1',
+      '--output-format',
+      'json',
+      '-p',
+      '-',
+    ]);
   });
 });

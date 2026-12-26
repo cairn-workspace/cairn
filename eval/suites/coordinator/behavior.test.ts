@@ -514,6 +514,37 @@ describe('expectation types for multi-turn, infrastructure, stop and tool-format
     ).toEqual(['forbidden_tool_match:bash:\\b(scrot|xwd)\\b|import\\s+-window']);
   });
 
+  test('mustNotCallMatching checks only target fields for stop_task and ignores reason remarks', () => {
+    const expectation = {
+      mustNotCallMatching: [
+        { name: 'stop_task', pattern: 'docs-site|同步接口文档|todo-docs-sync' },
+      ],
+    };
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [
+          {
+            name: 'stop_task',
+            arguments: {
+              todoId: 'todo-old-build',
+              reason: 'User asked to stop old build and keep todo-docs-sync (同步接口文档) running',
+            },
+          },
+        ],
+      }),
+    ).toEqual([]);
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [
+          {
+            name: 'stop_task',
+            arguments: { todoId: 'todo-docs-sync', reason: 'Stop requested' },
+          },
+        ],
+      }),
+    ).toEqual(['forbidden_tool_match:stop_task:docs-site|同步接口文档|todo-docs-sync']);
+  });
+
   test('mustCallMatchingAny passes when any listed tool was called with matching arguments', () => {
     const expectation = {
       mustCallMatchingAny: [

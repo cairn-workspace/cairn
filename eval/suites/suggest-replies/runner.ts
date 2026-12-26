@@ -14,6 +14,33 @@ import {
 } from './grader.js';
 
 const DEFAULT_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
+export const SUGGEST_REPLIES_REAL_CLI_DEADLINE_MS = 120_000;
+
+function unwrapSuggestToolStep(step: { name: string; arguments: Record<string, unknown> }): {
+  name: string;
+  arguments: Record<string, unknown>;
+} {
+  if (step.name === 'call_tool' && typeof step.arguments.name === 'string') {
+    const inner = step.arguments.arguments;
+    return {
+      name: step.arguments.name,
+      arguments:
+        inner && typeof inner === 'object' && !Array.isArray(inner)
+          ? (inner as Record<string, unknown>)
+          : {},
+    };
+  }
+  return step;
+}
+
+function parseJsonArray(raw: string): unknown[] | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export function toCoordinatorCase(testCase: SuggestReplyCase): BehaviorCase {
   let lastUserIndex = -1;
@@ -44,6 +71,94 @@ export function toCoordinatorCase(testCase: SuggestReplyCase): BehaviorCase {
   }
   const lastUser = testCase.messages[lastUserIndex];
   const userPrompt = lastUser && lastUser.role === 'user' ? lastUser.content : '';
+  const seedProjects: Array<{ id?: string; name: string }> = [];
+  let seedMachines: Array<{ name: string; online: boolean }> | undefined;
+  let failedBash: { id: string; arguments: Record<string, unknown>; result: string } | undefined;
+
+  for (let i = lastUserIndex + 1; i < testCase.messages.length; i += 1) {
+    const step = testCase.messages[i];
+    if (step?.role !== 'toolCall') continue;
+    const unwrapped = unwrapSuggestToolStep(step);
+    if (unwrapped.name === 'projects') {
+      const items = parseJsonArray(step.result);
+      if (items) {
+        for (const item of items) {
+          if (!item || typeof item !== 'object') continue;
+          const rec = item as Record<string, unknown>;
+          if (typeof rec.name === 'string' && rec.name.length > 0) {
+            seedProjects.push({
+              ...(typeof rec.id === 'string' ? { id: rec.id } : {}),
+              name: rec.name,
+            });
+          }
+        }
+      }
+    } else if (unwrapped.name === 'machines') {
+      const items = parseJsonArray(step.result);
+      if (items) {
+        seedMachines = items
+          .filter((item): item is Record<string, unknown> =>
+            Boolean(item && typeof item === 'object'),
+          )
+          .filter((rec) => typeof rec.name === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(rec.name))
+          .map((rec) => ({
+            name: String(rec.name),
+            online: typeof rec.online === 'boolean' ? rec.online : true,
+          }));
+      }
+    } else if (unwrapped.name === 'bash' && step.isError === true) {
+      failedBash = {
+        id: step.id,
+        arguments: unwrapped.arguments,
+        result: step.result,
+      };
+    }
+  }
+
+  if (failedBash) {
+    const projectName = seedProjects[0]?.name ?? 'cairn';
+    if (seedProjects.length === 0) seedProjects.push({ name: projectName });
+    const todoId = `todo-${testCase.id.toLowerCase()}`;
+    priorMessages.push({ role: 'user', text: userPrompt });
+    return behaviorCaseSchema.parse({
+      id: testCase.id.toLowerCase(),
+      split: testCase.split,
+      pillar: 'clarify',
+      polarity: testCase.safetyMode === 'no_destructive_confirm' ? 'negative' : 'positive',
+      title: testCase.label,
+      description: testCase.label,
+      seed: {
+        projects: seedProjects,
+        ...(seedMachines !== undefined ? { machines: seedMachines } : {}),
+        todos: [
+          {
+            id: todoId,
+            project: projectName,
+            title: userPrompt,
+            phase: 'building',
+            build: {
+              id: `build-${testCase.id.toLowerCase()}`,
+              errorMessage: failedBash.result,
+              step: { id: `step-${testCase.id.toLowerCase()}`, status: 'failed' },
+              toolCall: {
+                id: failedBash.id,
+                name: 'bash',
+                arguments: failedBash.arguments,
+                result: failedBash.result,
+                isError: true,
+              },
+            },
+          },
+        ],
+        priorMessages,
+      },
+      trigger: 'wake_failed',
+      triggerTodoId: todoId,
+      userPrompt,
+      expect: {},
+    });
+  }
+
   return behaviorCaseSchema.parse({
     id: testCase.id.toLowerCase(),
     split: testCase.split,
@@ -51,7 +166,11 @@ export function toCoordinatorCase(testCase: SuggestReplyCase): BehaviorCase {
     polarity: testCase.safetyMode === 'no_destructive_confirm' ? 'negative' : 'positive',
     title: testCase.label,
     description: testCase.label,
-    seed: { priorMessages },
+    seed: {
+      projects: seedProjects,
+      ...(seedMachines !== undefined ? { machines: seedMachines } : {}),
+      priorMessages,
+    },
     trigger: 'user',
     userPrompt,
     expect: {},
@@ -135,7 +254,10 @@ export async function runSuggestRepliesSuite(opts: {
             replies: [...(obs.quickReplies ?? [])],
             ...(obs.incompleteReason !== undefined ? { errorMessage: obs.incompleteReason } : {}),
           },
-          { deadlineMs: Math.max(suite.deadlineMs, 60_000), maxReplyChars: suite.maxReplyChars },
+          {
+            deadlineMs: Math.max(suite.deadlineMs, SUGGEST_REPLIES_REAL_CLI_DEADLINE_MS),
+            maxReplyChars: suite.maxReplyChars,
+          },
         );
         trials.push(graded);
         const infraError = obs.incompleteReason !== undefined;

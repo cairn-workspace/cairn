@@ -206,6 +206,32 @@ export function parseDoubaoJsonOutput(stdout: string): {
   };
 }
 
+export const DEFAULT_DOUBAO_EVAL_EFFORT = 'medium';
+
+export function resolveDoubaoEvalEffort(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.CAIRN_EVAL_DOUBAO_EFFORT?.trim();
+  return raw && raw.length > 0 ? raw : DEFAULT_DOUBAO_EVAL_EFFORT;
+}
+
+export function buildDoubaoPromptArgs(opts: {
+  cwd: string;
+  model: string;
+  effort?: string;
+}): string[] {
+  const effort = opts.effort !== undefined ? opts.effort.trim() : resolveDoubaoEvalEffort();
+  return [
+    '-C',
+    opts.cwd,
+    '--model',
+    opts.model,
+    ...(effort.length > 0 && effort !== 'none' ? ['--effort', effort] : []),
+    '--output-format',
+    'json',
+    '-p',
+    '-',
+  ];
+}
+
 export async function runDoubaoPrompt(opts: {
   modelSpec: string;
   prompt: string;
@@ -217,7 +243,7 @@ export async function runDoubaoPrompt(opts: {
   const doubaoModel = opts.modelSpec.slice('doubao/'.length);
   const cwd = opts.cwd ?? '/tmp';
   const fullPrompt = opts.systemPrompt ? `${opts.systemPrompt}\n\n${opts.prompt}` : opts.prompt;
-  const args = ['-C', cwd, '--model', doubaoModel, '--output-format', 'json', '-p', '-'];
+  const args = buildDoubaoPromptArgs({ cwd, model: doubaoModel });
   const env = { ...process.env, DOUBAO_CLI_NO_UPDATE_CHECK: '1' };
 
   const timeoutMs = opts.timeoutMs ?? 150_000;

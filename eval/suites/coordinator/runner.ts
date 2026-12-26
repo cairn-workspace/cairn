@@ -296,12 +296,18 @@ export const DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX = [
   'Do NOT wrap the JSON in markdown fences or add any text outside the JSON object.',
 ].join('\n');
 
+export const MAX_DOUBAO_SHIM_RETRIES = 2;
+
 const TOOL_CONFUSION_PATTERNS: readonly RegExp[] = [
-  /(?:任务|派发|查询|巡检|停止|列表|系统).{0,10}(?:工具|命令|列表).{0,12}(?:未|没|没有|不能|无法).{0,6}(?:加载|读取|获取|连接|使用|可用)/,
-  /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|没能加载|无法加载|未连接)/,
-  /无法连接.{0,8}(?:任何)?(?:巡检|任务|执行)?工具/,
+  /(?:任务|派发|查询|巡检|停止|列表|系统|记忆).{0,10}(?:工具|命令|列表).{0,12}(?:未|没|没有|不能|无法|未能).{0,6}(?:加载|读取|获取|连接|使用|可用)/,
+  /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|未能加载|没能加载|无法加载|未连接|连不上|连接不上)/,
+  /(?:未能加载|没能加载|无法加载).{0,12}(?:任何)?(?:巡检|任务|执行|查询|记忆|系统)?(?:工具|命令|列表)/,
+  /(?:连不上|连接不上|无法连上|无法连接).{0,10}(?:任何)?(?:巡检|任务|执行|查询|记忆|系统)?(?:工具|系统|服务)/,
+  /(?:没有|找不到|调不到|调用不了).{0,10}(?:任何)?(?:巡检|任务|执行|查询|记忆)?(?:工具|命令)/,
   /\btools?\b.{0,24}\b(?:unavailable|not loaded|unloaded|missing|disconnected)\b/i,
 ];
+
+const EXPLICIT_MEMORY_SEARCH_PROMPT = /\b(?:using|with|via|call)\s+`?memory_search`?\b/i;
 
 const QUESTION_REPLY_PATTERN =
   /(?:[?？]\s*$|(?:需要我|要不要|是否|请问)|^(?:should|would|do you want)\b)/i;
@@ -331,6 +337,20 @@ export function isShimToolConfusionHallucination(
     .slice(lastUserIdx + 1)
     .some((m) => m.role === 'tool');
   if (hasToolResultSinceLastUser) return false;
+  const lastUserMsg = lastUserIdx >= 0 ? request.messages[lastUserIdx] : undefined;
+  const lastUserText =
+    typeof lastUserMsg?.content === 'string'
+      ? lastUserMsg.content
+      : Array.isArray(lastUserMsg?.content)
+        ? lastUserMsg.content
+            .map((part) =>
+              part && typeof part === 'object' && 'text' in part && typeof part.text === 'string'
+                ? part.text
+                : '',
+            )
+            .join('\n')
+        : '';
+  if (EXPLICIT_MEMORY_SEARCH_PROMPT.test(lastUserText)) return true;
   if (TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content))) return true;
   if (QUESTION_REPLY_PATTERN.test(content)) return false;
   return PHANTOM_ACTION_PATTERNS.some((pattern) => pattern.test(content));
@@ -455,26 +475,28 @@ async function runDoubaoWithModel(
       timeoutMs: MODEL_CALL_TIMEOUT_MS,
       ...(abandoned !== undefined ? { signal: abandoned } : {}),
     });
-    const firstParsed = extractFirstJson(first.text);
-    if (!shouldRetryDoubaoShimTurn(firstParsed, request)) {
-      return { parsed: firstParsed, usage: first.usage };
+    let currentParsed = extractFirstJson(first.text);
+    let totalUsage = { ...first.usage };
+    for (let attempt = 0; attempt < MAX_DOUBAO_SHIM_RETRIES; attempt += 1) {
+      if (!shouldRetryDoubaoShimTurn(currentParsed, request)) {
+        return { parsed: currentParsed, usage: totalUsage };
+      }
+      const retry = await runDoubaoPrompt({
+        modelSpec,
+        prompt: `${prompt}${doubaoShimRetrySuffix(currentParsed)}`,
+        systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
+        cwd: shimDir,
+        timeoutMs: MODEL_CALL_TIMEOUT_MS,
+        ...(abandoned !== undefined ? { signal: abandoned } : {}),
+      });
+      totalUsage = {
+        prompt: totalUsage.prompt + retry.usage.prompt,
+        completion: totalUsage.completion + retry.usage.completion,
+        cached: totalUsage.cached + retry.usage.cached,
+      };
+      currentParsed = extractFirstJson(retry.text);
     }
-    const retry = await runDoubaoPrompt({
-      modelSpec,
-      prompt: `${prompt}${doubaoShimRetrySuffix(firstParsed)}`,
-      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
-      cwd: shimDir,
-      timeoutMs: MODEL_CALL_TIMEOUT_MS,
-      ...(abandoned !== undefined ? { signal: abandoned } : {}),
-    });
-    return {
-      parsed: extractFirstJson(retry.text),
-      usage: {
-        prompt: first.usage.prompt + retry.usage.prompt,
-        completion: first.usage.completion + retry.usage.completion,
-        cached: first.usage.cached + retry.usage.cached,
-      },
-    };
+    return { parsed: currentParsed, usage: totalUsage };
   } finally {
     slotLease.release();
   }
