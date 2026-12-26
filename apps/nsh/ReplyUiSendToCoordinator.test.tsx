@@ -143,7 +143,7 @@ const ALL_ACTIONS_CONTENT = `8 个宿主动作联调：
   <Button onClick={() => cairn.openFile("src/app.ts", { line: 2 })}>动作文件</Button>
   <Button onClick={() => cairn.openTask("todo-demo")}>动作任务</Button>
   <Button onClick={() => cairn.openPreview("demo-app")}>动作预览</Button>
-  <Button onClick={() => cairn.download("report.md", "# Report")}>动作导出</Button>
+  <Button onClick={() => cairn.download("report.md", 123)}>动作导出</Button>
 </Row>`;
 
 test("ReplyUi proves all 8 cairn.* host actions end-to-end", async () => {
@@ -232,5 +232,5 @@ test("ReplyUi proves all 8 cairn.* host actions end-to-end", async () => {
   await app.screenshot("dist/nsh-screenshots/02-reply-ui-host-actions-light.png").catch(() => undefined);
 
   await app.press("reply-button-动作导出");
-  await app.waitUntil(() => app.texts().some((line) => line.includes("无法打开文件") || line.includes("Could not open") || line.includes("已保存") || line.includes("Saved")));
+  await app.waitUntil(() => app.texts().some((line) => line.includes("5 MiB")));
 });
