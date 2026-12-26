@@ -669,6 +669,7 @@ export interface AccountLoginStatus {
   userCode?: string;
   qr?: string;
   accountId?: string;
+  identity?: string;
   error?: string;
 }
 
