@@ -3,6 +3,7 @@ import { Button, Input } from "nsh/base";
 import { t } from "../i18n";
 import type { CreateProjectCardContent } from "../lib/code-card";
 import { approveCreateProject, declineCreateProject } from "../store/app-store";
+import { SHEET_INPUT } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { CARD_ROW } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
@@ -100,7 +101,7 @@ export function CreateProjectCard(props: { card: CreateProjectCardContent }) {
               if (problem()) problem.set("");
             }}
             onSubmit={() => void approve()}
-            class="h-[34px] rounded-[10px] border-[0.5px] border-hairline bg-background px-2.5 text-[13px] text-foreground"
+            class={SHEET_INPUT}
           />
           <View class="min-w-0">
             <CodeSourceField source={source} wrong={problem().length > 0} onSubmit={() => void approve()} />
