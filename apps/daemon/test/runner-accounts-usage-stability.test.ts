@@ -145,14 +145,15 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
   test('advances usage.updatedAt when utilization, resetsAt, plan, rateLimited, window set, or email changes', async () => {
     const home = makeTempDir('cairn-usage-changes-');
     const unavailable = createUnavailableRuntime();
+    const ttlStep = 15 * 60_000;
     const t1 = 1_700_000_001_000;
-    const t2 = 1_700_000_031_000;
-    const t3 = 1_700_000_061_000;
-    const t4 = 1_700_000_091_000;
-    const t5 = 1_700_000_121_000;
-    const t6 = 1_700_000_151_000;
-    const t7 = 1_700_000_181_000;
-    const t8 = 1_700_000_211_000;
+    const t2 = t1 + ttlStep;
+    const t3 = t2 + ttlStep;
+    const t4 = t3 + ttlStep;
+    const t5 = t4 + ttlStep;
+    const t6 = t5 + ttlStep;
+    const t7 = t6 + ttlStep;
+    const t8 = t7 + ttlStep;
     let clock = t1;
 
     let currentUsage: AccountUsageSnapshot = {
@@ -488,7 +489,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     expect(snap1.claude?.accounts.find((a) => a.id === 'acct_2')?.usage?.updatedAt).toBe(t1);
     expect(snap1.codex?.accounts.find((a) => a.id === 'acct_1')?.usage?.updatedAt).toBe(t1);
 
-    clock += 30_000;
+    clock += 15 * 60_000;
     const t2 = clock;
     claudeAcct1Ratio = 0.35;
     mgr.setActive('claude', 'acct_2');
@@ -516,7 +517,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     const snap4 = await mgr.snapshot();
     expect(snap4.claude?.accounts.find((a) => a.id === 'acct_1')?.usage?.updatedAt).toBe(t4);
 
-    clock += 30_000;
+    clock += 15 * 60_000;
     const t5 = clock;
     claudeGate = deferred<void>();
     claudeProbeStarted = deferred<void>();
@@ -945,6 +946,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
       usage: { updatedAt: 1_700_006_020_000 },
     });
 
+    clock += 15 * 60_000;
     scenario = 'stale-signed-out';
     gate = deferred<void>();
     gateStarted = deferred<void>();
@@ -987,6 +989,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
       usage: { updatedAt: 1_700_006_110_000 },
     });
 
+    clock += 15 * 60_000;
     scenario = 'stale-deleted';
     gate = deferred<void>();
     gateStarted = deferred<void>();
@@ -1097,7 +1100,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     includeMeta = true;
     currentEmail = 'owner2@example.com';
     currentPlan = 'max';
-    clock += 30_000;
+    clock += 15 * 60_000;
     await mgr.snapshot();
     expect(mgr.listVendorAccounts('claude')[0]).toMatchObject({
       lastIdentity: 'owner2@example.com',

@@ -469,7 +469,12 @@ export async function probeRunnerAccount(
     earlyProbedIdentity.toLowerCase() !== 'default' &&
     earlyPreviousIdentity.toLowerCase() !== earlyProbedIdentity.toLowerCase();
 
-  if (!earlyIdentityChanged && everyQuotaGroupHeld(meta, nowMs) && state === 'signed-in') {
+  if (
+    !earlyIdentityChanged &&
+    state === 'signed-in' &&
+    (everyQuotaGroupHeld(meta, nowMs) ||
+      (!runUsageProbe && ctx.lastProbedStates.get(accountKey) === 'limited'))
+  ) {
     state = 'limited';
     reason = 'limited';
   }
@@ -588,6 +593,9 @@ export async function probeRunnerAccount(
           previousIdentity.toLowerCase() !== nextIdentity.toLowerCase();
         if (identityChanged) {
           ctx.lastProbedUsage.delete(accountKey);
+          ctx.lastObservedQuotaAt?.delete(accountKey);
+          ctx.usageBackoff?.delete(accountKey);
+          ctx.lastUsageProbeAt?.delete(accountKey);
           ctx.antigravityPlanCache.delete(`${meta.id}:${previousIdentity ?? ''}`);
         }
         if (plan === undefined && !identityChanged) plan = latestMeta.lastPlan;
@@ -712,6 +720,9 @@ export async function probeRunnerAccount(
     (state === 'signed-out' || state === 'expired' || state === 'suspended')
   ) {
     ctx.lastProbedUsage.delete(accountKey);
+    ctx.lastObservedQuotaAt?.delete(accountKey);
+    ctx.usageBackoff?.delete(accountKey);
+    ctx.lastUsageProbeAt?.delete(accountKey);
   }
 
   if (currentProbe) {

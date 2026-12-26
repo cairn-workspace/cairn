@@ -4,7 +4,7 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 
 ## Before every task
 
-Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origin/main` (never from a stale local `HEAD` or cached prompt). Subagent and delegation briefs for stateful, async, or lifecycle changes must explicitly cite Layer 1 (`docs/ops/verification-3-layer.md` / `docs/tla/`).
+Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origin/main` (never from a stale local `HEAD` or cached prompt). Subagent and delegation briefs for stateful, async, or lifecycle changes (including `apps/nsh` client state machines) must explicitly cite Layer 1 (`docs/ops/verification-3-layer.md` / `docs/tla/`).
 
 ## Where to read before editing
 
