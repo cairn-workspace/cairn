@@ -72,6 +72,7 @@ function defaultIsAssistantReply(msg: CairnMessage): boolean {
 
 export function placeReportedTasks(
   messages: CairnMessage[],
+  folded: ReadonlySet<string>,
   isAssistantReply: (msg: CairnMessage) => boolean = defaultIsAssistantReply,
 ): PlacedReports {
   const forReply = new Map<string, ThreadReportItem[]>();
@@ -79,6 +80,7 @@ export function placeReportedTasks(
   const ids = new Set<string>();
   let waiting: ThreadReportItem[] = [];
   for (const msg of messages) {
+    if (folded.has(msg.id)) continue;
     const report = reportedTaskOf(msg.content, msg.id);
     if (report) {
       waiting.push(report);

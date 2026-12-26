@@ -100,7 +100,7 @@ function SceneTalk(props: { play: ScenePlay; room: number }) {
   const work = computed(() => placeCoordinatorWork(messages(), records(), running()));
   const started = computed(() => placeStartedTasks(messages(), todos(), work().folded));
   const reports = computed(() =>
-    placeReportedTasks(messages(), (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content)))),
+    placeReportedTasks(messages(), work().folded, (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content)))),
   );
   const rows = () => messages().filter((m) => !work().folded.has(m.id) && !started().calls.has(m.id) && !reports().ids.has(m.id));
   const words = (m: CairnMessage) => extractMessageText(visibleReply(m.content));

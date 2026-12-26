@@ -94,6 +94,12 @@ export function describeTool(name: string): [string, WorkStepIcon] {
       return ["Attach File", "file"];
     case "dispatch_task":
       return ["Dispatch Worker", "git-branch"];
+    case "query_result":
+      return ["Read Result", "search"];
+    case "create_project":
+      return ["Create Project", "git-branch"];
+    case "update_project":
+      return ["Update Project", "git-branch"];
     case "call_helper":
       return ["Call Helper", "git-branch"];
     case "wait_helpers":

@@ -92,7 +92,7 @@ test("mixed steps read as a sentence, toolSummary carries description + duration
     { id: "m2", role: "assistant", content: "Both tasks are back.", createdAt: 4 },
   ];
   expect(isPureSystemNoise(reportMessages[1])).toBe(false);
-  const placed = placeReportedTasks(reportMessages);
+  const placed = placeReportedTasks(reportMessages, new Set());
   expect(placed.forReply.get("m2")?.length).toBe(2);
   expect(placed.standaloneBefore.size).toBe(0);
   expect(reportedBackHeading(2, "en")).toBe("2 tasks reported back");
