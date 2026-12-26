@@ -1,6 +1,6 @@
 import { isPhone } from "../lib/phone";
 import type { ToastTone } from "../lib/toast";
-import { colorScheme, platform, type ViewStyle } from "nsh";
+import { colorScheme, platform, token, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
@@ -20,6 +20,10 @@ export const OPTION_ROW = {
 } as const;
 
 export const READING = TYPE.reading;
+
+export const TEXT_SELECTION_CLASS = "selection:bg-selection";
+export const EDITOR_SELECTION_CLASS = "bg-selection";
+export const textSelectionStyle = () => ({ selectionColor: token("selection") });
 
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
 

@@ -1,5 +1,6 @@
 import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, createMotion, Easing, effect, reduceMotion, signal, Text, type TextLayoutLine, token, untracked, View } from "nsh";
 import { STROKE_BLEED, type StrokeBox, strokeBoxes, strokeShape } from "../lib/marker-stroke";
+import { TEXT_SELECTION_CLASS, textSelectionStyle } from "./surface-tokens";
 
 export interface MarkerRun {
   text: string;
@@ -105,7 +106,7 @@ export function MarkerText(props: { runs: MarkerRun[]; on: boolean; class: strin
         </View>
       </If>
       <View selectable>
-        <Text testID="marker-text" class={props.class} onTextLayout={(e) => all.set(e.lines)}><Runs runs={props.runs} /></Text>
+        <Text testID="marker-text" class={`${props.class} ${TEXT_SELECTION_CLASS}`} style={textSelectionStyle()} onTextLayout={(e) => all.set(e.lines)}><Runs runs={props.runs} /></Text>
       </View>
     </View>
   );

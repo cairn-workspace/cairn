@@ -28,7 +28,10 @@ import {
   isSubstantiveAssistantReply,
   phaseTone,
   quotaExhaustedHeadline,
+  turnFailureOf,
 } from "../lib/format";
+import { isGroupedUserPair, shouldShowTimeDivider } from "../lib/message-grouping";
+import { handleTypeToFocus } from "../lib/type-to-focus";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
@@ -101,6 +104,10 @@ import {
   uploadPastedFiles,
   viewKeyOf,
   hostConfig,
+  mediaViewer,
+  onboardingOpen,
+  searchOpen,
+  settingsOpen,
   settledQuestions,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -114,16 +121,18 @@ import { Icon } from "../ui/icons";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 import { TopBarScroll } from "../ui/top-bar";
 import {
+  appendToComposer,
   ComposerQuoteChip,
   createManagedComposer,
   focusComposer,
+  isComposerFocused,
   ModelPickerPopover,
   modelPickerOpen,
   SelectionCommentOverlay,
 } from "./ConversationComposer";
 import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
-import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
+import { ConversationFind, findBarRoom, isFindOpen, LatestButton } from "./ConversationFind";
 import {
   AssistantReply,
   LiveReply,
@@ -163,7 +172,8 @@ import { SharedComposerShell } from "./SharedComposerShell";
 import { effortDisplayLabel } from "./ModelPickerControl";
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
-import { READING } from "../ui/surface-tokens";
+import { READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
+import { TimeDivider } from "../ui/time-divider";
 import { MEASURE } from "../ui/typography-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { OwnBrowserSetupPanel } from "./OwnBrowserSetupCard";
@@ -351,6 +361,17 @@ export function ConversationPane() {
       easing: Easing.out(Easing.cubic),
       keyframes: { opacity: [0.35, 1], translateY: [5, 0] },
     });
+    if (!isPhone && !untracked(overlayOpen)) {
+      setTimeout(() => {
+        if (!untracked(overlayOpen)) focusComposer();
+      }, 0);
+    }
+  });
+
+  effect(() => {
+    if (question() !== null && untracked(draft).trim().length === 0) {
+      composer.editor.blur();
+    }
   });
 
   const sendingReply = signal(false);
@@ -655,9 +676,36 @@ export function ConversationPane() {
     if (await sendAndEmpty(() => submitMessage(body, arrival))) quotedSnippet.set(null);
   };
 
+  const overlayOpen = () =>
+    Boolean(
+      settingsOpen() ||
+        searchOpen() ||
+        modelPickerOpen() ||
+        mediaViewer() ||
+        isFindOpen() ||
+        onboardingOpen() ||
+        helperView() ||
+        question() !== null,
+    );
+
   return (
     <View
       testID="conversation-pane"
+      focusable
+      onKeyDown={(e) => {
+        const hasSelection = Boolean(selectionQuote());
+        if (e.key === "Escape" && !overlayOpen() && !hasSelection) {
+          focusComposer();
+          return;
+        }
+        handleTypeToFocus(e, {
+          overlayOpen: overlayOpen(),
+          hasTextSelection: hasSelection,
+          composerFocused: isComposerFocused(),
+          focusComposer,
+          appendText: appendToComposer,
+        });
+      }}
       onFileDragEnter={() => fileDropActive.set(true)}
       onFileDragLeave={() => fileDropActive.set(false)}
       onFileDrop={(e) => {
@@ -702,7 +750,7 @@ export function ConversationPane() {
               const t = e.text.trim();
               selectionQuote.set(t.length > 0 ? { text: t, pageBounds: e.pageBounds } : null);
             }}
-            class="gap-4"
+            class={`gap-4 ${TEXT_SELECTION_CLASS}`}
           >
             <If when={!helperView()}>
               <If when={hasEarlierRecords()}>
@@ -721,6 +769,7 @@ export function ConversationPane() {
                   </Text>
                 </Button>
               </If>
+              <View class="gap-0">
               <Each of={groupedOar()} key={(item) => item.key}>
                 {(item, idx) => {
                   const nextInlineImgs = () => {
@@ -742,16 +791,40 @@ export function ConversationPane() {
                     const prev = list[idx() - 1];
                     return prev?.kind === "work" ? prev.tokenUsage : undefined;
                   };
+                  const prevItem = () => groupedOar()[idx() - 1];
+                  const nextItem = () => groupedOar()[idx() + 1];
+                  const showDivider = () => shouldShowTimeDivider(prevItem()?.at, item().at);
+                  const groupedPrev = () =>
+                    isGroupedUserPair(
+                      prevItem() ? { role: prevItem()!.kind === "user" ? "user" : prevItem()!.kind, at: prevItem()!.at } : null,
+                      { role: item().kind === "user" ? "user" : item().kind, at: item().at },
+                    );
+                  const groupedNext = () =>
+                    isGroupedUserPair(
+                      { role: item().kind === "user" ? "user" : item().kind, at: item().at },
+                      nextItem() ? { role: nextItem()!.kind === "user" ? "user" : nextItem()!.kind, at: nextItem()!.at } : null,
+                    );
                   const firstUserIdx = () => groupedOar().findIndex((entry) => entry.kind === "user");
                   const isFirstUser = () => item().kind === "user" && idx() === firstUserIdx();
                   return (
-                    <View class="w-full gap-2">
-                      <OarRecordRow item={item()} dedupImageNames={nextInlineImgs()} tokenUsage={prevTokenUsage()} />
+                    <View class={`w-full gap-2 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
+                      <If when={showDivider()}>
+                        <TimeDivider at={item().at} />
+                      </If>
+                      <OarRecordRow
+                        item={item()}
+                        dedupImageNames={nextInlineImgs()}
+                        tokenUsage={prevTokenUsage()}
+                        groupedPrev={groupedPrev()}
+                        groupedNext={groupedNext()}
+                        hideFooter={groupedNext()}
+                      />
                       <TaskFirstRequestMeta show={isFirstUser} origin={taskOrigin} branch={checkoutBranch} />
                     </View>
                   );
                 }}
               </Each>
+              </View>
               <TaskBranchAndPending branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} pending={unechoedInputs} />
               <QueuedOarInputsList
                 items={queuedOarInputs}
@@ -830,13 +903,14 @@ export function ConversationPane() {
                 },
               },
             ]}
-            class="gap-4"
+            class={`gap-4 ${TEXT_SELECTION_CLASS}`}
           >
             <Each of={switchMarksAfter(null)} key={(m) => m.id}>
               {(mark) => <ModelSwitchDivider mark={mark()} />}
             </Each>
+            <View class="gap-0">
             <Each of={visibleMessages()} key={(m) => m.id}>
-              {(msg) => {
+              {(msg, idx) => {
                 const isUser = () => msg().role === "user";
                 const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
                 const workSteps = () => extractMessageWorkSteps(msg());
@@ -848,8 +922,67 @@ export function ConversationPane() {
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
                 const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
                 const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
+                const isBlocked = (m: typeof msg extends () => infer T ? T : never) =>
+                  Boolean(
+                    queuedChiefIds().has(m.id) ||
+                      extractRunnerOfflineNotice(m.content) ||
+                      extractAccountSwitchedNotice(m.content) ||
+                      extractQuotaExhaustedNotice(m.content) ||
+                      turnFailureOf(m.content),
+                  );
+                const prevMsg = () => visibleMessages()[idx() - 1];
+                const nextMsg = () => visibleMessages()[idx() + 1];
+                const hasBeforeDivider = () => {
+                  const prev = prevMsg();
+                  return Boolean(
+                    coordinatorWork().before.has(msg().id) ||
+                      startedTasks().before.has(msg().id) ||
+                      reportedTasks().standaloneBefore.has(msg().id) ||
+                      (prev && switchMarksAfter(prev.id).length > 0),
+                  );
+                };
+                const hasAfterDivider = () => {
+                  const next = nextMsg();
+                  return Boolean(
+                    switchMarksAfter(msg().id).length > 0 ||
+                      (next &&
+                        (coordinatorWork().before.has(next.id) ||
+                          startedTasks().before.has(next.id) ||
+                          reportedTasks().standaloneBefore.has(next.id))),
+                  );
+                };
+                const showDivider = () => shouldShowTimeDivider(prevMsg()?.createdAt, msg().createdAt);
+                const groupedPrev = () => {
+                  const prev = prevMsg();
+                  if (!prev) return false;
+                  return isGroupedUserPair(
+                    { role: prev.role, at: prev.createdAt },
+                    { role: msg().role, at: msg().createdAt },
+                    {
+                      prevBlocked: isBlocked(prev),
+                      currBlocked: isBlocked(msg()),
+                      hasIntervening: hasBeforeDivider(),
+                    },
+                  );
+                };
+                const groupedNext = () => {
+                  const next = nextMsg();
+                  if (!next) return false;
+                  return isGroupedUserPair(
+                    { role: msg().role, at: msg().createdAt },
+                    { role: next.role, at: next.createdAt },
+                    {
+                      prevBlocked: isBlocked(msg()),
+                      currBlocked: isBlocked(next),
+                      hasIntervening: hasAfterDivider(),
+                    },
+                  );
+                };
                 return (
-                  <View class="gap-4">
+                  <View class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
+                    <If when={showDivider()}>
+                      <TimeDivider at={msg().createdAt} />
+                    </If>
                     <If when={coordinatorWork().before.get(msg().id)}>
                       {(work) => <CoordinatorWork work={work()} />}
                     </If>
@@ -884,6 +1017,9 @@ export function ConversationPane() {
                           text={text()}
                           at={msg().createdAt}
                           findKey={msg().id}
+                          groupedPrev={groupedPrev()}
+                          groupedNext={groupedNext()}
+                          hideFooter={groupedNext()}
                           queued={queuedChiefIds().has(msg().id)}
                           queuedId={msg().id}
                           onSendNow={() => void sendQueuedChiefMessage(msg().id)}
@@ -968,6 +1104,7 @@ export function ConversationPane() {
                 );
               }}
             </Each>
+            </View>
 
             <OfflineOutboxList items={offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
             <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
@@ -1044,6 +1181,9 @@ export function ConversationPane() {
             ) {
               endFollower.schedule();
             }
+          }}
+          onPress={() => {
+            if (!overlayOpen() && !selectionQuote()) focusComposer();
           }}
           style={{ height: footUnderDock(composerHeight()) }}
         />

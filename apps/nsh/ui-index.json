@@ -662,6 +662,7 @@
       "ATTACHMENT_CARD_SHADOW",
       "DOT_VIEWPORT_GROUND",
       "DOT_VIEWPORT_SHADOW",
+      "EDITOR_SELECTION_CLASS",
       "ELEVATION",
       "FILL",
       "FLOATING_SHADOW",
@@ -680,6 +681,7 @@
       "SURFACE_PRESETS",
       "SWITCH_THUMB_SHADOW",
       "TAKEOVER_COLORS",
+      "TEXT_SELECTION_CLASS",
       "THEME_PREVIEW_LOOKS",
       "THEME_PREVIEW_SHADOW",
       "TRAFFIC_LIGHT_DOTS",
@@ -690,6 +692,9 @@
       "TakeoverHint",
       "TakeoverSeatButton",
       "TakeoverSwitch"
+    ],
+    "src/ui/time-divider.tsx": [
+      "TimeDivider"
     ],
     "src/ui/top-bar.tsx": [
       "BackButton",
