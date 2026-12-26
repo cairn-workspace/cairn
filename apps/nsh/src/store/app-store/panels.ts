@@ -9,7 +9,7 @@ import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
 import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
-import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
+import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
@@ -337,8 +337,6 @@ export function pageHtml(host: HostConfig, attachmentId: string): Promise<string
   text.catch(() => pageTexts.delete(key));
   return text;
 }
-
-export const outputType = signal<OutputType | "all">("all");
 
 const appsHere = (): CairnTodo[] => {
   const view = activeView();
