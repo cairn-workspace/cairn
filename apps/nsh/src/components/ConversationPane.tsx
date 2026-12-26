@@ -1269,6 +1269,11 @@ export function ConversationPane() {
           }}
           style={{ height: footUnderDock(composerHeight()) }}
         />
+        <If when={isPhone && visibleMessages().length > 0 && !starting()}>
+          <Text testID="phone-ai-disclaimer" class="px-4 pb-2 text-center text-[11px] text-muted-foreground/75">
+            {t("convPane.aiDisclaimer")}
+          </Text>
+        </If>
       </TopBarScroll>
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
@@ -1368,6 +1373,7 @@ export function ConversationPane() {
               busy={sendingMessage()}
               running={isRunningNow()}
               singleRow={composerSingleRow()}
+              slashActive={suggestions.activeKey() === "command"}
               hideSend={question() !== null}
               stopLabel={t("convPane.stopRun")}
               onSend={() => void sendDraft()}

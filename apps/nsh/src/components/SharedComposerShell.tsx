@@ -1,6 +1,7 @@
 import { effect, type JSX, signal, untracked, View, type ViewRef } from "nsh";
 import { Button, type RichEditorPastedFiles } from "nsh/base";
 import { t } from "../i18n";
+import { isPhone } from "../lib/phone";
 import type { VoiceConversation } from "../lib/voice-conversation";
 import type { VoiceInput } from "../lib/voice-input";
 import { dimmedBehind } from "../ui/app-focus";
@@ -62,6 +63,7 @@ export function SharedComposerShell(props: {
   width?: number;
   overPage?: boolean;
   autoFocus?: boolean;
+  slashActive?: boolean;
 }) {
   const voiceBar = signal(false);
   const surfaceWidth = signal(props.width ?? 0);
@@ -167,10 +169,15 @@ export function SharedComposerShell(props: {
         testID={props.testID}
         width={props.width}
         surfaceRef={props.surfaceRef}
-        style={{ ...(isSingle() ? { borderRadius: 999 } : {}), ...(props.overPage ? glassOverPage() : {}) }}
+        style={{
+          ...(isSingle() ? { borderRadius: 999 } : {}),
+          ...(isPhone ? { minHeight: 44 } : {}),
+          ...(isPhone && props.slashActive ? { borderWidth: 1, borderColor: "#d6684880" } : {}),
+          ...(props.overPage ? glassOverPage() : {}),
+        }}
         class={
           isSingle()
-            ? "h-[38px] flex-row items-center gap-1 px-[5px]"
+            ? `${isPhone ? "h-[44px]" : "h-[38px]"} flex-row items-center gap-1 px-[5px]`
             : isCompactInlineMultiline()
               ? "flex-row items-end gap-1 pl-2 pr-1.5 py-1.5"
               : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"

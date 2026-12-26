@@ -29,6 +29,7 @@ import {
   rightOpen,
   rightWidth,
   runTodoAction,
+  searchOpen,
   selectView,
   setRightTab,
   settingsCache,
@@ -48,7 +49,7 @@ import { rightSlide, sidebarSlide } from "../ui/panel-slide";
 import { GlassFill } from "../ui/glass-fill";
 import { GlassCircleButton, glassCapsuleStyle, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { OPTION_ROW } from "../ui/surface-tokens";
+import { OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
 import { hostWindow } from "../ui/host-window";
 import { OarRecordRow } from "./ConversationMessageParts";
@@ -342,8 +343,17 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
             : false,
         ]);
       }}
-      class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`}
+      style={isPhone ? { ...SURFACE_PRESETS.capsule, minHeight: 44 } : undefined}
+      class={
+        isPhone
+          ? `group min-w-0 shrink flex-row items-center gap-2 px-3.5 ${surfaceShellClass("capsule")} ${dimmedBehind()}`
+          : `h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`
+      }
     >
+      <If when={isPhone}>
+        <GlassFill corner={999} pressable />
+        <View testID="phone-title-dot" class="h-2 w-2 shrink-0 rounded-full bg-[#d66848]" />
+      </If>
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
       </Text>
@@ -372,7 +382,7 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
   if (isPhone) {
     return (
       <TopBar>
-        <View class="min-w-0 flex-1 flex-row items-center px-1">
+        <View class="min-w-0 flex-1 flex-row items-center justify-center px-2">
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
         </View>
         <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
@@ -381,13 +391,32 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
         <If when={activeView().kind === "worker" && currentTodo()}>
           <WorkerHelpersMenu />
         </If>
-        <GlassCircleButton
-          testID="phone-panels"
-          icon="ellipsis-vertical"
-          accessibilityLabel={t("phone.panelsLabel")}
-          size={44}
-          menu={() => PHONE_PANELS.map((id) => ({ label: RIGHT_TAB_LABELS[id], onSelect: () => setRightTab(id) }))}
-        />
+        <View
+          testID="phone-top-actions-capsule"
+          style={{ ...SURFACE_PRESETS.capsule, height: 44 }}
+          class={`shrink-0 flex-row items-center ${surfaceShellClass("capsule")}`}
+        >
+          <GlassFill corner={999} />
+          <Button
+            testID="phone-quick-search"
+            accessibilityLabel={t("phone.quickSearchLabel")}
+            onPress={() => searchOpen.set("all")}
+            style={{ width: 44, height: 44 }}
+            class="items-center justify-center rounded-l-full active:bg-foreground/[0.12]"
+          >
+            <Icon name="search" size={18} tone="fg" />
+          </Button>
+          <View class="h-5 w-[0.5px] bg-foreground/[0.14]" />
+          <Button
+            testID="phone-panels"
+            accessibilityLabel={t("phone.panelsLabel")}
+            onPress={() => openNativeMenu(PHONE_PANELS.map((id) => ({ label: RIGHT_TAB_LABELS[id], onSelect: () => setRightTab(id) })))}
+            style={{ width: 44, height: 44 }}
+            class="items-center justify-center rounded-r-full active:bg-foreground/[0.12]"
+          >
+            <Icon name="ellipsis-vertical" size={18} tone="fg" />
+          </Button>
+        </View>
       </TopBar>
     );
   }
