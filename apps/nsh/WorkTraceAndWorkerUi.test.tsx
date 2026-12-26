@@ -180,6 +180,8 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
 
   // 4. Remembered step row with exclusive sparkles + unified StepExpandCard
   await app.press("scene-remembered");
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
   await app.waitFor("work-remembered-row");
   await app.press("work-remembered-toggle");
   await app.waitFor("work-remembered-card");
@@ -190,6 +192,8 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
   // 5. Image step grid (16px icon + traceLocale Chinese copy) + CheckoutBranchRow
   await app.press("scene-images-branch");
   await app.waitFor("task-checkout-branch");
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
   await app.waitFor("trace-image-grid");
   await app.wait(450);
   const imgText = app.texts().join("\n");
