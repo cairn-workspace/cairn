@@ -10,6 +10,7 @@ import { withLatinSpaces } from "../lib/task-standing";
 import { rightTabs } from "../store/app-store";
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneHome } from "./PhoneHome";
+import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
 import { PhoneSettings, PhoneSettingsSection } from "./PhoneSettings";
 
@@ -36,6 +37,7 @@ function Page(props: { route: PhoneRoute }) {
       <>
         <PhoneHome />
         <ConnectionNotice />
+        <PhoneTabDock />
       </>
     );
   }

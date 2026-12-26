@@ -1,10 +1,10 @@
 import { type App, expect, open, test } from "nsh/test";
 import { NETWORK, SIGNED_IN, SITUATIONS } from "./feature-map/world";
 
-async function phone(extra: { signedOut?: boolean } = {}): Promise<App> {
+async function phone(extra: { signedOut?: boolean; dark?: boolean } = {}): Promise<App> {
   const app = await open("./App.tsx", {
     platform: "ios",
-    storage: extra.signedOut ? {} : SIGNED_IN,
+    storage: extra.signedOut ? {} : extra.dark ? { ...SIGNED_IN, "cairn.appearance": "dark" } : SIGNED_IN,
     network: extra.signedOut ? { ...NETWORK, "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } } } : NETWORK,
     modules: extra.signedOut ? { os: { homedir: () => "/nobody" } } : undefined,
   });
@@ -146,4 +146,40 @@ test("signing out and in again starts on the home list", async () => {
   await app.press("pairing-confirm");
   await app.waitFor("phone-home");
   expect(app.count("phone-settings")).toBe(0);
+});
+
+test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, and Make tabs", async () => {
+  const app = await phone({ dark: true });
+  await app.waitFor("phone-tab-dock");
+  expect(app.count("phone-tab-chat")).toBe(1);
+  expect(app.count("phone-tab-tasks")).toBe(1);
+  expect(app.count("phone-tab-make")).toBe(1);
+  expect(app.count("phone-ask")).toBe(1);
+  const chatBox = app.layout("phone-tab-chat")!;
+  const tasksBox = app.layout("phone-tab-tasks")!;
+  const makeBox = app.layout("phone-tab-make")!;
+  const composeBox = app.layout("phone-ask")!;
+  expect(chatBox.height >= 44).toBe(true);
+  expect(tasksBox.height >= 44).toBe(true);
+  expect(makeBox.height >= 44).toBe(true);
+  expect(composeBox.width >= 50 && composeBox.height >= 50).toBe(true);
+  expect(app.count("phone-tab-view-chat")).toBe(1);
+  await app.screenshot("dist/nsh-screenshots/01-ios-pr1-chat-dark.png").catch(() => undefined);
+
+  await app.press("phone-tab-tasks");
+  await app.waitFor("phone-tab-view-tasks");
+  await app.screenshot("dist/nsh-screenshots/02-ios-pr1-tasks-dark.png").catch(() => undefined);
+
+  await app.press("phone-tab-make");
+  await app.waitFor("phone-tab-view-make");
+  await app.screenshot("dist/nsh-screenshots/03-ios-pr1-make-dark.png").catch(() => undefined);
+
+  await app.press("phone-tab-chat");
+  await app.waitFor("phone-tab-view-chat");
+
+  await app.press("phone-ask");
+  await app.waitFor("conversation-pane");
+  expect(app.count("phone-tab-dock")).toBe(0);
+  await app.press("phone-back");
+  await app.waitFor("phone-tab-dock");
 });
