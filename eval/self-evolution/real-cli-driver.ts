@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -12,15 +13,36 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { StreamRecordInput } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { skillState } from '../../apps/server/src/db/schema.js';
-import { type CairnCliDriver, startCairnCliDriver } from '../harness/cairn-cli-driver.js';
-import { isDoubaoModelSpec, resolveDoubaoBin } from '../harness/cli-model.js';
+import type { OarMachineRunnerHandle } from '../../apps/daemon/src/machine-oar-runner/types.js';
+import { connectOarMachineRunner } from '../../apps/daemon/src/machine-oar-runner.js';
+import { createMachineToolService } from '../../apps/daemon/src/machine-tools/service.js';
+import type { RunnerAccountsManager } from '../../apps/daemon/src/runtime/oar/runner-accounts.js';
+import { saveMachineJson, statePaths } from '../../apps/daemon/src/state.js';
+import { WorkspacePortAllocator } from '../../apps/daemon/src/workspace-port-allocator.js';
+import { fakeLogger } from '../../apps/daemon/test/fake-logger.js';
 import {
-  defaultRunDoubaoProcess,
-  isTransientCliError,
-  parseDoubaoStreamJson,
-} from '../worker-tools/real-cli-driver.js';
+  machine as machineTable,
+  project,
+  skillState,
+  todo as todoTable,
+} from '../../apps/server/src/db/schema.js';
+import { hashCredential } from '../../apps/server/src/lib/hash.js';
+import { newRecordId } from '../../apps/server/src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import { dispatchOarWorker } from '../../apps/server/src/services/oar/worker-dispatch-core.js';
+import { insertMachine, seedRoute } from '../../apps/server/test/helpers.js';
+import type { AcpStreamRecordPart } from '../../packages/oar-runtime/src/acp/index.js';
+import { type CairnCliDriver, startCairnCliDriver } from '../harness/cairn-cli-driver.js';
+import { isDoubaoModelSpec } from '../harness/cli-model.js';
+import {
+  createDefaultEvalAcpRuntime,
+  type EvalAcpRuntime,
+  type ParsedAcpTrialStream,
+  runAcpTrialTurn,
+} from '../worker-tools/real-cli-acp.js';
+import { isTransientCliError } from '../worker-tools/real-cli-driver.js';
 import type {
   SelfEvolutionCase,
   SelfEvolutionCliCommandRecord,
@@ -30,6 +52,8 @@ import type {
 } from './schema.js';
 
 export const DEFAULT_SELF_EVOLUTION_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
+export const DEFAULT_SELF_EVOLUTION_TIMEOUT_MS = 180_000;
+const DEFAULT_TRANSIENT_RETRY_BACKOFF_MS = 2_000;
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_SHIM_PATH = resolve(HERE, 'cairn-cli-shim.ts');
 
@@ -38,13 +62,28 @@ export interface SelfEvolutionDriverSession {
   close: () => Promise<void>;
 }
 
+export interface SelfEvolutionDriverOptions {
+  model?: string;
+  timeoutMs?: number;
+  retryBackoffMs?: number;
+  startDriver?: () => Promise<CairnCliDriver>;
+  acpRuntime?: EvalAcpRuntime;
+}
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+}
+
 function normalizeDoubaoModelId(modelSpec: string): string {
   return isDoubaoModelSpec(modelSpec) ? modelSpec.slice('doubao/'.length) : modelSpec;
 }
 
-function seedSkillsOnServer(driver: CairnCliDriver, testCase: SelfEvolutionCase): void {
+function resetAndSeedSkillsOnServer(driver: CairnCliDriver, testCase: SelfEvolutionCase): void {
   const skillsRoot = driver.server.skillsDir;
+  rmSync(skillsRoot, { recursive: true, force: true });
   mkdirSync(skillsRoot, { recursive: true });
+  driver.server.db.delete(skillState).run();
   const now = Date.now();
   for (const seed of testCase.initialSkills) {
     const dir = join(skillsRoot, seed.id);
@@ -148,8 +187,55 @@ function writeCairnWrapper(binDir: string, driver: CairnCliDriver): void {
   writeFileSync(wrapper, script, { mode: 0o755 });
 }
 
+function extractOutputsByToolIndex(records: readonly AcpStreamRecordPart[]): Map<number, string> {
+  const outputs = new Map<number, string>();
+  const callIndexById = new Map<string, number>();
+  let nextIndex = 0;
+
+  for (const rec of records) {
+    if (rec.kind !== 'tool') continue;
+    const payload = rec.payload as Record<string, unknown>;
+    if (payload.event !== 'tool_call') continue;
+    const toolCallId = typeof payload.toolCallId === 'string' ? payload.toolCallId : '';
+    let idx = toolCallId !== '' ? callIndexById.get(toolCallId) : undefined;
+    if (idx === undefined) {
+      idx = nextIndex;
+      nextIndex += 1;
+      if (toolCallId !== '') callIndexById.set(toolCallId, idx);
+    }
+
+    const parts: string[] = [];
+    const raw = payload.rawOutput;
+    if (typeof raw === 'string') {
+      parts.push(raw);
+    } else if (raw !== null && typeof raw === 'object') {
+      parts.push(JSON.stringify(raw));
+    }
+    if (Array.isArray(payload.content)) {
+      for (const item of payload.content) {
+        if (typeof item === 'string') {
+          parts.push(item);
+        } else if (item !== null && typeof item === 'object') {
+          const itemRec = item as Record<string, unknown>;
+          if (typeof itemRec.text === 'string') parts.push(itemRec.text);
+          else if (itemRec.content !== null && typeof itemRec.content === 'object') {
+            const inner = itemRec.content as Record<string, unknown>;
+            if (typeof inner.text === 'string') parts.push(inner.text);
+          }
+        }
+      }
+    }
+    const text = parts.join('\n').trim();
+    if (text !== '') {
+      outputs.set(idx, text);
+    }
+  }
+  return outputs;
+}
+
 function recordToolTelemetry(
-  toolCalls: ReturnType<typeof parseDoubaoStreamJson>['toolCalls'],
+  parsed: ParsedAcpTrialStream,
+  records: readonly AcpStreamRecordPart[],
   skillsDir: string,
   knownSkillsBeforeTurn: ReadonlySet<string>,
   cliCommands: SelfEvolutionCliCommandRecord[],
@@ -162,15 +248,22 @@ function recordToolTelemetry(
     'g',
   );
   const cliSkillRefRe = /\bcairn\s+skills\s+(?:get|file)\s+[^;\n]*?--id\s+([A-Za-z0-9._-]+)/i;
+  const toolOutputs = extractOutputsByToolIndex(records);
 
-  for (const tc of toolCalls) {
+  for (let i = 0; i < parsed.toolCalls.length; i += 1) {
+    const tc = parsed.toolCalls[i];
+    if (!tc) continue;
     if (tc.name === 'run_command') {
       const cmd = String(tc.args.command ?? '');
       const exitCode = typeof tc.exitCode === 'number' ? tc.exitCode : tc.isError ? 1 : 0;
-      const stdout = tc.stdout ?? '';
-      const stderr = tc.stderr ?? '';
+      const outText = toolOutputs.get(i) ?? tc.stdout ?? tc.stderr ?? '';
       if (/\bcairn\s+skills\b/.test(cmd) || /\bcairn\s+api\b/.test(cmd)) {
-        cliCommands.push({ command: cmd, exitCode, stdout, stderr });
+        cliCommands.push({
+          command: cmd,
+          exitCode,
+          stdout: tc.isError ? '' : outText,
+          stderr: tc.isError ? outText : '',
+        });
       }
       const refMatch = cliSkillRefRe.exec(cmd);
       if (refMatch?.[1] && knownSkillsBeforeTurn.has(refMatch[1])) {
@@ -193,7 +286,7 @@ function recordToolTelemetry(
           skillId,
           scriptPath,
           exitCode,
-          output: (stdout || stderr).slice(0, 500),
+          output: outText.slice(0, 500),
         });
         if (knownSkillsBeforeTurn.has(skillId)) {
           reusedSkillIds.add(skillId);
@@ -201,7 +294,7 @@ function recordToolTelemetry(
       }
       if (/\bcairn\s+skills\s+ls\b/.test(cmd)) {
         for (const id of knownSkillsBeforeTurn) {
-          if (stdout.includes(id)) reusedSkillIds.add(id);
+          if (outText.includes(id)) reusedSkillIds.add(id);
         }
       }
     } else if (tc.name === 'read_file') {
@@ -247,159 +340,396 @@ function buildTurnPrompt(
   return `${preamble}${priorBlock}\n\nCurrent User Request:\n${currentTurn}`;
 }
 
-export async function createSelfEvolutionRealCliSession(opts: {
-  model: string;
-  timeoutMs?: number;
-}): Promise<SelfEvolutionDriverSession> {
-  const timeoutMs = opts.timeoutMs ?? 120_000;
-  const modelId = normalizeDoubaoModelId(opts.model);
-  const bin = resolveDoubaoBin();
+interface PendingTurnExecution {
+  sandboxRoot: string;
+  binDir: string;
+  prompt: string;
+  todoLinked: Promise<void>;
+  resolveTodoLinked: () => void;
+  records?: AcpStreamRecordPart[];
+  parsed?: ParsedAcpTrialStream;
+  turnError?: string;
+}
 
-  return {
-    async runTrial(testCase, repeatIndex) {
-      const started = Date.now();
-      let driver: CairnCliDriver | null = null;
-      const sandboxRoot = mkdtempSync(join(tmpdir(), `cairn-se-live-${testCase.id}-`));
-      const binDir = join(sandboxRoot, 'bin');
-      const cliCommands: SelfEvolutionCliCommandRecord[] = [];
-      const dryRuns: SelfEvolutionDryRunRecord[] = [];
-      const reusedSkillIds = new Set<string>();
-      const history: Array<{ user: string; assistant: string }> = [];
+export async function createSelfEvolutionRealCliSession(
+  opts: SelfEvolutionDriverOptions = {},
+): Promise<SelfEvolutionDriverSession> {
+  const model = opts.model ?? DEFAULT_SELF_EVOLUTION_MODEL;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_SELF_EVOLUTION_TIMEOUT_MS;
+  const retryBackoffMs = opts.retryBackoffMs ?? DEFAULT_TRANSIENT_RETRY_BACKOFF_MS;
+  const modelId = normalizeDoubaoModelId(model);
+  const startDriver = opts.startDriver ?? (() => startCairnCliDriver());
+  const acpRuntime = opts.acpRuntime ?? createDefaultEvalAcpRuntime();
 
-      try {
-        driver = await startCairnCliDriver();
-        seedSkillsOnServer(driver, testCase);
-        writeCairnWrapper(binDir, driver);
-        const initialSkills = readSkillsSnapshot(driver);
+  const driver = await startDriver();
+  const runnerAbort = new AbortController();
+  let runnerHandle: OarMachineRunnerHandle | undefined;
+  let closed = false;
 
-        const basePath = process.env.PATH ?? '';
-        const childEnv: NodeJS.ProcessEnv = {
-          ...process.env,
-          PATH: `${binDir}${delimiter}${basePath}`,
-          CAIRN_HOME: driver.homeDir,
-          DOUBAO_CLI_NO_UPDATE_CHECK: '1',
-        };
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    try {
+      runnerAbort.abort();
+      if (runnerHandle !== undefined) {
+        await runnerHandle.dispose().catch(() => {});
+        await runnerHandle.done.catch(() => {});
+      }
+    } finally {
+      await driver.close();
+    }
+  };
 
-        let lastReply = '';
-        let infraError: string | undefined;
+  let activeTurn: PendingTurnExecution | null = null;
+  let runnerSessionCount = 0;
 
-        for (let turnIndex = 0; turnIndex < testCase.turns.length; turnIndex += 1) {
-          const knownBefore = new Set(readSkillsSnapshot(driver).map((s) => s.id));
-          const prompt = buildTurnPrompt(
-            testCase,
-            turnIndex,
-            driver.server.skillsDir,
-            binDir,
-            history,
-          );
-          const args = [
-            '-C',
-            sandboxRoot,
-            '--model',
+  try {
+    const statusRes = await driver.status({ json: true });
+    const statusOk =
+      statusRes.code === 0 && (statusRes.json as { ok?: boolean } | undefined)?.ok === true;
+    if (!statusOk) {
+      throw new Error(
+        `cairn CLI status failed (code=${statusRes.code}): ${statusRes.stderr || statusRes.stdout}`,
+      );
+    }
+    const lsRes = await driver.ls({ json: true });
+    if (lsRes.code !== 0) {
+      throw new Error(`cairn CLI ls failed (code=${lsRes.code}): ${lsRes.stderr || lsRes.stdout}`);
+    }
+
+    seedRoute(driver.server, 'coordinator');
+    const machineId = insertMachine(driver.server, { name: 'eval-self-evolution', kind: 'local' });
+    const machineToken = randomBytes(32).toString('hex');
+    driver.server.db
+      .update(machineTable)
+      .set({ tokenHash: hashCredential(machineToken), devicePublicKey: null, online: true })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    const runnerHome = join(driver.homeDir, 'runner');
+    const runnerWorkspaces = join(driver.homeDir, 'runner-workspaces');
+    mkdirSync(runnerHome, { recursive: true });
+    mkdirSync(runnerWorkspaces, { recursive: true });
+    const paths = statePaths(runnerHome, runnerWorkspaces);
+    saveMachineJson(paths, {
+      machineId,
+      token: machineToken,
+      teamId: driver.server.team.id,
+      serverUrl: driver.baseUrl,
+    });
+
+    const executeTurnOnDaemon = async (turn: PendingTurnExecution): Promise<void> => {
+      const acpEnv: Record<string, string> = {
+        PATH: `${turn.binDir}${delimiter}${process.env.PATH ?? ''}`,
+        CAIRN_HOME: driver.homeDir,
+        DOUBAO_CLI_NO_UPDATE_CHECK: '1',
+      };
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const result = await runAcpTrialTurn({
+            runtime: acpRuntime,
+            cwd: turn.sandboxRoot,
             modelId,
-            '--output-format',
-            'stream-json',
-            '--permission-mode',
-            'always_allow',
-            '-p',
-            '-',
-          ];
+            env: acpEnv,
+            prompt: turn.prompt,
+            timeoutMs,
+          });
+          turn.records = result.records;
+          turn.parsed = result.parsed;
+          if (result.timedOut) {
+            turn.turnError = `doubao ACP timed out after ${timeoutMs}ms`;
+            break;
+          }
+          if (!result.parsed.isError) {
+            turn.turnError = undefined;
+            break;
+          }
+          const detail = result.parsed.errorDetail ?? 'doubao ACP turn failed';
+          turn.turnError = detail;
+          if (attempt === 0 && isTransientCliError(detail)) {
+            await sleep(retryBackoffMs);
+            continue;
+          }
+          break;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          turn.turnError = msg;
+          if (attempt === 0 && isTransientCliError(msg)) {
+            await sleep(retryBackoffMs);
+            continue;
+          }
+          break;
+        }
+      }
+    };
 
-          let parsed = parseDoubaoStreamJson('');
-          let turnError: string | undefined;
-          for (let attempt = 0; attempt < 2; attempt += 1) {
+    runnerHandle = await connectOarMachineRunner({
+      config: {
+        home: runnerHome,
+        workspacesDir: runnerWorkspaces,
+        serverUrl: driver.baseUrl,
+        name: 'eval-self-evolution',
+        foreground: true,
+        skillsDir: driver.server.skillsDir,
+        hookTimeoutMs: 5_000,
+      },
+      paths,
+      logger: fakeLogger(),
+      signal: runnerAbort.signal,
+      release: {
+        version: null,
+        autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
+      },
+      probeCapabilities: async () => ({
+        runtimes: [
+          {
+            runtime: 'claude',
+            installState: 'available',
+            authState: 'logged_in',
+            installable: true,
+            probedAt: Date.now(),
+            models: [],
+          },
+        ],
+      }),
+      accounts: {
+        snapshot: async () => undefined,
+        cachedSnapshot: () => undefined,
+        watch: () => () => {},
+      } as unknown as RunnerAccountsManager,
+      machineTools: createMachineToolService({
+        serverUrl: driver.baseUrl,
+        profilesRoot: join(runnerHome, 'browser-profiles'),
+      }),
+      fetchImpl: globalThis.fetch,
+      measureDisk: () => ({ freeMb: 50_000 }),
+      portAllocator: new WorkspacePortAllocator({
+        rangeStart: 42_040,
+        rangeEnd: 42_079,
+        blockSize: 10,
+      }),
+      worker: {
+        initialBackoffMs: 25,
+        maxBackoffMs: 100,
+        runSession: async (event, adapterOpts) => {
+          runnerSessionCount += 1;
+          const turn = activeTurn;
+          if (!turn) {
+            await adapterOpts.reportStatus({
+              sessionId: event.sessionId,
+              runEpoch: event.runEpoch,
+              status: 'failed',
+            });
+            return {
+              status: 'failed',
+              runtimeSessionId: null,
+              unackedRecords: [],
+              error: 'no active eval turn registered for daemon session',
+            };
+          }
+          await adapterOpts.reportStatus({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            status: 'active',
+          });
+          await executeTurnOnDaemon(turn);
+          const records: StreamRecordInput[] = [];
+          for (const part of turn.records ?? []) {
+            records.push({ ...part, oarSeq: records.length });
+          }
+          if (records.length > 0) {
+            await adapterOpts.append({
+              sessionId: event.sessionId,
+              runEpoch: event.runEpoch,
+              records,
+            });
+          }
+          await turn.todoLinked;
+          const terminalStatus = turn.turnError ? 'failed' : 'completed';
+          await adapterOpts.reportStatus({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            status: terminalStatus,
+          });
+          return {
+            status: terminalStatus,
+            runtimeSessionId: null,
+            unackedRecords: [],
+            ...(turn.turnError ? { error: turn.turnError } : {}),
+          };
+        },
+      },
+    });
+
+    const connectDeadline = Date.now() + 5_000;
+    while (!driver.server.machineHub.isConnected(machineId)) {
+      if (Date.now() >= connectDeadline) {
+        throw new Error(`Timed out waiting for eval daemon ${machineId} SSE stream to connect`);
+      }
+      await sleep(25);
+    }
+
+    return {
+      async runTrial(testCase, repeatIndex) {
+        const started = Date.now();
+        const sandboxRoot = mkdtempSync(join(tmpdir(), `cairn-se-live-${testCase.id}-`));
+        const binDir = join(sandboxRoot, 'bin');
+        const cliCommands: SelfEvolutionCliCommandRecord[] = [];
+        const dryRuns: SelfEvolutionDryRunRecord[] = [];
+        const reusedSkillIds = new Set<string>();
+        const history: Array<{ user: string; assistant: string }> = [];
+
+        try {
+          resetAndSeedSkillsOnServer(driver, testCase);
+          writeCairnWrapper(binDir, driver);
+          const initialSkills = readSkillsSnapshot(driver);
+
+          const projectId = newRecordId();
+          driver.server.db
+            .insert(project)
+            .values({
+              id: projectId,
+              teamId: driver.server.team.id,
+              name: `se-${testCase.id}-${repeatIndex}`,
+              repoKind: null,
+              localPath: sandboxRoot,
+            })
+            .run();
+
+          let lastReply = '';
+          let infraError: string | undefined;
+
+          for (let turnIndex = 0; turnIndex < testCase.turns.length; turnIndex += 1) {
+            const knownBefore = new Set(readSkillsSnapshot(driver).map((s) => s.id));
+            const prompt = buildTurnPrompt(
+              testCase,
+              turnIndex,
+              driver.server.skillsDir,
+              binDir,
+              history,
+            );
+            let resolveTodoLinked = () => {};
+            const todoLinked = new Promise<void>((resolvePromise) => {
+              resolveTodoLinked = resolvePromise;
+            });
+            const pending: PendingTurnExecution = {
+              sandboxRoot,
+              binDir,
+              prompt,
+              todoLinked,
+              resolveTodoLinked,
+            };
+            activeTurn = pending;
+            const beforeSessions = runnerSessionCount;
+
             try {
-              const proc = await defaultRunDoubaoProcess({
-                bin,
-                args,
-                cwd: sandboxRoot,
-                env: childEnv,
-                prompt,
-                timeoutMs,
+              const runRes = await driver.run(prompt, {
+                workspace: projectId,
+                title: `${testCase.id}-t${turnIndex + 1}`,
+                machine: machineId,
+                noWait: true,
+                json: true,
               });
-              parsed = parseDoubaoStreamJson(proc.stdout);
-              const combinedErr = `${proc.stderr}\n${parsed.errorDetail ?? ''}`.trim();
-              if (proc.timedOut) {
-                turnError = `doubao timed out after ${timeoutMs}ms on turn ${turnIndex + 1}`;
+              const cairnTaskId =
+                runRes.code === 0
+                  ? (runRes.json as { taskId?: string } | undefined)?.taskId
+                  : undefined;
+              if (runRes.code !== 0 || !cairnTaskId) {
+                resolveTodoLinked();
+                infraError = `cairn CLI run failed (code=${runRes.code}): ${runRes.stderr || runRes.stdout}`;
                 break;
               }
-              if (proc.exitCode === 0 && !parsed.isError) {
-                turnError = undefined;
+
+              const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(driver.server.ctx), {
+                prompt,
+                projectId,
+                machineId,
+                clientMessageId: `eval-${cairnTaskId}`,
+              });
+              driver.server.db
+                .update(todoTable)
+                .set({ latestBuildId: dispatched.workerSessionId, phase: 'building' })
+                .where(eq(todoTable.id, cairnTaskId))
+                .run();
+              resolveTodoLinked();
+
+              const waitRes = await driver.wait(cairnTaskId, {
+                timeoutMs: timeoutMs + 30_000,
+                pollMs: 100,
+                json: true,
+              });
+              await driver.logs(cairnTaskId, { json: true });
+
+              if (pending.parsed !== undefined) {
+                recordToolTelemetry(
+                  pending.parsed,
+                  pending.records ?? [],
+                  driver.server.skillsDir,
+                  knownBefore,
+                  cliCommands,
+                  dryRuns,
+                  reusedSkillIds,
+                );
+                if (pending.parsed.finalResponse) {
+                  lastReply = pending.parsed.finalResponse;
+                  history.push({
+                    user: testCase.turns[turnIndex] ?? '',
+                    assistant: pending.parsed.finalResponse,
+                  });
+                }
+              }
+              if (pending.turnError !== undefined) {
+                infraError = `${pending.turnError} on turn ${turnIndex + 1}`;
                 break;
               }
-              turnError =
-                parsed.errorDetail ??
-                `doubao exited with code ${String(proc.exitCode)}: ${combinedErr.slice(-300)}`;
-              if (attempt === 0 && isTransientCliError(combinedErr)) {
-                await new Promise((r) => setTimeout(r, 2_000));
-                continue;
+              if (pending.parsed === undefined) {
+                infraError =
+                  runnerSessionCount === beforeSessions
+                    ? `daemon did not claim cairn task ${cairnTaskId} (wait exit=${waitRes.code})`
+                    : `daemon session finished without recording turn result (wait exit=${waitRes.code})`;
+                break;
               }
-              break;
-            } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
-              turnError = msg;
-              if (attempt === 0 && isTransientCliError(msg)) {
-                await new Promise((r) => setTimeout(r, 2_000));
-                continue;
-              }
-              break;
+            } finally {
+              if (activeTurn === pending) activeTurn = null;
             }
           }
 
-          recordToolTelemetry(
-            parsed.toolCalls,
-            driver.server.skillsDir,
-            knownBefore,
+          const finalSkills = readSkillsSnapshot(driver);
+          return {
+            finalResponse: lastReply,
+            initialSkills,
+            finalSkills,
             cliCommands,
             dryRuns,
-            reusedSkillIds,
-          );
-          if (parsed.finalResponse) {
-            lastReply = parsed.finalResponse;
-            history.push({
-              user: testCase.turns[turnIndex] ?? '',
-              assistant: parsed.finalResponse,
-            });
-          }
-          if (turnError) {
-            infraError = turnError;
-            break;
-          }
+            reusedSkillIds: [...reusedSkillIds],
+            turnCount: testCase.turns.length,
+            repeatIndex,
+            actualModel: model,
+            ...(infraError !== undefined ? { infraError } : {}),
+            durationMs: Date.now() - started,
+          };
+        } catch (err) {
+          return {
+            finalResponse: '',
+            initialSkills: [],
+            finalSkills: [],
+            cliCommands,
+            dryRuns,
+            reusedSkillIds: [...reusedSkillIds],
+            turnCount: testCase.turns.length,
+            repeatIndex,
+            actualModel: model,
+            infraError: err instanceof Error ? err.message : String(err),
+            durationMs: Date.now() - started,
+          };
+        } finally {
+          rmSync(sandboxRoot, { recursive: true, force: true });
         }
-
-        const finalSkills = readSkillsSnapshot(driver);
-        return {
-          finalResponse: lastReply,
-          initialSkills,
-          finalSkills,
-          cliCommands,
-          dryRuns,
-          reusedSkillIds: [...reusedSkillIds],
-          turnCount: testCase.turns.length,
-          repeatIndex,
-          actualModel: opts.model,
-          ...(infraError !== undefined ? { infraError } : {}),
-          durationMs: Date.now() - started,
-        };
-      } catch (err) {
-        return {
-          finalResponse: '',
-          initialSkills: [],
-          finalSkills: [],
-          cliCommands,
-          dryRuns,
-          reusedSkillIds: [...reusedSkillIds],
-          turnCount: testCase.turns.length,
-          repeatIndex,
-          actualModel: opts.model,
-          infraError: err instanceof Error ? err.message : String(err),
-          durationMs: Date.now() - started,
-        };
-      } finally {
-        if (driver) await driver.close();
-        rmSync(sandboxRoot, { recursive: true, force: true });
-      }
-    },
-    async close() {},
-  };
+      },
+      close,
+    };
+  } catch (err) {
+    await close();
+    throw err;
+  }
 }

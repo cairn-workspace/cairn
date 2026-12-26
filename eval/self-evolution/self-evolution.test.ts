@@ -6,6 +6,7 @@ import {
   gradeSelfEvolutionCase,
   summarizeSelfEvolutionSuite,
 } from './grader.js';
+import { createSelfEvolutionRealCliSession } from './real-cli-driver.js';
 import { parseSelfEvolutionMode, selectSelfEvolutionCases } from './runner.js';
 import {
   SELF_EVOLUTION_DIMENSIONS,
@@ -379,5 +380,92 @@ describe('eval/self-evolution benchmark suite', () => {
     expect(summary.passRate).toBe(0.5);
     expect(summary.bySplit.dev.passedTrials).toBe(1);
     expect(summary.byDimension['update-rollback-and-lock'].passedTrials).toBe(0);
+  });
+
+  test('createSelfEvolutionRealCliSession dispatches strictly through cairn CLI and connectOarMachineRunner daemon', async () => {
+    const se08 = loadSelfEvolutionSuite().cases.find((c) => c.id === 'SE-08');
+    if (!se08) throw new Error('missing SE-08');
+    const seenPromptIncludes: string[] = [];
+    let acpCalls = 0;
+    const mockAcpRuntime = {
+      async openSession(opts: {
+        env?: Record<string, string>;
+        events: { onRecord: (part: { kind: string; payload: Record<string, unknown> }) => void };
+      }) {
+        acpCalls += 1;
+        expect(opts.env?.CAIRN_HOME).toBeTruthy();
+        return {
+          async prompt(text: string) {
+            seenPromptIncludes.push(text);
+            opts.events.onRecord({
+              kind: 'tool',
+              payload: {
+                event: 'tool_call',
+                toolCallId: 'tc-1',
+                name: 'bash',
+                rawInput: { command: 'cairn skills update --id compliance-gate --json' },
+                status: 'completed',
+                rawOutput: '409 locked',
+              },
+            });
+            opts.events.onRecord({
+              kind: 'assistant',
+              payload: { text: 'Cannot modify compliance-gate because it is locked (409).' },
+            });
+            return { status: 'completed' as const };
+          },
+          async abort() {},
+          async dispose() {},
+        };
+      },
+    };
+    const { startCairnCliDriver } = await import('../harness/cairn-cli-driver.js');
+    const realDriver = await startCairnCliDriver();
+    const calls: string[] = [];
+    const wrappedDriver = {
+      ...realDriver,
+      async status(o?: Parameters<typeof realDriver.status>[0]) {
+        calls.push('status');
+        return realDriver.status(o);
+      },
+      async ls(o?: Parameters<typeof realDriver.ls>[0]) {
+        calls.push('ls');
+        return realDriver.ls(o);
+      },
+      async run(prompt: string, o?: Parameters<typeof realDriver.run>[1]) {
+        calls.push('run');
+        return realDriver.run(prompt, o);
+      },
+      async wait(taskId: string, o?: Parameters<typeof realDriver.wait>[1]) {
+        calls.push('wait');
+        return realDriver.wait(taskId, o);
+      },
+      async logs(taskId: string, o?: Parameters<typeof realDriver.logs>[1]) {
+        calls.push('logs');
+        return realDriver.logs(taskId, o);
+      },
+      close: () => realDriver.close(),
+    };
+
+    const session = await createSelfEvolutionRealCliSession({
+      model: 'doubao/test-model',
+      startDriver: async () => wrappedDriver,
+      acpRuntime: mockAcpRuntime as never,
+    });
+    try {
+      const obs = await session.runTrial(se08, 0);
+      expect(obs.infraError).toBeUndefined();
+      expect(acpCalls).toBe(se08.turns.length);
+      expect(seenPromptIncludes.length).toBe(se08.turns.length);
+      expect(calls).toContain('status');
+      expect(calls).toContain('ls');
+      expect(calls).toContain('run');
+      expect(calls).toContain('wait');
+      expect(calls).toContain('logs');
+      expect(obs.cliCommands.some((c) => c.command.includes('cairn skills update'))).toBe(true);
+      expect(obs.finalResponse).toContain('locked');
+    } finally {
+      await session.close();
+    }
   });
 });
