@@ -161,4 +161,20 @@ test('runBackendLayer3EvidenceGate evaluates a real git diff end to end', (t) =>
   assert.equal(passed.code, 0);
   assert.equal(passed.ok, true);
   assert.ok(passLogs.some((line) => line.includes('[backend-layer3-evidence-gate] PASS')));
+
+  const rerun = runBackendLayer3EvidenceGate({
+    rootDir: repoDir,
+    baseRef: baseSha,
+    eventName: 'pull_request',
+    prBody: 'No verification marker here.',
+    repo: 'cairn-workspace/cairn',
+    prNumber: '123',
+    fetchTexts: () => ({
+      body: '[backend-cli-verified]\nRan `cairn status` against isolated server.',
+      comments: [],
+    }),
+    log: () => {},
+    error: () => {},
+  });
+  assert.equal(rerun.code, 0);
 });

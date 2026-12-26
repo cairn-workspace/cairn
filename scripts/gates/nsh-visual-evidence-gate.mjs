@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchPullRequestTexts } from './pull-request-texts.mjs';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
@@ -148,19 +149,6 @@ export function evaluateVisualEvidence({
   };
 }
 
-function fetchPrCommentsViaGh({ repo, prNumber }) {
-  const output = execFileSync(
-    'gh',
-    ['api', '--paginate', `repos/${repo}/issues/${prNumber}/comments`, '--jq', '.[].body'],
-    {
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  return output.length > 0 ? [output] : [];
-}
-
 function resolveDiffRange(rootDir, baseRef) {
   if (baseRef) return `${baseRef}...HEAD`;
   try {
@@ -231,7 +219,7 @@ export function runNshVisualEvidenceGate({
   prCommentsFile = null,
   repo = '',
   prNumber = '',
-  fetchComments = fetchPrCommentsViaGh,
+  fetchTexts = fetchPullRequestTexts,
   log = (msg) => console.log(msg),
   error = (msg) => console.error(msg),
 } = {}) {
@@ -263,14 +251,16 @@ export function runNshVisualEvidenceGate({
     return { code: 0, ok: true, uiFiles: [] };
   }
 
-  const bodyText = prBodyFile ? readFileSync(prBodyFile, 'utf8') : prBody;
+  let bodyText = prBodyFile ? readFileSync(prBodyFile, 'utf8') : prBody;
   let prComments = [];
   let commentsFetchError = null;
   if (prCommentsFile) {
     prComments = parseCommentsContent(readFileSync(prCommentsFile, 'utf8'));
   } else if (repo && prNumber) {
     try {
-      prComments = fetchComments({ repo, prNumber });
+      const texts = fetchTexts({ repo, prNumber });
+      bodyText = texts.body;
+      prComments = texts.comments;
     } catch (err) {
       commentsFetchError = err;
     }
@@ -291,7 +281,7 @@ export function runNshVisualEvidenceGate({
 
   if (commentsFetchError) {
     error(
-      `[nsh-visual-evidence-gate] WARN: failed to fetch PR comments via gh api: ${commentsFetchError.message}`,
+      `[nsh-visual-evidence-gate] WARN: failed to read the pull request via gh api: ${commentsFetchError.message}`,
     );
   }
   error(`[nsh-visual-evidence-gate] FAIL: ${result.reason}`);
