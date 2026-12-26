@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import { nonBlankText } from '../records/common.js';
 
-export const VOICE_CLOUD_TTS_PROVIDERS = ['openai', 'minimax', 'doubao', 'fish-audio'] as const;
+export const VOICE_CLOUD_TTS_PROVIDERS = ['fish-audio', 'gemini'] as const;
 export const voiceCloudTtsProviderSchema = z.enum(VOICE_CLOUD_TTS_PROVIDERS);
 export type VoiceCloudTtsProvider = z.infer<typeof voiceCloudTtsProviderSchema>;
 
-export const VOICE_LOCAL_TTS_MODEL_IDS = ['cosyvoice-2', 'fish-speech'] as const;
-export const voiceLocalTtsModelIdSchema = z.enum(VOICE_LOCAL_TTS_MODEL_IDS);
+export const voiceLocalTtsModelIdSchema = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/);
 export type VoiceLocalTtsModelId = z.infer<typeof voiceLocalTtsModelIdSchema>;
 
 export const VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS = 5 * 60_000;
@@ -14,38 +13,15 @@ export const VOICE_MAX_TEXT_CHARS = 32_000;
 export const VOICE_DEFAULT_MAX_SENTENCES = 3;
 export const VOICE_DEFAULT_MAX_SPOKEN_CHARS = 420;
 
-export interface VoiceLocalTtsModelCatalogEntry {
-  readonly id: VoiceLocalTtsModelId;
-  readonly label: string;
-  readonly approximateSizeBytes: number;
-  readonly optInOnly: true;
-  readonly defaultIdleUnloadMs: number;
-  readonly languages: readonly string[];
-}
-
-export const VOICE_LOCAL_TTS_MODELS: readonly VoiceLocalTtsModelCatalogEntry[] = [
-  {
-    id: 'cosyvoice-2',
-    label: 'CosyVoice 2',
-    approximateSizeBytes: 1_200_000_000,
-    optInOnly: true,
-    defaultIdleUnloadMs: VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS,
-    languages: ['zh', 'en', 'ja', 'ko'],
-  },
-  {
-    id: 'fish-speech',
-    label: 'Fish Speech',
-    approximateSizeBytes: 1_450_000_000,
-    optInOnly: true,
-    defaultIdleUnloadMs: VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS,
-    languages: ['zh', 'en', 'ja', 'ko', 'fr', 'de'],
-  },
-];
+export const VOICE_LOCAL_TTS_MAX_TEXT_CHARS = 1_200;
+export const VOICE_LOCAL_TTS_REPLY_MAX_BYTES = 24 * 1024 * 1024;
 
 export const VOICE_TTS_ERROR_CODES = [
   'no_tts_backend',
   'local_model_not_installed',
   'cloud_auth_failed',
+  'cloud_key_scope',
+  'cloud_quota_used',
   'provider_error',
   'invalid_request',
   'aborted',
@@ -66,6 +42,7 @@ export const voiceSynthesisRequestSchema = z.object({
   maxSentences: z.number().int().min(1).max(5).optional(),
   preferredMachineId: z.string().min(1).max(128).optional(),
   localModelId: voiceLocalTtsModelIdSchema.optional(),
+  useSystem: z.boolean().optional(),
   allowLocalFallback: z.boolean().default(true),
 });
 export type VoiceSynthesisRequest = z.infer<typeof voiceSynthesisRequestSchema>;
@@ -128,16 +105,6 @@ export const voiceStatusResponseSchema = z.object({
       configured: z.boolean(),
       defaultModel: z.string().min(1),
       envKey: z.string().min(1),
-    }),
-  ),
-  localModels: z.array(
-    z.object({
-      id: voiceLocalTtsModelIdSchema,
-      label: z.string().min(1),
-      approximateSizeBytes: z.number().int().positive(),
-      optInOnly: z.literal(true),
-      defaultIdleUnloadMs: z.number().int().positive(),
-      languages: z.array(z.string().min(1)),
     }),
   ),
   localRunners: z.array(

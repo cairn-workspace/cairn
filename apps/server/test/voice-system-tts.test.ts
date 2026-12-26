@@ -50,10 +50,8 @@ describe('fresh-install system TTS fallback (#6636)', () => {
     expect(status.systemTts).toEqual({ available: true, engine: 'macos-say' });
     expect(status.activeVoice).toEqual({ backend: 'system', provider: 'macos-say' });
     expect(status.cloudProviders.map((p) => p.envKey)).toEqual([
-      'TTS_OPENAI_API_KEY',
-      'TTS_MINIMAX_API_KEY',
-      'TTS_DOUBAO_API_KEY',
       'TTS_FISH_AUDIO_API_KEY',
+      'TTS_GEMINI_API_KEY',
     ]);
 
     const events: Array<{
@@ -116,8 +114,8 @@ describe('fresh-install system TTS fallback (#6636)', () => {
       { db, box: secretBox },
       {
         teamId: team.id,
-        name: 'TTS_OPENAI_API_KEY',
-        value: 'sk-test-cloud-key',
+        name: 'TTS_FISH_AUDIO_API_KEY',
+        value: 'fish-test-cloud-key',
         kind: 'env',
         projectId: null,
       },
@@ -138,6 +136,6 @@ describe('fresh-install system TTS fallback (#6636)', () => {
     const body = (await res.json()) as {
       activeVoice?: { backend: string; provider: string | null };
     };
-    expect(body.activeVoice).toEqual({ backend: 'cloud', provider: 'openai' });
+    expect(body.activeVoice).toEqual({ backend: 'cloud', provider: 'fish-audio' });
   });
 });

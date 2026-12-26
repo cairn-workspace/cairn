@@ -403,6 +403,17 @@ export const NETWORK: Network = {
     { id: "sec-1", name: "STRIPE_KEY", delivery: "http", kind: "secret", description: "结账测试环境" },
     { id: "sec-2", name: "FEATURE_FLAG", delivery: "plaintext", kind: "env" },
   ]),
+  "GET *api/teams/team-demo/voice/status": ok({
+    sttAvailable: true,
+    sttMachineId: "m-mac",
+    cloudProviders: [
+      { provider: "fish-audio", configured: false, defaultModel: "s2.1-pro-free", envKey: "TTS_FISH_AUDIO_API_KEY" },
+      { provider: "gemini", configured: false, defaultModel: "gemini-3.8-flash-lite-tts", envKey: "TTS_GEMINI_API_KEY" },
+    ],
+    localRunners: [],
+    systemTts: { available: true, engine: "macos-say" },
+    activeVoice: { backend: "system", provider: "macos-say" },
+  }),
   "GET *api/remote/routes": ok({ routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }, { label: "Tailscale", url: "http://100.64.0.10:8787" }] }),
   "GET *api/remote/devices": ok([{ id: "d1", name: "MacBook Air", lastSeenAt: ago(HOUR) }, { id: "d2", name: "Office PC", lastSeenAt: ago(6 * DAY) }]),
   "GET *api/remote/tailscale": ok({ installed: true, running: true }),

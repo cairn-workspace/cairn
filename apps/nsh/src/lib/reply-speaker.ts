@@ -1,11 +1,11 @@
 import { mkdir, unlink, writeFile } from "fs/promises";
-import { AudioPlayer, signal, untracked } from "nsh";
+import { AudioPlayer, untracked } from "nsh";
 import { homedir } from "os";
 import type { VoiceCloudTtsProvider } from "../../../../packages/shared/src/protocol/voice-wire";
-import { speakReply } from "../api/voice";
 import type { HostConfig } from "../api/types";
+import { speakReply } from "../api/voice";
 import { isSpokenId, spokenAnswers, spokenMessageId } from "./spoken-message";
-import { type TtsProviderPref, voicePrefs } from "./voice-prefs";
+import { localModelOf, type SpeakerPref, voicePrefs } from "./voice-prefs";
 
 export { isSpokenId, spokenAnswers, spokenMessageId };
 
@@ -17,52 +17,117 @@ const EXTENSIONS: Record<string, string> = {
   "audio/aac": "aac",
   "audio/mp4": "m4a",
 };
+const KEY_CHECK_MS = 8000;
+const NO_SERVER_VOICE = new Set(["no_tts_backend", "local_model_not_installed"]);
 
-export type SpokenOutcome = "spoken" | "unspoken" | "stopped" | "failed";
+export type Refusal = "failed" | "bad-key" | "no-scope" | "used-up";
+export type Spoken = "spoken" | "unspoken" | "stopped" | Refusal;
+
+const REFUSALS: Record<string, Refusal> = {
+  cloud_auth_failed: "bad-key",
+  cloud_key_scope: "no-scope",
+  cloud_quota_used: "used-up",
+};
 
 interface Piece {
   sentence: string;
   path: Promise<string | null>;
 }
 
-let seq = 0;
-const nextFile = (ext: string) => `${FOLDER}/${(seq += 1)}.${ext}`;
+let files = 0;
+const newFile = (extension: string) => `${FOLDER}/${(files += 1)}.${extension}`;
 
-async function writeTempAudio(audioBase64: string, mimeType: string): Promise<string> {
-  const path = nextFile(EXTENSIONS[mimeType] ?? "mp3");
+const store = async (audio: string, mimeType: string) => {
+  const path = newFile(EXTENSIONS[mimeType] ?? "mp3");
   await mkdir(FOLDER, { recursive: true });
-  await writeFile(path, Uint8Array.from(atob(audioBase64), (c) => c.charCodeAt(0)));
+  await writeFile(path, Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)));
   return path;
+};
+
+async function readByServer(
+  at: { host: HostConfig; teamId: string },
+  text: string,
+  speaker: SpeakerPref,
+  alone: boolean,
+  signal: AbortSignal,
+  onPiece: (piece: Piece) => void,
+  onStandIn: () => void,
+): Promise<"read" | "no-voice" | Refusal> {
+  let outcome: "read" | "no-voice" | Refusal = "read";
+  const { voices } = untracked(voicePrefs);
+  const model = localModelOf(speaker);
+  const voice = voices[speaker];
+  const payload =
+    speaker === "system"
+      ? { text, useSystem: true, allowLocalFallback: true }
+      : speaker === "auto"
+        ? { text }
+        : {
+            text,
+            ...(model
+              ? { localModelId: model }
+              : { provider: speaker as VoiceCloudTtsProvider, allowLocalFallback: !alone }),
+            ...(voice ? { voice } : {}),
+          };
+  await speakReply(
+    at.host,
+    at.teamId,
+    payload,
+    (event) => {
+      if (event.type === "audio") {
+        if (event.backend === "local" && !model && speaker !== "auto" && speaker !== "system") onStandIn();
+        onPiece({ sentence: event.sentence, path: store(event.audioBase64, event.mimeType) });
+      } else if (event.type === "error") {
+        outcome = NO_SERVER_VOICE.has(event.code) ? "no-voice" : (REFUSALS[event.code] ?? "failed");
+      }
+    },
+    signal,
+  ).catch(() => {
+    outcome = "failed";
+  });
+  return outcome;
 }
 
-export function createReplySpeaker(options: {
-  onSentence?: (sentence: string) => void;
-  onStateChange?: (speaking: boolean) => void;
-} = {}) {
-  const speaking = signal(false);
-  let active: { stop: () => void } | null = null;
+export async function refusedKey(
+  at: { host: HostConfig; teamId: string },
+  provider: VoiceCloudTtsProvider,
+): Promise<"bad-key" | "no-scope" | null> {
+  let refusal: Refusal | undefined;
+  await speakReply(
+    at.host,
+    at.teamId,
+    { text: "ok", provider, allowLocalFallback: false },
+    (event) => {
+      if (event.type === "error") refusal = REFUSALS[event.code];
+    },
+    AbortSignal.timeout(KEY_CHECK_MS),
+  ).catch(() => {});
+  return refusal === "bad-key" || refusal === "no-scope" ? refusal : null;
+}
 
-  const setSpeaking = (value: boolean) => {
-    speaking.set(value);
-    options.onStateChange?.(value);
-  };
+export function createReplySpeaker(input: {
+  onSentence: (sentence: string) => void;
+  onProgress?: (part: number) => void;
+  onStandIn?: () => void;
+}) {
+  let playingSince = 0;
+  let current: { stop: () => void; pause: () => void; resume: () => void } | null = null;
 
   const say = async (
-    at: { host: HostConfig; teamId: string },
+    at: { host: HostConfig; teamId: string } | null,
     text: string,
-    providerOverride?: TtsProviderPref,
-  ): Promise<SpokenOutcome> => {
-    const trimmed = text.trim();
-    if (!trimmed) return "unspoken";
-    active?.stop();
+    only?: SpeakerPref,
+  ): Promise<Spoken> => {
+    const speaker = only ?? untracked(voicePrefs).speaker;
+    current?.stop();
     const control = new AbortController();
     const pieces: Piece[] = [];
     let finished = false;
-    let failed = false;
+    let failed: Refusal | null = null;
+    let paused = false;
     let wake = () => {};
     let endPiece = () => {};
     let player: AudioPlayer | null = null;
-
     const mine = {
       stop: () => {
         control.abort();
@@ -70,35 +135,41 @@ export function createReplySpeaker(options: {
         endPiece();
         wake();
       },
-    };
-    active = mine;
-    setSpeaking(true);
-
-    const provider = providerOverride ?? untracked(voicePrefs).ttsProvider;
-    const payload =
-      provider === "auto"
-        ? { text: trimmed }
-        : { text: trimmed, provider: provider as VoiceCloudTtsProvider, allowLocalFallback: true };
-
-    const reading = speakReply(
-      at.host,
-      at.teamId,
-      payload,
-      (event) => {
-        if (event.type === "audio") {
-          pieces.push({
-            sentence: event.sentence,
-            path: writeTempAudio(event.audioBase64, event.mimeType).catch(() => null),
-          });
-          wake();
-        } else if (event.type === "error") {
-          failed = true;
-        }
+      pause: () => {
+        paused = true;
+        player?.pause();
       },
-      control.signal,
-    )
+      resume: () => {
+        paused = false;
+        playingSince = Date.now();
+        void player?.play().catch(() => endPiece());
+      },
+    };
+    current = mine;
+
+    const onPiece = (piece: Piece) => {
+      pieces.push(piece);
+      wake();
+    };
+    const read = async () => {
+      if (!at) {
+        failed = "failed";
+        return;
+      }
+      const outcome = await readByServer(
+        at,
+        text,
+        speaker,
+        only !== undefined,
+        control.signal,
+        onPiece,
+        () => input.onStandIn?.(),
+      );
+      if (outcome !== "read") failed = outcome === "no-voice" ? "failed" : outcome;
+    };
+    const reading = read()
       .catch(() => {
-        failed = true;
+        failed = "failed";
       })
       .finally(() => {
         finished = true;
@@ -112,8 +183,14 @@ export function createReplySpeaker(options: {
         await new Promise<void>((done) => {
           endPiece = done;
           playing.on("end", done);
+          playing.on("progress", ({ currentTime, duration }) => {
+            if (player === playing && duration > 0 && Number.isFinite(duration)) {
+              input.onProgress?.(Math.min(1, currentTime / duration));
+            }
+          });
           playing.on("error", () => done());
-          void playing.play().catch(() => done());
+          playingSince = Date.now();
+          if (!paused) void playing.play().catch(() => done());
           if (control.signal.aborted) done();
         });
       } finally {
@@ -131,35 +208,28 @@ export function createReplySpeaker(options: {
         const path = await piece.path.catch(() => null);
         if (path && !control.signal.aborted) {
           said += 1;
-          options.onSentence?.(piece.sentence);
+          input.onSentence(piece.sentence);
           await play(path).catch(() => {});
         }
         if (path) void unlink(path).catch(() => {});
-      } else if (finished) {
-        break;
-      } else {
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
-      }
+      } else if (finished) break;
+      else await new Promise<void>((resolve) => (wake = resolve));
     }
-
     await reading;
     for (const left of pieces.slice(next)) {
       void left.path.then((path) => (path ? unlink(path) : undefined)).catch(() => {});
     }
-    if (active === mine) {
-      active = null;
-      setSpeaking(false);
-    }
+    if (current === mine) current = null;
     if (control.signal.aborted) return "stopped";
-    if (failed && said === 0) return "failed";
+    if (failed) return failed;
     return said > 0 ? "spoken" : "unspoken";
   };
 
   return {
     say,
-    stop: () => active?.stop(),
-    speaking,
+    playingSince: () => playingSince,
+    stop: () => current?.stop(),
+    pause: () => current?.pause(),
+    resume: () => current?.resume(),
   };
 }

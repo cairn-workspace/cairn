@@ -1,7 +1,6 @@
 import {
   extractSpokenSummary,
   VOICE_CLOUD_TTS_PROVIDERS,
-  VOICE_LOCAL_TTS_MODELS,
   type VoiceCloudTtsProvider,
   type VoiceStatusResponse,
   type VoiceSynthesisRequest,
@@ -9,7 +8,7 @@ import {
 } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-import { listSecretsWithEnvValues } from '../integrations/secrets.js';
+import { openTeamSecret } from '../integrations/secrets.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { selectCapableRunner } from '../machines/transcribe-gateway.js';
 import {
@@ -66,14 +65,10 @@ function resolveTeamSecretMap(
   env: Readonly<Record<string, string | undefined>>,
 ): Map<string, string> {
   const map = new Map<string, string>();
-  for (const [k, v] of Object.entries(env)) {
-    if (typeof v === 'string' && v.trim().length > 0) map.set(k, v.trim());
-  }
-  for (const row of listSecretsWithEnvValues({ db, box: secretBox }, teamId)) {
-    if (row.projectId === null && row.kind === 'env' && typeof row.value === 'string') {
-      const trimmed = row.value.trim();
-      if (trimmed.length > 0) map.set(row.name, trimmed);
-    }
+  for (const { envKey } of Object.values(CLOUD_TTS_PROVIDER_SPECS)) {
+    const key =
+      openTeamSecret({ db, box: secretBox }, teamId, envKey)?.trim() || env[envKey]?.trim();
+    if (key) map.set(envKey, key);
   }
   return map;
 }
@@ -83,13 +78,7 @@ function resolveCloudApiKey(
   secrets: ReadonlyMap<string, string>,
 ): string | null {
   const spec = CLOUD_TTS_PROVIDER_SPECS[provider];
-  const primary = secrets.get(spec.envKey);
-  if (primary) return primary;
-  for (const key of spec.fallbackEnvKeys) {
-    const val = secrets.get(key);
-    if (val) return val;
-  }
-  return null;
+  return secrets.get(spec.envKey) ?? null;
 }
 
 function pickCloudProvider(
@@ -140,10 +129,6 @@ export function getVoiceStatus(deps: VoiceTtsServiceDeps): VoiceStatusResponse {
       defaultModel: CLOUD_TTS_PROVIDER_SPECS[provider].defaultModel,
       envKey: CLOUD_TTS_PROVIDER_SPECS[provider].envKey,
     })),
-    localModels: VOICE_LOCAL_TTS_MODELS.map((m) => ({
-      ...m,
-      languages: [...m.languages],
-    })),
     localRunners: localRunners.map((r) => ({
       machineId: r.machineId,
       machineName: r.machineName,
@@ -191,16 +176,20 @@ export async function* streamSpokenSummaryTts(
     deps.teamId,
     deps.env ?? process.env,
   );
-  const cloud = pickCloudProvider(request.provider, secrets);
-  const localSel = request.allowLocalFallback
-    ? selectLocalTtsRunner(
-        deps.db,
-        deps.machineHub,
-        deps.teamId,
-        request.preferredMachineId,
-        request.localModelId,
-      )
-    : null;
+  const cloud =
+    request.localModelId === undefined && !request.useSystem
+      ? pickCloudProvider(request.provider, secrets)
+      : null;
+  const localSel =
+    request.allowLocalFallback && !request.useSystem
+      ? selectLocalTtsRunner(
+          deps.db,
+          deps.machineHub,
+          deps.teamId,
+          request.preferredMachineId,
+          request.localModelId,
+        )
+      : null;
 
   const systemEngine =
     deps.systemTtsEngine !== undefined ? deps.systemTtsEngine : detectSystemTtsEngine();
@@ -208,7 +197,8 @@ export async function* streamSpokenSummaryTts(
     deps.systemSynthesize !== undefined
       ? deps.systemSynthesize
       : createSystemTtsSynthesizer(systemEngine);
-  const canUseSystem = request.allowLocalFallback && systemSynthesize !== null;
+  const canUseSystem =
+    (request.useSystem === true || request.allowLocalFallback) && systemSynthesize !== null;
 
   if (!cloud && !localSel && !canUseSystem) {
     const runners = listLocalTtsRunners(deps.db, deps.machineHub, deps.teamId);
@@ -217,7 +207,7 @@ export async function* streamSpokenSummaryTts(
       code: runners.length > 0 ? 'local_model_not_installed' : 'no_tts_backend',
       message:
         runners.length > 0
-          ? 'No cloud BYOK TTS key configured and no opt-in local TTS model (CosyVoice 2 / Fish Speech) is installed.'
+          ? 'No cloud BYOK TTS key configured and no opt-in local TTS model is installed.'
           : 'No cloud BYOK TTS provider configured and no local TTS runner is online.',
       fallback: runners.length > 0 ? 'local-opt-in' : 'configure-cloud-byok',
     };
@@ -232,7 +222,7 @@ export async function* streamSpokenSummaryTts(
       ? localSel.modelId
       : (systemEngine ?? 'system');
   let activeMachineId = cloud ? undefined : localSel?.runner.machineId;
-  let fallbackUsed = !cloud && (localSel !== null || canUseSystem);
+  let fallbackUsed = !cloud && !request.useSystem && (localSel !== null || canUseSystem);
 
   const synthesizeLocal = async (sentence: string): Promise<SynthesizedAudioChunk> => {
     if (!localSel || !deps.localSynthesize) {
