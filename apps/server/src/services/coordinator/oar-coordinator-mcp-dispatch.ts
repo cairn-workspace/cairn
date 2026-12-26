@@ -24,6 +24,7 @@ import {
 import { getTodoRow } from '../tasks/todo-read.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { describeDispatchOutcome, sanitizeDisplayMachineName } from './coordinator-tool-summary.js';
+import { recordTaskMergeRequest, validateCurrentTurnMergeRequest } from './merge-authority.js';
 import {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
@@ -121,7 +122,18 @@ export async function handleDispatchTask(
   const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
   const modelArg = str(args, 'model');
   const ownerModel = modelNamedByOwner(deps, modelArg, machineId);
+  const rawMergeRequestMessageId = str(args, 'mergeRequestMessageId');
+  const mergeRequestMessageId =
+    rawMergeRequestMessageId !== undefined
+      ? validateCurrentTurnMergeRequest(deps, rawMergeRequestMessageId)
+      : undefined;
   if (args.start === false) {
+    const finishRecorded = <T extends { todoId?: string }>(recorded: T): T => {
+      if (mergeRequestMessageId !== undefined && typeof recorded.todoId === 'string') {
+        recordTaskMergeRequest(deps, { todoId: recorded.todoId }, mergeRequestMessageId);
+      }
+      return recorded;
+    };
     if (targetTodoRow !== null) {
       throw new HttpError(
         400,
@@ -144,16 +156,18 @@ export async function handleDispatchTask(
         lineageTodoRow,
         { rawPrompt, rawBriefing, turnOrigin },
       );
-      return recordTodoWithoutStarting(deps, {
-        model: ownerModel,
-        prompt: resolved.storedPrompt,
-        title: title ?? lineageTodoRow.title,
-        projectId: str(args, 'projectId') ?? lineageTodoRow.projectId ?? undefined,
-        origin: resolved.origin,
-        sourceTodoId: lineageTodoRow.id,
-        decisions: resolved.inheritedDecisions,
-        userSpecAttachmentIds: resolved.inheritedUserSpecAttachmentIds,
-      });
+      return finishRecorded(
+        recordTodoWithoutStarting(deps, {
+          model: ownerModel,
+          prompt: resolved.storedPrompt,
+          title: title ?? lineageTodoRow.title,
+          projectId: str(args, 'projectId') ?? lineageTodoRow.projectId ?? undefined,
+          origin: resolved.origin,
+          sourceTodoId: lineageTodoRow.id,
+          decisions: resolved.inheritedDecisions,
+          userSpecAttachmentIds: resolved.inheritedUserSpecAttachmentIds,
+        }),
+      );
     }
     const turnOrigin = resolveDispatchTodoOrigin(deps, rawPrompt ?? rawBriefing ?? title ?? '');
     const turnRequest = turnOrigin.request;
@@ -170,25 +184,29 @@ export async function handleDispatchTask(
               request: { ...substantiveTurnRequest, briefing: rawBriefing },
             }
           : turnOrigin;
-      return recordTodoWithoutStarting(deps, {
-        model: ownerModel,
-        prompt: renderTaskText(mergedOrigin.request ?? substantiveTurnRequest),
-        title,
-        projectId: str(args, 'projectId'),
-        origin: mergedOrigin,
-      });
+      return finishRecorded(
+        recordTodoWithoutStarting(deps, {
+          model: ownerModel,
+          prompt: renderTaskText(mergedOrigin.request ?? substantiveTurnRequest),
+          title,
+          projectId: str(args, 'projectId'),
+          origin: mergedOrigin,
+        }),
+      );
     }
     const recordPrompt = rawPrompt ?? rawBriefing;
     if (recordPrompt === undefined) {
       throw new HttpError(400, 'start: false needs a prompt or briefing to record.');
     }
-    return recordTodoWithoutStarting(deps, {
-      model: ownerModel,
-      prompt: recordPrompt,
-      title,
-      projectId: str(args, 'projectId'),
-      origin: { turnOrigin: turnOrigin.turnOrigin },
-    });
+    return finishRecorded(
+      recordTodoWithoutStarting(deps, {
+        model: ownerModel,
+        prompt: recordPrompt,
+        title,
+        projectId: str(args, 'projectId'),
+        origin: { turnOrigin: turnOrigin.turnOrigin },
+      }),
+    );
   }
   const rawProjectId =
     str(args, 'projectId') ??
@@ -404,6 +422,16 @@ export async function handleDispatchTask(
     ...(inheritedDecisions.length > 0 ? { inheritedDecisions } : {}),
     ...(inheritedUserSpecAttachmentIds.length > 0 ? { inheritedUserSpecAttachmentIds } : {}),
   });
+  if (mergeRequestMessageId !== undefined) {
+    recordTaskMergeRequest(
+      deps,
+      {
+        sessionId: dispatched.workerSessionId,
+        ...(linkedTodo !== null ? { todoId: linkedTodo.id } : {}),
+      },
+      mergeRequestMessageId,
+    );
+  }
   const todoResult =
     linkedTodo !== null
       ? {

@@ -371,7 +371,7 @@ function sessionIsBusy(deps: OarWorkerDispatchDeps, sessionId: string, status: s
 export function startOarSessionShip(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-  confirmed?: { headSha: string },
+  confirmed?: { headSha?: string; ownerMessageId?: string },
 ): { shipId: string; queued: boolean; ahead: number } {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
@@ -386,7 +386,7 @@ export function startOarSessionShip(
 
   const shipId = `ship_${newRecordId()}`;
   const { shipSpec, targetBranch, projectId, headSha } = shipPlanOf(deps, sessionId, shipId);
-  if (confirmed !== undefined && confirmed.headSha !== headSha) {
+  if (confirmed?.headSha !== undefined && confirmed.headSha !== headSha) {
     throwShipConflict('head-moved', 'The task has newer commits than the ones confirmed.');
   }
   const at = mergeQueueEntries(deps.db, deps.teamId, projectId).reduce(
@@ -397,7 +397,14 @@ export function startOarSessionShip(
     deps.db
       .update(session)
       .set({
-        ship: taskShipSchema.parse({ state: 'queued', target: targetBranch, at }),
+        ship: taskShipSchema.parse({
+          state: 'queued',
+          target: targetBranch,
+          ...(confirmed?.ownerMessageId !== undefined
+            ? { ownerMessageId: confirmed.ownerMessageId }
+            : {}),
+          at,
+        }),
         updatedAt: at,
       })
       .where(eq(session.id, sessionId))
@@ -504,10 +511,20 @@ function startQueueTurn(deps: OarWorkerDispatchDeps, sessionId: string): boolean
     endMerge(deps, sessionId);
     return false;
   }
+  const prevOwnerMessageId = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get()?.ship?.ownerMessageId;
   deps.db
     .update(session)
     .set({
-      ship: taskShipSchema.parse({ state: 'shipping', target: targetBranch, at: nowMs() }),
+      ship: taskShipSchema.parse({
+        state: 'shipping',
+        target: targetBranch,
+        ...(prevOwnerMessageId !== undefined ? { ownerMessageId: prevOwnerMessageId } : {}),
+        at: nowMs(),
+      }),
       updatedAt: nowMs(),
     })
     .where(eq(session.id, sessionId))
@@ -749,6 +766,9 @@ function settleStoppedMerge(deps: OarWorkerDispatchDeps, sessionId: string): boo
         taskShipSchema.parse({
           state: 'failed',
           ...(row.ship.target !== undefined ? { target: row.ship.target } : {}),
+          ...(row.ship.ownerMessageId !== undefined
+            ? { ownerMessageId: row.ship.ownerMessageId }
+            : {}),
           reason: SHIP_TURN_STOPPED,
           at: nowMs(),
         }),
@@ -930,9 +950,13 @@ export function settleOarSessionShipIfPending(input: {
     }
   }
 
+  const finalShip =
+    row.ship.ownerMessageId !== undefined && settled.ownerMessageId === undefined
+      ? taskShipSchema.parse({ ...settled, ownerMessageId: row.ship.ownerMessageId })
+      : settled;
   input.db
     .update(session)
-    .set({ ship: settled, updatedAt: at })
+    .set({ ship: finalShip, updatedAt: at })
     .where(eq(session.id, input.sessionId))
     .run();
   if (metadata !== null) {
@@ -943,5 +967,5 @@ export function settleOarSessionShipIfPending(input: {
   }
 
   publishLinkedTodoForSession(input.db, input.hub, input.sessionId);
-  return settled;
+  return finalShip;
 }

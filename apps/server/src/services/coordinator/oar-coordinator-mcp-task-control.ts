@@ -13,6 +13,12 @@ import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-shi
 import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import {
+  recordTaskMergeRequest,
+  requestMergeConfirmationCard,
+  resolveAuthorizedMergeOwnerMessage,
+  validateCurrentTurnMergeRequest,
+} from './merge-authority.js';
+import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
   resolveCoordinatorMachineName,
@@ -132,6 +138,11 @@ export async function handleSteerTask(
     .get();
   if (!row) throw notFound(`OAR session ${targetSessionId}`);
   const clientMessageId = str(args, 'clientMessageId');
+  const rawMergeRequestMessageId = str(args, 'mergeRequestMessageId');
+  const mergeRequestMessageId =
+    rawMergeRequestMessageId !== undefined
+      ? validateCurrentTurnMergeRequest(deps, rawMergeRequestMessageId)
+      : undefined;
 
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
@@ -165,6 +176,16 @@ export async function handleSteerTask(
       ),
     )
     .get();
+  if (mergeRequestMessageId !== undefined) {
+    recordTaskMergeRequest(
+      deps,
+      {
+        sessionId: targetSessionId,
+        ...(target.todoId !== undefined ? { todoId: target.todoId } : {}),
+      },
+      mergeRequestMessageId,
+    );
+  }
   reopenSteeredTodo(targetSessionId);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId, target.todoId);
   const machineId = freshRow?.machineId ?? row.machineId;
@@ -220,7 +241,17 @@ export async function handleShipTask(
   const { dispatchDeps, reopenSteeredTodo } = runtime;
   const targetSessionId = str(args, 'sessionId');
   if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
-  const result = startOarSessionShip(dispatchDeps, targetSessionId);
+  const authorizedOwnerMessageId = resolveAuthorizedMergeOwnerMessage(
+    deps,
+    targetSessionId,
+    str(args, 'ownerMessageId'),
+  );
+  if (authorizedOwnerMessageId === null) {
+    return requestMergeConfirmationCard(deps, dispatchDeps, targetSessionId);
+  }
+  const result = startOarSessionShip(dispatchDeps, targetSessionId, {
+    ownerMessageId: authorizedOwnerMessageId,
+  });
   if (!result.queued) reopenSteeredTodo(targetSessionId);
   restoreChiefWatchForWorkerSession(
     { db: deps.db },
@@ -232,6 +263,7 @@ export async function handleShipTask(
     ok: true,
     shipId: result.shipId,
     sessionId: targetSessionId,
+    ownerMessageId: authorizedOwnerMessageId,
     queued: result.queued,
     ...(linkedTask ?? {}),
     summary: result.queued

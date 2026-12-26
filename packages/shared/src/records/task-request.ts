@@ -81,6 +81,7 @@ export const taskRequestSchema = z.object({
   titleSource: z.enum(['owner', 'third-party', 'worker', 'coordinator']),
   titleSourceRef: z.string().nullable(),
   briefing: z.string().trim().min(1).max(TASK_BRIEFING_MAX_CHARS).optional(),
+  mergeRequestMessageId: z.string().min(1).max(256).optional(),
 });
 export type TaskRequest = z.infer<typeof taskRequestSchema>;
 

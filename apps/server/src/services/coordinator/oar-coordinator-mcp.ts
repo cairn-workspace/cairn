@@ -221,6 +221,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               'Default true. Pass false only when the owner asks to record the task for later without running it now (e.g. "先记下来，先别开始"): the task is saved under Up next with no Worker. Start it later with dispatch_task and its todoId.',
           },
           ...DISPATCH_SCOPE_TOOL_PROPERTIES,
+          mergeRequestMessageId: {
+            type: 'string',
+            description:
+              'Optional owner message ID from the current turn when the owner explicitly asked to merge this task once done.',
+          },
           clientMessageId: { type: 'string' },
         },
         required: [],
@@ -242,6 +247,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Instruction or owner follow-up text. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
           },
+          mergeRequestMessageId: {
+            type: 'string',
+            description:
+              'Optional owner message ID from the current turn when the owner explicitly asked to merge this task once done.',
+          },
           clientMessageId: { type: 'string' },
         },
         required: ['text'],
@@ -252,11 +262,16 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.shipTask,
       description:
-        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). Use this whenever the owner asks to merge/ship a completed task.',
+        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). Pass ownerMessageId citing the owner message that asked to merge (in the current turn or recorded on this task via dispatch_task/steer_task); without a verified owner message, Cairn shows the merge confirmation card instead of merging immediately.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
+          ownerMessageId: {
+            type: 'string',
+            description:
+              'Owner message ID from this conversation authorizing the merge (either from the current turn or recorded on the task).',
+          },
         },
         required: ['sessionId'],
         additionalProperties: false,

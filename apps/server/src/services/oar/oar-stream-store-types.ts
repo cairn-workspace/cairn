@@ -180,6 +180,7 @@ export const oarSessionStreamMetadataSchema = z.object({
     .array(z.object({ text: z.string(), at: z.number().int().nonnegative() }))
     .optional(),
   parkedFollowupIds: z.array(z.string()).optional(),
+  mergeRequestMessageId: z.string().min(1).max(256).nullable().optional(),
   pendingShip: oarWorkerShipSpecSchema
     .extend({
       startedAt: z.number().int().nonnegative(),
