@@ -143,6 +143,10 @@ export function noteConfirmedQuotaLimitOnAppend(
     .where(and(eq(machine.id, input.row.machineId), eq(machine.teamId, input.row.teamId)))
     .get();
   const caps = parseStoredCapabilities(machineRow?.capabilities);
+  const vendorAccounts = caps?.accounts?.[vendor]?.accounts ?? [];
+  if (vendorAccounts.length <= 1) {
+    return { handledByAutomaticSwitch: false };
+  }
   const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
   pendingAutomaticSwitches.set(key, {
     sessionId: input.row.id,
@@ -236,8 +240,24 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         vendor,
       ),
       baselineSettingDisableSeq: currentSettingDisableSeq(input.row.teamId),
-      resetsAt: null,
-      errorPayload: { failure: 'rate_limited', reason: 'rate limited' },
+      ...(() => {
+        const errorRecord = [...input.store.readAll(input.row.id)]
+          .reverse()
+          .find(
+            (rec) =>
+              rec.kind === 'error' && typeof rec.payload === 'object' && rec.payload !== null,
+          );
+        const errorPayload =
+          errorRecord !== undefined &&
+          typeof errorRecord.payload === 'object' &&
+          errorRecord.payload !== null
+            ? (errorRecord.payload as Record<string, unknown>)
+            : { failure: 'rate_limited', reason: 'rate limited' };
+        return {
+          resetsAt: quotaHoldResetAt(errorPayload, nowMs()),
+          errorPayload,
+        };
+      })(),
     };
   }
 

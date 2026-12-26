@@ -69,7 +69,7 @@ async function reportStatus(
 }
 
 describe('s125 automatic account switching (Orca model)', () => {
-  test('team setting automaticAccountSwitching defaults to false and updates via PATCH /api/teams/:id', async () => {
+  test('team setting automaticAccountSwitching defaults to true and updates via PATCH /api/teams/:id', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
 
@@ -78,7 +78,7 @@ describe('s125 automatic account switching (Orca model)', () => {
     const instBody = (await instRes.json()) as {
       instance: { automaticAccountSwitching?: boolean };
     };
-    expect(instBody.instance.automaticAccountSwitching).toBe(false);
+    expect(instBody.instance.automaticAccountSwitching).toBe(true);
 
     const badRes = await s.app.request(`/api/teams/${s.team.id}`, {
       method: 'PATCH',
@@ -86,6 +86,20 @@ describe('s125 automatic account switching (Orca model)', () => {
       body: JSON.stringify({ automaticAccountSwitching: 'yes' }),
     });
     expect(badRes.status).toBe(400);
+
+    const disableRes = await s.app.request(`/api/teams/${s.team.id}`, {
+      method: 'PATCH',
+      headers: ownerHeaders(),
+      body: JSON.stringify({ automaticAccountSwitching: false }),
+    });
+    expect(disableRes.status).toBe(200);
+    const disabledTeam = (await disableRes.json()) as { automaticAccountSwitching?: boolean };
+    expect(disabledTeam.automaticAccountSwitching).toBe(false);
+
+    const teamsRes = await s.app.request('/api/teams', { headers: ownerHeaders() });
+    expect(teamsRes.status).toBe(200);
+    const teams = (await teamsRes.json()) as Array<{ automaticAccountSwitching?: boolean }>;
+    expect(teams[0]?.automaticAccountSwitching).toBe(false);
 
     const enableRes = await s.app.request(`/api/teams/${s.team.id}`, {
       method: 'PATCH',
@@ -95,16 +109,17 @@ describe('s125 automatic account switching (Orca model)', () => {
     expect(enableRes.status).toBe(200);
     const enabledTeam = (await enableRes.json()) as { automaticAccountSwitching?: boolean };
     expect(enabledTeam.automaticAccountSwitching).toBe(true);
-
-    const teamsRes = await s.app.request('/api/teams', { headers: ownerHeaders() });
-    expect(teamsRes.status).toBe(200);
-    const teams = (await teamsRes.json()) as Array<{ automaticAccountSwitching?: boolean }>;
-    expect(teams[0]?.automaticAccountSwitching).toBe(true);
   });
 
   test('with automaticAccountSwitching off, confirmed 429 parks session as rate_limited without switching accounts', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
+    const offRes = await s.app.request(`/api/teams/${s.team.id}`, {
+      method: 'PATCH',
+      headers: ownerHeaders(),
+      body: JSON.stringify({ automaticAccountSwitching: false }),
+    });
+    expect(offRes.status).toBe(200);
 
     const machineId = insertMachine(s, { name: 'tw-dev' });
     const token = machineToken(s, machineId);

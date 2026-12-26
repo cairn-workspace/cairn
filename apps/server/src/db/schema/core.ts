@@ -52,7 +52,7 @@ export const team = sqliteTable('team', {
   providerOrder: json<string[]>('providerOrder'),
   subscriptionModels: json<StoredSubscriptionModels>('subscriptionModels'),
   accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
-  automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
+  automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(true),
   desiredHarnessVersions: json<DesiredHarnessVersions | null>('desiredHarnessVersions'),
   agentToolGroups: json<Partial<Record<AgentToolGroupId, boolean>> | null>('agentToolGroups'),
   gitBranchPrefix: text('gitBranchPrefix').notNull().default('cairn'),
