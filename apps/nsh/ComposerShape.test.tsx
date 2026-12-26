@@ -98,12 +98,12 @@ const openComposerApp = (width: number, height = 820) =>
     } as never,
   });
 
-test("wide composer starts as a 46px pill, expands on long single-line input without losing text, and collapses back", async () => {
+test("wide composer starts as a 38px pill, expands on long single-line input without losing text, and collapses back", async () => {
   const app = await openComposerApp(1280);
   await app.waitFor("composer-input");
   await app.waitUntil(() => app.layout("composer-bar") !== null);
 
-  expect(Math.round(app.layout("composer-bar")!.height)).toBe(46);
+  expect(Math.round(app.layout("composer-bar")!.height)).toBe(38);
 
   const longText = "请帮我详细检查主输入框在宽屏和窄屏之间的自动切换逻辑以及语音按钮兼容性测试";
   await app.type("composer-input", longText);
@@ -112,14 +112,14 @@ test("wide composer starts as a 46px pill, expands on long single-line input wit
 
   await app.clear("composer-input");
   await app.type("composer-input", "收到");
-  await app.waitUntil(() => Math.round(app.layout("composer-bar")?.height ?? 0) === 46);
+  await app.waitUntil(() => Math.round(app.layout("composer-bar")?.height ?? 0) === 38);
   expect(app.value("composer-input")).toBe("收到");
 });
 
-test("center pane transitions between 46px pill and two-row rectangle when window shrinks and grows", async () => {
+test("center pane transitions between 38px pill and two-row rectangle when window shrinks and grows", async () => {
   const app = await openComposerApp(1280);
   await app.waitFor("composer-input");
-  await app.waitUntil(() => Math.round(app.layout("composer-bar")?.height ?? 0) === 46);
+  await app.waitUntil(() => Math.round(app.layout("composer-bar")?.height ?? 0) === 38);
 
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
@@ -129,5 +129,5 @@ test("center pane transitions between 46px pill and two-row rectangle when windo
   await app.waitUntil(() => (app.layout("composer-bar")?.height ?? 0) > 60);
 
   await app.setViewport(1280, 820);
-  await app.waitUntil(() => Math.round(app.layout("composer-bar")?.height ?? 0) === 46);
+  await app.waitUntil(() => Math.round(app.layout("composer-bar")?.height ?? 0) === 38);
 });
