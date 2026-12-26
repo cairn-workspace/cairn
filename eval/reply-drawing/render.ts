@@ -71,6 +71,7 @@ export type DrawingFault =
   | 'network'
   | 'too-wide'
   | 'low-contrast'
+  | 'text-size'
   | 'dead-control'
   | 'no-control';
 
@@ -79,7 +80,14 @@ export interface DrawingCheck {
   readonly text: string;
 }
 
+const WORDS = `const wordsOf = () => {
+  const copy = document.body.cloneNode(true);
+  copy.querySelectorAll('script,style').forEach((el) => el.remove());
+  return [...copy.querySelectorAll('*')].map((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(' ')).filter(Boolean).join('\\n');
+};`;
+
 const MEASURE = `(() => {
+  ${WORDS}
   const rgba = (value) => {
     const m = /rgba?\\(([^)]+)\\)/.exec(value);
     if (!m) return null;
@@ -111,24 +119,28 @@ const MEASURE = `(() => {
     const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
     if (ratio < 3) faint.push(words.slice(0, 16) + ' ' + ratio.toFixed(1));
   }
-  const copy = document.body.cloneNode(true);
-  copy.querySelectorAll('script,style').forEach((el) => el.remove());
+  const sizes = [...document.querySelectorAll('svg text')].filter((el) => el.textContent.trim() && el.getBoundingClientRect().width).map((el) => {
+    const m = el.getScreenCTM();
+    return [parseFloat(getComputedStyle(el).fontSize) * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)), el.textContent.trim().slice(0, 12)];
+  }).filter(([size]) => size < 8.5 || size > 18).map(([size, words]) => words + ' ' + size.toFixed(1) + ' px');
   const pictured = [...document.querySelectorAll('svg,canvas')].some((el) => el.getBoundingClientRect().height > 12);
   return {
     height: document.body.getBoundingClientRect().height,
     wide: document.documentElement.scrollWidth - innerWidth,
-    text: [...copy.querySelectorAll('*')].map((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(' ')).filter(Boolean).join('\\n'),
-    pictured, faint,
+    text: wordsOf(),
+    pictured, faint, sizes,
   };
 })()`;
 
 const PRESS = `(() => {
+  ${WORDS}
   const state = () => [...document.body.querySelectorAll('*')].filter((el) => !el.matches('script,style,input'))
     .map((el) => [...el.attributes].map((a) => a.name + a.value).join() + [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')).join('|');
   const buttons = [...document.querySelectorAll('button:not([disabled]),[role=switch],[role=tab],summary,input[type=checkbox],input[type=radio]')].filter((el) => el.getBoundingClientRect().width);
   const ranges = [...document.querySelectorAll('input[type=range]')];
   let moved = 0;
-  for (const el of buttons) { const before = state(); el.click(); if (state() !== before) moved += 1; }
+  const words = [];
+  for (const el of buttons) { const before = state(); el.click(); if (state() !== before) moved += 1; words.push(wordsOf()); }
   for (const el of ranges) {
     const before = state();
     el.value = String((Number(el.min || 0) + Number(el.max || 100)) / 2 + Number(el.step || 1));
@@ -136,7 +148,7 @@ const PRESS = `(() => {
     el.dispatchEvent(new Event('change', { bubbles: true }));
     if (state() !== before) moved += 1;
   }
-  return { controls: buttons.length + ranges.length, moved };
+  return { controls: buttons.length + ranges.length, moved, text: words.join('\\n') };
 })()`;
 
 export async function checkDrawing(
@@ -174,6 +186,7 @@ export async function checkDrawing(
           text: string;
           pictured: boolean;
           faint: string[];
+          sizes: string[];
         };
         if (width === 720 && theme === 'light') text = seen.text;
         if (seen.height < 40 || (seen.text === '' && !seen.pictured))
@@ -184,12 +197,22 @@ export async function checkDrawing(
             fault: 'low-contrast',
             detail: `${at}: ${seen.faint.slice(0, 3).join('; ')}`,
           });
+        if (seen.sizes.length > 0)
+          faults.push({
+            fault: 'text-size',
+            detail: `${at}: ${seen.sizes.slice(0, 3).join('; ')}`,
+          });
         if (options.shot !== undefined && (width === 720 || theme === 'light')) {
           mkdirSync(dirname(options.shot), { recursive: true });
           await page.screenshot({ path: `${options.shot}-${theme}-${width}.png`, fullPage: true });
         }
         if (theme === 'light' && width === 720) {
-          const pressed = (await page.evaluate(PRESS)) as { controls: number; moved: number };
+          const pressed = (await page.evaluate(PRESS)) as {
+            controls: number;
+            moved: number;
+            text: string;
+          };
+          text += `\n${pressed.text}`;
           if (pressed.controls > 0 && pressed.moved === 0)
             faults.push({ fault: 'dead-control', detail: `${pressed.controls} do nothing` });
           if (options.control === true && pressed.controls === 0)

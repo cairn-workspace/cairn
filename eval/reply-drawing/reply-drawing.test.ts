@@ -70,6 +70,9 @@ describe('reply drawing eval', () => {
         const grade = (reply: string, testCase: DrawingCase = wanted): Promise<DrawingGrade> =>
           gradeReply(testCase, reply, browser);
         expect(await grade(inReply(SOUND))).toEqual({ drew: true, choice: 'right', faults: [] });
+        const tab =
+          '<p>One</p><p>more words</p><button onclick="this.previousElementSibling.textContent=\'205\'">Next</button>';
+        expect((await grade(inReply(tab))).faults).toEqual([]);
         expect((await grade('Frankfurt, 205')).choice).toBe('missed');
         expect((await grade(inReply(SOUND), { ...wanted, expect: 'text' })).choice).toBe(
           'needless',
@@ -81,6 +84,10 @@ describe('reply drawing eval', () => {
           [`${SOUND}<div style="width:900px">wide</div>`, 'too-wide'],
           [`${SOUND}<p style="color:#ececec">faint</p>`, 'low-contrast'],
           ['<p>205</p><p>more</p><button>Nothing</button>', 'dead-control'],
+          [
+            `${SOUND}<svg viewBox="0 0 200 40"><text x="0" y="20" font-size="14">big</text></svg>`,
+            'text-size',
+          ],
           ['<p>204</p><p>more words here</p>', 'fact-missing'],
         ];
         for (const [html, fault] of broken) {
