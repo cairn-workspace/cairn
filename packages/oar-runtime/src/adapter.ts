@@ -1,74 +1,36 @@
-import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import {
-  acpToolCallBudgetMs,
-  isFastModeServiceTier,
-  redactSecrets,
-  type StreamRecordInput,
-} from '@cairn/shared';
+import { redactSecrets, type StreamRecordInput } from '@cairn/shared';
 import { runBestEffort, runBestEffortSync } from './adapter-cleanup.js';
 import {
-  CAIRN_WORKER_DELIVERY_INSTRUCTIONS,
   createOarRuntimeClientFor,
   createOarWorkerLifecycle,
   type OarRuntimeClient,
   type OarRuntimeSession,
   type OarWorkerInput,
   OarWorkerInputSource,
-  oarWorkerSessionHandle,
   runtimeInputIdForClientMessage,
 } from './adapter-control.js';
 import {
-  classifyOarSessionError,
-  DEFAULT_OAR_STALL_AFTER_MS,
-  filterConflictingStdioMcpServers,
   forwardOarWorkerInputs,
   messageOf,
   type OarWorkerAdapterOptions,
-  type OarWorkerHostToolsLive,
   type OarWorkerRunInput,
   type OarWorkerRunResult,
-  openOarRuntimeSession,
   raceTerminal,
   reportStatusWithRetry,
-  retryTransientRuntimeOpen,
   type TerminalState,
-  type TransientOpenRetryOptions,
   turnFailureMessage,
   unavailableInstallationMessage,
-  verifierDisallowedToolsForRuntime,
 } from './adapter-helpers.js';
+import { setupAdapterHostBridge } from './adapter-host-bridge.js';
+import { openAndBindAdapterLifecycle } from './adapter-lifecycle-open.js';
+import { attachSessionStreamObserver } from './adapter-stream-observer.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
-import {
-  buildCredentialFreeMcpServers,
-  buildHostToolsBridgeMcpServer,
-  type HostToolDefinition,
-  type HostToolsBridge,
-  type HttpHostToolsBridge,
-  startHostToolsBridge,
-  startHttpHostToolsBridge,
-  supportsHttpMcpHostTools,
-} from './mcp.js';
-import { CLAUDE_CODE_CLIENT_NAME } from './mcp-tool-economy.js';
+import type { HostToolsBridge, HttpHostToolsBridge } from './mcp.js';
 import { outputLimitStop } from './output-limit.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
-import {
-  type McpStartupStatus,
-  mcpStartupOf,
-  observeStalls,
-  openVoyage,
-  type RawEvent,
-  type Session,
-  type VoyageRecorder,
-} from './runtimes.js';
-import { oarWorkerSessionOptions } from './session-options.js';
-import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/index.js';
-import { type LazyStdioMcp, lazyStdioMcp } from './stdio-mcp-proxy.js';
-import {
-  classifyOarFailureClass,
-  mapOarRawEvent,
-  type OarStreamRecordPart,
-} from './stream-mapper.js';
+import type { RawEvent, VoyageRecorder } from './runtimes.js';
+import type { LazyStdioMcp } from './stdio-mcp-proxy.js';
+import { classifyOarFailureClass, type OarStreamRecordPart } from './stream-mapper.js';
 
 export {
   buildCredentialFreeMcpServers,
@@ -382,358 +344,38 @@ export async function runOarWorkerSession(
     if (installation.kind !== 'available') {
       throw new Error(unavailableInstallationMessage(installation, runtime));
     }
-    const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
-    const bridgeOptions = options.hostToolsBridge;
-    if (bridgeOptions !== undefined) {
-      const live: OarWorkerHostToolsLive = {
-        runEpoch: () => lifecycle?.runEpoch ?? input.runEpoch,
-        isClosed: () => options.control?.closed === true,
-        onSessionClosed: () => {
-          void options.control?.stopClosed();
-        },
-        onDispose: (cleanup) => {
-          hostToolsCleanups.push(cleanup);
-        },
-      };
-      const baseTools =
-        (await bridgeOptions.createTools?.(resolvedInput, live)) ?? bridgeOptions.tools ?? [];
-      const stdioSpecs =
-        options.resolveStdioMcpServers !== undefined
-          ? await options.resolveStdioMcpServers({
-              sessionId: resolvedInput.sessionId,
-              runEpoch: resolvedInput.runEpoch,
-            })
-          : [];
-      const rawRuntimeKey =
-        runtime === 'acp' && typeof resolvedInput.model === 'string'
-          ? (resolvedInput.model.split('/')[0] ?? '')
-          : runtime;
-      const toolCallBudgetMs = acpToolCallBudgetMs(rawRuntimeKey);
-      const allowedStdioSpecs = filterConflictingStdioMcpServers(baseTools, stdioSpecs);
-      stdioMcpServers.push(
-        ...allowedStdioSpecs.map((spec) =>
-          lazyStdioMcp(spec, toolCallBudgetMs !== null ? { callTimeoutMs: toolCallBudgetMs } : {}),
-        ),
-      );
-      const extraTools = stdioMcpServers.flatMap((server) => server.tools);
-      const hostTools = extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;
-      const bridgeInstructions =
-        bridgeOptions.instructions ??
-        `${CAIRN_BUILTIN_SKILL_INSTRUCTIONS}\n\n${CAIRN_WORKER_DELIVERY_INSTRUCTIONS}`;
-      const bridgeAcl =
-        input.secretNames !== undefined
-          ? { acl: { allowedSecretNames: new Set(input.secretNames) } }
-          : {};
-      if (supportsHttpMcpHostTools(runtime) && bridgeOptions.forceStdioBridge !== true) {
-        const httpBridge = await startHttpHostToolsBridge({
-          tools: hostTools,
-          instructions: bridgeInstructions,
-          clientName: runtime === 'claude' ? CLAUDE_CODE_CLIENT_NAME : undefined,
-          ...bridgeAcl,
-          ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
-          ...(bridgeOptions.serverName !== undefined
-            ? { serverName: bridgeOptions.serverName }
-            : {}),
-        });
-        hostToolsBridge = httpBridge;
-        mcpServers.push(httpBridge.server);
-      } else {
-        const unixBridge = await startHostToolsBridge({
-          directory: bridgeOptions.directory,
-          sessionId: input.sessionId,
-          tools: hostTools,
-          instructions: bridgeInstructions,
-          ...bridgeAcl,
-          ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
-          ...(bridgeOptions.serverName !== undefined
-            ? { serverName: bridgeOptions.serverName }
-            : {}),
-        });
-        hostToolsBridge = unixBridge;
-        mcpServers.push(
-          buildHostToolsBridgeMcpServer({
-            runnerCommand: bridgeOptions.runnerCommand,
-            ...(bridgeOptions.runnerArgs !== undefined
-              ? { runnerArgs: bridgeOptions.runnerArgs }
-              : {}),
-            socketPath: unixBridge.socketPath,
-            ...(bridgeOptions.serverName !== undefined ? { name: bridgeOptions.serverName } : {}),
-          }),
-        );
-      }
-      const bridge = hostToolsBridge;
-      const uncataloged = stdioMcpServers.filter((server) => server.tools.length === 0);
-      if (uncataloged.length > 0) {
-        void Promise.allSettled(uncataloged.map((server) => server.discover())).then((results) => {
-          const failed = new Map<string, McpStartupStatus>();
-          const discovered: HostToolDefinition[] = [];
-          results.forEach((result, index) => {
-            if (result.status === 'fulfilled') discovered.push(...result.value);
-            else failed.set(uncataloged[index]?.slug ?? 'unknown', 'failed');
-          });
-          if (failed.size > 0) options.onMcpStartupFailure?.(failed);
-          if (discovered.length > 0) {
-            void bridge.setTools([...hostTools, ...discovered]).catch(() => {});
-          }
-        });
-      }
-    }
-    const runtimeEnv =
-      options.resolveRuntimeEnv !== undefined
-        ? await options.resolveRuntimeEnv({
-            runtime,
-            accountId: resolvedInput.accountId,
-            sessionId: resolvedInput.sessionId,
-            runEpoch: resolvedInput.runEpoch,
-            ...(resolvedInput.env !== undefined ? { dispatchedEnv: resolvedInput.env } : {}),
-          })
-        : undefined;
-    const mergedEnv =
-      resolvedInput.env !== undefined || runtimeEnv !== undefined
-        ? { ...resolvedInput.env, ...runtimeEnv }
-        : undefined;
-    const isVerifierRole = resolvedInput.role === 'verifier';
-    const verifierPlan = isVerifierRole
-      ? verifierDisallowedToolsForRuntime(
-          runtime,
-          resolvedInput.disallowedTools,
-          options.createClient === undefined,
-        )
-      : undefined;
-    if (verifierPlan?.preDroppedReason !== undefined) {
-      openDropParts.push({
-        at: Date.now(),
-        kind: 'lifecycle',
-        payload: {
-          event: 'session_option_unsupported',
-          option: 'disallowedTools',
-          reason: verifierPlan.preDroppedReason,
-        },
-      });
-    }
-    const verifierDisallowed = isVerifierRole
-      ? verifierPlan?.disallowedTools
-      : resolvedInput.disallowedTools;
-    const { disallowedTools: _rawDisallowedTools, ...resolvedWithoutDisallowed } = resolvedInput;
-    const sessionOptions = oarWorkerSessionOptions(
-      {
-        ...resolvedWithoutDisallowed,
-        ...(verifierDisallowed !== undefined ? { disallowedTools: verifierDisallowed } : {}),
-        runtime,
-        ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
-        onOpenStep: (step) => {
-          openDropParts.push({
-            at: Date.now(),
-            kind: 'lifecycle',
-            payload: {
-              event: 'open_step',
-              seq: step.seq,
-              method: step.method,
-              durationMs: step.durationMs,
-              outcome: step.outcome,
-              ...(step.timeoutMs !== undefined ? { timeoutMs: step.timeoutMs } : {}),
-              ...(step.errorClass !== undefined ? { errorClass: step.errorClass } : {}),
-              ...(step.rpcMs !== undefined ? { rpcMs: step.rpcMs } : {}),
-              ...(step.confirmationMs !== undefined ? { confirmationMs: step.confirmationMs } : {}),
-            },
-          });
-          options.onOpenStep?.(step);
-        },
-      },
-      mcpServers,
-    );
-    if (sessionOptions.serviceTier !== undefined) {
-      openDropParts.push({
-        at: Date.now(),
-        kind: 'lifecycle',
-        payload: {
-          event: 'service_tier_configured',
-          serviceTier: sessionOptions.serviceTier,
-          fastMode: isFastModeServiceTier(sessionOptions.serviceTier),
-          ...(resolvedInput.model !== undefined ? { model: resolvedInput.model } : {}),
-        },
-      });
-    }
-    // Bind the opened runtime to the 3-stage lifecycle. Without a persisted snapshot this is a
-    // fresh epoch-1 worker; with one it restores the epoch/watermark and re-enters rather than
-    // cold-starting. The opened session is authoritative only when it carries the persisted id.
-    let resumedSession: OarRuntimeSession | undefined;
-    const binding = options.lifecycle;
-    // The adapter-level reopen/state lookup are context-bound; strip them before handing the
-    // remaining options to the low-level lifecycle binder.
-    const { reopenSession, stateForSession, unackedBufferFor, unackedSpoolFor, ...bindingOptions } =
-      binding ?? {};
-    // A daemon-wide adapter restores each session from its own durable snapshot; an explicit
-    // `persistedState` still wins for callers that inject one directly.
-    const persistedState = binding?.persistedState ?? stateForSession?.(input.sessionId);
-    // Only the server allocates epochs. Adopt the dispatched epoch; a restored snapshot only
-    // keeps its oarSeq high-water mark when it describes that same epoch. A new epoch starts
-    // its epoch-local sequence at zero.
-    const initialEpoch = binding?.initialEpoch ?? input.runEpoch;
-    const restoresSameEpoch =
-      persistedState !== undefined && persistedState.runEpoch === initialEpoch;
-    const restoredUnacked =
-      binding?.unackedBuffer ??
-      (unackedBufferFor?.(input.sessionId) ?? []).filter(
-        (record) => record.runEpoch === initialEpoch,
-      );
-
-    const isNewEpochAfterDisposed =
-      persistedState !== undefined &&
-      (persistedState.phase === 'disposed' || persistedState.cleanupPending === true) &&
-      initialEpoch > persistedState.runEpoch;
-
-    const canDirectResumeDisposed =
-      isNewEpochAfterDisposed &&
-      persistedState.nativeSessionId !== '' &&
-      reopenSession !== undefined;
-
-    let preCleanedDisposedDescendants = false;
-    if (
-      isNewEpochAfterDisposed &&
-      persistedState.cleanupPending !== false &&
-      persistedState.nativeSessionId !== ''
-    ) {
-      await bindingOptions.cleanupDescendants?.(persistedState.nativeSessionId);
-      preCleanedDisposedDescendants = true;
-    }
-
-    const openRetryOptions: TransientOpenRetryOptions = {
-      ...(options.retryBaseMs !== undefined ? { retryBaseMs: options.retryBaseMs } : {}),
-      ...(options.retryMaxMs !== undefined ? { retryMaxMs: options.retryMaxMs } : {}),
-      ...(options.sleep !== undefined ? { sleep: options.sleep } : {}),
-      isAborted: () => options.control?.terminalState !== undefined,
-    };
-    let directResumed = false;
-    let coldFallbackForNewEpoch = false;
-    if (canDirectResumeDisposed) {
-      try {
-        openedSession = await retryTransientRuntimeOpen(
-          () =>
-            reopenSession(persistedState.nativeSessionId, {
-              client,
-              installation,
-              sessionOptions,
-              input,
-            }),
-          openRetryOptions,
-        );
-        resumedSession = openedSession;
-        directResumed = true;
-      } catch (resumeError) {
-        const classified = classifyOarSessionError(resumeError);
-        if (!classified.recoverableByColdOpen) {
-          throw resumeError;
-        }
-        // Native transcript may be missing/archived/wrong-cwd; record structured reason and cold-open.
-        openDropParts.push({
-          at: Date.now(),
-          kind: 'lifecycle',
-          payload: {
-            event: 'resume_fallback',
-            code: classified.code,
-            ...(classified.reason !== undefined ? { reason: classified.reason } : {}),
-            message: classified.message,
-          },
-        });
-        openedSession = await openOarRuntimeSession(
-          client,
-          installation,
-          sessionOptions,
-          (parts) => {
-            openDropParts.push(...parts);
-            for (const part of parts) {
-              if ((part.payload as { option?: unknown }).option === 'disallowedTools') {
-                delete (sessionOptions as { disallowedTools?: unknown }).disallowedTools;
-              }
-            }
-          },
-          { allowRefusedDisallowedTools: isVerifierRole, retry: openRetryOptions },
-        );
-        coldFallbackForNewEpoch = true;
-      }
-    } else {
-      openedSession = await openOarRuntimeSession(
-        client,
-        installation,
-        sessionOptions,
-        (parts) => {
-          openDropParts.push(...parts);
-          for (const part of parts) {
-            if ((part.payload as { option?: unknown }).option === 'disallowedTools') {
-              delete (sessionOptions as { disallowedTools?: unknown }).disallowedTools;
-            }
-          }
-        },
-        { allowRefusedDisallowedTools: isVerifierRole, retry: openRetryOptions },
-      );
-      if (isNewEpochAfterDisposed && reopenSession === undefined) {
-        coldFallbackForNewEpoch = true;
-      }
-    }
-
-    lifecycle = createOarWorkerLifecycle(openedSession, {
-      ...bindingOptions,
-      onTransition: (transition) => {
-        bindingOptions.onTransition?.(transition);
-        if (transition.to === 'disposed') resolveWarmExpired();
-      },
-      ...(persistedState !== undefined ? { persistedState } : {}),
-      ...(coldFallbackForNewEpoch ? { initialNativeSessionId: openedSession.id } : {}),
-      ...(preCleanedDisposedDescendants || directResumed || coldFallbackForNewEpoch
-        ? { initialCleanupPending: false }
-        : {}),
-      ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
-      ...(unackedSpoolFor !== undefined ? { unackedSpool: unackedSpoolFor(input.sessionId) } : {}),
-      ...(persistedState !== undefined
-        ? { initialNextOarSeq: restoresSameEpoch ? persistedState.nextOarSeq : 0 }
-        : {}),
-      ...(initialEpoch !== undefined ? { initialEpoch } : {}),
-      sessionId: input.sessionId,
-      ...(reopenSession !== undefined
-        ? {
-            reopenSession: async (nativeSessionId: string) => {
-              const resumed = await retryTransientRuntimeOpen(
-                () =>
-                  reopenSession(nativeSessionId, {
-                    client,
-                    installation,
-                    sessionOptions,
-                    input,
-                  }),
-                openRetryOptions,
-              );
-              resumedSession = resumed;
-              return resumed;
-            },
-          }
-        : {}),
+    const bridgeSetup = await setupAdapterHostBridge({
+      runtime,
+      input: resolvedInput,
+      options,
+      getRunEpoch: () => lifecycle?.runEpoch ?? input.runEpoch,
     });
+    hostToolsBridge = bridgeSetup.hostToolsBridge;
+    stdioMcpServers.push(...bridgeSetup.stdioMcpServers);
+    hostToolsCleanups.push(...bridgeSetup.hostToolsCleanups);
 
-    currentSession = openedSession;
-    if (lifecycle.phase === 'warm_idle') {
-      // A warm-idle follow-up reuses the live session: no cold start and no epoch bump.
-      lifecycle.reuse();
-    } else if (lifecycle.phase === 'disposed') {
-      // Restart re-entry resumes the persisted native session at the dispatched epoch.
-      // When we direct-resumed or cold-opened a new-epoch fallback above, pass the already-opened
-      // handle so lifecycle.resume() adopts it without reopening a second time.
-      const resumeHandle =
-        directResumed || coldFallbackForNewEpoch
-          ? oarWorkerSessionHandle(openedSession)
-          : lifecycle.nativeSessionId === openedSession.id
-            ? oarWorkerSessionHandle(openedSession)
-            : undefined;
-      await lifecycle.resume(resumeHandle);
-      currentSession = resumedSession ?? (resumeHandle !== undefined ? openedSession : undefined);
-      if (currentSession === undefined) {
-        throw new Error('the worker lifecycle resumed without a runtime session');
-      }
-      if (currentSession !== openedSession) {
-        // A cold-open that does not carry the persisted id is a throwaway bootstrap session.
-        await runBestEffort('dispose bootstrap session', () => openedSession?.dispose());
-      }
-    }
+    const bound = await openAndBindAdapterLifecycle({
+      runtime,
+      client,
+      installation,
+      resolvedInput,
+      rawInput: input,
+      options,
+      mcpServers: bridgeSetup.mcpServers,
+      openDropParts,
+      onWarmDisposed: () => resolveWarmExpired(),
+      onOpenedSession: (s) => {
+        openedSession = s;
+      },
+      onLifecycle: (lc) => {
+        lifecycle = lc;
+      },
+      onCurrentSession: (s) => {
+        currentSession = s;
+      },
+    });
+    lifecycle = bound.lifecycle;
+    currentSession = bound.session;
 
     const session = currentSession;
     options.control?.attach(session);
@@ -754,152 +396,18 @@ export async function runOarWorkerSession(
     }
     if (openDropParts.length > 0) enqueueParts(openDropParts);
 
-    const reportedMcpFailures = new Map<string, McpStartupStatus>();
-    const observeMcpStartup = (record: RawEvent): void => {
-      if (record.kind !== 'frame' || record.agentPath.length > 0) return;
-      if (!record.body.events.some((event) => event.kind === 'mcp_server_startup')) return;
-      const statuses = mcpStartupOf([record], session.id);
-      const newlyFailed = new Map<string, McpStartupStatus>();
-      for (const [server, status] of statuses) {
-        if (status !== 'failed' && status !== 'cancelled') continue;
-        if (reportedMcpFailures.get(server) === status) continue;
-        reportedMcpFailures.set(server, status);
-        newlyFailed.set(server, status);
-        enqueueParts([
-          {
-            at: Date.now(),
-            kind: 'lifecycle',
-            payload: {
-              event: 'mcp_startup_failed',
-              server,
-              status,
-            },
-          },
-        ]);
-      }
-      if (newlyFailed.size > 0) {
-        options.onMcpStartupFailure?.(newlyFailed);
-      }
-    };
-
-    const stallAfterMs = options.stallAfterMs ?? DEFAULT_OAR_STALL_AFTER_MS;
-    if (session.streamParts !== undefined) {
-      unsubscribe = session.streamParts((parts, terminal) => {
-        try {
-          enqueueParts(parts);
-          const controlTerminal = options.control?.terminalState;
-          if (controlTerminal !== undefined) signalRuntimeTerminal(controlTerminal);
-          else if (terminal !== undefined) signalRuntimeTerminal(terminal);
-        } catch (error) {
-          pump?.fail(error);
-        }
-      });
-    } else {
-      const fanOutObservers = new Set<(record: RawEvent) => void>();
-      const unused = (): never => {
-        throw new Error('observeStalls only reads rawEvents');
-      };
-      const stallSessionProxy: Session = {
-        id: session.id,
-        placement: null,
-        capabilities: {
-          queue: { durable: false },
-          attribution: 'none',
-          images: false,
-        },
-        prompt: unused,
-        queue: unused,
-        abort: unused,
-        events: unused,
-        model: unused,
-        effort: unused,
-        serviceTier: unused,
-        usage: unused,
-        contextUsage: unused,
-        status: unused,
-        steerOrQueue: unused,
-        deliver: unused,
-        records: () => [],
-        graph: () => ({ nodes: [], edges: [] }),
-        dispose: async () => {},
-        rawEvents(observer: (record: RawEvent) => void): () => void {
-          fanOutObservers.add(observer);
-          return () => {
-            fanOutObservers.delete(observer);
-          };
-        },
-      };
-      const unsubscribeStalls =
-        stallAfterMs > 0 && Number.isFinite(stallAfterMs)
-          ? observeStalls(stallSessionProxy, {
-              stallAfterMs,
-              onStall: (info) => {
-                enqueueParts([
-                  {
-                    at: Date.now(),
-                    kind: 'lifecycle',
-                    payload: {
-                      event: 'session_stalled',
-                      sinceSeq: info.sinceSeq,
-                      silentForMs: info.silentForMs,
-                      lastRecordKind: info.lastRecordKind,
-                    },
-                  },
-                ]);
-                options.onStall?.(info);
-              },
-            })
-          : undefined;
-      const explicitVoyagePath = options.voyagePath?.trim();
-      const envVoyageDir = process.env.CAIRN_VOYAGE_DIR?.trim();
-      const resolvedVoyagePath =
-        explicitVoyagePath && explicitVoyagePath.length > 0
-          ? explicitVoyagePath
-          : envVoyageDir && envVoyageDir.length > 0
-            ? join(envVoyageDir, `${input.sessionId.replace(/[^a-zA-Z0-9._-]/g, '_')}.voyage.jsonl`)
-            : undefined;
-      if (resolvedVoyagePath !== undefined) {
-        try {
-          mkdirSync(dirname(resolvedVoyagePath), { recursive: true });
-          voyageRecorder = openVoyage(resolvedVoyagePath, {
-            runtime,
-            ...(input.model !== undefined ? { model: input.model } : {}),
-            cwd: input.cwd ?? process.cwd(),
-            sessionId: input.sessionId,
-            startedAt: Date.now(),
-            recorder: 'cairn-oar-worker',
-          });
-        } catch {
-          voyageRecorder = undefined;
-        }
-      }
-      const unsubscribeRaw = session.rawEvents(
-        (record) => {
-          try {
-            voyageRecorder?.record(record);
-            observeMcpStartup(record);
-            try {
-              options.onRawEvent?.(record);
-            } catch {
-              // Passive raw-event observers must never disrupt the session stream.
-            }
-            for (const observer of fanOutObservers) {
-              observer(record);
-            }
-            const mapped = mapOarRawEvent(record);
-            enqueueParts(mapped);
-            observeTerminal(record);
-          } catch (error) {
-            pump?.fail(error);
-          }
-        },
-        { sessionId: session.id, afterSeq: -1 },
-      );
-      unsubscribe = () => {
-        unsubscribeStalls?.();
-        unsubscribeRaw();
-      };
-    }
+    const observer = attachSessionStreamObserver({
+      runtime,
+      input,
+      options,
+      session,
+      enqueueParts,
+      observeTerminal,
+      signalRuntimeTerminal,
+      onError: (error) => pump?.fail(error),
+    });
+    unsubscribe = observer.unsubscribe;
+    voyageRecorder = observer.voyageRecorder;
 
     // The open control records are the head of this epoch. They must be durable
     // before work starts; a sequence conflict here means the epoch is unusable.
