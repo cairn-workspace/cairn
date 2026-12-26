@@ -241,7 +241,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t8);
   });
 
-  test('clears cached usage on error, unavailable, or empty windows and stamps fresh updatedAt on recovery', async () => {
+  test('retains cached usage across transient probe misses while signed in and clears on sign-out before stamping fresh updatedAt on recovery', async () => {
     const home = makeTempDir('cairn-usage-recovery-');
     const unavailable = createUnavailableRuntime();
     let clock = 1_700_001_000_000;
@@ -261,12 +261,18 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
       windows: [baseWindow],
     };
 
+    let signedIn = true;
     let mode: 'available' | 'throw' | 'unavailable' | 'empty' = 'available';
     const mgr = new RunnerAccountsManager({
       home,
       now: () => clock,
       runtimes: {
         claude: createMockVendorRuntime({
+          authStatus: async (_installation, opts) =>
+            signedIn &&
+            (opts?.env?.CLAUDE_CONFIG_DIR !== undefined || opts?.env?.CODEX_HOME !== undefined)
+              ? { kind: 'logged_in' as const, source: 'mock' }
+              : { kind: 'logged_out' as const, source: 'mock' },
           accountUsage: async () => {
             if (mode === 'throw') throw new Error('network error');
             if (mode === 'unavailable') {
@@ -291,28 +297,28 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
 
     clock += 10_000;
     mode = 'throw';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage).toBeUndefined();
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
 
     clock += 10_000;
-    const t3 = clock;
+    mode = 'unavailable';
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
+
+    clock += 10_000;
+    mode = 'empty';
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
+
+    clock += 10_000;
     mode = 'available';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t3);
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
 
     clock += 10_000;
+    signedIn = false;
     mode = 'unavailable';
     expect((await mgr.snapshot()).claude?.accounts[0]?.usage).toBeUndefined();
 
     clock += 10_000;
-    const t5 = clock;
-    mode = 'available';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t5);
-
-    clock += 10_000;
-    mode = 'empty';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage).toBeUndefined();
-
-    clock += 10_000;
     const t7 = clock;
+    signedIn = true;
     mode = 'available';
     expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t7);
 
