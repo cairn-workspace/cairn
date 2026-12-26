@@ -26,8 +26,8 @@ describe('cairn eval CLI', () => {
     expect(DEFAULT_MODEL).toBe('doubao/person-deepseek-v4-1-flash-261017');
     const audit = buildAuditReport();
     expect(audit.suites.deterministicTests.totalConfigured).toBe(13);
-    expect(audit.suites.coordinator.count).toBe(48);
-    expect(audit.suites.coordinator.splits).toEqual({ dev: 28, holdout: 20 });
+    expect(audit.suites.coordinator.count).toBe(50);
+    expect(audit.suites.coordinator.splits).toEqual({ dev: 29, holdout: 21 });
     expect(audit.suites.coordinator.chain).toBe('real-server-coordinator');
     expect(audit.suites.coordinator.mode).toBe('live');
     expect(audit.suites.memory.count).toBe(42);
@@ -80,7 +80,7 @@ describe('cairn eval CLI', () => {
     expect(byName.get('coordinator')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
-      caseCount: 48,
+      caseCount: 50,
     });
     expect(byName.get('memory')).toMatchObject({
       mode: 'live',
