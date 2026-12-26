@@ -6,17 +6,24 @@ import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, phoneD
 
 export type PhoneRoute =
   | { name: "home" }
+  | { name: "make" }
   | { name: "conversation" }
   | { name: "panel"; tabId: string }
   | { name: "settings-section"; section: SettingsSectionId };
 
 const HOME: PhoneRoute = { name: "home" };
+const MAKE: PhoneRoute = { name: "make" };
 const CONVERSATION: PhoneRoute = { name: "conversation" };
 const CLOSES_WITH_ITS_PAGE: ReadonlySet<RightPanelTabKind> = new Set(["task-thread", "output-preview", "app", "computer-live", "terminal", "new-tab"]);
 
 export const phoneNav = createNavStack<PhoneRoute>([HOME]);
 
 export const goBack = () => phoneNav.pop();
+export const openPhoneMake = () => {
+  const routes = phoneNav.routes();
+  if (routes.at(-1)?.name === "make") return;
+  phoneNav.push(MAKE);
+};
 
 export function selectPhoneRootTab(tab: PhoneRootTab) {
   setPhoneRootTab(tab);

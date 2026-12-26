@@ -28,6 +28,7 @@ import { StateSign } from "../ui/state-sign";
 import { phoneCanvasStyle } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { openPhoneMake } from "./phone-nav";
 import { PHONE_DOCK_GAP_PX, PHONE_DOCK_PX } from "./PhoneTabDock";
 import { PhoneListRow, PhoneSectionHeading, PhoneTasks } from "./PhoneTasks";
 
@@ -60,6 +61,13 @@ export function PhoneHome() {
               onPress={() => openPhoneDrawer()}
             />
             <View class="flex-row gap-2">
+              <GlassCircleButton
+                testID="nav-make"
+                icon="layers"
+                accessibilityLabel={t("phoneMake.title")}
+                size={BUTTON_PX}
+                onPress={openPhoneMake}
+              />
               <GlassCircleButton
                 testID="phone-sessions"
                 icon="laptop"

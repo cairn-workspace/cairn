@@ -217,6 +217,14 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
   );
 }
 
+export function openOutput(output: Output) {
+  if (output.artifact) {
+    void openArtifact(output.artifact);
+    return;
+  }
+  if (output.item) void openAttachment(output.item);
+}
+
 export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
   const opening = signal(false);
   const height = () => Math.round(props.width * 0.62);
