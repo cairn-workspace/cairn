@@ -473,6 +473,9 @@ export function normalizeBehaviorReport(
 
   let passAtAnyCount = 0;
   let flakyCount = 0;
+  let validCaseCount = 0;
+  let strictPassCount = 0;
+  let casePassRateSum = 0;
   const cases: EvalCaseOutcome[] = [];
 
   for (const [id, group] of byCase) {
@@ -492,6 +495,11 @@ export function normalizeBehaviorReport(
       verdict = 'FAIL';
     }
 
+    if (validTrials.length > 0) {
+      validCaseCount += 1;
+      casePassRateSum += passedTrials.length / validTrials.length;
+      if (verdict === 'PASS') strictPassCount += 1;
+    }
     if (passedTrials.length > 0) passAtAnyCount += 1;
     if (passedTrials.length > 0 && failedTrials.length > 0) flakyCount += 1;
 
@@ -573,6 +581,10 @@ export function normalizeBehaviorReport(
 
   const inferredRepeats =
     raw.repeats ?? (cases.length > 0 ? Math.max(...cases.map((c) => c.repeats?.total ?? 1)) : 1);
+  const passAt1 =
+    validCaseCount === 0 ? 0 : Math.round((casePassRateSum / validCaseCount) * 1000) / 1000;
+  const passAll =
+    validCaseCount === 0 ? 0 : Math.round((strictPassCount / validCaseCount) * 1000) / 1000;
 
   return {
     schema: 'cairn-eval-run/1',
@@ -589,6 +601,8 @@ export function normalizeBehaviorReport(
       repeats: inferredRepeats,
       passAtAnyCount,
       flakyCount,
+      passAt1,
+      passAll,
     },
   };
 }

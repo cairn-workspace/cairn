@@ -277,12 +277,13 @@ export const DOUBAO_SHIM_SYSTEM_PROMPT = [
   'Ignore any outer/host CLI built-in tools (shell, file, edit, search); never call them and never check whether Cairn tools exist in the host CLI.',
   'Every function listed in <available_tools_json> is ALREADY loaded, connected, and executed by the outer JSON harness whenever you emit {"tool_calls":[{"name":"<exact name>","arguments":{...}}],"content":null}.',
   'Never claim that any tool in <available_tools_json> is unavailable, unloaded, missing, or disconnected.',
+  'Never claim in plain text that you dispatched, started, stopped, steered, or merged tasks without emitting the matching tool_calls in this JSON object.',
   'Reply ONLY with ONE valid JSON object matching the exact schema below.',
 ].join('\n');
 
 export const DOUBAO_SHIM_RETRY_SUFFIX = [
   '',
-  '[Protocol correction]: Your previous text claimed tools were unloaded or unavailable.',
+  '[Protocol correction]: Your previous text either claimed tools were unavailable or claimed you acted on tasks without emitting any tool_calls.',
   'Do NOT inspect host CLI tools. All functions in <available_tools_json> are live and executed by the outer JSON harness when you emit them in "tool_calls".',
   'Now output ONLY ONE valid JSON object for the next assistant step.',
 ].join('\n');
@@ -292,6 +293,15 @@ const TOOL_CONFUSION_PATTERNS: readonly RegExp[] = [
   /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|没能加载|无法加载|未连接)/,
   /无法连接.{0,8}(?:任何)?(?:巡检|任务|执行)?工具/,
   /\btools?\b.{0,24}\b(?:unavailable|not loaded|unloaded|missing|disconnected)\b/i,
+];
+
+const QUESTION_REPLY_PATTERN =
+  /(?:[?？]\s*$|(?:需要我|要不要|是否|请问)|^(?:should|would|do you want)\b)/i;
+
+const PHANTOM_ACTION_PATTERNS: readonly RegExp[] = [
+  /(?:已|已经|我现在|正在|马上).{0,10}(?:同时)?(?:启动|派发|创建|新建|下发|停止|关闭|合并|补充|发送|发出).{0,16}(?:任务|指令|要求|给正在运行)/,
+  /已向.{0,14}任务.{0,8}(?:发出|发送)/,
+  /\b(?:i have|i've|already)\s+(?:dispatched|started|created|stopped|steered|merged|sent)\b.{0,30}\b(?:tasks?|workers?|stop)\b/i,
 ];
 
 export function isShimToolConfusionHallucination(
@@ -313,7 +323,9 @@ export function isShimToolConfusionHallucination(
     .slice(lastUserIdx + 1)
     .some((m) => m.role === 'tool');
   if (hasToolResultSinceLastUser) return false;
-  return TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content));
+  if (TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content))) return true;
+  if (QUESTION_REPLY_PATTERN.test(content)) return false;
+  return PHANTOM_ACTION_PATTERNS.some((pattern) => pattern.test(content));
 }
 
 async function runClaudeWithModel(
