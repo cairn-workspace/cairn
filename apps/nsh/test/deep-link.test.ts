@@ -1,8 +1,10 @@
 import { expect, test } from "nsh/test";
+import { buildRelayPairingLink } from "../../../packages/shared/src/e2ee-relay/relay-protocol";
 import {
   formatAuthErrorMessage,
   parseDeepLink,
   parseOAuthCallbackEvent,
+  parseRelayPairingDeepLink,
   routeDeepLink,
   type DeepLinkHandlers,
 } from "../src/lib/deep-link";
@@ -276,4 +278,42 @@ test("parses realtime oauth_callback events into auth-done and auth-error routes
   expect(
     parseOAuthCallbackEvent({ type: "oauth_callback", status: "connected", kind: "unknown" }),
   ).toBeNull();
+});
+
+test("parses E2EE relay pairing deep links from POST /api/remote/pairing and rejects malformed ones", () => {
+  const link = buildRelayPairingLink({
+    relayUrl: "wss://relay.example.com/ws",
+    roomId: "room-abc-123",
+    responderPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    environmentId: "env-prod-1",
+    code: "PAIR-9988",
+  });
+  expect(parseRelayPairingDeepLink(link)).toEqual({
+    ok: true,
+    payload: {
+      relayUrl: "wss://relay.example.com/ws",
+      roomId: "room-abc-123",
+      responderPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      environmentId: "env-prod-1",
+      code: "PAIR-9988",
+    },
+  });
+  expect(parseRelayPairingDeepLink(link.replace("cairn://", "CAIRN://"))).toEqual({
+    ok: true,
+    payload: {
+      relayUrl: "wss://relay.example.com/ws",
+      roomId: "room-abc-123",
+      responderPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      environmentId: "env-prod-1",
+      code: "PAIR-9988",
+    },
+  });
+  expect(parseRelayPairingDeepLink("cairn://pair?relay=wss://relay.example.com/ws&room=r1&env=e1&code=123")).toEqual({
+    ok: false,
+    code: "unsafe-url",
+  });
+  expect(parseRelayPairingDeepLink("cairn://pair/extra?relay=wss://relay.example.com/ws&room=r1&pub=AAAA&env=e1&code=123")).toEqual({
+    ok: false,
+    code: "unsupported-route",
+  });
 });
