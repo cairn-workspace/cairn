@@ -13,10 +13,12 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
+import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { anchorWithin } from "../lib/anchor-within";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { estimatedTextWidth } from "../lib/composer-layout";
+import { createVoiceInput } from "../lib/voice-input";
 import {
   activeView,
   appZoom,
@@ -34,13 +36,14 @@ import {
   selectedThinkingLevel,
   selectionQuote,
   sendingMessage,
+  showToast,
   submitMessage,
 } from "../store/app-store";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
-import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon, SendArrow } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
 import { ModelPickerControl, type PickerNotice } from "./ModelPickerControl";
+import { SharedComposerShell } from "./SharedComposerShell";
 
 export const modelPickerOpen = signal(false);
 
@@ -222,9 +225,30 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
     }
   };
   const commentEditor = createComposerEditor(
-    () => void sendSelectionComment(),
+    () => {
+      if (untracked(voice.active)) voice.finish();
+      else void sendSelectionComment();
+    },
     () => {},
   );
+  const voice = createVoiceInput({
+    editor: commentEditor.editor,
+    host: () => hostConfig(),
+    teamId: () => bootstrapData()?.teamId,
+    machines: () => bootstrapData()?.machines ?? [],
+    onProblem: (problem) =>
+      showToast(problem.message, {
+        tone: "warn",
+        action: problem.settings
+          ? {
+              label: t("convPane.openSettings"),
+              testID: "selection-comment-voice-open-settings",
+              onPress: () => void openMacPermissionPane("privacy"),
+            }
+          : undefined,
+      }),
+  });
+  cleanup(voice.leave);
   const note = commentEditor.text;
   effect(() => {
     const sel = selectionQuote();
@@ -252,7 +276,8 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
   const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
   const isSingle = (bounds: Bounds) => {
     const shown = note().length > 0 ? note() : t("composer.quotePlaceholder");
-    return !note().includes("\n") && estimatedTextWidth(shown) <= placed(bounds).width - 64;
+    const controlsWidth = voice.available() ? 130 : 100;
+    return !note().includes("\n") && estimatedTextWidth(shown) <= placed(bounds).width - controlsWidth;
   };
 
   return (
@@ -264,34 +289,33 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
           offset={6}
           onCancel={close}
         >
-          <FloatingSurface
-            preset="composer"
+          <SharedComposerShell
             testID="selection-comment"
+            inputTestID="selection-comment-input"
+            sendTestID="selection-comment-send"
+            micTestID="selection-comment-mic"
             width={placed(sel().pageBounds!).width}
-            style={isSingle(sel().pageBounds!) ? { borderRadius: 999 } : undefined}
-            class={
-              isSingle(sel().pageBounds!)
-                ? "h-[46px] flex-row items-center gap-1 pl-3.5 pr-2"
-                : "pl-2 pr-1.5 pt-1.5 pb-1.5 gap-1"
+            autoFocus
+            session={commentEditor}
+            placeholder={
+              voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")
             }
-          >
-            <ComposerEditor
-              testID="selection-comment-input"
-              session={commentEditor}
-              autoFocus
-              placeholder={t("composer.quotePlaceholder")}
-              onPasteFiles={() => {}}
-              class={isSingle(sel().pageBounds!) ? "min-w-0 flex-1" : "mx-1 mt-0.5"}
-            />
-            <View class={isSingle(sel().pageBounds!) ? "shrink-0" : "flex-row justify-end"}>
-              <SendButton
-                testID="selection-comment-send"
-                enabled={note().trim().length > 0}
-                busy={sendingMessage()}
-                onPress={() => void sendSelectionComment()}
-              />
-            </View>
-          </FloatingSurface>
+            voice={voice}
+            singleRow={isSingle(sel().pageBounds!)}
+            leading={
+              <Button
+                testID="selection-comment-close"
+                accessibilityLabel={t("rightPanel.close")}
+                onPress={close}
+                class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+              >
+                <Icon name="close" size={16} tone="muted" />
+              </Button>
+            }
+            canSend={note().trim().length > 0}
+            busy={sendingMessage()}
+            onSend={() => void sendSelectionComment()}
+          />
         </Overlay>
       )}
     </If>

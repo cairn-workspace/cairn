@@ -41,6 +41,8 @@ export function SharedComposerShell(props: {
   editorClass?: string;
   controlsClass?: string;
   minHeight?: number;
+  width?: number;
+  autoFocus?: boolean;
 }) {
   const voiceBar = signal(false);
   effect(() => {
@@ -97,6 +99,7 @@ export function SharedComposerShell(props: {
     <FloatingSurface
       preset="composer"
       testID={props.testID}
+      width={props.width}
       surfaceRef={props.surfaceRef}
       style={isSingle() ? { borderRadius: 999 } : undefined}
       class={isSingle() ? "h-[38px] flex-row items-center gap-1 px-[5px]" : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"}
@@ -108,6 +111,7 @@ export function SharedComposerShell(props: {
       <ComposerEditor
         testID={props.inputTestID}
         session={props.session}
+        autoFocus={props.autoFocus}
         placeholder={props.placeholder}
         minHeight={props.minHeight}
         onPasteFiles={props.onPasteFiles ?? (() => {})}

@@ -31,7 +31,19 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
       },
       "GET *api/conversations/*": {
         status: 200,
-        body: { messages: [{ id: "a1", role: "assistant", content: REPLY_TEXT }] },
+        body: {
+          messages: [
+            { id: "u0", role: "user", content: "First question to leave headroom above the quoted reply." },
+            {
+              id: "a0",
+              role: "assistant",
+              content:
+                "Earlier assistant reply spanning a couple of lines so the second reply sits comfortably below the top edge of the viewport.\n\nSecond paragraph of earlier context for vertical clearance.",
+            },
+            { id: "u1", role: "user", content: "Follow-up prompt before the reply under test." },
+            { id: "a1", role: "assistant", content: REPLY_TEXT },
+          ],
+        },
       },
       "POST *api/conversations/*/messages": (req) => {
         sent.push(JSON.parse(String(req.body)));
@@ -45,22 +57,34 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
   await app.waitFor(`text:${REPLY_TEXT}`);
   await app.drag(`text:${REPLY_TEXT}`, { x: 80 });
   await app.waitFor("selection-comment-input");
-  const pillHeight = app.layout("selection-comment")!.height;
-  expect(pillHeight).toBe(46);
+  const pill = app.layout("selection-comment")!;
+  const singleSend = app.layout("selection-comment-send")!;
+  expect(Math.round(pill.height)).toBe(38);
+  expect(Math.round(singleSend.width)).toBe(28);
+  expect(Math.round(singleSend.height)).toBe(28);
+  expect(Math.abs(singleSend.y - pill.y - 5)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pill.x + pill.width - (singleSend.x + singleSend.width) - 5)).toBeLessThanOrEqual(1);
 
   await app.keyboard.press("h");
   await app.keyboard.press("i");
   expect(app.value("selection-comment-input")).toBe("hi");
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.wait(150);
-  await app.screenshot(`${shotDir}/01-selection-comment-pill.png`).catch(() => undefined);
+  await app.screenshot(`${shotDir}/01-selection-comment-single-38px.png`).catch(() => undefined);
 
   await app.keyboard.press("shift+enter");
   await app.keyboard.press("2");
-  await app.waitUntil(() => (app.layout("selection-comment")?.height ?? 0) > 46);
-  expect(app.layout("selection-comment")!.height).toBeGreaterThan(46);
+  await app.keyboard.press("shift+enter");
+  await app.keyboard.press("3");
+  await app.waitUntil(() => (app.layout("selection-comment")?.height ?? 0) > 60);
+  const multi = app.layout("selection-comment")!;
+  const multiSend = app.layout("selection-comment-send")!;
+  expect(multi.height).toBeGreaterThan(60);
+  expect(multi.y).toBeLessThan(pill.y);
+  expect(Math.abs(multi.y + multi.height - (pill.y + pill.height))).toBeLessThanOrEqual(2);
+  expect(Math.abs(multiSend.y + multiSend.height - (singleSend.y + singleSend.height))).toBeLessThanOrEqual(3);
   await app.wait(150);
-  await app.screenshot(`${shotDir}/02-selection-comment-multiline.png`).catch(() => undefined);
+  await app.screenshot(`${shotDir}/02-selection-comment-multiline-upward.png`).catch(() => undefined);
 
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("selection-comment"));
