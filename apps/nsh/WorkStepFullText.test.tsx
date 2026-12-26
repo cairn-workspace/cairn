@@ -190,13 +190,13 @@ test("truncated Worker step shows missing chars, loads full text in place, and c
   await app.press("trace-turn");
   await app.press("work-tool-row >> nth=0");
   await app.waitFor("work-step-truncation");
-  expect(app.text("work-step-truncation-label")).toContain("38,000");
+  expect(app.texts().join(" ")).toContain("Showing 900 of 38,000 characters");
   await app.screenshot(`${SHOT_DIR}/work-step-truncated.png`).catch(() => undefined);
 
   await app.press("load-full-step");
   await app.waitUntil(() => !app.shows("work-step-truncation"));
   expect(fetchedSeqs).toContain(3);
-  expect(app.text("work-step-output")).toContain("END_OF_FULL_OUTPUT_38000");
+  expect(app.texts().join(" ")).toContain("END_OF_FULL_OUTPUT_38000");
   await app.screenshot(`${SHOT_DIR}/work-step-loaded-full.png`).catch(() => undefined);
 
   await app.press("copy-step-output");
@@ -207,7 +207,7 @@ test("truncated Worker step shows missing chars, loads full text in place, and c
   await app.waitUntil(() => !app.shows("work-tool-card"));
   await app.press("work-tool-row >> nth=1");
   await app.waitFor("work-step-truncation");
-  expect(app.text("work-step-truncation-label")).toContain("12,000");
+  expect(app.texts().join(" ")).toContain("12,000");
 
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");

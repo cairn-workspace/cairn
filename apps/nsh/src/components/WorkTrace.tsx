@@ -170,15 +170,15 @@ function StepFailure(props: { exitCode?: number }) {
 
 function StepCard(props: { step: WorkStep; running: boolean }) {
   const expanded = signal(false);
-  const loadedStep = signal<WorkStep | null>(cachedFullStep(props.step));
+  const loadedEntry = signal<{ key: string; step: WorkStep } | null>(null);
   const loadingFull = signal(false);
-  const loadError = signal(false);
-  effect(() => {
-    const cached = cachedFullStep(props.step);
-    loadedStep.set(cached);
-    loadError.set(false);
-  });
-  const s = () => loadedStep() ?? props.step;
+  const loadErrorKey = signal<string | null>(null);
+  const s = () => {
+    const entry = loadedEntry();
+    if (entry && entry.key === props.step.key) return entry.step;
+    return cachedFullStep(props.step) ?? props.step;
+  };
+  const loadError = () => loadErrorKey() === props.step.key;
   const shell = () => s().title === "Run Command";
   const input = () => stepInputText(s());
   const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
@@ -191,14 +191,14 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
     if (!current.truncatedRecords?.length) return current;
     const host = hostConfig();
     if (!host) {
-      loadError.set(true);
+      loadErrorKey.set(props.step.key);
       return current;
     }
     loadingFull.set(true);
-    loadError.set(false);
+    loadErrorKey.set(null);
     try {
       const full = await loadFullStepRecords(host, current);
-      loadedStep.set(full);
+      loadedEntry.set({ key: props.step.key, step: full });
       if (expandAfter) {
         holdTraceScroll();
         animateLayout("ease");
@@ -206,7 +206,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
       }
       return full;
     } catch {
-      loadError.set(true);
+      loadErrorKey.set(props.step.key);
       return current;
     } finally {
       loadingFull.set(false);
