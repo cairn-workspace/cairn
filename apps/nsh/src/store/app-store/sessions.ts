@@ -10,9 +10,9 @@ import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { deliverNativeNotification, extractNotificationDelivery, type NotificationDeliveryLike, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
-import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
+import { clearHostCache, hostCacheKey, preserveBootstrapHydratedDetails, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
-import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
+import { clearHostOutbox, enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
 import { enqueueOptimisticMutation, flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
@@ -231,11 +231,8 @@ function removeTombstone(convId: string, messageId: string) {
   set.delete(messageId);
   if (set.size === 0) tombstonesByConv.delete(convId);
 }
-
 let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-
 let notifListenerBound = false;
-
 let pendingDeepLink: { route: DeepLinkRoute; onFocus?: () => void } | null = null;
 
 function clearFollowRetry() {
@@ -255,7 +252,8 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     disposeAllTaskThreads();
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
-  showWorkspace(data);
+  const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;
+  showWorkspace(nextData);
   if (!data || activeView().kind === "coordinator") syncModelChoiceFromBootstrap(data, activeView());
   if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();
@@ -719,10 +717,12 @@ export async function removeSavedHost(id: string): Promise<boolean> {
     return false;
   }
   const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  const removed = current.find((item) => item.id === id);
   const next = current.filter((item) => item.id !== id);
-  if (next.length === current.length) return false;
+  if (!removed) return false;
   hostSwitchError.set(null);
   await persistSavedHosts(next);
+  void clearHostCache(hostCacheKey(removed)); void clearHostOutbox(hostCacheKey(removed));
   return true;
 }
 
@@ -902,9 +902,8 @@ export async function signOutHost() {
     await signOutDevice(activeHost).catch(() => {});
   }
   await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
-  if (activeHost && activeHost.source !== "this-computer") {
-    await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
-  }
+  if (activeHost) { void clearHostCache(hostCacheKey(activeHost)); void clearHostOutbox(hostCacheKey(activeHost)); }
+  if (activeHost && activeHost.source !== "this-computer") await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
   closeWorkerStream();
   closeCoordinatorStream();
   closeHelper();
@@ -1004,7 +1003,7 @@ async function hydrateCachedWorkspace(found: HostConfig) {
     messagesLoading.set(false);
     return;
   }
-  const cachedMsgs = await readCachedMessages(convId);
+  const cachedMsgs = await readCachedMessages(convId, hostCacheKey(found));
   if (!sameView(activeView(), nextView) || shownConversation) return;
   if (cachedMsgs) {
     messages.set(cachedMsgs);
@@ -1185,7 +1184,7 @@ export async function loadCurrentMessages() {
   activeFetchBuffers.add(fetchBuf);
   const reloading = shownConversation === convId;
   if (!reloading) {
-    const cached = await readCachedMessages(convId);
+    const cached = await readCachedMessages(convId, hostCacheKey(host));
     if (!sameView(activeView(), v)) {
       activeFetchBuffers.delete(fetchBuf);
       if (loadingToken === token) {
@@ -1216,7 +1215,7 @@ export async function loadCurrentMessages() {
     activeRun.set(res.activeRun ?? null);
     holdingUpdates.set(res.holdingUpdates ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
-    void writeCachedMessages(convId, res.messages);
+    void writeCachedMessages(convId, res.messages, hostCacheKey(host));
   } catch (err) {
     activeRun.set(null);
     holdingUpdates.set(null);
