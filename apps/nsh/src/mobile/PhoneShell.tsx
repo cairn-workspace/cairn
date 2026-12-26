@@ -10,6 +10,7 @@ import { withLatinSpaces } from "../lib/task-standing";
 import { rightTabs } from "../store/app-store";
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneHome } from "./PhoneHome";
+import { PhoneSessionsSheet } from "./PhoneSessionsSheet";
 import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
 import { PhoneSettings, PhoneSettingsSection } from "./PhoneSettings";
@@ -62,6 +63,7 @@ export function PhoneShell() {
           </NavPage>
         )}
       </NavStack>
+      <PhoneSessionsSheet />
       <ConnectSheets />
       <AccountLoginSheet window="settings" />
     </>

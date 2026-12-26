@@ -17,6 +17,7 @@ import {
   phoneRootTab,
   searchOpen,
   selectView,
+  sessionsSheetOpen,
   tasksBySection,
   todosForProject,
 } from "../store/app-store";
@@ -64,6 +65,13 @@ export function PhoneHome() {
               <AccountFace name={userName()} picture={user()?.avatarUrl} size={34} />
             </Button>
             <View class="flex-row gap-2">
+              <GlassCircleButton
+                testID="phone-sessions"
+                icon="laptop"
+                accessibilityLabel={t("phoneSessions.title")}
+                size={BUTTON_PX}
+                onPress={() => sessionsSheetOpen.set(true)}
+              />
               <GlassCircleButton
                 testID="phone-search"
                 icon="search"
