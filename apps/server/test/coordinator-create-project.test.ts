@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
 import { bootServer } from './helpers.js';
-import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
+import { testCoordinatorMcpTool, testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -37,6 +37,30 @@ describe('coordinator create_project MCP tool', () => {
     expect(row?.githubRepo).toBeNull();
     expect(row?.localPath).toBeNull();
     expect(row?.localMachineId).toBeNull();
+  });
+
+  test('open windows hear about a project the Coordinator makes or renames', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+    const heard: unknown[] = [];
+    disposables.push(
+      s.hub.subscribe(s.team.id, {
+        send: async (event) => {
+          heard.push(event);
+        },
+      }),
+    );
+    const { project: made } = (await testCoordinatorMcpTool(s, 'create_project').invoke({
+      name: '小工具',
+    })) as { project: { id: string } };
+    const told = { type: 'project.updated', projectId: made.id };
+    expect(heard).toEqual([expect.objectContaining(told)]);
+
+    await testCoordinatorMcpTool(s, 'update_project').invoke({
+      projectId: made.id,
+      name: '工具箱',
+    });
+    expect(heard).toEqual([expect.objectContaining(told), expect.objectContaining(told)]);
   });
 
   test('rejects blank names and restricted repo fields without creating a project', async () => {
