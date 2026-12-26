@@ -3,7 +3,7 @@ import { animateLayout } from "../lib/animate-layout";
 import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
-import { groupTitle, stepDuration, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { groupTitle, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
 import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
@@ -84,7 +84,7 @@ function TraceDisclosure(props: {
 
 const ROW_LABEL = `${TYPE.trace} text-muted-foreground transition-colors duration-150 group-hover:text-foreground`;
 
-function ThoughtRow(props: { step: WorkStep }) {
+function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean) => void }) {
   const open = signal(false);
   const s = () => props.step;
   const words = () => s().detail.trim();
@@ -94,7 +94,10 @@ function ThoughtRow(props: { step: WorkStep }) {
       open={open()}
       level="row"
       fixed={words() === ""}
-      toggle={() => open.update((v) => !v)}
+      toggle={() => {
+        open.update((v) => !v);
+        props.onToggle?.(open());
+      }}
       content={
         <View testID="work-thought-text" class="flex-row">
           <View class="ml-2 w-0.5 shrink-0 rounded-[1px] bg-foreground/[0.08]" />
@@ -222,7 +225,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   );
 }
 
-function ToolStepRow(props: { step: WorkStep; active: boolean }) {
+function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open: boolean) => void }) {
   const open = signal(false);
   const s = () => props.step;
   const running = () => props.active && s().status === "running";
@@ -231,7 +234,10 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
       testID="work-tool-row"
       level="row"
       open={open()}
-      toggle={() => open.update((v) => !v)}
+      toggle={() => {
+        open.update((v) => !v);
+        props.onToggle?.(open());
+      }}
       content={<StepCard step={s()} running={running()} />}
     >
       <Icon name={s().icon} size={16} tone="muted" />
@@ -266,17 +272,17 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
   );
 }
 
-function StepRow(props: { step: WorkStep; active: boolean }) {
+function StepRow(props: { step: WorkStep; active: boolean; onToggle?: (open: boolean) => void }) {
   return (
     <View class="w-full">
       <If when={props.step.kind === "thinking"}>
-        <ThoughtRow step={props.step} />
+        <ThoughtRow step={props.step} onToggle={props.onToggle} />
       </If>
       <If when={props.step.kind !== "thinking" && isRememberedStep(props.step)}>
         <RememberedStepRow step={props.step} active={props.active} />
       </If>
       <If when={props.step.kind !== "thinking" && !isRememberedStep(props.step)}>
-        <ToolStepRow step={props.step} active={props.active} />
+        <ToolStepRow step={props.step} active={props.active} onToggle={props.onToggle} />
       </If>
     </View>
   );
@@ -310,36 +316,64 @@ function ImageStepGrid(props: { paths: string[] }) {
   );
 }
 
-function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
+function StepRows(props: { steps: WorkStep[]; active: boolean; live?: () => boolean }) {
+  return (
+    <View>
+      <Each of={props.steps} key={(s) => s.key}>
+        {(s) => (
+          <Appear fresh={props.live?.() ?? false}>
+            <StepRow step={s()} active={props.active} />
+          </Appear>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+interface GroupLook {
+  active: boolean;
+  current: boolean;
+  stopped: boolean;
+  live: () => boolean;
+  onToggle: (open: boolean) => void;
+}
+
+function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
   const inner = signal(false);
   return (
     <TraceDisclosure
       testID="trace-group"
       level="row"
       open={inner()}
-      toggle={() => inner.update((v) => !v)}
-      content={
-        <View>
-          <Each of={props.steps} key={(s) => s.key}>
-            {(s) => (
-              <Appear fresh={props.live()}>
-                <StepRow step={s()} active={props.active} />
-              </Appear>
-            )}
-          </Each>
-        </View>
-      }
+      toggle={() => {
+        inner.update((v) => !v);
+        props.onToggle(inner());
+      }}
+      content={<StepRows steps={props.steps} active={props.active} live={props.live} />}
     >
-      <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
-        {props.stopped
-          ? traceText().attempted
-          : groupTitle(props.steps, props.active, traceLocale())}
-      </Text>
+      <If when={props.current}>
+        <ShimmerText testID="trace-current-step" class={`${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
+          {stepLine(props.steps.at(-1)!, traceLocale())}
+        </ShimmerText>
+      </If>
+      <If when={!props.current}>
+        <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+          {props.stopped ? traceText().attempted : groupTitle(props.steps, props.active, traceLocale())}
+        </Text>
+      </If>
     </TraceDisclosure>
   );
 }
 
-function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string> }) {
+function StepList(props: GroupLook & { steps: WorkStep[]; flat: boolean }) {
+  return (
+    <If when={props.flat} else={<TraceGroup {...props} />}>
+      <StepRows steps={props.steps} active={props.active} />
+    </If>
+  );
+}
+
+function TraceGroupWithImages(props: GroupLook & { steps: WorkStep[]; flat: boolean; dedupImageNames?: ReadonlySet<string> }) {
   const ranHere = () => selfMachineId() !== null && currentTodo()?.execution?.machineId === selfMachineId();
   const allImgs = () => (ranHere() ? props.steps.map(stepImagePath).filter((x): x is string => x?.startsWith("/") === true) : []);
   const shownImgs = () => {
@@ -368,10 +402,10 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
         </View>
       </If>
       <If when={allImgs().length >= 2 && nonImgs().length > 0}>
-        <TraceGroup steps={nonImgs()} active={props.active} live={props.live} stopped={props.stopped} />
+        <StepList {...props} steps={nonImgs()} />
       </If>
       <If when={allImgs().length < 2 && otherSteps().length > 0}>
-        <TraceGroup steps={otherSteps()} active={props.active} live={props.live} stopped={props.stopped} />
+        <StepList {...props} steps={otherSteps()} />
       </If>
       <If when={remembered().length > 0}>
         <View>
@@ -392,10 +426,11 @@ export function WorkTraceDisclosure(props: {
   triggerTestID?: string;
   label?: string;
   header?: JSX.Element;
-  collapsible?: boolean;
   state?: TraceItem["state"];
 }) {
   const outer = signal(false);
+  const flat = signal(false);
+  const peeking = signal(false);
   const active = () => props.state === "active";
   let shown = false;
   const showing = setTimeout(() => {
@@ -403,42 +438,46 @@ export function WorkTraceDisclosure(props: {
   });
   cleanup(() => clearTimeout(showing));
   const live = () => shown && untracked(active);
-  let wasActive = false;
   effect(() => {
-    if (active()) {
-      wasActive = true;
-      outer.set(false);
-    } else if (wasActive) {
-      wasActive = false;
-      if (untracked(() => !onlyRow())) outer.set(true);
-    }
+    if (!active()) return;
+    flat.set(false);
+    outer.set(peeking() || !onlyRow());
   });
+  const settled = () => !active() && props.state !== "stopped";
+  const didWork = () => props.steps.some((s) => s.kind !== "thinking");
+  const remembered = () => (settled() ? props.steps.filter(isRememberedStep) : []);
+  const hidden = (step: WorkStep) =>
+    settled() && didWork() && (isRememberedStep(step) || (step.kind === "thinking" && step.detail.trim() === ""));
   const sections = () => {
     const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
       if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, steps: [] });
       else {
         if (!blocks.length) blocks.push({ key: step.key, steps: [] });
-        blocks[blocks.length - 1].steps.push(step);
+        if (!hidden(step)) blocks[blocks.length - 1].steps.push(step);
       }
     }
-    return blocks;
+    return blocks.filter((block) => block.note || block.steps.length > 0);
   };
   const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
   const title = () => props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale());
 
-  const pinned = () => !props.collapsible && (active() || props.state === "stopped" || (props.state !== "failed" && onlyRow()));
+  const pinned = () => active() || props.state === "stopped" || (props.state !== "failed" && props.steps.length > 0 && !didWork());
   return (
-    <If when={active() || sections().length > 0 || Boolean(props.header)}>
+    <If when={active() || props.steps.length > 0 || Boolean(props.header)}>
       <View testID={props.testID ?? "oar-work-group"} class={`w-full ${MEASURE.workTrace}`}>
         <TraceDisclosure
           testID={props.triggerTestID ?? "trace-turn"}
           level="turn"
           open={pinned() || outer()}
           hideTrigger={pinned()}
-          toggle={() => outer.update((v) => !v)}
+          fixed={sections().length === 0 && !props.header}
+          toggle={() => {
+            flat.set(true);
+            outer.update((v) => !v);
+          }}
           content={
-            <View class={props.collapsible ? "gap-2" : "gap-4"}>
+            <View class={props.header ? "gap-2" : "gap-4"}>
               <If when={props.header}>{props.header}</If>
               <Each of={sections()} key={(x) => x.key}>
                 {(section) => (
@@ -448,19 +487,15 @@ export function WorkTraceDisclosure(props: {
                       <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
                     </If>
                     <If when={section().steps.length === 1 ? section().steps[0] : null}>
-                      {(only) => <StepRow step={only()} active={active()} />}
+                      {(only) => <StepRow step={only()} active={active()} onToggle={(open) => peeking.set(open)} />}
                     </If>
-                    <If when={section().steps.length > 1 && props.collapsible}>
-                      <View>
-                        <Each of={section().steps} key={(s) => s.key}>
-                          {(s) => <StepRow step={s()} active={active()} />}
-                        </Each>
-                      </View>
-                    </If>
-                    <If when={section().steps.length > 1 && !props.collapsible}>
+                    <If when={section().steps.length > 1}>
                       <TraceGroupWithImages
                         steps={section().steps}
+                        flat={flat() && !active()}
                         active={active()}
+                        current={active() && section().key === sections().at(-1)?.key}
+                        onToggle={(open) => peeking.set(open)}
                         live={live}
                         dedupImageNames={props.dedupImageNames}
                         stopped={
@@ -481,6 +516,13 @@ export function WorkTraceDisclosure(props: {
         >
           <Text class={ROW_LABEL}>{title()}</Text>
         </TraceDisclosure>
+        <If when={remembered().length > 0}>
+          <View class="pt-2">
+            <Each of={remembered()} key={(s) => s.key}>
+              {(s) => <RememberedStepRow step={s()} active={false} />}
+            </Each>
+          </View>
+        </If>
       </View>
     </If>
   );

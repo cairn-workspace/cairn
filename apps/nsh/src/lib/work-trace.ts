@@ -771,6 +771,12 @@ export function placeCoordinatorWork(
   }
   const lastRowOfTurn = (n: number) =>
     rows.findLast((row) => row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
+  const answers = messages
+    .filter((m) => m.role === "assistant" && !folded.has(m.id) && !isStoredCall(m))
+    .map((m) => ({ id: m.id, at: momentOf(m.createdAt) }))
+    .filter((answer) => Number.isFinite(answer.at));
+  const workBegan = (span: { turn: number; startedAt: number }) =>
+    Math.max(turnStarts[span.turn - 1] ?? span.startedAt, ...answers.filter((answer) => answer.at <= span.startedAt).map((answer) => answer.at));
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
@@ -787,17 +793,23 @@ export function placeCoordinatorWork(
     const group = next ? before.get(next.id) : trailing;
     if (group) {
       group.steps.push(step);
-      const from = last?.group === group && last.turn === span.turn ? last.endedAt : span.startedAt;
+      const from = last?.group === group && last.turn === span.turn ? last.endedAt : workBegan(span);
       group.durationMs += Math.max(0, span.endedAt - from);
       last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
       if (step.status === "stopped") group.state = "stopped";
       continue;
     }
-    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - span.startedAt };
+    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - workBegan(span) };
     last = { group: created, turn: span.turn, endedAt: span.endedAt };
     if (step.status === "stopped") created.state = "stopped";
     if (next) before.set(next.id, created);
     else trailing = created;
+  }
+  for (const [id, group] of before) {
+    const answer = answers.find((item) => item.id === id);
+    const finalSpan = group.steps.length > 0 ? spans.get(group.steps.at(-1)!) : undefined;
+    if (answer && finalSpan && answer.at < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
+      group.durationMs += Math.max(0, answer.at - finalSpan.endedAt);
   }
   if (trailing && running) trailing.state = "active";
   return trailing ? { before, trailing, folded } : { before, folded };

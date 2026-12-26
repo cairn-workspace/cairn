@@ -146,6 +146,23 @@ const zh: typeof en = {
     "Search Memory": "搜索记忆",
     Remembered: "记住了",
     "Find Tools": "查找工具",
+    "Search History": "搜索历史对话",
+    "Read History": "读取历史对话",
+    "Find Conversation": "查找对话",
+    "Read Conversation": "读取对话",
+    "Steer Task": "补充任务要求",
+    "Ship Task": "提交任务成果",
+    "Stop Task": "停止任务",
+    "List Models": "列出模型",
+    "List Computers": "列出电脑",
+    "Check Environment": "查看运行环境",
+    "Set Automations": "管理自动化",
+    "Send Later": "定时发送",
+    "Watch Pull Request": "关注 PR",
+    "Watch Web Page": "关注网页",
+    "Stop Watching Web Page": "取消关注网页",
+    "Read Attachment": "读取附件",
+    "Restore Tasks": "恢复任务",
     "Archive Tasks": "归档任务",
     "Dispatch Worker": "派发 Worker",
     "Read Result": "查看结果",
@@ -299,11 +316,15 @@ export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale
   return joinClauses(clauses, locale);
 }
 
+export function stepLine(step: WorkStep, locale: TraceLocale): string {
+  if (step.kind === "thinking") return thoughtTitle({ ...step, underway: true }, locale);
+  if (step.description) return step.description;
+  return [toolTitle(step.title, locale), step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
+}
+
 export function latestStep(records: OarStreamRecord[], locale: TraceLocale): string {
   const step = groupOarRecords(records, true).findLast((item) => item.kind === "work")?.steps?.at(-1);
-  if (!step) return "";
-  if (step.kind === "thinking") return thoughtTitle({ ...step, underway: true }, locale);
-  return [toolTitle(step.title, locale), step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
+  return step ? stepLine(step, locale) : "";
 }
 
 export function activityLabel(raw: unknown, locale: TraceLocale) {

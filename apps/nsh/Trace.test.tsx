@@ -401,7 +401,19 @@ test("the time on Coordinator steps leaves out the hours between turns, and olde
   ];
   const messages = [{ id: "m", role: "assistant", content: "早", createdAt: 50_000 }, { id: "n", role: "user", content: "在吗", createdAt: 9_100_000 }] as never;
   const placed = placeCoordinatorWork(messages, records, false);
-  expect([...placed.before].map(([id, w]) => [id, w.steps.length, w.durationMs])).toEqual([["n", 2, 6000]]);
+  expect([...placed.before].map(([id, w]) => [id, w.steps.length, w.durationMs])).toEqual([["n", 2, 8000]]);
+});
+
+test("the time on a Coordinator turn runs from its start to its answer, like a worker's", () => {
+  const at = (globalSeq: number, seconds: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: seconds * 1000, kind, payload }) as never;
+  const call = (n: number, seconds: number, callId: string, stage: string) => at(n, seconds, "tool", { callId, stage, tool: "bash", ...(stage === "ended" ? { result: "ok" } : {}) });
+  const said = (id: string, role: string, seconds: number) => ({ id, role, content: id, createdAt: seconds * 1000 });
+  const records = [
+    at(1, 10, "user", { text: "一" }), call(2, 15, "a", "started"), call(3, 16, "a", "ended"), at(4, 37, "lifecycle", { event: "turn_ended" }),
+    at(5, 100, "user", { text: "二" }), call(6, 104, "b", "started"), call(7, 105, "b", "ended"), at(8, 109, "lifecycle", { event: "turn_ended" }),
+  ];
+  const placed = placeCoordinatorWork([said("u1", "user", 9), said("a1", "assistant", 37), said("u2", "user", 99), said("a2", "assistant", 109)] as never, records, false);
+  expect([...placed.before].map(([id, w]) => [id, w.durationMs])).toEqual([["a1", 27_000], ["a2", 9000]]);
 });
 
 test("a tool reached through a deferring wrapper goes by its own name", () => {
@@ -496,4 +508,12 @@ test("resolveTraceLocale normalizes BCP-47 English locales and describeTool form
   expect(describeTool("mcp__google_drive__search_files")).toEqual(["Google Drive · search_files", "plug"]);
   expect(describeTool("mcp__cairn__dispatch_task")).toEqual(["Dispatch Worker", "git-branch"]);
   expect(describeTool("memory_write")).toEqual(["Remembered", "sparkles"]);
+});
+
+test("every readable tool name has a Chinese one", () => {
+  const names = [
+    "search_history", "read_history", "find_thread", "read_thread", "steer_task", "ship_task", "stop_task", "list_models", "list_machines", "get_runtime_info",
+    "automations", "send_later", "subscribe_pr", "watch_url", "unwatch_url", "read_attachment", "unarchive_tasks", "archive_tasks", "query_result", "create_project",
+  ];
+  expect(names.filter((name) => toolTitle(describeTool(name)[0], "zh") === describeTool(name)[0])).toEqual([]);
 });

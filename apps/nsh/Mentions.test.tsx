@@ -282,3 +282,11 @@ test("assistant markdown replies render inline mention chips inside mark tags, a
   await app.waitFor("hover-todo");
   await app.waitUntil(() => app.texts().includes("studio-mini"));
 });
+
+test("a long mention in a table cell ends inside the table", async () => {
+  const app = await open("./test/mention-in-table-entry.tsx", { platform: "macos", width: 520, height: 400 });
+  await app.waitFor("sent-mention");
+  await app.waitUntil(() => app.layout("sent-mention")!.width <= 480 / 3);
+  const chip = app.layout("sent-mention")!;
+  expect(chip.width > 60).toBe(true);
+});

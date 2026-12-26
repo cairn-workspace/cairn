@@ -15,6 +15,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Copy buttons turn into a checkmark without a toast (`CopyButton`, `src/ui/copy-button.tsx`); only menu items confirm a copy with one.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.
 - Tasks started by Coordinator render as one `TaskGroup` (`src/components/TaskGroup.tsx`) via `placeStartedTasks` (`src/lib/started-tasks.ts`); detail comes from `followTaskSteps` or `taskStanding` (`src/lib/task-standing.ts`). Context menu: `openTaskMenu` (`src/ui/task-menu.ts`).
+- A finished turn with any step beyond thinking is headed by its time (`turnTitle`) and opens straight to its steps; thoughts alone show as `Thought for …`; a running turn shows the step it is on (`stepLine`). The time runs from the turn's start to its answer in both `groupOarRecords` and `placeCoordinatorWork`.
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
 - Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt bar is `TopBar` + `TopBarScroll` (`src/ui/top-bar.tsx`), fading scrolled content. Back links: `BackButton`; popover icon rows: `MenuActionRow`.

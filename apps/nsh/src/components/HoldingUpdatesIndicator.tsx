@@ -74,7 +74,6 @@ export function HoldingWorkTrace() {
             triggerTestID="holding-work-trace-toggle"
             label={traceLabel(state().heldCount)}
             steps={buildHoldingTraceSteps(state())}
-            collapsible
             header={
               <View testID="holding-work-trace-meta" class="flex-row items-center gap-2.5 pb-0.5">
                 <Text testID="holding-work-trace-rule" class="text-[13px] text-muted-foreground">

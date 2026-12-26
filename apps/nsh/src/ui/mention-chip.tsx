@@ -8,15 +8,15 @@ import { EntityHover } from "./entity-hover";
 import { machineOf, MentionIcon, projectOf, resolveTodo, skillOf } from "./mention-icon";
 import { openTask } from "./task-menu";
 
-export function MentionChip(props: { mention: Mention; testID: string; selected?: boolean; report?: ThreadReportItem; todos?: readonly CairnTodo[] }) {
+export function MentionChip(props: { mention: Mention; testID: string; selected?: boolean; maxWidth?: number; report?: ThreadReportItem; todos?: readonly CairnTodo[] }) {
   return (
     <View
       testID={props.testID}
-      style={{ borderCurve: "continuous" }}
+      style={{ borderCurve: "continuous", maxWidth: props.maxWidth }}
       class={`h-[20px] flex-row items-center gap-1 rounded-[5px] pl-[3px] pr-[5px] ${props.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
     >
       <MentionIcon mention={props.mention} size={16} report={props.report} todos={props.todos} />
-      <Text class="text-[14px] leading-[20px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="shrink text-[14px] leading-[20px] text-foreground" style={{ numberOfLines: 1 }}>
         {props.mention.label}
       </Text>
     </View>
@@ -42,7 +42,7 @@ function openerOf(mention: Mention, report?: ThreadReportItem, todos?: readonly 
   return null;
 }
 
-export function SentMention(props: { mention: Mention; report?: ThreadReportItem; todos?: readonly CairnTodo[]; testID?: string }) {
+export function SentMention(props: { mention: Mention; report?: ThreadReportItem; todos?: readonly CairnTodo[]; testID?: string; maxWidth?: number }) {
   const open = () => openerOf(props.mention, props.report, props.todos);
   effect(() => {
     if (props.mention.kind === "app" && !untracked(settingsCache).apps) untracked(() => void loadSettingsSection("apps"));
@@ -56,7 +56,7 @@ export function SentMention(props: { mention: Mention; report?: ThreadReportItem
         onPress={() => open()?.()}
         class={`rounded-[5px] ${open() ? "hover:opacity-75 active:opacity-60" : ""}`}
       >
-        <MentionChip testID="sent-mention" mention={props.mention} report={props.report} todos={props.todos} />
+        <MentionChip testID="sent-mention" maxWidth={props.maxWidth} mention={props.mention} report={props.report} todos={props.todos} />
       </Button>
     </EntityHover>
   );
