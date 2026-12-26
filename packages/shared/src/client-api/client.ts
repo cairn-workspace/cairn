@@ -191,6 +191,10 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
     voice: {
       status: <T = unknown>(teamId: string) => call<T>('voice.status', { teamId }),
     },
+    github: {
+      repos: <T = unknown>(opts?: { teamId?: string; q?: string }) =>
+        call<T>('github.repos', opts ?? {}),
+    },
   };
 }
 

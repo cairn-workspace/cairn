@@ -21,6 +21,10 @@ import type {
   MachineVendorAccounts as SharedMachineVendorAccounts,
 } from "../../../../packages/shared/src/records/machine-capabilities";
 import type {
+  GithubReposResponse,
+  GithubRepoSummary,
+} from "../../../../packages/shared/src/records/github";
+import type {
   ProjectBranchesResponse,
   ProjectRepository,
 } from "../../../../packages/shared/src/records/project";
@@ -65,7 +69,7 @@ export interface CairnUser {
   avatarUrl?: string | null;
 }
 
-export type { MachineWorktree, ProjectBranchesResponse, ProjectRepository };
+export type { GithubReposResponse, GithubRepoSummary, MachineWorktree, ProjectBranchesResponse, ProjectRepository };
 
 export type GitSettings = Omit<SharedGitSettings, "autoArchiveMerged"> & { autoArchiveMerged?: boolean };
 

@@ -14,6 +14,7 @@ import { BrandMark, Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { PopUpButton, SettingsIconBadge, SettingsPressRow, StatusBadge } from "../ui/primitives";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
+import { GithubRepoField } from "./GithubRepoField";
 
 const machines = () => bootstrapData()?.machines ?? [];
 
@@ -172,22 +173,45 @@ function AddRepositorySheet(props: {
             />
           </SheetRow>
         </If>
-        <SheetRow label={kind() === "github" ? t("projectRepos.repoLabel") : t("projectGit.folderLabel")} hint={hint()}>
-          <View style={{ width: fieldWidth(280) }} class="flex-row items-center gap-1.5">
-            <Input
-              {...LITERAL_TEXT} testID="add-repo-target"
+        <If
+          when={kind() === "github"}
+          else={
+            <SheetRow label={t("projectGit.folderLabel")} hint={hint()}>
+              <View style={{ width: fieldWidth(280) }} class="flex-row items-center gap-1.5">
+                <Input
+                  {...LITERAL_TEXT} testID="add-repo-target"
+                  autoFocus
+                  value={target()}
+                  onChange={(e) => target.set(e.value)}
+                  onSubmit={() => void submit()}
+                  placeholder="/Users/you/Code/project"
+                  class={`${SHEET_INPUT} min-w-0 flex-1`}
+                />
+                <SheetButton testID="add-repo-browse" label={t("projectRepos.browse")} disabled={picking()} onPress={() => void browse()} />
+              </View>
+            </SheetRow>
+          }
+        >
+          <View class="gap-2 border-b-[0.5px] border-hairline py-2.5">
+            <View class="gap-0.5">
+              <Text class="text-[13px] text-foreground">{t("projectRepos.repoLabel")}</Text>
+              <If when={hint()}>
+                <Text class="text-[12px] text-muted-foreground">{hint()}</Text>
+              </If>
+            </View>
+            <GithubRepoField
+              inputTestID="add-repo-target"
               autoFocus
+              inCard
+              accessibilityLabel={t("projectRepos.repoLabel")}
               value={target()}
-              onChange={(e) => target.set(e.value)}
+              onChange={(v) => target.set(v)}
               onSubmit={() => void submit()}
-              placeholder={kind() === "github" ? t("projectRepos.repoPlaceholder") : "/Users/you/Code/project"}
-              class={`${SHEET_INPUT} min-w-0 flex-1`}
+              placeholder={t("projectRepos.repoPlaceholder")}
+              wrong={Boolean(hint())}
             />
-            <If when={kind() === "local"}>
-              <SheetButton testID="add-repo-browse" label={t("projectRepos.browse")} disabled={picking()} onPress={() => void browse()} />
-            </If>
           </View>
-        </SheetRow>
+        </If>
         <SheetRow label={t("projectGit.baseBranchLabel")} hint={t("projectRepos.optional")}>
           <Input
             {...LITERAL_TEXT} testID="add-repo-branch"
