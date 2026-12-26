@@ -3,15 +3,21 @@ import { Button } from "nsh/base";
 import { isPhone } from "../lib/phone";
 import { hostWindow } from "./host-window";
 import { computeAnchoredOrigin, FloatingSurface, OnGlass, POPOVER_VIEWPORT_MARGIN, type PopoverProps, PopoverWindow } from "./floating-primitives";
-import { glassRefused, GrowingGlass, InPopupWindow, WarmGlass } from "./glass-fill";
+import { glassRefused, GrowingGlass, InPopupWindow } from "./glass-fill";
 import { PhoneSheet } from "./phone-sheet";
 
 interface Shown {
   anchor: () => Bounds | undefined;
   popover: PopoverProps;
   close: () => void;
-  grown: AnimatedValue;
+  height: Signal<number>;
+}
+
+interface Layer {
+  window: string;
+  shown: Signal<Shown | null>;
   leaving: Signal<boolean>;
+  grown: AnimatedValue;
 }
 
 const GROW_MS = 380;
@@ -20,7 +26,7 @@ const GROWING = Easing.bezier(0.22, 1.18, 0.36, 1);
 const SHRINKING = Easing.bezier(0.4, 0, 0.6, 1);
 const POPOVER_CORNER = 20;
 
-const LayerOfWindow = context<{ window: string; shown: Signal<Shown | null> } | null>(null);
+const LayerOfWindow = context<Layer | null>(null);
 
 const popoverInWindow = (): boolean => platform.os !== "macos" && !InPopupWindow() && LayerOfWindow()?.window === hostWindow().id;
 
@@ -28,47 +34,52 @@ export function OwnPopoverWindows(props: { children?: JSX.Element }) {
   return <LayerOfWindow.Provider value={null}>{props.children}</LayerOfWindow.Provider>;
 }
 
+function menuBox({ anchor, popover, height }: Shown, room: Bounds["size"]): Bounds | null {
+  const button = anchor();
+  if (!button || height() <= 0) return null;
+  const size = { width: popover.width, height: height() };
+  const at = computeAnchoredOrigin({
+    contentBounds: { origin: { x: 0, y: 0 }, size: room },
+    displayBounds: { origin: { x: 0, y: 0 }, size: room },
+    trigger: { ...button.origin, ...button.size },
+    size,
+    zoom: 1,
+    placement: popover.placement,
+    align: popover.align,
+    offset: popover.offset,
+    margin: POPOVER_VIEWPORT_MARGIN,
+  });
+  return { origin: { x: at.x, y: at.y }, size };
+}
+
 export function PopoverRoot(props: { children?: JSX.Element }) {
-  const layer = signal<Shown | null>(null);
+  const layer: Layer = { window: hostWindow().id, shown: signal<Shown | null>(null), leaving: signal(false), grown: createAnimatedValue(0) };
+  const room = signal<Bounds["size"] | undefined>(undefined);
+  const drawn = signal(false);
+  const menu = computed(() => {
+    const shown = layer.shown();
+    const size = room();
+    return shown && size ? menuBox(shown, size) : null;
+  });
   return (
-    <LayerOfWindow.Provider value={{ window: hostWindow().id, shown: layer }}>
+    <LayerOfWindow.Provider value={layer}>
       {props.children}
-      <WarmGlass />
-      <If when={layer()}>{(shown) => <PopoverLayer shown={shown()} />}</If>
+      <If when={platform.os !== "macos" && !isPhone}>
+        <GrowingGlass button={menu() ? layer.shown()!.anchor()! : null} menu={menu()} corner={POPOVER_CORNER} grown={layer.grown} onReady={() => drawn.set(true)} />
+      </If>
+      <If when={layer.shown()}>
+        {(shown) => <PopoverLayer shown={shown()} layer={layer} menu={menu()} onGlass={drawn() || glassRefused()} onRoom={(size) => room.set(size)} />}
+      </If>
     </LayerOfWindow.Provider>
   );
 }
 
-function PopoverLayer(props: { shown: Shown }) {
+function PopoverLayer(props: { shown: Shown; layer: Layer; menu: Bounds | null; onGlass: boolean; onRoom: (size: Bounds["size"]) => void }) {
   const popover = () => props.shown.popover;
-  const room = signal<Bounds["size"] | undefined>(undefined);
-  const height = signal(untracked(() => popover().fixedHeight ?? popover().estimatedHeight ?? 0));
-  const origin = computed(() => {
-    const anchor = props.shown.anchor();
-    const size = room();
-    if (!anchor || !size) return null;
-    return computeAnchoredOrigin({
-      contentBounds: { origin: { x: 0, y: 0 }, size },
-      displayBounds: { origin: { x: 0, y: 0 }, size },
-      trigger: { ...anchor.origin, ...anchor.size },
-      size: { width: popover().width, height: height() },
-      zoom: 1,
-      placement: popover().placement,
-      align: popover().align,
-      offset: popover().offset,
-      margin: POPOVER_VIEWPORT_MARGIN,
-    });
-  });
-  const menu = (): Bounds | null => {
-    const at = origin();
-    return at && height() > 0 ? { origin: { x: at.x, y: at.y }, size: { width: popover().width, height: height() } } : null;
-  };
-  const placed = computed(() => menu() !== null && Boolean(props.shown.anchor()));
-  const grown = props.shown.grown;
-  const drawn = signal(false);
-  const onGlass = () => drawn() || glassRefused();
+  const { grown, leaving } = props.layer;
+  const ready = computed(() => props.menu !== null && props.onGlass);
   effect(() => {
-    if (!placed() || props.shown.leaving() || !onGlass()) return;
+    if (!ready() || leaving()) return;
     if (reduceMotion()) grown.set(1);
     else void grown.timing(1, { duration: GROW_MS, easing: GROWING });
   });
@@ -76,7 +87,7 @@ function PopoverLayer(props: { shown: Shown }) {
   const settle = grown.interpolate({ inputRange: [0, 1, 2], outputRange: [0.9, 1, 1.06] });
   cleanup(keymap.bind({ escape: () => props.shown.close() }, { when: "always", overFocused: true }));
   return (
-    <View class="absolute inset-0" style={{ pointerEvents: props.shown.leaving() ? "none" : "auto" }} onLayout={(e) => room.set(e.bounds.size)}>
+    <View class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "auto" }} onLayout={(e) => props.onRoom(e.bounds.size)}>
       <Button
         testID="popover-outside"
         focusable={false}
@@ -84,17 +95,14 @@ function PopoverLayer(props: { shown: Shown }) {
         onPressDown={() => !popover().holdOpen && props.shown.close()}
         class="absolute inset-0"
       />
-      <If when={placed()}>
-        <GrowingGlass button={props.shown.anchor()!} menu={menu()!} corner={POPOVER_CORNER} grown={grown} onReady={() => drawn.set(true)} />
-      </If>
-      <View style={{ position: "absolute", left: origin()?.x ?? 0, top: origin()?.y ?? 0, opacity: onGlass() ? contents : 0, transform: [{ scale: settle }], transformOrigin: "top" }}>
+      <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: ready() ? contents : 0, transform: [{ scale: settle }], transformOrigin: "top" }}>
         <FloatingSurface
           preset="popover"
           bare
           testID={popover().testID}
           width={popover().width}
           fixedHeight={popover().fixedHeight}
-          onLayout={(e) => height.set(e.bounds.size.height)}
+          onLayout={(e) => props.shown.height.set(e.bounds.size.height)}
         >
           <OnGlass.Provider value={false}>{popover().children}</OnGlass.Provider>
         </FloatingSurface>
@@ -105,7 +113,7 @@ function PopoverLayer(props: { shown: Shown }) {
 
 function AnchoredPopover(props: PopoverProps) {
   const host = hostWindow();
-  const layer = LayerOfWindow()!.shown;
+  const { shown: layer, leaving, grown } = LayerOfWindow()!;
   const against = signal<Bounds | undefined>(undefined);
   let trigger: ViewRef | undefined;
   const close = () => props.open && props.onOpenChange(false);
@@ -115,21 +123,23 @@ function AnchoredPopover(props: PopoverProps) {
       if (m) against.set({ origin: m.pagePosition, size: m.bounds.size });
     });
   };
-  const grown = createAnimatedValue(0);
-  const leaving = signal(false);
-  const shown: Shown = { anchor: against, popover: props, close, grown, leaving };
+  const height = signal(untracked(() => props.fixedHeight ?? props.estimatedHeight ?? 0));
+  const shown: Shown = { anchor: against, popover: props, close, height };
+  const mine = () => untracked(layer) === shown;
   const leave = () => {
-    if (untracked(layer) === shown) layer.set(null);
+    if (!mine()) return;
+    layer.set(null);
     grown.set(0);
     leaving.set(false);
   };
   effect(() => {
     if (props.open) {
+      if (!mine()) grown.set(0);
       leaving.set(false);
       layer.set(shown);
       return;
     }
-    if (untracked(layer) !== shown) return;
+    if (!mine()) return;
     if (untracked(reduceMotion)) return leave();
     leaving.set(true);
     void grown.timing(0, { duration: SHRINK_MS, easing: SHRINKING }).then(() => untracked(leaving) && leave());

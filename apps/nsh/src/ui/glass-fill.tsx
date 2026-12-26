@@ -46,21 +46,26 @@ const GLASS_REACH = 56;
 
 const MENU_LENS = { frost: 7.5, bend: 36, band: 22 };
 
-export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: number; grown: AnimatedNode; onReady: () => void }) {
+const AWAY: [number, number, number, number] = [-999, -999, 1, 1];
+
+export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null; corner: number; grown: AnimatedNode; onReady: () => void }) {
+  if (GLASS_PANE.system) return null;
   const reach = () => {
-    const left = Math.min(props.button.origin.x, props.menu.origin.x) - GLASS_REACH;
-    const top = Math.min(props.button.origin.y, props.menu.origin.y) - GLASS_REACH;
-    const right = Math.max(props.button.origin.x + props.button.size.width, props.menu.origin.x + props.menu.size.width) + GLASS_REACH;
-    const bottom = Math.max(props.button.origin.y + props.button.size.height, props.menu.origin.y + props.menu.size.height) + GLASS_REACH;
+    const { button, menu } = props;
+    if (!button || !menu) return { left: 0, top: 0, width: 1, height: 1 };
+    const left = Math.min(button.origin.x, menu.origin.x) - GLASS_REACH;
+    const top = Math.min(button.origin.y, menu.origin.y) - GLASS_REACH;
+    const right = Math.max(button.origin.x + button.size.width, menu.origin.x + menu.size.width) + GLASS_REACH;
+    const bottom = Math.max(button.origin.y + button.size.height, menu.origin.y + menu.size.height) + GLASS_REACH;
     return { left, top, width: right - left, height: bottom - top };
   };
-  const within = (box: Bounds): [number, number, number, number] => [box.origin.x - reach().left, box.origin.y - reach().top, box.size.width, box.size.height];
+  const within = (box: Bounds | null): [number, number, number, number] => (box ? [box.origin.x - reach().left, box.origin.y - reach().top, box.size.width, box.size.height] : AWAY);
   return (
     <If
       when={glassRefused()}
       else={
         <Shader
-          testID="growing-glass"
+          testID={props.menu ? "growing-glass" : undefined}
           source={GROWING_GLASS}
           uniforms={{
             ...GLASS_PANE.lens[colorScheme() === "dark" ? "dark" : "light"],
@@ -77,24 +82,14 @@ export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: numb
         />
       }
     >
-      <View
-        class="absolute bg-glass-fill"
-        style={[GLASS_PANE.frosted, { left: props.menu.origin.x, top: props.menu.origin.y, width: props.menu.size.width, height: props.menu.size.height, borderRadius: props.corner, pointerEvents: "none" }]}
-      />
-    </If>
-  );
-}
-
-export function WarmGlass() {
-  if (GLASS_PANE.system) return null;
-  return (
-    <If when={!glassRefused()}>
-      <Shader
-        source={GROWING_GLASS}
-        uniforms={{ ...GLASS_PANE.lens.light, ...MENU_LENS, button: [-99, -99, 1, 1], menu: [-99, -99, 1, 1], corner: 0, shadow: 0, grown: 0 }}
-        onError={() => refused.set(true)}
-        style={{ position: "absolute", left: 0, top: 0, width: 1, height: 1, pointerEvents: "none" }}
-      />
+      <If when={props.menu}>
+        {(menu) => (
+          <View
+            class="absolute bg-glass-fill"
+            style={[GLASS_PANE.frosted, { left: menu().origin.x, top: menu().origin.y, width: menu().size.width, height: menu().size.height, borderRadius: props.corner, pointerEvents: "none" }]}
+          />
+        )}
+      </If>
     </If>
   );
 }

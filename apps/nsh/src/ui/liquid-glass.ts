@@ -13,7 +13,6 @@ ${shape}
 
 const LIGHT = `
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
-const TAPS = 128;
 
 struct Edge { depth: f32, out: vec2f }
 `;
@@ -41,11 +40,11 @@ fn behind(p: vec2f) -> vec3f {
   return mix(uniforms.tint.rgb, c.rgb, c.a);
 }
 
-fn frosted(p: vec2f) -> vec3f {
+fn frosted(p: vec2f, taps: i32) -> vec3f {
   var sum = vec3f(0.0);
   var weights = 0.0;
-  for (var i = 0; i < TAPS; i++) {
-    let far = sqrt((f32(i) + 0.5) / f32(TAPS)) * 2.1;
+  for (var i = 0; i < taps; i++) {
+    let far = sqrt((f32(i) + 0.5) / f32(taps)) * 2.1;
     let turn = f32(i) * 2.3999632;
     let w = exp(-0.5 * far * far);
     sum += behind(p + vec2f(cos(turn), sin(turn)) * far * uniforms.frost) * w;
@@ -54,10 +53,10 @@ fn frosted(p: vec2f) -> vec3f {
   return sum / weights;
 }
 
-fn glass_at(p: vec2f, e: Edge) -> vec3f {
+fn glass_at(p: vec2f, e: Edge, taps: i32) -> vec3f {
   let lip = 1.0 - clamp(e.depth / uniforms.band, 0.0, 1.0);
   let pull = uniforms.bend * lip * lip * lip;
-  var c = frosted(p - e.out * pull);
+  var c = frosted(p - e.out * pull, taps);
   let gray = dot(c, LUMA);
   c = clamp(mix(vec3f(gray), c, uniforms.rich), vec3f(0.0), vec3f(1.0));
   let clash = smoothstep(0.3, 0.85, abs(gray - dot(uniforms.tint.rgb, LUMA)));
@@ -76,7 +75,7 @@ export const LIQUID_GLASS = `${uniformsWith("  corner: f32,")}${LIGHT}${BOX_EDGE
 fn shade(uv: vec2f) -> vec4f {
   let p = uv * nsh.size;
   let e = edge_at(p);
-  return vec4f(glass_at(p, e), clamp(e.depth * nsh.scale + 0.5, 0.0, 1.0));
+  return vec4f(glass_at(p, e, 96), clamp(e.depth * nsh.scale + 0.5, 0.0, 1.0));
 }
 `;
 
@@ -115,6 +114,6 @@ fn shade(uv: vec2f) -> vec4f {
   let slope = vec2f(outline(p + nudge.xy) - outline(p - nudge.xy), outline(p + nudge.yx) - outline(p - nudge.yx));
   let e = Edge(-d, slope / max(length(slope), 1e-3));
   let alpha = cover + dark * (1.0 - cover);
-  return vec4f(glass_at(p, e) * cover / alpha, alpha);
+  return vec4f(glass_at(p, e, select(40, 128, uniforms.grown == 1.0)) * cover / alpha, alpha);
 }
 `;
