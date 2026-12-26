@@ -301,7 +301,7 @@ export function VoiceSection() {
           </If>
         </View>
       </SettingsGroup>
-      <SpeakerSettings />
+      <SpeakerSettings machine={machine()} />
     </View>
   );
 }

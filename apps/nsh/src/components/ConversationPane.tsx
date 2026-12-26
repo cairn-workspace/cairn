@@ -46,8 +46,6 @@ import { placeStartedTasks } from "../lib/started-tasks";
 import { taskOriginConversation } from "../lib/task-origin";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
-import { createReplySpeaker } from "../lib/reply-speaker";
-import { updateVoicePrefs, voicePrefs } from "../lib/voice-prefs";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
@@ -226,28 +224,6 @@ export function ConversationPane() {
   });
   composerVoice = voice;
   cleanup(voice.leave);
-  const speaker = createReplySpeaker();
-  cleanup(() => speaker.stop());
-  const spokenIds = new Set<string>();
-  let seededViewKey = "";
-  effect(() => {
-    const viewKey = viewKeyOf(activeView());
-    const list = messages();
-    if (seededViewKey !== viewKey) {
-      seededViewKey = viewKey;
-      for (const m of list) spokenIds.add(m.id);
-      return;
-    }
-    if (!voicePrefs().ttsEnabled || isRunningNow()) return;
-    const host = hostConfig();
-    const teamId = bootstrapData()?.teamId;
-    if (!host || !teamId) return;
-    const last = list[list.length - 1];
-    const spokenText = typeof last?.content === "string" ? last.content.trim() : "";
-    if (!last || last.role !== "assistant" || !spokenText || spokenIds.has(last.id)) return;
-    spokenIds.add(last.id);
-    untracked(() => void speaker.say({ host, teamId }, spokenText));
-  });
   effect(() => {
     void currentDraftScope();
     untracked(voice.leave);
@@ -292,7 +268,6 @@ export function ConversationPane() {
       controlsWidth: mainComposerControlsWidth({
         hasContextRing: Boolean(conversationContext()),
         hasVoiceButton: voice.available(),
-        hasTtsButton: !question(),
         question: question() ? { canDismiss: question()!.canDismiss() } : null,
         modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
         effortLabel: selectedModelChoice()
@@ -1149,12 +1124,6 @@ export function ConversationPane() {
               placeholder={composerPlaceholder()}
               onPasteFiles={(paste) => void uploadPastedFiles(paste)}
               voice={voice}
-              tts={{
-                enabled: () => voicePrefs().ttsEnabled,
-                speaking: speaker.speaking,
-                onToggle: () => updateVoicePrefs({ ttsEnabled: !voicePrefs().ttsEnabled }),
-                onStop: () => speaker.stop(),
-              }}
               canSend={canSend()}
               busy={sendingMessage()}
               running={isRunningNow()}

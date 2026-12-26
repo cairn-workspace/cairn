@@ -17,6 +17,7 @@ import type {
   MachineAccountUsageWindow as SharedMachineAccountUsageWindow,
   MachineCleanupGroup,
   MachineSpeechModel,
+  MachineTtsModel,
   MachineVendorAccounts as SharedMachineVendorAccounts,
 } from "../../../../packages/shared/src/records/machine-capabilities";
 import type {
@@ -210,6 +211,12 @@ export interface CairnMachine {
       streaming?: boolean;
       available?: boolean;
       models?: SpeechModelState[];
+    };
+    tts?: {
+      supported?: boolean;
+      available?: boolean;
+      idleUnloadMs?: number;
+      models?: MachineTtsModel[];
     };
     [k: string]: unknown;
   } | null;

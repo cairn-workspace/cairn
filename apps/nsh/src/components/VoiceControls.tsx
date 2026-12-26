@@ -267,37 +267,3 @@ export function UnderVoice(props: { voice: VoiceInput; children?: JSX.Element })
     </View>
   );
 }
-
-export function TtsToggleButton(props: {
-  enabled: () => boolean;
-  speaking: () => boolean;
-  onToggle: () => void;
-  onStop: () => void;
-  testID?: string;
-}) {
-  const tip = () =>
-    props.speaking()
-      ? t("voiceControls.ttsStop")
-      : props.enabled()
-        ? t("voiceControls.ttsOn")
-        : t("voiceControls.ttsOff");
-  return (
-    <NativeTooltip text={tip()}>
-      <Button
-        testID={props.testID ?? "composer-tts-btn"}
-        accessibilityLabel={t("voiceControls.ttsLabel")}
-        onPress={() => {
-          if (props.speaking()) props.onStop();
-          else props.onToggle();
-        }}
-        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${
-          props.speaking() || props.enabled()
-            ? "bg-foreground/[0.085] hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
-            : `${FILL.idle} active:bg-foreground/[0.14]`
-        }`}
-      >
-        <Icon name="volume" size={16} tone={props.speaking() || props.enabled() ? "fg" : "muted"} />
-      </Button>
-    </NativeTooltip>
-  );
-}

@@ -8,15 +8,18 @@ export const VOICE_PREFS_STORE = STORAGE_KEYS.VOICE_PREFS;
 export type VoiceEnginePref = "auto" | "system" | (string & {});
 export type VoiceLanguagePref = "zh-CN" | "en-US";
 export type VoiceTriggerMode = "both" | "click" | "hold";
-export type TtsProviderPref = "auto" | VoiceCloudTtsProvider;
+export type LocalSpeaker = `local:${string}`;
+export type SpeakerPref = "auto" | "system" | VoiceCloudTtsProvider | LocalSpeaker;
+
+export const localModelOf = (speaker: string) => (speaker.startsWith("local:") ? speaker.slice("local:".length) || null : null);
 
 export interface VoicePrefs {
   engine: VoiceEnginePref;
   language: VoiceLanguagePref;
   triggerMode: VoiceTriggerMode;
   soundCue: boolean;
-  ttsEnabled: boolean;
-  ttsProvider: TtsProviderPref;
+  speaker: SpeakerPref;
+  voices: Partial<Record<SpeakerPref, string>>;
 }
 
 export const DEFAULT_VOICE_PREFS: VoicePrefs = {
@@ -24,8 +27,8 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   language: "zh-CN",
   triggerMode: "both",
   soundCue: false,
-  ttsEnabled: false,
-  ttsProvider: "auto",
+  speaker: "auto",
+  voices: {},
 };
 
 export const VOICE_LANGUAGE_LABELS: Record<VoiceLanguagePref, string> = {
@@ -42,6 +45,17 @@ export const VOICE_TRIGGER_LABELS: Record<VoiceTriggerMode, string> = {
 };
 
 export const VOICE_TRIGGER_ORDER: readonly VoiceTriggerMode[] = ["both", "click", "hold"];
+
+const NAMED: readonly string[] = ["auto", "system", ...VOICE_CLOUD_TTS_PROVIDERS];
+const isSpeaker = (value: unknown): value is SpeakerPref =>
+  typeof value === "string" && (NAMED.includes(value) || localModelOf(value) !== null);
+
+function parseVoices(raw: unknown): VoicePrefs["voices"] {
+  if (!raw || typeof raw !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(raw).filter(([speaker, voice]) => isSpeaker(speaker) && typeof voice === "string" && voice),
+  );
+}
 
 export function parseVoicePrefs(raw: string | null): VoicePrefs {
   if (!raw) return { ...DEFAULT_VOICE_PREFS };
@@ -61,13 +75,8 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
         ? (data.triggerMode as VoiceTriggerMode)
         : DEFAULT_VOICE_PREFS.triggerMode;
     const soundCue = typeof data.soundCue === "boolean" ? data.soundCue : DEFAULT_VOICE_PREFS.soundCue;
-    const ttsEnabled = typeof data.ttsEnabled === "boolean" ? data.ttsEnabled : DEFAULT_VOICE_PREFS.ttsEnabled;
-    const ttsProvider =
-      typeof data.ttsProvider === "string" &&
-      (data.ttsProvider === "auto" || (VOICE_CLOUD_TTS_PROVIDERS as readonly string[]).includes(data.ttsProvider))
-        ? (data.ttsProvider as TtsProviderPref)
-        : DEFAULT_VOICE_PREFS.ttsProvider;
-    return { engine, language, triggerMode, soundCue, ttsEnabled, ttsProvider };
+    const speaker = isSpeaker(data.speaker) ? data.speaker : DEFAULT_VOICE_PREFS.speaker;
+    return { engine, language, triggerMode, soundCue, speaker, voices: parseVoices(data.voices) };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };
   }

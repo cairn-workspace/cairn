@@ -27,10 +27,6 @@ export type LocalTtsSynthesizer = (
   input: LocalTtsSynthesizeInput,
 ) => Promise<SynthesizedAudioChunk>;
 
-function isLocalTtsModelId(id: string): id is VoiceLocalTtsModelId {
-  return id === 'cosyvoice-2' || id === 'fish-speech';
-}
-
 export function listLocalTtsRunners(
   db: Db,
   machineHub: MachineWakeHub,
@@ -49,7 +45,7 @@ export function listLocalTtsRunners(
     if (cap?.supported !== true || cap.available === false) continue;
     const readyModels: VoiceLocalTtsModelId[] = [];
     for (const model of cap.models ?? []) {
-      if (model.state === 'ready' && isLocalTtsModelId(model.id)) {
+      if (model.state === 'ready') {
         readyModels.push(model.id);
       }
     }
