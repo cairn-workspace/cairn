@@ -16,9 +16,10 @@ import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { clearHostOutbox, enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
 import { enqueueOptimisticMutation, flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
+import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
@@ -185,6 +186,35 @@ export async function linkCode(requestId: string, repository: Extract<CodeReques
 
 export async function declineCode(requestId: string) {
   await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerCodeRequest(host, teamId, { decision: "cancel", requestId }));
+  await loadCurrentMessages();
+}
+
+export async function approveCreateProject(
+  requestId: string,
+  name: string,
+  repository?: Extract<ProjectCreateAnswer, { decision: "create" }>["repository"],
+): Promise<string | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return t("storeSessions.notConnected");
+  try {
+    await answerProjectCreateRequest(host, teamId, {
+      decision: "create",
+      requestId,
+      name,
+      ...(repository !== undefined ? { repository } : {}),
+    });
+  } catch (err) {
+    return errorText(err);
+  }
+  await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
+  return null;
+}
+
+export async function declineCreateProject(requestId: string) {
+  await withHost(t("storeSessions.skipFailed"), (host, teamId) =>
+    answerProjectCreateRequest(host, teamId, { decision: "cancel", requestId }),
+  );
   await loadCurrentMessages();
 }
 
