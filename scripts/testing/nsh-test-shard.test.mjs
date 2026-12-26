@@ -84,11 +84,33 @@ test('discoverNshTestFiles skips node_modules and target and pruneOtherShards ke
   }
 });
 
-test('ci.yml uses blobless clone in changes and sharded native-client', () => {
+test('partitionByTiming accounts for shard1OverheadMs and resolves basename fallback timings', () => {
+  const files = ['feature-map/Alpha.test.tsx', 'Beta.test.tsx', 'Gamma.test.tsx', 'Delta.test.tsx'];
+  const timings = {
+    'Alpha.test.tsx': 30000,
+    'Beta.test.tsx': 30000,
+    'Gamma.test.tsx': 10000,
+    'Delta.test.tsx': 10000,
+  };
+  const shard1 = partitionByTiming(files, 1, 2, timings, 3000, { shard1OverheadMs: 25000 });
+  const shard2 = partitionByTiming(files, 2, 2, timings, 3000, { shard1OverheadMs: 25000 });
+  assert.equal(shard1.files.length + shard2.files.length, 4);
+  assert.ok(
+    shard1.estimatedMs - 25000 < shard2.estimatedMs,
+    `expected shard 1 test weight (${shard1.estimatedMs - 25000}ms) < shard 2 (${shard2.estimatedMs}ms)`,
+  );
+  assert.equal(shard1.estimatedMs + shard2.estimatedMs, 80000 + 25000);
+});
+
+test('ci.yml uses blobless clone in changes, 8 balanced shards, --jobs 4, and shard-1 overhead', () => {
   const ci = readFileSync(join(import.meta.dirname, '../../.github/workflows/ci.yml'), 'utf8');
   const changesBlock = ci.split('\n  changes:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(changesBlock, /filter:\s*blob:none/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(nativeBlock, /shard:\s*\[1,\s*2,\s*3,\s*4\]/);
-  assert.match(nativeBlock, /nsh-test-shard\.mjs/);
+  assert.match(nativeBlock, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6,\s*7,\s*8\]/);
+  assert.match(nativeBlock, /nsh-test-shard\.mjs[^\n]*--shard1-overhead-ms\s+25000/);
+  assert.match(nativeBlock, /nsh test --jobs 4/);
+  assert.match(nativeBlock, /name: Type check\n\s+if: matrix\.shard == 1\n\s+run: nsh check/);
+  const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(lightBlock, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6,\s*7,\s*8\]/);
 });

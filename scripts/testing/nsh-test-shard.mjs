@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const SKIP_DIRS = new Set(['node_modules', 'target', 'dist', '.git']);
@@ -61,23 +61,37 @@ export function partitionByTiming(
   shardTotal,
   timings = {},
   defaultWeightMs = 3000,
+  options = {},
 ) {
   const normalized = new Map();
+  const byBasename = new Map();
   for (const [key, value] of Object.entries(timings)) {
     normalized.set(key.toLowerCase(), value);
+    const base = basename(key).toLowerCase();
+    if (!byBasename.has(base)) byBasename.set(base, value);
   }
   const weighted = [...files].sort().map((file) => {
     const exact = timings[file];
     const fallback = normalized.get(file.toLowerCase());
+    const baseFallback = byBasename.get(basename(file).toLowerCase());
     const weight =
-      typeof exact === 'number' ? exact : typeof fallback === 'number' ? fallback : defaultWeightMs;
+      typeof exact === 'number'
+        ? exact
+        : typeof fallback === 'number'
+          ? fallback
+          : typeof baseFallback === 'number'
+            ? baseFallback
+            : defaultWeightMs;
     return { file, weight: Math.max(1, Math.round(weight)) };
   });
   weighted.sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file));
 
+  const rawOverhead = Number(options?.shard1OverheadMs ?? 0);
+  const shard1OverheadMs =
+    Number.isFinite(rawOverhead) && rawOverhead > 0 ? Math.round(rawOverhead) : 0;
   const bins = Array.from({ length: shardTotal }, (_, idx) => ({
     index: idx + 1,
-    totalMs: 0,
+    totalMs: idx === 0 ? shard1OverheadMs : 0,
     files: [],
   }));
 
@@ -106,6 +120,7 @@ export function pruneOtherShards(
   shardTotal,
   timings = {},
   defaultWeightMs = 3000,
+  options = {},
 ) {
   const root = resolve(rootDir);
   const allFiles = discoverNshTestFiles(root);
@@ -113,7 +128,7 @@ export function pruneOtherShards(
     files: kept,
     estimatedMs,
     allBinsMs,
-  } = partitionByTiming(allFiles, shardIndex, shardTotal, timings, defaultWeightMs);
+  } = partitionByTiming(allFiles, shardIndex, shardTotal, timings, defaultWeightMs, options);
   const keptSet = new Set(kept);
   const removed = [];
   for (const file of allFiles) {
@@ -126,13 +141,23 @@ export function pruneOtherShards(
 }
 
 function parseArgs(argv) {
-  const opts = { dir: 'apps/nsh', shard: '', timings: '', prune: false, list: false };
+  const opts = {
+    dir: 'apps/nsh',
+    shard: '',
+    timings: '',
+    prune: false,
+    list: false,
+    shard1OverheadMs: 0,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--dir') opts.dir = argv[++i] ?? opts.dir;
     else if (arg === '--shard') opts.shard = argv[++i] ?? '';
     else if (arg === '--timings') opts.timings = argv[++i] ?? '';
-    else if (arg === '--prune') opts.prune = true;
+    else if (arg === '--shard1-overhead-ms') {
+      const parsed = Number.parseInt(argv[++i] ?? '0', 10);
+      opts.shard1OverheadMs = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    } else if (arg === '--prune') opts.prune = true;
     else if (arg === '--list') opts.list = true;
   }
   return opts;
@@ -143,14 +168,18 @@ function main(argv) {
   const { index, total } = parseShardSpec(opts.shard);
   const timings = loadTimingsMap(opts.timings);
   if (opts.prune) {
-    const res = pruneOtherShards(opts.dir, index, total, timings);
+    const res = pruneOtherShards(opts.dir, index, total, timings, 3000, {
+      shard1OverheadMs: opts.shard1OverheadMs,
+    });
     console.log(
       `[nsh-shard] shard ${index}/${total}: kept ${res.kept.length} test files (removed ${res.removed.length}), est ${(res.estimatedMs / 1000).toFixed(1)}s`,
     );
     return 0;
   }
   const files = discoverNshTestFiles(opts.dir);
-  const res = partitionByTiming(files, index, total, timings);
+  const res = partitionByTiming(files, index, total, timings, 3000, {
+    shard1OverheadMs: opts.shard1OverheadMs,
+  });
   if (opts.list) {
     for (const file of res.files) console.log(file);
     return 0;
