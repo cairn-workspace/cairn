@@ -48,9 +48,10 @@ try {
 const WITH_RUNNER = LAUNCH_OPTS.withRunner;
 const HOST_LOGIN = LAUNCH_OPTS.hostLogin;
 const REAL_AGENT = LAUNCH_OPTS.realAgent;
+const REAL_AGENT_ROUTE = { provider: 'claude-code', modelId: 'claude-sonnet-5-6' };
 const rawIdleMs = Number(process.env.VERIFY_IDLE_TIMEOUT_MS ?? '300000');
 const IDLE_TIMEOUT_MS = Number.isFinite(rawIdleMs) && rawIdleMs >= 0 ? rawIdleMs : 300_000;
-const rawMaxAgeMs = Number(process.env.VERIFY_MAX_AGE_MS ?? '900000');
+const rawMaxAgeMs = Number(process.env.VERIFY_MAX_AGE_MS ?? (REAL_AGENT ? '3600000' : '900000'));
 const MAX_AGE_MS = Number.isFinite(rawMaxAgeMs) && rawMaxAgeMs >= 0 ? rawMaxAgeMs : 900_000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -350,15 +351,28 @@ async function main() {
       await sleep(300);
     }
     if (!connected) await bail(`runner ${machineName} did not reach online+hubConnected within 75s`);
+    if (REAL_AGENT) {
+      const send = async (method, path, body) => {
+        const res = await fetch(`${apiBase}/api/teams/${teamId}${path}`, {
+          method,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) await bail(`${method} ${path} answered ${res.status}`);
+      };
+      await send('POST', `/machines/${connected.id}/accounts/claude/login`, { mode: 'import' });
+      await send('PATCH', '/routing-rules/coordinator', REAL_AGENT_ROUTE);
+      await send('POST', '/projects', { name: 'Verify' });
+    }
     if (HOST_LOGIN) {
       const loginDeadline = Date.now() + 30_000;
       while (Date.now() < loginDeadline) {
         if (earlyExit !== null) await bail(`${earlyExit} exited while waiting for host login`);
         try {
-          const res = await fetch(`${apiBase}/api/teams/${teamId}/settings/agent-snapshot`, {
+          const res = await fetch(`${apiBase}/api/bootstrap`, {
             signal: AbortSignal.timeout(2000),
           });
-          if (res.ok && hasReadyHostLogin(await res.json())) {
+          if (res.ok && hasReadyHostLogin(await res.json(), connected.id)) {
             hostLoginReady = true;
             break;
           }
@@ -366,7 +380,7 @@ async function main() {
         await sleep(500);
       }
       if (!hostLoginReady) {
-        console.error('warning: --host-login requested, but no ready host login appeared within 30s');
+        await bail('--host-login requested, but no signed-in host login appeared within 30s');
       }
     }
     daemonInfo = {
