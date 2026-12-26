@@ -16,7 +16,10 @@ import {
   selectCoordinatorAccount,
 } from '../src/services/coordinator/coordinator-account.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import {
+  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
+  COORDINATOR_CORE_TOOL_NAMES,
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { handleGetRuntimeInfo } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
@@ -327,6 +330,7 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
 
     expect(TOOL_NAMES.getRuntimeInfo).toBe('get_runtime_info');
     expect(COORDINATOR_CORE_TOOL_NAMES).toContain('get_runtime_info');
+    expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('get_runtime_info')).toBe(true);
 
     const toolResult = await handleGetRuntimeInfo({
       db: s.db,
