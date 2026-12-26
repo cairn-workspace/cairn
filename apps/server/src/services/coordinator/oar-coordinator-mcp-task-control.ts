@@ -141,7 +141,22 @@ export async function handleSteerTask(
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
   }
-  const steerForward = resolveSteerOwnerAttachments(deps, text, targetSessionId);
+  let explicitOwnerMessageIds: string[] | undefined;
+  if (args.ownerMessageIds !== undefined) {
+    if (
+      !Array.isArray(args.ownerMessageIds) ||
+      args.ownerMessageIds.some((id) => typeof id !== 'string' || id.trim() === '')
+    ) {
+      throw new HttpError(400, 'ownerMessageIds must be an array of non-empty message ids');
+    }
+    explicitOwnerMessageIds = args.ownerMessageIds.map((id) => id.trim());
+  }
+  const steerForward = resolveSteerOwnerAttachments(
+    deps,
+    text,
+    targetSessionId,
+    explicitOwnerMessageIds,
+  );
   const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
