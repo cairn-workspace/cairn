@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { LocalRepoUnreachableError } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
-import { localRepoUnreachableMessage, WorkspaceManager } from '../src/workspace.js';
+import { localRepoUnreachableMessage } from '../src/workspace/paths.js';
+import { WorkspaceManager } from '../src/workspace.js';
 import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
 

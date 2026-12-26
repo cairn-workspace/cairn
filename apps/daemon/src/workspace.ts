@@ -20,7 +20,6 @@ import {
   DEFAULT_ORPHAN_SWEEP_TTL_MS,
   isReadonlyExportDir,
   KEEP_LOG_DEDUP_MS,
-  localRepoUnreachableMessage,
   repoLabel,
   SCRATCH_MARKER,
 } from './workspace/paths.js';
@@ -41,7 +40,6 @@ import { commitWorktreeAll, mergeWorktreeDefaultBranch } from './workspace/setup
 export {
   DEFAULT_ORPHAN_SWEEP_TTL_MS,
   KEEP_LOG_DEDUP_MS,
-  localRepoUnreachableMessage,
   type ReclaimArchivedProjectsInput,
   type ReclaimFinishedInput,
   repoLabel,

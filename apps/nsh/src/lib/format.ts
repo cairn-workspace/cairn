@@ -422,7 +422,7 @@ export function formatMessageTime(ts?: string | number | null, now = Date.now())
   return at.getFullYear() === today.getFullYear() ? date : t("format.yearDate", { year: at.getFullYear(), date });
 }
 
-const MONTH_SHORT_KEYS: readonly I18nKey[] = [
+export const MONTH_SHORT_KEYS: readonly I18nKey[] = [
   "format.monthShort.0",
   "format.monthShort.1",
   "format.monthShort.2",
