@@ -11,6 +11,7 @@ import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, message as messageTable, session } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
+import { ISOLATED_BTW_SYSTEM_PROMPT } from '../../prompts/btw.js';
 import { coordinatorProviders } from '../coordinator/credentials.js';
 import type { OarCoordinatorSupervisor } from '../coordinator/oar-coordinator-supervisor.js';
 import { providerBinding } from '../coordinator/provider-binding.js';
@@ -75,11 +76,6 @@ export interface BtwSideQuestionResponse {
 const MAX_TRANSCRIPT_TURNS = 24;
 const MAX_TRANSCRIPT_CHARS = 24_000;
 const ISOLATED_BTW_TIMEOUT_MS = 25_000;
-
-const ISOLATED_BTW_SYSTEM_PROMPT =
-  'You are answering an ephemeral /btw side question about the current conversation. ' +
-  'Answer directly and concisely from the provided conversation snapshot only. ' +
-  'You have zero tools and must not claim to have executed commands or modified files.';
 
 function payloadText(value: unknown): string {
   if (typeof value === 'string') return value;

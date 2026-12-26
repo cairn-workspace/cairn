@@ -339,8 +339,6 @@ export const CHIEF_INPUT_PLACEHOLDER = UI_SHARED['chief.input_placeholder'].zh;
 export const CHIEF_INPUT_PLACEHOLDER_STEERING = UI_SHARED['chief.input_placeholder_steering'].zh;
 export const CHIEF_INPUT_PLACEHOLDER_QUEUED = UI_SHARED['chief.input_placeholder_queued'].zh;
 
-export const COORDINATOR_SUMMARY_MAX_CHARS = 20_000;
 export const COORDINATOR_SUMMARY_TRANSCRIPT_MAX_CHARS = 40_000;
 
-export const COORDINATOR_MEMORY_FLUSH_MAX = 5;
 export const COORDINATOR_MEMORY_FLUSH_TRANSCRIPT_MAX_CHARS = 40_000;

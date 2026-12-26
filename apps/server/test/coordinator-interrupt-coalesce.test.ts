@@ -165,6 +165,32 @@ describe('Coordinator interrupt ordering and back-to-back coalescing', () => {
     expect(combined).not.toContain('consecutive messages');
   });
 
+  test('formatCoalescedUserMessages preserves varied Chinese, English, punctuation, multiline, and duplicate arrays verbatim', () => {
+    const singleParagraphCases: ReadonlyArray<readonly string[]> = [
+      ['你好，世界！', '请帮我看看 PR #7288。'],
+      ['  first line  ', '   ', 'second? yes! (100%)', ''],
+      ['重复消息', '重复消息', 'repeat', 'repeat'],
+      ['Mix 中英文: a/b?c=1&d=2', 'Trailing spaces   ', '  Leading spaces'],
+      ['1. already numbered', '- bullet item', '[bracketed] {braced}'],
+    ];
+    for (const xs of singleParagraphCases) {
+      const expectedParts = xs.map((s) => s.trim()).filter(Boolean);
+      const formatted = formatCoalescedUserMessages([...xs]);
+      expect(formatted.split('\n\n')).toEqual(expectedParts);
+      expect(formatted).not.toMatch(/consecutive|wrapper|merged messages/i);
+    }
+
+    const multilineInputs = ['第一行\n第二行', '  line A\nline B  ', ''];
+    const expectedMultiline = multilineInputs
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    expect(formatCoalescedUserMessages(multilineInputs)).toBe(expectedMultiline);
+    expect(formatCoalescedUserMessages(multilineInputs).split('\n\n')).toEqual(
+      multilineInputs.map((s) => s.trim()).filter(Boolean),
+    );
+  });
+
   test('claimPendingChiefStep folds consecutive pending user initial rows into one turn and respects queued barrier', () => {
     const s = bootServer({ authToken: 'owner-claim-coalesce' });
     disposables.push(() => s.dispose());

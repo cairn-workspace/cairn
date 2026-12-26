@@ -10,11 +10,17 @@ export const APPROVAL_LABEL = 'approved';
 const PROTECTED_PREFIXES = ['packages/shared/src/prompts/', 'apps/server/src/prompts/'];
 const PROTECTED_FILES = [
   'scripts/gates/prompt-approval-gate.mjs',
+  'scripts/gates/prompt-injection-boundary-gate.mjs',
+  'scripts/gates/prompt-injection-boundary-gate.test.mjs',
   'scripts/gates/nsh-composer-lock.test.mjs',
   'apps/nsh/src/components/SharedComposerShell.tsx',
   'apps/nsh/src/components/InlineComposer.tsx',
   'apps/nsh/src/ui/composer-editor.tsx',
   'apps/nsh/src/lib/composer-layout.ts',
+  'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+  'apps/server/src/services/coordinator/prompts.ts',
+  'apps/server/src/services/coordinator/coordinator-inputs.ts',
+  'apps/server/src/services/oar/oar-control-plane-hooks.ts',
 ];
 
 export function isPromptApprovalPath(filePath) {

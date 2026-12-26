@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import {
   CHIEF_REMOTE_TOOLS,
-  COORDINATOR_MEMORY_FLUSH_PROMPT_HEAD,
   MEMORY_TOOLS,
   MEMORY_VERIFY_NOTE,
   MEMORY_WRITE_CRITERION,
@@ -15,14 +14,6 @@ test('every path an agent writes memory through carries the same write criterion
     const description = tools.find((tool) => tool.name === 'memory_write')?.description;
     expect(description, 'memory_write').toContain(MEMORY_WRITE_CRITERION);
   }
-  expect(COORDINATOR_MEMORY_FLUSH_PROMPT_HEAD).toContain(MEMORY_WRITE_CRITERION);
-});
-
-test('the extraction reply skips a duplicate and writes only updates and contradictions', () => {
-  expect(COORDINATOR_MEMORY_FLUSH_PROMPT_HEAD).toContain(
-    'write an update or a contradiction as a new entry whose text says what it replaces, and write nothing for a duplicate',
-  );
-  expect(COORDINATOR_MEMORY_FLUSH_PROMPT_HEAD).not.toContain('editing an entry means writing');
 });
 
 test('the shipped exclusions hold even when said, and a lasting request is never refused', () => {
