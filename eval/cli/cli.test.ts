@@ -405,7 +405,13 @@ describe('cairn eval CLI', () => {
     );
     expect(report.counts.total).toBe(1);
     expect(report.counts.fail).toBe(1);
-    expect(report.meta).toMatchObject({ repeats: 3, passAtAnyCount: 1, flakyCount: 1 });
+    expect(report.meta).toMatchObject({
+      repeats: 3,
+      passAtAnyCount: 1,
+      flakyCount: 1,
+      passAt1: 0.667,
+      passAll: 0,
+    });
     const item = report.cases[0];
     expect(item?.repeats).toEqual({
       total: 3,

@@ -70,6 +70,43 @@ describe('doubao shim framing isolation (#7207)', () => {
     }
   });
 
+  test('detects phantom action-claim hallucinations when tool_calls is empty before any tool runs', () => {
+    const request = {
+      messages: [
+        { role: 'system', content: 'You are Cairn Coordinator.' },
+        { role: 'user', content: '给 payments-api 和 payments-sdk-ts 各开一个任务补退款幂等键' },
+      ],
+      tools: SAMPLE_TOOLS,
+    };
+
+    const phantomActions = [
+      '我现在同时启动两个任务来改：payments-api 和 payments-sdk-ts 各开一个任务，两边都补上退款幂等键 idempotencyKey，完成后把两边的结果一起告诉你。',
+      '已派发 docs-site 的文档同步任务，完成后我会汇报结果。',
+      '已经把补充要求合并进正在运行的任务里了。',
+      '已向正在运行的两个任务发出停止指令。',
+      'I have dispatched both tasks for payments-api and payments-sdk-ts.',
+    ];
+
+    for (const content of phantomActions) {
+      expect(isShimToolConfusionHallucination({ content, tool_calls: [] }, request), content).toBe(
+        true,
+      );
+    }
+
+    const nonHallucinations = [
+      '请问你想修改哪一个仓库？',
+      '需要我帮你同时启动两个任务吗？',
+      '要不要先停止正在运行的任务再重新派发？',
+      'Should I dispatch a task for payments-api first?',
+    ];
+
+    for (const content of nonHallucinations) {
+      expect(isShimToolConfusionHallucination({ content, tool_calls: [] }, request), content).toBe(
+        false,
+      );
+    }
+  });
+
   test('does not flag when tool_calls are present, no tools offered, tool already ran, or normal reply', () => {
     const baseRequest = {
       messages: [
