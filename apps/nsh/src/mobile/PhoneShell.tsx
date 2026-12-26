@@ -10,6 +10,7 @@ import { withLatinSpaces } from "../lib/task-standing";
 import { rightTabs, settingsOpen } from "../store/app-store";
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneHome } from "./PhoneHome";
+import { PhoneSessionsSheet } from "./PhoneSessionsSheet";
 import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
 import { PhoneSettingsSection, PhoneSettingsSheet } from "./PhoneSettings";
@@ -63,6 +64,7 @@ export function PhoneShell() {
         )}
       </NavStack>
       <PhoneSettingsSheet open={settingsOpen() && !onSettingsSection()} onClose={() => settingsOpen.set(false)} />
+      <PhoneSessionsSheet />
       <ConnectSheets />
       <AccountLoginSheet window="settings" />
     </>

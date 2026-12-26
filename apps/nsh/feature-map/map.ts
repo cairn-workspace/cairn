@@ -460,9 +460,14 @@ export const FEATURES: readonly Feature[] = [
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-search", "project-new", "open-settings-btn"],
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-sessions", "phone-search", "project-new", "open-settings-btn"],
     use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
+  },
+  {
+    id: "phone-sessions", title: "手机 → Sessions", on: "phone", after: "phone-home", enter: [{ press: "phone-sessions" }], shows: "phone-sessions-sheet", also: ["phone-sessions-close", "phone-sessions-refresh", "phone-sessions-new-folder", "phone-sessions-add-repo"],
+    use: "Full-height dark modal listing cross-machine coding sessions, folder session creation, and repository binding.",
+    code: ["src/mobile/PhoneSessionsSheet.tsx", "src/ui/phone-sheet.tsx", "src/mobile/PhoneHome.tsx"],
   },
   {
     id: "phone-conversation", title: "手机 → 对话", on: "phone", after: "phone-home", enter: [{ press: "nav-coordinator" }], shows: "conversation-scroll", also: ["phone-back", "phone-panels"],
