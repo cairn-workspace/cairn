@@ -1,16 +1,24 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accountDirFor } from '@cairn/oar-runtime';
+import {
+  type AvailableInstallation,
+  accountDirFor,
+  type Runtime,
+  type SessionOptions,
+} from '@cairn/oar-runtime';
 import { TOOL_NAMES } from '@cairn/shared';
+import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
 import { resolveCoordinatorRuntimeInfo } from '../src/services/coordinator/agent-settings-control-plane.js';
 import {
   assertCoordinatorAccountLaunchEnv,
   selectCoordinatorAccount,
 } from '../src/services/coordinator/coordinator-account.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
 import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { handleGetRuntimeInfo } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
@@ -63,7 +71,7 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
     });
 
     const selection = selectCoordinatorAccount(
-      { db: s.db, homeDir, dataDir: serverDataDir },
+      { db: s.db, homeDir },
       { teamId: s.team.id, runtime: 'antigravity', model: 'gemini-4-hydrogen' },
     );
 
@@ -75,6 +83,116 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
     expect(Object.keys(launchEnv ?? {}).length).toBeGreaterThan(0);
     expect(Object.values(launchEnv ?? {}).some((v) => v.includes(homeDir))).toBe(true);
     expect(Object.values(launchEnv ?? {}).some((v) => v.includes(serverDataDir))).toBe(false);
+  });
+
+  test.each(['antigravity', 'claude', 'codex'] as const)(
+    'the started Coordinator opens %s on the directory the Runner made for the account',
+    async (vendor) => {
+      const s = makeServer();
+      const homeDir = makeTempDir('cairn-home-started-');
+      const dataDir = join(homeDir, 'server');
+      mkdirSync(dataDir, { recursive: true });
+      const accountDir = accountDirFor(homeDir, vendor, 'acct-added');
+      mkdirSync(accountDir, { recursive: true });
+      insertMachine(s, {
+        name: 'mac-mini',
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          accounts: {
+            [vendor]: {
+              activeAccountId: 'acct-added',
+              accounts: [
+                {
+                  id: 'acct-added',
+                  label: 'Added in Cairn',
+                  identity: 'added@example.test',
+                  state: 'signed-in',
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      const opened: Array<Readonly<Record<string, string | null>>> = [];
+      const runtime: Runtime = {
+        ...createCoordinatorRuntimeRegistry().get('pi'),
+        id: vendor,
+        async installation() {
+          return { kind: 'available', via: 'executable', command: '/bin/fake', version: '1.0.0' };
+        },
+        async session(_installation: AvailableInstallation, options: SessionOptions) {
+          opened.push(options.env ?? {});
+          throw new Error('opened');
+        },
+      };
+      const coordinator = startCoordinator({
+        machine: {
+          db: s.db,
+          box: s.secretBox,
+          hub: s.hub,
+          user: s.user,
+          machineHub: s.machineHub,
+          reposDir: s.reposDir,
+          attachmentsDir: s.attachmentsDir,
+          skillsDir: s.skillsDir,
+          homeDir,
+          dataDir,
+        },
+        storageDir: join(dataDir, 'coordinator'),
+        logger: pino({ level: 'silent' }),
+        oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { [vendor]: runtime } }),
+        tickMs: 60_000,
+      });
+      disposables.push(() => coordinator.close());
+
+      await expect(
+        coordinator.supervisor.checkReadiness({
+          teamId: s.team.id,
+          runtime: vendor,
+          provider: vendor,
+          model: 'model-under-test',
+        }),
+      ).rejects.toThrow('opened');
+      expect(opened).toHaveLength(1);
+      expect(Object.values(opened[0] ?? {}).some((value) => value?.startsWith(accountDir))).toBe(
+        true,
+      );
+    },
+  );
+
+  test('an added account without a known home is refused instead of using the host login', () => {
+    const s = makeServer();
+    insertMachine(s, {
+      name: 'mac-mini',
+      kind: 'local',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        accounts: {
+          codex: {
+            activeAccountId: 'acct-added',
+            accounts: [
+              {
+                id: 'acct-added',
+                label: 'Added',
+                identity: 'added@example.test',
+                state: 'signed-in',
+                paused: false,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const selection = selectCoordinatorAccount(
+      { db: s.db, homeDir: undefined },
+      { teamId: s.team.id, runtime: 'codex', model: 'gpt-5-codex' },
+    );
+    expect(() => assertCoordinatorAccountLaunchEnv(selection)).toThrow(/refusing to fall back/i);
   });
 
   test('refuses to fall back to host env when isolated account directory is missing under homeDir', () => {
@@ -107,7 +225,7 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
     });
 
     const selection = selectCoordinatorAccount(
-      { db: s.db, homeDir, dataDir: serverDataDir },
+      { db: s.db, homeDir },
       { teamId: s.team.id, runtime: 'antigravity', model: 'gemini-4-hydrogen' },
     );
 

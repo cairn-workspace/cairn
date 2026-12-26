@@ -75,7 +75,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly user?: UserRecord;
   readonly githubAppIdentity?: CoordinatorMcpDeps['githubAppIdentity'];
   readonly box: SecretBox;
-  readonly homeDir?: string;
+  readonly homeDir?: string | undefined;
   readonly dataDir?: string;
   readonly skillsDir?: string;
   readonly stateMachine?: ProviderCredentialStateMachine;

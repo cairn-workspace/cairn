@@ -242,7 +242,7 @@ function chiefOutage(
   if (profile?.provider != null) {
     const runtime = harnessRuntimeForTeamProvider(db, chiefRow.teamId, profile.provider);
     const pool = selectCoordinatorAccount(
-      { db },
+      { db, homeDir: undefined },
       { teamId: chiefRow.teamId, runtime, model: profile.modelId ?? undefined },
     );
     if (pool.kind === 'exhausted') {
