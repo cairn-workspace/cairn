@@ -19,6 +19,8 @@ test("Settings opens as a dark modal sheet over a dimmed conversation with HIG t
   await app.press("nav-coordinator");
   await app.waitFor("conversation-pane");
   await app.press("phone-back");
+  await app.waitFor("phone-drawer-btn");
+  await app.press("phone-drawer-btn");
   await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.waitFor("phone-settings");

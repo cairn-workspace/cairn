@@ -2,7 +2,7 @@ import { batch, cleanup, effect, untracked } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { RightPanelTabKind, SettingsSectionId } from "../api/types";
 import { isAdvancedSettingsSection } from "../lib/settings-nav";
-import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, type PhoneRootTab, phoneRootTab, rightOpen, rightTabs, setPhoneRootTab, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
+import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, phoneDrawerOpen, type PhoneRootTab, phoneRootTab, rightOpen, rightTabs, setPhoneRootTab, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
 
 export type PhoneRoute =
   | { name: "home" }
@@ -40,6 +40,7 @@ export function followRoutes(routes: readonly PhoneRoute[]) {
   const top = routes.at(-1);
   batch(() => {
     rightOpen.set(false);
+    if (routes.length > 1) phoneDrawerOpen.set(false);
     for (const id of left) {
       const tab = untracked(rightTabs).find((t) => t.id === id);
       if (tab && CLOSES_WITH_ITS_PAGE.has(tab.kind)) closeRightTab(id, { recordClosed: false });
@@ -52,6 +53,7 @@ export function followRoutes(routes: readonly PhoneRoute[]) {
 export function followStore() {
   cleanup(() => {
     if (untracked(needsPairing)) {
+      phoneDrawerOpen.set(false);
       settingsOpen.set(false);
       phoneRootTab.set("chat");
       phoneNav.setRoutes([HOME]);
@@ -63,6 +65,7 @@ export function followStore() {
     if (!request || request === lastView) return;
     lastView = request;
     untracked(() => {
+      phoneDrawerOpen.set(false);
       settingsOpen.set(false);
       phoneNav.setRoutes([HOME, CONVERSATION]);
     });
@@ -76,6 +79,7 @@ export function followStore() {
       const live = routes.filter((route) => route.name !== "panel" || tabs.some((tab) => tab.id === route.tabId));
       if (live.length < routes.length) return phoneNav.setRoutes(live);
       if (!open || !tabs.some((tab) => tab.id === id)) return;
+      phoneDrawerOpen.set(false);
       const at = routes.findIndex((route) => route.name === "panel" && route.tabId === id);
       if (at < 0) phoneNav.push({ name: "panel", tabId: id });
       else if (at < routes.length - 1 && routes.slice(at + 1).every(isPanel)) phoneNav.setRoutes(routes.slice(0, at + 1));
@@ -87,6 +91,7 @@ export function followStore() {
     if (!request || request === lastSettings) return;
     lastSettings = request;
     untracked(() => {
+      phoneDrawerOpen.set(false);
       const routes = phoneNav.routes();
       const base = routes.filter((route) => route.name !== "settings-section");
       if (!request.section) {

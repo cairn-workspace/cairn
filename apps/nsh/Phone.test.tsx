@@ -20,6 +20,54 @@ test("a phone starts on one full-width list, not the desktop's columns", async (
   expect(app.count("conversation-pane")).toBe(0);
 });
 
+test("left workspace drawer slides over in dark mode with brand header, active card, folder tree, and HIG touch targets", async () => {
+  const app = await phone({ dark: true });
+  const triggerLayout = app.layout("phone-drawer-btn")!;
+  expect(triggerLayout.width).toBeGreaterThanOrEqual(44);
+  expect(triggerLayout.height).toBeGreaterThanOrEqual(44);
+  expect(app.count("phone-drawer")).toBe(0);
+
+  await app.press("phone-drawer-btn");
+  await app.waitFor("phone-drawer");
+  await app.waitFor("phone-drawer-active-card");
+  await app.waitFor("phone-drawer-all-threads");
+  await app.waitFor("phone-drawer-new-folder");
+  await app.waitFor("phone-drawer-backdrop");
+  await app.waitFor("open-settings-btn");
+
+  const drawerLayout = app.layout("phone-drawer")!;
+  const backdropLayout = app.layout("phone-drawer-backdrop")!;
+  expect(drawerLayout.x).toBe(0);
+  expect(drawerLayout.width).toBeLessThanOrEqual(340);
+  expect(drawerLayout.width).toBeGreaterThan(200);
+  expect(backdropLayout.x).toBeGreaterThanOrEqual(drawerLayout.width - 1);
+  expect(backdropLayout.width).toBeGreaterThan(40);
+
+  for (const id of [
+    "phone-drawer-active-card",
+    "phone-drawer-all-threads",
+    "phone-drawer-new-folder",
+    "open-settings-btn",
+  ]) {
+    const box = app.layout(id)!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await app.wait(150);
+  await app.screenshot("dist/nsh-screenshots/01-phone-drawer-dark.png").catch(() => undefined);
+
+  await app.press("phone-drawer-backdrop");
+  await app.waitUntil(() => app.count("phone-drawer") === 0);
+  await app.wait(150);
+  await app.screenshot("dist/nsh-screenshots/02-phone-home-dark.png").catch(() => undefined);
+
+  await app.press("phone-drawer-btn");
+  await app.waitFor("phone-drawer-project-p3");
+  await app.press("phone-drawer-project-p3");
+  await app.waitFor("conversation-pane");
+  await app.waitUntil(() => app.count("phone-drawer") === 0);
+});
+
 test("a project opens its conversation as a page and back returns to the list", async () => {
   const app = await phone();
   await app.press("project-open-p3");
@@ -66,6 +114,8 @@ test("the model picker opens as a sheet", async () => {
 
 test("settings open as a sheet and each section as its own page", async () => {
   const app = await phone();
+  await app.press("phone-drawer-btn");
+  await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.waitFor("phone-settings");
   for (const id of ["general", "projects", "usage", "models", "machines", "skills", "apps"]) {
@@ -129,6 +179,8 @@ test("a server that stops answering still says so on the home list", async () =>
 
 test("onboarding on a phone keeps to the steps a phone has", async () => {
   const app = await phone();
+  await app.press("phone-drawer-btn");
+  await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.press("settings-nav-general");
   await app.waitFor("reopen-onboarding-btn");
@@ -146,6 +198,8 @@ test("onboarding on a phone keeps to the steps a phone has", async () => {
 
 test("signing out and in again starts on the home list", async () => {
   const app = await phone();
+  await app.press("phone-drawer-btn");
+  await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.press("settings-nav-general");
   await app.waitFor("text:退出");

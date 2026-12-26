@@ -13,7 +13,7 @@ import {
   bootstrapData,
   createProjectOpen,
   groupedProjects,
-  openSettings,
+  openPhoneDrawer,
   phoneRootTab,
   searchOpen,
   selectView,
@@ -21,7 +21,6 @@ import {
   tasksBySection,
   todosForProject,
 } from "../store/app-store";
-import { AccountFace } from "../ui/account-face";
 import { CairnMark, EngineMark, hasEngineMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
@@ -37,8 +36,6 @@ const HOME_SECTIONS = new Set(["failed", "needs_input", "working", "up_next"]);
 const BUTTON_PX = 44;
 
 export function PhoneHome() {
-  const user = () => bootstrapData()?.user;
-  const userName = () => user()?.displayName ?? user()?.name ?? user()?.email ?? "Cairn";
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
   const sections = () => tasksBySection().filter((section) => HOME_SECTIONS.has(section.id));
   const groups = () => groupedProjects().filter((group) => group.projects.length > 0);
@@ -56,15 +53,13 @@ export function PhoneHome() {
       <If when={tab() !== "tasks"}>
         <TopBar>
           <View class="flex-1 flex-row items-center justify-between px-1">
-            <Button
-              testID="open-settings-btn"
-              accessibilityLabel={t("phone.settings")}
-              onPress={() => openSettings()}
-              class="items-center justify-center"
-              style={{ width: BUTTON_PX, height: BUTTON_PX }}
-            >
-              <AccountFace name={userName()} picture={user()?.avatarUrl} size={34} />
-            </Button>
+            <GlassCircleButton
+              testID="phone-drawer-btn"
+              icon="menu-lines"
+              accessibilityLabel={t("phone.drawer")}
+              size={BUTTON_PX}
+              onPress={() => openPhoneDrawer()}
+            />
             <View class="flex-row gap-2">
               <GlassCircleButton
                 testID="nav-make"

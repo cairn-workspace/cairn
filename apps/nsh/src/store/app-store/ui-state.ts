@@ -11,7 +11,7 @@ import { checkUpdateWithFallback, createAppUpdateController, fetchLatestManifest
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
-import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 export type PhoneRootTab = "chat" | "tasks" | "make";
@@ -105,6 +105,22 @@ export function foldAllProjects(folded: boolean) {
 
 export function toggleSidebar() {
   sidebarOpen.update((v) => !v);
+}
+
+export function openPhoneDrawer() {
+  animateLayout("fold");
+  phoneDrawerOpen.set(true);
+}
+
+export function closePhoneDrawer() {
+  if (!phoneDrawerOpen()) return;
+  animateLayout("fold");
+  phoneDrawerOpen.set(false);
+}
+
+export function togglePhoneDrawer() {
+  animateLayout("fold");
+  phoneDrawerOpen.update((v) => !v);
 }
 
 export function toggleProjectFold(projectId: string) {

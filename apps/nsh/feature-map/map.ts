@@ -460,9 +460,14 @@ export const FEATURES: readonly Feature[] = [
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-sessions", "phone-search", "project-new", "open-settings-btn"],
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-sessions", "phone-search", "project-new", "phone-drawer-btn"],
     use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
+  },
+  {
+    id: "phone-drawer", title: "手机 → 左侧抽屉", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }], shows: "phone-drawer", also: ["phone-drawer-active-card", "phone-drawer-all-threads", "phone-drawer-new-folder", "open-settings-btn"],
+    use: "Slide-over workspace drawer with brand header, active session card, collapsible folder/project tree, and settings entry.",
+    code: ["src/mobile/PhoneDrawer.tsx", "src/mobile/PhoneShell.tsx"],
   },
   {
     id: "phone-tasks", title: "手机 → Tasks", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tasks" }], shows: "phone-tasks", also: ["phone-tasks-title", "phone-tasks-actions", "phone-tasks-new"],
@@ -490,7 +495,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneMenu.tsx", "src/lib/popup-menu.ts", "src/ui/phone-sheet.tsx"],
   },
   {
-    id: "phone-settings", title: "手机 → 设置", on: "phone", after: "phone-home", enter: [{ press: "open-settings-btn" }], shows: "phone-settings",
+    id: "phone-settings", title: "手机 → 设置", on: "phone", after: "phone-drawer", enter: [{ press: "open-settings-btn" }], shows: "phone-settings",
     use: "One row per settings page, `settings-nav-<id>`.",
     code: ["src/mobile/PhoneSettings.tsx"],
   },
