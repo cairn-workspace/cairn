@@ -1,13 +1,18 @@
 import { appendQuery, type CairnApiOpDef, defaultTimeZone, enc } from './types.js';
 
-export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
-  {
-    id: 'chief.answer-code',
+function teamCardAnswerOp(
+  action: string,
+  slug: string,
+  summary: string,
+  answerDescription: string,
+): CairnApiOpDef {
+  return {
+    id: `chief.${action}`,
     domain: 'chief',
-    action: 'answer-code',
+    action,
     method: 'POST',
-    routeTemplate: '/api/teams/:id/code-requests',
-    summary: 'Answer a pending code request card.',
+    routeTemplate: `/api/teams/:id/${slug}`,
+    summary,
     uiOnly: true,
     agentPolicy: { group: 'confirm-actions', risk: 'forbid' },
     params: {
@@ -23,12 +28,27 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
         in: 'body',
         type: 'json',
         required: true,
-        description: 'Code request answer payload',
+        description: answerDescription,
       },
     },
-    buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/code-requests`,
+    buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/${slug}`,
     buildBody: (input) => input.answer,
-  },
+  };
+}
+
+export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
+  teamCardAnswerOp(
+    'answer-code',
+    'code-requests',
+    'Answer a pending code request card.',
+    'Code request answer payload',
+  ),
+  teamCardAnswerOp(
+    'answer-project-create',
+    'project-create-requests',
+    'Answer a pending project creation confirmation card.',
+    'Project creation answer payload',
+  ),
   {
     id: 'chief.design',
     domain: 'chief',

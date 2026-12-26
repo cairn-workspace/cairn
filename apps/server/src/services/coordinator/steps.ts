@@ -8,6 +8,7 @@ import type {
 import {
   ASK_USER_QUESTION_KIND,
   CHIEF_NOTICE_KIND,
+  CREATE_PROJECT_TOOL,
   isChiefSideThreadId,
   isChiefStepReplyId,
   isSilentWakePrompt,
@@ -244,7 +245,8 @@ export function promoteSilentResultReply(
       kind === CHIEF_NOTICE_KIND ||
       kind === ASK_USER_QUESTION_KIND ||
       kind === REQUEST_SECRET_TOOL ||
-      kind === REQUEST_CODE_TOOL
+      kind === REQUEST_CODE_TOOL ||
+      kind === CREATE_PROJECT_TOOL
     );
   });
   if (spoke) return;
