@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   CHIEF_REMOTE_TOOLS,
-  CHIEF_REPLY_TOOLS,
   CHIEF_ROUTER_THREADS_PAGE,
   CHIEF_ROUTER_TOOLS,
   COORDINATOR_MEMORY_REMOTE_TOOLS,
@@ -64,13 +63,7 @@ describe('chief-tools constant tables and cross-invariants', () => {
     expect(replaySafeRouterNames).toEqual(['threads', 'needs_you']);
   });
 
-  it('verifies CHIEF_REPLY_TOOLS, DISPATCH_TASK_TOOL, DISPATCH_TASK_STATUSES', () => {
-    expect(CHIEF_REPLY_TOOLS).toHaveLength(2);
-    expect(CHIEF_REPLY_TOOLS.map((tool) => tool.name)).toEqual(['show_diff', 'show_chart']);
-    for (const replyTool of CHIEF_REPLY_TOOLS) {
-      expect(replyTool.replaySafe).not.toBe(true);
-    }
-
+  it('verifies DISPATCH_TASK_TOOL and DISPATCH_TASK_STATUSES', () => {
     expect(DISPATCH_TASK_TOOL.name).toBe('dispatch_task');
     expect(DISPATCH_TASK_TOOL.replaySafe).not.toBe(true);
     expect(isPlainRecord(DISPATCH_TASK_TOOL.parameters)).toBe(true);
@@ -148,7 +141,6 @@ describe('chief-tools constant tables and cross-invariants', () => {
     for (const group of [
       CHIEF_REMOTE_TOOLS,
       CHIEF_ROUTER_TOOLS,
-      CHIEF_REPLY_TOOLS,
       WORKER_REMOTE_TOOLS,
       WORKER_REMOTE_TOOLS_GITHUB,
       COORDINATOR_MEMORY_REMOTE_TOOLS,

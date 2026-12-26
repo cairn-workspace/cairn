@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-export const CHART_MAX_SERIES = 5;
-export const CHART_MAX_CATEGORIES = 24;
+const CHART_MAX_SERIES = 5;
+const CHART_MAX_CATEGORIES = 24;
 
 export const chartSeriesSchema = z.object({
   name: z.string().min(1).max(40),
