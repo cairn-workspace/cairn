@@ -14,6 +14,7 @@ import {
   discoverRuntimeSkills,
   ensureStandardCliPathsInEnv,
   OAR_HARNESS_RUNTIME_IDS,
+  probeEnvScopeKeyFromEnv,
   resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
@@ -29,7 +30,6 @@ import {
   type OarRuntimeInventoryEntry,
   reportedThinking,
 } from '@cairn/shared';
-import { readEnvValue } from '@cairn/shared/shell-env';
 import { computeBinaryFingerprint, type ProviderCatalogCache } from './provider-catalog-cache.js';
 import {
   createProviderDiscoveryState,
@@ -290,16 +290,10 @@ interface ProbeCtx {
 
 function probeEnvScopeKey(
   env: Record<string, string> | undefined,
+  runtimeId?: string,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-  if (env === undefined) return undefined;
-  const marker =
-    readEnvValue(env, 'XDG_DATA_HOME', platform) ??
-    readEnvValue(env, 'CLAUDE_CONFIG_DIR', platform) ??
-    readEnvValue(env, 'CODEX_HOME', platform) ??
-    readEnvValue(env, 'GEMINI_HOME', platform) ??
-    readEnvValue(env, 'CODEBUDDY_CONFIG_DIR', platform);
-  return marker !== undefined ? `env:${marker}` : 'env:custom';
+  return probeEnvScopeKeyFromEnv(env, runtimeId, platform);
 }
 
 async function resolveOnceInstallation(
@@ -349,7 +343,7 @@ async function probeAuthWithInstallation(
     return unsupportedResult('authStatus');
   }
   ctx.recordSpawn();
-  const scopeKey = probeEnvScopeKey(env);
+  const scopeKey = probeEnvScopeKey(env, runtime.id);
   const raw = await withAbortableTimeout(
     async (signal) =>
       await singleFlightRuntimeProbe(
@@ -412,7 +406,7 @@ async function probeModelsWithInstallation(
     return unsupportedResult('listModels');
   }
   ctx.recordSpawn();
-  const scopeKey = probeEnvScopeKey(env);
+  const scopeKey = probeEnvScopeKey(env, runtime.id);
   const raw = await withAbortableTimeout(
     async (signal) =>
       await singleFlightRuntimeProbe(

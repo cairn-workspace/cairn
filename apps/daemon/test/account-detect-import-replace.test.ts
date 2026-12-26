@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { accountVendorSignsInOncePerRunner } from '@cairn/shared';
+import { accountVendorSignsInOncePerRunner, accountVendorSignsOutOnRemoval } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   RUNNER_ACCOUNT_VENDORS,
@@ -212,7 +212,7 @@ describe.each(RUNNER_ACCOUNT_VENDORS.filter(accountVendorSignsInOncePerRunner))(
 
       const events = await login(mgr, vendor, 'replace');
 
-      expect(cli.logouts).toBe(1);
+      expect(cli.logouts).toBe(accountVendorSignsOutOnRemoval(vendor) ? 1 : 0);
       expect(cli.logins).toHaveLength(1);
       expect(events.at(-1)?.state).toBe('completed');
       const ids = mgr.listVendorAccounts(vendor).map((meta) => meta.id);
