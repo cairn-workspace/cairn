@@ -17,7 +17,7 @@ import {
 } from '../runtime/oar/presence-capabilities.js';
 import type { CachedAccountProber, OarRunnerRelease } from './types.js';
 
-const ACCOUNT_REFRESH_MS = 10 * 60_000;
+const ACCOUNT_REFRESH_MS = 5 * 60_000;
 const ACCOUNT_RESET_SETTLE_MS = 30_000;
 const OS_DISTRIBUTION_PATTERN = /^[a-z0-9._-]+$/;
 
@@ -49,7 +49,9 @@ export function nextAccountRefreshAt(
 }
 
 export function createCachedAccountProber(options: {
-  readonly snapshot: () => Promise<MachineCapabilities['accounts']>;
+  readonly snapshot: (opts?: {
+    readonly forceRefresh?: boolean;
+  }) => Promise<MachineCapabilities['accounts']>;
   readonly cachedSnapshot?: () => MachineCapabilities['accounts'];
   readonly onError?: (error: unknown) => void;
   readonly withGrace?: <T>(promise: Promise<T>) => Promise<T | undefined>;
@@ -62,6 +64,7 @@ export function createCachedAccountProber(options: {
   let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
   let accountsSnapshotCompleted = false;
   let accountsDirty = true;
+  let forceNextProbe = true;
   let refreshDueAt = Number.POSITIVE_INFINITY;
   let changes = 0;
   let cachedAtChange = -1;
@@ -74,18 +77,32 @@ export function createCachedAccountProber(options: {
   return {
     markDirty() {
       accountsDirty = true;
+      forceNextProbe = true;
       changes += 1;
     },
+    syncObserved() {
+      const partial = options.cachedSnapshot?.();
+      if (partial === undefined || Object.keys(partial).length === 0) return;
+      cachedAccounts = partial;
+      cachedAtChange = changes;
+      refreshDueAt = nextAccountRefreshAt(partial, now(), options.refreshMs);
+    },
     async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
-      if (now() >= refreshDueAt) accountsDirty = true;
+      const dueByTimer = now() >= refreshDueAt;
+      if (dueByTimer && !accountsDirty) {
+        accountsDirty = true;
+        forceNextProbe = false;
+      }
       if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
         return unchangedSinceCached();
       }
       if (accountsProbeInFlight === undefined) {
+        const forceRefresh = forceNextProbe;
         accountsDirty = false;
+        forceNextProbe = true;
         const changeAtStart = changes;
         let timedOut = false;
-        const started = options.snapshot().then(
+        const started = options.snapshot({ forceRefresh }).then(
           (snap) => {
             accountsProbeInFlight = undefined;
             cachedAccounts = snap;
@@ -232,13 +249,15 @@ export function buildOarRunnerPresenceCapabilities(
 
 export function createAccountProber(
   accounts: {
-    snapshot: () => Promise<MachineCapabilities['accounts']>;
+    snapshot: (opts?: {
+      readonly forceRefresh?: boolean;
+    }) => Promise<MachineCapabilities['accounts']>;
     cachedSnapshot: () => MachineCapabilities['accounts'];
   },
   onError: (error: unknown) => void,
 ) {
   return createCachedAccountProber({
-    snapshot: () => accounts.snapshot(),
+    snapshot: (opts) => accounts.snapshot(opts),
     cachedSnapshot: () => accounts.cachedSnapshot(),
     onError,
   });

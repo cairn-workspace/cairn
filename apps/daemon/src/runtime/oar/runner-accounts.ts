@@ -10,6 +10,7 @@ import {
   defaultRuntimeProbeTimeoutMs,
   ensureDir0700,
   ensureStandardCliPathsInEnv,
+  type ObservedAccountQuota,
   type OpencodeAuthProbeResult,
   probeOpencodeProviderAuth,
   singleFlightRuntimeProbe,
@@ -20,6 +21,7 @@ import {
   type AccountSuspension,
   accountVendorSignsInOncePerRunner,
   accountVendorSignsOutOnRemoval,
+  everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
   mergeAccountOrder,
@@ -70,6 +72,7 @@ import {
   withTimeout,
 } from './runner-accounts/probe.js';
 import { ProgressiveVendorCache } from './runner-accounts/progressive-cache.js';
+import { QuotaRateLimitTracker } from './runner-accounts/quota-refresh-policy.js';
 import {
   ACCOUNT_ID_PATTERN,
   baseVendorProbeEnv,
@@ -80,6 +83,7 @@ import {
 } from './runner-accounts/storage.js';
 import {
   ACCOUNT_LOGOUT_TIMEOUT_MS,
+  type AccountSnapshotOptions,
   AccountStillSignedInError,
   type ActiveLoginEntry,
   CLAUDE_STRIPPED_ENV_KEYS,
@@ -96,8 +100,14 @@ import {
   type StoredAccountMeta,
   type StoredVendorState,
 } from './runner-accounts/types.js';
+import {
+  canonicalUsageFingerprint,
+  cloneUsage,
+  mergeObservedUsageWindows,
+} from './runner-accounts/usage-record.js';
 
 export {
+  type AccountSnapshotOptions,
   AccountStillSignedInError,
   CLAUDE_STRIPPED_ENV_KEYS,
   CODEBUDDY_STRIPPED_ENV_KEYS,
@@ -128,6 +138,7 @@ export class RunnerAccountsManager {
   private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
   private readonly changeListeners = new Set<() => void>();
+  private readonly observedListeners = new Set<() => void>();
   private readonly hostLogins = new Map<RunnerAccountVendor, { identity?: string }>();
   private readonly hostLoginRetries = new Set<RunnerAccountVendor>();
   private readonly hostLoginRetryAttempts = new Map<RunnerAccountVendor, number>();
@@ -146,6 +157,7 @@ export class RunnerAccountsManager {
   private readonly lastLoggedStates = new Map<string, string>();
   private readonly log: ((line: string) => void) | undefined;
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
+  private readonly rateLimitTracker = new QuotaRateLimitTracker();
   private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
@@ -191,8 +203,23 @@ export class RunnerAccountsManager {
     };
   }
 
+  /**
+   * Listen to passive live quota observations. Subscribers should refresh
+   * cached presence without marking the account prober dirty.
+   */
+  watchObserved(listener: () => void): () => void {
+    this.observedListeners.add(listener);
+    return () => {
+      this.observedListeners.delete(listener);
+    };
+  }
+
   private notifyChange(): void {
     for (const listener of this.changeListeners) listener();
+  }
+
+  private notifyObserved(): void {
+    for (const listener of this.observedListeners) listener();
   }
 
   activeAccountId(vendor: RunnerAccountVendor): string | null {
@@ -312,6 +339,7 @@ export class RunnerAccountsManager {
     this.accountGenerations.set(accountKey, (this.accountGenerations.get(accountKey) ?? 0) + 1);
     this.lastProbedUsage.delete(accountKey);
     this.lastProbedStates.delete(accountKey);
+    this.rateLimitTracker.clear(accountKey);
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     if (vendor === 'antigravity') {
       const prefix = `${accountId}:`;
@@ -682,6 +710,7 @@ export class RunnerAccountsManager {
       lastProbedStates: this.lastProbedStates,
       lastLoggedStates: this.lastLoggedStates,
       lastProbedUsage: this.lastProbedUsage,
+      rateLimitTracker: this.rateLimitTracker,
       antigravityPlanCache: this.antigravityPlanCache,
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
       saveState: () => this.saveState(),
@@ -740,7 +769,7 @@ export class RunnerAccountsManager {
       listVendorAccounts: (v) => this.listVendorAccounts(v),
       setActive: (v, id) => this.setActive(v, id),
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
-      probeAccount: (v, m, i, a) => this.probeAccount(v, m, i, a),
+      probeAccount: (v, m, i, a, o) => this.probeAccount(v, m, i, a, o),
       deduplicateVendorAccounts: (v, e) =>
         deduplicateVendorAccountEntries(this.loginContext(), v, e),
       adoptAccountAsSystemLogin: (v, id) => adoptVendorAccountAsSystemLogin(ctx, v, id),
@@ -759,8 +788,16 @@ export class RunnerAccountsManager {
     meta: StoredAccountMeta,
     installation?: unknown,
     prefetchedAuth?: unknown,
+    options?: AccountSnapshotOptions,
   ): Promise<MachineAccountEntry> {
-    return probeRunnerAccount(this.probeContext(), vendor, meta, installation, prefetchedAuth);
+    return probeRunnerAccount(
+      this.probeContext(),
+      vendor,
+      meta,
+      installation,
+      prefetchedAuth,
+      options,
+    );
   }
   private clearSuspension(vendor: RunnerAccountVendor, accountId: string): void {
     const cur = this.vendors[vendor];
@@ -812,8 +849,90 @@ export class RunnerAccountsManager {
       input,
     );
   }
+  observeUsage(
+    vendor: RunnerAccountVendor,
+    accountId: string | null | undefined,
+    observed: ObservedAccountQuota,
+  ): boolean {
+    const resolvedId = accountId ?? this.vendors[vendor].activeAccountId;
+    if (!resolvedId) return false;
+    const meta = this.vendors[vendor].accounts[resolvedId];
+    if (meta === undefined) return false;
+
+    const accountKey = `${vendor}:${resolvedId}`;
+    const nowMs = this.now();
+    const updatedAt = Number.isFinite(nowMs) ? Math.max(0, Math.trunc(nowMs)) : 0;
+    const prevRecord = this.lastProbedUsage.get(accountKey);
+    const prevState = this.lastProbedStates.get(accountKey);
+    const mergedWindows =
+      observed.windows.length > 0
+        ? mergeObservedUsageWindows(prevRecord?.usage.windows, observed.windows)
+        : (prevRecord?.usage.windows ?? []);
+
+    let nextState = prevState;
+    if (observed.rateLimited === true && (prevState === undefined || prevState === 'signed-in')) {
+      nextState = 'limited';
+    } else if (
+      observed.rateLimited === false &&
+      prevState === 'limited' &&
+      !everyQuotaGroupHeld(meta, nowMs)
+    ) {
+      const stillExhausted = mergedWindows.some((w) => {
+        if (w.scope?.kind !== 'account' || w.usedPercent < 100) return false;
+        if (w.resetsAt === undefined) return true;
+        const resetMs = Date.parse(w.resetsAt);
+        return !Number.isFinite(resetMs) || resetMs <= 0 || resetMs > nowMs;
+      });
+      if (!stillExhausted) nextState = 'signed-in';
+    }
+
+    const plan = observed.plan ?? meta.lastPlan;
+    const identity = meta.lastIdentity;
+    const effectiveState: AccountState =
+      nextState ?? (identity !== undefined ? 'signed-in' : 'unknown');
+    const fingerprint = canonicalUsageFingerprint({
+      windows: mergedWindows,
+      state: effectiveState,
+      plan,
+      identity,
+    });
+    if (
+      prevRecord !== undefined &&
+      prevRecord.fingerprint === fingerprint &&
+      nextState === prevState
+    ) {
+      return false;
+    }
+
+    const nextUsage = { windows: mergedWindows, updatedAt };
+    const nextObservedWindows =
+      observed.windows.length > 0
+        ? mergeObservedUsageWindows(prevRecord?.observedWindows, observed.windows)
+        : prevRecord?.observedWindows;
+    this.lastProbedUsage.set(accountKey, {
+      fingerprint,
+      usage: cloneUsage(nextUsage),
+      ...(prevRecord?.lastActiveProbeAt !== undefined
+        ? { lastActiveProbeAt: prevRecord.lastActiveProbeAt }
+        : {}),
+      lastObservedAt: updatedAt,
+      ...(nextObservedWindows !== undefined ? { observedWindows: nextObservedWindows } : {}),
+    });
+    if (nextState !== undefined) {
+      this.lastProbedStates.set(accountKey, nextState);
+    }
+    this.progressive.patchAccount(vendor, resolvedId, (entry) => ({
+      ...entry,
+      ...(nextState !== undefined ? { state: nextState } : {}),
+      ...(observed.plan !== undefined ? { plan: observed.plan } : {}),
+      ...(mergedWindows.length > 0 ? { usage: cloneUsage(nextUsage) } : {}),
+    }));
+    this.notifyObserved();
+    return true;
+  }
+
   cachedSnapshot = (): MachineAccountsCapabilities => this.progressive.snapshot();
-  snapshot(): Promise<MachineAccountsCapabilities> {
-    return this.progressive.run(() => buildAccountsSnapshot(this.hostLoginContext()));
+  snapshot(options?: AccountSnapshotOptions): Promise<MachineAccountsCapabilities> {
+    return this.progressive.run(() => buildAccountsSnapshot(this.hostLoginContext(), options));
   }
 }

@@ -42,3 +42,47 @@ export function cloneUsage(usage: MachineAccountUsage): MachineAccountUsage {
     updatedAt: usage.updatedAt,
   };
 }
+
+function usageWindowMergeKey(window: MachineAccountUsageWindow): string {
+  return (window.id ?? window.name).trim();
+}
+
+/**
+ * Merge newly observed live quota windows into existing cached windows.
+ * Windows not mentioned in `observed` (for example model-scoped windows from an
+ * active probe) are preserved intact.
+ */
+export function mergeObservedUsageWindows(
+  existing: readonly MachineAccountUsageWindow[] | undefined,
+  observed: readonly MachineAccountUsageWindow[],
+): MachineAccountUsageWindow[] {
+  const merged = new Map<string, MachineAccountUsageWindow>();
+  const order: string[] = [];
+  for (const win of existing ?? []) {
+    const key = usageWindowMergeKey(win);
+    if (!merged.has(key)) order.push(key);
+    merged.set(key, {
+      ...win,
+      ...(win.scope !== undefined ? { scope: { ...win.scope } } : {}),
+    });
+  }
+  for (const win of observed) {
+    const key = usageWindowMergeKey(win);
+    const prev = merged.get(key);
+    if (!merged.has(key)) order.push(key);
+    const durationMs = win.durationMs ?? prev?.durationMs;
+    const scope = win.scope ?? prev?.scope;
+    const resetsAt = win.resetsAt ?? prev?.resetsAt;
+    merged.set(key, {
+      name: win.name,
+      ...(win.id !== undefined ? { id: win.id } : prev?.id !== undefined ? { id: prev.id } : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(scope !== undefined ? { scope: { ...scope } } : {}),
+      usedPercent: win.usedPercent,
+      ...(resetsAt !== undefined ? { resetsAt } : {}),
+    });
+  }
+  return order
+    .map((key) => merged.get(key))
+    .filter((window): window is MachineAccountUsageWindow => window !== undefined);
+}
