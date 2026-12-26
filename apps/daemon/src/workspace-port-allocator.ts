@@ -16,26 +16,30 @@ export interface WorkspacePortAllocatorOptions {
   readonly rangeStart?: number;
   readonly rangeEnd?: number;
   readonly blockSize?: number;
-  readonly host?: string;
   readonly isPortFree?: PortAvailabilityProbe;
 }
 
-export function probeLocalPortFree(port: number, host = 'localhost'): Promise<boolean> {
+const LISTEN_ADDRESSES = ['::', '0.0.0.0', '::1', '127.0.0.1'] as const;
+
+function canListen(port: number, host: string): Promise<boolean> {
   return new Promise((resolve) => {
     const server = createServer();
     server.unref();
-    let settled = false;
-    const finish = (available: boolean): void => {
-      if (settled) return;
-      settled = true;
-      resolve(available);
-    };
-    server.once('error', () => finish(false));
+    server.once('error', (error: NodeJS.ErrnoException) =>
+      resolve(error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL'),
+    );
     server.once('listening', () => {
-      server.close(() => finish(true));
+      server.close(() => resolve(true));
     });
     server.listen({ port, host, exclusive: true });
   });
+}
+
+export async function probeLocalPortFree(port: number): Promise<boolean> {
+  for (const host of LISTEN_ADDRESSES) {
+    if (!(await canListen(port, host))) return false;
+  }
+  return true;
 }
 
 export function worktreePortEnv(allocation: WorktreePortAllocation): {
@@ -95,8 +99,7 @@ export class WorkspacePortAllocator {
     this.rangeEnd = rangeEnd;
     this.blockSize = blockSize;
     this.slotCount = slotCount;
-    const host = options.host ?? 'localhost';
-    this.isPortFree = options.isPortFree ?? ((port) => probeLocalPortFree(port, host));
+    this.isPortFree = options.isPortFree ?? probeLocalPortFree;
   }
 
   get activeCount(): number {

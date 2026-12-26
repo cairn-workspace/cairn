@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { createRequire as createTsxRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
@@ -119,6 +120,18 @@ export function hostToolsRunnerCommand(): { command: string; args: readonly stri
     return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
   }
   return { command: BRAND.runnerCommandName, args: ['mcp-bridge'] };
+}
+
+export function appDirectory(worktree: string, dir: unknown): string {
+  const root = realpathSync(worktree);
+  if (dir === undefined) return root;
+  if (typeof dir !== 'string') throw new Error('offer_app dir must be a string');
+  const target = realpathSync(resolve(root, dir));
+  const inside = relative(root, target);
+  if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
+    throw new Error('offer_app dir is outside the task worktree');
+  }
+  return target;
 }
 
 interface WorkerToolTransport {
@@ -432,6 +445,35 @@ export function createOarHostTools(
           MACHINE_API_ROUTES.oarSecrets,
           { ...sessionBinding(), requestId: requestIdOf(args), name },
         );
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: TOOL_NAMES.offerApp,
+      alwaysLoad: true,
+      description:
+        'Call this when you built or changed a web app that has to be started before it can be opened (a dev server or a server-rendered app), once it works. The owner gets a card with a Try button; Cairn then starts the app itself from this worktree and shows it. `command` runs in a shell in `dir` (default: the worktree), must keep running, and must serve HTTP on $PORT, which Cairn sets, e.g. `pnpm dev --port $PORT`. `setup` installs what is missing and may be left out. Call it again after you fix a failed start, change how the app starts, or change something a running app shows only after a restart. Do not call it for a single HTML file; attach that with attach_file.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 60 },
+          command: { type: 'string', minLength: 1, maxLength: 2000 },
+          setup: { type: 'string', minLength: 1, maxLength: 2000 },
+          dir: { type: 'string', minLength: 1 },
+        },
+        required: ['name', 'command'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const result = await transport.post<Record<string, unknown>>(MACHINE_API_ROUTES.oarApp, {
+          ...sessionBinding(),
+          app: {
+            name: args.name,
+            command: args.command,
+            ...(args.setup !== undefined ? { setup: args.setup } : {}),
+            cwd: appDirectory(worker.cwd, args.dir),
+          },
+        });
         return JSON.stringify(result);
       },
     },

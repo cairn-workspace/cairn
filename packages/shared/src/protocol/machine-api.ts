@@ -38,6 +38,9 @@ export const MACHINE_API_ROUTES = {
   oarQuestions: '/api/machine/oar/questions',
   oarApprovals: '/api/machine/oar/approvals',
   oarSecrets: '/api/machine/oar/secrets',
+  oarApp: '/api/machine/oar/app',
+  apps: '/api/machine/apps',
+  appOutput: '/api/machine/app-output/:requestId',
   oarSendLater: '/api/machine/oar/send-later',
   oarSubscribePr: '/api/machine/oar/subscribe-pr',
   oarWatchUrl: '/api/machine/oar/watch-url',
@@ -65,6 +68,7 @@ export const machineApiPath = {
   computerCall: (callId: string) => `/api/machine/computer/${callId}`,
   computerAttachment: (callId: string) => `/api/machine/computer/${callId}/attachment`,
   computerSecrets: (callId: string) => `/api/machine/computer/${callId}/secrets`,
+  appOutput: (requestId: string) => `/api/machine/app-output/${encodeURIComponent(requestId)}`,
   tool: (requestId: string) => `/api/machine/tool/${encodeURIComponent(requestId)}`,
   workspaceFile: (requestId: string) =>
     `/api/machine/workspace-file/${encodeURIComponent(requestId)}`,

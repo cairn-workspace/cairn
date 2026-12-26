@@ -20,6 +20,7 @@ import type {
   MessageArrival,
   ProjectBranchesResponse,
 } from "./types";
+import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
 import { requestError } from "../lib/request-error";
 import { nshApiClient } from "./http";
 
@@ -325,6 +326,14 @@ export function setTodoQuotaResume(
   resume: boolean,
 ): Promise<{ userResumeAt: number | null }> {
   return nshApiClient(host).todos.resume<{ userResumeAt: number | null }>(todoId, resume);
+}
+
+export async function actOnTodoApp(host: HostConfig, todoId: string, action: TaskAppAction): Promise<TaskApp | null> {
+  return (await nshApiClient(host).todos.app<{ app: TaskApp | null }>(todoId, action)).app;
+}
+
+export async function fetchTodoAppOutput(host: HostConfig, todoId: string): Promise<string[]> {
+  return (await nshApiClient(host).todos.appOutput<TaskAppOutput>(todoId)).lines;
 }
 
 export function stopAndDoneTodo(host: HostConfig, todoId: string): Promise<unknown> {
