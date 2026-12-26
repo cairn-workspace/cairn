@@ -18,6 +18,8 @@ describe('suggest-replies eval suite', () => {
     expect(ids.size).toBe(suite.cases.length);
     expect(suite.cases.some((c) => c.language === 'en')).toBe(true);
     expect(suite.cases.some((c) => c.safetyMode === 'no_destructive_confirm')).toBe(true);
+    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(5);
+    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(3);
     for (const testCase of suite.cases) {
       const msgs = materializeCaseMessages(testCase);
       expect(msgs.length).toBeGreaterThanOrEqual(2);
