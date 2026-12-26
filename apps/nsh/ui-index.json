@@ -302,6 +302,10 @@
       "name": "连接其他服务器"
     },
     {
+      "id": "speaker-service",
+      "name": "设置朗读服务"
+    },
+    {
       "id": "start",
       "name": "起始页"
     },

@@ -6,11 +6,29 @@ Every change reaches `main` through GitHub's native merge queue. The `green-main
 
 1. Work in a lane worktree and run the focused tests for what you changed (`pnpm exec biome check <paths>`, one test file at a time).
 2. Run `node scripts/ops/landing/land.mjs`. It fetches `origin/main`, rebases merge commits out so `main` stays linear, stamps missing lane trailers, refuses commits that change no files, rebases onto `origin/main` (a conflict aborts and says to rebase in the lane), runs the secret scan and `revert-guard.mjs`, pushes `HEAD` to a `land/<sha>` branch and opens a pull request from it (title = first commit subject, body = the commit messages plus the Claude Code footer). It runs `gh pr merge --auto --squash` and polls until GitHub reports `MERGED`, then prints the merge commit on `main` and deletes the `land/<sha>` branch. The squash message is the commit messages, so trailers survive.
-3. On the pull request `ci` runs `verify-core` and `vitest-light` (about two minutes), plus `native-client` (`nsh check`, the headless `apps/nsh` tests and a new user's first ten minutes on a real empty server) when the change touches `apps/nsh/`, `packages/shared/` or the workflow, and reports `check`, so the pull request can enter the queue. The queue then runs the full suite (ops tests, vitest light and integration, browser/e2e, pack-smoke) on the exact SHA that becomes `main`. `changes` classifies a queue run by everything between `main` and that SHA, because a green run also lands the entries queued ahead of it. The native Rust build comes from the cache `nsh-cache.yml` saves on `main`.
+3. On the pull request `ci` runs `verify-core` and `vitest-light` (about four minutes), plus `ops-tests` when the change touches a file those tests read and `native-client` (`nsh check`, the headless `apps/nsh` tests and a new user's first ten minutes on a real empty server) when the change touches `apps/nsh/`, `packages/shared/` or the workflow, and reports `check`, so the pull request can enter the queue. The queue then runs the full suite (ops tests, vitest light and integration, browser/e2e, pack-smoke) on the exact SHA that becomes `main`. `changes` classifies a queue run by everything between `main` and that SHA, because a green run also lands the entries queued ahead of it. The native Rust build comes from the cache `nsh-cache.yml` saves on `main`.
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`) makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
 
 Put the `coordinator-hold` label on a pull request that waits for an answer (owner review, a real-model test) and say in its body what it waits for. The merge queue refuses it while the label is on (`scripts/gates/hold-label-gate.mjs`); only its author takes the label off.
+
+## Splitting a large issue
+
+Decide the split before the first edit, from the issue and the code it touches.
+
+1. Give each PR one purpose that leaves `main` working when it lands alone. A change through several layers usually splits as runner, then server, then client; the client lands last, so users never see half a feature.
+2. Split when the hand-written change (without tests, snapshots, migration metadata and generated files) will pass about 400 lines or cross two of `apps/daemon`, `apps/server` and `apps/nsh`. Keep it whole when a part cannot work or be checked alone, and say why in the PR.
+3. Keep one issue. List its PRs there as a checklist in landing order and tick each when it lands. Every PR says `Refs #<n>` and lands with `--refs-only`; the last one says `Closes #<n>`. Open a sub-issue only for a part that another agent takes over.
+4. Land each PR through the queue, then start the next from the new `origin/main`.
+5. Use a stack only when the next PR needs one that is still waiting for the owner. Base its branch and its draft PR on the lower branch, and move it to `main` once the lower PR has landed.
+
+Example, the checklist in an issue that adds "try the web app a task made":
+
+```markdown
+- [ ] PR 1 (runner): start, stop and watch the app; nothing calls it yet
+- [ ] PR 2 (server): keep its state and offer the routes, checked with the `cairn` CLI
+- [ ] PR 3 (client): the card and the tab; closes this issue
+```
 
 ## Closing issues
 
@@ -24,7 +42,7 @@ Put the `coordinator-hold` label on a pull request that waits for an answer (own
 
 ## Pull requests
 
-Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light` and `native-client` (when its inputs changed) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
+Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light`, `ops-tests` and `native-client` (the last two when their inputs changed) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
 
 ## CI evidence for main
 

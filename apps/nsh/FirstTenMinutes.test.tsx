@@ -51,7 +51,13 @@ test("a project created from the sidebar opens, and one created in Settings leav
   await app.type("project-name", "付款页");
   await app.press("create-project-sheet-confirm");
   await app.waitFor("text:准备处理付款页");
-  await app.waitUntil(() => (app.storage()[STORAGE_KEYS.CACHE_BOOTSTRAP] ?? "").includes("付款页"));
+  await app.waitUntil(() =>
+    Object.entries(app.storage()).some(
+      ([k, v]) =>
+        (k === STORAGE_KEYS.CACHE_BOOTSTRAP || k.startsWith(STORAGE_KEYS.CACHE_BOOTSTRAP_PREFIX)) &&
+        v.includes("付款页"),
+    ),
+  );
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
   await app.press("settings-nav-projects");

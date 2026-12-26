@@ -25,6 +25,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 
 - **Single path**: retire replaced code in the same change. Put user-visible state in the server API and machine capabilities behind the runner interface.
 - **Issues**: track every non-trivial task, bug, or follow-up as a GitHub issue before implementing, and reference the issue number in commits and PRs.
+- **Split before starting**: when an issue needs more than one PR, list the PRs in that issue as a checklist first and land them in order (`docs/ops/landing.md`, "Splitting a large issue").
 - **Git and landing**: work in an isolated worktree, stage explicit paths, commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>`, skip postinstall unless authorized, keep history non-destructive (`git worktree remove --force <path>`), and leave other lanes' processes alone. Land via `node scripts/ops/landing/land.mjs` (merge queue; direct pushes to `main` are refused).
 - **Claim manual work**: open a Draft PR referencing `Refs #<issue>` up front so automated workers skip it.
 - **Secrets**: keep secrets on the server or in the approved secret channel.

@@ -241,6 +241,9 @@ describe('artifact notes live on the server and follow the owner reply', () => {
     expect(await statuses(s)).toEqual({ 1: 'sent', 2: 'sent' });
 
     deliver(s, todoId, 'prototypes.html', 'proto-v2', nowMs() + 1000);
+    expect(await statuses(s)).toEqual({ 1: 'handled', 2: 'sent' });
+
+    deliver(s, todoId, 'composer.png', 'shot-v2', nowMs() + 2000);
     expect(await statuses(s)).toEqual({ 1: 'handled', 2: 'handled' });
   });
 
@@ -434,5 +437,68 @@ describe('artifact notes live on the server and follow the owner reply', () => {
       body: JSON.stringify({ body: 'Cannot edit sent' }),
     });
     expect(patchSent.status).toBe(404);
+  });
+
+  test('delivering a new version of another file in the same scope does not mark untouched file notes as handled', async () => {
+    const s = bootServer({ authToken: 'owner-tok' });
+    const { todoId } = seedTask(s);
+    const before = nowMs() - 60_000;
+    deliver(s, todoId, 'a.html', 'a-v1', before);
+    deliver(s, todoId, 'b.html', 'b-v1', before);
+
+    const kA = seedImage(s, 'iso-a', 'iso-a.png');
+    const kB = seedImage(s, 'iso-b', 'iso-b.png');
+    const tA = `![Note 1](attachment:${kA})`;
+    const tB = `![Note 2](attachment:${kB})`;
+
+    expect(
+      (
+        await pinNote(s, {
+          scopeKey: todoId,
+          fileName: 'a.html',
+          versionLabel: 'v1',
+          n: 1,
+          anchor: { kind: 'point', x: 0.2, y: 0.2 },
+          body: 'Fix header on a.html',
+          token: tA,
+          route: { kind: 'composer' },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await pinNote(s, {
+          scopeKey: todoId,
+          fileName: 'b.html',
+          versionLabel: 'v1',
+          n: 2,
+          anchor: { kind: 'point', x: 0.8, y: 0.8 },
+          body: 'Fix footer on b.html',
+          token: tB,
+          route: { kind: 'composer' },
+        })
+      ).status,
+    ).toBe(201);
+
+    await s.app.request(`/api/teams/${s.team.id}/chief/threads`, {
+      method: 'POST',
+      headers: OWNER,
+      body: JSON.stringify({ content: `${tA}\n${tB}`, clientMessageId: 'iso-send-1' }),
+    });
+    expect(await statuses(s)).toEqual({ 1: 'sent', 2: 'sent' });
+
+    deliver(s, todoId, 'b.html', 'b-v2', nowMs() + 1000);
+    expect(await statuses(s)).toEqual({ 1: 'sent', 2: 'handled' });
+
+    const handledOnly = await s.app.request(
+      `/api/teams/${s.team.id}/artifact-notes?scopeKey=${encodeURIComponent(todoId)}&status=handled`,
+      { headers: OWNER },
+    );
+    expect(handledOnly.status).toBe(200);
+    const handledRows = (await handledOnly.json()) as Array<{ fileName: string }>;
+    expect(handledRows.map((row) => row.fileName)).toEqual(['b.html']);
+
+    deliver(s, todoId, 'a.html', 'a-v2', nowMs() + 2000);
+    expect(await statuses(s)).toEqual({ 1: 'handled', 2: 'handled' });
   });
 });

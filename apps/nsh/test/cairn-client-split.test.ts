@@ -29,7 +29,7 @@ test("preserves every public runtime export on cairn-client.ts", () => {
   const expectedExports = [
     "loadLocalHostConfig",
     "cairnFetch",
-    "fetchBootstrap",
+    "fetchBootstrapIfChanged",
     "newClientMessageId",
     "fetchMessages",
     "retryFailedTurns",

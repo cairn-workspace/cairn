@@ -522,3 +522,4 @@ export {
 export { showWorkspace } from "./app-store/workspace-moves";
 
 export { offlineOutbox, outboxForConversation, outboxForWorker, retryOfflineMessage, withdrawOfflineMessage } from "./app-store/outbox";
+export { keepOpenTask } from "./app-store/open-task";

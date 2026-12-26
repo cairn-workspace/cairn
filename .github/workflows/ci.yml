@@ -92,7 +92,7 @@ jobs:
           fi
 
           ops_tests=false
-          if [ "$heavy" = "true" ] && [ "$(printf '%s\n' "$changed" | node scripts/testing/ops-test-inputs.mjs needed)" = "true" ]; then
+          if [ "$(printf '%s\n' "$changed" | node scripts/testing/ops-test-inputs.mjs needed)" = "true" ]; then
             ops_tests=true
           fi
 
@@ -219,7 +219,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ops-tests == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -248,7 +248,7 @@ jobs:
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/hold-label-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/hold-label-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 
@@ -380,15 +380,15 @@ jobs:
           esac
           [ "$VERIFY_CORE_RESULT" = success ]
           case "$NATIVE_CLIENT_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
+          case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           if [ "$EVENT_NAME" = pull_request ]; then
             case "$VITEST_LIGHT_RESULT/$VITEST_LIGHT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
-            for result in "$OPS_TESTS_RESULT" "$VITEST_INTEGRATION_RESULT" "$PACK_SMOKE_RESULT"; do
+            for result in "$VITEST_INTEGRATION_RESULT" "$PACK_SMOKE_RESULT"; do
               [ "$result" = skipped ]
             done
-            echo "pull request: verify-core + vitest-light + native-client only; the merge queue runs the full suite on the SHA that lands"
+            echo "pull request: verify-core + vitest-light + ops-tests + native-client only; the merge queue runs the full suite on the SHA that lands"
             exit 0
           fi
-          case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_LIGHT_RESULT/$VITEST_LIGHT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_INTEGRATION_RESULT/$HAS_CODE/$NEEDS_INTEGRATION" in success/*/* | skipped/false/* | skipped/true/false) ;; *) exit 1 ;; esac
           case "$PACK_SMOKE_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac

@@ -13,6 +13,7 @@ const BOOTSTRAP_KEY = STORAGE_KEYS.CACHE_BOOTSTRAP;
 const MESSAGES_KEY = STORAGE_KEYS.CACHE_MESSAGES;
 const ACTIVE_VIEW_KEY = STORAGE_KEYS.ACTIVE_VIEW;
 const DEFAULT_HOST_KEY = "default";
+const OPEN_TASK_KEY = STORAGE_KEYS.OPEN_TASK;
 
 const MAX_CACHED_CONVERSATIONS = 60;
 const MAX_CACHED_TODO_DETAILS = 80;
@@ -196,6 +197,15 @@ export async function writeSavedActiveView(
   storage: CacheStorageAdapter = Storage,
 ): Promise<void> {
   await storage.setItem(activeViewKeyOf(cacheKey), JSON.stringify({ cacheKey, view })).catch(() => {});
+}
+
+export async function readOpenTask(cacheKey: string): Promise<string | null> {
+  const saved = await readJson<{ cacheKey?: string; todoId?: string | null }>(OPEN_TASK_KEY);
+  return saved?.cacheKey === cacheKey ? (saved.todoId ?? null) : null;
+}
+
+export function writeOpenTask(cacheKey: string, todoId: string | null) {
+  void Storage.setItem(OPEN_TASK_KEY, JSON.stringify({ cacheKey, todoId })).catch(() => {});
 }
 
 export async function readCachedMessages(

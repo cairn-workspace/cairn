@@ -84,8 +84,38 @@ export function nshApiClient(host: HostConfig): CairnApiClient {
   );
 }
 
-export function fetchBootstrap(host: HostConfig): Promise<CairnBootstrap> {
-  return nshApiClient(host).bootstrap.get<CairnBootstrap>();
+export type BootstrapSnapshot =
+  | { status: "changed"; data: CairnBootstrap; etag: string | null }
+  | { status: "unchanged"; etag: string };
+
+export function fetchBootstrapIfChanged(
+  host: HostConfig,
+  priorEtag: null,
+): Promise<{ status: "changed"; data: CairnBootstrap; etag: string | null }>;
+export function fetchBootstrapIfChanged(host: HostConfig, priorEtag: string): Promise<BootstrapSnapshot>;
+export function fetchBootstrapIfChanged(
+  host: HostConfig,
+  priorEtag: string | null,
+): Promise<BootstrapSnapshot>;
+export async function fetchBootstrapIfChanged(
+  host: HostConfig,
+  priorEtag: string | null,
+): Promise<BootstrapSnapshot> {
+  const url = `${host.url.replace(/\/+$/, "")}/api/bootstrap`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${host.token}`,
+    Accept: "application/json",
+  };
+  if (priorEtag !== null) headers["If-None-Match"] = priorEtag;
+  const res = await fetch(url, { method: "GET", headers }).catch(() => {
+    throw unreachableError(url);
+  });
+  if (res.status === 304) {
+    if (priorEtag === null) throw requestError(304, "");
+    return { status: "unchanged", etag: priorEtag };
+  }
+  if (!res.ok) throw requestError(res.status, await res.text().catch(() => ""));
+  return { status: "changed", data: (await res.json()) as CairnBootstrap, etag: res.headers.get("etag") };
 }
 
 export function requestTranscribeSession(
