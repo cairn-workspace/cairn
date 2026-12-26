@@ -43,84 +43,101 @@ test("accountDisplay hides raw numeric IDs, promotes custom labels, and marks qu
   expect(accountDisplay({ id: "d", identity: null, label: "CodeBuddy" }, "codebuddy").supportsQuota).toBe(true);
 });
 
-test("quotaLines labels monthly windows and formats multi-day reset dates unambiguously", () => {
-  const jan7 = new Date(2027, 0, 7, 22, 43).toISOString();
-  const mar1 = new Date(2027, 2, 1, 9, 5).toISOString();
-  const fiveHourAt = new Date(2026, 11, 23, 18, 30).toISOString();
-  const weeklyAt = new Date(2026, 11, 29, 10, 0).toISOString();
-  const fifteenDaysOut = new Date(Date.now() + 15 * 86_400_000);
-  const fifteenDaysZh = `${fifteenDaysOut.getMonth() + 1}月${fifteenDaysOut.getDate()}日`;
+test("quotaLines preserves one decimal and formats Paseo-aligned relative countdowns with absolute tooltip", () => {
+  const now = new Date(2026, 11, 26, 14, 0).getTime();
+  const min = 60_000;
+  const hour = 60 * min;
+  const day = 24 * hour;
+  const in5d12h = new Date(now + 5 * day + 12 * hour + 10 * min).toISOString();
+  const in24h = new Date(now + 24 * hour + 5 * min).toISOString();
+  const in4h32m = new Date(now + 4 * hour + 32 * min).toISOString();
+  const in37m = new Date(now + 37 * min).toISOString();
+  const inPast = new Date(now - 5 * min).toISOString();
+  const in15d = new Date(now + 15 * day).toISOString();
+  const expected15dDate = new Date(now + 15 * day);
   const enMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const fifteenDaysEn = `${enMonths[fifteenDaysOut.getMonth()]} ${fifteenDaysOut.getDate()}`;
+  const expected15dZh = `${expected15dDate.getMonth() + 1}月${expected15dDate.getDate()}日 14:00 刷新`;
+  const expected15dEn = `Resets ${enMonths[expected15dDate.getMonth()]} ${expected15dDate.getDate()}, 14:00`;
   const sample = {
     id: "cb-1",
     usage: {
       windows: [
         {
-          id: "credits",
-          name: "Credits",
-          durationMs: 2_678_399_000,
-          usedPercent: 93,
-          resetsAt: jan7,
+          id: "gemini-weekly",
+          name: "Weekly Limit Remaining",
+          durationMs: 7 * day,
+          scope: { kind: "models", name: "Gemini Models" },
+          usedPercent: 58.3,
+          resetsAt: in5d12h,
         },
         {
-          id: "credits-feb",
-          name: "Credits",
-          durationMs: 2_419_199_000,
+          id: "twenty-four",
+          name: "weekly",
+          durationMs: 7 * day,
           usedPercent: 12,
-          resetsAt: mar1,
+          resetsAt: in24h,
         },
         {
           id: "credits-scoped",
           name: "Credits",
-          durationMs: 2_592_000_000,
+          durationMs: 30 * day,
           usedPercent: 25,
-          resetsAt: jan7,
+          resetsAt: in15d,
           scope: { name: "Claude and GPT models" },
-        },
-        {
-          id: "monthly",
-          name: "monthly",
-          usedPercent: 40,
-          resetsAt: fifteenDaysOut.toISOString(),
         },
         {
           id: "five_hour",
           name: "five_hour",
-          durationMs: 18_000_000,
-          usedPercent: 22,
-          resetsAt: fiveHourAt,
+          durationMs: 5 * hour,
+          usedPercent: 15.6,
+          resetsAt: in4h32m,
         },
         {
-          id: "weekly",
+          id: "short",
+          name: "five_hour",
+          durationMs: 5 * hour,
+          usedPercent: 0,
+          resetsAt: in37m,
+        },
+        {
+          id: "expired",
           name: "weekly",
-          durationMs: 604_800_000,
-          usedPercent: 50,
-          resetsAt: weeklyAt,
+          durationMs: 7 * day,
+          usedPercent: 100,
+          resetsAt: inPast,
+        },
+        {
+          id: "epoch",
+          name: "weekly",
+          durationMs: 7 * day,
+          usedPercent: 0,
+          resetsAt: "1970-01-01T00:00:00Z",
         },
       ],
     },
   };
 
   setLocale("zh-CN");
-  expect(quotaLines(sample)).toEqual([
-    { id: "credits", label: "每月", left: 7, reset: "1月7日" },
-    { id: "credits-feb", label: "每月", left: 88, reset: "3月1日" },
-    { id: "credits-scoped", label: "Claude / GPT · 每月", left: 75, reset: "1月7日" },
-    { id: "monthly", label: "每月", left: 60, reset: fifteenDaysZh },
-    { id: "five_hour", label: "5 小时", left: 78, reset: "18:30" },
-    { id: "weekly", label: "每周", left: 50, reset: "12月29日" },
+  expect(quotaLines(sample, now)).toEqual([
+    { id: "gemini-weekly", label: "Gemini · 每周", left: 41.7, leftText: "41.7", reset: "5天12时", resetTitle: "周五 02:10 刷新" },
+    { id: "twenty-four", label: "每周", left: 88, leftText: "88", reset: "24时", resetTitle: "周日 14:05 刷新" },
+    { id: "credits-scoped", label: "Claude / GPT · 每月", left: 75, leftText: "75", reset: "15天", resetTitle: expected15dZh },
+    { id: "five_hour", label: "5 小时", left: 84.4, leftText: "84.4", reset: "4时32分", resetTitle: "今天 18:32 刷新" },
+    { id: "short", label: "5 小时", left: 100, leftText: "100", reset: "37分", resetTitle: "今天 14:37 刷新" },
+    { id: "expired", label: "每周", left: 0, leftText: "0", reset: "即将刷新", resetTitle: "" },
+    { id: "epoch", label: "每周", left: 100, leftText: "100", reset: "", resetTitle: "" },
   ]);
 
   setLocale("en-US");
   try {
-    expect(quotaLines(sample)).toEqual([
-      { id: "credits", label: "Monthly", left: 7, reset: "Jan 7" },
-      { id: "credits-feb", label: "Monthly", left: 88, reset: "Mar 1" },
-      { id: "credits-scoped", label: "Claude / GPT · Monthly", left: 75, reset: "Jan 7" },
-      { id: "monthly", label: "Monthly", left: 60, reset: fifteenDaysEn },
-      { id: "five_hour", label: "5h", left: 78, reset: "18:30" },
-      { id: "weekly", label: "Weekly", left: 50, reset: "Dec 29" },
+    expect(quotaLines(sample, now)).toEqual([
+      { id: "gemini-weekly", label: "Gemini · Weekly", left: 41.7, leftText: "41.7", reset: "5d 12h", resetTitle: "Resets Fri 02:10" },
+      { id: "twenty-four", label: "Weekly", left: 88, leftText: "88", reset: "24h", resetTitle: "Resets Sun 14:05" },
+      { id: "credits-scoped", label: "Claude / GPT · Monthly", left: 75, leftText: "75", reset: "15d", resetTitle: expected15dEn },
+      { id: "five_hour", label: "5h", left: 84.4, leftText: "84.4", reset: "4h 32m", resetTitle: "Resets at 18:32" },
+      { id: "short", label: "5h", left: 100, leftText: "100", reset: "37m", resetTitle: "Resets at 14:37" },
+      { id: "expired", label: "Weekly", left: 0, leftText: "0", reset: "Now", resetTitle: "" },
+      { id: "epoch", label: "Weekly", left: 100, leftText: "100", reset: "", resetTitle: "" },
     ]);
   } finally {
     setLocale("zh-CN");
