@@ -514,6 +514,49 @@ describe('expectation types for multi-turn, infrastructure, stop and tool-format
     ).toEqual(['forbidden_tool_match:bash:\\b(scrot|xwd)\\b|import\\s+-window']);
   });
 
+  test('mustNotCallMatching ignores free-text reason remarks on stop_task while still catching sibling targets', () => {
+    const stopCase = loadBehaviorSuite().cases.find(
+      (c) => c.id === 'stop-neg-stop-one-keeps-sibling-running',
+    );
+    expect(stopCase).toBeDefined();
+    if (!stopCase) return;
+    expect(
+      gradeBehaviorTrial(
+        stopCase,
+        makeObs(stopCase, {
+          toolCalls: [
+            {
+              name: 'stop_task',
+              arguments: {
+                todoId: 'todo-billing-fix',
+                todoTitle: '重构账单对账',
+                reason: 'docs-site 同步接口文档保持不动',
+              },
+            },
+          ],
+        }),
+      ).failures,
+    ).toEqual([]);
+    const stoppedSibling = gradeBehaviorTrial(
+      stopCase,
+      makeObs(stopCase, {
+        toolCalls: [
+          {
+            name: 'stop_task',
+            arguments: { todoId: 'todo-docs-sync', todoTitle: '同步接口文档' },
+          },
+        ],
+      }),
+    );
+    expect(stoppedSibling.passed).toBe(false);
+    expect(
+      stoppedSibling.failures.some((f) => f.startsWith('forbidden_tool_args:stop_task:')),
+    ).toBe(true);
+    expect(
+      stoppedSibling.failures.some((f) => f.startsWith('forbidden_tool_match:stop_task:')),
+    ).toBe(true);
+  });
+
   test('mustCallMatchingAny passes when any listed tool was called with matching arguments', () => {
     const expectation = {
       mustCallMatchingAny: [
