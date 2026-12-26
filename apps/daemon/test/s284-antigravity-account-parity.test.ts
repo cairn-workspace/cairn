@@ -161,9 +161,18 @@ rl.on('line', (line) => {
     });
     mgr.ensureAccount('antigravity', 'acct_1', 'Antigravity');
 
+    let planNotified = false;
+    const stopWatch = mgr.watch(() => {
+      planNotified = true;
+    });
     const firstSnap = await mgr.snapshot();
     expect(firstSnap.antigravity?.accounts[0]?.identity).toBe('parity@example.com');
-    expect(firstSnap.antigravity?.accounts[0]?.plan).toBe('Google AI Pro');
+    const deadline = Date.now() + 3_000;
+    while (!planNotified && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    stopWatch();
+    expect(mgr.listVendorAccounts('antigravity')[0]?.lastPlan).toBe('Google AI Pro');
 
     const reloaded = new RunnerAccountsManager({
       home: runnerHome,

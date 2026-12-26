@@ -732,6 +732,7 @@ export class RunnerAccountsManager {
       catalogCache: this.catalogCache,
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
       saveState: () => this.saveState(),
+      notifyChange: () => this.notifyChange(),
     };
   }
   private loginContext(): LoginFlowContext {

@@ -142,6 +142,12 @@ export function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>):
   }
 }
 
+const ANTIGRAVITY_PLAN_CACHE_TTL_MS = 30 * 60_000;
+const inFlightPlanProbes = new WeakMap<
+  Map<string, { plan: string; expiresAt: number }>,
+  Set<string>
+>();
+
 export interface ProbeAccountContext {
   readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
   readonly disableHostProbes: boolean;
@@ -164,6 +170,7 @@ export interface ProbeAccountContext {
   readonly catalogCache?: ProviderCatalogCache;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
   saveState(): void;
+  notifyChange?(): void;
 }
 
 export async function probeRunnerAccount(
@@ -438,36 +445,6 @@ export async function probeRunnerAccount(
     identity = probeAntigravityLocalEmail(probeEnv);
   }
 
-  if (
-    vendor === 'antigravity' &&
-    !ctx.disableHostProbes &&
-    state === 'signed-in' &&
-    plan === undefined &&
-    instAvailable
-  ) {
-    const command = (inst as { command?: unknown }).command;
-    if (typeof command === 'string' && command.trim() !== '') {
-      const cacheKey = `${meta.id}:${identity ?? ''}`;
-      const cached = ctx.antigravityPlanCache.get(cacheKey);
-      if (cached !== undefined && cached.expiresAt > nowMs) {
-        plan = cached.plan;
-      } else {
-        const probedPlan = await probeAntigravityLocalPlan(command, probeEnv, {
-          timeoutMs: Math.min(ctx.probeTimeoutMs, 4_000),
-        });
-        if (probedPlan !== undefined) {
-          plan = probedPlan;
-          if (isCurrentProbe()) {
-            ctx.antigravityPlanCache.set(cacheKey, {
-              plan: probedPlan,
-              expiresAt: nowMs + 5 * 60_000,
-            });
-          }
-        }
-      }
-    }
-  }
-
   const earlyMeta = ctx.vendors[vendor].accounts[meta.id] ?? meta;
   const earlyPreviousIdentity = earlyMeta.lastIdentity?.trim();
   const earlyProbedIdentity = identity?.trim();
@@ -479,6 +456,77 @@ export async function probeRunnerAccount(
     earlyProbedIdentity !== '' &&
     earlyProbedIdentity.toLowerCase() !== 'default' &&
     earlyPreviousIdentity.toLowerCase() !== earlyProbedIdentity.toLowerCase();
+
+  if (
+    vendor === 'antigravity' &&
+    !ctx.disableHostProbes &&
+    state === 'signed-in' &&
+    plan === undefined
+  ) {
+    const cacheKey = `${meta.id}:${identity ?? ''}`;
+    const persistedPlan =
+      typeof earlyMeta.lastPlan === 'string' && earlyMeta.lastPlan.trim() !== ''
+        ? earlyMeta.lastPlan.trim()
+        : undefined;
+    if (!forceRefresh && !earlyIdentityChanged && persistedPlan !== undefined) {
+      plan = persistedPlan;
+      ctx.antigravityPlanCache.set(cacheKey, {
+        plan: persistedPlan,
+        expiresAt: nowMs + ANTIGRAVITY_PLAN_CACHE_TTL_MS,
+      });
+    } else if (instAvailable) {
+      const command = (inst as { command?: unknown }).command;
+      const cached = ctx.antigravityPlanCache.get(cacheKey);
+      if (cached !== undefined && cached.expiresAt > nowMs) {
+        plan = cached.plan;
+      } else if (typeof command === 'string' && command.trim() !== '') {
+        let inFlight = inFlightPlanProbes.get(ctx.antigravityPlanCache);
+        if (inFlight === undefined) {
+          inFlight = new Set<string>();
+          inFlightPlanProbes.set(ctx.antigravityPlanCache, inFlight);
+        }
+        if (!inFlight.has(cacheKey)) {
+          inFlight.add(cacheKey);
+          const expectedIdentity = earlyProbedIdentity?.toLowerCase();
+          probeAntigravityLocalPlan(command, probeEnv, {
+            timeoutMs: Math.min(ctx.probeTimeoutMs, 4_000),
+          })
+            .then((probedPlan) => {
+              if (probedPlan === undefined || !isCurrentProbe()) return;
+              const currentMeta = ctx.vendors[vendor].accounts[meta.id];
+              if (currentMeta === undefined) return;
+              const currentIdentity = currentMeta.lastIdentity?.trim().toLowerCase();
+              if (
+                expectedIdentity !== undefined &&
+                currentIdentity !== undefined &&
+                currentIdentity !== expectedIdentity
+              ) {
+                return;
+              }
+              ctx.antigravityPlanCache.set(cacheKey, {
+                plan: probedPlan,
+                expiresAt: ctx.now() + ANTIGRAVITY_PLAN_CACHE_TTL_MS,
+              });
+              if (currentMeta.lastPlan !== probedPlan) {
+                ctx.vendors[vendor] = {
+                  ...ctx.vendors[vendor],
+                  accounts: {
+                    ...ctx.vendors[vendor].accounts,
+                    [meta.id]: { ...currentMeta, lastPlan: probedPlan },
+                  },
+                };
+                ctx.saveState();
+                ctx.notifyChange?.();
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              inFlight.delete(cacheKey);
+            });
+        }
+      }
+    }
+  }
 
   if (!earlyIdentityChanged && everyQuotaGroupHeld(meta, nowMs) && state === 'signed-in') {
     state = 'limited';
