@@ -66,4 +66,24 @@ describe('GET /api/bootstrap?mode=skeleton task list', () => {
       .sort();
     expect(skeletonTaskIds).toEqual(fullTaskIds);
   });
+
+  test('reads the skeleton mode from the request header', async () => {
+    const s = bootServer();
+    const projectId = await postProject(s.app, '头模式');
+    const created = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+      title: '头模式任务',
+      spec: '一段正文',
+    });
+    expect(created.status).toBe(201);
+
+    const bare = await s.app.request(`/api/bootstrap?teamId=${s.team.id}`);
+    const headered = await s.app.request(`/api/bootstrap?teamId=${s.team.id}`, {
+      headers: { 'x-cairn-bootstrap-mode': 'skeleton' },
+    });
+    const bareBody = (await bare.json()) as Boot;
+    const headerBody = (await headered.json()) as Boot;
+    expect(bareBody.todos[0]?.spec).toBe('一段正文');
+    expect(headerBody.todos[0]?.spec).toBe('');
+    expect(headered.headers.get('vary')).toContain('X-Cairn-Bootstrap-Mode');
+  });
 });

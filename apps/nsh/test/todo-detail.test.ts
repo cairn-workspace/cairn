@@ -9,12 +9,12 @@ type Answer = { status: number; etag?: string; body?: unknown };
 
 function withFetch(answer: (url: string, ifNoneMatch: string | null) => Answer) {
   const previous = globalThis.fetch;
-  const asked: { url: string; ifNoneMatch: string | null; auth: string | null }[] = [];
+  const asked: { url: string; ifNoneMatch: string | null; auth: string | null; mode: string | null }[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : String(input);
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const ifNoneMatch = headers["If-None-Match"] ?? null;
-    asked.push({ url, ifNoneMatch, auth: headers["Authorization"] ?? null });
+    asked.push({ url, ifNoneMatch, auth: headers["Authorization"] ?? null, mode: headers["X-Cairn-Bootstrap-Mode"] ?? null });
     const got = answer(url, ifNoneMatch);
     return {
       status: got.status,
@@ -34,11 +34,12 @@ function withFetch(answer: (url: string, ifNoneMatch: string | null) => Answer) 
   };
 }
 
-test("the snapshot ask carries the skeleton mode", async () => {
+test("the snapshot ask carries the skeleton mode in a header", async () => {
   const stub = withFetch(() => ({ status: 200, etag: 'W/"one"', body: { teamId: "team-1", projects: [], todos: [], machines: [], chiefThreads: {} } }));
   try {
     await fetchBootstrapIfChanged(host, null);
-    expect(stub.asked[0]?.url).toBe("https://cairn.test/api/bootstrap?mode=skeleton");
+    expect(stub.asked[0]?.url).toBe("https://cairn.test/api/bootstrap");
+    expect(stub.asked[0]?.mode).toBe("skeleton");
   } finally {
     stub.restore();
   }

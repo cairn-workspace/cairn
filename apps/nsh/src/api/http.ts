@@ -101,10 +101,11 @@ export async function fetchBootstrapIfChanged(
   host: HostConfig,
   priorEtag: string | null,
 ): Promise<BootstrapSnapshot> {
-  const url = `${host.url.replace(/\/+$/, "")}/api/bootstrap?mode=skeleton`;
+  const url = `${host.url.replace(/\/+$/, "")}/api/bootstrap`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${host.token}`,
     Accept: "application/json",
+    "X-Cairn-Bootstrap-Mode": "skeleton",
   };
   if (priorEtag !== null) headers["If-None-Match"] = priorEtag;
   const res = await fetch(url, { method: "GET", headers }).catch(() => {
