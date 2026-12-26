@@ -226,6 +226,10 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       .where(and(eq(machine.id, input.row.machineId), eq(machine.teamId, input.row.teamId)))
       .get();
     const caps = parseStoredCapabilities(machineRow?.capabilities);
+    const vendorAccounts = caps?.accounts?.[vendor]?.accounts ?? [];
+    if (vendorAccounts.length <= 1) {
+      return null;
+    }
     const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
     pending = {
       sessionId: input.row.id,

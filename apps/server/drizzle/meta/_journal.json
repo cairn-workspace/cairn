@@ -2542,13 +2542,6 @@
       "when": 1798261046243,
       "tag": "0370_task_app",
       "breakpoints": true
-    },
-    {
-      "idx": 371,
-      "version": "6",
-      "when": 1798292184806,
-      "tag": "0371_team_automatic_account_switching_default_on",
-      "breakpoints": true
     }
   ]
 }

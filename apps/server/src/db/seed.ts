@@ -105,7 +105,7 @@ export function seed(db: Db): SeedResult {
     sql`insert into ${user} (${sql.identifier(user.id.name)}, ${sql.identifier(user.displayName.name)}) values (${userId}, ${displayName})`,
   );
   db.run(
-    sql`insert into ${team} (${sql.identifier(team.id.name)}, ${sql.identifier(team.name.name)}, ${sql.identifier(team.createdAt.name)}, ${sql.identifier(team.plan.name)}, ${sql.identifier(team.avatarStyle.name)}) values (${teamId}, ${teamName}, ${createdAt}, 'free', 'notionist')`,
+    sql`insert into ${team} (${sql.identifier(team.id.name)}, ${sql.identifier(team.name.name)}, ${sql.identifier(team.createdAt.name)}, ${sql.identifier(team.plan.name)}, ${sql.identifier(team.avatarStyle.name)}, ${sql.identifier(team.automaticAccountSwitching.name)}) values (${teamId}, ${teamName}, ${createdAt}, 'free', 'notionist', 1)`,
   );
 
   const userRow = db.select(userRecordColumns).from(user).where(eq(user.id, userId)).get();
