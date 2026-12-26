@@ -8,6 +8,7 @@ import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionRespo
 import { deviceName } from "./format";
 import { type I18nKey, t } from "../i18n";
 import { isNoCapableRunnerError } from "./request-error";
+import { probeMicCapability } from "../mobile/phone-voice-bridge";
 import { STORAGE_KEYS } from "./storage-keys";
 import { updateVoicePrefs, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
 import { voiceVocabState } from "./voice-vocab";
@@ -418,8 +419,8 @@ export function createVoiceInput(input: {
     if (session || runnerActive) return;
     talking = options ?? null;
     if (talking && echoFree) Microphone.keep(talking.saidMs);
-    if (!Microphone.present()) return input.onProblem(voiceProblem("audio-capture"));
-    if (!Microphone.allowed()) return input.onProblem(voiceProblem("not-allowed"));
+    const micProbe = probeMicCapability();
+    if (!micProbe.canCapture) return input.onProblem(voiceProblem(micProbe.reason ?? "audio-capture"));
     begin();
   };
 

@@ -1,7 +1,8 @@
-import { colorScheme, Text, View } from "nsh";
+import { colorScheme, effect, keyboardFrame, reduceMotion, safeArea, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import type { VoiceInput } from "../lib/voice-input";
+import { computeKeyboardSpringSync, configureKeyboardSpringAnimation } from "../mobile/phone-voice-bridge";
 import { pickAndUploadFiles } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
@@ -13,6 +14,13 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
   const stable = () => props.voice.partialStable().trim();
   const tentative = () => props.voice.partialTentative().trim();
   const hasWords = () => stable().length > 0 || tentative().length > 0;
+  let lastKeyboardHeight = keyboardFrame().height;
+
+  effect(() => {
+    const sync = computeKeyboardSpringSync(lastKeyboardHeight, { height: keyboardFrame().height }, safeArea().bottom, reduceMotion());
+    lastKeyboardHeight = sync.height;
+    configureKeyboardSpringAnimation(sync);
+  });
 
   return (
     <View testID="phone-voice-panel" class="w-full gap-3 px-1 pt-1">
