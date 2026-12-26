@@ -26,6 +26,7 @@ export const STORAGE_KEYS = {
   WIDGET_HEIGHTS: "cairn.widget-heights",
   VOICE_PREFS: "cairn.voice.prefs.v1",
   VOICE_LEARNED_VOCAB: "cairn.voice.learned-vocab.v1",
+  VOICE_MOCK_TRANSCRIPT: "cairn.voice.mockTranscript",
   DRAFT_PREFIX: "cairn.draft.v1.",
   MANUAL_UNREAD_TODOS: "cairn.sidebar.manual-unread.v1",
   PHONE_MAKE_HERO_DISMISSED: "cairn.phoneMake.heroDismissed",

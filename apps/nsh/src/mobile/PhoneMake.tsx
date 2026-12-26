@@ -3,6 +3,7 @@ import { Clipboard, colorScheme, Scroll, signal, Storage, Text, View } from "nsh
 import { Button, Input } from "nsh/base";
 import { Share } from "nsh-extra";
 import { focusComposer } from "../components/ConversationComposer";
+import { openOutput } from "../components/MessageAttachments";
 import { t } from "../i18n";
 import { buildMakeItems, filterMakeItems, type MakeArtifactItem, type MakeCategory, type Output } from "../lib/outputs";
 import { footRoom } from "../lib/phone";
@@ -14,8 +15,6 @@ import {
   hostConfig,
   loadArtifactsForActiveView,
   localCopyOf,
-  openArtifact,
-  openAttachment,
   openReplyFile,
   openTaskApp,
   outputs,
@@ -51,17 +50,15 @@ function iconForItem(item: MakeArtifactItem): string {
 }
 
 function shareUrlForOutput(output: Output): string {
-  const base = hostConfig()?.baseUrl?.replace(/\/+$/, "") ?? "";
+  const base = hostConfig()?.url?.replace(/\/+$/, "") ?? "";
   if (output.attachmentId && base) return `${base}/api/attachments/${output.attachmentId}`;
   return output.name;
 }
 
 function openOutputItem(output: Output) {
   if (output.todoId) return openTaskApp(output.todoId);
-  if (output.artifact) return void openArtifact(output.artifact);
-  if (!output.item) return;
-  if (output.item.kind === "file") void openReplyFile(output.item);
-  else void openAttachment(output.item);
+  if (output.item?.kind === "file" && !output.artifact) return void openReplyFile(output.item);
+  openOutput(output);
 }
 
 async function shareOutputItem(output: Output) {
