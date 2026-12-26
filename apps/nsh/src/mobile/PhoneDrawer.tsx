@@ -94,7 +94,7 @@ export function PhoneDrawer(props: { width: number }) {
           <CairnMark size={17} tone="primary-fg" />
         </View>
         <Text
-          class="min-w-0 flex-1 text-[19px] font-semibold tracking-[-0.2px]"
+          class="min-w-0 flex-1 text-[20px] font-semibold tracking-[-0.2px]"
           style={{ color: primaryInk(), numberOfLines: 1 }}
         >
           Cairn

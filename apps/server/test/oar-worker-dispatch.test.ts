@@ -11,6 +11,7 @@ import {
   machineOarSessionStatusBodySchema,
   machineStreamEventSchema,
   REPLY_UI_VS_HTML_PROMPT,
+  STEP_DESCRIPTION_PROMPT,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -148,7 +149,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}\n\n${STEP_DESCRIPTION_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'client-1',
@@ -555,7 +556,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}\n\n${STEP_DESCRIPTION_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',

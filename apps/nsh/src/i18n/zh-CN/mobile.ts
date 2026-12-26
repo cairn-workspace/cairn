@@ -9,6 +9,12 @@ export const zhCNMobile = {
   "phoneSettings.accountCount": "{count} 个账号",
   "phoneSettings.signedOut": "未登录",
 
+  "phoneTasks.title": "任务",
+  "phoneTasks.sessions": "会话与搜索",
+  "phoneTasks.newTask": "新建任务",
+  "phoneTasks.loading": "加载任务中",
+  "phoneTasks.empty": "暂无进行中的任务",
+
   "phoneSessions.title": "Sessions",
   "phoneSessions.close": "关闭会话",
   "phoneSessions.refresh": "刷新会话",

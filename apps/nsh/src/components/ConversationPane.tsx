@@ -174,6 +174,7 @@ import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
+import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { effortDisplayLabel } from "./ModelPickerControl";
 import { VoiceFallbackNotice } from "./VoiceControls";
@@ -1269,6 +1270,11 @@ export function ConversationPane() {
           }}
           style={{ height: footUnderDock(composerHeight()) }}
         />
+        <If when={isPhone && visibleMessages().length > 0 && !starting()}>
+          <Text testID="phone-ai-disclaimer" class="px-4 pb-2 text-center text-[11px] text-muted-foreground/75">
+            {t("convPane.aiDisclaimer")}
+          </Text>
+        </If>
       </TopBarScroll>
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
@@ -1348,6 +1354,13 @@ export function ConversationPane() {
                 </Reveal>
               )}
             </If>
+            <If
+              when={isPhone && voice.active() && !talk.active()}
+              else={
+            <View
+              class="w-full"
+              style={isPhone && suggestions.activeKey() === "command" ? { borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: "rgba(214, 104, 72, 0.5)" } : undefined}
+            >
             <SharedComposerShell
               testID="composer-bar"
               inputTestID="composer-input"
@@ -1402,6 +1415,11 @@ export function ConversationPane() {
                 </If>
               }
             />
+            </View>
+              }
+            >
+              <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
+            </If>
           </View>
         </View>
       </If>

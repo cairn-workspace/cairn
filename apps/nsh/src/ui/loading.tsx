@@ -1,4 +1,4 @@
-import { cleanup, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, View } from "nsh";
+import { cleanup, colorScheme, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, View } from "nsh";
 import { hasNativeControls, NativeSpinner } from "./native-controls";
 import { SHIMMER_MASK } from "./surface-tokens";
 
@@ -140,6 +140,61 @@ export function SkeletonMessages(props: { label: string }) {
         <Skeleton width="78%" height={12} />
         <Skeleton width="64%" height={12} />
       </View>
+    </View>
+  );
+}
+
+const TASK_SKELETON_WIDTHS = ["58%", "70%", "48%", "64%", "52%"] as const;
+
+export function TaskSkeletonRows(props: { count?: number; label: string }) {
+  const rows = () => Array.from({ length: props.count ?? 5 }, (_, i) => TASK_SKELETON_WIDTHS[i % TASK_SKELETON_WIDTHS.length]);
+  const dark = () => colorScheme() === "dark";
+  const iconBg = () => (dark() ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.07)");
+  const titleBg = () => (dark() ? "rgba(255,255,255,0.085)" : "rgba(0,0,0,0.07)");
+  const detailBg = () => (dark() ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.045)");
+  return (
+    <View testID="task-skeleton-rows" role="status" accessibilityLabel={props.label} class="gap-1.5 pt-1">
+      <Each of={rows()} key={(_, i) => String(i)}>
+        {(width) => (
+          <View class="min-h-[60px] flex-row items-center gap-3.5 px-2.5 py-2">
+            <View
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 9,
+                backgroundColor: iconBg(),
+                animationName: "pulse",
+                animationDuration: "1800ms",
+                animationIterationCount: "infinite",
+              }}
+            />
+            <View class="flex-1 gap-2">
+              <View
+                style={{
+                  width: width(),
+                  height: 11,
+                  borderRadius: 5,
+                  backgroundColor: titleBg(),
+                  animationName: "pulse",
+                  animationDuration: "1800ms",
+                  animationIterationCount: "infinite",
+                }}
+              />
+              <View
+                style={{
+                  width: "34%",
+                  height: 9,
+                  borderRadius: 4,
+                  backgroundColor: detailBg(),
+                  animationName: "pulse",
+                  animationDuration: "1800ms",
+                  animationIterationCount: "infinite",
+                }}
+              />
+            </View>
+          </View>
+        )}
+      </Each>
     </View>
   );
 }

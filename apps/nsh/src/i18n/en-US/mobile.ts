@@ -11,6 +11,12 @@ export const enUSMobile: Record<keyof typeof zhCNMobile, string> = {
   "phoneSettings.accountCount": "{count} account(s)",
   "phoneSettings.signedOut": "Not signed in",
 
+  "phoneTasks.title": "Tasks",
+  "phoneTasks.sessions": "Sessions & search",
+  "phoneTasks.newTask": "New task",
+  "phoneTasks.loading": "Loading tasks",
+  "phoneTasks.empty": "No active tasks yet",
+
   "phoneSessions.title": "Sessions",
   "phoneSessions.close": "Close sessions",
   "phoneSessions.refresh": "Refresh sessions",

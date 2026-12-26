@@ -1,4 +1,4 @@
-import { REPLY_UI_VS_HTML_PROMPT } from '@cairn/shared';
+import { REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT } from '../src/prompts/coordinator.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
@@ -12,6 +12,7 @@ describe('ReplyUi vs HTML/SVG system prompt wiring', () => {
       const loader = defaultAppendSystemPromptLoader(s.db);
       const prompt = await loader({ teamId: s.team.id, threadId: 'thread-1', projectId: null });
       expect(prompt).toContain(REPLY_UI_VS_HTML_PROMPT);
+      expect(prompt).toContain(STEP_DESCRIPTION_PROMPT);
       expect(prompt).toContain(MARKED_SENTENCE_PROMPT);
       expect(prompt?.endsWith(SUGGESTED_REPLIES_PROMPT)).toBe(true);
     } finally {
@@ -29,6 +30,7 @@ describe('ReplyUi vs HTML/SVG system prompt wiring', () => {
         helperPolicy: 'inherit',
       });
       expect(built.appendSystemPrompt).toContain(REPLY_UI_VS_HTML_PROMPT);
+      expect(built.appendSystemPrompt).toContain(STEP_DESCRIPTION_PROMPT);
     } finally {
       s.dispose();
     }

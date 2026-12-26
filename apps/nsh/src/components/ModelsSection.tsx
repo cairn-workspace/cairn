@@ -712,7 +712,7 @@ export function ModelsSection() {
         <View
           testID="models-split-card"
           class={`${isPhone ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
-          style={{ height: isPhone ? 640 : 460, borderCurve: "continuous" }}
+          style={{ ...(isPhone ? {} : { height: 460 }), borderCurve: "continuous" }}
         >
           <If when={modelsCollectionState(sources().length) === "loading"}><ModelsLoadingRows /></If>
           <If when={modelsCollectionState(sources().length) === "empty"}>
@@ -748,7 +748,7 @@ export function ModelsSection() {
             </View>
           </If>
           <If when={sources().length > 0}>
-            <View class={`${isPhone ? "h-[260px] border-b-[0.5px]" : "w-[188px] border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}>
+            <View class={`${isPhone ? "border-b-[0.5px]" : "w-[188px] border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}>
               <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
                 <Each of={shown()} key={(s) => s.key}>
                   {(s) => (

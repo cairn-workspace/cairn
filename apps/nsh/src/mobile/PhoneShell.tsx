@@ -7,14 +7,14 @@ import { ConversationPane } from "../components/ConversationPane";
 import { RightTabBody } from "../components/RightPanel";
 import { ConnectSheets } from "../components/ConnectSheets";
 import { withLatinSpaces } from "../lib/task-standing";
-import { closePhoneDrawer, phoneDrawerOpen, rightTabs } from "../store/app-store";
+import { closePhoneDrawer, phoneDrawerOpen, rightTabs, settingsOpen } from "../store/app-store";
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneDrawer } from "./PhoneDrawer";
 import { PhoneHome } from "./PhoneHome";
 import { PhoneSessionsSheet } from "./PhoneSessionsSheet";
 import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
-import { PhoneSettings, PhoneSettingsSection } from "./PhoneSettings";
+import { PhoneSettingsSection, PhoneSettingsSheet } from "./PhoneSettings";
 
 const DRAWER_MAX_PX = 340;
 const DRAWER_RATIO = 0.8;
@@ -48,12 +48,12 @@ function Page(props: { route: PhoneRoute }) {
   }
   if (route.name === "conversation") return <ConversationPane />;
   if (route.name === "panel") return <PanelPage tabId={route.tabId} />;
-  if (route.name === "settings") return <PhoneSettings />;
   return <PhoneSettingsSection section={route.section} />;
 }
 
 export function PhoneShell() {
   followStore();
+  const onSettingsSection = () => phoneNav.routes().some((route) => route.name === "settings-section");
   const isRootRoute = () => phoneNav.routes().length === 1;
   const drawerVisible = () => phoneDrawerOpen() && isRootRoute();
   const screenWidth = () => windowSize().width;
@@ -103,6 +103,7 @@ export function PhoneShell() {
           }}
         />
       </If>
+      <PhoneSettingsSheet open={settingsOpen() && !onSettingsSection()} onClose={() => settingsOpen.set(false)} />
       <PhoneSessionsSheet />
       <ConnectSheets />
       <AccountLoginSheet window="settings" />

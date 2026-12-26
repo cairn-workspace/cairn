@@ -470,6 +470,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneDrawer.tsx", "src/mobile/PhoneShell.tsx"],
   },
   {
+    id: "phone-tasks", title: "手机 → Tasks", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tasks" }], shows: "phone-tasks", also: ["phone-tasks-title", "phone-tasks-actions", "phone-tasks-new"],
+    use: "Standalone Tasks top-level tab with centered title, dual action capsule, grouped task stream, and dark skeleton rows.",
+    code: ["src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/PhoneHome.tsx"],
+  },
+  {
     id: "phone-sessions", title: "手机 → Sessions", on: "phone", after: "phone-home", enter: [{ press: "phone-sessions" }], shows: "phone-sessions-sheet", also: ["phone-sessions-close", "phone-sessions-refresh", "phone-sessions-new-folder", "phone-sessions-add-repo"],
     use: "Full-height dark modal listing cross-machine coding sessions, folder session creation, and repository binding.",
     code: ["src/mobile/PhoneSessionsSheet.tsx", "src/ui/phone-sheet.tsx", "src/mobile/PhoneHome.tsx"],
