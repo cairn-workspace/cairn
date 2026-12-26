@@ -57,7 +57,7 @@ function managerWithCopy(label: string, host: ReturnType<typeof hostSignedInAs>)
 }
 
 describe('an imported copy of the host login', () => {
-  it('becomes the system login on start, keeps its id and loses its copied dir', async () => {
+  it('stays isolated on start even when its identity matches the host login', async () => {
     const host = hostSignedInAs('ian@example.com');
     const { mgr, dir } = managerWithCopy('Ian@Example.com', host);
 
@@ -65,23 +65,31 @@ describe('an imported copy of the host login', () => {
 
     expect(entry?.id).toBe('acct_copy');
     expect(entry?.state).toBe('signed-in');
-    expect(mgr.resolveLaunchEnv('claude')).toEqual({ accountId: 'acct_copy', env: {} });
-    expect(existsSync(dir)).toBe(false);
+    expect(mgr.resolveLaunchEnv('claude')).toEqual({
+      accountId: 'acct_copy',
+      env: { CLAUDE_CONFIG_DIR: dir },
+    });
+    expect(existsSync(dir)).toBe(true);
   });
 
-  it('is switched too when neither the host login nor the copy has any identity', async () => {
+  it('stays isolated on start when neither the host login nor the copy has any identity', async () => {
     const host = hostSignedInAs('ian@example.com');
     host.runtime.authStatus = (async () => ({ kind: 'logged_in' as const })) as never;
     const { mgr, dir } = managerWithCopy('Claude', host);
     await mgr.snapshot();
-    expect(mgr.resolveLaunchEnv('claude')?.env).toEqual({});
-    expect(existsSync(dir)).toBe(false);
+    expect(mgr.resolveLaunchEnv('claude')?.env).toEqual({ CLAUDE_CONFIG_DIR: dir });
+    expect(existsSync(dir)).toBe(true);
   });
 
   it('sweeps a leftover dir of an account that is already the system login', async () => {
     const host = hostSignedInAs('ian@example.com');
     const { home, mgr } = managerWithCopy('ian@example.com', host);
-    await mgr.snapshot();
+    await mgr.startLogin({
+      loginId: 'adopt-system-1',
+      vendor: 'claude',
+      accountId: 'acct_copy',
+      onEvent: () => {},
+    });
     const leftover = join(home, 'accounts', 'claude', 'acct_copy');
     mkdirSync(leftover, { recursive: true });
     writeFileSync(join(leftover, 'late-write'), 'x');

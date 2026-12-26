@@ -331,8 +331,9 @@ export class RunnerAccountsManager {
     if (meta === undefined) return false;
     const cliEnv = this.accountCliEnv(vendor, accountId);
     const sharedLogin = Object.keys(this.syncedTokenEnv(vendor, accountId)).length > 0;
-    const hostLogin = meta.system === true || accountVendorSignsInOncePerRunner(vendor);
-    const signsOut = !sharedLogin && (hostLogin || scope.everywhere === true);
+    const singleOsUserVendor = accountVendorSignsInOncePerRunner(vendor);
+    const hostLogin = meta.system === true || singleOsUserVendor;
+    const signsOut = !sharedLogin && (singleOsUserVendor || scope.everywhere === true);
     const { [accountId]: _removed, ...restAccounts } = before.accounts;
     const nextOrder = before.order.filter((id) => id !== accountId);
     this.vendors[vendor] = {

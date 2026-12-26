@@ -74,7 +74,14 @@ function resolveEffectiveSurface(
         skillDirs: [join(base, 'antigravity', 'skills'), join(base, 'skills')],
         instructionPaths: [join(base, 'GEMINI.md'), join(base, 'AGENTS.md')],
         historyDir: join(base, 'antigravity-cli', 'conversations'),
-        hostHistoryDir: join(fakeHostHome, '.gemini', 'antigravity-cli', 'conversations'),
+        hostHistoryDir: join(
+          fakeHostHome,
+          '.cairn',
+          'accounts',
+          'antigravity',
+          '_shared',
+          'conversations',
+        ),
         historyFileName: 'conv-1.db',
       };
     }
@@ -421,6 +428,19 @@ describe('multi-account surface inheritance across all runner account vendors', 
         expect(readFileSync(join(surfaceA.hostHistoryDir, surfaceA.historyFileName), 'utf8')).toBe(
           histPayload,
         );
+        if (vendor === 'antigravity') {
+          expect(
+            existsSync(
+              join(
+                fakeHostHome,
+                '.gemini',
+                'antigravity-cli',
+                'conversations',
+                surfaceA.historyFileName,
+              ),
+            ),
+          ).toBe(false);
+        }
       }
 
       await convergeSkillsAndMcp({
