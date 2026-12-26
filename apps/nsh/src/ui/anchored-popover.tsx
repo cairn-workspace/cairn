@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { isPhone } from "../lib/phone";
 import { hostWindow } from "./host-window";
 import { computeAnchoredOrigin, FloatingSurface, OnGlass, POPOVER_VIEWPORT_MARGIN, type PopoverProps, PopoverWindow } from "./floating-primitives";
-import { glassRefused, GrowingGlass, InPopupWindow } from "./glass-fill";
+import { GlassTrial, GrowingGlass, growsAsGlass, InPopupWindow } from "./glass-fill";
 import { PhoneSheet } from "./phone-sheet";
 
 interface Shown {
@@ -56,6 +56,8 @@ export function PopoverRoot(props: { children?: JSX.Element }) {
   const layer: Layer = { window: hostWindow().id, shown: signal<Shown | null>(null), leaving: signal(false), grown: createAnimatedValue(0) };
   const room = signal<Bounds["size"] | undefined>(undefined);
   const drawn = signal(false);
+  const tried = signal(false);
+  const inWindow = platform.os !== "macos" && !isPhone;
   const menu = computed(() => {
     const shown = layer.shown();
     const size = room();
@@ -63,12 +65,15 @@ export function PopoverRoot(props: { children?: JSX.Element }) {
   });
   return (
     <LayerOfWindow.Provider value={layer}>
+      <If when={inWindow}>
+        <GlassTrial onDone={() => tried.set(true)} />
+      </If>
       {props.children}
-      <If when={platform.os !== "macos" && !isPhone}>
+      <If when={inWindow}>
         <GrowingGlass button={menu() ? layer.shown()!.anchor()! : null} menu={menu()} corner={POPOVER_CORNER} grown={layer.grown} onReady={() => drawn.set(true)} />
       </If>
       <If when={layer.shown()}>
-        {(shown) => <PopoverLayer shown={shown()} layer={layer} menu={menu()} onGlass={drawn() || glassRefused()} onRoom={(size) => room.set(size)} />}
+        {(shown) => <PopoverLayer shown={shown()} layer={layer} menu={menu()} onGlass={(drawn() && tried()) || !growsAsGlass()} onRoom={(size) => room.set(size)} />}
       </If>
     </LayerOfWindow.Provider>
   );
@@ -80,7 +85,7 @@ function PopoverLayer(props: { shown: Shown; layer: Layer; menu: Bounds | null; 
   const ready = computed(() => props.menu !== null && props.onGlass);
   effect(() => {
     if (!ready() || leaving()) return;
-    if (reduceMotion()) grown.set(1);
+    if (reduceMotion() || !growsAsGlass()) grown.set(1);
     else void grown.timing(1, { duration: GROW_MS, easing: GROWING });
   });
   const contents = grown.interpolate({ inputRange: [0, 0.94, 1, 2], outputRange: [0, 0, 1, 1] });
@@ -95,7 +100,7 @@ function PopoverLayer(props: { shown: Shown; layer: Layer; menu: Bounds | null; 
         onPressDown={() => !popover().holdOpen && props.shown.close()}
         class="absolute inset-0"
       />
-      <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: ready() ? contents : 0, transform: [{ scale: settle }], transformOrigin: "top" }}>
+      <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: !ready() ? 0 : growsAsGlass() ? contents : 1, transform: [{ scale: settle }], transformOrigin: "top" }}>
         <FloatingSurface
           preset="popover"
           bare
@@ -140,7 +145,7 @@ function AnchoredPopover(props: PopoverProps) {
       return;
     }
     if (!mine()) return;
-    if (untracked(reduceMotion)) return leave();
+    if (untracked(reduceMotion) || !untracked(growsAsGlass)) return leave();
     leaving.set(true);
     void grown.timing(0, { duration: SHRINK_MS, easing: SHRINKING }).then(() => untracked(leaving) && leave());
   });

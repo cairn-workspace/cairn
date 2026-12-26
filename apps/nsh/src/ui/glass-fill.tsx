@@ -48,6 +48,40 @@ const MENU_LENS = { frost: 7.5, bend: 36, band: 22 };
 
 const AWAY: [number, number, number, number] = [-999, -999, 1, 1];
 
+const SMOOTH_MS = 50;
+const slow = signal(false);
+
+export const judgeGlass = (drawnIn: number[]): void => slow.set(Math.min(...drawnIn) > SMOOTH_MS);
+export const growsAsGlass = (): boolean => !glassRefused() && !slow();
+
+export function GlassTrial(props: { onDone: () => void }) {
+  if (GLASS_PANE.system) return null;
+  const turn = signal(0);
+  const drawnIn: number[] = [];
+  let began = 0;
+  const next = () => {
+    if (turn() > 0) drawnIn.push(performance.now() - began);
+    began = performance.now();
+    turn.set(turn() + 1);
+    if (turn() < 4) return;
+    judgeGlass(drawnIn);
+    props.onDone();
+  };
+  return (
+    <Each of={turn() < 4 && !glassRefused() ? [turn()] : []} key={(at) => at}>
+      {() => (
+        <Shader
+          source={GROWING_GLASS}
+          uniforms={{ ...GLASS_PANE.lens.light, ...MENU_LENS, button: [0, 0, 30, 30], menu: [0, 0, 420, 320], corner: 20, shadow: 0, grown: 1 }}
+          onReady={next}
+          onError={() => refused.set(true)}
+          style={{ position: "absolute", left: 0, top: 0, width: 420, height: 320, pointerEvents: "none" }}
+        />
+      )}
+    </Each>
+  );
+}
+
 export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null; corner: number; grown: AnimatedNode; onReady: () => void }) {
   if (GLASS_PANE.system) return null;
   const reach = () => {
@@ -62,7 +96,7 @@ export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null
   const within = (box: Bounds | null): [number, number, number, number] => (box ? [box.origin.x - reach().left, box.origin.y - reach().top, box.size.width, box.size.height] : AWAY);
   return (
     <If
-      when={glassRefused()}
+      when={!growsAsGlass()}
       else={
         <Shader
           testID={props.menu ? "growing-glass" : undefined}

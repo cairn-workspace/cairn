@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { judgeGlass } from "../src/ui/glass-fill";
 import { FEATURES } from "./map";
 import { visit } from "./walk";
 
@@ -65,4 +66,20 @@ test("the rows stay hidden until the glass under them is drawn", async () => {
   const app = await visit(machines, { platform: "windows", clock: {} });
   await app.clock!.runFor(1000);
   expect(app.viewStyle("place-popover-window")!.effectiveOpacity).toBe(0);
+});
+
+test("where the glass draws too slowly to grow, the menu comes and goes in one frame", async () => {
+  judgeGlass([310, 290, 300]);
+  try {
+    const app = await visit(machines, { platform: "windows", clock: {} });
+    app.clock!.pause();
+    await app.clock!.runFor(20);
+    expect(app.viewStyle("place-popover-window")!.effectiveOpacity).toBe(1);
+    expect(app.shows("growing-glass")).toBe(false);
+    await app.keyboard.press("Escape");
+    await app.clock!.runFor(20);
+    expect(app.shows("place-popover-window")).toBe(false);
+  } finally {
+    judgeGlass([16, 16, 16]);
+  }
 });
