@@ -18,6 +18,7 @@ import type { AppContext } from '../context.js';
 import { AGENTS_REMOVED_MESSAGE } from '../lib/agents-removed.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
+import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { attachmentIdsInUserText } from '../services/conversations/attachment-authorization.js';
 import {
   setTaskModel,
@@ -168,7 +169,9 @@ export function createTodoRoutes(ctx: AppContext) {
     })
     .post('/api/todos/:id/messages', zodJson(threadMessageBodySchema), async (c) => {
       const body = c.req.valid('json');
-      return c.json(await messageThreadAsUser(svc, ctx.team.id, c.req.param('id'), body), 201);
+      const sent = await messageThreadAsUser(svc, ctx.team.id, c.req.param('id'), body);
+      markArtifactNotesSent(ctx.db, { teamId: ctx.team.id, userId: ctx.user.id }, [body.content]);
+      return c.json(sent, 201);
     })
     .post('/api/projects/:id/todos', zodJson(createTodoBodySchema), (c) => {
       const row = requireProject(ctx, c.req.param('id'));

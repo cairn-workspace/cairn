@@ -164,6 +164,14 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
     },
     artifacts: {
       ls: <T = unknown>() => call<T>('artifacts.ls'),
+      of: <T = unknown>(attachmentId: string) => call<T>('artifacts.of', { attachmentId }),
+      notes: <T = unknown>(teamId: string) => call<T>('artifacts.notes', { teamId }),
+      addNote: <T = unknown>(teamId: string, body: unknown) =>
+        call<T>('artifacts.addNote', { teamId, body }),
+      editNote: <T = unknown>(teamId: string, noteId: string, body: unknown) =>
+        call<T>('artifacts.editNote', { teamId, noteId, body }),
+      removeNote: <T = unknown>(teamId: string, noteId: string) =>
+        call<T>('artifacts.removeNote', { teamId, noteId }),
     },
     uploads: {
       grant: <T = unknown>(body: unknown) => call<T>('uploads.grant', { body }),

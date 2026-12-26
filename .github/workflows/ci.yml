@@ -142,6 +142,8 @@ jobs:
         run: node scripts/gates/large-blob-gate.mjs
       - name: Native client surface gate
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
+      - name: Native client composer lock
+        run: node --test scripts/gates/nsh-composer-lock.test.mjs
       - name: Native client storage keys gate
         run: node --test scripts/gates/nsh-storage-keys-gate.test.mjs
       - name: Files are shown by one set of components

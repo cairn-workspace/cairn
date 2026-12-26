@@ -1,4 +1,6 @@
 import { attachmentPath } from "../../../../packages/shared/src/client-api/index";
+import type { ArtifactOfAttachment } from "../../../../packages/shared/src/records/artifact";
+import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/records/artifact-note";
 import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
 import type { QuestionAnswer } from "../lib/pending-question";
@@ -350,6 +352,7 @@ export async function fetchDesignPages(
   host: HostConfig,
   scope: "todos" | "threads",
   id: string,
+  kinds: readonly string[] = ["page"],
 ): Promise<CairnArtifact[]> {
   const api = nshApiClient(host);
   const data = await (scope === "todos" ? api.todos.design : api.chief.design)<{
@@ -360,13 +363,33 @@ export async function fetchDesignPages(
     }[];
   }>(id);
   return data.pages
-    .filter((page) => page.kind === "page")
+    .filter((page) => kinds.includes(page.kind))
     .map((page) => ({
       id: page.current.id,
       fileName: page.fileName,
       attachmentId: page.current.attachmentId,
       seq: page.current.seq,
     }));
+}
+
+export function fetchArtifactNotes(host: HostConfig, teamId: string): Promise<ArtifactNoteRecord[]> {
+  return nshApiClient(host).artifacts.notes(teamId);
+}
+
+export function createArtifactNote(host: HostConfig, teamId: string, note: ArtifactNoteCreate): Promise<ArtifactNoteRecord> {
+  return nshApiClient(host).artifacts.addNote(teamId, note);
+}
+
+export function updateArtifactNote(host: HostConfig, teamId: string, noteId: string, body: string): Promise<ArtifactNoteRecord> {
+  return nshApiClient(host).artifacts.editNote(teamId, noteId, { body });
+}
+
+export function deleteArtifactNote(host: HostConfig, teamId: string, noteId: string): Promise<unknown> {
+  return nshApiClient(host).artifacts.removeNote(teamId, noteId);
+}
+
+export function fetchArtifactOf(host: HostConfig, attachmentId: string): Promise<ArtifactOfAttachment> {
+  return nshApiClient(host).artifacts.of(attachmentId);
 }
 
 export function fetchDailyUsage(

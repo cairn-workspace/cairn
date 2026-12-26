@@ -9,11 +9,12 @@ import {
   type RichEditorPastedFiles,
   RichEditorPlugin,
   type RichEditorSession,
+  setTextSelection,
   splitListItem,
   StarterKit,
   suggestion,
 } from "nsh/base";
-import { composerDocText, composerTextDoc } from "../lib/composer-doc";
+import { composerDocText, composerTextDoc, composerTextEnd } from "../lib/composer-doc";
 import type { Mention } from "../lib/mentions";
 import { MentionChip } from "./mention-chip";
 
@@ -106,7 +107,9 @@ export function createComposerEditor(
     setText: (next) => {
       settingContent = true;
       try {
-        editor.setContent(composerTextDoc(next));
+        const doc = composerTextDoc(next);
+        editor.setContent(doc);
+        editor.run(setTextSelection(composerTextEnd(doc)));
         syncDoc();
       } finally {
         settingContent = false;
