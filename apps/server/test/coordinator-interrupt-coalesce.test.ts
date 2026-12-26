@@ -158,12 +158,11 @@ function createControlledRuntime(opts: {
 }
 
 describe('Coordinator interrupt ordering and back-to-back coalescing', () => {
-  test('formatCoalescedUserMessages keeps single item intact and numbers multiple items', () => {
+  test('formatCoalescedUserMessages joins multiple items verbatim without wrapper prompt', () => {
     expect(formatCoalescedUserMessages(['test'])).toBe('test');
     const combined = formatCoalescedUserMessages(['test one', 'test two']);
-    expect(combined).toContain('2 consecutive messages');
-    expect(combined).toContain('1. test one');
-    expect(combined).toContain('2. test two');
+    expect(combined).toBe('test one\n\ntest two');
+    expect(combined).not.toContain('consecutive messages');
   });
 
   test('claimPendingChiefStep folds consecutive pending user initial rows into one turn and respects queued barrier', () => {
@@ -240,9 +239,7 @@ describe('Coordinator interrupt ordering and back-to-back coalescing', () => {
 
     expect(claimed).not.toBeNull();
     expect(claimed!.ownerMessageIds).toEqual([m1.result.message.id, m2.result.message.id]);
-    expect(claimed!.prompt).toContain('2 consecutive messages');
-    expect(claimed!.prompt).toContain('1. test');
-    expect(claimed!.prompt).toContain('2. test');
+    expect(claimed!.prompt).toBe('test\n\ntest');
 
     const rows = s.db
       .select()
@@ -368,9 +365,7 @@ describe('Coordinator interrupt ordering and back-to-back coalescing', () => {
     const { steered } = await supervisor.deliverPendingSteers(threadId, stepId);
     expect(steered).toBe(true);
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]).toContain('2 consecutive messages');
-    expect(delivered[0]).toContain('1. test');
-    expect(delivered[0]).toContain('2. test');
+    expect(delivered[0]).toBe('test\n\ntest');
 
     const assistantRowsBeforeEnd = s.db
       .select()
@@ -502,8 +497,7 @@ describe('Coordinator interrupt ordering and back-to-back coalescing', () => {
     const { steered } = await supervisor.deliverPendingSteers(threadId, stepId);
     expect(steered).toBe(true);
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]).toContain('1. first tweak');
-    expect(delivered[0]).toContain('2. second tweak');
+    expect(delivered[0]).toBe('first tweak\n\nsecond tweak');
 
     emitRaw({
       kind: 'frame',
