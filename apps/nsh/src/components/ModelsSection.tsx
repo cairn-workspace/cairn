@@ -61,7 +61,7 @@ import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountDisplayHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { accountDisplayHosts, addAccount, hostTitle, QuotaPending, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -389,6 +389,9 @@ function AccountRow(props: {
           }
         />
       </View>
+      <If when={quotas().length === 0}>
+        <QuotaPending accountId={props.account.id} />
+      </If>
       <Each of={quotas()} key={(q) => q.id}>
         {(q) => <QuotaRow line={q()} barWidth={72} />}
       </Each>

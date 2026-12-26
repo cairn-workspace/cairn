@@ -3,7 +3,6 @@ import { fieldWidth } from "../lib/phone";
 import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
-import { accountDisplay, quotaLines } from "../lib/accounts";
 import { parseAccountLoginError } from "../lib/account-login-error";
 import { providerName } from "../lib/format";
 import {
@@ -20,14 +19,14 @@ import { Spinner } from "../ui/loading";
 import { SHEET_INPUT } from "../ui/fields";
 import { MacButton } from "../ui/primitives";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
-import { QuotaRow } from "./AccountParts";
+import { accountVendorReportsQuota, isAccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
 
 const WAITING: Record<"starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled", I18nKey | null> = {
   starting: "accountLogin.state.starting",
   "open-url": "accountLogin.state.openUrl",
   "enter-code": "accountLogin.state.enterCode",
   scan: "accountLogin.state.scan",
-  completed: "accountLogin.state.completed",
+  completed: null,
   failed: null,
   cancelled: "accountLogin.state.cancelled",
 };
@@ -52,12 +51,16 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const checking = () => login()?.checkingCode === true;
   const asksCode = () => state() === "enter-code";
   const failed = () => state() === "failed";
-  const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url" || state() === "completed");
+  const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url");
+  const quotaFollows = () => {
+    const key = vendor();
+    return outcome()?.kind !== "already-there" && (!isAccountVendor(key) || accountVendorReportsQuota(key));
+  };
   const repeated = () => outcome()?.kind === "already-there";
   const parsedError = () => (failed() ? parseAccountLoginError(status()?.error ?? "") : null);
   const line = () => {
     const result = outcome();
-    if (result) return t(OUTCOME[result.kind]);
+    if (result) return t(OUTCOME[result.kind], { name: result.name ?? t("accountLogin.unnamed", { provider: providerName(vendor()) }) });
     if (failed()) {
       const parsed = parsedError();
       if (parsed?.kind === "google-verify") return t("accountLogin.verifyRequired");
@@ -77,7 +80,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
     if (!current) return;
     if (outcome()) {
       const nextLabel = customLabel().trim();
-      const targetAccountId = outcome()?.account?.id ?? status()?.accountId;
+      const targetAccountId = status()?.accountId;
       if (nextLabel && targetAccountId) {
         void renameMachineAccount(current.hostId, current.vendor, targetAccountId, nextLabel);
       }
@@ -97,7 +100,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
         provider: providerName(vendor()),
       })}
       confirm={outcome() ? t("accountLogin.confirmDone") : failed() ? t("accountLogin.confirmRetry") : t("accountLogin.confirmContinue")}
-      busy={checking() || state() === "starting" || (state() === "completed" && !outcome())}
+      busy={checking() || state() === "starting"}
       disabled={!outcome() && !failed() && !(asksCode() && code().trim().length > 0)}
       settled={outcome() !== null}
       onConfirm={proceed}
@@ -126,7 +129,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               <Icon name={repeated() ? "info" : "check"} size={16} tone={repeated() ? "waiting" : "fg"} />
             </If>
             <Text
-              testID="account-login-line"
+              testID={outcome() ? "account-login-outcome" : "account-login-line"}
               style={{ userSelect: "text" }}
               class={`min-w-0 flex-1 text-[13px] leading-[19px] ${
                 failed() ? "text-status-error" : repeated() ? "text-status-waiting" : "text-foreground"
@@ -167,32 +170,10 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               </View>
             )}
           </If>
-          <If when={outcome()}>
-            {(result) => {
-              const info = () => (result().account ? accountDisplay(result().account!, vendor()) : null);
-              return (
-                <View testID="account-login-outcome" class="gap-1.5">
-                  <View class="flex-row items-center gap-1.5">
-                    <Text class="text-[13px] font-medium text-foreground">
-                      {info()?.primary ?? t("accountLogin.quotaPending")}
-                    </Text>
-                    <If when={info()?.secondary}>
-                      {(sec) => <Text class="text-[12px] text-muted-foreground">{sec()}</Text>}
-                    </If>
-                    <If when={result().account?.plan}>
-                      {(plan) => (
-                        <Text class="rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] text-muted-foreground">
-                          {plan()}
-                        </Text>
-                      )}
-                    </If>
-                  </View>
-                  <Each of={result().account ? quotaLines(result().account!) : []} key={(q) => q.id}>
-                    {(q) => <QuotaRow line={q()} barWidth={96} />}
-                  </Each>
-                </View>
-              );
-            }}
+          <If when={outcome() && quotaFollows()}>
+            <Text testID="account-login-quota-note" class="pl-6 text-[12px] text-muted-foreground">
+              {t("accountLogin.quotaPending")}
+            </Text>
           </If>
           <If when={status()?.userCode}>
             {(userCode) => (

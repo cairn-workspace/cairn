@@ -67,7 +67,7 @@ import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
-import { addAccount, QuotaRow } from "./AccountParts";
+import { addAccount, QuotaPending, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
@@ -434,6 +434,9 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                     </If>
                                   </Button>
                                   <View class="px-2">
+                                    <If when={quotaLines(acc()).length === 0}>
+                                      <QuotaPending accountId={acc().id} />
+                                    </If>
                                     <Each of={quotaLines(acc())} key={(q) => q.id}>
                                       {(q) => <QuotaRow line={q()} />}
                                     </Each>

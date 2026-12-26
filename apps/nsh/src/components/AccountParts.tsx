@@ -5,12 +5,14 @@ import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
 import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
+import { Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import {
   beginAccountLogin,
   bootstrapData,
   dropMachineAccount,
   type LoginSheetWindow,
+  quotaPending,
   SERVER_HOST_ID,
   serverAccountHost,
 } from "../store/app-store";
@@ -100,6 +102,17 @@ export async function removeAccount(host: CairnMachine, vendor: string, account:
     ],
   });
   if (answer.action === "remove") await dropMachineAccount(host.id, vendor, account.id, name);
+}
+
+export function QuotaPending(props: { accountId: string }) {
+  return (
+    <If when={quotaPending().has(props.accountId)}>
+      <View testID={`account-quota-pending-${props.accountId}`} role="status" class="h-[18px] flex-row items-center gap-1.5">
+        <Spinner size={11} />
+        <Text class="text-[11px] text-muted-foreground">{t("accountParts.quotaPending")}</Text>
+      </View>
+    </If>
+  );
 }
 
 export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
