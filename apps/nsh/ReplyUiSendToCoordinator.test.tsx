@@ -128,6 +128,7 @@ test("ReplyUi delivers selected state to Coordinator via both cairn.send and sin
   expect(String(sentBodies[2]?.content)).toBe("顺便发一份英文版");
   expect(sentBodies[2]?.replyUiContext).toBeUndefined();
   expect(app.texts().some((line) => line.includes("[ReplyUi state:"))).toBe(false);
+  await app.screenshot("dist/nsh-screenshots/01-reply-ui-hidden-context-light.png").catch(() => undefined);
 });
 
 const ALL_ACTIONS_CONTENT = `8 个宿主动作联调：
@@ -228,6 +229,7 @@ test("ReplyUi proves all 8 cairn.* host actions end-to-end", async () => {
 
   await app.press("reply-button-动作预览");
   await app.waitUntil(() => app.texts().some((line) => line.includes("demo-app")));
+  await app.screenshot("dist/nsh-screenshots/02-reply-ui-host-actions-light.png").catch(() => undefined);
 
   await app.press("reply-button-动作导出");
   await app.waitUntil(() => app.texts().some((line) => line.includes("无法打开文件") || line.includes("Could not open") || line.includes("已保存") || line.includes("Saved")));

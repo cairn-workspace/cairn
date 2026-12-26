@@ -122,9 +122,12 @@ test("offline and failed outbox bubbles match SendQueuedNow style and notify err
   expect(initialTexts.some((line) => line.includes("立即发送") || line.includes("Send now"))).toBe(true);
   expect(initialTexts.some((line) => line.includes("重试") || line.includes("Retry"))).toBe(true);
 
+  await app.screenshot("dist/nsh-screenshots/01-offline-outbox-initial-light.png").catch(() => undefined);
   await app.press("offline-retry-cid-failed-2");
   await app.waitUntil(() => app.texts().some((line) => line.includes("Payload too large")));
   expect(app.shows("offline-retry-cid-failed-2")).toBe(true);
+  await app.screenshot("dist/nsh-screenshots/02-offline-outbox-toast-light.png").catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 100));
 
   retryMode = "ok";
   await app.press("offline-retry-cid-failed-2");
@@ -132,4 +135,5 @@ test("offline and failed outbox bubbles match SendQueuedNow style and notify err
   expect(app.shows("offline-retry-cid-offline-1")).toBe(true);
   expect(retriedBodies.at(-1)?.content).toBe("Upload oversized binary dump");
   expect(retriedBodies.at(-1)?.replyUiContext).toBe("[ReplyUi state: n=9]");
+  await app.screenshot("dist/nsh-screenshots/03-offline-outbox-recovered-light.png").catch(() => undefined);
 });
