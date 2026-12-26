@@ -89,9 +89,12 @@ test("the level the runtime reports as its default is the one shown, with no ext
   expect(app.accessibility("effort-option-medium")?.selected).toBe(true);
 });
 
-test("a runtime that names no default gets a choice that leaves it to the runtime", async () => {
+test("a runtime that names no default omits the fake default stop and trigger label", async () => {
   const app = await effortsOf({ thinkingLevels: ["low", "high"] });
-  expect(app.shows("effort-option-default")).toBe(true);
+  expect(app.shows("effort-option-default")).toBe(false);
+  expect(app.shows("effort-option-low")).toBe(true);
+  expect(app.shows("effort-option-high")).toBe(true);
+  expect(app.accessibility("route-model")?.label ?? "").not.toMatch(/默认|Default/);
 });
 
 test("a model without reported levels offers none", async () => {

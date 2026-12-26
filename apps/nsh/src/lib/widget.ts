@@ -1,3 +1,5 @@
+import { widgetKitFor } from "./widget-kit";
+
 export interface WidgetColors {
   ground: string;
   foreground: string;
@@ -62,6 +64,9 @@ body>*,.rise>*{animation:rise .42s cubic-bezier(.2,.8,.2,1) backwards}
 const SLIDERS = `<script>(function(){function fill(i){var a=+i.min||0,b=i.max===''?100:+i.max;i.style.setProperty('--at',((i.value-a)/(b-a||1)*100)+'%')}
 document.querySelectorAll('input[type=range]').forEach(function(i){fill(i);i.addEventListener('input',function(){fill(i)})})})()</script>`;
 
+const LETTERING = `<script>(function(){function fit(svg){var width=svg.viewBox.baseVal&&svg.viewBox.baseVal.width,largest=0;if(!width)return;svg.querySelectorAll('text').forEach(function(text){largest=Math.max(largest,parseFloat(getComputedStyle(text).fontSize))});if(!largest)return;svg.style.maxWidth='min(100%,'+Math.round(width*Math.max(1,16/largest))+'px)';svg.style.marginInline='auto'}
+function all(){document.querySelectorAll('svg[viewBox]').forEach(fit)}all();new MutationObserver(all).observe(document.body,{childList:true,subtree:true})})()</script>`;
+
 export function widgetDocument(source: string, colors: WidgetColors, dark: boolean, opened = false): string {
   const vars = [
     ["scheme", dark ? "dark" : "light"],
@@ -78,6 +83,7 @@ export function widgetDocument(source: string, colors: WidgetColors, dark: boole
   ]
     .map(([name, value]) => `--${name}:${value}`)
     .join(";");
+  const kit = widgetKitFor(source);
   const layout = opened ? "body{max-width:760px;margin:0 auto;padding:28px;overflow:visible}" : "";
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{${vars}}${SHEET}${layout}</style><body>${source}${SLIDERS}</body>`;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{${vars}}${SHEET}${kit.style}${layout}</style><body>${kit.before}${source}${SLIDERS}${LETTERING}</body>`;
 }

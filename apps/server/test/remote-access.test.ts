@@ -126,22 +126,40 @@ test('issuing a pairing code deletes expired, redeemed and revoked grants', asyn
   expect(ids).not.toContain('revoked-grant');
 });
 
-test('POST /api/remote/pairing includes validated CAIRN_RELAY_URL when configured', async () => {
+test('POST /api/remote/pairing resolves default, custom, disabled, and invalid CAIRN_RELAY_URL', async () => {
   const prev = process.env.CAIRN_RELAY_URL;
   try {
-    process.env.CAIRN_RELAY_URL = 'wss://relay.cairn.example/v1';
+    delete process.env.CAIRN_RELAY_URL;
     const s = bootServer({ authToken: OWNER });
-    const res = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
-    expect(res.status).toBe(201);
-    const body = (await res.json()) as { code: string; environmentId: string; relayUrl?: string };
-    expect(body.relayUrl).toBe('wss://relay.cairn.example/v1');
-    expect(body.environmentId.length).toBeGreaterThan(0);
+    const resDefault = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
+    expect(resDefault.status).toBe(201);
+    const bodyDefault = (await resDefault.json()) as {
+      code: string;
+      environmentId: string;
+      relayUrl?: string;
+    };
+    expect(bodyDefault.relayUrl).toBe('wss://relay.cairne.org/v1');
+    expect(bodyDefault.environmentId.length).toBeGreaterThan(0);
+
+    process.env.CAIRN_RELAY_URL = 'wss://relay.cairn.example/v1/';
+    const resCustom = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
+    expect(resCustom.status).toBe(201);
+    const bodyCustom = (await resCustom.json()) as { relayUrl?: string };
+    expect(bodyCustom.relayUrl).toBe('wss://relay.cairn.example/v1');
+
+    for (const optOut of ['off', '']) {
+      process.env.CAIRN_RELAY_URL = optOut;
+      const resOff = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
+      expect(resOff.status).toBe(201);
+      const bodyOff = (await resOff.json()) as { relayUrl?: string };
+      expect(bodyOff.relayUrl).toBeUndefined();
+    }
 
     process.env.CAIRN_RELAY_URL = 'https://not-websocket.example';
-    const res2 = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
-    expect(res2.status).toBe(201);
-    const body2 = (await res2.json()) as { relayUrl?: string };
-    expect(body2.relayUrl).toBeUndefined();
+    const resInvalid = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
+    expect(resInvalid.status).toBe(201);
+    const bodyInvalid = (await resInvalid.json()) as { relayUrl?: string };
+    expect(bodyInvalid.relayUrl).toBeUndefined();
   } finally {
     if (prev === undefined) delete process.env.CAIRN_RELAY_URL;
     else process.env.CAIRN_RELAY_URL = prev;

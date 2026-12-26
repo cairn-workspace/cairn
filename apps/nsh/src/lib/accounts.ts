@@ -8,7 +8,7 @@ import {
 } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { type I18nKey, t } from "../i18n";
-import { formatTimeShort } from "./format";
+import { formatMonthDay, formatTimeShort } from "./format";
 
 const VENDOR_OF_SOURCE: Record<string, string> = {
   "acp:doubao": "doubao",
@@ -183,7 +183,7 @@ function resetOf(w: MachineAccountWindow, now: number = Date.now()) {
   const date = new Date(w.resetsAt ?? "");
   if (!Number.isFinite(date.getTime())) return "";
   const showDate = w.durationMs !== undefined ? w.durationMs >= ONE_DAY_MS : date.getTime() - now >= ONE_DAY_MS;
-  return showDate ? `${date.getMonth() + 1}/${date.getDate()}` : formatTimeShort(date.getTime());
+  return showDate ? formatMonthDay(date) : formatTimeShort(date.getTime());
 }
 
 export function quotaLines(account: MachineAccountEntry): QuotaLine[] {

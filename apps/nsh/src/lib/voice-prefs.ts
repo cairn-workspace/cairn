@@ -1,4 +1,5 @@
 import { signal, Storage } from "nsh";
+import { VOICE_CLOUD_TTS_PROVIDERS, type VoiceCloudTtsProvider } from "../../../../packages/shared/src/protocol/voice-wire";
 import { t } from "../i18n";
 import { STORAGE_KEYS } from "./storage-keys";
 
@@ -7,12 +8,15 @@ export const VOICE_PREFS_STORE = STORAGE_KEYS.VOICE_PREFS;
 export type VoiceEnginePref = "auto" | "system" | (string & {});
 export type VoiceLanguagePref = "zh-CN" | "en-US";
 export type VoiceTriggerMode = "both" | "click" | "hold";
+export type TtsProviderPref = "auto" | VoiceCloudTtsProvider;
 
 export interface VoicePrefs {
   engine: VoiceEnginePref;
   language: VoiceLanguagePref;
   triggerMode: VoiceTriggerMode;
   soundCue: boolean;
+  ttsEnabled: boolean;
+  ttsProvider: TtsProviderPref;
 }
 
 export const DEFAULT_VOICE_PREFS: VoicePrefs = {
@@ -20,6 +24,8 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   language: "zh-CN",
   triggerMode: "both",
   soundCue: false,
+  ttsEnabled: false,
+  ttsProvider: "auto",
 };
 
 export const VOICE_LANGUAGE_LABELS: Record<VoiceLanguagePref, string> = {
@@ -55,7 +61,13 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
         ? (data.triggerMode as VoiceTriggerMode)
         : DEFAULT_VOICE_PREFS.triggerMode;
     const soundCue = typeof data.soundCue === "boolean" ? data.soundCue : DEFAULT_VOICE_PREFS.soundCue;
-    return { engine, language, triggerMode, soundCue };
+    const ttsEnabled = typeof data.ttsEnabled === "boolean" ? data.ttsEnabled : DEFAULT_VOICE_PREFS.ttsEnabled;
+    const ttsProvider =
+      typeof data.ttsProvider === "string" &&
+      (data.ttsProvider === "auto" || (VOICE_CLOUD_TTS_PROVIDERS as readonly string[]).includes(data.ttsProvider))
+        ? (data.ttsProvider as TtsProviderPref)
+        : DEFAULT_VOICE_PREFS.ttsProvider;
+    return { engine, language, triggerMode, soundCue, ttsEnabled, ttsProvider };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };
   }

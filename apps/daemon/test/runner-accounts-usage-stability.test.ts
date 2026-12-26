@@ -241,7 +241,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t8);
   });
 
-  test('clears cached usage on error, unavailable, or empty windows and stamps fresh updatedAt on recovery', async () => {
+  test('retains cached usage on transient error, unavailable, or empty windows while signed-in, and clears on sign-out', async () => {
     const home = makeTempDir('cairn-usage-recovery-');
     const unavailable = createUnavailableRuntime();
     let clock = 1_700_001_000_000;
@@ -261,13 +261,20 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
       windows: [baseWindow],
     };
 
-    let mode: 'available' | 'throw' | 'unavailable' | 'empty' = 'available';
+    let mode: 'available' | 'throw' | 'unavailable' | 'empty' | 'signed-out' = 'available';
     const mgr = new RunnerAccountsManager({
       home,
       now: () => clock,
       runtimes: {
         claude: createMockVendorRuntime({
-          accountUsage: async () => {
+          authStatus: async () =>
+            mode === 'signed-out'
+              ? { kind: 'logged_out', source: 'mock' }
+              : { kind: 'logged_in', source: 'mock' },
+          accountUsage: async (): Promise<AccountUsageSnapshot> => {
+            if (mode === 'signed-out') {
+              return { kind: 'unavailable', reason: 'access_token_expired' };
+            }
             if (mode === 'throw') throw new Error('network error');
             if (mode === 'unavailable') {
               return { kind: 'unavailable', reason: 'access_token_expired' };
@@ -291,33 +298,29 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
 
     clock += 10_000;
     mode = 'throw';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage).toBeUndefined();
-
-    clock += 10_000;
-    const t3 = clock;
-    mode = 'available';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t3);
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
 
     clock += 10_000;
     mode = 'unavailable';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage).toBeUndefined();
-
-    clock += 10_000;
-    const t5 = clock;
-    mode = 'available';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t5);
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
 
     clock += 10_000;
     mode = 'empty';
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    clock += 10_000;
+    mode = 'signed-out';
     expect((await mgr.snapshot()).claude?.accounts[0]?.usage).toBeUndefined();
 
+    await new Promise((resolve) => setTimeout(resolve, 250));
     clock += 10_000;
-    const t7 = clock;
+    const tRecovery = clock;
     mode = 'available';
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t7);
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(tRecovery);
 
     clock += 10_000;
-    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t7);
+    expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(tRecovery);
   });
 
   test('normalizes reordered windows, usedRatio vs usedPercent, -0, whitespace, and defends cache from caller mutation', async () => {
@@ -1167,5 +1170,132 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     const parsed2 = machineAccountsCapabilitiesSchema.parse(snap2);
     expect(parsed2.claude?.accounts[0]?.usage?.updatedAt).toBe(0);
     expect(JSON.stringify(snap2)).toBe(JSON.stringify(snap1));
+  });
+
+  test('seeds persisted accounts into cachedSnapshot before slow probes complete', async () => {
+    const home = makeTempDir('cairn-persisted-seed-');
+    const unavailable = createUnavailableRuntime();
+    const gate = deferred<AccountUsageSnapshot>();
+
+    const first = new RunnerAccountsManager({
+      home,
+      runtimes: {
+        claude: unavailable,
+        codex: unavailable,
+        devin: unavailable,
+        opencode: unavailable,
+        antigravity: createMockVendorRuntime({
+          authStatus: async () => ({ kind: 'logged_in', source: 'mock' }),
+          accountUsage: async () => ({
+            kind: 'available',
+            plan: 'Google AI Pro',
+            email: 'owner@example.com',
+            rateLimited: false,
+            windows: [
+              {
+                id: 'gemini-weekly',
+                label: 'Weekly',
+                durationMs: 604_800_000,
+                scope: { kind: 'models', name: 'Gemini Models' },
+                usedRatio: 0.3,
+              },
+            ],
+          }),
+        }),
+      },
+    });
+    first.ensureAccount('antigravity', 'acct_seed', 'owner@example.com');
+    await first.snapshot();
+
+    const restarted = new RunnerAccountsManager({
+      home,
+      disableHostProbes: true,
+      runtimes: {
+        claude: unavailable,
+        codex: unavailable,
+        devin: unavailable,
+        opencode: unavailable,
+        antigravity: createMockVendorRuntime({
+          accountUsage: async () => gate.promise,
+        }),
+      },
+    });
+
+    const pending = restarted.snapshot();
+    const partial = restarted.cachedSnapshot();
+    expect(partial.antigravity?.accounts.map((a) => a.id)).toEqual(['acct_seed']);
+    expect(partial.antigravity?.accounts[0]?.identity).toBe('owner@example.com');
+    expect(partial.antigravity?.accounts[0]?.plan).toBe('Google AI Pro');
+
+    gate.resolve({
+      kind: 'available',
+      plan: 'Google AI Pro',
+      email: 'owner@example.com',
+      rateLimited: false,
+      windows: [],
+    });
+    await pending;
+  });
+
+  test('retains previous usage when a signed-in probe gets no usage windows, and clears it on sign-out', async () => {
+    const home = makeTempDir('cairn-usage-retain-');
+    let clock = 1_700_000_000_000;
+    let mode: 'ok' | 'missing-usage' | 'signed-out' = 'ok';
+    const unavailable = createUnavailableRuntime();
+
+    const mgr = new RunnerAccountsManager({
+      home,
+      now: () => clock,
+      runtimes: {
+        claude: unavailable,
+        codex: unavailable,
+        devin: unavailable,
+        opencode: unavailable,
+        antigravity: createMockVendorRuntime({
+          authStatus: async () =>
+            mode === 'signed-out'
+              ? { kind: 'logged_out', source: 'mock' }
+              : { kind: 'logged_in', source: 'mock' },
+          accountUsage: async (): Promise<AccountUsageSnapshot> =>
+            mode === 'ok'
+              ? {
+                  kind: 'available',
+                  plan: 'Google AI Pro',
+                  email: 'owner@example.com',
+                  rateLimited: false,
+                  windows: [
+                    {
+                      id: 'gemini-weekly',
+                      label: 'Weekly',
+                      durationMs: 604_800_000,
+                      scope: { kind: 'models', name: 'Gemini Models' },
+                      usedRatio: 0.4,
+                      resetsAt: isoInstant('2026-12-27T12:00:00.000Z'),
+                    },
+                  ],
+                }
+              : { kind: 'unavailable', reason: 'access_token_expired' },
+        }),
+      },
+    });
+    mgr.ensureAccount('antigravity', 'acct_1', 'owner@example.com');
+
+    const snap1 = await mgr.snapshot();
+    expect(snap1.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
+    expect(snap1.antigravity?.accounts[0]?.usage?.updatedAt).toBe(1_700_000_000_000);
+
+    clock += 60_000;
+    mode = 'missing-usage';
+    const snap2 = await mgr.snapshot();
+    expect(snap2.antigravity?.accounts[0]?.state).toBe('signed-in');
+    expect(snap2.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
+    expect(snap2.antigravity?.accounts[0]?.usage?.updatedAt).toBe(1_700_000_000_000);
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    clock += 60_000;
+    mode = 'signed-out';
+    const snap3 = await mgr.snapshot();
+    expect(snap3.antigravity?.accounts[0]?.state).toBe('signed-out');
+    expect(snap3.antigravity?.accounts[0]?.usage).toBeUndefined();
   });
 });

@@ -1,0 +1,43 @@
+name: relay-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/workers/relay-worker/**'
+      - '.github/workflows/relay-deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: relay-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ vars.CLOUDFLARE_RELAY_DEPLOY != 'off' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Deploy E2EE relay Worker to Cloudflare
+        working-directory: infra/workers/relay-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.production.toml
+      - name: Verify live relay health endpoint
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS https://relay.cairne.org/health | grep -q '"cairn-e2ee-relay"'; then
+              echo "relay.cairne.org is live"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "relay.cairne.org health check timed out" >&2
+          exit 1

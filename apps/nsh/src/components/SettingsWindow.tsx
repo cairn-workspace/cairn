@@ -87,6 +87,7 @@ import {
   settingsCache,
   settingsOpen,
   settingsSection,
+  setSettingsSection,
   shortcutsOpen,
   traceLocale,
   signOutHost,
@@ -1345,11 +1346,11 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
 
 export function SettingsWindow() {
   let scroll: ScrollRef | undefined;
-  const history = signal<SettingsSectionId[]>(["general"]);
+  const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
+  const rawHistory = signal<SettingsSectionId[] | null>(null);
+  const history = () => rawHistory() ?? [activeId()];
   const actionsWidth = signal(0);
   const histIdx = signal(0);
-
-  const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
   const currentTitle = () => ALL_SETTINGS_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? t("settings.fallbackTitle");
   const sidebarSearch = signal("");
   const searching = () => sidebarSearch().trim().length > 0;
@@ -1389,10 +1390,10 @@ export function SettingsWindow() {
     if (activeId() !== id) {
       const next = history().slice(0, histIdx() + 1);
       next.push(id);
-      history.set(next);
+      rawHistory.set(next);
       histIdx.set(next.length - 1);
     }
-    settingsSection.set(id);
+    setSettingsSection(id);
     loadDataForSection(id);
     scroll?.scrollTo({ y: 0, animated: false });
   };
@@ -1403,7 +1404,7 @@ export function SettingsWindow() {
     const prev = history()[i - 1]!;
     histIdx.set(i - 1);
     resetPage();
-    settingsSection.set(prev);
+    setSettingsSection(prev);
     loadDataForSection(prev);
     scroll?.scrollTo({ y: 0, animated: false });
   };
@@ -1415,7 +1416,7 @@ export function SettingsWindow() {
     const next = list[i + 1]!;
     histIdx.set(i + 1);
     resetPage();
-    settingsSection.set(next);
+    setSettingsSection(next);
     loadDataForSection(next);
     scroll?.scrollTo({ y: 0, animated: false });
   };

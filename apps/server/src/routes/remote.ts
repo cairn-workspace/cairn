@@ -13,6 +13,7 @@ import {
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
+import { resolveRelayUrl } from '../config.js';
 import type { AppContext } from '../context.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
@@ -197,11 +198,7 @@ export function createRemoteRoutes(ctx: AppContext) {
       requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       const issued = issuePairingGrant(ctx.db);
-      const rawRelayUrl = process.env.CAIRN_RELAY_URL?.trim() ?? '';
-      const relayUrl =
-        rawRelayUrl.startsWith('wss://') || rawRelayUrl.startsWith('ws://')
-          ? rawRelayUrl
-          : undefined;
+      const relayUrl = resolveRelayUrl(process.env.CAIRN_RELAY_URL);
       return c.json(
         {
           ...issued,

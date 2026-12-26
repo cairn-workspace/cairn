@@ -11,11 +11,12 @@ import {
   untracked,
   View,
 } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { anchorWithin } from "../lib/anchor-within";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
+import { estimatedTextWidth } from "../lib/composer-layout";
 import {
   activeView,
   appZoom,
@@ -35,7 +36,7 @@ import {
   sendingMessage,
   submitMessage,
 } from "../store/app-store";
-import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
+import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon, SendArrow } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
@@ -205,8 +206,26 @@ export function ComposerQuoteChip() {
 }
 
 export function SelectionCommentOverlay(props: { area: { left: number; width: number } }) {
-  const selComment = signal("");
   const commentTarget = signal<{ text: string; pageBounds?: Bounds } | null>(null);
+  const close = () => {
+    commentEditor.setText("");
+    commentTarget.set(null);
+  };
+  const sendSelectionComment = async () => {
+    const target = commentTarget();
+    const note = commentEditor.text().trim();
+    if (!target || !note || sendingMessage()) return;
+    const ok = await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`);
+    if (ok) {
+      close();
+      selectionQuote.set(null);
+    }
+  };
+  const commentEditor = createComposerEditor(
+    () => void sendSelectionComment(),
+    () => {},
+  );
+  const note = commentEditor.text;
   effect(() => {
     const sel = selectionQuote();
     if (sel) {
@@ -215,28 +234,25 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
         keymap.bind(
           "mod+c",
           () => {
-            if (untracked(selComment).length === 0) void Clipboard.writeText(sel.text);
+            if (untracked(note).length === 0) void Clipboard.writeText(sel.text);
           },
           { when: "always", passThrough: true },
         ),
       );
       return;
     }
-    if (untracked(selComment).trim().length === 0) commentTarget.set(null);
+    if (untracked(note).trim().length === 0) commentTarget.set(null);
+  });
+  effect(() => {
+    if (!commentTarget()?.pageBounds) return;
+    cleanup(keymap.bind({ escape: close }, { when: "always" }));
+    queueMicrotask(() => commentEditor.editor.focus());
   });
 
   const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
-
-  const sendSelectionComment = async () => {
-    const target = commentTarget();
-    const note = selComment().trim();
-    if (!target || !note || sendingMessage()) return;
-    const ok = await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`);
-    if (ok) {
-      selComment.set("");
-      commentTarget.set(null);
-      selectionQuote.set(null);
-    }
+  const isSingle = (bounds: Bounds) => {
+    const shown = note().length > 0 ? note() : t("composer.quotePlaceholder");
+    return !note().includes("\n") && estimatedTextWidth(shown) <= placed(bounds).width - 64;
   };
 
   return (
@@ -246,34 +262,35 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
           anchor={placed(sel().pageBounds!).anchor}
           placement="top"
           offset={6}
-          onCancel={() => {
-            selComment.set("");
-            commentTarget.set(null);
-          }}
+          onCancel={close}
         >
           <FloatingSurface
             preset="composer"
             testID="selection-comment"
             width={placed(sel().pageBounds!).width}
-            style={{ borderRadius: 999 }}
-            class="h-[46px] flex-row items-center gap-1 pl-4 pr-2"
+            style={isSingle(sel().pageBounds!) ? { borderRadius: 999 } : undefined}
+            class={
+              isSingle(sel().pageBounds!)
+                ? "h-[46px] flex-row items-center gap-1 pl-3.5 pr-2"
+                : "pl-2 pr-1.5 pt-1.5 pb-1.5 gap-1"
+            }
           >
-            <Input
+            <ComposerEditor
               testID="selection-comment-input"
+              session={commentEditor}
               autoFocus
-              value={selComment()}
-              onChange={(e) => selComment.set(e.value)}
               placeholder={t("composer.quotePlaceholder")}
-              submitBehavior="submit"
-              onSubmit={() => void sendSelectionComment()}
-              class="min-w-0 flex-1 text-[15px] text-foreground"
+              onPasteFiles={() => {}}
+              class={isSingle(sel().pageBounds!) ? "min-w-0 flex-1" : "mx-1 mt-0.5"}
             />
-            <SendButton
-              testID="selection-comment-send"
-              enabled={selComment().trim().length > 0}
-              busy={sendingMessage()}
-              onPress={() => void sendSelectionComment()}
-            />
+            <View class={isSingle(sel().pageBounds!) ? "shrink-0" : "flex-row justify-end"}>
+              <SendButton
+                testID="selection-comment-send"
+                enabled={note().trim().length > 0}
+                busy={sendingMessage()}
+                onPress={() => void sendSelectionComment()}
+              />
+            </View>
           </FloatingSurface>
         </Overlay>
       )}

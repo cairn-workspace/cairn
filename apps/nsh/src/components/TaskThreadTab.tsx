@@ -543,9 +543,9 @@ export function TaskThreadTab(props: { todoId: string }) {
                         testID="task-thread-menu-btn"
                         accessibilityLabel={tr("taskThread.actionsLabel")}
                         onPressDown={() => openTaskMenu(t(), undefined, { inTaskTab: true })}
-                        class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
+                        class="h-7 w-7 rounded-full items-center justify-center shrink-0"
                       >
-                        <Icon name="plus-20" size={20} tone="fg" />
+                        <Icon name="plus-20" size={18} tone="fg" />
                       </NativePressButton>
                     </NativeTooltip>
                   }

@@ -734,6 +734,8 @@ export class RunnerAccountsManager {
       hostLoginSeenOut: this.hostLoginSeenOut,
       hostLoginLogged: this.hostLoginLogged,
       hostMigrated: this.hostMigrated,
+      lastProbedStates: this.lastProbedStates,
+      lastProbedUsage: this.lastProbedUsage,
       listVendorAccounts: (v) => this.listVendorAccounts(v),
       setActive: (v, id) => this.setActive(v, id),
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),

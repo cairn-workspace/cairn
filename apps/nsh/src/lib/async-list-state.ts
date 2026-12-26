@@ -50,3 +50,37 @@ export function resolveSubscriptionAccountsState(opts: {
   }
   return "ready";
 }
+
+export function resolveModelsCollectionState(opts: {
+  connectionState: ConnectionPhase;
+  hasBootstrap: boolean;
+  localBridgeActive: boolean;
+  localRunnerState: LocalRunnerState | null;
+  machines: readonly {
+    online?: boolean | null;
+    capabilities?: { accounts?: Record<string, unknown> | null } | null;
+  }[];
+  sourcesCount: number;
+}): CollectionState {
+  if (opts.sourcesCount > 0) return "ready";
+  if (isBootstrapPending(opts.connectionState, opts.hasBootstrap)) return "loading";
+  const machineState = resolveMachineCollectionState({
+    connectionState: opts.connectionState,
+    hasBootstrap: opts.hasBootstrap,
+    localBridgeActive: opts.localBridgeActive,
+    localRunnerState: opts.localRunnerState,
+    count: opts.machines.length,
+  });
+  if (machineState === "loading") return "loading";
+  if (
+    opts.machines.some(
+      (m) =>
+        Boolean(m.online) &&
+        ((opts.localRunnerState === "starting" && !hasMachineAccountsSnapshot(m.capabilities?.accounts)) ||
+          (m.capabilities !== undefined && m.capabilities !== null && !hasMachineAccountsSnapshot(m.capabilities.accounts))),
+    )
+  ) {
+    return "loading";
+  }
+  return "empty";
+}

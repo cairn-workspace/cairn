@@ -100,6 +100,11 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "convMenu.openProject": "Open project",
 
   "convParts.copy": "Copy",
+  "convParts.copied": "Copied",
+  "convParts.details": "Details",
+  "convParts.hideDetails": "Hide",
+  "convParts.diagnosticTitle": "Error details",
+  "convParts.elapsedSeconds": "{seconds}\u00a0s",
   "convParts.quote": "Quote & follow up",
   "convParts.switchedTo": "Switched to {label}",
   "convParts.swapModel": "Switch model",

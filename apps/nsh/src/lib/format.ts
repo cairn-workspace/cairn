@@ -441,6 +441,30 @@ export function formatMessageTime(ts?: string | number | null, now = Date.now())
   return at.getFullYear() === today.getFullYear() ? date : t("format.yearDate", { year: at.getFullYear(), date });
 }
 
+const MONTH_SHORT_KEYS: readonly I18nKey[] = [
+  "format.monthShort.0",
+  "format.monthShort.1",
+  "format.monthShort.2",
+  "format.monthShort.3",
+  "format.monthShort.4",
+  "format.monthShort.5",
+  "format.monthShort.6",
+  "format.monthShort.7",
+  "format.monthShort.8",
+  "format.monthShort.9",
+  "format.monthShort.10",
+  "format.monthShort.11",
+];
+
+export function formatMonthDay(ts: string | number | Date): string {
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return t("format.monthDay", {
+    month: t(MONTH_SHORT_KEYS[d.getMonth()]!),
+    day: d.getDate(),
+  });
+}
+
 export function formatResetMoment(ts?: string | number | null, now: number = Date.now()): string {
   const time = formatTimeShort(ts);
   if (!ts || !time) return "";

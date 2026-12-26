@@ -148,11 +148,11 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
             onHover={warmAnchor}
             onPressDown={toggle}
             accessibilityLabel={open() ? t("convMenu.closeActions") : t("convMenu.addAttachment")}
-            class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
+            class="h-7 w-7 rounded-full items-center justify-center shrink-0"
           >
             {measure}
             <View testID="composer-plus-glyph" style={{ transform: glyph.transform }}>
-              <Icon name="plus-20" size={20} tone={props.quiet ? "muted" : "fg"} />
+              <Icon name="plus-20" size={18} tone={props.quiet ? "muted" : "fg"} />
             </View>
           </NativePressButton>
         </NativeTooltip>

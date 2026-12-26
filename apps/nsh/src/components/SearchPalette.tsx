@@ -94,7 +94,7 @@ const ACTIONS: Record<string, () => void> = {
   terminal: () => setRightTab("terminal"),
   computers: () => setRightTab("computers"),
   memory: () => setRightTab("memory"),
-  settings: () => openSettings("account"),
+  settings: () => openSettings(),
   "git-settings": () => openSettings("git"),
   onboarding: () => {
     if (isDevelopmentBuild()) openOnboarding();

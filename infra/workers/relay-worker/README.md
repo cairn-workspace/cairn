@@ -4,6 +4,7 @@
 
 This package deploys a hardened blind WebSocket relay for Cairn's `Noise_NK_25519_ChaChaPoly_SHA256` end-to-end encrypted remote access transport.
 
+- **Hosted default**: Cairn defaults `CAIRN_RELAY_URL` to `wss://relay.cairne.org/v1` (deployed via `wrangler.production.toml`). Set `CAIRN_RELAY_URL=off` (or `""`) to opt out, or deploy your own relay using any option below.
 - **Zero plaintext visibility**: All application payloads are encrypted end-to-end between the Cairn host and client before entering the relay.
 - **Nearest-region routing & failover**: `LOCATION_HINT=auto` places Durable Objects near the caller's Cloudflare continent (or `X-Cairn-Region`) and falls back gracefully if a hint is unavailable.
 - **Signed token authentication**: Optional `RELAY_REGISTRATION_KEY` + `RELAY_TOKEN_SECRET` gate `POST /v1/register` and enforce room- and role-scoped HMAC-SHA256 tokens on `/v1/rooms/:roomId`.

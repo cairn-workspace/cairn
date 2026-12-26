@@ -389,4 +389,42 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     params: {},
     buildPath: () => '/api/bootstrap',
   },
+  {
+    id: 'voice.status',
+    domain: 'voice',
+    action: 'status',
+    method: 'GET',
+    routeTemplate: '/api/teams/:id/voice/status',
+    summary: 'Fetch voice STT/TTS capability status for a team.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
+    params: {
+      teamId: {
+        in: 'path',
+        type: 'string',
+        required: true,
+        cliFlag: 'team',
+        description: 'Team ID',
+      },
+    },
+    buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/voice/status`,
+  },
+  {
+    id: 'voice.speak',
+    domain: 'voice',
+    action: 'speak',
+    method: 'POST',
+    routeTemplate: '/api/teams/:id/voice/speak',
+    summary: 'Synthesize spoken summary audio via SSE stream.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
+    params: {
+      teamId: {
+        in: 'path',
+        type: 'string',
+        required: true,
+        cliFlag: 'team',
+        description: 'Team ID',
+      },
+    },
+    buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/voice/speak`,
+  },
 ];

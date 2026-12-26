@@ -9,10 +9,12 @@ import {
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
 import {
+  ACCOUNT_VENDOR_NAMES,
   type AccountState,
   accountSuspensionOf,
   accountVendorSignsInOncePerRunner,
   everyQuotaGroupHeld,
+  idOfAccountIdIdentity,
   type MachineAccountEntry,
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
@@ -95,6 +97,7 @@ export async function withTimeout<T>(
   }
 }
 
+const EMAIL_LABEL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEVIN_CLI_KEY_LINE = /^\s*windsurf_api_key\s*=\s*(?:"([^"]*)"|'([^']*)')\s*$/;
 
 export function holdsDevinCliKey(raw: string): boolean {
@@ -424,7 +427,19 @@ export async function probeRunnerAccount(
     }
   }
 
-  if (everyQuotaGroupHeld(meta, nowMs) && state === 'signed-in') {
+  const earlyMeta = ctx.vendors[vendor].accounts[meta.id] ?? meta;
+  const earlyPreviousIdentity = earlyMeta.lastIdentity?.trim();
+  const earlyProbedIdentity = identity?.trim();
+  const earlyIdentityChanged =
+    state !== 'signed-out' &&
+    earlyMeta.system === true &&
+    earlyPreviousIdentity !== undefined &&
+    earlyProbedIdentity !== undefined &&
+    earlyProbedIdentity !== '' &&
+    earlyProbedIdentity.toLowerCase() !== 'default' &&
+    earlyPreviousIdentity.toLowerCase() !== earlyProbedIdentity.toLowerCase();
+
+  if (!earlyIdentityChanged && everyQuotaGroupHeld(meta, nowMs) && state === 'signed-in') {
     state = 'limited';
     reason = 'limited';
   }
@@ -480,8 +495,8 @@ export async function probeRunnerAccount(
 
   const held = heldAccountState({
     probed: state,
-    previous: ctx.lastProbedStates.get(accountKey),
-    meta: ctx.vendors[vendor].accounts[meta.id],
+    previous: earlyIdentityChanged ? undefined : ctx.lastProbedStates.get(accountKey),
+    meta: earlyIdentityChanged ? undefined : ctx.vendors[vendor].accounts[meta.id],
     installation: inst,
     disableHostProbes: ctx.disableHostProbes,
   });
@@ -490,38 +505,38 @@ export async function probeRunnerAccount(
   const seenSuspension = probeFailures
     .map((failure) => accountSuspensionOf(vendor, errorText(failure)))
     .find((found) => found !== null);
-  const suspended = seenSuspension ?? ctx.vendors[vendor].accounts[meta.id]?.suspended;
+  const suspended =
+    seenSuspension ??
+    (earlyIdentityChanged ? undefined : ctx.vendors[vendor].accounts[meta.id]?.suspended);
   if (suspended !== undefined) {
     state = 'suspended';
     reason = 'suspended';
   }
 
+  let identityChanged = earlyIdentityChanged;
   const currentProbe = isCurrentProbe();
-  if (currentProbe) {
-    const latestMeta = ctx.vendors[vendor].accounts[meta.id];
-    if (seenSuspension !== undefined && latestMeta !== undefined && !latestMeta.suspended) {
-      ctx.vendors[vendor] = {
-        ...ctx.vendors[vendor],
-        accounts: {
-          ...ctx.vendors[vendor].accounts,
-          [meta.id]: { ...latestMeta, suspended: seenSuspension },
-        },
-      };
-      ctx.saveState();
-      ctx.log?.(`[accounts] ${vendor} ${meta.id} disabled by its provider`);
-    }
-  }
   if (currentProbe) {
     const latestMeta = ctx.vendors[vendor].accounts[meta.id];
     if (latestMeta !== undefined) {
       if (state === 'signed-out') {
-        if (latestMeta.lastIdentity !== undefined || latestMeta.lastPlan !== undefined) {
+        const newlySuspended = seenSuspension !== undefined && !latestMeta.suspended;
+        if (
+          newlySuspended ||
+          latestMeta.lastIdentity !== undefined ||
+          latestMeta.lastPlan !== undefined
+        ) {
           const { lastIdentity: _li, lastPlan: _lp, ...cleaned } = latestMeta;
           ctx.vendors[vendor] = {
             ...ctx.vendors[vendor],
-            accounts: { ...ctx.vendors[vendor].accounts, [meta.id]: cleaned },
+            accounts: {
+              ...ctx.vendors[vendor].accounts,
+              [meta.id]: newlySuspended ? { ...cleaned, suspended: seenSuspension } : cleaned,
+            },
           };
           ctx.saveState();
+          if (newlySuspended) {
+            ctx.log?.(`[accounts] ${vendor} ${meta.id} disabled by its provider`);
+          }
         }
       } else {
         const storedIdentity = accountDisplayName({
@@ -529,38 +544,84 @@ export async function probeRunnerAccount(
           plan: plan ?? latestMeta.lastPlan,
         });
         if (identity === undefined) identity = storedIdentity ?? idIdentity;
-        if (plan === undefined) plan = latestMeta.lastPlan;
         const nextIdentity =
           identity !== undefined && identity.trim().toLowerCase() !== 'default'
             ? identity
             : storedIdentity !== undefined && storedIdentity.trim().toLowerCase() !== 'default'
               ? storedIdentity
               : identity;
-        const nextPlan = plan ?? latestMeta.lastPlan;
-        const shouldUpgradeLabel =
-          latestMeta.label.trim().toLowerCase() === 'default' &&
+        const previousIdentity = latestMeta.lastIdentity?.trim();
+        identityChanged =
+          latestMeta.system === true &&
+          previousIdentity !== undefined &&
           nextIdentity !== undefined &&
-          nextIdentity.trim() !== '' &&
-          nextIdentity.trim().toLowerCase() !== 'default';
-        const nextLabel = shouldUpgradeLabel ? nextIdentity : latestMeta.label;
+          previousIdentity.toLowerCase() !== nextIdentity.toLowerCase();
+        if (identityChanged) {
+          ctx.lastProbedUsage.delete(accountKey);
+          ctx.antigravityPlanCache.delete(`${meta.id}:${previousIdentity ?? ''}`);
+        }
+        if (plan === undefined && !identityChanged) plan = latestMeta.lastPlan;
+        const nextPlan = identityChanged ? plan : (plan ?? latestMeta.lastPlan);
+        const trimmedLabel = latestMeta.label.trim();
+        const loweredLabel = trimmedLabel.toLowerCase();
+        const trimmedNextIdentity = nextIdentity?.trim();
+        const loweredNextIdentity = trimmedNextIdentity?.toLowerCase();
+        const hasRealNextIdentity =
+          trimmedNextIdentity !== undefined &&
+          trimmedNextIdentity !== '' &&
+          loweredNextIdentity !== 'default';
+        const shouldUpgradeLabel =
+          hasRealNextIdentity &&
+          (loweredLabel === 'default' ||
+            (latestMeta.system === true &&
+              loweredLabel !== loweredNextIdentity &&
+              (loweredLabel === previousIdentity?.toLowerCase() ||
+                trimmedLabel === latestMeta.id ||
+                trimmedLabel === ACCOUNT_VENDOR_NAMES[vendor] ||
+                EMAIL_LABEL_PATTERN.test(trimmedLabel) ||
+                idOfAccountIdIdentity(trimmedLabel) !== null)));
+        const nextLabel = shouldUpgradeLabel ? trimmedNextIdentity : latestMeta.label;
+        const newlySuspended =
+          seenSuspension !== undefined && (identityChanged || !latestMeta.suspended);
         if (
+          identityChanged ||
+          newlySuspended ||
           nextIdentity !== latestMeta.lastIdentity ||
           nextPlan !== latestMeta.lastPlan ||
           nextLabel !== latestMeta.label
         ) {
+          const baseMeta = identityChanged
+            ? (({
+                lastIdentity: _li,
+                lastPlan: _lp,
+                suspended: _s,
+                limitedUntil: _lu,
+                cooldownUntil: _cu,
+                heldAt: _ha,
+                groupHolds: _gh,
+                ...rest
+              }) => rest)(latestMeta)
+            : withoutLastIdentity(latestMeta);
+          const nextSuspended = identityChanged
+            ? seenSuspension
+            : (latestMeta.suspended ?? seenSuspension);
           ctx.vendors[vendor] = {
             ...ctx.vendors[vendor],
             accounts: {
               ...ctx.vendors[vendor].accounts,
               [meta.id]: {
-                ...withoutLastIdentity(latestMeta),
+                ...baseMeta,
                 label: nextLabel,
                 ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
                 ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
+                ...(nextSuspended !== undefined ? { suspended: nextSuspended } : {}),
               },
             },
           };
           ctx.saveState();
+          if (newlySuspended) {
+            ctx.log?.(`[accounts] ${vendor} ${meta.id} disabled by its provider`);
+          }
         }
       }
     }
@@ -576,7 +637,8 @@ export async function probeRunnerAccount(
       plan,
       identity,
     });
-    const previous = currentProbe ? ctx.lastProbedUsage.get(accountKey) : undefined;
+    const previous =
+      currentProbe && !identityChanged ? ctx.lastProbedUsage.get(accountKey) : undefined;
     if (previous !== undefined && previous.fingerprint === fingerprint) {
       usage = cloneUsage(previous.usage);
     } else {
@@ -589,10 +651,13 @@ export async function probeRunnerAccount(
       }
       usage = fresh;
     }
-  } else if (held !== null) {
+  } else if (!identityChanged && (held !== null || state === 'signed-in' || state === 'limited')) {
     const previous = ctx.lastProbedUsage.get(accountKey);
     if (previous !== undefined) usage = cloneUsage(previous.usage);
-  } else if (currentProbe) {
+  } else if (
+    currentProbe &&
+    (state === 'signed-out' || state === 'expired' || state === 'suspended')
+  ) {
     ctx.lastProbedUsage.delete(accountKey);
   }
 
@@ -612,25 +677,25 @@ export async function probeRunnerAccount(
     );
   }
 
-  const resolvedLabel = currentProbe
-    ? (ctx.vendors[vendor].accounts[meta.id]?.label ?? meta.label)
-    : meta.label;
+  const resolvedMeta = currentProbe ? (ctx.vendors[vendor].accounts[meta.id] ?? meta) : meta;
   return {
-    id: meta.id,
-    label: resolvedLabel,
+    id: resolvedMeta.id,
+    label: resolvedMeta.label,
     ...(identity !== undefined ? { identity } : {}),
     state,
     ...(suspended?.appealUrl !== undefined ? { appealUrl: suspended.appealUrl } : {}),
-    ...(meta.system === true || accountVendorSignsInOncePerRunner(vendor)
+    ...(resolvedMeta.system === true || accountVendorSignsInOncePerRunner(vendor)
       ? { hostLogin: true as const }
       : {}),
     ...(plan !== undefined ? { plan } : {}),
     ...(usage !== undefined ? { usage } : {}),
     ...(probedLimitResets !== undefined ? { limitResets: probedLimitResets } : {}),
-    paused: meta.paused,
-    ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
-    ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
-    ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
-    ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+    paused: resolvedMeta.paused,
+    ...(resolvedMeta.limitedUntil !== undefined ? { limitedUntil: resolvedMeta.limitedUntil } : {}),
+    ...(resolvedMeta.cooldownUntil !== undefined
+      ? { cooldownUntil: resolvedMeta.cooldownUntil }
+      : {}),
+    ...(resolvedMeta.heldAt !== undefined ? { heldAt: resolvedMeta.heldAt } : {}),
+    ...(resolvedMeta.groupHolds !== undefined ? { groupHolds: resolvedMeta.groupHolds } : {}),
   };
 }

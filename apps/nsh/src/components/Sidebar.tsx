@@ -555,7 +555,7 @@ function AccountMenu() {
       accessibilityLabel={t("sidebar.accountMenuLabel")}
       onPress={() =>
         openNativeMenu([
-          { label: t("sidebar.settings"), symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings("account") },
+          { label: t("sidebar.settings"), symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings() },
           { label: t("sidebar.docs"), symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
           ...(isDevelopmentBuild() ? [{ label: t("sidebar.onboarding"), symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
           { label: t("sidebar.changelog"), symbol: "doc.text", onSelect: () => openChangelogWindow() },
