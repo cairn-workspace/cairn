@@ -16,6 +16,28 @@ export interface ServerCommandIo {
   writeErr(text: string): void;
 }
 
+function serverUsage(): string {
+  const cmd = BRAND.cliCommandName;
+  return [
+    `Usage: ${cmd} [command]`,
+    '',
+    `Run \`${cmd}\` with no arguments to start the server (configured via PORT, HOST, CAIRN_HOME).`,
+    '',
+    'Commands:',
+    '  token [--rotate]   Print or rotate the owner access token',
+    '  password           Set or rotate the owner password',
+    '  pair               Generate a pairing code for a device',
+    '  docs-search <q>    Search bundled Cairn documentation',
+    '  eval [args...]     Run the source-checkout eval CLI',
+    '  local-api          Manage the local API bridge',
+    '  run, ls, status, logs, attach, send, stop, ...  Task CLI commands',
+    '',
+    'Options:',
+    '  -h, --help         Show this usage message and exit',
+    '',
+  ].join('\n');
+}
+
 function locateEvalCli(
   cwd: string,
   env: NodeJS.ProcessEnv,
@@ -115,7 +137,15 @@ export async function runAsyncServerCommand(
 
 export function runServerCommand(args: readonly string[], io: ServerCommandIo): number | null {
   const [command, ...rest] = args;
-  if (command === undefined || command.startsWith('-')) return null;
+  if (command === undefined) return null;
+  if (command === '--help' || command === '-h' || command === 'help') {
+    io.writeOut(serverUsage());
+    return 0;
+  }
+  if (command.startsWith('-')) {
+    io.writeErr(`Unknown option: ${command}\n\n${serverUsage()}`);
+    return 1;
+  }
   if (command === 'token')
     return runTokenCommand(
       { rotate: rest.includes('--rotate'), command: BRAND.cliCommandName },

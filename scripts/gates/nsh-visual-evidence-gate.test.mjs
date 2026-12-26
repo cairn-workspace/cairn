@@ -231,7 +231,7 @@ test('CLI passes non-UI diffs, fails UI diffs without evidence, and reads body/c
   assert.match(optOutRun.stdout, /no-visual-change opt-out/);
 });
 
-test('runNshVisualEvidenceGate reports gh api comment fetch failure when evidence is missing', (t) => {
+test('runNshVisualEvidenceGate reports a failed gh api read when evidence is missing', (t) => {
   const { dir, git, baseSha } = initRepo(t);
   mkdirSync(join(dir, 'apps/nsh/src/ui'), { recursive: true });
   writeFileSync(join(dir, 'apps/nsh/src/ui/Badge.tsx'), 'export const Badge = () => null;\n');
@@ -246,7 +246,7 @@ test('runNshVisualEvidenceGate reports gh api comment fetch failure when evidenc
     prBody: 'No evidence yet',
     repo: 'cairn-workspace/cairn',
     prNumber: '123',
-    fetchComments: () => {
+    fetchTexts: () => {
       throw new Error('403 Forbidden');
     },
     log: () => {},
@@ -261,4 +261,27 @@ test('runNshVisualEvidenceGate reports gh api comment fetch failure when evidenc
     errors.some((line) => line.includes('FAIL:')),
     true,
   );
+});
+
+test('a rerun reads the pull request as it is now, not as the event recorded it', (t) => {
+  const { dir, git, baseSha } = initRepo(t);
+  mkdirSync(join(dir, 'apps/nsh/src/ui'), { recursive: true });
+  writeFileSync(join(dir, 'apps/nsh/src/ui/Badge.tsx'), 'export const Badge = () => null;\n');
+  git(['add', 'apps/nsh/src/ui/Badge.tsx']);
+  git(['commit', '-m', 'feat(nsh): add badge']);
+  const withEvidence = '![after](https://example.test/after.png)\n[nsh-screenshot-verified]';
+  const run = (eventBody, liveBody) =>
+    runNshVisualEvidenceGate({
+      rootDir: dir,
+      baseRef: baseSha,
+      eventName: 'pull_request',
+      prBody: eventBody,
+      repo: 'cairn-workspace/cairn',
+      prNumber: '123',
+      fetchTexts: () => ({ body: liveBody, comments: [] }),
+      log: () => {},
+      error: () => {},
+    }).code;
+  assert.equal(run('No evidence yet', withEvidence), 0);
+  assert.equal(run(withEvidence, 'Evidence removed'), 1);
 });

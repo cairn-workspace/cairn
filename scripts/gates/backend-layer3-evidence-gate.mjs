@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchPullRequestTexts } from './pull-request-texts.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const ALL_ZEROS_RE = /^0+$/;
@@ -139,15 +140,6 @@ export function evaluateBackendLayer3Evidence({
   };
 }
 
-function loadGhComments({ repo, prNumber }) {
-  const out = execFileSync(
-    'gh',
-    ['api', '--paginate', `repos/${repo}/issues/${prNumber}/comments`, '--jq', '.[].body'],
-    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  return out.length > 0 ? [out] : [];
-}
-
 function gitDiffRange(cwd, baseRef) {
   if (baseRef) return `${baseRef}...HEAD`;
   try {
@@ -198,7 +190,7 @@ export function runBackendLayer3EvidenceGate({
   prCommentsFile = null,
   repo = '',
   prNumber = '',
-  fetchComments = loadGhComments,
+  fetchTexts = fetchPullRequestTexts,
   log = (msg) => console.log(msg),
   error = (msg) => console.error(msg),
 } = {}) {
@@ -232,14 +224,16 @@ export function runBackendLayer3EvidenceGate({
     return { code: 0, ok: true, runtimeFiles: [] };
   }
 
-  const bodyText = prBodyFile ? readFileSync(prBodyFile, 'utf8') : prBody;
+  let bodyText = prBodyFile ? readFileSync(prBodyFile, 'utf8') : prBody;
   let prComments = [];
   let fetchErr = null;
   if (prCommentsFile) {
     prComments = decodeComments(readFileSync(prCommentsFile, 'utf8'));
   } else if (repo && prNumber) {
     try {
-      prComments = fetchComments({ repo, prNumber });
+      const texts = fetchTexts({ repo, prNumber });
+      bodyText = texts.body;
+      prComments = texts.comments;
     } catch (err) {
       fetchErr = err;
     }
@@ -260,7 +254,7 @@ export function runBackendLayer3EvidenceGate({
   }
   if (fetchErr) {
     error(
-      `[backend-layer3-evidence-gate] WARN: failed to fetch PR comments via gh api: ${fetchErr.message}`,
+      `[backend-layer3-evidence-gate] WARN: failed to read the pull request via gh api: ${fetchErr.message}`,
     );
   }
   error(`[backend-layer3-evidence-gate] FAIL: ${result.reason}`);
