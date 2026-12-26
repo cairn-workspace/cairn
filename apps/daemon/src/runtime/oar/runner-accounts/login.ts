@@ -314,8 +314,7 @@ export async function startRunnerLogin(
       ctx.resetAccountProbeCache(vendor, targetAccountId);
       let probed: HostLoginProbeResult | undefined;
       if (isFresh && vendor === 'antigravity') {
-        const localEmail =
-          result.account !== undefined ? probeAntigravityLocalEmail(loginEnv) : undefined;
+        const localEmail = probeAntigravityLocalEmail(loginEnv);
         probed =
           localEmail !== undefined
             ? {
