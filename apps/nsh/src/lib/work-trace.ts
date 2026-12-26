@@ -1,5 +1,9 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import {
+  GIT_RECEIPT_STREAM_TYPE,
+  OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
+  OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
+} from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
@@ -23,6 +27,11 @@ import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, stepMark, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
+export interface CutRecord {
+  sessionId: string;
+  globalSeq: number;
+  chars: number;
+}
 export interface WorkStep {
   key: string;
   kind: "thinking" | "tool" | "note";
@@ -33,6 +42,8 @@ export interface WorkStep {
   description?: string;
   input?: string;
   copyInput?: string;
+  cutInput?: CutRecord;
+  cutOutput?: CutRecord;
   detail: string;
   status?: string;
   exitCode?: number;
@@ -207,6 +218,7 @@ function tool(
   scope: string,
   key: string,
   at?: number,
+  source?: OarStreamRecord,
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
@@ -216,6 +228,10 @@ function tool(
     decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
   );
   const a = { ...obj(input) };
+  const cut: CutRecord | undefined =
+    source && p[OAR_TOOL_PAYLOAD_TRUNCATED_KEY] === true
+      ? { sessionId: source.sessionId, globalSeq: source.globalSeq, chars: Number(p[OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY]) || 0 }
+      : undefined;
   const output =
     p.output ??
     p.rawOutput ??
@@ -285,11 +301,15 @@ function tool(
       dispatchInput(s.tool, a) ??
       (server ? mcpInput(a) : undefined);
     s.input = formatted ?? raw;
+    s.cutInput = cut;
     if ((s.tool === "dispatchTask" || Boolean(server)) && formatted && formatted !== raw) {
       s.copyInput = raw;
     }
   }
-  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.tool === "run" });
+  if (output != null) {
+    s.detail = formatToolOutput(output, { preserveRawText: s.tool === "run" });
+    s.cutOutput = cut;
+  }
   const status = str(p.status, p.stage, p.result);
   const report = s.tool === "run" ? COMMAND_REPORT.exec(s.detail) : null;
   if (report) s.detail = s.detail.slice(report[0].length);
@@ -318,6 +338,25 @@ function tool(
   }
   return s;
 }
+export function cutRecordsOf(step: WorkStep): CutRecord[] {
+  const cut = [step.cutInput, step.cutOutput].filter((record) => record !== undefined);
+  return cut.filter((record, i) => cut.findIndex((other) => other.globalSeq === record.globalSeq) === i);
+}
+
+export type StepText = Pick<WorkStep, "command" | "input" | "copyInput" | "detail">;
+
+export function fullStepText(step: WorkStep, records: OarStreamRecord[]): StepText {
+  let full = { ...step };
+  for (const record of records) {
+    const p = obj(record.payload);
+    const id = callIdOf(p);
+    const calls = new Map(id ? [[JSON.stringify([step.key, id]), full]] : []);
+    full = { ...full, ...tool([], calls, p, step.key, step.key) };
+  }
+  const { command, input, copyInput, detail } = full;
+  return { command, input, copyInput, detail };
+}
+
 export function calledTool(
   name: string,
   input: unknown,
@@ -568,7 +607,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
-      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at);
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at, rec);
       else {
         const thought = thoughts.add(p, key, at);
         if (thought) steps.push(thought);
@@ -740,7 +779,7 @@ export function placeCoordinatorWork(
     }
     if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
     const added: WorkStep[] = [];
-    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at, rec);
     if (added.length > 0) open.push(step);
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }

@@ -1,11 +1,12 @@
-import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
+import { batch, cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, longStepDuration, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
-import { stepImagePath, stepMark, type TraceItem, type WorkStep } from "../lib/work-trace";
-import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
+import { fetchOarRecord } from "../api/oar-and-streams";
+import { cutRecordsOf, fullStepText, type StepText, stepImagePath, stepMark, type TraceItem, type WorkStep } from "../lib/work-trace";
+import { currentTodo, hostConfig, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -169,7 +170,45 @@ function StepFailure(props: { exitCode?: number }) {
 
 function StepCard(props: { step: WorkStep; running: boolean }) {
   const expanded = signal(false);
-  const s = () => props.step;
+  const loading = signal<"idle" | "busy" | "failed">("idle");
+  const full = signal<{ cut: string; text: StepText } | null>(null);
+  const cut = () => cutRecordsOf(props.step);
+  const cutKey = () => cut().map((record) => record.globalSeq).join();
+  const loaded = () => (full()?.cut === cutKey() ? full()!.text : undefined);
+  const missing = () => cut().length > 0 && !loaded();
+  const s = (): WorkStep => ({ ...props.step, ...loaded() });
+  const loadAll = async () => {
+    const known = loaded();
+    if (known) return known;
+    const host = hostConfig();
+    if (!host || loading() === "busy") return undefined;
+    const step = props.step;
+    const key = cutKey();
+    loading.set("busy");
+    try {
+      const records = await Promise.all(cut().map((record) => fetchOarRecord(host, record.sessionId, record.globalSeq)));
+      const text = fullStepText(step, records);
+      batch(() => {
+        full.set({ cut: key, text });
+        loading.set("idle");
+      });
+      return text;
+    } catch {
+      loading.set("failed");
+      return undefined;
+    }
+  };
+  const copyText = async () => {
+    if (!props.step.cutInput) return s().copyInput ?? input();
+    const text = await loadAll();
+    if (!text) throw new Error("full input unavailable");
+    return text.copyInput ?? (shell() ? text.command : text.input) ?? "";
+  };
+  const allLabel = () => {
+    if (loading() === "busy") return traceText().loadingAll;
+    if (loading() === "failed") return traceText().loadAllFailed;
+    return traceText().showAll(cut().reduce((sum, record) => sum + record.chars, 0));
+  };
   const shell = () => s().tool === "run";
   const input = () => (shell() ? s().command : s().input || s().command) ?? "";
   const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
@@ -192,7 +231,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
           </View>
           <CopyButton
             testID="copy-step-input"
-            text={() => s().copyInput ?? input()}
+            text={copyText}
             label={traceText().copyInput}
             copiedLabel={traceText().copied}
             revealOnHover
@@ -214,16 +253,19 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
           {traceText().workedFor(stepDuration(s().durationMs, traceLocale()))}
         </Text>
       </If>
-      <If when={long()}>
+      <If when={long() || missing()}>
         <Button
-          onPress={() => {
+          testID="work-tool-expand"
+          onPress={async () => {
+            const open = missing() || !expanded();
+            if (missing() && !(await loadAll())) return;
             holdTraceScroll();
             animateLayout("ease");
-            expanded.update((v) => !v);
+            expanded.set(open);
           }}
           class="items-center py-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
         >
-          <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
+          <Text class="text-[12px] text-muted-foreground">{missing() ? allLabel() : expanded() ? traceText().collapse : traceText().expand}</Text>
         </Button>
       </If>
     </StepExpandCard>

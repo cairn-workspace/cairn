@@ -7,7 +7,7 @@ import { CONTROL_FILL } from "./primitives";
 const COPIED_MS = 1500;
 
 export function CopyButton(props: {
-  text: () => string;
+  text: () => string | Promise<string>;
   label: string;
   copiedLabel: string;
   testID?: string;
@@ -19,7 +19,13 @@ export function CopyButton(props: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
   const copy = async () => {
-    if ((await Clipboard.writeText(props.text())) === "failed") return;
+    let text: string;
+    try {
+      text = await props.text();
+    } catch {
+      return;
+    }
+    if ((await Clipboard.writeText(text)) === "failed") return;
     copied.set(true);
     clearTimeout(timer);
     timer = setTimeout(() => copied.set(false), COPIED_MS);

@@ -34,6 +34,14 @@ export async function fetchOarRecords(
   };
 }
 
+export async function fetchOarRecord(host: HostConfig, sessionId: string, globalSeq: number): Promise<OarStreamRecord> {
+  const { record } = await cairnFetch<{ record: OarStreamRecord }>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/records/${globalSeq}`,
+  );
+  return record;
+}
+
 export function sendOarInput(
   host: HostConfig,
   sessionId: string,
