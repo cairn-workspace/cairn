@@ -421,7 +421,7 @@ export function recordCompactionAndSchedule(
     { db: state.deps.db, hub: state.deps.convHub },
     {
       threadId: managed.threadId,
-      firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}`,
+      firstKept: `${managed.sessionId}:epoch-${managed.live.runEpoch}${written === undefined ? '' : `:${written.boundaryAt}`}`,
       entries: 1,
       reason,
       summaryChars: 0,

@@ -42,6 +42,7 @@ import {
   scheduleBackgroundCompaction,
   schedulePreTtlIdleCompaction,
 } from './compaction.js';
+import { useModelChangeSummary } from './model-change-summary.js';
 import {
   composeTurnPrompt,
   coordinatorAccountsExhaustedMessage,
@@ -619,6 +620,7 @@ export async function executeTurn(
       coldOpenSteerNotes.length > 0
         ? formatCoalescedUserMessages([promptText, ...coldOpenSteerNotes])
         : promptText;
+    useModelChangeSummary(state, managed);
     const handoff = managed.pendingHandoff;
     const initial = composeTurnPrompt(state, managed, combinedPromptText, {
       handoff,

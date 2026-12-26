@@ -62,6 +62,7 @@ import { createCoordinatorAutoDreamResolver } from './services/coordinator/autod
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {
   setCoordinatorCacheAudit,
+  setCoordinatorModelChange,
   setCoordinatorPrewarm,
   setCoordinatorWake,
 } from './services/coordinator/coordinator-context.js';
@@ -582,6 +583,7 @@ ctx.oarCoordinatorSupervisor = coordinator.supervisor;
 isCoordThreadActive = (threadId) => coordinator.isThreadActive(threadId);
 setCoordinatorWake((threadId) => coordinator.wake(threadId));
 setCoordinatorPrewarm((threadId) => coordinator.prewarmThread(threadId));
+setCoordinatorModelChange((threadId) => coordinator.modelChanging(threadId));
 setCoordinatorCacheAudit((threadId) => coordinator.cacheAuditSnapshot(threadId));
 setCoordinatorSignal((threadId, kind) =>
   kind === 'steer' ? coordinator.signalSteer(threadId) : coordinator.signalStop(threadId),

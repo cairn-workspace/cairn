@@ -19,6 +19,7 @@ import {
 import {
   compactionStateBlock,
   earlierSummariesBlock,
+  summarizedUntil,
 } from '../../conversations/compaction-state.js';
 import { scanLocalSkills } from '../../integrations/skills.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
@@ -99,29 +100,35 @@ function extractMessageText(rawContent: unknown): string | null {
   return null;
 }
 
-const HANDOFF_MAX_CHARS = 10_000;
-const HANDOFF_MESSAGE_MAX_CHARS = 1200;
+const HANDOFF_SUMMARIZED = { chars: 10_000, messageChars: 1200 };
+const HANDOFF_FULL = { chars: 60_000, messageChars: 6000 };
 const HANDOFF_PAGE_ROWS = 100;
 
-function handoffEntry(row: { role: string; content: unknown }): string | null {
+function handoffEntry(row: { role: string; content: unknown }, maxChars: number): string | null {
   if (row.role === 'system') return null;
   const text = extractMessageText(row.content);
   if (text === null) return null;
   const redacted = String(redactSecrets(text).value ?? '').trim();
   if (redacted === '') return null;
-  const capped =
-    redacted.length > HANDOFF_MESSAGE_MAX_CHARS
-      ? `${redacted.slice(0, HANDOFF_MESSAGE_MAX_CHARS)}…`
-      : redacted;
+  const capped = redacted.length > maxChars ? `${redacted.slice(0, maxChars)}…` : redacted;
   return `${row.role === 'user' ? 'User' : 'Assistant'}: ${capped}`;
 }
 
-function newestHandoffEntries(db: Db, threadId: string, since: number | null): string[] {
+function newestHandoffEntries(
+  db: Db,
+  threadId: string,
+  since: number | null,
+): { readonly entries: string[]; readonly cut: boolean } {
+  const summarized = summarizedUntil(db, threadId) ?? Number.NEGATIVE_INFINITY;
   const newestFirst: string[] = [];
   let totalChars = 0;
   for (let offset = 0; ; offset += HANDOFF_PAGE_ROWS) {
     const rows = db
-      .select({ role: chiefMessage.role, content: chiefMessage.content })
+      .select({
+        role: chiefMessage.role,
+        content: chiefMessage.content,
+        createdAt: chiefMessage.createdAt,
+      })
       .from(chiefMessage)
       .where(
         and(
@@ -134,14 +141,21 @@ function newestHandoffEntries(db: Db, threadId: string, since: number | null): s
       .offset(offset)
       .all();
     for (const row of rows) {
-      const entry = handoffEntry(row);
+      const limit = row.createdAt > summarized ? HANDOFF_FULL : HANDOFF_SUMMARIZED;
+      const entry = handoffEntry(row, limit.messageChars);
       if (entry === null) continue;
-      if (totalChars + entry.length > HANDOFF_MAX_CHARS) return newestFirst.reverse();
+      if (totalChars + entry.length > limit.chars) {
+        return { entries: newestFirst.reverse(), cut: limit === HANDOFF_FULL };
+      }
       newestFirst.push(entry);
       totalChars += entry.length;
     }
-    if (rows.length < HANDOFF_PAGE_ROWS) return newestFirst.reverse();
+    if (rows.length < HANDOFF_PAGE_ROWS) return { entries: newestFirst.reverse(), cut: false };
   }
+}
+
+export function handoffIsCut(db: Db, threadId: string): boolean {
+  return newestHandoffEntries(db, threadId, null).cut;
 }
 
 export function buildHandoffSummaryForThread(
@@ -149,7 +163,7 @@ export function buildHandoffSummaryForThread(
   threadId: string,
   since: number | null = null,
 ): string | null {
-  const lines = newestHandoffEntries(db, threadId, since);
+  const lines = newestHandoffEntries(db, threadId, since).entries;
   if (lines.length === 0) return null;
   return [
     '[Conversation handoff summary — prior turns before runtime session refresh]',

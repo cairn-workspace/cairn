@@ -26,6 +26,7 @@ export {
   DEFAULT_CONTEXT_WINDOW,
   prewarmCoordinator,
   setCoordinatorCacheAudit,
+  setCoordinatorModelChange,
   setCoordinatorPrewarm,
   setCoordinatorWake,
   wakeCoordinator,

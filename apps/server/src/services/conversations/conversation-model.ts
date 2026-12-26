@@ -12,6 +12,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
+import { coordinatorModelChanging } from '../coordinator/coordinator-mode.js';
 import { requireWritableThread } from '../coordinator/helpers.js';
 import { installMissingCoordinatorRuntime } from '../coordinator/host-runtime-block.js';
 import type { ChiefDeps } from '../coordinator/service.js';
@@ -162,7 +163,9 @@ export function setThreadModel(
 ): ConversationModel {
   const thread = validateThreadModel(deps, teamId, threadId, model);
   const before = refOf(coordinatorProfile(deps.db, teamId, thread.projectId, threadId));
+  const changed = coordinatorModelChanging(threadId);
   saveThreadModel(deps.db, threadId, model);
+  changed();
   const after = refOf(coordinatorProfile(deps.db, teamId, thread.projectId, threadId));
   installMissingCoordinatorRuntime(deps, teamId, after?.provider);
   const idle = thread.activeRun === null;

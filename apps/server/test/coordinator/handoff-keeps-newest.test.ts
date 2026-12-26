@@ -24,16 +24,16 @@ const START = 1_900_000_000_000;
 
 test('a long conversation hands over its newest messages and drops the oldest', () => {
   write(
-    Array.from({ length: 12 }, (_, i) => ({
+    Array.from({ length: 70 }, (_, i) => ({
       role: i % 2 === 0 ? ('user' as const) : ('assistant' as const),
       content: `message-${i + 1}. ${'x'.repeat(1100)}`,
     })),
     START,
   );
   const summary = buildHandoffSummaryForThread(H.s.db, H.threadId) ?? '';
-  expect(summary).toContain('message-12.');
+  expect(summary).toContain('message-70.');
   expect(summary).not.toContain('message-1.');
-  expect(summary.indexOf('message-11.')).toBeLessThan(summary.indexOf('message-12.'));
+  expect(summary.indexOf('message-69.')).toBeLessThan(summary.indexOf('message-70.'));
 });
 
 test('tool calls after the last message do not push the conversation out', () => {

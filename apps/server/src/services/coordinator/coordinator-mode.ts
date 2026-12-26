@@ -16,6 +16,7 @@ export { DEFAULT_CONTEXT_WINDOW };
 
 let wakeThread: (threadId: string) => void = () => {};
 let prewarmThreadHook: (threadId: string) => void = () => {};
+let modelChangeHook: (threadId: string) => () => void = () => () => {};
 let readCacheAudit: (threadId?: string) => {
   summary: PromptCacheAuditSummary;
   recent: PromptCacheAuditEntry[];
@@ -43,6 +44,14 @@ export function setCoordinatorWake(wake: (threadId: string) => void): void {
 
 export function wakeCoordinator(threadId: string): void {
   wakeThread(threadId);
+}
+
+export function setCoordinatorModelChange(hook: (threadId: string) => () => void): void {
+  modelChangeHook = hook;
+}
+
+export function coordinatorModelChanging(threadId: string): () => void {
+  return modelChangeHook(threadId);
 }
 
 export function setCoordinatorPrewarm(prewarm: (threadId: string) => void): void {
