@@ -1,4 +1,4 @@
-import { isPhone } from "../lib/phone";
+import { isPhone, dockFoot} from "../lib/phone";
 import {
   cleanup,
   Clipboard,
@@ -36,7 +36,7 @@ import { drawnPagesOf } from "../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
-import { keyIn, waitingSecret } from "../lib/secret-card";
+import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
 import { firstPendingQuestion, quickAnswersOf } from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeReportedTasks } from "../lib/reported-tasks";
@@ -111,11 +111,10 @@ import {
   traceLocale,
   uploadDroppedUris,
   viewKeyOf,
-  openSideChatTab,
-} from "../store/app-store";
+  openSideChatTab, appZoom, sidebarLaidWidth, sidebarOpen, uploadPastedFiles} from "../store/app-store";
 import { LoadingLine } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
-import { REVEAL_MS } from "../ui/reveal";
+import { REVEAL_MS, Reveal} from "../ui/reveal";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 import { TopBarScroll } from "../ui/top-bar";
 import {
@@ -123,22 +122,31 @@ import {
   createManagedComposer,
   focusComposer,
   isComposerFocused,
-  modelPickerOpen,
-} from "./ConversationComposer";
-import { ConversationTopBar } from "./ConversationMenus";
-import { createComposerSuggestions } from "./ComposerSuggestions";
-import { ConversationFind, findBarRoom, isFindOpen } from "./ConversationFind";
+  modelPickerOpen, ComposerQuoteChip, ModelPickerPopover, SelectionCommentOverlay} from "./ConversationComposer";
+import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
+import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
+import { ConversationFind, findBarRoom, isFindOpen, LatestButton} from "./ConversationFind";
 import { drawnPages, replyFindBlocks, userFindBlock } from "./ConversationMessageParts";
-import { createQuestionSession, type QuestionSession } from "./QuestionPanel";
+import { createQuestionSession, QuestionPanel, type QuestionSession, QuestionActions} from "./QuestionPanel";
 import { handKeyToCard } from "./SecretCard";
-import { startLift } from "./StartPage";
+import { StartPage, startLift } from "./StartPage";
 import { effortDisplayLabel } from "./ModelPickerControl";
 import { MEASURE } from "../ui/typography-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
 import { ConversationChiefTranscript } from "./ConversationChiefTranscript";
-import { ConversationComposerDock } from "./ConversationComposerDock";
 import { ConversationOarTranscript } from "./ConversationOarTranscript";
+import { Button } from "nsh/base";
+import { startSuggestions } from "../lib/start-suggestions";
+import { FloatingSurface } from "../ui/floating-primitives";
+import { ContextRing } from "../ui/primitives";
+import { openTask } from "../ui/task-menu";
+import { Icon } from "../ui/icons";
+import { PendingAttachments } from "./MessageAttachments";
+import { limitSignIn } from "./TaskLimitNotice";
+import { PhoneVoicePanel } from "./PhoneVoicePanel";
+import { SharedComposerShell } from "./SharedComposerShell";
+import { VoiceFallbackNotice } from "./VoiceControls";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
@@ -159,7 +167,6 @@ export function copyLatestReply() {
   const reply = (readLines?.() ?? []).filter((line) => line.from === "agent" && line.text.trim()).at(-1);
   copyText(reply?.text.trim() ?? "", t("convPane.copiedLatestReply"));
 }
-
 
 let composerVoice: VoiceInput | undefined;
 let composerTalk: VoiceConversation | undefined;
@@ -296,6 +303,7 @@ export function ConversationPane() {
       voiceActive: voice.active() || talk.active(),
     });
 
+  let composerBarRef: ViewRef | undefined;
   let scrollRef: ScrollRef | undefined;
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   let prevViewKey = "";
@@ -842,49 +850,151 @@ export function ConversationPane() {
       </TopBarScroll>
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
-      <ConversationComposerDock
-        paneWidth={paneWidth}
-        paneHeight={paneHeight}
-        composerHeight={composerHeight}
-        composerWidth={composerWidth}
-        onComposerWidthChange={(width) => composerWidth.set(width)}
-        narrow={narrow}
-        starting={starting}
-        dockLift={dockLift}
-        boxWidth={boxWidth}
-        farFromLatest={farFromLatest}
-        secretAbove={secretAbove}
-        secretWanted={secretWanted}
-        onJumpToLatest={() => {
-          pinned = true;
-          held = false;
-          scrollRef?.scrollToEnd({ animated: true });
-        }}
-        onShowSecret={() => void showSecret()}
-        onFollowDock={followDock}
-        onPickStartPrompt={(prompt) => {
-          composer.setText(prompt);
-          draftManager.edit(currentDraftScope(), prompt);
-          focusComposer();
-        }}
-        suggestions={suggestions}
-        composer={composer}
-        composerPlaceholder={composerPlaceholder}
-        voice={voice}
-        talk={talk}
-        canTalk={canTalk}
-        canSend={canSend}
-        isRunningNow={isRunningNow}
-        composerSingleRow={composerSingleRow}
-        question={question}
-        cardShown={cardShown}
-        onClearCardShown={() => cardShown.set(null)}
-        draft={draft}
-        leaveVoice={leaveVoice}
-        taskAccount={taskAccount}
-        onSendDraft={() => void sendDraft()}
-        onAnswerWithDraft={answerWithDraft}
-      />
+      <If when={!helperView()}>
+        <SelectionCommentOverlay area={{ left: sidebarOpen() ? sidebarLaidWidth() : 0, width: paneWidth() }} />
+
+        <If when={starting()}>
+          <StartPage
+            projectName={activeView().kind === "project" ? (currentProject()?.name ?? t("convPane.thisProjectFallback")) : null}
+            lift={dockLift()}
+            dockHeight={composerHeight()}
+            suggestions={startSuggestions({
+              todos: activeTodos(),
+              projectId: activeView().kind === "project" ? (currentProject()?.id ?? null) : null,
+              hasRepo: Boolean(currentProject()?.repoKind || currentProject()?.githubRepo || currentProject()?.localPath),
+            })}
+            onPick={(suggestion) => {
+              if ("open" in suggestion) return openTask(suggestion.open);
+              composer.setText(suggestion.prompt);
+              draftManager.edit(currentDraftScope(), suggestion.prompt);
+              focusComposer();
+            }}
+          />
+        </If>
+        <ComposerSuggestionPanel suggestions={suggestions} width={boxWidth()} bottom={dockLift() + composerHeight() + 2} room={paneHeight()} />
+        <LatestButton
+          shown={farFromLatest()}
+          bottom={composerHeight() + 8}
+          onPress={() => {
+            pinned = true;
+            held = false;
+            scrollRef?.scrollToEnd({ animated: true });
+          }}
+        >
+          <If when={secretAbove() ? secretWanted() : null}>
+            {(card) => (
+              <FloatingSurface preset="capsule">
+                <Button
+                  testID="secret-jump"
+                  onPress={() => void showSecret()}
+                  class="h-[34px] flex-row items-center gap-2 rounded-full pl-3 pr-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                >
+                  <Icon name="key" size={16} tone="fg" />
+                  <Text class="text-[13px] text-foreground">{t("convPane.missingSecret", { title: secretTitle(card()) })}</Text>
+                  <Icon name="arrow-up" size={12} tone="muted" />
+                </Button>
+              </FloatingSurface>
+            )}
+          </If>
+        </LatestButton>
+        <View
+          onLayout={(e) => followDock(e.bounds.size.height)}
+          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
+          class={`pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
+        >
+          <View
+            class={`w-full self-center ${boxWidth()}`}
+            onLayout={(e) => composerWidth.set(e.bounds.size.width)}
+          >
+            <If when={voice.fallback()}>
+              {(fb) => (
+                <View class="pb-2">
+                  <VoiceFallbackNotice
+                    fallback={fb()}
+                    onUseSystem={voice.useSystemSpeech}
+                    onCancel={voice.dismissFallback}
+                  />
+                </View>
+              )}
+            </If>
+            <If when={cardShown()}>
+              {(session) => (
+                <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
+                  <View class="pb-2">
+                    <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
+                  </View>
+                </Reveal>
+              )}
+            </If>
+            <If
+              when={isPhone && voice.active() && !talk.active()}
+              else={
+            <View
+              class="w-full"
+              style={isPhone && suggestions.activeKey() === "command" ? { borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: "rgba(214, 104, 72, 0.5)" } : undefined}
+            >
+            <SharedComposerShell
+              testID="composer-bar"
+              inputTestID="composer-input"
+              sendTestID="composer-send-btn"
+              stopTestID="composer-stop-btn"
+              micTestID="composer-mic-btn"
+              talkTestID="composer-talk-btn"
+              surfaceRef={(r) => {
+                composerBarRef = r;
+              }}
+              session={composer}
+              placeholder={composerPlaceholder()}
+              onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+              voice={voice}
+              talk={talk}
+              canTalk={canTalk()}
+              canSend={canSend()}
+              busy={sendingMessage()}
+              running={isRunningNow()}
+              singleRow={composerSingleRow()}
+              hideSend={question() !== null}
+              stopLabel={t("convPane.stopRun")}
+              onSend={() => void sendDraft()}
+              onStop={() => void stopActiveRun()}
+              header={
+                <>
+                  <ComposerQuoteChip />
+                  <If when={pendingAttachments().length > 0}>
+                    <PendingAttachments files={pendingAttachments()} />
+                  </If>
+                </>
+              }
+              leading={
+                <ComposerPlusMenu
+                  quiet={question() !== null}
+                  popupWidth={composerWidth()}
+                  composer={() => composerBarRef}
+                  leave={leaveVoice()}
+                />
+              }
+              controls={
+                <If when={!question()}>
+                  <ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} />
+                  <If when={conversationContext()}>
+                    {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                  </If>
+                </If>
+              }
+              trailing={
+                <If when={question()}>
+                  {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
+                </If>
+              }
+            />
+            </View>
+              }
+            >
+              <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
+            </If>
+          </View>
+        </View>
+      </If>
       <FileDropOverlay active={fileDropActive()} />
     </View>
   );
