@@ -115,13 +115,14 @@ export function createComposerEditor(
   };
 }
 
-export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; minHeight?: number; class?: string; onPasteFiles: (paste: RichEditorPastedFiles) => void }) {
+export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; autoFocus?: boolean; minHeight?: number; class?: string; onPasteFiles: (paste: RichEditorPastedFiles) => void }) {
   const contentHeight = signal(LINE_PX);
   return (
     <RichEditor
       testID={props.testID}
       editor={props.session.editor}
       placeholder={props.placeholder}
+      autoFocus={props.autoFocus}
       accessibilityLabel={t("ui.composer.messageLabel")}
       onChange={props.session.sync}
       onPasteFiles={(e) => props.onPasteFiles(e.paste)}
@@ -131,7 +132,7 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       classes={{
         content: "p-0 text-[14px] leading-[22px] text-foreground",
         placeholder: "text-muted-foreground/70",
-        orderedMarker: "text-[14px] leading-[22px] text-muted-foreground",
+        orderedMarker: "font-mono text-[14px] leading-[22px] text-muted-foreground",
         bulletMarker: "text-[14px] leading-[22px] text-muted-foreground",
         nodes: { paragraph: "my-0", orderedList: LIST_CLASS, bulletList: LIST_CLASS, listItem: "my-0" },
       }}
