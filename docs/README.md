@@ -26,6 +26,7 @@ This tree is intentionally small. It documents the current system for users and 
 - `ops/nsh-windows-install.md` — native Windows app installation (unsigned / SmartScreen)
 - `security/agent-isolation.md` — agent isolation and prompt-injection threat model
 - `tla/README.md` — TLA+ formal verification models (`runtime/`, `merge-gate/`, `step-claim/`)
+- `../eval/README.md` — evaluation suites and unified `cairn eval` entrypoint
 
 ## Design
 
@@ -74,7 +75,6 @@ Architecture rules live next to the code they govern and are loaded automaticall
 - `../apps/server/AGENTS.md` — control plane invariants (data, tasks, channels, MCP)
 - `../apps/daemon/AGENTS.md` — runner invariants (machines, runtimes, accounts)
 - `../apps/nsh/AGENTS.md` — native client architecture and guidelines
-- `../apps/nsh/AGENTS.md` — native macOS client rules
 - `../infra/systemd/AGENTS.md` — host systemd unit rules
 
 ## Writing rule
