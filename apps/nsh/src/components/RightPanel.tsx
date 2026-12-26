@@ -33,6 +33,9 @@ import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../l
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
+  annotating,
+  noteTargetOf,
+  readySurfaces,
   activeTodos,
   activeView,
   activeTaskTodo,
@@ -72,7 +75,7 @@ import {
 import { ComputerLive } from "./ComputerLive";
 import { MobileLiveView } from "./MobileLiveView";
 import { OutputCard } from "./MessageAttachments";
-import { PageView } from "./LiveBlocks";
+import { AnnotatedPage } from "./AnnotatedPage";
 import { SideChatTab } from "./SideChatTab";
 import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
@@ -321,7 +324,7 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
     <If when={props.tab.outputItem}>
       {(art) => (
         <View testID="outputs-webview-container" class="flex-1">
-          <PageView testID="sandbox-webview" html={art().html} onLoad={() => loaded.set(true)} />
+          <AnnotatedPage testID="sandbox-webview" attachmentId={art().artifact.attachmentId} html={art().html} onLoad={() => loaded.set(true)} />
           <If when={!loaded()}>
             <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
               <Spinner size={18} />
@@ -755,6 +758,14 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 const TAB_ICON_ONLY_PX = 32;
 const TAB_LABEL_MIN_PX = 88;
 const TOOLBAR_ACTIONS_PX = 70;
+const TOOLBAR_ACTION_PX = 28;
+
+const annotatable = (): string | null => {
+  const id = rightOpen() ? activeRightTabObj()?.outputItem?.artifact.attachmentId : undefined;
+  return id && noteTargetOf(id) ? id : null;
+};
+
+const toolbarWidth = () => TOOLBAR_ACTIONS_PX + (annotatable() ? TOOLBAR_ACTION_PX : 0);
 const TRACK_CHROME_PX = 40;
 
 type TabDrag = { kind: "right-tab"; id: string };
@@ -880,7 +891,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
 
 export function RightToolbar(props: { width: number }) {
   const windowRightInset = () => hostWindow().titleBar().right;
-  const tabSpace = () => props.width - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
+  const tabSpace = () => props.width - 20 - windowRightInset() - toolbarWidth() - TRACK_CHROME_PX;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
   const overflow = () =>
     rightTabs().length > 1 && (rightTabs().length - 1) * TAB_ICON_ONLY_PX + TAB_LABEL_MIN_PX > tabSpace();
@@ -909,8 +920,8 @@ export function RightToolbar(props: { width: number }) {
             ...SURFACE_PRESETS.track,
             position: "absolute",
             top: 8,
-            right: 10 + windowRightInset() + TOOLBAR_ACTIONS_PX,
-            width: Math.max(0, props.width - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX),
+            right: 10 + windowRightInset() + toolbarWidth(),
+            width: Math.max(0, props.width - 20 - windowRightInset() - toolbarWidth()),
             opacity: rightSlide.fade(),
             ...rightSlide.panel(props.width),
           }}
@@ -958,6 +969,18 @@ export function RightToolbar(props: { width: number }) {
       </If>
       <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset() }}>
         <GlassPillGroup>
+          <If when={annotatable()}>
+            {(id) => (
+              <GlassIconButton
+                testID="right-annotate-btn"
+                icon="message"
+                active={annotating() === id()}
+                disabled={!readySurfaces().includes(id())}
+                accessibilityLabel={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+                onPress={() => annotating.set(annotating() === id() ? null : id())}
+              />
+            )}
+          </If>
           <If when={rightOpen()}>
             <GlassIconButton
               testID="right-expand-btn"

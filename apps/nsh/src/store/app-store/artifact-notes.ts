@@ -1,0 +1,297 @@
+import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
+import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/attachment-token";
+import { type ArtifactOfAttachment, artifactScopeOf } from "../../../../../packages/shared/src/records/artifact";
+import { type ArtifactNoteAnchor, type ArtifactNoteRecord, artifactNoteToken } from "../../../../../packages/shared/src/records/artifact-note";
+import { createArtifactNote, deleteArtifactNote, fetchArtifactNotes, fetchArtifactOf, fetchDesignPages, updateArtifactNote, uploadAttachment } from "../../api/cairn-client";
+import type { CairnArtifact, HostConfig, PendingAttachment } from "../../api/types";
+import { t } from "../../i18n";
+import { draftScopeForView } from "../../lib/composer-drafts";
+import { notePhrase } from "../../lib/note-phrase";
+import { showToast } from "../../lib/toast";
+import { dataUrlToPngBytes } from "../../lib/usage-share-card";
+import { offlineOutbox } from "./outbox";
+import { artifactSubtitle, mediaViewer, openArtifact, pageHtml, replaceOutputPreview } from "./panels";
+import { activeRightTabId, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightOpen, rightTabs, withHost } from "./state";
+
+export interface NoteTarget {
+  scopeKey: string;
+  fileName: string;
+  seq: number;
+  latest: number;
+}
+
+interface Drafted extends ArtifactNoteRecord {
+  crop?: Promise<string>;
+  error?: string;
+  home?: string;
+}
+
+export const annotating = signal<string | null>(null);
+export const noteToOpen = signal<string | null>(null);
+export const artifactNotes = signal<readonly Drafted[]>([]);
+export const readySurfaces = signal<readonly string[]>([]);
+const targets = signal<Record<string, NoteTarget | null>>({});
+const left = signal<readonly string[]>([]);
+const SAVING = "saving:";
+let made = 0;
+
+export const noteTargetOf = (attachmentId: string): NoteTarget | null => targets()[attachmentId] ?? null;
+
+export const markSurface = (attachmentId: string, ready: boolean) =>
+  readySurfaces.update((all) => (ready ? [...new Set([...all, attachmentId])] : all.filter((id) => id !== attachmentId)));
+
+const targetFrom = (found: ArtifactOfAttachment): NoteTarget => ({
+  scopeKey: artifactScopeOf(found),
+  fileName: found.fileName,
+  seq: found.versionSeq,
+  latest: found.versionCount,
+});
+
+export async function findNoteTarget(attachmentId: string): Promise<void> {
+  const host = hostConfig();
+  if (!host || attachmentId === "" || attachmentId in targets()) return;
+  try {
+    const artifact = await fetchArtifactOf(host, attachmentId);
+    const found = artifact.kind === "page" || artifact.kind === "image" ? targetFrom(artifact) : null;
+    if (hostConfig() === host) targets.update((all) => ({ ...all, [attachmentId]: found }));
+  } catch {
+    if (hostConfig() === host) targets.update((all) => ({ ...all, [attachmentId]: null }));
+  }
+}
+
+const keyOf = (note: ArtifactNoteRecord) => parseAttachmentTokenLines(note.token)[0]?.key ?? "";
+
+const statusOf = (note: Drafted): ArtifactNoteRecord["status"] => (note.status === "draft" && left().includes(note.id) ? "sent" : note.status);
+
+export const notesOn = (target: NoteTarget): Drafted[] =>
+  artifactNotes()
+    .filter((note) => note.scopeKey === target.scopeKey && note.fileName === target.fileName)
+    .map((note) => ({ ...note, status: statusOf(note) }));
+
+const waitsHere = (note: Drafted): boolean => {
+  if (statusOf(note) !== "draft") return false;
+  const view = activeView();
+  if (note.home) return note.home === draftScopeForView(view);
+  return note.scopeKey === (view.kind === "worker" ? view.todoId : `thread:${currentConversationId()}`);
+};
+
+export const nextNoteNumber = (target: NoteTarget): number =>
+  1 + Math.max(0, ...artifactNotes().filter(waitsHere).map((n) => n.n), ...notesOn(target).filter((n) => n.status !== "handled").map((n) => n.n));
+
+function tileOf(note: Drafted): PendingAttachment {
+  const ref = parseAttachmentTokenLines(note.token)[0];
+  return {
+    id: note.id,
+    fileName: note.fileName,
+    mimeType: "image/png",
+    sizeBytes: 0,
+    uploading: note.id.startsWith(SAVING) && !note.error,
+    ...(note.error ? { error: note.error } : {}),
+    ...(ref ? { token: artifactNoteToken(note, ref.key), key: ref.key, attachmentId: ref.attachmentId } : {}),
+    note: { id: note.id, n: note.n, body: note.body, place: notePhrase(note.anchor) },
+  };
+}
+
+const waitingTiles = computed(() => {
+  const queued = offlineOutbox().map((item) => item.content).join("\n");
+  return artifactNotes()
+    .filter((note) => waitsHere(note) && !(note.token && queued.includes(keyOf(note))))
+    .sort((a, b) => a.n - b.n)
+    .map(tileOf);
+});
+
+async function loadNotes(host: HostConfig, teamId: string) {
+  try {
+    const found = await fetchArtifactNotes(host, teamId);
+    if (hostConfig() !== host || !Array.isArray(found)) return;
+    const homes = new Map(artifactNotes().map((note) => [note.id, note.home]));
+    batch(() => {
+      artifactNotes.set([
+        ...found.map((note) => ({ ...note, home: homes.get(note.id) })),
+        ...artifactNotes().filter((note) => note.id.startsWith(SAVING)),
+      ]);
+      left.update((ids) => ids.filter((id) => found.some((note) => note.id === id && note.status === "draft")));
+    });
+  } catch {
+    return;
+  }
+}
+
+const THREAD = "thread:";
+
+const filesOf = (host: HostConfig, scopeKey: string): Promise<CairnArtifact[]> =>
+  (scopeKey.startsWith(THREAD)
+    ? fetchDesignPages(host, "threads", scopeKey.slice(THREAD.length), ["page", "image"])
+    : fetchDesignPages(host, "todos", scopeKey, ["page", "image"])
+  ).catch(() => []);
+
+async function followPages(host: HostConfig) {
+  const open = rightTabs().flatMap((tab) => {
+    const artifact = tab.outputItem?.artifact;
+    const target = artifact ? noteTargetOf(artifact.attachmentId) : null;
+    return artifact && target ? [{ tab, artifact, target }] : [];
+  });
+  for (const scopeKey of new Set(open.map((entry) => entry.target.scopeKey))) {
+    const pages = await filesOf(host, scopeKey);
+    for (const { tab, target } of open.filter((entry) => entry.target.scopeKey === scopeKey)) {
+      const page = pages.find((candidate) => candidate.fileName === target.fileName);
+      if (page && page.seq > target.latest) await showVersion(host, tab.id, page, scopeKey);
+    }
+  }
+}
+
+async function showVersion(host: HostConfig, tabId: string, page: CairnArtifact, scopeKey: string) {
+  const html = await pageHtml(host, page.attachmentId).catch(() => null);
+  const tab = rightTabs().find((candidate) => candidate.id === tabId);
+  if (html === null || !tab?.outputItem || hostConfig() !== host) return;
+  const before = tab.outputItem.artifact.attachmentId;
+  batch(() => {
+    targets.update((all) => ({
+      ...all,
+      [page.attachmentId]: { scopeKey, fileName: page.fileName, seq: page.seq, latest: page.seq },
+    }));
+    if (annotating() === before) annotating.set(page.attachmentId);
+    replaceOutputPreview(tabId, { artifact: page, id: page.id, title: page.fileName, subtitle: artifactSubtitle(page), html });
+  });
+}
+
+export function followArtifactNotes() {
+  effect(() => {
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId;
+    if (!host || !teamId) return;
+    untracked(() => {
+      void loadNotes(host, teamId);
+      if (!annotating()) void followPages(host);
+    });
+  });
+  effect(() => {
+    const tiles = waitingTiles();
+    untracked(() => {
+      const others = pendingAttachments().filter((file) => !file.note);
+      if (tiles.length > 0 || others.length !== pendingAttachments().length) pendingAttachments.set([...others, ...tiles]);
+    });
+  });
+  const server = computed(() => hostConfig()?.url);
+  effect(() => {
+    server();
+    cleanup(() => {
+      batch(() => {
+        artifactNotes.set([]);
+        targets.set({});
+        left.set([]);
+        annotating.set(null);
+      });
+    });
+  });
+}
+
+const patchNote = (id: string, change: Partial<Drafted>) =>
+  artifactNotes.update((all) => all.map((note) => (note.id === id ? { ...note, ...change } : note)));
+
+export async function addNote(target: NoteTarget, input: { anchor: ArtifactNoteAnchor; body: string; crop: Promise<string> }): Promise<void> {
+  made += 1;
+  const note: Drafted = {
+    id: `${SAVING}${made}`,
+    scopeKey: target.scopeKey,
+    fileName: target.fileName,
+    versionLabel: `v${target.seq}`,
+    n: nextNoteNumber(target),
+    anchor: input.anchor,
+    body: input.body,
+    token: "",
+    route: { kind: "composer" },
+    createdAt: Date.now(),
+    sentAt: null,
+    status: "draft",
+    crop: input.crop,
+    home: draftScopeForView(activeView()),
+  };
+  artifactNotes.update((all) => [...all, note]);
+  await saveNote(note.id);
+}
+
+async function saveNote(id: string): Promise<void> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const note = artifactNotes().find((candidate) => candidate.id === id);
+  if (!host || !teamId || !note?.crop) return;
+  patchNote(id, { error: undefined });
+  try {
+    const file = new File([dataUrlToPngBytes(await note.crop) as BlobPart], `note-${note.n}.png`, { type: "image/png" });
+    const { key } = await uploadAttachment(host, file, "message");
+    const current = artifactNotes().find((candidate) => candidate.id === id);
+    if (!current) return;
+    const saved = await createArtifactNote(host, teamId, {
+      scopeKey: current.scopeKey,
+      fileName: current.fileName,
+      versionLabel: current.versionLabel,
+      n: current.n,
+      anchor: current.anchor,
+      body: current.body,
+      token: artifactNoteToken(current, key),
+      route: current.route,
+    });
+    const latest = artifactNotes().find((candidate) => candidate.id === id);
+    if (!latest) return void deleteArtifactNote(host, teamId, saved.id).catch(() => {});
+    artifactNotes.update((all) => all.filter((n) => n.id !== saved.id).map((n) => (n.id === id ? { ...saved, body: latest.body, home: latest.home } : n)));
+    if (latest.body !== saved.body) await updateArtifactNote(host, teamId, saved.id, latest.body);
+  } catch (err) {
+    patchNote(id, { error: errorText(err) });
+  }
+}
+
+export async function changeNote(id: string, body: string): Promise<void> {
+  const before = artifactNotes().find((note) => note.id === id)?.body;
+  patchNote(id, { body });
+  if (id.startsWith(SAVING) || before === undefined) return;
+  const kept = await withHost(t("annotate.saveFailed"), (host, teamId) => updateArtifactNote(host, teamId, id, body));
+  if (!kept) patchNote(id, { body: before });
+}
+
+export async function removeNote(id: string): Promise<void> {
+  const note = artifactNotes().find((candidate) => candidate.id === id);
+  artifactNotes.update((all) => all.filter((candidate) => candidate.id !== id));
+  if (!note || id.startsWith(SAVING)) return;
+  const gone = await withHost(t("annotate.removeFailed"), (host, teamId) => deleteArtifactNote(host, teamId, id));
+  if (!gone) artifactNotes.update((all) => [...all, note]);
+}
+
+export const retryNote = (id: string): Promise<void> => saveNote(id);
+
+export function notesLeft(ids: readonly string[]) {
+  batch(() => {
+    left.update((before) => [...new Set([...before, ...ids])]);
+    annotating.set(null);
+  });
+}
+
+export async function openNote(id: string): Promise<void> {
+  const note = artifactNotes().find((candidate) => candidate.id === id);
+  const host = hostConfig();
+  if (!note || !host) return;
+  const shows = (attachmentId: string) => {
+    const target = noteTargetOf(attachmentId);
+    return target?.scopeKey === note.scopeKey && target.fileName === note.fileName;
+  };
+  const tab = rightTabs().find((candidate) => candidate.outputItem && shows(candidate.outputItem.artifact.attachmentId));
+  if (tab?.outputItem) {
+    batch(() => {
+      activeRightTabId.set(tab.id);
+      rightOpen.set(true);
+      annotating.set(tab.outputItem!.artifact.attachmentId);
+      noteToOpen.set(id);
+    });
+    return;
+  }
+  const known = (await filesOf(host, note.scopeKey)).find((file) => file.fileName === note.fileName)?.attachmentId;
+  if (!known) return void showToast(t("storePanels.previewFailed"));
+  await findNoteTarget(known);
+  const ext = note.fileName.split(".").at(-1)?.toLowerCase() ?? "";
+  if (/^html?$/.test(ext)) await openArtifact({ id: known, attachmentId: known, fileName: note.fileName, seq: noteTargetOf(known)?.seq ?? 0 });
+  else mediaViewer.set({ items: [{ kind: "image", key: known, attachmentId: known, label: note.fileName, mime: `image/${ext === "jpg" ? "jpeg" : ext}` }], index: 0 });
+  batch(() => {
+    annotating.set(known);
+    noteToOpen.set(id);
+  });
+}

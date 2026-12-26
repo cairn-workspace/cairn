@@ -1,4 +1,5 @@
-import { colorScheme, openUrl, signal, Text, token, View, WebView } from "nsh";
+import { colorScheme, openUrl, signal, Text, token, View, WebView, type WebViewRef } from "nsh";
+import { ANNOTATE_LAYER } from "../lib/annotate-page";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { type Drawing, diagramDocument, drawDiagram, fitDrawing } from "../lib/diagram";
@@ -23,6 +24,9 @@ export function PageView(props: {
   onHeight?: (height: number) => void;
   onLoad?: () => void;
   bare?: boolean;
+  annotatable?: boolean;
+  pageRef?: (page: WebViewRef) => void;
+  onAnnotate?: (data: string) => void;
 }) {
   return (
     <View class={`flex-1 ${props.bare ? "" : "bg-white"}`}>
@@ -33,13 +37,15 @@ export function PageView(props: {
         incognito
         scrollable={props.scrollable}
         injectedJavaScriptBeforeContentLoaded={OUTPUT_PREVIEW_BRIDGE}
-        injectedJavaScript={props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
+        injectedJavaScript={props.annotatable ? ANNOTATE_LAYER : props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
+        ref={(page: WebViewRef) => props.pageRef?.(page)}
         onLoad={() => props.onLoad?.()}
         onMessage={(e) => {
           const height = measuredPageHeight(e.data);
           if (height !== null) return props.onHeight?.(height);
           const url = outputPreviewLinkFromMessage(e.data);
-          if (url) void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
+          if (!url) return props.onAnnotate?.(e.data);
+          void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
         }}
         class="flex-1"
       />

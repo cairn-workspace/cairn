@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   artifactNoteAnchorSchema,
+  artifactNoteToken,
   artifactNoteUpdateSchema,
   formatArtifactNoteBundle,
+  parseArtifactNoteLabel,
+  parseAttachmentTokenLines,
 } from '../src/index.js';
 
 describe('artifact-note native anchors and bundle formatting', () => {
@@ -78,5 +81,58 @@ describe('artifact-note native anchors and bundle formatting', () => {
       'hero.png (v2) [region 10%,20% 50%x25%]: Tighten padding around the CTA',
     );
     expect(bundle).toContain('spec.md [lines 5-8]: Clarify timeout units');
+  });
+});
+
+describe('the one line a note travels as', () => {
+  const heading = {
+    kind: 'element' as const,
+    selector: 'body > header > h1',
+    elementId: '',
+    label: 'h1',
+    name: '',
+    text: '结算页: 改版 [二] · 说明',
+    state: [],
+  };
+
+  it('stays one attachment line and gives the words back', () => {
+    const token = artifactNoteToken(
+      {
+        n: 2,
+        fileName: '说明.html',
+        versionLabel: 'v3',
+        anchor: heading,
+        body: '小一号\n别 [换行]: 好吗',
+      },
+      'team/crop.png',
+    );
+    const refs = parseAttachmentTokenLines(token);
+    expect(refs).toHaveLength(1);
+    expect(refs[0]?.key).toBe('team/crop.png');
+    expect(refs[0]?.label).toContain('at body > header > h1');
+    expect(parseArtifactNoteLabel(refs[0]?.label ?? '')).toEqual({
+      n: 2,
+      body: '小一号 别 (换行): 好吗',
+    });
+  });
+
+  it('names a place on a picture without brackets', () => {
+    const token = artifactNoteToken(
+      {
+        n: 1,
+        fileName: 'poster.png',
+        versionLabel: null,
+        anchor: { kind: 'region', x: 0.1, y: 0.2, width: 0.4, height: 0.3 },
+        body: 'darker',
+      },
+      'team/crop.png',
+    );
+    expect(token).toBe(
+      '![Note 1 · poster.png · (region 10%,20% 40%x30%): darker](attachment:team/crop.png)',
+    );
+  });
+
+  it('leaves the name of an ordinary picture alone', () => {
+    expect(parseArtifactNoteLabel('Note 1.png')).toBeNull();
   });
 });

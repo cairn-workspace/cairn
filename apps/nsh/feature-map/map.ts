@@ -250,7 +250,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "panel-outputs", title: "右侧面板 → 成果", after: "task", enter: [{ key: "alt+shift+mod+o" }], shows: "output-type",
-    use: "Pages, pictures, videos and files made in this conversation. A page opens in its own tab.", code: ["src/components/RightPanel.tsx", "src/lib/outputs.ts"],
+    use: "Pages, pictures, videos and files made in this conversation. A page opens in its own tab. `right-annotate-btn` (`media-viewer-annotate` for a picture) lets you click a place and write what should change; the note waits above the composer and goes with the next message.", code: ["src/components/RightPanel.tsx", "src/components/AnnotatedPage.tsx", "src/components/NoteParts.tsx", "src/lib/annotate-page.ts", "src/lib/outputs.ts"],
   },
   {
     id: "panel-computers", title: "右侧面板 → 远程桌面与浏览器", enter: [{ key: "alt+shift+mod+c" }], shows: "computer-machine-m1",
