@@ -28,6 +28,11 @@ enum Source {
     Device(#[expect(dead_code, reason = "recording stops when it drops")] Stream),
     #[cfg(target_os = "macos")]
     EchoCancelled(crate::echo::EchoCancelled),
+    #[cfg(target_os = "windows")]
+    EchoCancelled(
+        #[expect(dead_code, reason = "recording stops when it drops")]
+        crate::echo_windows::EchoCancelled,
+    ),
 }
 
 struct Recording {
@@ -108,6 +113,11 @@ impl Heard {
         self.mute(false);
     }
 
+    #[cfg(test)]
+    pub fn take_pcm_len(&self) -> usize {
+        self.pcm.len()
+    }
+
     fn write(&mut self, sample: f64) {
         let value = (sample.clamp(-1.0, 1.0) * f64::from(i16::MAX)).round() as i16;
         self.pcm.extend_from_slice(&value.to_le_bytes());
@@ -149,7 +159,12 @@ fn start_echo_cancelled() -> Option<Source> {
     crate::echo::EchoCancelled::start().map(Source::EchoCancelled)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn start_echo_cancelled() -> Option<Source> {
+    crate::echo_windows::EchoCancelled::start().map(Source::EchoCancelled)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn start_echo_cancelled() -> Option<Source> {
     None
 }
