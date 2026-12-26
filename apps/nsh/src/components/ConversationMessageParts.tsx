@@ -20,7 +20,9 @@ import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { draftScopeForView } from "../lib/composer-drafts";
 import { createReplyUiActions } from "../lib/reply-ui/cairn-host";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
-import { activeView } from "../store/app-store";
+import { activeView, selectView, traceLocale } from "../store/app-store";
+import { type TaskOrigin } from "../lib/task-origin";
+import { coordinatorFallbackTitle } from "../lib/trace-text";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
 import { approvalCard } from "../lib/approval";
@@ -35,7 +37,7 @@ import {
 } from "../store/app-store";
 import { openTask } from "../ui/task-menu";
 import { CopyButton, MessageActions } from "../ui/copy-button";
-import { Icon, ModelMark } from "../ui/icons";
+import { CairnMark, Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
@@ -251,6 +253,71 @@ export function AssistantReply(props: {
   );
 }
 
+export function CoordinatorMessage(props: {
+  text: string;
+  at?: string | number | null;
+  findKey?: string;
+  origin?: TaskOrigin | null;
+  isFirstOrigin?: boolean;
+}) {
+  const originLabel = () =>
+    traceText().fromConversation(props.origin?.title ?? coordinatorFallbackTitle(traceLocale()));
+  return (
+    <View testID="coordinator-message" class="group w-full max-w-[85%] flex-row items-start gap-2">
+      <View testID="coordinator-message-icon" class="shrink-0 pt-2">
+        <CairnMark size={16} tone="muted" />
+      </View>
+      <View class="min-w-0 flex-1 items-start gap-1">
+        <View
+          style={{ borderCurve: "continuous" }}
+          class="max-w-full rounded-[12px] border-[0.5px] border-hairline bg-foreground/[0.035] px-3 py-2 gap-1.5"
+        >
+          <If
+            when={props.origin}
+            else={
+              <Text
+                testID="coordinator-message-origin"
+                class="text-[12px] font-medium text-muted-foreground"
+                style={{ numberOfLines: 1 }}
+              >
+                {originLabel()}
+              </Text>
+            }
+          >
+            {(origin) => (
+              <Button
+                testID={props.isFirstOrigin ? "task-origin-link" : "coordinator-message-origin"}
+                onPress={() => selectView(origin().view)}
+                class="self-start flex-row items-center gap-1 rounded px-1 -ml-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+              >
+                <Text class="text-[12px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {originLabel()}
+                </Text>
+                <Icon name="arrow-left" size={12} tone="muted" />
+              </Button>
+            )}
+          </If>
+          <FindableText
+            findKey={props.findKey}
+            plain={userWords(props.text)}
+            class={`${READING} ${TEXT_SELECTION_CLASS} text-foreground/85`}
+          />
+        </View>
+        <If when={props.text.trim().length > 0}>
+          <MessageActions
+            testID="copy-coordinator-message"
+            text={() => userWords(props.text)}
+            label={traceText().copyMessage}
+            copiedLabel={traceText().copied}
+            time={formatMessageTime(props.at)}
+            class="-ml-1.5"
+          />
+        </If>
+      </View>
+    </View>
+  );
+}
+
 export function OarRecordRow(props: {
   item: TraceItem;
   dedupImageNames?: ReadonlySet<string>;
@@ -259,12 +326,26 @@ export function OarRecordRow(props: {
   groupedPrev?: boolean;
   groupedNext?: boolean;
   hideFooter?: boolean;
+  isCoordinator?: boolean;
+  coordinatorOrigin?: TaskOrigin | null;
+  isFirstOrigin?: boolean;
 }) {
   const it = () => props.item;
+  const isCoord = () => it().kind === "user" && Boolean(props.isCoordinator);
 
   return (
-    <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user"}>
+    <View class={it().kind === "user" && !isCoord() ? "items-end" : "items-start gap-2 w-full"}>
+      <If when={isCoord()}>
+        <CoordinatorMessage
+          text={it().text}
+          at={it().at}
+          findKey={it().key}
+          origin={props.coordinatorOrigin}
+          isFirstOrigin={props.isFirstOrigin}
+        />
+      </If>
+
+      <If when={it().kind === "user" && !isCoord()}>
         <UserBubble
           text={it().text}
           at={it().at}

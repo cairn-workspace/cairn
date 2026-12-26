@@ -11,15 +11,62 @@ export type WorkStepIcon =
   | "globe"
   | "sparkles";
 
+const MCP_BRAND_NAMES: Record<string, string> = {
+  github: "GitHub",
+  gitlab: "GitLab",
+  linear: "Linear",
+  notion: "Notion",
+  slack: "Slack",
+  figma: "Figma",
+  jira: "Jira",
+  postgres: "Postgres",
+  postgresql: "PostgreSQL",
+  sqlite: "SQLite",
+  mysql: "MySQL",
+  supabase: "Supabase",
+  sentry: "Sentry",
+  vercel: "Vercel",
+  cloudflare: "Cloudflare",
+  mcp: "MCP",
+  api: "API",
+  url: "URL",
+  id: "ID",
+  pr: "PR",
+  db: "DB",
+  sql: "SQL",
+  html: "HTML",
+  json: "JSON",
+  css: "CSS",
+};
+
+function humanizeToken(raw: string): string {
+  const spaced = raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim();
+  if (!spaced) return raw;
+  return spaced
+    .split(/\s+/)
+    .map((word) => {
+      const lower = word.toLowerCase();
+      return MCP_BRAND_NAMES[lower] ?? `${lower[0]!.toUpperCase()}${lower.slice(1)}`;
+    })
+    .join(" ");
+}
+
+export function describeMcpTool(server: string, toolName: string): [string, WorkStepIcon] {
+  return [`${humanizeToken(server)} · ${humanizeToken(toolName)}`, "plug"];
+}
+
 export function describeTool(name: string): [string, WorkStepIcon] {
   const trimmed = name.trim();
   const lower = trimmed.toLowerCase();
   if (lower.startsWith("mcp__cairn__")) {
     return describeTool(trimmed.slice("mcp__cairn__".length));
   }
-  const mcpMatch = /^(?:mcp|connector)__([^_][^]*?)__(.+)$/i.exec(trimmed);
+  const mcpMatch = /^(?:mcp__|connector__?)([a-z0-9-]+)__(.+)$/i.exec(trimmed);
   if (mcpMatch) {
-    return [`${mcpMatch[1]} · ${mcpMatch[2]}`, "plug"];
+    return describeMcpTool(mcpMatch[1]!, mcpMatch[2]!);
   }
   switch (lower) {
     case "bash":

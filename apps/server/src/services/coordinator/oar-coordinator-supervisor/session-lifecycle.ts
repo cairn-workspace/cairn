@@ -94,6 +94,7 @@ export function mountMcpServers(
       ? { githubAppIdentity: state.deps.githubAppIdentity }
       : {}),
     ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+    ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
     ...(state.deps.skillsDir !== undefined ? { skillsDir: state.deps.skillsDir } : {}),
     attachmentsDir: state.deps.attachmentsDir,
     ...(state.deps.reposDir !== undefined ? { reposDir: state.deps.reposDir } : {}),

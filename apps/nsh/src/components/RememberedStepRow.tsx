@@ -12,6 +12,7 @@ import { loadMemories, memories, removeMemory, traceLocale } from "../store/app-
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { TYPE } from "../ui/typography-tokens";
+import { StepExpandCard } from "./StepExpandCard";
 
 async function undoRememberedMemory(meta: RememberedMemoryMeta): Promise<boolean> {
   let targetId = resolveRememberedMemoryId(meta, memories());
@@ -110,16 +111,18 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
         open={open()}
         reveal
         content={
-          <View class="ml-6 mb-2 rounded-[10px] bg-foreground/[0.055] px-3 py-2 gap-1">
-            <If when={Boolean(meta()?.path)}>
-              <Text class="font-mono text-[11px] text-muted-foreground/75" style={{ numberOfLines: 1 }}>
-                {meta()?.path}
+          <StepExpandCard testID="work-remembered-card" class="mb-2">
+            <View class="rounded-md bg-background/55 px-3 py-1.5 gap-1">
+              <If when={Boolean(meta()?.path)}>
+                <Text class="font-mono text-[12px] text-muted-foreground/75" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
+                  {meta()?.path}
+                </Text>
+              </If>
+              <Text class="text-[13px] leading-[20px] text-foreground">
+                {meta()?.preview || s().input || s().detail}
               </Text>
-            </If>
-            <Text class="text-[13px] leading-[20px] text-muted-foreground">
-              {meta()?.preview || s().input || s().detail}
-            </Text>
-          </View>
+            </View>
+          </StepExpandCard>
         }
       >
         <View />

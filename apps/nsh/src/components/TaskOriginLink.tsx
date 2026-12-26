@@ -29,10 +29,11 @@ export function TaskFirstRequestMeta(props: {
   origin: () => TaskOrigin | null;
   branch: () => string | null;
   show: () => boolean;
+  hideOrigin?: () => boolean;
 }) {
   return (
     <>
-      <If when={props.show() ? props.origin() : null}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
+      <If when={props.show() && !props.hideOrigin?.() ? props.origin() : null}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
       <If when={props.show() ? props.branch() : null}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
     </>
   );

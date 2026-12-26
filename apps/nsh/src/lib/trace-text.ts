@@ -50,6 +50,9 @@ const en = {
   rememberedUndo: "Undo",
   rememberedUndoing: "Undoing…",
   rememberedUndone: "Undone",
+  viewImage: (name: string) => `View ${name}`,
+  viewedImages: (total: number) => `Viewed ${plural(total, "image")}`,
+  viewedImagesDeduped: (total: number, hidden: number) => `Viewed ${plural(total, "image")} (${hidden} not shown inline)`,
   tools: {} as Record<string, string>,
   activity: {
     dispatch_task: "Dispatching a task",
@@ -121,6 +124,9 @@ const zh: typeof en = {
   rememberedUndo: "撤销",
   rememberedUndoing: "正在撤销…",
   rememberedUndone: "已撤销",
+  viewImage: (name) => `查看 ${name}`,
+  viewedImages: (total) => `查看了 ${total} 张图片`,
+  viewedImagesDeduped: (total, hidden) => `查看了 ${total} 张图片（另有 ${hidden} 张未在正文展示）`,
   tools: {
     "Run Command": "运行命令",
     Search: "搜索",

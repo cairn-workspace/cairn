@@ -224,13 +224,13 @@ test("every runtime's file tools name what they did and to which file", () => {
     ["编辑", "apps/web/src/app.css"],
     ["写入", "notes.md"],
     ["上传附件", "r.html"],
-    ["list_issues", ""],
+    ["Linear · List Issues", ""],
     ["读取", "…/steps/73/media_0.png"],
   ]);
   expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
   expect(steps?.[1].detail).toBe("");
   expect(steps?.[2].input).toBe("notes.md\nhello");
-  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和list_issues");
+  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和Linear · List Issues");
 });
 
 test("a write cut short by the record limit still reads as a file, not as broken JSON", () => {
@@ -489,7 +489,9 @@ test("resolveTraceLocale normalizes BCP-47 English locales and describeTool form
   expect(resolveTraceLocale("en-GB")).toBe("en");
   expect(resolveTraceLocale("zh-CN")).toBe("zh");
   expect(resolveTraceLocale(undefined)).toBe("zh");
-  expect(describeTool("mcp__github__create_issue")).toEqual(["github · create_issue", "plug"]);
+  expect(describeTool("mcp__github__create_issue")).toEqual(["GitHub · Create Issue", "plug"]);
+  expect(describeTool("connector_linear__list_issues")).toEqual(["Linear · List Issues", "plug"]);
+  expect(describeTool("connector__notion__search_pages")).toEqual(["Notion · Search Pages", "plug"]);
   expect(describeTool("mcp__cairn__dispatch_task")).toEqual(["Dispatch Worker", "git-branch"]);
   expect(describeTool("memory_write")).toEqual(["Remembered", "sparkles"]);
 });

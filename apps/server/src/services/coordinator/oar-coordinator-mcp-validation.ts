@@ -96,6 +96,7 @@ export interface CoordinatorMcpDeps {
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
   readonly dataDir?: string;
+  readonly homeDir?: string;
   readonly skillsDir?: string;
   readonly agentId?: string;
   readonly teamId: string;
@@ -565,7 +566,7 @@ export function buildCoordinatorDispatchDeps(deps: CoordinatorMcpDeps): OarWorke
     ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
     ...quotaWaitDispatchPorts({
       db: deps.db,
-      homeDir: deps.dataDir ?? '.',
+      homeDir: deps.homeDir ?? deps.dataDir ?? '.',
       dataDir: deps.dataDir,
       oarStreamStore: deps.store,
       machineHub: deps.machineHub,

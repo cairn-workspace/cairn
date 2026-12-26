@@ -17,7 +17,7 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
+import { describeMcpTool, describeTool, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
 import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, taskCheckoutBranch };
 
@@ -82,6 +82,7 @@ export interface TraceItem {
   steps?: WorkStep[];
   at?: number;
   state?: "active" | "stopped" | "failed";
+  sender?: "coordinator" | "owner";
   approval?: ApprovalAsk;
 }
 export function obj(x: unknown): Data {
@@ -178,6 +179,22 @@ function dispatchInput(title: string, a: Data): string | undefined {
   return [heading, meta, body ? clipDispatchText(body) : ""].filter(Boolean).join("\n");
 }
 
+function mcpInput(a: Data): string | undefined {
+  const entries = Object.entries(a).filter(([, v]) => v !== undefined && v !== null && v !== "");
+  if (entries.length === 0) return undefined;
+  return entries
+    .map(([key, value]) => {
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        return `${key}: ${String(value)}`;
+      }
+      if (Array.isArray(value) && value.every((item) => typeof item !== "object" || item === null)) {
+        return `${key}: ${value.map((item) => String(item)).join(", ")}`;
+      }
+      return `${key}: ${JSON.stringify(value)}`;
+    })
+    .join("\n");
+}
+
 const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
 
 function tool(
@@ -191,7 +208,7 @@ function tool(
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
   const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
-  const { name, arguments: input } = calledTool(
+  const { name, server, arguments: input } = calledTool(
     rawName,
     decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
   );
@@ -206,7 +223,7 @@ function tool(
     const diff = obj(output.find(isDiff));
     a.path = str(obj(diff.value ?? diff).path);
   }
-  const [title, icon] = describeTool(name);
+  const [title, icon] = server ? describeMcpTool(server, name) : describeTool(name);
   let s = ref ? calls.get(ref) : undefined;
   if (!s) {
     s = { key: ref || key, kind: "tool", title, detail: "", icon };
@@ -254,9 +271,15 @@ function tool(
   }
   if (input != null && displayRaw(input) !== "{}") {
     const raw = displayRaw(input);
-    const formatted = fileInput(s.title, a) ?? askedInput(a) ?? dispatchInput(s.title, a);
+    const formatted =
+      fileInput(s.title, a) ??
+      askedInput(a) ??
+      dispatchInput(s.title, a) ??
+      (server ? mcpInput(a) : undefined);
     s.input = formatted ?? raw;
-    if (s.title === "Dispatch Worker" && formatted && formatted !== raw) s.copyInput = raw;
+    if ((s.title === "Dispatch Worker" || Boolean(server)) && formatted && formatted !== raw) {
+      s.copyInput = raw;
+    }
   }
   if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.title === "Run Command" });
   const status = str(p.status, p.stage, p.result);
@@ -287,16 +310,32 @@ function tool(
   }
   return s;
 }
-export function calledTool(name: string, input: unknown): { name: string; arguments: unknown } {
+export function calledTool(
+  name: string,
+  input: unknown,
+): { name: string; server?: string; arguments: unknown } {
   const call = unwrapCairnToolCall({ name, arguments: input });
   if (call.name === "DeferExecuteTool") {
     const deferred = obj(call.arguments);
     return str(deferred.toolName) ? calledTool(str(deferred.toolName), deferred.params) : call;
   }
-  if (call.name !== "call_mcp_tool") return call;
-  const wrapped = obj(call.arguments);
-  const inner = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
-  return inner ? { name: inner, arguments: wrapped.Arguments ?? wrapped.arguments } : call;
+  if (call.name === "call_mcp_tool") {
+    const wrapped = obj(call.arguments);
+    const inner = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
+    const server = str(wrapped.ServerName, wrapped.serverName, wrapped.server_name) || undefined;
+    return inner
+      ? {
+          name: inner,
+          ...(server ? { server } : {}),
+          arguments: wrapped.Arguments ?? wrapped.arguments,
+        }
+      : call;
+  }
+  const mcpMatch = /^(?:mcp__|connector__?)([a-z0-9-]+)__(.+)$/i.exec(call.name.trim());
+  if (mcpMatch && mcpMatch[1]!.toLowerCase() !== "cairn") {
+    return { name: mcpMatch[2]!, server: mcpMatch[1]!, arguments: call.arguments };
+  }
+  return call;
 }
 
 const OWNER_ASK = new RegExp(`^\\s*(\\*\\*|\`)?${NEEDS_OWNER_LABEL}(?:\\s*[:：]\\s*(\\*\\*|\`)?|(\\*\\*|\`)\\s*[:：])\\s*`);
@@ -526,11 +565,17 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      const sender =
+        rec.kind === "user" &&
+        (str(p.origin) === "coordinator" || str(p.clientMessageId).startsWith("steer-followup-"))
+          ? ("coordinator" as const)
+          : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
+        ...(sender ? { sender } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });

@@ -918,6 +918,7 @@ export async function appendFollowupToParkedOfflineSession(
           payload: {
             text: body.text,
             clientMessageId,
+            ...(origin === 'coordinator' ? { origin: 'coordinator' } : {}),
           },
         },
       ],

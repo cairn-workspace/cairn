@@ -4,8 +4,6 @@ import {
   askOarBtw,
   askTodoBtw,
   type BtwSideQuestionResult,
-  fetchTodoRecap,
-  type TaskThreadRecapRecord,
 } from "../../api/btw-and-recap";
 import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
@@ -45,10 +43,8 @@ export interface BtwCardEntry {
 }
 
 export const btwCards = signal<Record<string, BtwCardEntry | undefined>>({});
-export const taskRecaps = signal<Record<string, TaskThreadRecapRecord | undefined>>({});
 
 let nextBtwSeq = 1;
-const recapInFlight = new Map<string, Promise<void>>();
 
 export function btwCardFor(scope: string): BtwCardEntry | null {
   return btwCards()[scope] ?? null;
@@ -212,30 +208,4 @@ export async function askBtwForScope(scope: string, question: string): Promise<b
     return askBtwForTaskThread(scope.slice("todo:".length), question);
   }
   return askBtwForConversation(scope, question);
-}
-
-export function taskRecapOf(todoId: string): TaskThreadRecapRecord | null {
-  return taskRecaps()[todoId] ?? null;
-}
-
-export async function loadTaskThreadRecap(todoId: string): Promise<void> {
-  const host = hostConfig();
-  if (!host) return;
-  const key = `${host.url}|${todoId}`;
-  const existing = recapInFlight.get(key);
-  if (existing) return existing;
-  const promise = (async () => {
-    try {
-      const recap = await fetchTodoRecap(host, todoId);
-      if (recap && typeof recap.summary === "string" && recap.summary.trim() !== "") {
-        taskRecaps.update((all) => ({ ...all, [todoId]: recap }));
-      }
-    } catch {
-      return;
-    } finally {
-      recapInFlight.delete(key);
-    }
-  })();
-  recapInFlight.set(key, promise);
-  return promise;
 }
