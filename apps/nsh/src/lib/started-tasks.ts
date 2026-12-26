@@ -11,6 +11,15 @@ export interface PlacedTasks {
   calls: Set<string>;
 }
 
+const startedBy = (msg: CairnMessage): string | null => {
+  if (!isStoredCall(msg)) return null;
+  const call = obj(obj(msg.content).call);
+  if (call.isError === true || !TASK_TOOLS.has(calledTool(str(call.name), call.arguments).name)) return null;
+  return str(obj(toolResultValue(call.result)).id) || null;
+};
+
+export const startedIn = (messages: readonly CairnMessage[]): string[] => messages.flatMap((msg) => startedBy(msg) ?? []);
+
 export function placeStartedTasks(messages: CairnMessage[], todos: CairnTodo[], folded: ReadonlySet<string>): PlacedTasks {
   const known = new Map(todos.filter((t) => !t.archivedAt).map((t) => [t.id, t]));
   const before = new Map<string, CairnTodo[]>();
@@ -23,9 +32,7 @@ export function placeStartedTasks(messages: CairnMessage[], todos: CairnTodo[], 
       waiting = [];
       continue;
     }
-    const call = obj(obj(msg.content).call);
-    if (call.isError === true || !TASK_TOOLS.has(calledTool(str(call.name), call.arguments).name)) continue;
-    const todo = known.get(str(obj(toolResultValue(call.result)).id));
+    const todo = known.get(startedBy(msg) ?? "");
     if (!todo) continue;
     known.delete(todo.id);
     waiting.push(todo);

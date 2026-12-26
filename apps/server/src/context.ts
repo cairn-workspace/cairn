@@ -24,6 +24,7 @@ import type { EnrollmentEntry } from './services/machines/machine-enrollment.js'
 import type { MachineWakeHub } from './services/machines/machine-wake-hub.js';
 import type { ManualShellGateway } from './services/machines/manual-shell-gateway.js';
 import type { DiscoveredLanHost } from './services/machines/mdns.js';
+import type { MobileBridgeService } from './services/machines/mobile-bridge-service.js';
 import type { RunnerBootstrap } from './services/machines/runner-bootstrap.js';
 import type { RunnerUpdateOrchestrator } from './services/machines/runner-update-orchestrator.js';
 import type { ServerAccountsManager } from './services/machines/server-host-accounts.js';
@@ -71,6 +72,7 @@ export interface AppContext {
   db: Db;
   hub: TeamStreamHub;
   machineHub: MachineWakeHub;
+  mobileBridge?: MobileBridgeService;
   runnerUpdateOrchestrator?: RunnerUpdateOrchestrator;
   convHub?: ConversationStreamHub;
   secretBox: KeySecretBox;

@@ -13,6 +13,7 @@ import { registerTokenAuth } from './lib/token-auth.js';
 import { createDiagnosticsRoutes, DIAGNOSTICS_ERRORS_PATH } from './routes/diagnostics.js';
 import { createRoutes } from './routes/index.js';
 import { createMachineRoutes, registerMachineAuth } from './routes/machine.js';
+import { createMobileRoutes } from './routes/mobile.js';
 import { createPreviewRoutes } from './routes/preview.js';
 import { createRemoteRoutes } from './routes/remote.js';
 import { createRunnerInstallRoutes } from './routes/runner-install.js';
@@ -35,7 +36,8 @@ export function createApiRoutes(ctx: AppContext, diagnostics?: ErrorDiagnosticsR
     .route('/', createRoutes(ctx))
     .route('/', createDiagnosticsRoutes(ring))
     .route('/', createMachineRoutes(ctx))
-    .route('/', createRemoteRoutes(ctx));
+    .route('/', createRemoteRoutes(ctx))
+    .route('/', createMobileRoutes(ctx));
 }
 
 export type AppType = ReturnType<typeof createApiRoutes>;

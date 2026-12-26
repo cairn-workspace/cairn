@@ -16,7 +16,9 @@ const PIN_RADIUS = 12;
 
 type Editing = { rect: PageRect } & ({ pick: string; anchor: ArtifactNoteAnchor; note?: undefined } | { note: string; pick?: undefined });
 
-export function AnnotatedPage(props: { testID: string; attachmentId: string; html: string; picture?: boolean; onLoad?: () => void }) {
+type Shown = { html: string; url?: undefined } | { url: string; html?: undefined };
+
+export function AnnotatedPage(props: { testID: string; attachmentId: string; picture?: boolean; onPage?: (page: WebViewRef) => void; onLoad?: () => void } & Shown) {
   let page: WebViewRef | undefined;
   let frame: ViewRef | undefined;
   const loaded = signal(false);
@@ -151,11 +153,13 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; htm
       <PageView
         testID={props.testID}
         html={props.html}
+        url={props.url}
         bare={props.picture}
         scrollable={props.picture ? false : undefined}
         annotatable
         pageRef={(r) => {
           page = r;
+          props.onPage?.(r);
         }}
         onAnnotate={receive}
         onLoad={() => {

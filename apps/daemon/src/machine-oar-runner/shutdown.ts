@@ -4,6 +4,7 @@ import type { MachineToolService } from '../machine-tools/service.js';
 import type { MobileBridge } from '../mobile/mobile-bridge.js';
 import type { PtySessionManager } from '../pty/pty-session-manager.js';
 import type { OarWorkerMachineStreamHandle } from '../runtime/oar/worker-stream.js';
+import type { TaskApps } from '../task-apps.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import type { PresenceController } from './presence.js';
 import type { OarMachineRunnerHandle, OarRunnerSelfUpdateWiring } from './types.js';
@@ -21,6 +22,7 @@ export function createRunnerLifecycle(options: {
   readonly portAllocator: WorkspacePortAllocator;
   readonly keepAwakeStop: () => void;
   readonly ptySessions: PtySessionManager;
+  readonly taskApps: TaskApps;
   readonly desktop: DesktopController;
   readonly mobileBridge?: MobileBridge;
   readonly machineTools: MachineToolService;
@@ -77,6 +79,7 @@ export function createRunnerLifecycle(options: {
             .catch(() => {});
         }
         await options.stream.dispose();
+        await options.taskApps.dispose();
         options.portAllocator.releaseAll();
         options.keepAwakeStop();
         if (selfUpdateExitCode !== null && options.selfUpdate?.updater.shouldKeepTerminals()) {

@@ -91,6 +91,8 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
       unarchive: <T = unknown>(todoId: string) => call<T>('todos.unarchive', { todoId }),
       resume: <T = { userResumeAt: number | null }>(todoId: string, resume: boolean) =>
         call<T>('todos.resume', { todoId, resume }),
+      app: <T = unknown>(todoId: string, act: string) => call<T>('todos.app', { todoId, act }),
+      appOutput: <T = unknown>(todoId: string) => call<T>('todos.app-output', { todoId }),
       stopAndDone: <T = unknown>(todoId: string) => call<T>('todos.stop-and-done', { todoId }),
       delete: <T = unknown>(todoId: string) => call<T>('todos.delete', { todoId }),
       orchestrate: <T = unknown>(todoId: string) => call<T>('todos.orchestrate', { todoId }),
@@ -190,6 +192,10 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
     },
     voice: {
       status: <T = unknown>(teamId: string) => call<T>('voice.status', { teamId }),
+    },
+    github: {
+      repos: <T = unknown>(opts?: { teamId?: string; q?: string }) =>
+        call<T>('github.repos', opts ?? {}),
     },
   };
 }

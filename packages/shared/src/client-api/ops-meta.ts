@@ -446,4 +446,34 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     },
     buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/voice/speak`,
   },
+  {
+    id: 'github.repos',
+    domain: 'github',
+    action: 'repos',
+    method: 'GET',
+    routeTemplate: '/api/github/repos',
+    summary: 'List GitHub repositories accessible to the connected team account.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
+    params: {
+      teamId: {
+        in: 'query',
+        type: 'string',
+        required: false,
+        cliFlag: 'team',
+        description: 'Team ID',
+      },
+      q: {
+        in: 'query',
+        type: 'string',
+        required: false,
+        cliFlag: 'query',
+        description: 'Optional case-insensitive substring filter',
+      },
+    },
+    buildPath: (input) =>
+      appendQuery('/api/github/repos', [
+        ['teamId', input.teamId === undefined ? undefined : String(input.teamId)],
+        ['q', input.q === undefined ? undefined : String(input.q)],
+      ]),
+  },
 ];

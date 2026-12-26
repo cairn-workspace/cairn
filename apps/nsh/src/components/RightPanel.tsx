@@ -34,8 +34,11 @@ import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
   annotating,
+  appNoteId,
   noteTargetOf,
   readySurfaces,
+  runsHere,
+  taskAppOf,
   activeTodos,
   activeView,
   activeTaskTodo,
@@ -76,6 +79,7 @@ import { ComputerLive } from "./ComputerLive";
 import { MobileLiveView } from "./MobileLiveView";
 import { OutputCard } from "./MessageAttachments";
 import { AnnotatedPage } from "./AnnotatedPage";
+import { appMenu, TaskAppCard, TaskAppTab } from "./TaskApp";
 import { SideChatTab } from "./SideChatTab";
 import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
@@ -117,6 +121,7 @@ function tabIconName(kind: RightPanelTabKind): string {
     case "tasks": return "layers";
     case "outputs": return "box";
     case "browser":
+    case "app":
     case "output-preview": return "globe";
     case "computers":
     case "computer-live": return "monitor";
@@ -310,7 +315,12 @@ function OutputsTab() {
       <View class="gap-4" onLayout={(e) => width.set(Math.round(e.bounds.size.width))}>
         <Each of={width() > 0 ? shown() : []} key={(o) => o.key}>
           {(output) => (
-            <OutputCard output={output()} among={shown()} width={Math.min(width(), 460)} thumbnail={thumbnails().has(output().key)} />
+            <If
+              when={output().todoId}
+              else={<OutputCard output={output()} among={shown()} width={Math.min(width(), 460)} thumbnail={thumbnails().has(output().key)} />}
+            >
+              {(todoId) => <TaskAppCard todoId={todoId()} width={Math.min(width(), 460)} />}
+            </If>
           )}
         </Each>
       </View>
@@ -760,12 +770,18 @@ const TAB_LABEL_MIN_PX = 88;
 const TOOLBAR_ACTIONS_PX = 70;
 const TOOLBAR_ACTION_PX = 28;
 
+const runningApp = (): string | null => {
+  const tab = rightOpen() ? activeRightTabObj() : null;
+  const app = tab?.kind === "app" && tab.todoId ? taskAppOf(tab.todoId) : null;
+  return app?.status === "running" && runsHere(app) ? tab!.todoId! : null;
+};
+
 const annotatable = (): string | null => {
-  const id = rightOpen() ? activeRightTabObj()?.outputItem?.artifact.attachmentId : undefined;
+  const id = runningApp() ? appNoteId(runningApp()!) : rightOpen() ? activeRightTabObj()?.outputItem?.artifact.attachmentId : undefined;
   return id && noteTargetOf(id) ? id : null;
 };
 
-const toolbarWidth = () => TOOLBAR_ACTIONS_PX + (annotatable() ? TOOLBAR_ACTION_PX : 0);
+const toolbarWidth = () => TOOLBAR_ACTIONS_PX + (annotatable() ? TOOLBAR_ACTION_PX : 0) + (runningApp() ? TOOLBAR_ACTION_PX : 0);
 const TRACK_CHROME_PX = 40;
 
 type TabDrag = { kind: "right-tab"; id: string };
@@ -981,6 +997,9 @@ export function RightToolbar(props: { width: number }) {
               />
             )}
           </If>
+          <If when={runningApp()}>
+            {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} menu={() => appMenu(id())} />}
+          </If>
           <If when={rightOpen()}>
             <GlassIconButton
               testID="right-expand-btn"
@@ -1007,6 +1026,7 @@ export function RightTabBody(props: { tab: RightPanelTab }) {
   if (kind === "new-tab") return <NewTabPage />;
   if (kind === "tasks") return <TasksTab />;
   if (kind === "outputs") return <OutputsTab />;
+  if (kind === "app") return props.tab.todoId ? <TaskAppTab todoId={props.tab.todoId} /> : null;
   if (kind === "output-preview") return <OutputPreviewTab tab={props.tab} />;
   if (kind === "browser") return <BrowserTab />;
   if (kind === "computers") return <ComputersTab />;

@@ -1,3 +1,4 @@
+import type { TaskApp } from "../../../../packages/shared/src/records/task-app";
 import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/git-settings";
 import type { ComputerRecord as SharedComputerRecord } from "../../../../packages/shared/src/protocol/computer";
 import type { PendingMachineEnrollment } from "../../../../packages/shared/src/protocol/machine-wire";
@@ -20,6 +21,10 @@ import type {
   MachineTtsModel,
   MachineVendorAccounts as SharedMachineVendorAccounts,
 } from "../../../../packages/shared/src/records/machine-capabilities";
+import type {
+  GithubReposResponse,
+  GithubRepoSummary,
+} from "../../../../packages/shared/src/records/github";
 import type {
   ProjectBranchesResponse,
   ProjectRepository,
@@ -65,7 +70,7 @@ export interface CairnUser {
   avatarUrl?: string | null;
 }
 
-export type { MachineWorktree, ProjectBranchesResponse, ProjectRepository };
+export type { GithubReposResponse, GithubRepoSummary, MachineWorktree, ProjectBranchesResponse, ProjectRepository };
 
 export type GitSettings = Omit<SharedGitSettings, "autoArchiveMerged"> & { autoArchiveMerged?: boolean };
 
@@ -143,6 +148,7 @@ export interface CairnTodo {
   sourceRef?: string | null;
   execution?: CairnTodoExecution | null;
   ship?: TaskShip | null;
+  app?: TaskApp | null;
   mergeConflict?: TaskMergeConflict | null;
   waitingOn?: TodoWaitingOn | null;
   quotaWait?: QuotaWait | null;
@@ -457,6 +463,7 @@ export type RightTabId = "tasks" | "outputs" | "browser" | "computers" | "termin
 export type RightPanelTabKind =
   | RightTabId
   | "output-preview"
+  | "app"
   | "computer-live"
   | "mobile-live"
   | "new-tab"

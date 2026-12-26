@@ -229,6 +229,7 @@ export {
   SERVER_HOST_ID,
   serverAccountHost,
   loadServerAccounts,
+  refreshAllAccountLogins,
   switchMachineAccount,
   removeMachine,
   checkMachineRuntimeUpdates,
@@ -300,6 +301,7 @@ export {
   removeAutomation,
   runAutomation,
   addApp,
+  connectGithubAccount,
   connectLocalMcp,
   submitComposioKey,
   loginApp,
@@ -342,6 +344,7 @@ export {
   renameSidebarGroup,
   dissolveSidebarGroup,
   loadProjectBranches,
+  loadGithubRepos,
   updateProjectBaseBranch,
   openProjectSettings,
   updateProjectGitSettings,
@@ -385,7 +388,17 @@ export {
   disconnectComputer,
   launchComputerScreen,
   openMobileLiveTab,
+  openTaskApp,
 } from "./app-store/panels";
+export {
+  actOnApp,
+  appNoteId,
+  fixApp,
+  followTaskApps,
+  runsHere,
+  taskAppOf,
+  tryApp,
+} from "./app-store/task-apps";
 export {
   addNote,
   annotating,

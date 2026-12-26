@@ -24,6 +24,7 @@ export const enUSLibWorkspace: Record<keyof typeof zhCNLibWorkspace, string> = {
   "notify.watchdog_flag": "Task may be stuck",
   "notify.bodyWithSnippet": "{headline}: {snippet}",
 
+  "outputs.type.app": "App",
   "outputs.type.page": "Web page",
   "outputs.type.image": "Image",
   "outputs.type.video": "Video",

@@ -8,6 +8,7 @@ import {
   type MachineAccountSyncEventBody,
   type MachineAntigravityUsageProbeResult,
   type MachineAntigravityVerifyBody,
+  type MachineAppOutputReply,
   type MachineBrowserSecretsResponse,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
@@ -53,6 +54,7 @@ import {
   type StreamCreateSessionResponse,
   streamAppendResponseSchema,
   streamCreateSessionResponseSchema,
+  type TaskAppsReportBody,
   TEAM_STREAM_PING_INTERVAL_MS,
 } from '@cairn/shared';
 import { type DeviceKey, type DeviceProof, proveDeviceKey } from '@cairn/shared/runner-credential';
@@ -674,6 +676,21 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', `/api/machine/worktrees/remove/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportTaskApps(body: TaskAppsReportBody, signal?: AbortSignal): Promise<unknown> {
+    return this.request('POST', MACHINE_API_ROUTES.apps, { body, ...(signal ? { signal } : {}) });
+  }
+
+  async appOutputReply(
+    requestId: string,
+    body: MachineAppOutputReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', machineApiPath.appOutput(requestId), {
       body,
       ...(signal ? { signal } : {}),
     });

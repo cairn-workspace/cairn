@@ -66,6 +66,7 @@ import {
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
+import { TaskApps } from './task-apps.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
 import { isScratchDir } from './workspace/paths.js';
@@ -98,6 +99,12 @@ export async function connectOarMachineRunner(
         spawnChild(command, args, spawnOptions) as unknown as ReturnType<CaffeinateSpawn>),
   });
   const portAllocator = options.portAllocator ?? new WorkspacePortAllocator();
+  const taskApps = new TaskApps({
+    home: options.paths.home,
+    ports: portAllocator,
+    report: (body) => authenticated.client.reportTaskApps(body, options.signal),
+    log: (line) => options.logger.machine(line),
+  });
   let isServerShutdown = () => false;
   const { reclaimFinishedWorkspaces, diskGuard } = createWorkspaceReclaimer({
     workspaces,
@@ -108,6 +115,7 @@ export async function connectOarMachineRunner(
     logger: options.logger,
     activeSessionIds,
     portAllocator,
+    taskApps,
     isServerShutdown: () => isServerShutdown(),
     ...(options.measureDisk !== undefined ? { measureDisk: options.measureDisk } : {}),
     ...(options.diskFloorMb !== undefined ? { diskFloorMb: options.diskFloorMb } : {}),
@@ -169,6 +177,7 @@ export async function connectOarMachineRunner(
     authHeader: authenticated.authHeader,
     client: authenticated.client,
     desktop,
+    taskApps,
     machineTools: options.machineTools,
     accounts,
     accountProber,
@@ -587,6 +596,7 @@ export async function connectOarMachineRunner(
     log: (line) => options.logger.wake(line),
     onHello: (connectionId) => {
       presence.handleHello(connectionId);
+      taskApps.reportAll();
       handlers.refreshWorktrees();
     },
     onDisconnected: presence.handleDisconnected,
@@ -615,6 +625,7 @@ export async function connectOarMachineRunner(
     portAllocator,
     keepAwakeStop: () => keepAwake.stop(),
     ptySessions: handlers.ptySessions,
+    taskApps,
     desktop,
     mobileBridge,
     machineTools: options.machineTools,
