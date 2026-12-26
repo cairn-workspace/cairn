@@ -40,6 +40,7 @@ test("project can be renamed in place via context menu and cancelled with Escape
   await app.type("project-rename-input-p1", "nebula");
   await app.keyboard.press("enter");
   await app.waitFor("text:nebula");
+  await app.screenshot("dist/nsh-screenshots/sidebar-7223-project-renamed.png").catch(() => undefined);
   expect(
     app.requests().some((r) => r.method === "PATCH" && r.url.includes("/api/projects/p1")),
   ).toBe(true);
@@ -63,7 +64,7 @@ test("project can move to a new group typed in place, and groups can be renamed 
   await app.type("group-rename-input-新分组", "核心");
   await app.keyboard.press("enter");
   await app.waitFor("project-group-核心");
-  await app.screenshot("sidebar-6667-groups.png").catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/sidebar-7223-groups.png").catch(() => undefined);
 
   await app.rightClick("project-group-核心");
   await app.chooseMenuItem("重命名");
