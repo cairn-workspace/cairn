@@ -9,7 +9,7 @@ import {
   reconcileOpeningWorkerSessions,
   syncOarWorkerTodoStatus,
 } from '../src/services/oar/worker-todo-sync-lifecycle.js';
-import { bootServer, type TestServer, seedResearchProject } from './helpers.js';
+import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {

@@ -5,7 +5,11 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
+import {
+  MIGRATIONS_FOLDER,
+  migrateDatabase,
+  registerStepWriterGeneration,
+} from '../src/db/client.js';
 
 describe('#1513 build provenance and human feedback', () => {
   test('upgrades an existing build without losing its data', () => {
@@ -35,7 +39,7 @@ describe('#1513 build provenance and human feedback', () => {
       sqlite.exec(
         "INSERT INTO build (id, todoId, withPlan, triggerSource, createdAt) VALUES ('legacy-build', 'legacy-todo', 1, 'user', 123)",
       );
-      migrate(drizzle(sqlite), { migrationsFolder: MIGRATIONS_FOLDER });
+      migrateDatabase(drizzle(sqlite), sqlite);
       expect(sqlite.prepare('SELECT id, createdAt, baseSha, harnessHash FROM build').all()).toEqual(
         [{ id: 'legacy-build', createdAt: 123, baseSha: null, harnessHash: null }],
       );

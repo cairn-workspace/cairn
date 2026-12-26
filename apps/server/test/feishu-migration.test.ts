@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { MIGRATIONS_FOLDER } from '../src/db/client.js';
+import { MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { migrateUpTo } from './migrate-helpers.js';
 
@@ -104,7 +104,7 @@ test.each(['fresh', 'empty upgrade', 'configured upgrade'])(
           : retainedTables.map(({ table, columns }) =>
               sqlite.prepare(`SELECT ${columns} FROM ${table}`).all(),
             );
-      migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      migrateDatabase(db, sqlite);
       expect(
         sqlite.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'feishu_binding%'").all(),
       ).toEqual([]);
@@ -115,7 +115,7 @@ test.each(['fresh', 'empty upgrade', 'configured upgrade'])(
           ),
         ).toEqual(before);
       const migrations = sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get();
-      migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+      migrateDatabase(db, sqlite);
       expect(sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get()).toEqual(
         migrations,
       );

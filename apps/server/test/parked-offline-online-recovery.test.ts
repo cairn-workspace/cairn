@@ -18,8 +18,8 @@ import {
   insertMachine,
   machineHeaders,
   machineToken,
-  type TestServer,
   seedResearchProject,
+  type TestServer,
 } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

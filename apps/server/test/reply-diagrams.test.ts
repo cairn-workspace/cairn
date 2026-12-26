@@ -9,7 +9,13 @@ import { settleCoordinatorTurn } from '../src/services/oar/agent-turn-kernel.js'
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
 import { backfillReplyDiagrams } from '../src/services/tasks/reply-diagrams.js';
-import { bootServer, insertMachine, seedRoute, type TestServer, seedResearchProject } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  seedResearchProject,
+  seedRoute,
+  type TestServer,
+} from './helpers.js';
 
 const FLOW = ['flowchart TD', '  A[收到需求] --> B[执行机]', '  B --> C[部署]'].join('\n');
 const SEQUENCE = [

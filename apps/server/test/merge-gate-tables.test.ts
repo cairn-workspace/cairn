@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { type Db, MIGRATIONS_FOLDER } from '../src/db/client.js';
+import { type Db, MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
@@ -226,7 +226,7 @@ describe('F1 / F16 legacy db upgrade: a db from main catches up on this migratio
     const upgraded = new Database(dbPath);
     upgraded.pragma('foreign_keys = ON');
     allowStepWrites(upgraded);
-    migrate(drizzle(upgraded), { migrationsFolder: MIGRATIONS_FOLDER });
+    migrateDatabase(drizzle(upgraded), upgraded);
     expect(tableNames(upgraded).sort()).toEqual([...GATE_TABLES].sort());
     expect(upgraded.prepare('SELECT id, todoId FROM build').all()).toEqual([
       { id: ids.build, todoId: ids.todo },
@@ -654,7 +654,7 @@ describe('F17 / F18 / F19 gate rows are deleted only with the build', () => {
     migrate(db, { migrationsFolder: migrationsUpTo(journal, index + 1) });
     const a = seedBuild(sqlite, seedTeam(sqlite), 'a');
     seedGateRows(sqlite, a.build, a.step, { policy: '{}' });
-    migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    migrateDatabase(db, sqlite);
     expect(
       sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get(),
       '之后的迁移全部跑了',

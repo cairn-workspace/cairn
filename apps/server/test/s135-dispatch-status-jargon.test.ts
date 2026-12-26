@@ -8,7 +8,7 @@ import {
   describeSteerOutcome,
   describeStopOutcome,
 } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { bootServer, insertMachine, type TestServer, seedResearchProject } from './helpers.js';
+import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
