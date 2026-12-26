@@ -18,6 +18,7 @@ import { enqueueOptimisticMutation, flushMutationOutboxForHost, hydrateMutationO
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
+import { pickAttachmentViaNativeBridge } from "../../mobile/phone-bridge";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
@@ -1389,9 +1390,12 @@ export async function uploadPastedFiles(paste: { files: readonly { name: string;
 
 export async function pickAndUploadFiles() {
   try {
-    const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_ATTACHMENT_BYTES });
-    for (const item of picked) if (item.status === "tooLarge" || !item.file) showToast(t("storeSessions.pickedTooLarge", { name: item.name }));
-    await Promise.all(picked.flatMap((item) => (item.status !== "tooLarge" && item.file ? [uploadPickedFile(item.file)] : [])));
+    const { items } = await pickAttachmentViaNativeBridge("files", {
+      pickFiles: (opts) => Picker.pickFiles(opts),
+      maxFileBytes: MAX_ATTACHMENT_BYTES,
+    });
+    for (const item of items) if (item.status === "tooLarge" || !item.file) showToast(t("storeSessions.pickedTooLarge", { name: item.name ?? "" }));
+    await Promise.all(items.flatMap((item) => (item.status !== "tooLarge" && item.file ? [uploadPickedFile(item.file)] : [])));
   } catch (err) {
     showToast(t("storeSessions.pickFileFailed", { message: errorText(err) }));
   }
@@ -1399,8 +1403,12 @@ export async function pickAndUploadFiles() {
 
 export async function pickAndUploadImages() {
   try {
-    const picked = await Picker.pickImages({ multiple: true, maxDimension: 2560 });
-    await Promise.all(picked.map((item) => uploadPickedFile(item.file)));
+    const { items } = await pickAttachmentViaNativeBridge("images", {
+      pickImages: (opts) => Picker.pickImages(opts),
+      pickFiles: (opts) => Picker.pickFiles(opts),
+      maxFileBytes: MAX_ATTACHMENT_BYTES,
+    });
+    await Promise.all(items.flatMap((item) => (item.status !== "tooLarge" && item.file ? [uploadPickedFile(item.file)] : [])));
   } catch (err) {
     showToast(t("storeSessions.pickImageFailed", { message: errorText(err) }));
   }

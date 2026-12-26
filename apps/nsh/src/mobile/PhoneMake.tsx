@@ -1,7 +1,7 @@
 import { STORAGE_KEYS } from "../lib/storage-keys";
 import { Clipboard, colorScheme, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Share } from "nsh-extra";
+import { shareViaNativeBridge } from "./phone-bridge";
 import { focusComposer } from "../components/ConversationComposer";
 import { openOutput } from "../components/MessageAttachments";
 import { t } from "../i18n";
@@ -68,15 +68,14 @@ async function shareOutputItem(output: Output) {
     : output.name.includes(".")
       ? output.name.slice(output.name.lastIndexOf(".") + 1)
       : "html";
+  let files: string[] | undefined;
   if (host && output.attachmentId) {
     try {
-      const path = await localCopyOf(host, { attachmentId: output.attachmentId, label: output.name, ext });
-      await Share.show({ files: [path] });
-      return;
+      files = [await localCopyOf(host, { attachmentId: output.attachmentId, label: output.name, ext })];
     } catch {}
   }
-  void Clipboard.writeText(shareUrlForOutput(output));
-  showToast(t("phoneMake.copiedLink"));
+  const result = await shareViaNativeBridge({ title: output.name, url: shareUrlForOutput(output), files });
+  if (result.via === "clipboard-fallback") showToast(t("phoneMake.copiedLink"));
 }
 
 function openMoreMenu(item: MakeArtifactItem) {
