@@ -118,6 +118,10 @@ test('only the registry directories and the gate script are protected, matched b
     'apps/server/src/prompts/coordinator-wakes.ts',
     'apps/server/src/services/coordinator/coordinator-inputs.ts',
     'apps/server/src/services/oar/oar-control-plane-hooks.ts',
+    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'packages/oar-runtime/src/mcp-tool-economy.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
   ]) {
     assert.equal(isPromptApprovalPath(path), true, path);
   }
@@ -131,6 +135,22 @@ test('only the registry directories and the gate script are protected, matched b
     'scripts/gates/prompt-approval-gate.test.mjs',
   ]) {
     assert.equal(isPromptApprovalPath(path), false, path);
+  }
+});
+
+test('coordinator tool-surface and antigravity login/probe lifecycle paths require the approved label', () => {
+  for (const path of [
+    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'packages/oar-runtime/src/mcp-tool-economy.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
+  ]) {
+    assert.equal(evaluatePromptApproval({ changedFiles: [path], labels: [] }).ok, false, path);
+    assert.equal(
+      evaluatePromptApproval({ changedFiles: [path], labels: [APPROVAL_LABEL] }).ok,
+      true,
+      path,
+    );
   }
 });
 
