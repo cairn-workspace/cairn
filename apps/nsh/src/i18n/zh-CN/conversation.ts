@@ -98,6 +98,11 @@ export const zhCNConversation = {
   "convMenu.openProject": "打开所属项目",
 
   "convParts.copy": "复制",
+  "convParts.copied": "已复制",
+  "convParts.details": "详情",
+  "convParts.hideDetails": "收起",
+  "convParts.diagnosticTitle": "错误详情",
+  "convParts.elapsedSeconds": "{seconds}\u00a0秒",
   "convParts.quote": "引用追问",
   "convParts.switchedTo": "已切换到 {label}",
   "convParts.swapModel": "换模型",

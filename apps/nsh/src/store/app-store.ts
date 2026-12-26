@@ -283,6 +283,8 @@ export {
 export type { ConnectedApp } from "./app-store/connected-apps";
 export {
   openSettings,
+  setSettingsSection,
+  loadLastSettingsSection,
   openAddProviderSettings,
   openMachineSettings,
   openSkillSettings,
