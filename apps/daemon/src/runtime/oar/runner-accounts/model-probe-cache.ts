@@ -95,6 +95,13 @@ export async function probeAccountModels(input: {
     return { state, reason };
   }
   const availableInst = input.availableInst;
+  const cacheKey = `${input.accountId}:${input.identity ?? ''}`;
+  const fingerprint =
+    input.vendor === 'antigravity' ? (antigravityBinaryFingerprint(availableInst) ?? '') : '';
+  const scopeKey =
+    input.vendor === 'antigravity' && fingerprint !== ''
+      ? `account:${input.accountId}:${fingerprint}`
+      : `account:${input.accountId}`;
   const modelsRaw = await input.withTimeout(
     singleFlightRuntimeProbe(
       input.runtime,
@@ -104,7 +111,11 @@ export async function probeAccountModels(input: {
           env: input.probeEnv,
           timeoutMs: input.probeTimeoutMs,
         }),
-      { scopeKey: `account:${input.accountId}`, maxInFlightMs: input.probeTimeoutMs },
+      {
+        scopeKey,
+        forceRefresh: input.forceRefresh,
+        maxInFlightMs: input.probeTimeoutMs,
+      },
     ).catch((error: unknown) => {
       input.probeFailures.push(error);
       return input.isAuthRejection(error) ? { kind: 'unauthorized' as const } : null;
@@ -112,9 +123,6 @@ export async function probeAccountModels(input: {
     input.probeTimeoutMs,
     null,
   );
-  const cacheKey = `${input.accountId}:${input.identity ?? ''}`;
-  const fingerprint =
-    input.vendor === 'antigravity' ? (antigravityBinaryFingerprint(availableInst) ?? '') : '';
   if (modelsRaw !== null && modelsRaw !== undefined) {
     if (Array.isArray(modelsRaw)) {
       if (modelsRaw.length === 0) {
