@@ -59,6 +59,7 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
   await app.waitFor("selection-comment-input");
   const pill = app.layout("selection-comment")!;
   const singleSend = app.layout("selection-comment-send")!;
+  expect(app.shows("selection-comment-close")).toBe(false);
   expect(Math.round(pill.height)).toBe(38);
   expect(Math.round(singleSend.width)).toBe(28);
   expect(Math.round(singleSend.height)).toBe(28);
