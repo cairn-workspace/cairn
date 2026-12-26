@@ -17,7 +17,6 @@ import {
   type CoordinatorMcpDeps,
   findTeamProjectByIdOrName,
   resolveCoordinatorUser,
-  resolveDispatchProject,
   resolveDispatchTodoOrigin,
 } from './oar-coordinator-mcp-validation.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
@@ -126,7 +125,7 @@ export function linkWorkerTodoAndWatch(
   if (args.targetTodoId !== undefined) {
     const target = getTodo({ db: deps.db, user: resolvedUser }, args.targetTodoId);
     if (!target || target.teamId !== deps.teamId) return null;
-    const projectRow = resolveDispatchProject(deps.db, deps.teamId, target.projectId);
+    const projectRow = findTeamProjectByIdOrName(deps.db, deps.teamId, target.projectId ?? '');
     const now = nowMs();
     deps.db
       .update(todo)
@@ -172,7 +171,11 @@ export function linkWorkerTodoAndWatch(
     return linked;
   }
 
-  const projectRow = resolveDispatchProject(deps.db, deps.teamId, args.projectId ?? deps.projectId);
+  const projectRow = findTeamProjectByIdOrName(
+    deps.db,
+    deps.teamId,
+    args.projectId ?? deps.projectId ?? '',
+  );
   const resolvedProjectId = projectRow?.id ?? null;
 
   const hub = deps.hub ?? new TeamStreamHub();
@@ -278,7 +281,7 @@ export function recordTodoWithoutStarting(
   const projectRow =
     rawProjectId !== undefined
       ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
-      : resolveDispatchProject(deps.db, deps.teamId, undefined);
+      : undefined;
   if (rawProjectId !== undefined && !projectRow) throw notFound(`project ${rawProjectId}`);
   const resolvedUser = resolveCoordinatorUser(deps);
   const hub = deps.hub ?? new TeamStreamHub();

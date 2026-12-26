@@ -195,23 +195,6 @@ export function findTeamProjectByIdOrName(db: Db, teamId: string, requested: str
   return rows.find((row) => row.name.trim().toLowerCase() === lower);
 }
 
-export function resolveDispatchProject(
-  db: Db,
-  teamId: string,
-  requestedProjectId: string | null | undefined,
-) {
-  if (requestedProjectId) {
-    const matched = findTeamProjectByIdOrName(db, teamId, requestedProjectId);
-    if (matched) return matched;
-  }
-  return db
-    .select()
-    .from(project)
-    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
-    .orderBy(asc(project.id))
-    .get();
-}
-
 export function extractChiefMessageText(content: unknown, fallback: string): string {
   if (typeof content === 'string') {
     return content.trim().length > 0 ? content : fallback;

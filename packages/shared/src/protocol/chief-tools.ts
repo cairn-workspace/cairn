@@ -186,7 +186,7 @@ export const DISPATCH_TASK_TOOL: RemoteToolDef = {
         "Absolute working directory on the Runner. Omit to use the target project's local workspace path, or /tmp when it has none, so host checks work without inventing a path.",
       ),
       projectId: str(
-        'Project id. Omit for a projectless research task in the team research project.',
+        'Project id. Omit when the work belongs to none of the projects; never pick an unrelated one.',
       ),
       machineId: str(
         'Runner machine id from machines. Omit for the team default Runner or the sole connected online Runner.',
