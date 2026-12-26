@@ -1,7 +1,9 @@
 import { expect, test } from "nsh/test";
 import { fetchBootstrapIfChanged, fetchTodoDetail } from "../src/api/http";
-import type { CairnTodo, HostConfig } from "../src/api/types";
+import type { CairnBootstrap, CairnTodo, HostConfig } from "../src/api/types";
 import { detailOf, withTodoDetail } from "../src/lib/todo-detail";
+import { hostCacheKey, readCachedBootstrap, writeCachedBootstrap } from "../src/lib/offline-cache";
+import { activeTodos, bootstrapData, ensureTodoDetail, hostConfig, todoDetails } from "../src/store/app-store";
 
 const host: HostConfig = { id: "h1", name: "cairn.test", url: "https://cairn.test", token: "token", source: "manual" };
 
@@ -77,4 +79,78 @@ test("a detail of another version is left out", () => {
 
 test("a record without a version is not a detail", () => {
   expect(detailOf({ id: "todo-1", title: "t", spec: "正文" })).toBe(null);
+});
+
+function setSnapshot(v: number) {
+  bootstrapData.set({
+    teamId: "team-1",
+    projects: [],
+    chiefThreads: [],
+    machines: [],
+    todos: [{ id: "todo-1", title: "t", spec: "", v }],
+  } as unknown as CairnBootstrap);
+}
+
+function seedSnapshot(v: number) {
+  hostConfig.set(host);
+  todoDetails.set({});
+  setSnapshot(v);
+}
+
+test("an opened task asks once and fills its trimmed spec", async () => {
+  seedSnapshot(4);
+  const stub = withFetch(() => ({ status: 200, body: { id: "todo-1", title: "t", spec: "正文", v: 4 } }));
+  try {
+    await Promise.all([ensureTodoDetail("todo-1"), ensureTodoDetail("todo-1")]);
+    expect(stub.asked.length).toBe(1);
+    expect(activeTodos()[0]?.spec).toBe("正文");
+    await ensureTodoDetail("todo-1");
+    expect(stub.asked.length).toBe(1);
+  } finally {
+    stub.restore();
+  }
+});
+
+test("a newer snapshot version drops the old spec and asks again", async () => {
+  seedSnapshot(4);
+  let ver = 4;
+  const stub = withFetch(() => ({ status: 200, body: { id: "todo-1", title: "t", spec: "正文" + String(ver), v: ver } }));
+  try {
+    await ensureTodoDetail("todo-1");
+    ver = 5;
+    setSnapshot(5);
+    expect(activeTodos()[0]?.spec).toBe("");
+    await ensureTodoDetail("todo-1");
+    expect(stub.asked.length).toBe(2);
+    expect(activeTodos()[0]?.spec).toBe("正文5");
+  } finally {
+    stub.restore();
+  }
+});
+
+test("a fetched detail is kept for the next start", async () => {
+  seedSnapshot(4);
+  const cacheKey = hostCacheKey(host);
+  const snapshot = bootstrapData();
+  if (snapshot === null) throw new Error("expected a snapshot");
+  await writeCachedBootstrap(cacheKey, snapshot);
+  const stub = withFetch(() => ({ status: 200, body: { id: "todo-1", title: "t", spec: "正文", v: 4 } }));
+  try {
+    await ensureTodoDetail("todo-1");
+    const restored = await readCachedBootstrap(cacheKey);
+    expect(restored?.todos[0]?.spec).toBe("正文");
+  } finally {
+    stub.restore();
+  }
+});
+
+test("a failed ask leaves the trimmed spec alone", async () => {
+  seedSnapshot(4);
+  const stub = withFetch(() => ({ status: 500, body: {} }));
+  try {
+    await ensureTodoDetail("todo-1");
+    expect(activeTodos()[0]?.spec).toBe("");
+  } finally {
+    stub.restore();
+  }
 });
