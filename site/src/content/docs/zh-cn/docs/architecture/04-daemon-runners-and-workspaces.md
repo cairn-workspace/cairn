@@ -47,6 +47,4 @@ flowchart TD
 
 ## 相关决策
 
-- [ADR-0001: 坚持 Git Worktree + CoW，不引入 LayerFS](/zh-cn/docs/adr/0001-git-worktree-and-cow-over-layerfs/)
-- [ADR-0004: 纯出站执行机 WebSocket 协议](/zh-cn/docs/adr/0004-outbound-only-runner-websocket/)
 - [05. OAR 运行时与 Harness 边界](/zh-cn/docs/architecture/05-oar-runtime-and-harnesses/)

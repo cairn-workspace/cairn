@@ -48,6 +48,5 @@ CI 静态护栏：
 
 ## 相关决策
 
-- [ADR-0002: 用单一 OAR 运行时边界隔离上游依赖](/zh-cn/docs/adr/0002-single-oar-runtime-boundary/)
 - [06. 模型、账号、限额与路由调度](/zh-cn/docs/architecture/06-models-accounts-and-routing/)
 - [07. 存储模型、记忆、AutoDream 与技能](/zh-cn/docs/architecture/07-storage-memory-and-skills/)

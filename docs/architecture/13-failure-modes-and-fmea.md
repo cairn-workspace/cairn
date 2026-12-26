@@ -44,4 +44,3 @@ flowchart LR
 - [03. Merge Queue & Delivery Pipeline](./03-merge-queue-and-delivery.md)
 - [10. Security, Formal Verification & Operations](./10-security-verification-and-operations.md)
 - [12. Protocol Contracts, Wire Schemas & Performance Budgets](./12-protocol-contracts-and-schemas.md)
-- [ADR-0008: TLA+ Models & Ratchet CI Gates](../adr/0008-formal-tla-and-ratchet-ci-gates.md)

@@ -4,7 +4,7 @@ import { Icon } from '@astrojs/starlight/components';
 const { editUrl } = Astro.locals.starlightRoute;
 const resolvedEditUrl = editUrl
   ? String(editUrl).replace(
-      /\/edit\/main\/site\/src\/content\/docs\/docs\/(architecture|adr)\/([^/]+)\.md$/,
+      /\/edit\/main\/site\/src\/content\/docs\/docs\/(architecture)\/([^/]+)\.md$/,
       '/edit/main/docs/$1/$2.md',
     )
   : undefined;

@@ -47,4 +47,3 @@ flowchart LR
 - [03. 合并队列与交付闭环](/zh-cn/docs/architecture/03-merge-queue-and-delivery/)
 - [10. 安全边界、形式化验证与运维](/zh-cn/docs/architecture/10-security-verification-and-operations/)
 - [12. 协议契约、线协议 Schema 与性能预算](/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/)
-- [ADR-0008: TLA+ 形式化模型与棘轮 CI 门禁](/zh-cn/docs/adr/0008-formal-tla-and-ratchet-ci-gates/)

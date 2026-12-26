@@ -43,7 +43,6 @@ flowchart TD
 | `scripts/gates/oar-boundary-gate.mjs` | 隔离 `@botiverse/oar` 并校验 `OAR_HARNESS_CATALOG` 一致性 |
 | `scripts/gates/drizzle-drift-gate.mjs` | 拦截未生成迁移的 Schema 漂移 |
 | `scripts/gates/public-content-gate.mjs` | 拦截额度比例、重置时间与私有 ID 泄漏 |
-| `scripts/gates/docs-path-gate.mjs` | 校验文档内仓库路径、旧 URL、中英对齐、站点同步与 Mermaid 渲染 |
 | `scripts/gates/site-config-gate.test.mjs` | 校验 `site-config.json` 与站点/README/工作流一致 |
 | `scripts/geo/quality-gate.mjs` | 校验指南 frontmatter、内链、CLI 子命令与 JSON-LD |
 | `scripts/ops/quality/run-s175-gates.mjs` | 特性清单、仿真与变异测试覆盖率 |
@@ -56,6 +55,3 @@ flowchart TD
 - **备份与容灾（`docs/ops/database-backup.md`、`scripts/ops/deploy/backup-server-db.sh`）**：支持 `sqlite3 .backup`、附件同步、裸仓 bundle 与可选 Litestream 持续复制。
 - **文档站发布（`.github/workflows/site-deploy.yml`）**：构建期渲染 `pele` Mermaid SVG 后发布至 Cloudflare Pages。
 
-## 相关决策
-
-- [ADR-0008: TLA+ 形式化模型与棘轮 CI 门禁](/zh-cn/docs/adr/0008-formal-tla-and-ratchet-ci-gates/)

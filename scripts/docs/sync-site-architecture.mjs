@@ -8,7 +8,6 @@ const SYNC_SECTIONS = [
     dstDir: 'site/src/content/docs/docs/architecture',
     section: 'architecture',
   },
-  { srcDir: 'docs/adr', dstDir: 'site/src/content/docs/docs/adr', section: 'adr' },
 ];
 
 const REPO_URL = 'https://github.com/cairn-workspace/cairn/blob/main';
@@ -39,10 +38,6 @@ function rewriteRelativeLinks(body, section) {
   return body.replace(/\]\(([^)]+)\)/g, (full, rawHref) => {
     const href = rawHref.trim();
     if (/^(https?:|mailto:|#)/.test(href)) return full;
-    if (/^\.\.\/adr\/([^/]+)\.md(#.*)?$/.test(href)) {
-      const m = /^\.\.\/adr\/([^/]+)\.md(#.*)?$/.exec(href);
-      return `](/docs/adr/${m[1]}/${m[2] ?? ''})`;
-    }
     if (/^\.\.\/architecture\/([^/]+)\.md(#.*)?$/.test(href)) {
       const m = /^\.\.\/architecture\/([^/]+)\.md(#.*)?$/.exec(href);
       return `](/docs/architecture/${m[1]}/${m[2] ?? ''})`;

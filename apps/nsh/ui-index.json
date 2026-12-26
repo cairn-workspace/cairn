@@ -4,6 +4,7 @@
     "apps/nsh/tokens.json",
     "apps/nsh/feature-map/map.ts",
     "apps/nsh/src/ui/*.{ts,tsx}",
+    "apps/nsh/src/components/*.tsx",
     "apps/nsh/AGENTS.md"
   ],
   "tokens": {
@@ -392,6 +393,208 @@
     {
       "id": "worktrees",
       "name": "工作树"
+    }
+  ],
+  "surfaces": [
+    {
+      "testId": "account-login-sheet",
+      "file": "src/components/AccountLoginSheet.tsx"
+    },
+    {
+      "testId": "account-rename-sheet",
+      "file": "src/components/ModelsSection.tsx"
+    },
+    {
+      "testId": "add-machine-sheet",
+      "file": "src/components/MachinesSection.tsx"
+    },
+    {
+      "testId": "add-repo-sheet",
+      "file": "src/components/ProjectRepositories.tsx"
+    },
+    {
+      "testId": "auto-switch-confirm-sheet",
+      "file": "src/components/ModelsSection.tsx"
+    },
+    {
+      "testId": "automation-sheet",
+      "file": "src/components/AutomationsSection.tsx"
+    },
+    {
+      "testId": "changelog-sheet",
+      "file": "src/components/UpdatedNotice.tsx"
+    },
+    {
+      "testId": "composer-plus-popover",
+      "file": "src/components/ConversationMenus.tsx"
+    },
+    {
+      "testId": "composio-sheet",
+      "file": "src/components/AppsSection.tsx"
+    },
+    {
+      "testId": "computer-live-takeover-overlay",
+      "file": "src/components/ComputerLive.tsx"
+    },
+    {
+      "testId": "create-project-sheet",
+      "file": "src/components/CreateProjectSheet.tsx"
+    },
+    {
+      "testId": "custom-app-sheet",
+      "file": "src/components/AppsSection.tsx"
+    },
+    {
+      "testId": "disk-cleanup-sheet",
+      "file": "src/components/DiskCleanupSheet.tsx"
+    },
+    {
+      "testId": "file-drop-overlay",
+      "file": "src/components/FileDropOverlay.tsx"
+    },
+    {
+      "testId": "github-sheet",
+      "file": "src/components/AppsSection.tsx"
+    },
+    {
+      "testId": "instructions-sheet",
+      "file": "src/components/ConnectSheets.tsx"
+    },
+    {
+      "testId": "local-mcp-sheet",
+      "file": "src/components/MachinesSection.tsx"
+    },
+    {
+      "testId": "machine-account-rename-sheet",
+      "file": "src/components/MachinesSection.tsx"
+    },
+    {
+      "testId": "machine-enrollment-sheet",
+      "file": "src/components/MachineEnrollmentSheet.tsx"
+    },
+    {
+      "testId": "macos-unlock-sheet",
+      "file": "src/components/SettingsWindow.tsx"
+    },
+    {
+      "testId": "memory-sheet",
+      "file": "src/components/Memories.tsx"
+    },
+    {
+      "testId": "mobile-live-takeover-overlay",
+      "file": "src/components/MobileLiveView.tsx"
+    },
+    {
+      "testId": "new-tab-page",
+      "file": "src/components/RightPanel.tsx"
+    },
+    {
+      "testId": "onboarding-overlay",
+      "file": "src/components/OnboardingFlow.tsx"
+    },
+    {
+      "testId": "open-key-page",
+      "file": "src/components/WebSearchSection.tsx"
+    },
+    {
+      "testId": "pairing-sheet",
+      "file": "src/components/ConnectSheets.tsx"
+    },
+    {
+      "testId": "project-base-branch-popover",
+      "file": "src/components/ProjectBaseBranchPicker.tsx"
+    },
+    {
+      "testId": "project-icon-popover",
+      "file": "src/components/ProjectIconPicker.tsx"
+    },
+    {
+      "testId": "provider-sheet",
+      "file": "src/components/ProviderChoices.tsx"
+    },
+    {
+      "testId": "relay-guide-sheet",
+      "file": "src/components/RemoteAccessGuideSheet.tsx"
+    },
+    {
+      "testId": "rename-task-sheet",
+      "file": "src/components/RenameTaskSheet.tsx"
+    },
+    {
+      "testId": "search-palette",
+      "file": "src/components/SearchPalette.tsx"
+    },
+    {
+      "testId": "search-palette-overlay",
+      "file": "src/components/SearchPalette.tsx"
+    },
+    {
+      "testId": "secret-sheet",
+      "file": "src/components/ConnectSheets.tsx"
+    },
+    {
+      "testId": "secret-value-sheet",
+      "file": "src/components/ConnectSheets.tsx"
+    },
+    {
+      "testId": "server-sheet",
+      "file": "src/components/SettingsWindow.tsx"
+    },
+    {
+      "testId": "settings-page",
+      "file": "src/components/SettingsWindow.tsx"
+    },
+    {
+      "testId": "settings-update-popover",
+      "file": "src/components/SettingsWindow.tsx"
+    },
+    {
+      "testId": "shortcuts-sheet",
+      "file": "src/components/ShortcutsSheet.tsx"
+    },
+    {
+      "testId": "skill-sheet",
+      "file": "src/components/SkillsSection.tsx"
+    },
+    {
+      "testId": "slack-sheet",
+      "file": "src/components/ConnectSheets.tsx"
+    },
+    {
+      "testId": "speaker-sheet",
+      "file": "src/components/SpeakerSettings.tsx"
+    },
+    {
+      "testId": "start-page",
+      "file": "src/components/StartPage.tsx"
+    },
+    {
+      "testId": "task-account-popover",
+      "file": "src/components/TaskAccountControls.tsx"
+    },
+    {
+      "testId": "task-app-page",
+      "file": "src/components/TaskApp.tsx"
+    },
+    {
+      "testId": "tracing-sheet",
+      "file": "src/components/TracingSection.tsx"
+    },
+    {
+      "testId": "tray-popover",
+      "file": "src/components/TrayPopover.tsx"
+    },
+    {
+      "testId": "usage-share-popover",
+      "file": "src/components/UsageSection.tsx"
+    },
+    {
+      "testId": "web-search-sheet",
+      "file": "src/components/WebSearchSection.tsx"
+    },
+    {
+      "testId": "wechat-sheet",
+      "file": "src/components/ConnectSheets.tsx"
     }
   ],
   "uiComponents": {

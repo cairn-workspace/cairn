@@ -62,7 +62,3 @@ flowchart LR
 - **执行机收敛（`apps/daemon/src/skills-mcp-sync.ts` 与 `apps/daemon/src/skills-mcp-sync/`）**：将技能、MCP 配置与指令同步到所有受支持 Harness（`fs-and-hash.ts`、`skills-directory.ts`、`mcp-and-converge.ts`、`instructions-and-cleanup.ts`）。
 - **全局 MCP 连接器**：`mcp_connector` 行仅由主人管理（`mcp-servers.ts`、`mcp-servers-crud.ts`、`mcp-servers-oauth.ts`、`mcp-local.ts`），同步过程绝不自动插行；stdio 健康状态严格来自执行机 `machineAvailability` 上报。
 
-## 相关决策
-
-- [ADR-0003: 单控制面 SQLite WAL 数据库](/zh-cn/docs/adr/0003-sqlite-wal-single-control-plane/)
-- [ADR-0005: 以 @cairn/shared 作为单一真源](/zh-cn/docs/adr/0005-shared-single-source-of-truth/)
