@@ -2,6 +2,10 @@
 
 One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; outbound-only runners (`apps/daemon`, using `packages/oar-runtime/`) execute close to repos and devices; the native client (`apps/nsh`) renders via bootstrap snapshot and realtime invalidation.
 
+## Before every task
+
+Run `git fetch origin main` and read `origin/main:AGENTS.md` plus any linked docs from `origin/main` (never from a stale local `HEAD` or cached prompt). Subagent and delegation briefs for stateful, async, or lifecycle changes must explicitly cite Layer 1 (`docs/ops/verification-3-layer.md` / `docs/tla/`).
+
 ## Where to read before editing
 
 | Touching | Read or run first |
