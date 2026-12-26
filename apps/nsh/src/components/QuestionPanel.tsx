@@ -295,9 +295,14 @@ function outcomeOf(card: QuestionCard, index: number): string {
 function QuestionLine(props: { question: string; outcome: string | null; answered: boolean }) {
   return (
     <View class="flex-row items-start gap-2">
+      <If when={props.outcome !== null}>
+        <View testID="question-receipt-icon" class="mt-[3.5px] shrink-0">
+          <Icon name="help" size={16} tone="muted" />
+        </View>
+      </If>
       <Text
         testID="suggested-question"
-        class={`min-w-0 shrink text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-muted-foreground"}`}
+        class={`min-w-0 shrink text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-foreground"}`}
         style={{ transitionProperty: "color", transitionDuration: SETTLE_MS }}
       >
         {withLatinSpaces(props.question)}
@@ -313,7 +318,7 @@ function Outcome(props: { text: string; answered: boolean }) {
   const arrive = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: SETTLE_MS, easing: "easeOut" } });
   return (
     <View class="max-w-[50%] shrink-0" style={{ opacity: arrive.opacity }}>
-      <Text class={`text-[14px] leading-[23px] ${props.answered ? "text-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
+      <Text class={`text-[14px] leading-[23px] ${props.answered ? "text-muted-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
     </View>
   );
 }
