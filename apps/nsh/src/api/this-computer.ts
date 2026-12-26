@@ -7,7 +7,7 @@ import {
 } from "../../../../packages/shared/src/mdns";
 import { HOME_IN_USE } from "../../../../packages/shared/src/protocol/local-host";
 import { t } from "../i18n";
-import type { HostConfig } from "./types";
+import type { HostConfig, SavedHostEntry, SavedThisComputerEntry } from "./types";
 
 export type LocalAwakeMode = "off" | "when_runner_active" | "always";
 export type LocalRunnerState = "starting" | "on" | "served" | "off" | "failed";
@@ -56,12 +56,16 @@ export interface HostTrayState {
 
 export const canUseThisComputer = (): boolean => LocalHost.available();
 
-export const savedThisComputer: HostConfig = {
+export function isReadyHost(host: SavedHostEntry | null | undefined): host is HostConfig {
+  return Boolean(host && typeof host.url === "string" && /^https?:\/\//i.test(host.url.trim()));
+}
+
+export const savedThisComputer: SavedThisComputerEntry = {
   id: "this-computer",
   get name() {
     return t("thisComputer.name");
   },
-  url: "",
+  url: null,
   token: "this-computer",
   source: "this-computer",
 };
@@ -107,8 +111,10 @@ export async function startThisComputer(): Promise<HostConfig> {
   const address = await launch();
   const found = await askLocalHost<BootState>(address, "GET", "/host/boot");
   const boot = found.serverRunning ? found : await askLocalHost<BootState>(address, "POST", "/host/boot/retry");
-  if (!boot.serverRunning || !boot.origin) throw startError(boot.lastBootError?.message);
-  return { ...savedThisComputer, url: boot.origin };
+  if (!boot.serverRunning || !boot.origin || !/^https?:\/\//i.test(boot.origin.trim())) {
+    throw startError(boot.lastBootError?.message);
+  }
+  return { ...savedThisComputer, url: boot.origin.trim().replace(/\/+$/, "") };
 }
 
 export async function runTasksHereFor(host: HostConfig): Promise<void> {

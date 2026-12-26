@@ -342,13 +342,13 @@ function GeneralSection() {
     const saved = await saveUnlockCredentials({ ...(username ? { username } : {}), password });
     if (saved) closeUnlockSheet();
   };
-  const isCurrentSavedHost = (entry: { id: string; url: string; source: string }) => {
+  const isCurrentSavedHost = (entry: { id: string; url: string | null; source: string }) => {
     const active = hostConfig();
     if (!active) return false;
     if (active.source === "this-computer" || entry.source === "this-computer") {
       return active.source === entry.source;
     }
-    return active.id === entry.id || active.url.replace(/\/+$/, "") === entry.url.replace(/\/+$/, "");
+    return active.id === entry.id || active.url.replace(/\/+$/, "") === (entry.url ?? "").replace(/\/+$/, "");
   };
   const awakeSummary = () => {
     const mode = keepAwakeMode();

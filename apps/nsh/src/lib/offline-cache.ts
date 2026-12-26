@@ -1,5 +1,5 @@
 import { Storage } from "nsh";
-import type { ActiveView, CairnBootstrap, CairnMessage, CairnTodo, HostConfig } from "../api/types";
+import type { ActiveView, CairnBootstrap, CairnMessage, CairnTodo, SavedHostEntry } from "../api/types";
 import { clearPersistedArtifactNoteDrafts } from "./artifact-note-drafts";
 import { STORAGE_KEYS } from "./storage-keys";
 
@@ -30,8 +30,8 @@ const todoIndexKeyOf = (hostKey: string): string => STORAGE_KEYS.CACHE_TODO_DETA
 const todoItemKeyOf = (hostKey: string, todoId: string): string =>
   STORAGE_KEYS.CACHE_TODO_DETAIL_ITEM_PREFIX + enc(hostKey) + "." + enc(todoId);
 
-export function hostCacheKey(host: Pick<HostConfig, "url" | "source">): string {
-  return host.source === "this-computer" ? "this-computer" : host.url;
+export function hostCacheKey(host: Pick<SavedHostEntry, "url" | "source">): string {
+  return host.source === "this-computer" ? "this-computer" : (host.url ?? "");
 }
 
 export function reconcileActiveView(saved: ActiveView | null | undefined, data: CairnBootstrap): ActiveView {
@@ -160,7 +160,7 @@ async function mergeBootstrapWithTodoCache(
 
 export async function readCachedBootstrap(
   cacheKey: string,
-  fallbackUrl?: string,
+  fallbackUrl?: string | null,
   storage: CacheStorageAdapter = Storage,
 ): Promise<CairnBootstrap | null> {
   const v2 = await readJson<{ cacheKey?: string; data?: CairnBootstrap }>(bootstrapKeyOf(cacheKey), storage);

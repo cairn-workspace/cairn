@@ -35,6 +35,7 @@ import {
   holdingUpdates,
   hostConfig,
   notificationPermission,
+  selectedHost,
 } from "./state";
 
 export const hostTrayState = signal<HostTrayState | null>(null);
@@ -78,7 +79,7 @@ export function notePresenceActivity(): void {
 
 export const localHostBridgeActive = computed(() => {
   if (!canUseThisComputer()) return false;
-  const host = hostConfig();
+  const host = hostConfig() ?? selectedHost();
   return Boolean(host && (host.source === "this-computer" || host.runsTasksHere));
 });
 
