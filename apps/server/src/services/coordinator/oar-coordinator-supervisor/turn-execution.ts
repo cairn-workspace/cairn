@@ -33,7 +33,7 @@ import {
   recordCoordinatorProviderFailure,
 } from '../oar-coordinator-runtime.js';
 import { restrictedTurnKind } from '../report-turn.js';
-import { bindThreadAccount, threadAccountId } from '../thread-account.js';
+import { threadAccountId } from '../thread-account.js';
 import { classifyTtftBucket } from '../ttft-metrics.js';
 import {
   applyReadyShadowSwap,
@@ -50,6 +50,7 @@ import {
 import {
   clearBackgroundCompactionTimer,
   clearIdleCompactionTimer,
+  moveThreadToAccount,
   recordCoordinatorUsage,
   reopenFreshSession,
   selectAccount,
@@ -709,8 +710,6 @@ export async function executeTurn(
             db: state.deps.db,
             hub: state.deps.hub,
             machineHub: state.deps.machineHub,
-            user: state.deps.user,
-            ...(state.deps.logger !== undefined ? { logger: state.deps.logger } : {}),
           },
           {
             teamId: managed.teamId,
@@ -722,7 +721,16 @@ export async function executeTurn(
           },
         );
         if (settled.kind === 'switched') {
-          bindThreadAccount(state.deps.store, managed, settled.toAccountId, managed.sessionId);
+          moveThreadToAccount(
+            state,
+            { teamId: managed.teamId, threadId: managed.threadId },
+            {
+              vendor: settled.vendor,
+              account: settled.account,
+              model: managed.model,
+              sessionId: managed.sessionId,
+            },
+          );
           await reopenFreshSession(state, managed);
           resetTurn();
           quotaFailure = undefined;

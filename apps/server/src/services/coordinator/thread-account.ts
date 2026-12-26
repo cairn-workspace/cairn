@@ -13,29 +13,41 @@ function threadSessionId(store: OarStreamStore, thread: CoordinatorThreadRef): s
   return store.sessionByDispatchClientMessageId(thread.teamId, 'coordinator', thread.threadId)?.id;
 }
 
-function writeSessionAccount(store: OarStreamStore, sessionId: string, accountId: string): void {
+function writeSessionAccount(
+  store: OarStreamStore,
+  sessionId: string,
+  bound: { readonly accountId: string; readonly model?: string | undefined },
+): void {
   const meta = store.readSessionMetadata(sessionId) ?? {};
-  if (meta.accountId === accountId) return;
-  store.writeSessionMetadata(sessionId, { ...meta, accountId });
+  const next = { ...meta, ...bound };
+  if (meta.accountId === next.accountId && meta.model === next.model) return;
+  store.writeSessionMetadata(sessionId, next);
+}
+
+export function boundThreadAccount(
+  store: OarStreamStore,
+  thread: CoordinatorThreadRef,
+): { readonly accountId?: string | undefined; readonly model?: string | undefined } {
+  const sessionId = threadSessionId(store, thread);
+  return (sessionId === undefined ? null : store.readSessionMetadata(sessionId)) ?? {};
 }
 
 export function threadAccountId(
   store: OarStreamStore,
   thread: CoordinatorThreadRef,
 ): string | undefined {
-  const sessionId = threadSessionId(store, thread);
-  return sessionId === undefined ? undefined : store.readSessionMetadata(sessionId)?.accountId;
+  return boundThreadAccount(store, thread).accountId;
 }
 
 export function bindThreadAccount(
   store: OarStreamStore,
   thread: CoordinatorThreadRef,
-  accountId: string,
+  bound: { readonly accountId: string; readonly model: string | undefined },
   liveSessionId: string,
 ): void {
   const sessionId = threadSessionId(store, thread);
   for (const id of new Set([liveSessionId, sessionId ?? liveSessionId])) {
-    writeSessionAccount(store, id, accountId);
+    writeSessionAccount(store, id, bound);
   }
 }
 
@@ -57,6 +69,6 @@ export function bindTeamThreadsToAccount(
   for (const row of rows) {
     if (accountVendorOfHarnessRuntime(row.runtime) !== input.vendor) continue;
     if (deps.store.readSessionMetadata(row.id)?.accountId === undefined) continue;
-    writeSessionAccount(deps.store, row.id, input.accountId);
+    writeSessionAccount(deps.store, row.id, { accountId: input.accountId });
   }
 }

@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   chief,
+  chiefMessage,
   chiefThread,
   machine as machineTable,
   team as teamTable,
@@ -178,7 +179,15 @@ function boot(accounts: MachineAccountEntry[], activeAccountId = 'acct-a') {
   const activeAccount = () =>
     s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get()?.capabilities
       ?.accounts?.antigravity?.activeAccountId;
-  return { s, machineId, store, say, setAccounts, activeAccount };
+  const notices = (threadId: string) =>
+    s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all()
+      .map((row) => JSON.stringify(row.content))
+      .filter((content) => content.includes('account_switched'));
+  return { s, machineId, store, notices, say, setAccounts, activeAccount };
 }
 
 describe('each conversation keeps its own account', () => {
@@ -216,7 +225,10 @@ describe('each conversation keeps its own account', () => {
   });
 
   test('picking an account in settings moves the conversations at their next turn', async () => {
-    const { s, machineId, say, activeAccount } = boot([account('acct-a'), account('acct-b')]);
+    const { s, machineId, say, activeAccount, notices } = boot([
+      account('acct-a'),
+      account('acct-b'),
+    ]);
     expect(await say('talk-1', GEMINI)).toBe('acct-a');
     const runner = runnerConfirmingAccountChanges(s, machineId);
     disposables.push(runner.release);
@@ -231,6 +243,31 @@ describe('each conversation keeps its own account', () => {
     expect(response.status).toBe(200);
     expect(activeAccount()).toBe('acct-b');
     expect(await say('talk-1', GEMINI)).toBe('acct-b');
+    expect(notices('talk-1')).toHaveLength(0);
+  });
+});
+
+describe('an account change is noted in the conversation it happened in', () => {
+  const roomy = [account('acct-a', used(10, 10)), account('acct-b', used(10, 10))];
+
+  test('a project conversation that has to move says so there, once, and the main one stays quiet', async () => {
+    const { say, setAccounts, notices } = boot(roomy);
+    await say('talk-1', GEMINI);
+    await say('talk-2', SONNET);
+    setAccounts([account('acct-a', used(10, 100)), account('acct-b', used(10, 10))]);
+    await say('talk-2', SONNET);
+    await say('talk-2', SONNET);
+    await say('talk-1', GEMINI);
+    expect(notices('talk-2')).toHaveLength(1);
+    expect(notices('talk-2')[0]).toContain('acct-b');
+    expect(notices('talk-1')).toHaveLength(0);
+  });
+
+  test('nothing is said when the user changed the model and the new one runs on another account', async () => {
+    const { say, notices } = boot([account('acct-a', used(10, 100)), account('acct-b')]);
+    expect(await say('talk-1', GEMINI)).toBe('acct-a');
+    expect(await say('talk-1', SONNET)).toBe('acct-b');
+    expect(notices('talk-1')).toHaveLength(0);
   });
 });
 
