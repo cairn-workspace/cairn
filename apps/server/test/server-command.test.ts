@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, formatAccessTokenFile } from '@cairn/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { runServerCommand } from '../src/server-command.js';
 
 vi.setConfig({ testTimeout: 40_000 });
 
@@ -48,6 +49,21 @@ function homeWithToken(token: string): string {
   return home;
 }
 
+function captureCommand(args: string[]) {
+  let out = '';
+  let err = '';
+  const code = runServerCommand(args, {
+    env: {},
+    writeOut: (text) => {
+      out += text;
+    },
+    writeErr: (text) => {
+      err += text;
+    },
+  });
+  return { code, out, err };
+}
+
 test('`cairn token` on the server package prints the owner token and serves nothing', async () => {
   const home = homeWithToken('a'.repeat(64));
   const result = await runServerBin(['token'], home);
@@ -64,4 +80,42 @@ test('a Runner command on the server package names the Runner install instead of
   expect(result.stderr).toContain('<server-url>/install-runner.sh');
   expect(result.stdout).not.toContain('cairn-server online');
   expect(existsSync(join(home, 'server', 'server.db'))).toBe(false);
+});
+
+test('runServerCommand handles --help, -h, unknown flags, and no-arg serve', () => {
+  expect(captureCommand([]).code).toBeNull();
+
+  for (const flag of ['--help', '-h']) {
+    const res = captureCommand([flag]);
+    expect(res.code).toBe(0);
+    expect(res.out).toContain('Usage:');
+    expect(res.err).toBe('');
+  }
+
+  for (const flag of ['--unknown-flag', '-x', '--port']) {
+    const res = captureCommand([flag]);
+    expect(res.code).toBe(1);
+    expect(res.out).toBe('');
+    expect(res.err).toContain('Unknown option');
+    expect(res.err).toContain('Usage:');
+  }
+});
+
+test('`--help` and unknown flags exit with usage without opening or creating server data', async () => {
+  const helpHome = makeTestTempDir('cairn-server-help-');
+  homes.push(helpHome);
+  const helpResult = await runServerBin(['--help'], helpHome);
+  expect(helpResult.code, helpResult.stderr).toBe(0);
+  expect(helpResult.stdout).toContain('Usage:');
+  expect(helpResult.stdout).not.toContain('cairn-server online');
+  expect(existsSync(join(helpHome, 'server'))).toBe(false);
+
+  const badHome = makeTestTempDir('cairn-server-bad-flag-');
+  homes.push(badHome);
+  const badResult = await runServerBin(['--bogus'], badHome);
+  expect(badResult.code).toBe(1);
+  expect(badResult.stderr).toContain('Unknown option: --bogus');
+  expect(badResult.stderr).toContain('Usage:');
+  expect(badResult.stdout).not.toContain('cairn-server online');
+  expect(existsSync(join(badHome, 'server'))).toBe(false);
 });
