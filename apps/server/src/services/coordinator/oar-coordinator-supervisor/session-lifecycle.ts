@@ -520,6 +520,8 @@ export async function openManagedSession(
       inFlight: null,
       queue: [],
       processingQueue: false,
+      switchInProgress: false,
+      pendingSwitch: null,
       steerDeliveries: Promise.resolve(),
     };
     state.threads.set(input.threadId, activeManaged);

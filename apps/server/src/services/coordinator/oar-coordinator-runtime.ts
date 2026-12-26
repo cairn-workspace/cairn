@@ -354,6 +354,52 @@ export function recordCoordinatorProviderFailure(args: {
   return args.stateMachine.recordFailure(input);
 }
 
+export const COORDINATOR_RESUME_TIMEOUT_MS = 8_000;
+
+class CoordinatorResumeTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Coordinator native session resume timed out after ${timeoutMs}ms`);
+    this.name = 'CoordinatorResumeTimeoutError';
+  }
+}
+
+async function reopenWithTimeout(
+  reopen: () => Promise<OarRuntimeSession>,
+  timeoutMs: number,
+): Promise<OarRuntimeSession> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return reopen();
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(new CoordinatorResumeTimeoutError(timeoutMs));
+    }, timeoutMs);
+    timer.unref?.();
+  });
+  const reopenPromise = reopen().then(
+    (session) => {
+      if (timedOut) {
+        void session.dispose().catch(() => {});
+      }
+      return session;
+    },
+    (error) => {
+      if (timedOut) {
+        return new Promise<never>(() => {});
+      }
+      throw error;
+    },
+  );
+  try {
+    return await Promise.race([reopenPromise, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export interface CoordinatorSessionOpenOptions {
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
@@ -368,6 +414,7 @@ export interface CoordinatorSessionOpenOptions {
   readonly appendSystemPrompt?: string;
   readonly mcpServers?: readonly McpServer[];
   readonly keepaliveTtlMs?: number;
+  readonly resumeTimeoutMs?: number;
   readonly forceFreshNativeSession?: boolean;
   readonly reopenSession?: (
     nativeSessionId: string,
@@ -410,6 +457,10 @@ export interface LiveCoordinatorSession {
   answerQuestion?(requestId: string, answer: UserQuestionAnswer): Promise<AnswerQuestionOutcome>;
   lastForkAnchor(): string | null;
   forkSession(options?: { readonly through?: string }): Promise<OarSessionForkResult>;
+  configure?(config: {
+    readonly model?: string;
+    readonly effort?: string | null;
+  }): Promise<OarControlOutcome>;
   setModel?(model: string): Promise<OarControlOutcome>;
   setEffort?(effort: string): Promise<OarControlOutcome>;
   dispose(): Promise<void>;
@@ -655,10 +706,18 @@ export async function openCoordinatorOarSession(
     // If the native session file is missing (for example after migrating cwd to an isolated workspace),
     // open a fresh native session cleanly and let the supervisor inject a bounded handoff summary.
     try {
-      openedSession = await reopenFn(persistedState.nativeSessionId);
+      openedSession = await reopenWithTimeout(
+        () => reopenFn(persistedState.nativeSessionId),
+        opts.resumeTimeoutMs ?? COORDINATOR_RESUME_TIMEOUT_MS,
+      );
       resumedSession = openedSession;
     } catch (error) {
-      if (!isMissingNativeSessionError(error)) throw error;
+      if (
+        !(error instanceof CoordinatorResumeTimeoutError) &&
+        !isMissingNativeSessionError(error)
+      ) {
+        throw error;
+      }
       recoveredFreshNative = true;
       openedSession = await openWithAppendFallback(client, installation, baseOptions, (parts) =>
         openDropParts.push(...parts),
@@ -751,6 +810,8 @@ export async function openCoordinatorOarSession(
   }
 
   const activeSession = resumedSession ?? openedSession;
+  const configureFn =
+    activeSession.configure !== undefined ? activeSession.configure.bind(activeSession) : undefined;
   const pump = new OarStreamRecordPump({
     sessionId: opts.sessionId,
     runEpoch: lifecycle.runEpoch,
@@ -887,12 +948,17 @@ export async function openCoordinatorOarSession(
           : {}),
       });
     },
+    ...(configureFn !== undefined ? { configure: configureFn } : {}),
     ...(activeSession.setModel !== undefined
       ? { setModel: activeSession.setModel.bind(activeSession) }
-      : {}),
+      : configureFn !== undefined
+        ? { setModel: (model: string) => configureFn({ model }) }
+        : {}),
     ...(activeSession.setEffort !== undefined
       ? { setEffort: activeSession.setEffort.bind(activeSession) }
-      : {}),
+      : configureFn !== undefined
+        ? { setEffort: (effort: string) => configureFn({ effort }) }
+        : {}),
     async waitForIdle() {
       await pump.waitForIdle();
     },

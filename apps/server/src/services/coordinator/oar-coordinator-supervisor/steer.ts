@@ -43,44 +43,63 @@ export async function contextBreakdown(
   return managed.live.contextBreakdown();
 }
 
-export async function switchModelOrEffort(
-  state: SupervisorState,
-  threadId: string,
-  opts: {
-    readonly runtime?: CoordinatorHarnessRuntime;
-    readonly provider?: string;
-    readonly model?: string;
-    readonly effort?: string;
-  },
-): Promise<{
+type SwitchModelOrEffortOptions = {
+  readonly runtime?: CoordinatorHarnessRuntime;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly effort?: string;
+};
+
+type SwitchModelOrEffortResult = {
   readonly ok: boolean;
   readonly mode: 'hot_switch' | 'cold_reopen' | 'unchanged';
   readonly reason?: string;
-}> {
-  const managed = state.threads.get(threadId);
-  if (!managed) return { ok: true, mode: 'unchanged' };
-  if (managed.inFlight !== null || managed.processingQueue) {
-    throw new HttpError(409, 'chief thread turn in flight');
-  }
+};
+
+async function applyModelOrEffortSwitch(
+  state: SupervisorState,
+  threadId: string,
+  managed: ManagedThreadSession,
+  opts: SwitchModelOrEffortOptions,
+): Promise<SwitchModelOrEffortResult> {
   if (opts.runtime !== undefined && opts.runtime !== managed.runtime) {
     await disposeThreadSession(state, threadId);
     return { ok: true, mode: 'cold_reopen' };
   }
-  managed.processingQueue = true;
-  try {
-    let hotSwitched = false;
-    let needsColdReopen = false;
-    const wireModel =
-      opts.model !== undefined
-        ? canonicalHarnessWireModel(managed.runtime, opts.model, opts.provider)
-        : undefined;
-    if (wireModel !== undefined) {
-      const acpAgentChanged =
-        managed.runtime === 'acp' &&
-        parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(wireModel)?.agentId;
-      if (acpAgentChanged) {
-        needsColdReopen = true;
-      } else if (managed.live.setModel) {
+  const wireModel =
+    opts.model !== undefined
+      ? canonicalHarnessWireModel(managed.runtime, opts.model, opts.provider)
+      : undefined;
+  const acpAgentChanged =
+    wireModel !== undefined &&
+    managed.runtime === 'acp' &&
+    parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(wireModel)?.agentId;
+  const modelChanged = wireModel !== undefined && wireModel !== managed.model;
+  const effortChanged = opts.effort !== undefined && opts.effort !== managed.effort;
+
+  if (!acpAgentChanged && !modelChanged && !effortChanged) {
+    return { ok: true, mode: 'unchanged' };
+  }
+
+  let hotSwitched = false;
+  let needsColdReopen = acpAgentChanged;
+
+  if (!needsColdReopen && managed.live.configure) {
+    const config = {
+      ...(modelChanged ? { model: wireModel } : {}),
+      ...(effortChanged ? { effort: opts.effort } : {}),
+    };
+    const outcome = await managed.live.configure(config);
+    if (outcome.kind === 'accepted') {
+      if (modelChanged) managed.model = wireModel;
+      if (effortChanged) managed.effort = opts.effort;
+      hotSwitched = true;
+    } else {
+      needsColdReopen = true;
+    }
+  } else if (!needsColdReopen) {
+    if (modelChanged) {
+      if (managed.live.setModel) {
         const outcome = await managed.live.setModel(wireModel);
         if (outcome.kind === 'accepted') {
           managed.model = wireModel;
@@ -92,7 +111,7 @@ export async function switchModelOrEffort(
         needsColdReopen = true;
       }
     }
-    if (opts.effort !== undefined && !needsColdReopen) {
+    if (effortChanged && !needsColdReopen) {
       if (managed.live.setEffort) {
         const outcome = await managed.live.setEffort(opts.effort);
         if (outcome.kind === 'accepted') {
@@ -105,18 +124,89 @@ export async function switchModelOrEffort(
         needsColdReopen = true;
       }
     }
-    if (needsColdReopen) {
-      if (wireModel !== undefined) managed.model = wireModel;
-      if (opts.effort !== undefined) managed.effort = opts.effort;
-      await reopenFreshSession(state, managed);
-      managed.pendingHandoff = true;
-      return { ok: true, mode: 'cold_reopen' };
+  }
+
+  if (needsColdReopen) {
+    if (wireModel !== undefined) managed.model = wireModel;
+    if (opts.effort !== undefined) managed.effort = opts.effort;
+    await reopenFreshSession(state, managed);
+    managed.pendingHandoff = true;
+    return { ok: true, mode: 'cold_reopen' };
+  }
+  return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
+}
+
+export async function switchModelOrEffort(
+  state: SupervisorState,
+  threadId: string,
+  opts: SwitchModelOrEffortOptions,
+): Promise<SwitchModelOrEffortResult> {
+  const managed = state.threads.get(threadId);
+  if (!managed) return { ok: true, mode: 'unchanged' };
+  if (managed.inFlight !== null) {
+    throw new HttpError(409, 'chief thread turn in flight');
+  }
+  if (managed.switchInProgress) {
+    return new Promise<SwitchModelOrEffortResult>((resolve, reject) => {
+      if (managed.pendingSwitch === null) {
+        managed.pendingSwitch = { opts: { ...opts }, waiters: [{ resolve, reject }] };
+      } else {
+        managed.pendingSwitch.opts = { ...managed.pendingSwitch.opts, ...opts };
+        managed.pendingSwitch.waiters.push({ resolve, reject });
+      }
+    });
+  }
+  if (managed.processingQueue) {
+    throw new HttpError(409, 'chief thread turn in flight');
+  }
+  if (opts.runtime !== undefined && opts.runtime !== managed.runtime) {
+    await disposeThreadSession(state, threadId);
+    return { ok: true, mode: 'cold_reopen' };
+  }
+  managed.switchInProgress = true;
+  managed.processingQueue = true;
+  let firstResult: SwitchModelOrEffortResult;
+  try {
+    firstResult = await applyModelOrEffortSwitch(state, threadId, managed, opts);
+  } catch (error) {
+    const pending = managed.pendingSwitch;
+    managed.pendingSwitch = null;
+    if (pending) {
+      for (const waiter of pending.waiters) waiter.reject(error);
     }
-    return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
-  } finally {
+    managed.switchInProgress = false;
     managed.processingQueue = false;
     void drainQueue(state, managed);
+    throw error;
   }
+
+  // Drain any coalesced latest-wins switches that arrived while switching.
+  void (async () => {
+    try {
+      while (managed.pendingSwitch !== null) {
+        const batch = managed.pendingSwitch;
+        managed.pendingSwitch = null;
+        if (state.threads.get(threadId) !== managed) {
+          for (const waiter of batch.waiters) {
+            waiter.resolve({ ok: true, mode: 'unchanged' });
+          }
+          continue;
+        }
+        try {
+          const result = await applyModelOrEffortSwitch(state, threadId, managed, batch.opts);
+          for (const waiter of batch.waiters) waiter.resolve(result);
+        } catch (error) {
+          for (const waiter of batch.waiters) waiter.reject(error);
+        }
+      }
+    } finally {
+      managed.switchInProgress = false;
+      managed.processingQueue = false;
+      void drainQueue(state, managed);
+    }
+  })();
+
+  return firstResult;
 }
 
 export async function askSideQuestion(

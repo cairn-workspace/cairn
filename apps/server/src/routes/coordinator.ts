@@ -32,7 +32,10 @@ import {
 import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
 import { readCompactionSummary } from '../services/conversations/compaction-summary.js';
-import { setThreadModel } from '../services/conversations/conversation-model.js';
+import {
+  setThreadModel,
+  validateThreadModel,
+} from '../services/conversations/conversation-model.js';
 import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
 import { buildCoordinatorDiagnostics } from '../services/coordinator/coordinator-diagnostics.js';
 import { chiefThreadEnvelope } from '../services/coordinator/coordinator-envelope.js';
@@ -91,6 +94,7 @@ import {
   reopenTodoForFollowup,
 } from '../services/oar/oar-worker-dispatch.js';
 import { chiefModelChoices, pickChiefTurnModel } from '../services/providers/model-pick.js';
+import { coordinatorProfile } from '../services/providers/routing-rules.js';
 import { sendBuildSteer } from '../services/tasks/builds.js';
 import { harnessRuntimeForTeamProvider } from '../services/tasks/dispatch-eligibility.js';
 import {
@@ -248,23 +252,42 @@ export function createChiefRoutes(ctx: AppContext) {
         const teamId = requireTeam(ctx, c.req.param('id'));
         const tid = c.req.param('tid');
         const body = c.req.valid('json');
-        const saved = setThreadModel(svc, teamId, tid, body.model);
-        const target = body.model ?? saved.next;
-        if (target !== null && ctx.oarCoordinatorSupervisor?.hasSession(tid)) {
-          const targetRuntime = harnessRuntimeForTeamProvider(ctx.db, teamId, target.provider);
-          const modelStr = canonicalHarnessWireModel(
-            targetRuntime,
-            target.modelId,
-            target.provider,
-          );
-          const switchResult = await ctx.oarCoordinatorSupervisor.switchModelOrEffort(tid, {
-            runtime: targetRuntime,
-            ...(targetRuntime === 'acp' ? { provider: target.provider } : {}),
-            model: modelStr,
-            ...(body.model?.thinkingLevel ? { effort: body.model.thinkingLevel } : {}),
-          });
-          return c.json({ ...saved, switchMode: switchResult.mode });
+        const thread = validateThreadModel(svc, teamId, tid, body.model);
+        const supervisor = ctx.oarCoordinatorSupervisor;
+        if (supervisor?.hasSession(tid)) {
+          if (supervisor.hasActiveTurn(tid)) {
+            throw new HttpError(409, 'chief thread turn in flight');
+          }
+          const target =
+            body.model ??
+            (() => {
+              const fallback = coordinatorProfile(ctx.db, teamId, thread.projectId, null);
+              return fallback?.provider && fallback?.modelId
+                ? {
+                    provider: fallback.provider,
+                    modelId: fallback.modelId,
+                    thinkingLevel: fallback.thinkingLevel ?? null,
+                  }
+                : null;
+            })();
+          if (target !== null) {
+            const targetRuntime = harnessRuntimeForTeamProvider(ctx.db, teamId, target.provider);
+            const modelStr = canonicalHarnessWireModel(
+              targetRuntime,
+              target.modelId,
+              target.provider,
+            );
+            const switchResult = await supervisor.switchModelOrEffort(tid, {
+              runtime: targetRuntime,
+              ...(targetRuntime === 'acp' ? { provider: target.provider } : {}),
+              model: modelStr,
+              ...(body.model?.thinkingLevel ? { effort: body.model.thinkingLevel } : {}),
+            });
+            const saved = setThreadModel(svc, teamId, tid, body.model);
+            return c.json({ ...saved, switchMode: switchResult.mode });
+          }
         }
+        const saved = setThreadModel(svc, teamId, tid, body.model);
         return c.json(saved);
       },
     )
