@@ -165,7 +165,7 @@ const PressButton: Part = (props) => {
       class={`${small() ? PILL_SM : PILL} ${props.view.flag("wide") ? "w-full" : "self-start"} ${full() ? PILL_FULL : ghost() ? PILL_GHOST : PILL_IDLE} disabled:opacity-40`}
     >
       <If when={icon()}>
-        <Icon name={icon()} size={small() ? 13 : 15} tone={full() ? "primary-fg" : ghost() ? "muted" : "fg"} />
+        <Icon name={icon()} size={small() ? 12 : 14} tone={full() ? "primary-fg" : ghost() ? "muted" : "fg"} />
       </If>
       <If when={label()}>
         <Text class={`${small() ? "text-[12px]" : "text-[14px]"} font-medium ${full() ? "text-primary-foreground" : ghost() ? "text-muted-foreground" : "text-foreground"}`}>{label()}</Text>

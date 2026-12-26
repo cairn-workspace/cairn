@@ -89,7 +89,7 @@ async function runDownload(rawFilename: string, rawContent: string) {
       const folder = `${homedir()}/Library/Caches/dev.cairn.nsh/exports`;
       await mkdir(folder, { recursive: true });
       const target = `${folder}/${safe.filename}`;
-      await writeFile(target, safe.content, "utf8");
+      await writeFile(target, safe.content);
       await Share.show({ files: [target] });
       return;
     }
@@ -100,7 +100,7 @@ async function runDownload(rawFilename: string, rawContent: string) {
       filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
     });
     if (!target) return;
-    await writeFile(target, safe.content, "utf8");
+    await writeFile(target, safe.content);
     showToast(t("replyUi.exported", { name: safe.filename }), { tone: "ok" });
   } catch {
     showToast(t("storePanels.openFileFailed"), { tone: "error" });
@@ -119,7 +119,7 @@ function runOpenPreview(rawTarget: string) {
     return;
   }
   const outputArtifact = outputs()
-    .flatMap((entry) => (entry.kind === "page" ? [entry.artifact] : []))
+    .flatMap((entry) => (entry.artifact ? [entry.artifact] : []))
     .find((item) => item.id === target || item.attachmentId === target || item.fileName === target);
   if (outputArtifact) {
     void openArtifact(outputArtifact);
