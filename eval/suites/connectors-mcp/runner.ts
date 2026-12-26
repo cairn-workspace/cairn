@@ -55,7 +55,8 @@ function buildMcpFetch(
   return async (input, init) => {
     const request = new Request(input, init);
     const reqUrl = new URL(request.url);
-    const seed = byEndpoint.get(`${reqUrl.origin}${reqUrl.pathname}`) ?? byOrigin.get(reqUrl.origin);
+    const seed =
+      byEndpoint.get(`${reqUrl.origin}${reqUrl.pathname}`) ?? byOrigin.get(reqUrl.origin);
     if (!seed) return new Response('connector not found', { status: 404 });
 
     let rpc: JsonRpcRequest = {};

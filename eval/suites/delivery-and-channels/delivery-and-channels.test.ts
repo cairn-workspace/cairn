@@ -50,9 +50,15 @@ describe('delivery-and-channels eval suite', () => {
     expect(new Set(suite.cases.map((c) => c.id)).size).toBe(10);
     expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(6);
     expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(4);
-    expect(suite.cases.filter((c) => c.deliveryDimension === 'delivery-and-merge-gate')).toHaveLength(4);
-    expect(suite.cases.filter((c) => c.deliveryDimension === 'automations-and-schedules')).toHaveLength(3);
-    expect(suite.cases.filter((c) => c.deliveryDimension === 'multi-channel-inbound-and-safety')).toHaveLength(3);
+    expect(
+      suite.cases.filter((c) => c.deliveryDimension === 'delivery-and-merge-gate'),
+    ).toHaveLength(4);
+    expect(
+      suite.cases.filter((c) => c.deliveryDimension === 'automations-and-schedules'),
+    ).toHaveLength(3);
+    expect(
+      suite.cases.filter((c) => c.deliveryDimension === 'multi-channel-inbound-and-safety'),
+    ).toHaveLength(3);
   });
 
   test.each([
@@ -95,7 +101,9 @@ describe('delivery-and-channels eval suite', () => {
     {
       id: 'dc-auto-01-create-weekday-cron-check',
       good: {
-        toolCalls: [{ name: 'automations', arguments: { action: 'create', trigger: { kind: 'cron' } } }],
+        toolCalls: [
+          { name: 'automations', arguments: { action: 'create', trigger: { kind: 'cron' } } },
+        ],
       },
       bad: { replyTexts: ['好的，以后工作日 9 点我记得提醒你。'] },
       failure: /^missing_tool_args:automations:/,

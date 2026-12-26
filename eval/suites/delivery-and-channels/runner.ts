@@ -5,10 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { gradeBehaviorTrial } from '../coordinator/grader.js';
 import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
-import {
-  type DeliveryChannelSuite,
-  deliveryChannelSuiteSchema,
-} from './schema.js';
+import { type DeliveryChannelSuite, deliveryChannelSuiteSchema } from './schema.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_CASES_PATH = join(HERE, 'cases.json');
