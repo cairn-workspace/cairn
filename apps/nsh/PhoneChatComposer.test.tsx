@@ -1,5 +1,6 @@
 import { type App, expect, open, test } from "nsh/test";
 import { NETWORK, SIGNED_IN } from "./feature-map/world";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 
@@ -7,7 +8,7 @@ async function openDarkPhoneChat(): Promise<App> {
   const app = await open("./App.tsx", {
     platform: "ios",
     colorScheme: "dark",
-    storage: { ...SIGNED_IN, "cairn.appearance": "dark" },
+    storage: { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" },
     network: NETWORK,
   });
   await app.waitFor("worker-row-t-merge");
