@@ -55,7 +55,10 @@ import {
 } from './coordinator-task-list.js';
 import { describeInspectStatus } from './coordinator-tool-summary.js';
 import type { MachineWakePort } from './coordinator-turns.js';
-import { invokeCoordinatorUpdateProject } from './coordinator-update-project.js';
+import {
+  invokeCoordinatorCreateProject,
+  invokeCoordinatorUpdateProject,
+} from './coordinator-update-project.js';
 import {
   type AutomationsHandler,
   type AutomationsInput,
@@ -847,6 +850,22 @@ export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<
     ...(onlineOnly !== undefined ? { onlineOnly } : {}),
     ...(tag !== undefined ? { tag } : {}),
   });
+}
+
+export async function handleCreateProject(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  return invokeCoordinatorCreateProject(
+    {
+      db: deps.db,
+      teamId: deps.teamId,
+      secretBox: deps.secretBox,
+      ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+      ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
+      attachmentsDir: deps.attachmentsDir,
+      defaultProjectId: deps.turnProjectId?.() ?? deps.projectId ?? null,
+    },
+    args,
+  );
 }
 
 export async function handleUpdateProject(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
