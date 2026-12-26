@@ -460,9 +460,14 @@ export const FEATURES: readonly Feature[] = [
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tasks", "phone-tasks-title", "phone-tasks-actions", "phone-tasks-new", "phone-ask", "phone-search", "open-settings-btn"],
-    use: "Standalone Tasks top-level page with centered title, dual action capsule, grouped task stream, and dark skeleton rows. The box at the foot opens the Coordinator with the keyboard up.",
-    code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/phone-nav.ts"],
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-search", "project-new", "open-settings-btn"],
+    use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
+    code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
+  },
+  {
+    id: "phone-tasks", title: "手机 → Tasks", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tasks" }], shows: "phone-tasks", also: ["phone-tasks-title", "phone-tasks-actions", "phone-tasks-new"],
+    use: "Standalone Tasks top-level tab with centered title, dual action capsule, grouped task stream, and dark skeleton rows.",
+    code: ["src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/PhoneHome.tsx"],
   },
   {
     id: "phone-conversation", title: "手机 → 对话", on: "phone", after: "phone-home", enter: [{ press: "nav-coordinator" }], shows: "conversation-scroll", also: ["phone-back", "phone-panels"],

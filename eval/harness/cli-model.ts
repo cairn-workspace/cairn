@@ -206,18 +206,40 @@ export function parseDoubaoJsonOutput(stdout: string): {
   };
 }
 
+export const DEFAULT_DOUBAO_EVAL_EFFORT = 'medium';
+
+export function resolveDoubaoEffort(explicit?: string): string | undefined {
+  const raw = (explicit ?? process.env.CAIRN_EVAL_DOUBAO_EFFORT ?? DEFAULT_DOUBAO_EVAL_EFFORT)
+    .trim()
+    .toLowerCase();
+  if (raw === '' || raw === 'default') return undefined;
+  return raw;
+}
+
 export async function runDoubaoPrompt(opts: {
   modelSpec: string;
   prompt: string;
   systemPrompt?: string;
   cwd?: string;
   timeoutMs?: number;
+  effort?: string;
   signal?: AbortSignal;
 }): Promise<{ text: string; usage: CliModelUsage }> {
   const doubaoModel = opts.modelSpec.slice('doubao/'.length);
   const cwd = opts.cwd ?? '/tmp';
   const fullPrompt = opts.systemPrompt ? `${opts.systemPrompt}\n\n${opts.prompt}` : opts.prompt;
-  const args = ['-C', cwd, '--model', doubaoModel, '--output-format', 'json', '-p', '-'];
+  const effort = resolveDoubaoEffort(opts.effort);
+  const args = [
+    '-C',
+    cwd,
+    '--model',
+    doubaoModel,
+    ...(effort !== undefined ? ['--effort', effort] : []),
+    '--output-format',
+    'json',
+    '-p',
+    '-',
+  ];
   const env = { ...process.env, DOUBAO_CLI_NO_UPDATE_CHECK: '1' };
 
   const timeoutMs = opts.timeoutMs ?? 150_000;

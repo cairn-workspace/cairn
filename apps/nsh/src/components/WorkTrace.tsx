@@ -170,7 +170,7 @@ function StepFailure(props: { exitCode?: number }) {
 function StepCard(props: { step: WorkStep; running: boolean }) {
   const expanded = signal(false);
   const s = () => props.step;
-  const shell = () => s().title === "Run Command";
+  const shell = () => s().tool === "run";
   const input = () => (shell() ? s().command : s().input || s().command) ?? "";
   const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
   const long = () => [output(), input()].some((text) => preview(text) !== text);
@@ -185,7 +185,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
               <ShellCommand command={shown(input())} cwd={s().cwd} />
             </If>
             <If when={!shell()}>
-              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" || s().title === "Dispatch Worker" ? "" : "font-mono"}`}>
+              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" || s().tool === "dispatchTask" ? "" : "font-mono"}`}>
                 {shown(input())}
               </Text>
             </If>
@@ -259,11 +259,11 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       </If>
       <If when={!s().description}>
         <Text class={`shrink-0 ${ROW_LABEL}`}>
-          {running() && s().title === "Run Command"
+          {running() && s().tool === "run"
             ? traceText().runningOne
             : s().status === "stopped"
               ? traceText().stopped
-              : toolTitle(s().title, traceLocale())}
+              : toolTitle(s(), traceLocale())}
         </Text>
         <If when={Boolean(s().command)}>
           <Text class="font-mono text-[13px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>

@@ -27,6 +27,8 @@ test("Tasks page shows centered title, dual action capsule, and dark skeleton ro
     storage: DARK_STORAGE,
     network: { ...NETWORK, "GET *api/bootstrap": emptyBootstrap },
   });
+  await app.waitFor("phone-tab-dock");
+  await app.press("phone-tab-tasks");
   await app.waitFor("phone-tasks");
   await app.waitFor("task-skeleton-rows");
   expect(app.count("phone-tasks-title")).toBe(1);
@@ -57,6 +59,8 @@ test("Tasks page renders grouped tasks and topbar plus opens a new task conversa
     storage: DARK_STORAGE,
     network: NETWORK,
   });
+  await app.waitFor("phone-tab-dock");
+  await app.press("phone-tab-tasks");
   await app.waitFor("phone-tasks");
   await app.waitFor("worker-row-t-merge");
   expect(app.count("task-skeleton-rows")).toBe(0);
