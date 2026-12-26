@@ -7,7 +7,8 @@ import { ConversationPane } from "../components/ConversationPane";
 import { RightTabBody } from "../components/RightPanel";
 import { ConnectSheets } from "../components/ConnectSheets";
 import { withLatinSpaces } from "../lib/task-standing";
-import { closePhoneDrawer, phoneDrawerOpen, rightTabs, settingsOpen } from "../store/app-store";
+import { closePhoneDrawer, openPhoneDrawer, phoneDrawerOpen, rightTabs, settingsOpen } from "../store/app-store";
+import { canArbitrateDrawerEdgeGesture, decideDrawerEdgeGesture, DRAWER_EDGE_ZONE_PX } from "./phone-bridge";
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneDrawer } from "./PhoneDrawer";
 import { PhoneHome } from "./PhoneHome";
@@ -56,8 +57,12 @@ function Page(props: { route: PhoneRoute }) {
 export function PhoneShell() {
   followStore();
   const onSettingsSection = () => phoneNav.routes().some((route) => route.name === "settings-section");
-  const isRootRoute = () => phoneNav.routes().length === 1;
+  const stackDepth = () => phoneNav.routes().length;
+  const isRootRoute = () => stackDepth() === 1;
   const drawerVisible = () => phoneDrawerOpen() && isRootRoute();
+  const edgeGestureEnabled = () => canArbitrateDrawerEdgeGesture(stackDepth(), phoneDrawerOpen());
+  let edgeStart: { x: number; y: number } | null = null;
+  let backdropStart: { x: number; y: number } | null = null;
   const screenWidth = () => windowSize().width;
   const drawerWidth = () => Math.min(DRAWER_MAX_PX, Math.round(screenWidth() * DRAWER_RATIO));
   return (
@@ -89,11 +94,34 @@ export function PhoneShell() {
           )}
         </NavStack>
       </View>
+      <If when={edgeGestureEnabled()}>
+        <View
+          testID="phone-drawer-edge-strip"
+          role="button"
+          accessibilityLabel={t("phone.drawer")}
+          onMouseMove={(e) => {
+            if (!e.pressedButton) { edgeStart = null; return; }
+            if (!edgeStart) { edgeStart = { x: e.position.x, y: e.position.y }; return; }
+            const d = decideDrawerEdgeGesture({ stackDepth: stackDepth(), drawerOpen: phoneDrawerOpen(), startX: edgeStart.x, deltaX: e.position.x - edgeStart.x, deltaY: e.position.y - edgeStart.y });
+            if (d === "open-drawer") { edgeStart = null; openPhoneDrawer(); }
+          }}
+          onMouseUp={() => { edgeStart = null; }}
+          onPress={() => { if (canArbitrateDrawerEdgeGesture(stackDepth(), phoneDrawerOpen())) openPhoneDrawer(); }}
+          style={{ position: "absolute", left: 0, top: 64, bottom: 96, width: DRAWER_EDGE_ZONE_PX }}
+        />
+      </If>
       <If when={drawerVisible()}>
         <View
           testID="phone-drawer-backdrop"
           role="button"
           accessibilityLabel={t("phone.drawerClose")}
+          onMouseMove={(e) => {
+            if (!e.pressedButton) { backdropStart = null; return; }
+            if (!backdropStart) { backdropStart = { x: e.position.x, y: e.position.y }; return; }
+            const d = decideDrawerEdgeGesture({ stackDepth: stackDepth(), drawerOpen: phoneDrawerOpen(), startX: backdropStart.x, deltaX: e.position.x - backdropStart.x, deltaY: e.position.y - backdropStart.y });
+            if (d === "close-drawer") { backdropStart = null; closePhoneDrawer(); }
+          }}
+          onMouseUp={() => { backdropStart = null; }}
           onPress={closePhoneDrawer}
           style={{
             position: "absolute",
