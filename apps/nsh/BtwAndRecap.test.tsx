@@ -164,33 +164,27 @@ const start = (extraNetwork: Record<string, Route> = {}) => {
   });
 };
 
-test("TaskThreadTab renders subtle bottom Recap, unified + composer with zero bottom Claude/model pills, and hides Recap on active thread", async () => {
+test("TaskThreadTab omits bottom Recap banner and renders unified + composer with zero bottom Claude/model pills", async () => {
   const app = await start();
   await app.waitFor("started-task-t-sleep");
 
   await app.press("started-task-t-sleep");
   await app.waitFor("task-thread-tab-t-sleep");
-  await app.waitFor("task-recap-banner-t-sleep");
-  await app.waitFor("task-recap-badge");
-  await app.waitFor("task-recap-summary");
   await app.waitFor("task-thread-composer-bar");
   await app.waitFor("task-thread-menu-btn");
 
   const allTexts = app.texts();
   const texts = allTexts.join(" ");
-  expect(texts).toContain("Fixed returnTo preservation in routes/auth.ts");
-  expect(allTexts.includes("Recap") || allTexts.includes("前情提要")).toBe(true);
+  expect(app.shows("task-recap-banner-t-sleep")).toBe(false);
+  expect(app.shows("task-recap-badge")).toBe(false);
   expect(texts).not.toContain("Sleeping");
   expect(texts).not.toContain("Evicted");
   expect(texts).not.toContain("已休眠");
-  expect(app.shows("task-recap-dismiss")).toBe(false);
   expect(texts).not.toContain("claude-sonnet-4-6");
   expect(app.shows("task-account-trigger")).toBe(false);
 
-  const recapBox = app.layout("task-recap-banner-t-sleep")!;
   const composerBox = app.layout("task-thread-composer-bar")!;
   const menuBox = app.layout("task-thread-menu-btn")!;
-  expect(recapBox.y + recapBox.height).toBeLessThanOrEqual(composerBox.y + 4);
   expect(menuBox.x - composerBox.x).toBeLessThan(24);
 
   await new Promise((r) => setTimeout(r, 350));
@@ -318,7 +312,7 @@ test("/btw inside TaskThreadTab opens RightPanel side-chat tab scoped to that ta
   await app.waitFor("started-task-t-sleep");
   await app.press("started-task-t-sleep");
   await app.waitFor("task-thread-tab-t-sleep");
-  await app.waitFor("task-recap-banner-t-sleep");
+  expect(app.shows("task-recap-banner-t-sleep")).toBe(false);
 
   await app.type("task-thread-composer-input", "/btw Did login tests pass?");
   await app.press("task-thread-send-btn");

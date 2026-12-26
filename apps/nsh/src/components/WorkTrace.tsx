@@ -107,9 +107,6 @@ function ThoughtRow(props: { step: WorkStep }) {
         </View>
       }
     >
-      <View testID="work-thought-icon" class="shrink-0">
-        <Icon name="sparkles" size={16} tone="muted" />
-      </View>
       <If when={s().underway}>
         <ShimmerText testID="work-thinking" class={`${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}

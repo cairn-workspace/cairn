@@ -1,3 +1,4 @@
+import { getLocale } from "../../i18n";
 import { resolveTraceLocale } from "../../lib/trace-text";
 import { t } from "../../i18n";
 import type { SettledQuestion } from "../../lib/pending-question";
@@ -58,7 +59,7 @@ export const activeRun = signal<unknown>(null);
 export const holdingUpdates = signal<HoldingUpdatesState | null>(null);
 export const flushingHoldingUpdates = signal(false);
 
-export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale);
+export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale ?? getLocale());
 
 export const helperSessions = signal<ChildSession[]>([]);
 

@@ -205,7 +205,8 @@ test("conversation renders reported-back task cards and pressing opens the task 
   await maybeShoot(app, "02-task-origin-checkout-and-sentence");
 
   await app.press("trace-group");
-  await app.waitFor("work-thought-icon");
+  await app.waitFor("work-thought-row");
+  expect(app.shows("work-thought-icon")).toBe(false);
   await app.waitFor("work-tool-description");
   await app.waitFor("work-tool-duration");
   const expandedTexts = app.texts().join(" ");

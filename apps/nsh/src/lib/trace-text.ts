@@ -5,7 +5,7 @@ import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-t
 export type TraceLocale = "zh" | "en";
 
 export function resolveTraceLocale(chosen: string | null | undefined): TraceLocale {
-  return chosen === "en" ? "en" : "zh";
+  return (chosen ?? "").trim().toLowerCase().startsWith("en") ? "en" : "zh";
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

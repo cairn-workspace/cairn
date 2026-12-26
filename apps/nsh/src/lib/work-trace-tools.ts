@@ -12,7 +12,16 @@ export type WorkStepIcon =
   | "sparkles";
 
 export function describeTool(name: string): [string, WorkStepIcon] {
-  switch (name.toLowerCase()) {
+  const trimmed = name.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("mcp__cairn__")) {
+    return describeTool(trimmed.slice("mcp__cairn__".length));
+  }
+  const mcpMatch = /^(?:mcp|connector)__([^_][^]*?)__(.+)$/i.exec(trimmed);
+  if (mcpMatch) {
+    return [`${mcpMatch[1]} · ${mcpMatch[2]}`, "plug"];
+  }
+  switch (lower) {
     case "bash":
     case "shell":
     case "run_command":
