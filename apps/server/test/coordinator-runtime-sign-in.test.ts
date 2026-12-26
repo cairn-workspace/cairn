@@ -17,7 +17,13 @@ import { and, eq, like } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { chief, chiefMessage, chiefThread, machine as machineTable } from '../src/db/schema.js';
+import {
+  chief,
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  machine as machineTable,
+} from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
@@ -460,7 +466,15 @@ describe('a Coordinator model whose vendor is signed out on the Coordinator host
     await coordinator.idle();
     await coordinator.idle();
 
-    expect(replies()).toHaveLength(2);
+    expect(replies()).toEqual([expect.stringContaining('doubao answered')]);
+    const consumed = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'consumed')))
+      .all();
+    expect(
+      consumed.some((row) => row.content.includes('第一条') && row.content.includes('第二条')),
+    ).toBe(true);
     expect(turnErrors(s, threadId)).toEqual([]);
   });
 });

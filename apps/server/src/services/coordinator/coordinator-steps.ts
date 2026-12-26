@@ -15,7 +15,7 @@ import {
 } from '@cairn/shared';
 import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
-import { and, asc, desc, eq, isNull, notLike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
 import {
@@ -40,7 +40,7 @@ import {
   upsertChiefRow,
 } from '../machines/machine-deps.js';
 import { settleMemoryEditTurn } from '../memory/memory-edit-turns.js';
-import { turnProvenance } from '../oar/turn-provenance.js';
+import { turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
 import { modelKey, ranModel } from '../providers/model-fallback.js';
@@ -51,6 +51,7 @@ import { finishScheduledStep } from '../schedules/schedules.js';
 import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
 import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
 import { getTodo } from '../tasks/todos.js';
+import { formatCoalescedUserMessages } from './coordinator-inputs.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
 import {
   clearRelayResponsiveness,
@@ -93,7 +94,7 @@ export function claimPendingChiefStep(
     const claimedAt = Math.max(nowMs(), (stepRow.claimedAt ?? 0) + 1);
     if (options.stillAuthorized !== undefined && !options.stillAuthorized()) return null;
     const input = tx
-      .select({ id: coordinatorInput.id })
+      .select()
       .from(coordinatorInput)
       .where(
         and(
@@ -105,10 +106,81 @@ export function claimPendingChiefStep(
       .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
       .get();
     if (input === undefined) return null;
-    tx.update(coordinatorInput)
-      .set({ conversationId: stepRow.buildId })
-      .where(eq(coordinatorInput.id, input.id))
-      .run();
+    const isQueuedOwner = (owners: readonly string[]) =>
+      owners.length > 0 &&
+      tx
+        .select({ id: chiefMessage.id })
+        .from(chiefMessage)
+        .where(and(inArray(chiefMessage.id, [...owners]), eq(chiefMessage.delivery, 'queue')))
+        .limit(1)
+        .get() !== undefined;
+    const isFoldableUserInput = (row: { ownerMessageIds: readonly string[]; content: string }) =>
+      row.ownerMessageIds.length > 0 &&
+      !row.content.startsWith(WAKE_PROMPT_PREFIX) &&
+      !isQueuedOwner(row.ownerMessageIds);
+    let mergedPrompt = stepRow.prompt;
+    let mergedOwners = stepRow.ownerMessageIds;
+    if (isFoldableUserInput(input)) {
+      const following = tx
+        .select()
+        .from(coordinatorInput)
+        .where(
+          and(
+            eq(coordinatorInput.threadId, stepRow.buildId),
+            eq(coordinatorInput.kind, 'initial'),
+            eq(coordinatorInput.state, 'pending'),
+            ne(coordinatorInput.id, input.id),
+          ),
+        )
+        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+        .all();
+      const extras: typeof following = [];
+      for (const candidate of following) {
+        if (candidate.stepId === stepRow.id) continue;
+        if (candidate.createdAt < input.createdAt) continue;
+        if (!isFoldableUserInput(candidate)) break;
+        extras.push(candidate);
+      }
+      if (extras.length > 0) {
+        mergedOwners = [
+          ...new Set([...input.ownerMessageIds, ...extras.flatMap((row) => row.ownerMessageIds)]),
+        ];
+        mergedPrompt = formatCoalescedUserMessages([
+          input.content,
+          ...extras.map((row) => row.content),
+        ]);
+        tx.update(coordinatorInput)
+          .set({
+            conversationId: stepRow.buildId,
+            ownerMessageIds: mergedOwners,
+            content: mergedPrompt,
+          })
+          .where(eq(coordinatorInput.id, input.id))
+          .run();
+        for (const extra of extras) {
+          tx.update(coordinatorInput)
+            .set({
+              kind: 'steer',
+              stepId: stepRow.id,
+              state: 'consumed',
+              conversationId: stepRow.buildId,
+              entryId: extra.id,
+            })
+            .where(eq(coordinatorInput.id, extra.id))
+            .run();
+        }
+      } else {
+        tx.update(coordinatorInput)
+          .set({ conversationId: stepRow.buildId })
+          .where(eq(coordinatorInput.id, input.id))
+          .run();
+      }
+    } else {
+      tx.update(coordinatorInput)
+        .set({ conversationId: stepRow.buildId })
+        .where(eq(coordinatorInput.id, input.id))
+        .run();
+    }
     tx.delete(chiefMessage)
       .where(eq(chiefMessage.id, `chief-stop-${stepRow.id}`))
       .run();
@@ -121,6 +193,8 @@ export function claimPendingChiefStep(
       .run();
     return {
       ...stepRow,
+      prompt: mergedPrompt,
+      ownerMessageIds: mergedOwners,
       status: 'claimed' as const,
       machineId: null,
       claimedAt,

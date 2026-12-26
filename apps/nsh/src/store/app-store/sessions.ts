@@ -24,6 +24,7 @@ import { extractMessageText } from "../../lib/format";
 import {
   appendOptimisticMessage,
   applyIncomingStreamMessage,
+  LOCAL_PARTIAL_PREFIX,
   reconcileFetchedSnapshot,
   reconcileServerAck,
 } from "../../lib/thread-ledger";
@@ -1471,14 +1472,29 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
     }
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
+    const sendNow = Date.now();
+    const frozenText = arrival === "interrupt" ? liveStreamText() : "";
+    const partialId = frozenText.trim().length > 0 ? `${LOCAL_PARTIAL_PREFIX}${clientMessageId}` : null;
     if (convId) noteLiveWrite(convId);
-    messages.update((prev) =>
-      appendOptimisticMessage(
-        prev,
-        { id: localId, role: "user", content, clientMessageId, createdAt: Date.now() },
-        convId ? tombstonesFor(convId) : undefined,
-      ),
-    );
+    batch(() => {
+      messages.update((prev) => {
+        const tombstones = convId ? tombstonesFor(convId) : undefined;
+        const withPartial =
+          partialId !== null
+            ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
+            : prev;
+        return appendOptimisticMessage(
+          withPartial,
+          { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
+          tombstones,
+        );
+      });
+      if (partialId !== null) {
+        liveStreamText.set("");
+        liveStreamThinking.set(false);
+        liveActivity.set("");
+      }
+    });
     let response: unknown;
     try {
       const message = {
@@ -1489,7 +1505,12 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
       };
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
-      messages.update((prev) => prev.filter((m) => m.id !== localId));
+      let hadPartial = false;
+      messages.update((prev) => {
+        hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
+        return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
+      });
+      if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
       if (isOfflineRetryableError(err)) {
         enqueueOfflineMessage({ host, clientMessageId, scope: convScope, content, arrival, noteIds });
         pendingAttachments.set([]);
@@ -1508,9 +1529,12 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
       }
       messages.update((prev) => reconcileServerAck(prev, localId, saved, convId ? tombstonesFor(convId) : undefined));
     }
-    if (convId && payload?.thread?.pending) {
-      const nextPending = payload.thread.pending;
-      patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
+    if (convId && payload?.thread) {
+      if (payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
+      if (payload.thread.pending) {
+        const nextPending = payload.thread.pending;
+        patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
+      }
     }
     pendingAttachments.set([]);
     if (!convId) {

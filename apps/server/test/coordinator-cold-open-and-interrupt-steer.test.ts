@@ -19,6 +19,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
+import { formatCoalescedUserMessages } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import {
   chiefPendingMessages,
@@ -796,7 +797,11 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
       const second = await c.say('then the cellar', 'queue');
       steerChiefMessage(c.deps, c.s.team.id, c.threadId, second, 'interrupt');
       await waitFor(() => c.log.length === 3);
-      expect(c.log).toEqual(['prompt:count', 'abort', 'next turn:then the cellar']);
+      expect(c.log).toEqual([
+        'prompt:count',
+        'abort',
+        `next turn:${formatCoalescedUserMessages(['count the stairs', 'then the cellar'])}`,
+      ]);
       expect(chiefPendingMessages(c.s.db, c.threadId)).toEqual([
         { messageId: first, state: 'queued' },
       ]);
