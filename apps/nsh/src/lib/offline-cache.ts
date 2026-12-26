@@ -30,8 +30,8 @@ const todoIndexKeyOf = (hostKey: string): string => STORAGE_KEYS.CACHE_TODO_DETA
 const todoItemKeyOf = (hostKey: string, todoId: string): string =>
   STORAGE_KEYS.CACHE_TODO_DETAIL_ITEM_PREFIX + enc(hostKey) + "." + enc(todoId);
 
-export function hostCacheKey(host: Pick<HostConfig, "url" | "source">): string {
-  return host.source === "this-computer" ? "this-computer" : host.url;
+export function hostCacheKey(host: { url: string | null; source: string }): string {
+  return host.source === "this-computer" ? "this-computer" : (host.url ?? "");
 }
 
 export function reconcileActiveView(saved: ActiveView | null | undefined, data: CairnBootstrap): ActiveView {

@@ -61,6 +61,19 @@ export interface HostConfig {
   runsTasksHere?: boolean;
 }
 
+export type SavedHostEntry =
+  | HostConfig
+  | (Omit<HostConfig, "url" | "source"> & {
+      source: "this-computer";
+      url: null;
+    });
+
+const READY_HOST_URL_RE = /^https?:\/\/[^/\s]+/i;
+
+export function isReadyHostConfig(host: SavedHostEntry | HostConfig | null | undefined): host is HostConfig {
+  return host != null && typeof host.url === "string" && READY_HOST_URL_RE.test(host.url.trim());
+}
+
 export interface CairnUser {
   id?: string;
   name?: string | null;
