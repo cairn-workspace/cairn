@@ -5,7 +5,10 @@ import { HttpError, notFound } from '../../../lib/errors.js';
 import { nowMs } from '../../../lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
 import { recordCompactionMarker } from '../../conversations/compaction-state.js';
-import { scheduleCompactionSummary } from '../../conversations/compaction-summary.js';
+import {
+  scheduleCompactionSummary,
+  summarizeUpToNow,
+} from '../../conversations/compaction-summary.js';
 import { evaluatePreTtlIdleCompaction } from '../../conversations/compaction-window.js';
 import {
   clearSessionMemoryPrefix,
@@ -14,8 +17,7 @@ import {
 } from '../../memory/memory-prefix-cache.js';
 import { carryHarnessSessions } from '../left-harness-sessions.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
-import { openCoordinatorOarSession } from '../oar-coordinator-runtime.js';
-import type { ShadowCompactionSlot } from '../shadow-compaction.js';
+import type { ShadowCompactionSlot, WrittenSummary } from '../shadow-compaction.js';
 import {
   abortShadowCompactionSlot,
   DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
@@ -28,6 +30,11 @@ import {
   systemPreambleOf,
   withHandoff,
 } from './prompts.js';
+import {
+  openScratchSession,
+  type ScratchSession,
+  summarizeWithOwnModel,
+} from './scratch-session.js';
 import {
   clearBackgroundCompactionTimer,
   clearIdleCompactionTimer,
@@ -171,7 +178,7 @@ export function applyReadyShadowSwap(
     .set({ sessionId: managed.sessionId, sessionOpenedAt: ts, updatedAt: ts })
     .where(eq(chiefThread.id, managed.threadId))
     .run();
-  recordCompactionAndSchedule(state, managed, slot.trigger);
+  recordCompactionAndSchedule(state, managed, slot.trigger, prepared.written);
   noteCompaction(state, managed, {
     route: prepared.route,
     trigger: slot.trigger,
@@ -207,77 +214,36 @@ export function startShadowCompaction(
   managed.shadowCompaction = slot;
 
   const run = async (): Promise<void> => {
-    const flushSessionRef: { current: LiveCoordinatorSession | null } = { current: null };
+    const scratchRef: { current: ScratchSession | null } = { current: null };
     const prewarmedLiveRef: { current: LiveCoordinatorSession | null } = { current: null };
     let shadowMemoryPrefixKey: string | null = null;
     try {
       const prepared = await runWithShadowTimeout(
         (async () => {
-          const flushResult = await (async (): Promise<'done' | 'failed'> => {
-            try {
-              const flushCreated = await state.deps.store.createSessionIfAbsent({
-                teamId: managed.teamId,
-                kind: 'coordinator',
-                runtime: managed.runtime,
-                parentChiefThreadId: managed.threadId,
-                dispatchClientMessageId: `${managed.threadId}:shadow-flush:${nowMs()}`,
-              });
-              flushSessionRef.current = await openCoordinatorOarSession({
-                sessionId: flushCreated.session.id,
-                runtime: managed.runtime,
-                registry: state.registry,
-                store: state.deps.store,
-                lifecycleStore: state.lifecycleStore,
-                cwd: managed.cwd,
-                ...(managed.model !== undefined ? { model: managed.model } : {}),
-                ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
-                ...(managed.env !== undefined ? { env: managed.env } : {}),
-                ...(managed.accountEnv !== undefined ? { accountEnv: managed.accountEnv } : {}),
-                mcpServers: managed.mcpMount.mcpServers,
-                forceFreshNativeSession: true,
-              });
-              const handoff = buildColdStartHandoff(
-                state.deps.db,
-                managed.teamId,
-                managed.threadId,
-              );
-              const flushPrompt = withHandoff(handoff, COORDINATOR_MEMORY_FLUSH_PROMPT);
-              const outcome = await flushSessionRef.current.prompt(flushPrompt);
-              if (outcome.kind !== 'rejected') {
-                const ts = nowMs();
-                state.deps.db
-                  .update(chiefThread)
-                  .set({ memoryFlushedAt: ts, updatedAt: ts })
-                  .where(eq(chiefThread.id, managed.threadId))
-                  .run();
-                if (
-                  flushSessionRef.current.harness.compaction.route === 'native' &&
-                  flushSessionRef.current.compact
-                ) {
-                  await flushSessionRef.current.compact().catch(() => {});
-                }
-                return 'done';
-              }
-              return 'failed';
-            } catch (error) {
-              if (abortController.signal.aborted) throw error;
-              state.deps.logger?.warn(
-                {
-                  event: 'oar_coordinator_shadow_memory_flush_failed',
-                  threadId: managed.threadId,
-                  error,
-                },
-                'shadow MEMORY.md flush failed; continuing shadow session prewarm',
-              );
-              return 'failed';
-            } finally {
-              if (flushSessionRef.current !== null) {
-                const toClose = flushSessionRef.current;
-                flushSessionRef.current = null;
-                await toClose.dispose().catch(() => {});
-              }
-            }
-          })();
+          scratchRef.current = await openScratchSession(state, managed, 'shadow-flush');
+          const scratch = scratchRef.current;
+          if (abortController.signal.aborted) {
+            await scratch.close();
+            throw new Error('shadow compaction aborted');
+          }
+          const written = await summarizeUpToNow(
+            {
+              db: state.deps.db,
+              logger: state.deps.logger,
+              summarize: (prompt) => scratch.ask(prompt),
+            },
+            managed,
+          );
+          const flushResult = await flushMemory(
+            state,
+            managed,
+            scratch,
+            written === null
+              ? buildColdStartHandoff(state.deps.db, managed.teamId, managed.threadId)
+              : null,
+          );
+          await scratch.close();
+          scratchRef.current = null;
 
           if (abortController.signal.aborted || state.threads.get(managed.threadId) !== managed) {
             throw new Error('shadow compaction aborted');
@@ -324,6 +290,7 @@ export function startShadowCompaction(
             ...(nextAccountEnv !== undefined ? { accountEnv: nextAccountEnv } : {}),
             ...(nextEnv !== undefined ? { env: nextEnv } : {}),
             flush: flushResult,
+            ...(written !== null ? { written } : {}),
             route: 'handoff' as const,
             memoryPrefixKey,
             onDiscard: () => {
@@ -359,9 +326,7 @@ export function startShadowCompaction(
         clearSessionMemoryPrefix(shadowMemoryPrefixKey, state.deps.db);
         shadowMemoryPrefixKey = null;
       }
-      if (flushSessionRef.current !== null) {
-        await flushSessionRef.current.dispose().catch(() => {});
-      }
+      await scratchRef.current?.close();
       if (prewarmedLiveRef.current !== null) {
         await prewarmedLiveRef.current.dispose().catch(() => {});
       }
@@ -381,6 +346,31 @@ export function startShadowCompaction(
   };
 
   slot.promise = run();
+}
+
+async function flushMemory(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+  scratch: ScratchSession,
+  handoff: string | null,
+): Promise<'done' | 'failed'> {
+  const answer = await scratch
+    .ask(withHandoff(handoff, COORDINATOR_MEMORY_FLUSH_PROMPT))
+    .catch((error: unknown) => {
+      state.deps.logger?.warn(
+        { event: 'oar_coordinator_shadow_memory_flush_failed', threadId: managed.threadId, error },
+        'shadow MEMORY.md flush failed; continuing shadow session prewarm',
+      );
+      return null;
+    });
+  if (answer === null) return 'failed';
+  const ts = nowMs();
+  state.deps.db
+    .update(chiefThread)
+    .set({ memoryFlushedAt: ts, updatedAt: ts })
+    .where(eq(chiefThread.id, managed.threadId))
+    .run();
+  return 'done';
 }
 
 export async function compactAfterOverflow(
@@ -425,6 +415,7 @@ export function recordCompactionAndSchedule(
   state: SupervisorState,
   managed: ManagedThreadSession,
   reason: string,
+  written?: WrittenSummary,
 ): void {
   const markerId = recordCompactionMarker(
     { db: state.deps.db, hub: state.deps.convHub },
@@ -434,14 +425,16 @@ export function recordCompactionAndSchedule(
       entries: 1,
       reason,
       summaryChars: 0,
+      ...written,
     },
   );
-  if (markerId !== null && state.deps.user !== undefined) {
+  if (markerId !== null && written === undefined && state.deps.user !== undefined) {
     scheduleCompactionSummary(
       {
         db: state.deps.db,
         box: state.deps.box,
         logger: state.deps.logger,
+        summarize: summarizeWithOwnModel(state, managed),
       },
       {
         teamId: managed.teamId,

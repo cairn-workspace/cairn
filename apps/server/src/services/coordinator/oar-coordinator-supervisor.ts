@@ -98,6 +98,7 @@ export class OarCoordinatorSupervisor {
       openingTurns: new Map(),
       refreshingTools: new Map(),
       pendingDisposals: new Map(),
+      scratchSessions: new Set(),
       lastActiveBySession: new WeakMap(),
       idleEvictionTimer: null,
       reanchorTracker: new PromptReanchorTracker(),

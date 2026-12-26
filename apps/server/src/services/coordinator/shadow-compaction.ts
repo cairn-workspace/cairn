@@ -1,7 +1,7 @@
-import { redactSecrets } from '@cairn/shared';
+import { type CompactionSummary, redactSecrets } from '@cairn/shared';
 
 export const SHADOW_COMPACTION_CONTEXT_RATIO = 0.68;
-export const DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS = 120_000;
+export const DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS = 300_000;
 
 const MAX_INCREMENTAL_TURN_CHARS = 1_200;
 const MAX_INCREMENTAL_BLOCK_CHARS = 8_000;
@@ -12,6 +12,11 @@ export interface ShadowIncrementalTurn {
   readonly completedAt: number;
 }
 
+export interface WrittenSummary {
+  readonly boundaryAt: number;
+  readonly summary: CompactionSummary;
+}
+
 export interface PreparedShadowSession<TLive> {
   readonly live: TLive;
   readonly pendingSystemPreamble: string | null;
@@ -20,6 +25,7 @@ export interface PreparedShadowSession<TLive> {
   readonly accountEnv?: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string>>;
   readonly flush: 'done' | 'failed';
+  readonly written?: WrittenSummary;
   readonly route: 'handoff';
   readonly memoryPrefixKey?: string;
   readonly onDiscard?: () => void;
