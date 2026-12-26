@@ -4,6 +4,8 @@
   "siteUrl": "https://cairne.org",
   "signalHost": "signal.cairne.org",
   "signalUrl": "wss://signal.cairne.org",
+  "relayHost": "relay.cairne.org",
+  "relayUrl": "wss://relay.cairne.org/v1",
   "feedbackHost": "feedback.cairne.org",
   "feedbackEndpoint": "https://feedback.cairne.org/submit",
   "githubOwner": "cairn-workspace",

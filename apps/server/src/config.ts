@@ -13,6 +13,7 @@ import {
   type IceServerConfig,
   iceServerConfigSchema,
   parseAccessTokenFile,
+  RELAY_URL,
   SIGNAL_URL,
   SITE_URL,
   TEAM_STREAM_PING_INTERVAL_MS,
@@ -168,6 +169,7 @@ function envTrustedProxies(): string[] {
 }
 
 export const DEFAULT_SIGNAL_URL = SIGNAL_URL;
+export const DEFAULT_RELAY_URL = RELAY_URL;
 export const DEFAULT_WEBRTC_ICE_SERVERS: readonly IceServerConfig[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
@@ -175,6 +177,15 @@ export const DEFAULT_WEBRTC_ICE_SERVERS: readonly IceServerConfig[] = [
 function isDisabledSetting(raw: string): boolean {
   const normalized = raw.trim().toLowerCase();
   return normalized === '' || normalized === 'off' || normalized === 'none';
+}
+
+export function resolveRelayUrl(
+  raw: string | undefined = process.env.CAIRN_RELAY_URL,
+): string | undefined {
+  if (raw === undefined) return DEFAULT_RELAY_URL;
+  if (isDisabledSetting(raw)) return undefined;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  return trimmed.startsWith('wss://') || trimmed.startsWith('ws://') ? trimmed : undefined;
 }
 
 function envSignalUrl(): string | null {

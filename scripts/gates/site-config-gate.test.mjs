@@ -25,6 +25,9 @@ test('site-config.json is self-consistent with no trailing slashes', () => {
   assert.equal(config.siteUrl, `https://${config.siteHost}`);
   assert.equal(config.signalUrl, `wss://${config.signalHost}`);
   assert.equal(config.signalHost.endsWith(`.${config.siteHost}`), true);
+  assert.equal(config.relayUrl, `wss://${config.relayHost}/v1`);
+  assert.equal(config.relayHost.endsWith(`.${config.siteHost}`), true);
+  assert.equal(config.relayUrl.endsWith('/'), false);
   assert.equal(config.feedbackEndpoint, `https://${config.feedbackHost}/submit`);
   assert.equal(config.feedbackHost.endsWith(`.${config.siteHost}`), true);
   assert.equal(config.githubRepoSlug, `${config.githubOwner}/${config.githubRepo}`);
@@ -61,6 +64,12 @@ test('site outputs, READMEs, workers, and deploy workflow stay aligned with site
   );
   assert.ok(wrangler.includes(`pattern = "${config.feedbackHost}"`));
   assert.ok(wrangler.includes(`GITHUB_REPO = "${config.githubRepoSlug}"`));
+
+  const relayWrangler = readFileSync(
+    join(repoRoot, 'infra/workers/relay-worker/wrangler.production.toml'),
+    'utf8',
+  );
+  assert.ok(relayWrangler.includes(`pattern = "${config.relayHost}"`));
 
   const workflow = readFileSync(join(repoRoot, '.github/workflows/site-deploy.yml'), 'utf8');
   assert.ok(workflow.includes(`--project-name ${config.cloudflarePagesProject}`));
