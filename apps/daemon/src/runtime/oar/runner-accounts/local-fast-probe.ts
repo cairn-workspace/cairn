@@ -10,7 +10,11 @@ import {
   probeCodexLocalAuth,
   queryCodebuddyInitializeAccount,
 } from '@cairn/oar-runtime';
-import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
+import {
+  accountVendorSignsInOncePerRunner,
+  type MachineAccountEntry,
+  type MachineVendorAccounts,
+} from '@cairn/shared';
 import {
   computeCredentialFingerprint,
   type HostDiscoveryCacheEntry,
@@ -347,4 +351,55 @@ export function emitPostImportVendorSnapshot(
     accounts,
     canSignIn: typeof ctx.runtimes[vendor].login === 'function',
   });
+}
+
+export function seedPersistedVendorSnapshots(params: {
+  readonly vendors: Record<RunnerAccountVendor, StoredVendorState>;
+  readonly canSignIn: (vendor: RunnerAccountVendor) => boolean;
+  readonly now?: number;
+  readonly onVendorSeed?: (vendor: RunnerAccountVendor, data: MachineVendorAccounts) => void;
+}): void {
+  if (!params.onVendorSeed) return;
+  const now = params.now ?? Date.now();
+  for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    const cur = params.vendors[vendor];
+    if (cur.order.length === 0) continue;
+    const accounts: MachineAccountEntry[] = [];
+    for (const id of cur.order) {
+      const meta = cur.accounts[id];
+      if (meta === undefined) continue;
+      const isLimited =
+        (meta.limitedUntil !== undefined && meta.limitedUntil > now) ||
+        ((meta.groupHolds?.gemini?.limitedUntil ?? 0) > now &&
+          (meta.groupHolds?.['3p']?.limitedUntil ?? 0) > now);
+      const state: MachineAccountEntry['state'] =
+        meta.suspended !== undefined ? 'suspended' : isLimited ? 'limited' : 'signed-in';
+      accounts.push({
+        id: meta.id,
+        label: meta.label,
+        ...(meta.lastIdentity !== undefined ? { identity: meta.lastIdentity } : {}),
+        state,
+        ...(meta.suspended?.appealUrl !== undefined ? { appealUrl: meta.suspended.appealUrl } : {}),
+        ...(meta.system === true || accountVendorSignsInOncePerRunner(vendor)
+          ? { hostLogin: true as const }
+          : {}),
+        ...(meta.lastPlan !== undefined ? { plan: meta.lastPlan } : {}),
+        paused: meta.paused,
+        ...(meta.limitedUntil !== undefined && meta.limitedUntil > now
+          ? { limitedUntil: meta.limitedUntil }
+          : {}),
+        ...(meta.cooldownUntil !== undefined && meta.cooldownUntil > now
+          ? { cooldownUntil: meta.cooldownUntil }
+          : {}),
+        ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
+        ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+      });
+    }
+    if (accounts.length === 0) continue;
+    params.onVendorSeed(vendor, {
+      activeAccountId: cur.activeAccountId,
+      accounts,
+      canSignIn: params.canSignIn(vendor),
+    });
+  }
 }

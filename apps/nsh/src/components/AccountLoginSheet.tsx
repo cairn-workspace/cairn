@@ -3,6 +3,7 @@ import { fieldWidth } from "../lib/phone";
 import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
+import { parseAccountLoginFailure } from "../lib/account-login-error";
 import { accountDisplay, quotaLines } from "../lib/accounts";
 import { providerName } from "../lib/format";
 import {
@@ -52,10 +53,15 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const failed = () => state() === "failed";
   const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url" || state() === "completed");
   const repeated = () => outcome()?.kind === "already-there";
+  const failure = () => parseAccountLoginFailure(status()?.error);
+  const actionUrl = () => (failed() ? failure().actionUrl : asksCode() || state() === "open-url" ? status()?.url ?? null : null);
   const line = () => {
     const result = outcome();
     if (result) return t(OUTCOME[result.kind]);
-    if (failed()) return t("accountLogin.failed", { error: status()?.error ?? "" });
+    if (failed()) {
+      const info = failure();
+      return info.verificationRequired ? t("accountLogin.verificationRequired") : t("accountLogin.failed", { error: info.summary });
+    }
     const key = WAITING[state()];
     return checking() ? t("accountLogin.checking") : key ? t(key) : "";
   };
@@ -120,6 +126,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             </If>
             <Text
               testID="account-login-line"
+              style={{ userSelect: "text", ...(failed() ? { numberOfLines: 4 } : {}) }}
               class={`min-w-0 flex-1 text-[13px] leading-[19px] ${
                 failed() ? "text-status-error" : repeated() ? "text-status-waiting" : "text-foreground"
               }`}
@@ -186,16 +193,29 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               class={`${SHEET_INPUT} font-mono ${checking() ? "opacity-60" : ""}`}
             />
           </If>
-          <If when={(asksCode() || state() === "open-url") && status()?.url}>
+          <If when={failed() && failure().actionUrl}>
+            {(url) => (
+              <Text
+                testID="account-login-error-url"
+                class="font-mono text-[11px] text-muted-foreground"
+                style={{ userSelect: "text", numberOfLines: 1 }}
+              >
+                {url()}
+              </Text>
+            )}
+          </If>
+          <If when={actionUrl()}>
             {(url) => (
               <View class="flex-row items-center gap-1.5">
                 <Button testID="account-login-open" onPress={() => void openUrl(String(url()))} class="hover:opacity-70">
-                  <Text class="text-[12px] text-muted-foreground underline">{t("accountLogin.reopenPage")}</Text>
+                  <Text class="text-[12px] text-muted-foreground underline">
+                    {failed() ? t("accountLogin.openVerificationPage") : t("accountLogin.reopenPage")}
+                  </Text>
                 </Button>
                 <CopyButton
                   testID="account-login-copy"
                   text={() => String(url())}
-                  label={t("accountLogin.copyLink")}
+                  label={failed() ? t("accountLogin.copyVerificationLink") : t("accountLogin.copyLink")}
                   copiedLabel={t("accountLogin.copiedLink")}
                 />
               </View>

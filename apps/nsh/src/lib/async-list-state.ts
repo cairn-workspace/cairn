@@ -50,3 +50,24 @@ export function resolveSubscriptionAccountsState(opts: {
   }
   return "ready";
 }
+
+export function isModelsAccountsPending(opts: {
+  connectionState: ConnectionPhase;
+  hasBootstrap: boolean;
+  localBridgeActive: boolean;
+  localRunnerState: LocalRunnerState | null;
+  machines: readonly { online?: boolean; capabilities?: { accounts?: Record<string, unknown> | null } | null }[];
+}): boolean {
+  if (isBootstrapPending(opts.connectionState, opts.hasBootstrap)) return true;
+  const machineState = resolveMachineCollectionState({
+    connectionState: opts.connectionState,
+    hasBootstrap: opts.hasBootstrap,
+    localBridgeActive: opts.localBridgeActive,
+    localRunnerState: opts.localRunnerState,
+    count: opts.machines.length,
+  });
+  if (machineState === "loading") return true;
+  return opts.machines
+    .filter((m) => Boolean(m.online))
+    .some((m) => !hasMachineAccountsSnapshot(m.capabilities?.accounts));
+}

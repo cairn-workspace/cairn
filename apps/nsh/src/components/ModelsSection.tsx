@@ -4,7 +4,7 @@ import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { t } from "../i18n";
-import { bootstrapPending, ModelsLoadingRows } from "./AsyncCollection";
+import { modelsAccountsPending, ModelsLoadingRows, VendorAccountsEmptyOrLoading } from "./AsyncCollection";
 import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
@@ -453,7 +453,7 @@ function VendorAccounts(props: { vendor: string }) {
         </If>
       </View>
       <If when={held().length === 0}>
-        <EmptyLine testID="models-empty-accounts" text={t("models.emptyAccounts")} class="py-2" />
+        <VendorAccountsEmptyOrLoading pending={modelsAccountsPending()} />
       </If>
       <Each of={held()} key={(h) => h.host.id}>
         {(h) => (
@@ -700,8 +700,8 @@ export function ModelsSection() {
           class={`${isPhone ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
           style={{ height: isPhone ? 640 : 460, borderCurve: "continuous" }}
         >
-          <If when={sources().length === 0 && bootstrapPending()}><ModelsLoadingRows /></If>
-          <If when={sources().length === 0 && !bootstrapPending()}>
+          <If when={sources().length === 0 && modelsAccountsPending()}><ModelsLoadingRows /></If>
+          <If when={sources().length === 0 && !modelsAccountsPending()}>
             <View testID="models-empty-sources" class="flex-1 items-center justify-center px-8 py-10">
               <If when={!filter()}>
                 <View class="w-full max-w-[340px] items-center gap-3">

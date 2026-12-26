@@ -748,6 +748,7 @@ export class RunnerAccountsManager {
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
       onVendorSnapshot: (v, d) => this.progressive.record(v, d),
+      onVendorSeed: (v, d) => this.progressive.seed(v, d),
     };
     return ctx;
   }

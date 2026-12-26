@@ -585,13 +585,24 @@ export async function probeRunnerAccount(
         updatedAt: Number.isFinite(nowMs) ? Math.max(0, Math.trunc(nowMs)) : 0,
       };
       if (currentProbe) {
-        ctx.lastProbedUsage.set(accountKey, { fingerprint, usage: cloneUsage(fresh) });
+        ctx.lastProbedUsage.set(accountKey, {
+          fingerprint,
+          usage: cloneUsage(fresh),
+          ...(identity !== undefined ? { identity } : {}),
+        });
       }
       usage = fresh;
     }
-  } else if (held !== null) {
-    const previous = ctx.lastProbedUsage.get(accountKey);
-    if (previous !== undefined) usage = cloneUsage(previous.usage);
+  } else if (state === 'signed-out' || state === 'expired' || state === 'suspended') {
+    if (currentProbe) ctx.lastProbedUsage.delete(accountKey);
+  } else if (held !== null || state === 'signed-in' || state === 'limited') {
+    const prev = ctx.lastProbedUsage.get(accountKey);
+    const sameId =
+      !prev?.identity?.trim() ||
+      !identity?.trim() ||
+      prev.identity.trim().toLowerCase() === identity.trim().toLowerCase();
+    if (prev !== undefined && sameId) usage = cloneUsage(prev.usage);
+    else if (currentProbe) ctx.lastProbedUsage.delete(accountKey);
   } else if (currentProbe) {
     ctx.lastProbedUsage.delete(accountKey);
   }

@@ -22,6 +22,7 @@ import {
   deferSlowVendorProbe,
   emitPostImportVendorSnapshot,
   hydrateFastHostLogins,
+  seedPersistedVendorSnapshots,
 } from './local-fast-probe.js';
 import { isAvailableInstallationSnapshot, probeDevinLocalAuth, withTimeout } from './probe.js';
 import { logHostLogin } from './probe-log.js';
@@ -104,6 +105,7 @@ export interface HostLoginContext {
   saveState(): void;
   notifyChange(): void;
   onVendorSnapshot?(vendor: RunnerAccountVendor, data: MachineVendorAccounts): void;
+  onVendorSeed?(vendor: RunnerAccountVendor, data: MachineVendorAccounts): void;
 }
 
 export function resetVendorHostLoginRetry(
@@ -476,6 +478,11 @@ export async function buildAccountsSnapshot(
     platform: ctx.platform,
   });
 
+  seedPersistedVendorSnapshots({
+    vendors: ctx.vendors,
+    canSignIn: (v) => typeof ctx.runtimes[v].login === 'function',
+    onVendorSeed: ctx.onVendorSeed,
+  });
   if (!ctx.disableHostProbes) {
     hydrateFastHostLogins({
       platform: ctx.platform,

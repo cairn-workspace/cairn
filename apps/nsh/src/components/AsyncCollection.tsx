@@ -1,15 +1,12 @@
 import { Text, View } from "nsh";
 import { t } from "../i18n";
-import { isBootstrapPending, resolveMachineCollectionState, type CollectionState } from "../lib/async-list-state";
-import { bootstrapData, connectionState, hostTrayState, localHostBridgeActive } from "../store/app-store";
+import { isBootstrapPending, isModelsAccountsPending, resolveMachineCollectionState, type CollectionState } from "../lib/async-list-state";
+import { bootstrapData, connectionState, hostTrayState, localHostBridgeActive, SERVER_HOST_ID } from "../store/app-store";
+import { EmptyLine } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MacButton, SettingsGroup } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-
-export function bootstrapPending(): boolean {
-  return isBootstrapPending(connectionState(), bootstrapData() !== null);
-}
 
 export function machineCollectionState(count: number): CollectionState {
   return resolveMachineCollectionState({
@@ -65,5 +62,31 @@ export function ModelsLoadingRows() {
     <View testID="models-loading-sources" class="flex-1 justify-center px-6 py-8">
       <SkeletonRows count={4} label={t("asyncCollection.loadingModels")} />
     </View>
+  );
+}
+
+export function modelsAccountsPending(): boolean {
+  const machines = (bootstrapData()?.machines ?? []).filter((m) => m.id !== SERVER_HOST_ID);
+  return isModelsAccountsPending({
+    connectionState: connectionState(),
+    hasBootstrap: bootstrapData() !== null,
+    localBridgeActive: localHostBridgeActive(),
+    localRunnerState: hostTrayState()?.runner ?? null,
+    machines,
+  });
+}
+
+export function VendorAccountsEmptyOrLoading(props: { pending: boolean }) {
+  return (
+    <>
+      <If when={props.pending}>
+        <View testID="models-loading-accounts" class="py-2">
+          <SkeletonRows count={2} label={t("asyncCollection.loadingModels")} />
+        </View>
+      </If>
+      <If when={!props.pending}>
+        <EmptyLine testID="models-empty-accounts" text={t("models.emptyAccounts")} class="py-2" />
+      </If>
+    </>
   );
 }

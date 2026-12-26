@@ -758,25 +758,27 @@ function mergeReportedAccountEntry(
   now: number,
 ): MachineAccountEntry {
   if (previous === undefined) return reported;
-  if (reported.state === 'signed-out' || reported.state === 'expired') return reported;
-  const prevIdentity = previous.identity?.trim().toLowerCase() ?? '';
-  const repIdentity = reported.identity?.trim().toLowerCase() ?? '';
-  if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) {
+  if (
+    reported.state === 'signed-out' ||
+    reported.state === 'expired' ||
+    reported.state === 'suspended'
+  ) {
     return reported;
   }
+  const prevIdentity = previous.identity?.trim().toLowerCase() ?? '';
+  const repIdentity = reported.identity?.trim().toLowerCase() ?? '';
+  if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) return reported;
   const hold = mergeHold(previous, reported, reported.usage, null, now);
   const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, reported.usage, now);
-  const {
-    limitedUntil: _prevLimited,
-    cooldownUntil: _prevCooldown,
-    heldAt: _prevHeldAt,
-    groupHolds: _prevGroups,
-    ...base
-  } = reported;
+  const usage =
+    reported.usage ??
+    (reported.state === 'signed-in' || reported.state === 'limited' ? previous.usage : undefined);
+  const { limitedUntil: _l, cooldownUntil: _c, heldAt: _h, groupHolds: _g, ...base } = reported;
   const merged: MachineAccountEntry = {
     ...base,
     ...hold,
     ...(groupHolds !== undefined ? { groupHolds } : {}),
+    ...(usage !== undefined ? { usage } : {}),
   };
   if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
     return { ...merged, state: 'limited' };
@@ -794,7 +796,11 @@ function mergeReportedAccounts(
   for (const vendor of ACCOUNT_VENDORS) {
     const repSlot = reported[vendor];
     const prevSlot = previous[vendor];
-    if (repSlot === undefined || prevSlot === undefined) continue;
+    if (prevSlot === undefined) continue;
+    if (repSlot === undefined) {
+      next[vendor] = prevSlot;
+      continue;
+    }
     const prevById = new Map(prevSlot.accounts.map((entry) => [entry.id, entry]));
     next[vendor] = {
       ...repSlot,

@@ -23,6 +23,11 @@ export class ProgressiveVendorCache {
     }
   }
 
+  seed(vendor: RunnerAccountVendor, data: MachineVendorAccounts): void {
+    if (this.snapshots.has(vendor)) return;
+    this.snapshots.set(vendor, data);
+  }
+
   record(vendor: RunnerAccountVendor, data: MachineVendorAccounts): void {
     const prev = this.snapshots.get(vendor);
     this.snapshots.set(vendor, data);
