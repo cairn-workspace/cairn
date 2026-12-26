@@ -113,9 +113,8 @@ test("Coordinator composer sends arrival interrupt on Enter and arrival queue on
   expect(sent[1]?.arrival).toBe("queue");
 });
 
-test("Coordinator queued message shows send now and withdraw actions and calls the server routes", async () => {
+test("Coordinator queued message shows only send now pill without queued label or withdraw action", async () => {
   const steered: string[] = [];
-  const withdrawn: string[] = [];
   const app = await startApp(
     {
       "GET *api/conversations/*/messages*": {
@@ -131,10 +130,6 @@ test("Coordinator queued message shows send now and withdraw actions and calls t
       },
       "POST *api/teams/team-demo/chief/threads/coord-1/messages/m-q1/steer": () => {
         steered.push("m-q1");
-        return { status: 200, body: { ok: true } };
-      },
-      "DELETE *api/teams/team-demo/chief/threads/coord-1/messages/m-q2": () => {
-        withdrawn.push("m-q2");
         return { status: 200, body: { ok: true } };
       },
     },
@@ -154,18 +149,18 @@ test("Coordinator queued message shows send now and withdraw actions and calls t
   );
 
   await app.waitFor("queued-send-now-m-q1");
-  await app.waitFor("queued-withdraw-m-q2");
+  await app.waitFor("queued-send-now-m-q2");
+  expect(app.shows("queued-withdraw-m-q2")).toBe(false);
+  expect(app.texts()).not.toContain("排队中");
+  expect(app.texts()).not.toContain("Queued");
+  expect(app.texts()).not.toContain("撤回");
 
   await app.press("queued-send-now-m-q1");
   await app.waitUntil(() => steered.includes("m-q1"));
-
-  await app.press("queued-withdraw-m-q2");
-  await app.waitUntil(() => withdrawn.includes("m-q2"));
 });
 
-test("Task composer sends arrival steer on Enter, arrival queue on Cmd+Enter, and supports send now (interrupt) and withdraw", async () => {
+test("Task composer sends arrival steer on Enter, arrival queue on Cmd+Enter, and supports only send now (interrupt)", async () => {
   const inputs: Record<string, unknown>[] = [];
-  const withdrawn: string[] = [];
   let queuedInputs: { clientMessageId: string; text: string; at: number }[] = [];
 
   const app = await startApp({
@@ -184,12 +179,6 @@ test("Task composer sends arrival steer on Enter, arrival queue on Cmd+Enter, an
         return { status: 200, body: { ok: true, queued: true } };
       }
       queuedInputs = queuedInputs.filter((q) => q.clientMessageId !== body.clientMessageId);
-      return { status: 200, body: { ok: true } };
-    },
-    "DELETE *api/oar/sessions/oar-t1/input/*": (req) => {
-      const id = req.url.split("/").pop() ?? "";
-      withdrawn.push(id);
-      queuedInputs = queuedInputs.filter((q) => q.clientMessageId !== id);
       return { status: 200, body: { ok: true } };
     },
   });
@@ -211,17 +200,12 @@ test("Task composer sends arrival steer on Enter, arrival queue on Cmd+Enter, an
   const queuedCid = String(inputs[1]?.clientMessageId);
 
   await app.waitFor(`queued-send-now-${queuedCid}`);
+  expect(app.shows(`queued-withdraw-${queuedCid}`)).toBe(false);
+  expect(app.texts()).not.toContain("排队中");
+  expect(app.texts()).not.toContain("Queued");
+  expect(app.texts()).not.toContain("撤回");
   await app.press(`queued-send-now-${queuedCid}`);
   await app.waitUntil(() => inputs.length === 3);
   expect(inputs[2]?.clientMessageId).toBe(queuedCid);
   expect(inputs[2]?.arrival).toBe("interrupt");
-
-  await app.type("task-thread-composer-input", "这条准备撤回");
-  await app.keyboard.press("mod+enter");
-  await app.waitUntil(() => inputs.length === 4);
-  const withdrawCid = String(inputs[3]?.clientMessageId);
-
-  await app.waitFor(`queued-withdraw-${withdrawCid}`);
-  await app.press(`queued-withdraw-${withdrawCid}`);
-  await app.waitUntil(() => withdrawn.includes(withdrawCid));
 });

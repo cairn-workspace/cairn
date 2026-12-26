@@ -19,6 +19,7 @@ import { NativeTooltip } from "../ui/native-tooltip";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { NoteTile, openPendingNote, SentNotes, splitNotes, ViewerAnnotate, ViewerPicture } from "./NoteParts";
+import { SendQueuedNow } from "./QueuedMessageActions";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
@@ -646,7 +647,7 @@ export function UserBubble(props: {
       <If when={parts().text.length > 0 || notes().length > 0 || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
-          class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus === "offline" || props.offlineStatus === "sending" ? "opacity-55" : ""}`}
+          class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-50" : props.offlineStatus === "offline" || props.offlineStatus === "sending" ? "opacity-55" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
@@ -658,30 +659,8 @@ export function UserBubble(props: {
           </If>
         </View>
       </If>
-      <If when={props.queued}>
-        <View testID={props.queuedId ? `queued-actions-${props.queuedId}` : "queued-actions"} class="flex-row items-center gap-2 pr-1">
-          <Text class="text-[12px] text-muted-foreground">{t("attachments.queued")}</Text>
-          <If when={props.onSendNow}>
-            <Button
-              testID={props.queuedId ? `queued-send-now-${props.queuedId}` : "queued-send-now"}
-              accessibilityLabel={t("attachments.sendNow")}
-              onPress={props.onSendNow}
-              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
-            >
-              <Text class="text-[12px] font-medium text-foreground">{t("attachments.sendNow")}</Text>
-            </Button>
-          </If>
-          <If when={props.onWithdraw}>
-            <Button
-              testID={props.queuedId ? `queued-withdraw-${props.queuedId}` : "queued-withdraw"}
-              accessibilityLabel={t("attachments.recall")}
-              onPress={props.onWithdraw}
-              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
-            >
-              <Text class="text-[12px] text-muted-foreground">{t("attachments.recall")}</Text>
-            </Button>
-          </If>
-        </View>
+      <If when={props.queued ? props.onSendNow : undefined}>
+        {(send) => <SendQueuedNow queuedId={props.queuedId} onSend={send()} />}
       </If>
       <If when={props.offlineStatus}>
         <View testID={props.queuedId ? `offline-actions-${props.queuedId}` : "offline-actions"} class="flex-row flex-wrap items-center justify-end gap-2 pr-1">
