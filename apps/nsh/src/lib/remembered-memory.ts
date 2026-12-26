@@ -1,5 +1,6 @@
 import type { CairnMemory } from "../api/types";
 import type { WorkStep } from "./work-trace";
+import { toolIdByTitle } from "./work-trace-tools";
 
 export interface RememberedMemoryMeta {
   memoryId: string | null;
@@ -39,7 +40,7 @@ function summarizeMemoryText(raw: string): string {
 }
 
 export function isRememberedStep(step: WorkStep): boolean {
-  if (step.kind !== "tool" || step.title !== "Remembered") return false;
+  if (step.kind !== "tool" || (step.toolId ?? toolIdByTitle(step.title)) !== "remembered") return false;
   const inputObj = parseJsonObject(step.input);
   if (inputObj.op === "delete") return false;
   const detailObj = parseJsonObject(step.detail);

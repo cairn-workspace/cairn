@@ -18,6 +18,7 @@ import { enUSProviders } from "./en-US/providers";
 import { enUSScene } from "./en-US/scene";
 import { enUSSettings } from "./en-US/settings";
 import { enUSSidebarPanel } from "./en-US/sidebar-panel";
+import { enUSTrace } from "./en-US/trace";
 import { enUSUi } from "./en-US/ui";
 import { enUSUsageVoice } from "./en-US/usage-voice";
 import type { I18nKey } from "./zh-CN";
@@ -37,6 +38,7 @@ export const enUS: Record<I18nKey, string> = {
   ...enUSProviders,
   ...enUSSettings,
   ...enUSSidebarPanel,
+  ...enUSTrace,
   ...enUSUi,
   ...enUSUsageVoice,
   ...enUSLibCadenceFormat,

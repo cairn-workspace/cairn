@@ -4,6 +4,7 @@ import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { toolIdByTitle } from "../lib/work-trace-tools";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
 import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
@@ -170,7 +171,8 @@ function StepFailure(props: { exitCode?: number }) {
 function StepCard(props: { step: WorkStep; running: boolean }) {
   const expanded = signal(false);
   const s = () => props.step;
-  const shell = () => s().title === "Run Command";
+  const toolId = () => s().toolId ?? toolIdByTitle(s().title);
+  const shell = () => toolId() === "run-command";
   const input = () => (shell() ? s().command : s().input || s().command) ?? "";
   const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
   const long = () => [output(), input()].some((text) => preview(text) !== text);
@@ -185,7 +187,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
               <ShellCommand command={shown(input())} cwd={s().cwd} />
             </If>
             <If when={!shell()}>
-              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" || s().title === "Dispatch Worker" ? "" : "font-mono"}`}>
+              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" || toolId() === "dispatch-worker" ? "" : "font-mono"}`}>
                 {shown(input())}
               </Text>
             </If>
@@ -248,11 +250,11 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       </If>
       <If when={!s().description}>
         <Text class={`shrink-0 ${ROW_LABEL}`}>
-          {running() && s().title === "Run Command"
+          {running() && (s().toolId ?? toolIdByTitle(s().title)) === "run-command"
             ? traceText().runningOne
             : s().status === "stopped"
               ? traceText().stopped
-              : toolTitle(s().title, traceLocale())}
+              : toolTitle(s().title, traceLocale(), s().toolId)}
         </Text>
         <If when={Boolean(s().command)}>
           <Text class="font-mono text-[13px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>

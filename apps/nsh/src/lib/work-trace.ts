@@ -17,7 +17,7 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, parseExternalMcpName, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
+import { describeTool, formatMcpServer, parseExternalMcpName, resolveTool, taskCheckoutBranch, type ToolId, toolIdByTitle, type WorkStepIcon } from "./work-trace-tools";
 import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, taskCheckoutBranch };
 
@@ -25,6 +25,7 @@ type Data = Record<string, unknown>;
 export interface WorkStep {
   key: string;
   kind: "thinking" | "tool" | "note";
+  toolId?: ToolId;
   title: string;
   mcpServer?: string;
   command?: string;
@@ -64,7 +65,7 @@ export function usageText(usage: StepTokenUsage): string {
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
 
 export function stepImagePath(step: WorkStep): string | null {
-  if (step.kind !== "tool" || step.title !== "Read") return null;
+  if (step.kind !== "tool" || (step.toolId ?? toolIdByTitle(step.title)) !== "read") return null;
   const raw = (step.input ?? "").split("\n")[0]?.trim() || (step.command ?? "").trim();
   return IMAGE_EXT_RE.test(raw) ? raw : null;
 }
@@ -112,7 +113,7 @@ function fieldsOfCutJson(text: string): Data | null {
   }
   return Object.keys(fields).length ? fields : null;
 }
-const FILE_TOOLS = ["Read", "Write", "Edit"];
+const FILE_TOOL_IDS: ReadonlySet<ToolId> = new Set(["read", "write", "edit"]);
 const PATH_KEYS = [
   "path", "Path", "file_path", "filePath", "AbsolutePath", "TargetFile", "target_file", "notebook_path",
   "DirectoryPath", "file",
@@ -128,9 +129,9 @@ export function shortPath(path: string): string {
   return "…/" + (tail.length > 48 ? parts.slice(-2).join("/") : tail);
 }
 
-function fileInput(title: string, a: Data): string | undefined {
+function fileInput(toolId: ToolId | undefined, a: Data): string | undefined {
   const path = pathOf(a);
-  if (!(path || a.Content || a.content || a.CodeContent) || !FILE_TOOLS.includes(title)) return undefined;
+  if (!(path || a.Content || a.content || a.CodeContent) || !toolId || !FILE_TOOL_IDS.has(toolId)) return undefined;
   const marked = (mark: string, text: string) =>
     text ? text.split("\n").map((line) => mark + line) : [];
   const before = str(a.old_string, a.oldText, a.Target, a.TargetContent);
@@ -170,8 +171,8 @@ function clipDispatchText(text: string, max = DISPATCH_CLIP_CHARS): string {
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 }
 
-function dispatchInput(title: string, a: Data): string | undefined {
-  if (title !== "Dispatch Worker") return undefined;
+function dispatchInput(toolId: ToolId | undefined, a: Data): string | undefined {
+  if (toolId !== "dispatch-worker") return undefined;
   const heading = str(a.title);
   const todoRef = str(a.todoId, a.sourceTodoId, a.supersedesTodoId);
   const meta = [str(a.projectId), str(a.machineId), str(a.model), todoRef ? `todo:${todoRef}` : ""].filter(Boolean).join(" · ");
@@ -225,16 +226,25 @@ function tool(
     a.path = str(obj(diff.value ?? diff).path);
   }
   const serverLabel = server ? formatMcpServer(server) : undefined;
-  const [title, icon] = serverLabel ? ([serverLabel, "plug"] as const) : describeTool(name);
+  const resolved = serverLabel ? { toolId: undefined, title: serverLabel, icon: "plug" as const } : resolveTool(name);
   let s = ref ? calls.get(ref) : undefined;
   if (!s) {
-    s = { key: ref || key, kind: "tool", title, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "", icon };
+    s = {
+      key: ref || key,
+      kind: "tool",
+      ...(resolved.toolId ? { toolId: resolved.toolId } : {}),
+      title: resolved.title,
+      ...(serverLabel ? { mcpServer: serverLabel } : {}),
+      detail: "",
+      icon: resolved.icon,
+    };
     steps.push(s);
     if (ref) calls.set(ref, s);
   }
   if (name) {
-    s.title = title;
-    s.icon = icon;
+    s.toolId = resolved.toolId;
+    s.title = resolved.title;
+    s.icon = resolved.icon;
     if (serverLabel) s.mcpServer = serverLabel;
   }
   const cmd = serverLabel
@@ -276,19 +286,21 @@ function tool(
   }
   if (input != null && displayRaw(input) !== "{}") {
     const raw = displayRaw(input);
+    const stepToolId = s.toolId ?? toolIdByTitle(s.title);
     const formatted =
-      fileInput(s.title, a) ??
+      fileInput(stepToolId, a) ??
       askedInput(a) ??
-      dispatchInput(s.title, a) ??
+      dispatchInput(stepToolId, a) ??
       (server ? mcpInput(a) : undefined);
     s.input = formatted ?? raw;
-    if ((s.title === "Dispatch Worker" || Boolean(server)) && formatted && formatted !== raw) {
+    if ((stepToolId === "dispatch-worker" || Boolean(server)) && formatted && formatted !== raw) {
       s.copyInput = raw;
     }
   }
-  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.title === "Run Command" });
+  const isRunCommand = (s.toolId ?? toolIdByTitle(s.title)) === "run-command";
+  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: isRunCommand });
   const status = str(p.status, p.stage, p.result);
-  const report = s.title === "Run Command" ? COMMAND_REPORT.exec(s.detail) : null;
+  const report = isRunCommand ? COMMAND_REPORT.exec(s.detail) : null;
   if (report) s.detail = s.detail.slice(report[0].length);
   const code =
     p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code ?? (report ? Number(report[1]) : undefined);
@@ -780,15 +792,16 @@ export function placeCoordinatorWork(
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
-  const cards = new Set(
-    messages.flatMap((m) => (questionCardOf(m.content) ? ["Ask a Question"] : secretCardOf(m.content) ? ["Request a Key"] : codeCardOf(m.content) ? ["Request Code"] : [])),
+  const cards = new Set<ToolId>(
+    messages.flatMap((m): ToolId[] => (questionCardOf(m.content) ? ["ask-question"] : secretCardOf(m.content) ? ["request-key"] : codeCardOf(m.content) ? ["request-code"] : [])),
   );
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastRowOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt && !(running && span.turn === turn)) continue;
-    if (cards.has(step.title) || !worthShowing(step)) continue;
+    const cardToolId = step.toolId ?? toolIdByTitle(step.title);
+    if ((cardToolId && cards.has(cardToolId)) || !worthShowing(step)) continue;
     const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
     const group = next ? before.get(next.id) : trailing;
     if (group) {

@@ -18,6 +18,7 @@ import { zhCNProviders } from "./zh-CN/providers";
 import { zhCNScene } from "./zh-CN/scene";
 import { zhCNSettings } from "./zh-CN/settings";
 import { zhCNSidebarPanel } from "./zh-CN/sidebar-panel";
+import { zhCNTrace } from "./zh-CN/trace";
 import { zhCNUi } from "./zh-CN/ui";
 import { zhCNUsageVoice } from "./zh-CN/usage-voice";
 
@@ -36,6 +37,7 @@ export const zhCN = {
   ...zhCNProviders,
   ...zhCNSettings,
   ...zhCNSidebarPanel,
+  ...zhCNTrace,
   ...zhCNUi,
   ...zhCNUsageVoice,
   ...zhCNLibCadenceFormat,

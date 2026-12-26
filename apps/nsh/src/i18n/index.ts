@@ -25,12 +25,20 @@ export function setLocale(locale: AppLocale): void {
   activeLocale = locale;
 }
 
-export function t(key: I18nKey, params?: Record<string, string | number>): string {
-  const dict = DICTS[activeLocale] ?? zhCN;
+export function tFor(
+  locale: AppLocale,
+  key: I18nKey,
+  params?: Record<string, string | number>,
+): string {
+  const dict = DICTS[locale] ?? zhCN;
   let text: string = dict[key] ?? zhCN[key] ?? key;
   if (!params) return text;
   for (const [name, value] of Object.entries(params)) {
     text = text.replaceAll(`{${name}}`, String(value));
   }
   return text;
+}
+
+export function t(key: I18nKey, params?: Record<string, string | number>): string {
+  return tFor(activeLocale, key, params);
 }

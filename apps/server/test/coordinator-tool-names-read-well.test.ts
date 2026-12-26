@@ -10,9 +10,16 @@ test('every Coordinator tool has a readable name in the work log', () => {
     new URL('../../nsh/src/lib/work-trace-tools.ts', import.meta.url),
     'utf8',
   );
+  const registeredAliases = new Set<string>(
+    [...labels.matchAll(/aliases:\s*\[([^\]]*)\]/g)].flatMap((match) =>
+      [...(match[1] ?? '').matchAll(/"([^"]+)"/g)]
+        .map((alias) => alias[1])
+        .filter((alias): alias is string => alias !== undefined),
+    ),
+  );
   const names = new Set<string>([
     ...COORDINATOR_CORE_TOOL_NAMES,
     ...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   ]);
-  expect([...names].filter((name) => !labels.includes(`case "${name}":`))).toEqual([]);
+  expect([...names].filter((name) => !registeredAliases.has(name))).toEqual([]);
 });
