@@ -1,4 +1,4 @@
-import { isPhone } from "../lib/phone";
+import { barHeight, isPhone } from "../lib/phone";
 import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked, View } from "nsh";
 import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
 import { t } from "../i18n";
@@ -144,6 +144,7 @@ const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: ()
     { name: "find", detail: t("composerSuggest.cmd.find.detail"), icon: "search", words: [t("composerSuggest.cmd.find.word"), "search"], run: openFind },
     { name: "open", detail: t("composerSuggest.cmd.open.detail"), icon: "folder", words: [t("composerSuggest.cmd.open.word"), "go"], run: () => searchOpen.set("all") },
     ...(isPhone ? [] : [{ name: "terminal", detail: t("composerSuggest.cmd.terminal.detail"), icon: "terminal", words: [t("composerSuggest.cmd.terminal.word"), "shell"], run: () => setRightTab("terminal") }]),
+    { name: "plugins", detail: t("composerSuggest.cmd.plugins.detail"), icon: "plug", words: [t("composerSuggest.cmd.plugins.word"), "apps", "mcp"], run: () => openSettings("apps") },
     { name: "memory", detail: t("composerSuggest.cmd.memory.detail"), icon: "layers", words: [t("composerSuggest.cmd.memory.word")], run: () => setRightTab("memory") },
     { name: "usage", detail: t("composerSuggest.cmd.usage.detail"), icon: "bar-chart", words: [t("composerSuggest.cmd.usage.word"), "quota"], run: () => openSettings("usage") },
     { name: "rename", detail: t("composerSuggest.cmd.rename.detail"), icon: "compose", words: [t("composerSuggest.cmd.rename.word"), "title"], blocked: state.inTask ? undefined : t("composerSuggest.cmd.rename.blocked"), run: renameCurrentTask },
@@ -167,6 +168,7 @@ const firstChoice = (rows: Row[]) => {
 };
 
 export interface ComposerSuggestions {
+  activeKey: () => SuggestionKey | null;
   rows: () => Row[];
   highlighted: () => number;
   highlight: (at: number) => void;
@@ -244,7 +246,7 @@ export function createComposerSuggestions(
     if (untracked(active)) active.set(null);
   };
   cleanup(editor.on("transaction", read));
-  return { rows, highlighted, highlight: (at) => highlighted.set(at), choose };
+  return { activeKey: () => active()?.key ?? null, rows, highlighted, highlight: (at) => highlighted.set(at), choose };
 }
 
 export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; width: string; bottom: number; room: number }) {
@@ -252,7 +254,7 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
   let offset = 0;
   const rows = () => props.suggestions.rows();
   const listHeight = () =>
-    wholeRowsHeight(rows(), Math.min(MAX_LIST_PX, Math.max(OPTION_ROW.heightPx * 3, props.room - props.bottom - TOP_CLEARANCE_PX)), LIST_METRICS);
+    wholeRowsHeight(rows(), Math.min(MAX_LIST_PX, Math.max(OPTION_ROW.heightPx * 3, props.room - props.bottom - (isPhone ? barHeight() + 12 : TOP_CLEARANCE_PX))), LIST_METRICS);
   const reveal = (at: number) => {
     const top = rowTop(rows(), at, LIST_METRICS);
     const from = at === 0 ? 0 : top - PAD_PX;
@@ -266,7 +268,7 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
   });
   return (
     <If when={rows().length > 0}>
-      <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class="px-4">
+      <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class={isPhone ? "px-3" : "px-4"}>
         <View class={`w-full self-center ${props.width}`}>
           <FloatingSurface preset="palette" testID="composer-suggestions" class="w-full">
             <AppScroll
