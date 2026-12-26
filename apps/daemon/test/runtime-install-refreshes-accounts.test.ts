@@ -105,8 +105,9 @@ async function startRunner({
     }
     return Response.json({});
   };
-  const accountFacts: Pick<RunnerAccountsManager, 'watch' | 'snapshot'> = {
+  const accountFacts: Pick<RunnerAccountsManager, 'watch' | 'watchObserved' | 'snapshot'> = {
     watch: () => noop,
+    watchObserved: () => noop,
     snapshot,
   };
   const accounts = accountFacts as RunnerAccountsManager;
