@@ -93,6 +93,19 @@ function currentSettingDisableSeq(teamId: string): number {
   return settingDisableSeqByTeam.get(teamId) ?? 0;
 }
 
+function hasOtherAccountFor(
+  store: OarStreamStore,
+  sessionId: string,
+  caps: ReturnType<typeof parseStoredCapabilities>,
+  vendor: AccountVendor,
+  fromAccountId: string,
+): boolean {
+  const scope = { vendor, model: store.readSessionMetadata(sessionId)?.model };
+  return (
+    resolveNextRunnerVendorAccount(caps?.accounts?.[vendor], fromAccountId, nowMs(), scope) !== null
+  );
+}
+
 /** Record an explicit owner active-account selection change so in-flight automatic switches abort. */
 export function noteManualAccountSelection(
   teamId: string,
@@ -145,6 +158,9 @@ export function noteConfirmedQuotaLimitOnAppend(
     .get();
   const caps = parseStoredCapabilities(machineRow?.capabilities);
   const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
+  if (!hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId)) {
+    return { handledByAutomaticSwitch: false };
+  }
   pendingAutomaticSwitches.set(key, {
     sessionId: input.row.id,
     runEpoch: input.runEpoch,
@@ -224,6 +240,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       .get();
     const caps = parseStoredCapabilities(machineRow?.capabilities);
     const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
+    if (!hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId)) return null;
     pending = {
       sessionId: input.row.id,
       runEpoch: input.runEpoch,
