@@ -1159,6 +1159,10 @@ function fakeStackRepo(dir, name) {
     resolve('.agents/skills/verify-cairn/scripts/hc-terminal-reaper.mjs'),
     join(skill, 'hc-terminal-reaper.mjs'),
   );
+  copyFileSync(
+    resolve('.agents/skills/verify-cairn/scripts/launch-options.mjs'),
+    join(skill, 'launch-options.mjs'),
+  );
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
   writeFileSync(
     join(bin, 'pnpm'),

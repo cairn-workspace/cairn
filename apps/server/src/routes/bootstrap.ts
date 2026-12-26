@@ -10,6 +10,8 @@ const bootstrapQuerySchema = z.object({
   mode: z.enum(['full', 'skeleton']).optional(),
 });
 
+const bootstrapModeSchema = z.enum(['full', 'skeleton']);
+
 export function createBootstrapRoutes(ctx: AppContext) {
   return new Hono().get(
     '/api/bootstrap',
@@ -18,13 +20,16 @@ export function createBootstrapRoutes(ctx: AppContext) {
     async (c) => {
       const q = c.req.valid('query');
       const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
-      return c.json(
+      const headerMode = bootstrapModeSchema.safeParse(c.req.header('x-cairn-bootstrap-mode'));
+      const res = c.json(
         await buildBootstrapPayload(ctx, {
           teamId,
           origin: requestOrigin(c),
-          mode: q.mode ?? 'full',
+          mode: q.mode ?? (headerMode.success ? headerMode.data : 'full'),
         }),
       );
+      res.headers.append('vary', 'X-Cairn-Bootstrap-Mode');
+      return res;
     },
   );
 }

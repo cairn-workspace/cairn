@@ -37,7 +37,7 @@ function makeLargeCapabilities(index: number) {
 }
 
 describe('GET /api/bootstrap?mode=skeleton and lazy todo/task endpoints', () => {
-  test('skeleton mode filters to active todos, trims heavy fields, stays under 60 KB gzipped, and supports 304', async () => {
+  test('skeleton mode keeps every unarchived todo, trims heavy fields, stays under 60 KB gzipped, and supports 304', async () => {
     const s = bootServer();
     const projectId = await postProject(s.app, 'Skeleton Perf Project');
     const now = Date.now();
@@ -137,19 +137,23 @@ describe('GET /api/bootstrap?mode=skeleton and lazy todo/task endpoints', () => 
     };
 
     expect(skel.archivedTodos).toEqual([]);
-    expect(skel.todos.map((t) => t.id).sort()).toEqual([...activeIds].sort());
+    const unarchivedIds = [...activeIds, ...resolvedIds];
+    expect(skel.todos.map((t) => t.id).sort()).toEqual([...unarchivedIds].sort());
     for (const item of skel.todos) {
       expect(item.spec).toBe('');
       expect(item.buildHistory).toEqual([]);
       expect(item.request).toBeUndefined();
-      expect(['needs_input', 'working', 'up_next', 'failed']).toContain(item.section);
     }
 
+    const full = JSON.parse(fullText) as { tasks: { entries: { kind: string; id?: string }[] } };
+    const fullTodoTaskIds = full.tasks.entries
+      .filter((e) => e.kind === 'todo')
+      .map((e) => e.id)
+      .sort();
     const skelTodoTasks = skel.tasks.entries.filter((e) => e.kind === 'todo');
-    expect(skelTodoTasks.map((e) => e.id).sort()).toEqual([...activeIds].sort());
+    expect(skelTodoTasks.map((e) => e.id).sort()).toEqual(fullTodoTaskIds);
     for (const entry of skelTodoTasks) {
       expect(entry.spec).toBe('');
-      expect(entry.section).not.toBe('resolved');
     }
 
     expect(skel.machines.length).toBe(3);

@@ -8,6 +8,7 @@ import {
 } from "../src/lib/artifact-note-drafts";
 import {
   clearHostCache,
+  persistTodoDetail,
   preserveBootstrapHydratedDetails,
   readCachedBootstrap,
   readCachedMessages,
@@ -142,6 +143,46 @@ describe("skeleton bootstrap hydration preservation", () => {
     const merged = preserveBootstrapHydratedDetails(current, incoming);
     expect(merged.todos[0]?.title).toBe("New");
     expect(merged.todos[0]?.spec).toBe("Full spec");
+  });
+});
+
+describe("fetched task details across restarts", () => {
+  test("a fetched detail fills the trimmed spec on the next start", async () => {
+    const s = makeMemoryStorage();
+    await writeCachedBootstrap("host-a", makeBootstrap([makeTodo("t1", { spec: "", v: 4 })]), s);
+    await persistTodoDetail("host-a", makeTodo("t1", { spec: "正文", v: 4 }), s);
+    const restored = await readCachedBootstrap("host-a", undefined, s);
+    expect(restored?.todos[0]?.spec).toBe("正文");
+  });
+
+  test("a cached detail of another version is left out", async () => {
+    const s = makeMemoryStorage();
+    await writeCachedBootstrap("host-a", makeBootstrap([makeTodo("t1", { spec: "旧正文", v: 4 })]), s);
+    await writeCachedBootstrap("host-a", makeBootstrap([makeTodo("t1", { spec: "", v: 5 })]), s);
+    const restored = await readCachedBootstrap("host-a", undefined, s);
+    expect(restored?.todos[0]?.spec).toBe("");
+  });
+
+  test("a cached detail without a version is left out when the snapshot has one", async () => {
+    const s = makeMemoryStorage();
+    await writeCachedBootstrap("host-a", makeBootstrap([makeTodo("t1", { spec: "旧正文" })]), s);
+    await writeCachedBootstrap("host-a", makeBootstrap([makeTodo("t1", { spec: "", v: 5 })]), s);
+    const restored = await readCachedBootstrap("host-a", undefined, s);
+    expect(restored?.todos[0]?.spec).toBe("");
+  });
+
+  test("in-memory hydration only carries over the same version", () => {
+    const current = makeBootstrap([makeTodo("t1", { spec: "旧正文", v: 4 })]);
+    const incoming = makeBootstrap([makeTodo("t1", { spec: "", v: 5 })]);
+    expect(preserveBootstrapHydratedDetails(current, incoming).todos[0]?.spec).toBe("");
+  });
+
+  test("an empty fetched detail is not kept", async () => {
+    const s = makeMemoryStorage();
+    await writeCachedBootstrap("host-a", makeBootstrap([makeTodo("t1", { spec: "", v: 4 })]), s);
+    await persistTodoDetail("host-a", makeTodo("t1", { spec: "", v: 4 }), s);
+    const restored = await readCachedBootstrap("host-a", undefined, s);
+    expect(restored?.todos[0]?.spec).toBe("");
   });
 });
 

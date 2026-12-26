@@ -17,7 +17,7 @@ function modelOf(id: string) {
 export const machineOf = (id: string) => bootstrapData()?.machines.find((machine) => machine.id === id);
 export const todoOf = (id: string) => activeTodos().find((todo) => todo.id === id);
 export const resolveTodo = (id: string, todos?: readonly CairnTodo[]) =>
-  todos?.find((todo) => todo.id === id) ?? todoOf(id) ?? bootstrapData()?.todos.find((todo) => todo.id === id);
+  todos?.find((todo) => todo.id === id) ?? todoOf(id) ?? activeTodos().find((todo) => todo.id === id);
 export const skillOf = (id: string) => bootstrapData()?.skills?.find((skill) => skill.id === id);
 export const appOf = (slug: string) => connectedApps().find((app) => app.slug === slug);
 export const projectOf = (id: string) => activeProjects().find((project) => project.id === id);

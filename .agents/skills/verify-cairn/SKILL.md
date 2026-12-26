@@ -23,9 +23,11 @@ Run `node .claude/skills/verify-cairn/scripts/vp.mjs --help` for full option det
 
 ```sh
 node .claude/skills/verify-cairn/scripts/launch.mjs                       # start isolated stack (fresh DB; run in background)
+node .claude/skills/verify-cairn/scripts/launch.mjs --real-agent          # start isolated source-build stack with runner + this computer's host login
 node .claude/skills/verify-cairn/scripts/doctor.mjs                       # read-only health check (/api/user/me, /api/teams, /api/projects)
 node .claude/skills/verify-cairn/scripts/vp.mjs list [feature]            # list registered cases and preconditions
 node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live     # drive native apps/nsh against isolated stack (Light-mode AppKit shots on macOS)
+node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk --force -- --send="..." # send a message in the real window and walk reply, tools, and tasks
 node .claude/skills/verify-cairn/scripts/vp.mjs drive <feature> [case]    # run registered case (adds --force / --dry-run / -- <args>)
 node .claude/skills/verify-cairn/scripts/cleanup.mjs                      # stop owned stack & residual daemons, keep evidence
 ```

@@ -37,6 +37,7 @@ import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
+import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { codeCardOf, isCardMessage } from "../lib/code-card";
 import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
@@ -109,6 +110,7 @@ import {
   searchOpen,
   settingsOpen,
   settledQuestions,
+  ensureTodoDetail,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
@@ -458,7 +460,7 @@ export function ConversationPane() {
     ),
   );
   const startedTasks = computed(() =>
-    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
+    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), activeTodos(), coordinatorWork().folded),
   );
   const reportedTasks = computed(() =>
     placeReportedTasks(
@@ -546,6 +548,10 @@ export function ConversationPane() {
         });
 
   const taskRequest = () => (currentTodo()?.spec ?? "").trim();
+  effect(() => {
+    const id = currentTodo()?.id;
+    if (id !== undefined) void ensureTodoDetail(id);
+  });
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
 
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
@@ -667,7 +673,9 @@ export function ConversationPane() {
     }
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const replyState = consumeDirtyReplyContext(currentDraftScope());
+    const baseBody = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const body = replyState ? `${baseBody}\n\n${replyState}` : baseBody;
     const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
     const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
     pinned = true;

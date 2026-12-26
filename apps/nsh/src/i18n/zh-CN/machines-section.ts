@@ -150,6 +150,13 @@ export const zhCNMachinesSection = {
   "replyUi.imageFallback": "图片",
   "replyUi.generatingLabel": "正在生成",
   "replyUi.generating": "正在生成…",
+  "replyUi.copied": "已复制",
+  "replyUi.exported": "已保存 {name}",
+  "replyUi.exportTitle": "导出文件",
+  "replyUi.fileUnavailable": "文件不在当前工作区内或不可读",
+  "replyUi.taskUnavailable": "未找到对应任务",
+  "replyUi.previewUnavailable": "未找到对应预览",
+  "replyUi.downloadTooLarge": "导出内容超过 5 MiB 限制",
 
   "searchPalette.rightTabs": "右侧标签页",
   "searchPalette.tabKeyword": "标签页 {index}",

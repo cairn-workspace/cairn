@@ -17,7 +17,10 @@ import { onlyPage, readReply, type ReplyPart, splitReply } from "../lib/message-
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
+import { draftScopeForView } from "../lib/composer-drafts";
+import { createReplyUiActions } from "../lib/reply-ui/cairn-host";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
+import { activeView } from "../store/app-store";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
 import { approvalCard } from "../lib/approval";
@@ -174,7 +177,7 @@ function ReplyBody(props: {
     return map;
   });
   let running = false;
-  const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
+  const host = hostOf(() => memoryOf(props.msgId, props.text, draftScopeForView(activeView())), () => running, createReplyUiActions(draftInComposer));
   const scope = computed(() => {
     const { parts, scripts } = reply();
     if (scripts.length === 0 && !parts.some((part) => part.kind === "ui")) return null;
