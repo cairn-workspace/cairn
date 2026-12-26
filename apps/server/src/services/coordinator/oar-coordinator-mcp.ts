@@ -8,7 +8,7 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { MEMORY_TOOL_CATALOG, TOOL_NAMES } from '@cairn/shared';
+import { CREATE_PROJECT_TOOL_DEF, MEMORY_TOOL_CATALOG, TOOL_NAMES } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -427,19 +427,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: TOOL_NAMES.createProject,
-      description:
-        'Create a new empty project by name so tasks can be dispatched into it immediately. Only accepts name; connecting a GitHub repo or local folder is done separately via request_project_code or Project Settings.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: {
-            type: 'string',
-            description: 'Project name.',
-          },
-        },
-        required: ['name'],
-        additionalProperties: false,
-      },
+      description: CREATE_PROJECT_TOOL_DEF.description,
+      inputSchema: CREATE_PROJECT_TOOL_DEF.parameters,
       invoke: (args) => handleCreateProject(deps, args),
     },
     {

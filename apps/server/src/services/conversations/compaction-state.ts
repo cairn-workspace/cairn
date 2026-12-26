@@ -6,6 +6,7 @@ import {
   codeCardOf,
   compactionRowContentSchema,
   NON_RUNNING_COMPACTION_PHASES,
+  projectCreateCardOf,
   secretCardOf,
 } from '@cairn/shared';
 import { and, asc, desc, eq, isNotNull, isNull, notInArray } from 'drizzle-orm';
@@ -50,10 +51,11 @@ function pendingQuestionOf(content: unknown) {
 }
 
 export function cardAskOf(content: unknown) {
-  const card = secretCardOf(content) ?? codeCardOf(content);
+  const card = secretCardOf(content) ?? codeCardOf(content) ?? projectCreateCardOf(content);
   if (card === null) return null;
-  const header = 'name' in card ? card.name : card.projectName;
-  return { header, question: card.description, waiting: card.status === 'waiting' };
+  const header =
+    'proposedName' in card ? card.proposedName : 'name' in card ? card.name : card.projectName;
+  return { header, question: card.description ?? header, waiting: card.status === 'waiting' };
 }
 
 export function compactionStateBlock(

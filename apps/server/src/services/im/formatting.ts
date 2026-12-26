@@ -7,6 +7,7 @@ import {
   codeCardOf,
   isAllowedAttachmentExt,
   isChiefStepReplyId,
+  projectCreateCardOf,
   redactPostText,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
@@ -124,7 +125,8 @@ function isNonTextAssistantRow(id: string, content: unknown): boolean {
     id.startsWith('worker-attach-') ||
     askQuestionContentOf(content) !== null ||
     secretCardOf(content) !== null ||
-    codeCardOf(content) !== null
+    codeCardOf(content) !== null ||
+    projectCreateCardOf(content) !== null
   );
 }
 

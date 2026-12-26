@@ -7,6 +7,7 @@ import {
   type FsPickResult,
   type ProjectRepoInstructionFile,
   patchProjectBodySchema,
+  projectCreateAnswerSchema,
   REPO_INSTRUCTION_FILENAMES,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -22,6 +23,7 @@ import { executeAction, undoJournalEntry } from '../services/actions/action-regi
 import { PREVIEW_CSP } from '../services/conversations/preview-tokens.js';
 import { answerCodeCard } from '../services/coordinator/code-cards.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
+import { answerProjectCreateCard } from '../services/coordinator/project-create-cards.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { listDir } from '../services/projects/fs-list.js';
@@ -299,6 +301,20 @@ export function createProjectRoutes(ctx: AppContext) {
       );
       return c.json({ card });
     })
+    .post(
+      '/api/teams/:id/project-create-requests',
+      zodJson(projectCreateAnswerSchema),
+      async (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const card = await answerProjectCreateCard(
+          { ...svcOf(ctx), ...projectPatchDepsOf(ctx), hub: ctx.hub },
+          teamId,
+          c.req.valid('json'),
+          pairedDeviceIdOf(c),
+        );
+        return c.json({ card });
+      },
+    )
     .post('/api/fs/pick', async (c) => {
       const path = await pickFolder(ctx.user.locale ?? 'zh');
       return c.json({ path } satisfies FsPickResult);

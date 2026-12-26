@@ -22,7 +22,7 @@ function isForbiddenCandidate(op: CairnApiOpDef): boolean {
   if (FORBIDDEN_OP_PATTERN.test(op.id)) {
     return true;
   }
-  return op.id === 'chief.answer-code';
+  return op.id === 'chief.answer-code' || op.id === 'chief.answer-project-create';
 }
 
 describe('CAIRN_API_OPS agentPolicy full-enumeration contract', () => {
