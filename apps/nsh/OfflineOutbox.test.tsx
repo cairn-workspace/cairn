@@ -6,6 +6,7 @@ import { open } from "./test/open-app";
 test("offline and failed outbox bubbles match SendQueuedNow style and notify errors via toast", async () => {
   let retryMode: "fail" | "ok" = "fail";
   const retriedMessages: Array<{ id: string; role: string; content: string; createdAt: number }> = [];
+  const retriedBodies: Array<Record<string, unknown>> = [];
   const outbox: OfflineOutboxItem[] = [
     {
       clientMessageId: "cid-offline-1",
@@ -23,6 +24,7 @@ test("offline and failed outbox bubbles match SendQueuedNow style and notify err
       scopeKey: "conv:conv-demo",
       scope: { kind: "conversation", conversationId: "conv-demo", projectId: null, teamId: "team-demo" },
       content: "Upload oversized binary dump",
+      replyUiContext: "[ReplyUi state: n=9]",
       createdAt: Date.now() - 15_000,
       status: "failed",
       error: "Payload too large",
@@ -91,6 +93,7 @@ test("offline and failed outbox bubbles match SendQueuedNow style and notify err
         if (retryMode === "fail") {
           return { status: 413, body: { error: "Payload too large" } };
         }
+        retriedBodies.push(body);
         const msg = {
           id: "m-retried-2",
           role: "user",
@@ -127,4 +130,6 @@ test("offline and failed outbox bubbles match SendQueuedNow style and notify err
   await app.press("offline-retry-cid-failed-2");
   await app.waitUntil(() => !app.shows("offline-retry-cid-failed-2"));
   expect(app.shows("offline-retry-cid-offline-1")).toBe(true);
+  expect(retriedBodies.at(-1)?.content).toBe("Upload oversized binary dump");
+  expect(retriedBodies.at(-1)?.replyUiContext).toBe("[ReplyUi state: n=9]");
 });

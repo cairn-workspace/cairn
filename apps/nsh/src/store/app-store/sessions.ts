@@ -1408,14 +1408,20 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
   });
 }
 
-export async function submitMessage(raw: string, arrival?: MessageArrival): Promise<boolean> {
+export async function submitMessage(raw: string, arrival?: MessageArrival, replyUiContext?: string): Promise<boolean> {
   const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
-  const sent = await deliverMessage(raw, arrival, notes);
+  const sent = await deliverMessage(raw, arrival, notes, replyUiContext);
   if (sent && notes.length > 0) notesLeft(notes);
   return sent;
 }
 
-async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: readonly string[] = []): Promise<boolean> {
+async function deliverMessage(
+  raw: string,
+  arrival?: MessageArrival,
+  noteIds: readonly string[] = [],
+  replyUiContext?: string,
+): Promise<boolean> {
+  const hiddenReplyContext = replyUiContext?.trim() || undefined;
   const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
   const attTokens = readyAtts.map((a) => a.token!).join("\n");
   const trimmed = raw.trim();
@@ -1508,7 +1514,15 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
       teamId,
     };
     if (hasPendingOutboxForScope(host, convScope)) {
-      enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: convScope, content, arrival, noteIds });
+      enqueueOfflineMessage({
+        host,
+        clientMessageId: newClientMessageId(),
+        scope: convScope,
+        content,
+        arrival,
+        ...(hiddenReplyContext ? { replyUiContext: hiddenReplyContext } : {}),
+        noteIds,
+      });
       void flushOfflineOutboxForHost(host);
       pendingAttachments.set([]);
       return true;
@@ -1545,6 +1559,7 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
         clientMessageId,
         projectId: v.kind === "project" ? v.projectId : null,
         ...(arrival ? { arrival } : {}),
+        ...(hiddenReplyContext ? { replyUiContext: hiddenReplyContext } : {}),
       };
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
@@ -1555,7 +1570,15 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
       });
       if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
       if (isOfflineRetryableError(err)) {
-        enqueueOfflineMessage({ host, clientMessageId, scope: convScope, content, arrival, noteIds });
+        enqueueOfflineMessage({
+          host,
+          clientMessageId,
+          scope: convScope,
+          content,
+          arrival,
+          ...(hiddenReplyContext ? { replyUiContext: hiddenReplyContext } : {}),
+          noteIds,
+        });
         pendingAttachments.set([]);
         return true;
       }

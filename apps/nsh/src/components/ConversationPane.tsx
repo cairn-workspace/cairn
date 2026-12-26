@@ -731,14 +731,13 @@ export function ConversationPane() {
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
     const replyState = consumeDirtyReplyContext(currentDraftScope());
-    const baseBody = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
-    const body = replyState ? `${baseBody}\n\n${replyState}` : baseBody;
+    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
     const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
     const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
     pinned = true;
     held = false;
     if (starting()) animateLayout("dock");
-    if (await sendAndEmpty(() => submitMessage(body, arrival))) quotedSnippet.set(null);
+    if (await sendAndEmpty(() => submitMessage(body, arrival, replyState ?? undefined))) quotedSnippet.set(null);
   };
 
   const overlayOpen = () =>
