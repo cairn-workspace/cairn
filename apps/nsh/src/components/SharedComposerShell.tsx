@@ -85,7 +85,7 @@ export function SharedComposerShell(props: {
       testID={props.testID}
       surfaceRef={props.surfaceRef}
       style={isSingle() ? { borderRadius: 999 } : undefined}
-      class={isSingle() ? "h-[46px] flex-row items-center gap-1 px-2" : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"}
+      class={isSingle() ? "h-[38px] flex-row items-center gap-1 px-[5px]" : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"}
     >
       <If when={!isSingle()}>{props.header}</If>
       <If when={isSingle() && Boolean(props.leading)}>
@@ -97,7 +97,7 @@ export function SharedComposerShell(props: {
         placeholder={props.placeholder}
         minHeight={props.minHeight}
         onPasteFiles={props.onPasteFiles ?? (() => {})}
-        class={`${isSingle() ? "mx-1.5 min-w-0 flex-1" : "mx-2 mt-1"} ${dimmedBehind()} ${props.editorClass ?? ""}`}
+        class={`${isSingle() ? "mx-1 min-w-0 flex-1" : "mx-2 mt-1"} ${dimmedBehind()} ${props.editorClass ?? ""}`}
       />
       <View class={`${isSingle() ? "shrink-0" : ""} ${dimmedBehind()} ${props.controlsClass ?? ""}`}>
         {props.voice ? (
