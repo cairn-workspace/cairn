@@ -29,6 +29,7 @@ import { nowMs } from '../../lib/ids.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 import { coordinatorTurnRow } from '../coordinator/coordinator-inputs.js';
 import { upsertChiefMessage } from '../coordinator/coordinator-store.js';
+import type { DnsLookupFn } from '../integrations/connector-url-safety.js';
 import type { McpOAuthState } from '../integrations/mcp-servers.js';
 import type { VapidKeys } from '../notifications/push.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch-deps.js';
@@ -70,6 +71,7 @@ export interface MachineDeps extends CommitEffects {
   githubApp?: Readonly<{ clientId: string; slug: string }> | null | undefined;
   mcpFetch?: typeof fetch;
   mcpOAuthState?: McpOAuthState;
+  dnsLookupFn?: DnsLookupFn;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 

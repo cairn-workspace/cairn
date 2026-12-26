@@ -116,6 +116,7 @@ export async function runSuggestRepliesSuite(opts: {
     infraError: boolean;
     reasons: string[];
     wallMs: number;
+    chainTrace?: unknown;
   }> = [];
 
   try {
@@ -147,6 +148,7 @@ export async function runSuggestRepliesSuite(opts: {
           infraError,
           reasons: graded.failures,
           wallMs: obs.wallMs,
+          ...(obs.chainTrace !== undefined ? { chainTrace: obs.chainTrace } : {}),
         });
         console.log(
           `[${infraError ? 'INFRA_ERROR' : graded.passed ? 'PASS' : 'FAIL'}] ${testCase.id}#${repeatIndex + 1} (${obs.wallMs}ms) ${JSON.stringify(graded.replies)}${graded.failures.length > 0 ? ` [${graded.failures.join('; ')}]` : ''}`,

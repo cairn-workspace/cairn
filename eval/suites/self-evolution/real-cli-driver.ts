@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StreamRecordInput } from '@cairn/shared';
@@ -30,12 +30,16 @@ import {
 } from '../../../apps/server/src/db/schema.js';
 import { hashCredential } from '../../../apps/server/src/lib/hash.js';
 import { newRecordId } from '../../../apps/server/src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import {
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { dispatchOarWorker } from '../../../apps/server/src/services/oar/worker-dispatch-core.js';
 import { insertMachine, seedRoute } from '../../../apps/server/test/helpers.js';
 import type { AcpStreamRecordPart } from '../../../packages/oar-runtime/src/acp/index.js';
 import { type CairnCliDriver, startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { isDoubaoModelSpec } from '../../harness/cli-model.js';
+import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
 import {
   createDefaultEvalAcpRuntime,
   type EvalAcpRuntime,
@@ -615,6 +619,13 @@ export async function createSelfEvolutionRealCliSession(
 
           let lastReply = '';
           let infraError: string | undefined;
+          const monitor = createEvalChainMonitor({
+            workDir: driver.homeDir,
+            hostHome: homedir(),
+            env: driver.env,
+          });
+          monitor.recordStage('cli_driver_boot');
+          monitor.recordTouchedPath(sandboxRoot);
 
           for (let turnIndex = 0; turnIndex < testCase.turns.length; turnIndex += 1) {
             const knownBefore = new Set(readSkillsSnapshot(driver).map((s) => s.id));
@@ -656,6 +667,7 @@ export async function createSelfEvolutionRealCliSession(
                 infraError = `cairn CLI run failed (code=${runRes.code}): ${runRes.stderr || runRes.stdout}`;
                 break;
               }
+              monitor.recordStage('cli_command_sent');
 
               const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(driver.server.ctx), {
                 prompt,
@@ -676,6 +688,19 @@ export async function createSelfEvolutionRealCliSession(
                 json: true,
               });
               await driver.logs(cairnTaskId, { json: true });
+              if (runnerSessionCount > beforeSessions) {
+                monitor.recordStage('daemon_runner_claimed');
+              }
+              const streamRecords = oarStreamStoreOf(driver.server.ctx).readAll(
+                dispatched.workerSessionId,
+              );
+              monitor.recordStreamRecords(
+                streamRecords.map((rec) => ({
+                  runEpoch: turnIndex,
+                  oarSeq: rec.oarSeq,
+                })),
+              );
+              monitor.recordStage('stream_collected');
 
               const sidecar = consumeTurnSidecarLogs({
                 cliLogPath,
@@ -741,6 +766,14 @@ export async function createSelfEvolutionRealCliSession(
             actualModel: model,
             ...(infraError !== undefined ? { infraError } : {}),
             durationMs: Date.now() - started,
+            chainTrace: monitor.finalizeAndAssert({
+              requiredStages: [
+                'cli_driver_boot',
+                'cli_command_sent',
+                'daemon_runner_claimed',
+                'stream_collected',
+              ],
+            }),
           };
         } catch (err) {
           return {

@@ -343,6 +343,7 @@ export async function executeMemoryCase(options: {
         toolCallCount: coord.toolCalls.length,
         wallMs: coord.wallMs,
         answerPreview: coord.answer.slice(0, 300),
+        ...(coord.chainTrace !== undefined ? { chainTrace: coord.chainTrace } : {}),
       },
       model: coord.actualModel,
       provider: isDoubaoModelSpec(coord.actualModel)

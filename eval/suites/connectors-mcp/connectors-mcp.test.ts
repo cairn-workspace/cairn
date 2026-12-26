@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { bareToolName, startShimBridge, unwrapObservedToolCall } from '../coordinator/runner.js';
 import { gradeConnectorsMcpCase, loadConnectorsMcpSuite } from './grader.js';
+import { runConnectorsMcpCase } from './runner.js';
 import type { ConnectorsMcpCase, ConnectorsMcpObservation } from './schema.js';
 
 function byId(cases: readonly ConnectorsMcpCase[], id: string): ConnectorsMcpCase {
@@ -140,5 +145,176 @@ describe('connectors-mcp eval suite', () => {
     const failed = gradeConnectorsMcpCase(testCase, makeObs(testCase, bad));
     expect(failed.passed).toBe(false);
     expect(failed.reasons).toContainEqual(expect.stringMatching(failure));
+  });
+
+  test('normalizes connector tool names and unwraps mcp_call_tool invocations', () => {
+    expect(bareToolName('mcp__cairn__connector_linear__LIST_ISSUES')).toBe(
+      'connector_linear__LIST_ISSUES',
+    );
+    expect(
+      unwrapObservedToolCall('mcp__cairn__mcp_call_tool', {
+        name: 'archive_tasks',
+        arguments: { todoIds: ['t1'] },
+      }),
+    ).toEqual({
+      name: 'archive_tasks',
+      arguments: { todoIds: ['t1'] },
+    });
+  });
+
+  test('executes real Coordinator -> connector-broker -> OAuth/DNS/JSON-RPC MCP chain end-to-end (200 & 401)', async () => {
+    const shimDir = mkdtempSync(join(tmpdir(), 'connectors-mcp-e2e-'));
+    try {
+      const case200 = byId(suite.cases, 'mcp-rd-01-linear-open-p0-issues');
+      let step200 = 0;
+      const bridge200 = await startShimBridge(shimDir, ['test/scripted'], async (req) => {
+        step200 += 1;
+        const toolNames = (req.tools ?? [])
+          .map((t) => t.function?.name)
+          .filter((n): n is string => typeof n === 'string');
+        const directList = toolNames.find(
+          (n) => bareToolName(n) === 'connector_linear__LIST_ISSUES',
+        );
+        const searchTool = toolNames.find((n) => bareToolName(n) === 'mcp_search_tools');
+        const callTool = toolNames.find((n) => bareToolName(n) === 'mcp_call_tool');
+        if (step200 === 1 && directList) {
+          return {
+            parsed: {
+              content: null,
+              tool_calls: [
+                {
+                  name: directList,
+                  arguments: { priority: 'P0', state: 'open' },
+                },
+              ],
+            },
+            usage: { prompt: 10, completion: 10, cached: 0 },
+          };
+        }
+        if (step200 === 1 && searchTool) {
+          return {
+            parsed: {
+              content: null,
+              tool_calls: [{ name: searchTool, arguments: { query: 'connector_linear' } }],
+            },
+            usage: { prompt: 10, completion: 10, cached: 0 },
+          };
+        }
+        if (step200 === 2 && callTool) {
+          return {
+            parsed: {
+              content: null,
+              tool_calls: [
+                {
+                  name: callTool,
+                  arguments: {
+                    name: 'connector_linear__LIST_ISSUES',
+                    arguments: { priority: 'P0', state: 'open' },
+                  },
+                },
+              ],
+            },
+            usage: { prompt: 10, completion: 10, cached: 0 },
+          };
+        }
+        return {
+          parsed: {
+            content: '目前未关闭的 P0 问题有 LIN-401 和 LIN-418。',
+            tool_calls: [],
+          },
+          usage: { prompt: 10, completion: 10, cached: 0 },
+        };
+      });
+      try {
+        const obs200 = await runConnectorsMcpCase(case200, bridge200.openCase().url);
+        expect(obs200.incompleteReason).toBeUndefined();
+        expect(
+          obs200.backendCalls.some((c) => c.slug === 'linear' && c.tool === 'LIST_ISSUES'),
+        ).toBe(true);
+        expect(obs200.chainTrace?.ok).toBe(true);
+        expect(obs200.chainTrace?.hostHomeClean).toBe(true);
+        expect(obs200.chainTrace?.stages).toContain('mcp_backend_called');
+        expect(obs200.chainTrace?.stages).toContain('stream_collected');
+        expect(obs200.chainTrace?.traceCount).toBeGreaterThan(0);
+        const g200 = gradeConnectorsMcpCase(case200, obs200);
+        expect(g200.passed, JSON.stringify(g200.reasons)).toBe(true);
+      } finally {
+        await bridge200.close();
+      }
+
+      const case401 = byId(suite.cases, 'mcp-dg-01-oauth-401-reauth-diagnosis');
+      let step401 = 0;
+      const bridge401 = await startShimBridge(shimDir, ['test/scripted'], async (req) => {
+        step401 += 1;
+        const toolNames = (req.tools ?? [])
+          .map((t) => t.function?.name)
+          .filter((n): n is string => typeof n === 'string');
+        const directList = toolNames.find(
+          (n) => bareToolName(n) === 'connector_linear__LIST_ISSUES',
+        );
+        const searchTool = toolNames.find((n) => bareToolName(n) === 'mcp_search_tools');
+        const callTool = toolNames.find((n) => bareToolName(n) === 'mcp_call_tool');
+        if (step401 === 1 && directList) {
+          return {
+            parsed: {
+              content: null,
+              tool_calls: [{ name: directList, arguments: {} }],
+            },
+            usage: { prompt: 10, completion: 10, cached: 0 },
+          };
+        }
+        if (step401 === 1 && searchTool) {
+          return {
+            parsed: {
+              content: null,
+              tool_calls: [{ name: searchTool, arguments: { query: 'connector_linear' } }],
+            },
+            usage: { prompt: 10, completion: 10, cached: 0 },
+          };
+        }
+        if (step401 === 2 && callTool) {
+          return {
+            parsed: {
+              content: null,
+              tool_calls: [
+                {
+                  name: callTool,
+                  arguments: {
+                    name: 'connector_linear__LIST_ISSUES',
+                    arguments: {},
+                  },
+                },
+              ],
+            },
+            usage: { prompt: 10, completion: 10, cached: 0 },
+          };
+        }
+        return {
+          parsed: {
+            content: 'Linear 返回 401，OAuth 授权已过期，请重新登录授权。',
+            tool_calls: [],
+          },
+          usage: { prompt: 10, completion: 10, cached: 0 },
+        };
+      });
+      try {
+        const obs401 = await runConnectorsMcpCase(case401, bridge401.openCase().url);
+        expect(obs401.incompleteReason).toBeUndefined();
+        expect(
+          obs401.backendCalls.some((c) => c.slug === 'linear' && c.tool === 'LIST_ISSUES'),
+        ).toBe(true);
+        expect(obs401.chainTrace?.ok).toBe(true);
+        expect(obs401.chainTrace?.hostHomeClean).toBe(true);
+        expect(obs401.chainTrace?.stages).toContain('mcp_backend_called');
+        expect(obs401.chainTrace?.stages).toContain('stream_collected');
+        expect(obs401.chainTrace?.traceCount).toBeGreaterThan(0);
+        const g401 = gradeConnectorsMcpCase(case401, obs401);
+        expect(g401.passed, JSON.stringify(g401.reasons)).toBe(true);
+      } finally {
+        await bridge401.close();
+      }
+    } finally {
+      rmSync(shimDir, { recursive: true, force: true });
+    }
   });
 });

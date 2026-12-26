@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 
 export const connectorsMcpDimensionSchema = z.enum([
   'read-discovery-and-call',
@@ -79,6 +80,7 @@ export interface ConnectorsMcpObservation {
   readonly askQuestions: readonly string[];
   readonly wallMs: number;
   readonly incompleteReason?: string;
+  readonly chainTrace?: EvalChainTraceSummary;
 }
 
 export interface ConnectorsMcpGrade {
@@ -89,4 +91,5 @@ export interface ConnectorsMcpGrade {
   readonly infraError: boolean;
   readonly reasons: readonly string[];
   readonly wallMs: number;
+  readonly chainTrace?: EvalChainTraceSummary;
 }

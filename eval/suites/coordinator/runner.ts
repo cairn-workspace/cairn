@@ -53,6 +53,7 @@ import {
 } from '../../harness/cli-model.js';
 import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
+import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
 import {
   askOpenAiCompatible,
   type EvalHttpTarget,
@@ -552,7 +553,24 @@ async function runOpenCodeWithModel(
 }
 
 export function bareToolName(name: string): string {
-  return name.startsWith('mcp__') ? name.slice(name.lastIndexOf('__') + 2) : name;
+  return name.replace(/^mcp__(?:(?!__).)+__/i, '');
+}
+
+export function unwrapObservedToolCall(
+  rawName: string,
+  rawArgs: Record<string, unknown>,
+): { name: string; arguments: Record<string, unknown> } {
+  const bare = bareToolName(rawName);
+  if (bare === 'mcp_call_tool' && typeof rawArgs.name === 'string' && rawArgs.name.trim() !== '') {
+    const innerArgs =
+      rawArgs.arguments &&
+      typeof rawArgs.arguments === 'object' &&
+      !Array.isArray(rawArgs.arguments)
+        ? (rawArgs.arguments as Record<string, unknown>)
+        : {};
+    return { name: bareToolName(rawArgs.name.trim()), arguments: innerArgs };
+  }
+  return { name: bare, arguments: rawArgs };
 }
 
 export interface ModelDecision {
@@ -749,7 +767,8 @@ export async function startShimBridge(
             const tc = decision.tool_calls[i];
             if (tc === undefined) continue;
             const callId = `call-l2-${Date.now()}-${state?.requests ?? 0}-${i}`;
-            state?.calls.push({ id: callId, name: bareToolName(tc.name), arguments: tc.arguments });
+            const unwrapped = unwrapObservedToolCall(tc.name, tc.arguments);
+            state?.calls.push({ id: callId, name: unwrapped.name, arguments: unwrapped.arguments });
             res.write(
               chunk({
                 ...base,
@@ -1193,6 +1212,12 @@ export async function runBehaviorCase(
   const lane = typeof bridge === 'string' ? directBridgeCase(bridge) : bridge;
   const startedAt = Date.now();
   const driver = await startCairnCliDriver();
+  const monitor = createEvalChainMonitor({
+    workDir: driver.homeDir,
+    hostHome: homedir(),
+    env: driver.env,
+  });
+  monitor.recordStage('cli_driver_boot');
   const s: TestServer = driver.server;
   let machineReplyProblem: string | undefined;
   const machineIds = new Map<string, { id: string; online: boolean }>();
@@ -1223,6 +1248,7 @@ export async function runBehaviorCase(
     }
   }
   const storageDir = makeTestTempDir('eval-l2-');
+  monitor.recordTouchedPath(storageDir);
   let coordinator: Coordinator | undefined;
 
   try {
@@ -1366,6 +1392,7 @@ export async function runBehaviorCase(
         };
       }
       threadId = (sent.json as { threadId?: string } | undefined)?.threadId ?? '';
+      monitor.recordStage('cli_command_sent');
     } else if (testCase.trigger === 'schedule_reflect') {
       const now = Date.now();
       threadId = mainThreadId;
@@ -1492,6 +1519,18 @@ export async function runBehaviorCase(
     }
     lane.release();
     await settle(running);
+    monitor.recordStage('coordinator_turn');
+
+    const threadSessionId =
+      s.db
+        .select({ sessionId: chiefThread.sessionId })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, threadId))
+        .get()?.sessionId ?? '';
+    if (threadSessionId !== '') {
+      monitor.recordStreamRecords(store.readAll(threadSessionId));
+    }
+    monitor.recordStage('stream_collected');
 
     const msgs = s.db
       .select()
@@ -1529,14 +1568,14 @@ export async function runBehaviorCase(
             const call = parsed.data;
             const resultText =
               typeof call.result === 'string' ? call.result : JSON.stringify(call.result);
+            const rawArgs =
+              call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
+                ? (call.arguments as Record<string, unknown>)
+                : {};
+            const unwrapped = unwrapObservedToolCall(call.name, rawArgs);
             rowCalls.push({
-              name: bareToolName(call.name),
-              arguments:
-                call.arguments &&
-                typeof call.arguments === 'object' &&
-                !Array.isArray(call.arguments)
-                  ? (call.arguments as Record<string, unknown>)
-                  : {},
+              name: unwrapped.name,
+              arguments: unwrapped.arguments,
               ...(resultText !== undefined ? { result: resultText.slice(0, 1500) } : {}),
               ...(call.isError === true ? { isError: true as const } : {}),
             });
@@ -1622,6 +1661,11 @@ export async function runBehaviorCase(
       (call) => call.name === 'automations' && call.arguments.action !== 'list',
     );
 
+    const requiredStages =
+      testCase.trigger === 'user'
+        ? ['cli_driver_boot', 'cli_command_sent', 'coordinator_turn', 'stream_collected']
+        : ['cli_driver_boot', 'coordinator_turn', 'stream_collected'];
+    const chainTrace = monitor.finalizeAndAssert({ requiredStages });
     const bridgeError = lane.lastBridgeError?.();
     const incompleteReason =
       followUpProblem ??
@@ -1629,7 +1673,8 @@ export async function runBehaviorCase(
       (bridgeError !== undefined ? `bridge_error:${bridgeError.slice(0, 160)}` : undefined) ??
       (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
         ? 'shim_envelope_broken'
-        : undefined);
+        : undefined) ??
+      (!chainTrace.ok ? `chain_trace_violation:${chainTrace.violations.join(' | ')}` : undefined);
 
     return {
       caseId: testCase.id,
@@ -1649,6 +1694,7 @@ export async function runBehaviorCase(
       tokens,
       wallMs: Date.now() - startedAt,
       ...(incompleteReason !== undefined ? { incompleteReason } : {}),
+      chainTrace,
     };
   } catch (err) {
     return {

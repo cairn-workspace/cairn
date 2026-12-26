@@ -5,10 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { gradeBehaviorTrial } from '../coordinator/grader.js';
 import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
-import {
-  type DeliveryChannelSuite,
-  deliveryChannelSuiteSchema,
-} from './schema.js';
+import { type DeliveryChannelSuite, deliveryChannelSuiteSchema } from './schema.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_CASES_PATH = join(HERE, 'cases.json');
@@ -55,6 +52,7 @@ export async function runDeliveryAndChannelsSuite(opts: {
     infraError: boolean;
     reasons: string[];
     wallMs: number;
+    chainTrace?: unknown;
   }> = [];
 
   try {
@@ -72,6 +70,7 @@ export async function runDeliveryAndChannelsSuite(opts: {
           infraError: trial.incomplete,
           reasons: [...trial.failures],
           wallMs: trial.wallMs,
+          ...(trial.chainTrace !== undefined ? { chainTrace: trial.chainTrace } : {}),
         });
         console.log(
           `[${trial.incomplete ? 'INFRA_ERROR' : trial.passed ? 'PASS' : 'FAIL'}] ${job.testCase.id}#${job.repeatIndex + 1} (${trial.wallMs}ms) ${trial.failures.join('; ')}`,

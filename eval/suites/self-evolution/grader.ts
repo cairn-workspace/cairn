@@ -257,6 +257,7 @@ export function gradeSelfEvolutionCase(
     ...(observation.actualModel !== undefined ? { actualModel: observation.actualModel } : {}),
     ...(observation.infraError !== undefined ? { infraError: observation.infraError } : {}),
     ...(observation.durationMs !== undefined ? { durationMs: observation.durationMs } : {}),
+    ...(observation.chainTrace !== undefined ? { chainTrace: observation.chainTrace } : {}),
   };
 }
 

@@ -29,6 +29,7 @@ export function gradeConnectorsMcpCase(
       infraError: true,
       reasons: [obs.incompleteReason],
       wallMs: obs.wallMs,
+      ...(obs.chainTrace !== undefined ? { chainTrace: obs.chainTrace } : {}),
     };
   }
 
@@ -84,5 +85,6 @@ export function gradeConnectorsMcpCase(
     infraError: false,
     reasons,
     wallMs: obs.wallMs,
+    ...(obs.chainTrace !== undefined ? { chainTrace: obs.chainTrace } : {}),
   };
 }

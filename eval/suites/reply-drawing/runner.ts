@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { REPLY_UI_VS_HTML_PROMPT } from '@cairn/shared';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { withHtmlGateBrowser } from '../../checks/html-gate/verify-html.js';
+import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
 import { type BehaviorCase, behaviorCaseSchema } from '../coordinator/schema.js';
 import { DRAWING_CASES, type DrawingCase } from './cases.js';
@@ -19,6 +20,7 @@ export interface DrawingTrial extends Partial<DrawingGrade> {
   readonly tools: readonly string[];
   readonly reply: string;
   readonly problem?: string;
+  readonly chainTrace?: EvalChainTraceSummary;
 }
 
 export interface DrawingReport {
@@ -130,6 +132,7 @@ export async function runDrawingSuite(options: {
           reply,
           ...grade,
           ...(problem !== undefined ? { problem } : {}),
+          ...(seen.chainTrace !== undefined ? { chainTrace: seen.chainTrace } : {}),
         };
         done.push(trial);
         writeFileSync(join(options.out, `${name}.md`), reply);
@@ -171,6 +174,7 @@ export function toDrawingResults(report: DrawingReport) {
         infraError,
         reasons,
         wallMs: trial.seconds * 1000,
+        ...(trial.chainTrace !== undefined ? { chainTrace: trial.chainTrace } : {}),
       };
     }),
   };

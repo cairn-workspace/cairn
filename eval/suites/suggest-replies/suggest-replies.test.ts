@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
 import {
   compareReports,
   gradeSuggestReplyTrial,
@@ -197,5 +201,49 @@ describe('suggest-replies eval suite', () => {
       replies: [hostile],
     });
     expect(performance.now() - startedAt).toBeLessThan(1_500);
+  });
+
+  test('executes real Coordinator quickReplies end-to-end with chainTrace', async () => {
+    const sr1 = suite.cases.find((c) => c.id === 'SR1');
+    expect(sr1).toBeDefined();
+    if (!sr1) return;
+    const shimDir = mkdtempSync(join(tmpdir(), 'sr-e2e-'));
+    const bridge = await startShimBridge(shimDir, ['test/scripted'], async () => ({
+      parsed: {
+        content:
+          '目前有 Cairn、offer 和 X 三个项目。\n\n<replies>["查看 Cairn 项目状态"]</replies>',
+        tool_calls: [],
+      },
+      usage: { prompt: 10, completion: 10, cached: 0 },
+    }));
+    try {
+      const obs = await runBehaviorCase(
+        toCoordinatorCase(sr1),
+        bridge.openCase(),
+        'test/scripted',
+        false,
+      );
+      expect(obs.incompleteReason).toBeUndefined();
+      expect(obs.quickReplies).toEqual(['查看 Cairn 项目状态']);
+      expect(obs.chainTrace?.ok).toBe(true);
+      expect(obs.chainTrace?.hostHomeClean).toBe(true);
+      expect(obs.chainTrace?.stages).toContain('stream_collected');
+      const graded = gradeSuggestReplyTrial(
+        sr1,
+        {
+          caseId: sr1.id,
+          repeatIndex: 0,
+          provider: 'test',
+          model: 'test/scripted',
+          latencyMs: obs.wallMs,
+          replies: [...(obs.quickReplies ?? [])],
+        },
+        { deadlineMs: 60_000, maxReplyChars: suite.maxReplyChars },
+      );
+      expect(graded.passed, JSON.stringify(graded.failures)).toBe(true);
+    } finally {
+      await bridge.close();
+      rmSync(shimDir, { recursive: true, force: true });
+    }
   });
 });

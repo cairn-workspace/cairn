@@ -77,10 +77,14 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
         .filter((f) => existsSync(f.abs));
 
       let routesThroughCli = false;
+      let hasChainMonitor = false;
       for (const file of candidateDriverFiles) {
         const text = readFileSync(file.abs, 'utf8');
         if (text.includes('startCairnCliDriver') || text.includes('runBehaviorCase')) {
           routesThroughCli = true;
+        }
+        if (text.includes('createEvalChainMonitor') || text.includes('runBehaviorCase')) {
+          hasChainMonitor = true;
         }
         if (rawBypassRe.test(text)) {
           violations.push(
@@ -91,6 +95,11 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
       if (!routesThroughCli) {
         violations.push(
           `eval/suites/${suiteName}/ must route user actions through startCairnCliDriver or runBehaviorCase.`,
+        );
+      }
+      if (!hasChainMonitor) {
+        violations.push(
+          `eval/suites/${suiteName}/ must monitor the whole chain via createEvalChainMonitor or runBehaviorCase.`,
         );
       }
     }
