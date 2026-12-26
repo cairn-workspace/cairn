@@ -5,6 +5,7 @@ import { shellTokens } from "./src/lib/shell-tokens";
 import { splitReply } from "./src/lib/message-attachments";
 import {
   childrenOf,
+  describeTool,
   extractMessageWorkSteps,
   groupOarRecords,
   placeCoordinatorWork,
@@ -480,4 +481,15 @@ test("tool outputs unwrap double-encoded MCP envelopes and pretty-print JSON whi
     "Found 3 matches",
     '{"broken":',
   ]);
+});
+
+test("resolveTraceLocale normalizes BCP-47 English locales and describeTool formats MCP tools (#7260)", () => {
+  expect(resolveTraceLocale("en")).toBe("en");
+  expect(resolveTraceLocale("en-US")).toBe("en");
+  expect(resolveTraceLocale("en-GB")).toBe("en");
+  expect(resolveTraceLocale("zh-CN")).toBe("zh");
+  expect(resolveTraceLocale(undefined)).toBe("zh");
+  expect(describeTool("mcp__github__create_issue")).toEqual(["github · create_issue", "plug"]);
+  expect(describeTool("mcp__cairn__dispatch_task")).toEqual(["Dispatch Worker", "git-branch"]);
+  expect(describeTool("memory_write")).toEqual(["Remembered", "sparkles"]);
 });

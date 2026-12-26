@@ -84,7 +84,6 @@ import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
   TaskThreadHandoffBanner,
   TaskThreadHelperTrace,
-  ThreadRecapBanner,
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
 import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
@@ -548,15 +547,6 @@ export function TaskThreadTab(props: { todoId: string }) {
                   }}
                 </Each>
                 </View>
-              </If>
-
-              <If when={!helper()}>
-                <ThreadRecapBanner
-                  todoId={props.todoId}
-                  running={running}
-                  phase={() => t().phase}
-                  sessionStatus={() => thread().session?.status ?? null}
-                />
               </If>
 
               <View
