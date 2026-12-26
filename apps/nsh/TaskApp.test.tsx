@@ -14,7 +14,22 @@ const REPORTED = [
   { id: "reply", role: "assistant", content: "记账小本做好了，可以直接试用。", createdAt: 3 },
 ];
 
-const boot = async (first: Record<string, unknown>, refuse = false, home = false) => {
+const CHECKED = [
+  REPORTED[0]!,
+  REPORTED[1]!,
+  { id: "way", role: "assistant", content: "我先看一眼截图。", createdAt: 3500 },
+  { id: "reply", role: "assistant", content: "记账小本做好了，可以直接试用。", createdAt: 9000 },
+];
+const RECORDS = [
+  ["user", 3000, { text: "任务回来了" }],
+  ["assistant", 3400, { text: "我先看一眼截图。" }],
+  ["tool", 4000, { callId: "look", stage: "started", tool: "bash", input: { command: "ls" } }],
+  ["tool", 5000, { callId: "look", stage: "ended", tool: "bash", input: { command: "ls" }, result: "ok" }],
+  ["assistant", 8000, { text: "记账小本做好了，可以直接试用。" }],
+  ["lifecycle", 9500, { event: "turn_ended" }],
+].map(([kind, at, payload], i) => ({ sessionId: "oar-c", runEpoch: 1, oarSeq: i + 1, globalSeq: i + 1, kind, at, payload }));
+
+const boot = async (first: Record<string, unknown>, refuse = false, home = false, said: unknown[] = REPORTED, records: unknown[] = []) => {
   const situation = SITUATIONS["task-made-an-app"];
   const saw = { actions: [] as string[], sent: [] as string[] };
   let current: Record<string, unknown> = { ...TASK_APP, ...first };
@@ -42,7 +57,13 @@ const boot = async (first: Record<string, unknown>, refuse = false, home = false
       ...NETWORK,
       ...situation.network,
       "GET *api/bootstrap": bootstrap,
-      ...(home ? { "GET *api/conversations/coord-1/messages*": ok({ messages: REPORTED }) } : {}),
+      ...(home ? { "GET *api/conversations/coord-1/messages*": ok({ messages: said }) } : {}),
+      ...(records.length > 0
+        ? {
+            "GET *api/oar/sessions?*": ok({ sessions: [{ id: "oar-c", parentChiefThreadId: "coord-1", status: "idle" }] }),
+            "GET *api/oar/sessions/*/records*": ok({ records, summary: {}, latestGlobalSeq: records.length }),
+          }
+        : {}),
       "GET *api/todos/t-merge/design": ok({ pages: [] }),
       "POST *api/todos/t-merge/app": (request: StubRequest) => {
         const { action } = JSON.parse(String(request.body)) as { action: string };
@@ -124,4 +145,12 @@ test("the main conversation shows the same card under the reply that reports the
   await app.press("task-app-act-t-merge");
   await app.waitFor("task-app-tab");
   expect(saw.actions[0]).toBe("start");
+});
+
+test("the card stays when the Coordinator checks the work before its reply", async () => {
+  const { app } = await boot(READY, false, true, CHECKED, RECORDS);
+  await app.waitFor("coordinator-work");
+  await app.waitFor("text:记账小本做好了，可以直接试用。");
+  expect(app.count("text:我先看一眼截图。")).toBe(0);
+  expect(app.count("task-app-t-merge")).toBe(1);
 });

@@ -473,6 +473,7 @@ export function ConversationPane() {
   const reportedTasks = computed(() =>
     placeReportedTasks(
       messages().filter((m) => !isPureSystemNoise(m)),
+      coordinatorWork().folded,
       (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content))),
     ),
   );
