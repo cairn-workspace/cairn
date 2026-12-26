@@ -4,10 +4,20 @@ import type { OptionDetail as Described } from "../api/types";
 import { t } from "../i18n";
 import { defaultEffortFor, effortDisplayLabel } from "../lib/format";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
-import { fastTierOf, modelCatalog, modelMetaOf, openSettings, pickableModelGroups } from "../store/app-store";
+import {
+  bootstrapData,
+  connectionState,
+  fastTierOf,
+  hostTrayState,
+  modelCatalog,
+  modelMetaOf,
+  openSettings,
+  pickableModelGroups,
+} from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { EntityHover } from "../ui/entity-hover";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
+import { LoadingLine, Skeleton, SkeletonRows } from "../ui/loading";
 import { modelMentionId } from "../ui/mention-icon";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton, SegmentedControl } from "../ui/option-row";
@@ -57,6 +67,7 @@ function ModelRow(props: {
 function EffortRail(props: {
   levels: readonly string[];
   active: string | null;
+  loading?: boolean;
   byDefault?: string;
   details?: readonly Described[];
   fast?: Described | null;
@@ -95,7 +106,12 @@ function EffortRail(props: {
     >
       <Text class="text-[12px] text-muted-foreground shrink-0">{t("modelPicker.reasoning")}</Text>
       <View class="flex-row items-center gap-1">
-        <If when={stops().length === 0}>
+        <If when={stops().length === 0 && props.loading}>
+          <View testID="effort-loading" class="px-2 flex-row items-center">
+            <Skeleton width={68} height={12} />
+          </View>
+        </If>
+        <If when={stops().length === 0 && !props.loading}>
           <Text testID="effort-fixed" class="px-2 text-[12px] text-muted-foreground">
             {t("modelPicker.effortFixed")}
           </Text>
@@ -113,7 +129,6 @@ function EffortRail(props: {
             size="sm"
             shape="pill"
             onChange={selectStop}
-            onDragOver={selectStop}
           />
         </If>
         <If when={props.onTier && props.fast}>
@@ -190,7 +205,15 @@ export function ModelPickerControl(props: {
     props.selectedProvider && props.selectedModelId
       ? modelMetaOf({ provider: props.selectedProvider, modelId: props.selectedModelId })?.thinkingDetails
       : undefined;
-  const needsModelSetup = () => groups().length === 0 && !(props.selectedProvider && props.selectedModelId);
+  const loadingModels = () =>
+    !searching() &&
+    groups().length === 0 &&
+    (connectionState() === "loading" || !bootstrapData() || hostTrayState()?.runner === "starting");
+  const needsModelSetup = () =>
+    groups().length === 0 &&
+    !(props.selectedProvider && props.selectedModelId) &&
+    Boolean(bootstrapData()) &&
+    hostTrayState()?.runner !== "starting";
   const emptyText = () => props.emptyLabel ?? t("modelPicker.emptyDefault");
   const openSetup = () => {
     if (props.onSetupModel) props.onSetupModel();
@@ -435,7 +458,13 @@ export function ModelPickerControl(props: {
               </View>
               <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
                 <OptionHeading label={rightTitle()} />
-                <If when={rightModels().length === 0}>
+                <If when={loadingModels()}>
+                  <View class="px-2 py-2 gap-1">
+                    <LoadingLine testID="model-picker-loading" label={t("asyncCollection.loadingModels")} />
+                    <SkeletonRows count={4} icon={false} label={t("asyncCollection.loadingModels")} />
+                  </View>
+                </If>
+                <If when={!loadingModels() && rightModels().length === 0}>
                   <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">{t("modelPicker.emptyMatch")}</Text>
                 </If>
                 <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
@@ -456,6 +485,7 @@ export function ModelPickerControl(props: {
             <EffortRail
               levels={levels()}
               active={props.selectedEffort ?? null}
+              loading={loadingModels()}
               byDefault={resolvedDefault() ?? undefined}
               details={details()}
               fast={fast()}

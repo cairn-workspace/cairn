@@ -827,6 +827,25 @@ export function mergeReportedCapabilities(
   if (next.hardware === undefined && previous?.hardware !== undefined) {
     next = { ...next, hardware: previous.hardware };
   }
+  if (next.antigravity === undefined && previous?.antigravity !== undefined) {
+    next = { ...next, antigravity: previous.antigravity };
+  }
+  if (next.codexLogin === undefined && previous?.codexLogin !== undefined) {
+    next = { ...next, codexLogin: previous.codexLogin };
+  }
+  if (next.devin === undefined && previous?.devin !== undefined) {
+    next = { ...next, devin: previous.devin };
+  }
+  if (next.acp === undefined && previous?.acp !== undefined) {
+    next = { ...next, acp: previous.acp };
+  }
+  if (
+    (next.runtimes === undefined || next.runtimes.length === 0) &&
+    previous?.runtimes !== undefined &&
+    previous.runtimes.length > 0
+  ) {
+    next = { ...next, runtimes: previous.runtimes };
+  }
   if (next.accounts === undefined && previous?.accounts !== undefined) {
     next = { ...next, accounts: previous.accounts };
   } else {
