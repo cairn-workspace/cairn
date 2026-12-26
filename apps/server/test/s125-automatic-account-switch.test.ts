@@ -420,12 +420,8 @@ describe('s125 automatic account switching (Orca model)', () => {
       beforeSwitch + FIVE_HOURS_MS - 1_000,
     );
 
-    // 2. Next eligible account acct-2 made active (skipping paused, cooldown, and 100% exhausted)
-    expect(sentFrames).toContainEqual({
-      type: 'machine.account.set_active',
-      vendor: 'opencode',
-      accountId: 'acct-2',
-    });
+    // 2. Only this task moves to acct-2; the account the owner picked stays active
+    expect(sentFrames.map((f) => f.type)).not.toContain('machine.account.set_active');
 
     const machineRow = s.db
       .select({ capabilities: machineTable.capabilities })
@@ -433,7 +429,7 @@ describe('s125 automatic account switching (Orca model)', () => {
       .where(eq(machineTable.id, machineId))
       .get();
     const ocState = machineRow?.capabilities?.accounts?.opencode;
-    expect(ocState?.activeAccountId).toBe('acct-2');
+    expect(ocState?.activeAccountId).toBe('acct-1');
     const storedAcct1 = ocState?.accounts.find((a) => a.id === 'acct-1');
     expect(storedAcct1?.state).toBe('limited');
     expect(storedAcct1?.cooldownUntil).toBeGreaterThanOrEqual(beforeSwitch + FIVE_HOURS_MS - 1_000);

@@ -11,7 +11,6 @@ import {
   parseStoredCapabilities,
   quotaGroupOfModel,
   quotaWindowMetersModel,
-  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -19,11 +18,10 @@ import { machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
   type AccountQuotaScope,
+  chooseRunnerVendorAccount,
   isRunnerVendorAccountQuotaBlocked,
   isRunnerVendorAccountUsable,
-  resolveNextRunnerVendorAccount,
 } from '../machines/runner-account-eligibility.js';
-import type { AccountSwitchHost } from '../providers/account-switch-effects.js';
 
 type MachineRow = typeof machine.$inferSelect;
 
@@ -32,7 +30,6 @@ export interface CoordinatorAccountSelectionSelected {
   readonly machineId: string;
   readonly vendor: AccountVendor;
   readonly account: MachineAccountEntry;
-  readonly activeAccountId: string | null;
   readonly env: Readonly<Record<string, string>>;
   readonly missingAccountDir?: string;
 }
@@ -142,6 +139,7 @@ export function selectCoordinatorAccount(
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
     readonly model?: string | undefined;
+    readonly boundAccountId?: string | undefined;
     readonly now?: number;
   },
 ): CoordinatorAccountSelection {
@@ -155,10 +153,12 @@ export function selectCoordinatorAccount(
   const now = input.now ?? nowMs();
   const scope: AccountQuotaScope = { vendor, model: input.model };
   const active = pool.accounts.find((entry) => entry.id === pool.activeAccountId);
-  const account =
-    active !== undefined && isCoordinatorLaunchable(active, now, scope)
-      ? active
-      : resolveNextRunnerVendorAccount(pool, active?.id ?? '', now, scope);
+  const account = chooseRunnerVendorAccount(pool, {
+    boundAccountId: input.boundAccountId,
+    now,
+    scope,
+    isUsable: isCoordinatorLaunchable,
+  });
   if (account === null) {
     if (!pool.accounts.some((entry) => isRunnerVendorAccountQuotaBlocked(entry, now, scope))) {
       return { kind: 'unmanaged' };
@@ -180,47 +180,9 @@ export function selectCoordinatorAccount(
     machineId: row.id,
     vendor,
     account,
-    activeAccountId: pool.activeAccountId,
     env: resolvedEnv.env,
     ...(resolvedEnv.missingAccountDir !== undefined
       ? { missingAccountDir: resolvedEnv.missingAccountDir }
       : {}),
   };
-}
-
-export function activateCoordinatorAccount(
-  ctx: AccountSwitchHost,
-  input: { readonly teamId: string; readonly selection: CoordinatorAccountSelectionSelected },
-): void {
-  const { selection } = input;
-  if (selection.account.id === selection.activeAccountId) return;
-  const row = localMachineRow(ctx.db, input.teamId, selection.vendor);
-  const caps = parseStoredCapabilities(row?.capabilities);
-  const pool = caps?.accounts?.[selection.vendor];
-  if (row === undefined || caps === null || caps === undefined || pool === undefined) return;
-  const sent = ctx.machineHub.sendToMachine(row.id, {
-    type: 'machine.account.set_active',
-    vendor: selection.vendor,
-    accountId: selection.account.id,
-  });
-  if (!sent) return;
-  ctx.db
-    .update(machine)
-    .set({
-      capabilities: {
-        ...caps,
-        accounts: {
-          ...caps.accounts,
-          [selection.vendor]: { ...pool, activeAccountId: selection.account.id },
-        },
-      },
-    })
-    .where(eq(machine.id, row.id))
-    .run();
-  ctx.hub.publish(input.teamId, () => ({
-    type: SSE_EVENT_TYPES.machinePresence,
-    machineId: row.id,
-    online: row.online,
-    facets: ['accounts'],
-  }));
 }

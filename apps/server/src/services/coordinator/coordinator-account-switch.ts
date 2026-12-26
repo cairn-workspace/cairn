@@ -8,6 +8,7 @@ import type { Logger } from 'pino';
 import { nowMs } from '../../lib/ids.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import {
+  isRunnerVendorAccountSwitchDestination,
   isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
 } from '../machines/runner-account-eligibility.js';
@@ -36,6 +37,7 @@ export function settleCoordinatorQuotaFailure(
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
     readonly fromAccountId: string;
+    readonly boundAccountId: string | undefined;
     readonly model: string | undefined;
     readonly resetsAt: number | null;
   },
@@ -52,8 +54,13 @@ export function settleCoordinatorQuotaFailure(
   if (!isTeamAutomaticAccountSwitchingEnabled(ctx, input.teamId)) {
     return { kind: 'exhausted', retryAt: input.resetsAt, pausedAlternatives: false };
   }
-  const nextAccount = resolveNextRunnerVendorAccount(pool, input.fromAccountId, now, scope);
-  const retired = retireRunnerAccountOnQuota(ctx, {
+  const bound = pool.accounts.find((entry) => entry.id === input.boundAccountId);
+  const nextAccount =
+    bound !== undefined &&
+    isRunnerVendorAccountSwitchDestination(bound, now, scope, input.fromAccountId)
+      ? bound
+      : resolveNextRunnerVendorAccount(pool, input.fromAccountId, now, scope);
+  retireRunnerAccountOnQuota(ctx, {
     machineRow: row,
     caps,
     vendor,
@@ -63,7 +70,7 @@ export function settleCoordinatorQuotaFailure(
     resetsAt: input.resetsAt,
     now,
   });
-  if (nextAccount === null || !retired) {
+  if (nextAccount === null) {
     const refreshed = parseStoredCapabilities(
       localMachineRow(ctx.db, input.teamId, vendor)?.capabilities,
     );

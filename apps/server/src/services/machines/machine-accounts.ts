@@ -16,6 +16,7 @@ import type { AppContext } from '../../context.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { bindTeamThreadsToAccount } from '../coordinator/thread-account.js';
 import { handoffOarSession } from '../oar/oar-session-handoff.js';
 import {
   buildOarWorkerEventPlan,
@@ -23,7 +24,11 @@ import {
   resolveFollowupEpochRestartInTransaction,
   runnerRef,
 } from '../oar/oar-worker-dispatch.js';
-import { oarHandoffDepsOf, oarWorkerDispatchOf } from '../oar/oar-worker-dispatch-context.js';
+import {
+  oarHandoffDepsOf,
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from '../oar/oar-worker-dispatch-context.js';
 import { noteAccountRemovedFromRunner } from '../providers/account-sync.js';
 import {
   accountVendorOfHarnessRuntime,
@@ -269,6 +274,11 @@ export async function setMachineVendorActiveAccount(
       },
     };
   });
+
+  bindTeamThreadsToAccount(
+    { db: ctx.db, store: oarStreamStoreOf(ctx) },
+    { teamId: input.teamId, vendor: input.vendor, accountId: input.accountId },
+  );
 
   const runningSessions = listRunningVendorSessions(ctx, input.teamId, row.id, input.vendor);
 
