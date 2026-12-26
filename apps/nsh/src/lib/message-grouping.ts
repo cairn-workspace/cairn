@@ -119,16 +119,4 @@ export function oarEntryGroupState(
   };
 }
 
-export function oarRecordGroupProps<TOrigin>(
-  group: ReturnType<typeof oarEntryGroupState>,
-  origin: TOrigin | null,
-) {
-  return {
-    groupedPrev: group.groupedPrev,
-    groupedNext: group.groupedNext,
-    hideFooter: group.groupedNext,
-    isCoordinator: group.isCoordinator,
-    coordinatorOrigin: origin,
-    isFirstOrigin: group.isFirstUser && origin !== null,
-  };
-}
+export type OarEntryGroupState = ReturnType<typeof oarEntryGroupState>;

@@ -18,7 +18,7 @@ import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
-import { isGroupedUserPair, oarEntryGroupState, oarRecordGroupProps, shouldShowTimeDivider } from "../lib/message-grouping";
+import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { approvalCard } from "../lib/approval";
 import { drawnPagesOf } from "../lib/message-attachments";
@@ -415,7 +415,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <View class="gap-0">
                 <Each of={groupedOar()} key={(item) => item.key}>
                   {(item, idx) => {
-                    const group = () => oarEntryGroupState(groupedOar(), idx(), taskOrigin() !== null);
+                    const group = computed(() => oarEntryGroupState(groupedOar(), idx(), taskOrigin() !== null));
                     return (
                       <View class={`w-full gap-2 ${idx() === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}>
                         <If when={group().showDivider}>
@@ -424,7 +424,8 @@ export function TaskThreadTab(props: { todoId: string }) {
                         <OarRecordRow
                           item={item()}
                           drawnPages={taskDrawnPages()}
-                          {...oarRecordGroupProps(group(), taskOrigin())}
+                          groupState={group()}
+                          coordinatorOrigin={taskOrigin()}
                         />
                         <TaskFirstRequestMeta show={() => group().isFirstUser} branch={checkoutBranch} />
                       </View>

@@ -30,7 +30,7 @@ import {
   quotaExhaustedHeadline,
   turnFailureOf,
 } from "../lib/format";
-import { isGroupedUserPair, oarEntryGroupState, oarRecordGroupProps, shouldShowTimeDivider } from "../lib/message-grouping";
+import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
@@ -856,7 +856,7 @@ export function ConversationPane() {
                     const prev = list[idx() - 1];
                     return prev?.kind === "work" ? prev.tokenUsage : undefined;
                   };
-                  const group = () => oarEntryGroupState(groupedOar(), idx(), taskOrigin() !== null);
+                  const group = computed(() => oarEntryGroupState(groupedOar(), idx(), taskOrigin() !== null));
                   return (
                     <View class={`w-full gap-2 ${idx() === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}>
                       <If when={group().showDivider}>
@@ -866,7 +866,8 @@ export function ConversationPane() {
                         item={item()}
                         dedupImageNames={nextInlineImgs()}
                         tokenUsage={prevTokenUsage()}
-                        {...oarRecordGroupProps(group(), taskOrigin())}
+                        groupState={group()}
+                        coordinatorOrigin={taskOrigin()}
                       />
                       <TaskFirstRequestMeta show={() => group().isFirstUser} branch={checkoutBranch} />
                     </View>
