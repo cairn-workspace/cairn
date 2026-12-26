@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { repeatSpread } from './grader.js';
+import { compareBehaviorRuns } from './compare.js';
+import { repeatSpread, summarizeBehaviorRun } from './grader.js';
 import {
+  DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX,
   DOUBAO_SHIM_RETRY_SUFFIX,
   DOUBAO_SHIM_SYSTEM_PROMPT,
+  doubaoShimRetrySuffix,
   isShimToolConfusionHallucination,
+  shouldRetryDoubaoShimTurn,
 } from './runner.js';
 import type { BehaviorTrialResult } from './schema.js';
 
@@ -184,5 +188,91 @@ describe('repeatSpread pass@1 and pass^k metrics (#7207)', () => {
     expect(spread.passAt1).toBe(0.556);
     expect(spread.passAll).toBe(0.333);
     expect(spread.flakyCases).toEqual(['flaky-case']);
+  });
+});
+
+describe('doubao broken-envelope retry and coordinator compare pass@1/pass^k (#7207)', () => {
+  test('shouldRetryDoubaoShimTurn retries brokenEnvelope turns with JSON-only correction suffix', () => {
+    const requestAfterTool = {
+      messages: [
+        { role: 'system', content: 'You are Cairn Coordinator.' },
+        { role: 'user', content: '帮我查一下任务' },
+        { role: 'tool', content: '{"tasks":[]}' },
+      ],
+      tools: SAMPLE_TOOLS,
+    };
+    const brokenTurn = {
+      content: '{"tool_calls":[{"name":"cairn__dispatch_task","arguments":{"title":"unclosed',
+      tool_calls: [],
+      brokenEnvelope: true as const,
+    };
+
+    expect(shouldRetryDoubaoShimTurn(brokenTurn, requestAfterTool)).toBe(true);
+    expect(doubaoShimRetrySuffix(brokenTurn)).toBe(DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX);
+    expect(DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX).toContain('JSON');
+
+    const hallucinationTurn = {
+      content: '任务派发工具这一轮没能加载，两个任务都还没建起来。',
+      tool_calls: [],
+    };
+    const requestBeforeTool = {
+      messages: [
+        { role: 'system', content: 'You are Cairn Coordinator.' },
+        { role: 'user', content: '帮我派发两个任务' },
+      ],
+      tools: SAMPLE_TOOLS,
+    };
+    expect(shouldRetryDoubaoShimTurn(hallucinationTurn, requestBeforeTool)).toBe(true);
+    expect(doubaoShimRetrySuffix(hallucinationTurn)).toBe(DOUBAO_SHIM_RETRY_SUFFIX);
+    expect(
+      shouldRetryDoubaoShimTurn({ content: '已完成。', tool_calls: [] }, requestAfterTool),
+    ).toBe(false);
+  });
+
+  test('compareBehaviorRuns surfaces pass@1 and pass^k metrics and deltas', () => {
+    const baseTrials = [
+      makeTrial('case-a', 0, true),
+      makeTrial('case-a', 1, true),
+      makeTrial('case-a', 2, true),
+      makeTrial('case-b', 0, true),
+      makeTrial('case-b', 1, false),
+      makeTrial('case-b', 2, false),
+    ];
+    const candTrials = [
+      makeTrial('case-a', 0, true),
+      makeTrial('case-a', 1, true),
+      makeTrial('case-a', 2, true),
+      makeTrial('case-b', 0, true),
+      makeTrial('case-b', 1, true),
+      makeTrial('case-b', 2, true),
+    ];
+    const baseReport = {
+      version: 1 as const,
+      split: 'all' as const,
+      generatedAt: '2026-12-26T00:00:00.000Z',
+      gitSha: 'base',
+      model: 'doubao/person-deepseek-v4-1-flash-261017',
+      repeats: 3,
+      trials: baseTrials,
+      summary: summarizeBehaviorRun(baseTrials),
+    };
+    const candReport = {
+      version: 1 as const,
+      split: 'all' as const,
+      generatedAt: '2026-12-26T00:01:00.000Z',
+      gitSha: 'cand',
+      model: 'doubao/person-deepseek-v4-1-flash-261017',
+      repeats: 3,
+      trials: candTrials,
+      summary: summarizeBehaviorRun(candTrials),
+    };
+
+    const cmp = compareBehaviorRuns(baseReport, candReport);
+    expect(cmp.baselinePassAt1).toBe(0.667);
+    expect(cmp.candidatePassAt1).toBe(1);
+    expect(cmp.passAt1Delta).toBe(0.333);
+    expect(cmp.baselinePassAll).toBe(0.5);
+    expect(cmp.candidatePassAll).toBe(1);
+    expect(cmp.passAllDelta).toBe(0.5);
   });
 });
