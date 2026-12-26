@@ -2,6 +2,8 @@ import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
+const SHOT_DIR = process.env.CAIRN_SHOT_DIR;
+
 async function startSidebarApp() {
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -40,7 +42,7 @@ test("project can be renamed in place via context menu and cancelled with Escape
   await app.type("project-rename-input-p1", "nebula");
   await app.keyboard.press("enter");
   await app.waitFor("text:nebula");
-  await app.screenshot("dist/nsh-screenshots/sidebar-7223-project-renamed.png").catch(() => undefined);
+  if (SHOT_DIR) await app.screenshot(`${SHOT_DIR}/01-sidebar-project-renamed.png`);
   expect(
     app.requests().some((r) => r.method === "PATCH" && r.url.includes("/api/projects/p1")),
   ).toBe(true);
@@ -64,7 +66,7 @@ test("project can move to a new group typed in place, and groups can be renamed 
   await app.type("group-rename-input-新分组", "核心");
   await app.keyboard.press("enter");
   await app.waitFor("project-group-核心");
-  await app.screenshot("dist/nsh-screenshots/sidebar-7223-groups.png").catch(() => undefined);
+  if (SHOT_DIR) await app.screenshot(`${SHOT_DIR}/02-sidebar-groups.png`);
 
   await app.rightClick("project-group-核心");
   await app.chooseMenuItem("重命名");
