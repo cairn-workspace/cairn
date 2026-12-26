@@ -18,7 +18,8 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
 
   return {
     bootstrap: {
-      get: <T = unknown>() => call<T>('bootstrap.get'),
+      get: <T = unknown>(opts?: { teamId?: string; mode?: 'full' | 'skeleton' }) =>
+        call<T>('bootstrap.get', opts ?? {}),
     },
     instance: {
       get: <T = unknown>() => call<T>('instance.get'),

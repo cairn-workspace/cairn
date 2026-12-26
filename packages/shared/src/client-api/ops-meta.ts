@@ -384,10 +384,29 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     action: 'get',
     method: 'GET',
     routeTemplate: '/api/bootstrap',
-    summary: 'Fetch the full client bootstrap snapshot.',
+    summary: 'Fetch the client bootstrap snapshot (full or skeleton).',
     agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
-    params: {},
-    buildPath: () => '/api/bootstrap',
+    params: {
+      teamId: {
+        in: 'query',
+        type: 'string',
+        required: false,
+        cliFlag: 'team',
+        description: 'Team ID',
+      },
+      mode: {
+        in: 'query',
+        type: 'string',
+        required: false,
+        cliFlag: 'mode',
+        description: 'Bootstrap payload mode (full or skeleton)',
+      },
+    },
+    buildPath: (input) =>
+      appendQuery('/api/bootstrap', [
+        ['teamId', input.teamId === undefined ? undefined : String(input.teamId)],
+        ['mode', input.mode === undefined ? undefined : String(input.mode)],
+      ]),
   },
   {
     id: 'voice.status',
