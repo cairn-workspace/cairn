@@ -94,9 +94,7 @@ export const todo = sqliteTable(
     teamId: text('teamId')
       .notNull()
       .references(() => team.id),
-    projectId: text('projectId')
-      .notNull()
-      .references(() => project.id),
+    projectId: text('projectId').references(() => project.id, { onDelete: 'set null' }),
     title: text('title').notNull(),
     spec: text('spec').notNull().default(''),
     correctionRequired: bool('correctionRequired').notNull().default(false),

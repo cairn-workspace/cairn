@@ -7,7 +7,7 @@ import { nowMs } from '../../lib/ids.js';
 
 export type ChiefWatchTodoSummary = {
   id: string;
-  projectId: string;
+  projectId: string | null;
   seqNum: number;
   title: string;
   phase: Phase;

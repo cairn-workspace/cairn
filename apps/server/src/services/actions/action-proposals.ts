@@ -166,14 +166,14 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
       archivedAt: project.archivedAt,
     })
     .from(todo)
-    .innerJoin(project, eq(project.id, todo.projectId))
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(and(inArray(todo.id, bound.todoIds), eq(todo.teamId, row.teamId)))
     .all();
   for (const current of present) {
     if (bound.versions[current.id] !== current.v) {
       throw new HttpError(409, `todo ${current.id} changed after the approval was asked`);
     }
-    if (current.archivedAt !== null) {
+    if (current.archivedAt != null) {
       throw new HttpError(409, `todo ${current.id} is in an archived project`);
     }
   }

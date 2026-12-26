@@ -9,8 +9,7 @@ import {
   reconcileOpeningWorkerSessions,
   syncOarWorkerTodoStatus,
 } from '../src/services/oar/worker-todo-sync-lifecycle.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, type TestServer, seedResearchProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -41,7 +40,7 @@ describe('worker-todo-sync-lifecycle', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const now = Date.now();
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
 
     markReconciledWorkerTodoFailed({ db: s.db, hub: s.hub }, 'missing-session');
 
@@ -82,7 +81,7 @@ describe('worker-todo-sync-lifecycle', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'oar-streams') });
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     const staleAt = Date.now() - 10 * 60 * 1000;
 
     s.db
@@ -165,7 +164,7 @@ describe('worker-todo-sync-lifecycle', () => {
     ).toBeNull();
 
     const now = Date.now();
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     s.db
       .insert(session)
       .values({

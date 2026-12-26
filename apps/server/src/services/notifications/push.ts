@@ -332,7 +332,7 @@ export function isSilencedTodoPush(db: Db, teamId: string, href: string): boolea
   const row = db
     .select({ todoArchivedAt: todo.archivedAt, projectArchivedAt: project.archivedAt })
     .from(todo)
-    .innerJoin(project, eq(project.id, todo.projectId))
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
     .get();
   return row?.todoArchivedAt != null || row?.projectArchivedAt != null;

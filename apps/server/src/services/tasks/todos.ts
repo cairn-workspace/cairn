@@ -123,7 +123,7 @@ function archiveWithPhase(
 export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): TodoRecord | null {
   const row = getRow(deps, id);
   if (!row) return null;
-  assertProjectWritable(deps.db, row.teamId, row.projectId);
+  if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
   if (!archived && row.phase === 'closed') return setTodoPhase(deps, id, 'todo');
   if ((row.archivedAt !== null) === archived) return getTodo(deps, id);
   deps.db
@@ -230,7 +230,7 @@ export function createAutonomousTodo(
   deps: TodoDeps,
   input: {
     teamId: string;
-    projectId: string;
+    projectId: string | null;
     title: string;
     spec: string;
     githubLabelIds?: string[];
@@ -252,7 +252,11 @@ export function createAutonomousTodo(
 ): TodoRecord {
   const { db, hub } = deps;
   const githubLabelIds = [...new Set(input.githubLabelIds ?? [])];
-  assertGithubLabelsInProject(db, input.projectId, githubLabelIds);
+  if (input.projectId !== null) {
+    assertGithubLabelsInProject(db, input.projectId, githubLabelIds);
+  } else if (githubLabelIds.length > 0) {
+    throw new HttpError(400, 'github labels require a project');
+  }
   assertCreatableRouteOverride(db, input.teamId, input.routeOverride);
   const seqRow = db
     .select({ n: max(todo.seqNum) })
@@ -265,7 +269,8 @@ export function createAutonomousTodo(
     .from(todo)
     .where(
       and(
-        eq(todo.projectId, input.projectId),
+        eq(todo.teamId, input.teamId),
+        input.projectId === null ? isNull(todo.projectId) : eq(todo.projectId, input.projectId),
         inArray(todo.phase, ['todo', 'queued']),
         isNull(todo.archivedAt),
       ),
@@ -389,8 +394,11 @@ export function updateAutonomousTodo(
     patch.projectId !== undefined && patch.projectId !== row.projectId
       ? planProjectMove(deps, row, patch.projectId)
       : null;
-  if (githubLabelIds !== undefined)
-    assertGithubLabelsInProject(db, move?.sets.projectId ?? row.projectId, githubLabelIds);
+  if (githubLabelIds !== undefined) {
+    const targetProjectId = move?.sets.projectId ?? row.projectId;
+    if (targetProjectId !== null) assertGithubLabelsInProject(db, targetProjectId, githubLabelIds);
+    else if (githubLabelIds.length > 0) throw new HttpError(400, 'github labels require a project');
+  }
   if (move !== null) Object.assign(sets, move.sets);
   if (githubLabelIds !== undefined || move !== null) {
     const nextLabels = githubLabelIds ?? (move !== null ? [] : todoGithubLabelIds(db, id));

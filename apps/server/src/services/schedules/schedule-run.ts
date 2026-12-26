@@ -53,12 +53,18 @@ export function runScheduleNow(deps: BuildDeps, teamId: string, id: string): Sch
         if (todoRow.archivedAt !== null) {
           throw new HttpError(409, 'This schedule belongs to an archived thread');
         }
-        const projectRow = tx.select().from(project).where(eq(project.id, todoRow.projectId)).get();
-        if (!projectRow || projectRow.teamId !== teamId) {
-          throw new HttpError(404, `schedule ${id} not found`);
-        }
-        if (projectRow.archivedAt !== null) {
-          throw new HttpError(409, 'This schedule belongs to an archived project');
+        if (todoRow.projectId !== null) {
+          const projectRow = tx
+            .select()
+            .from(project)
+            .where(eq(project.id, todoRow.projectId))
+            .get();
+          if (!projectRow || projectRow.teamId !== teamId) {
+            throw new HttpError(404, `schedule ${id} not found`);
+          }
+          if (projectRow.archivedAt !== null) {
+            throw new HttpError(409, 'This schedule belongs to an archived project');
+          }
         }
         activeTargetId = todoRow.latestBuildId;
       } else {

@@ -29,13 +29,13 @@ import {
   OAR_WORKER_RESULT_MAX_CHARS,
   receiptLandedOnBase,
 } from '../src/services/oar/worker-todo-sync-state.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
 import {
   bootServer,
   insertMachine,
   machineHeaders,
   machineToken,
   type TestServer,
+  seedResearchProject,
 } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -442,7 +442,7 @@ ${handBackText}`,
     });
 
     expect(session.status).toBe('opening');
-    const research = ensureResearchProject(s.db, s.team.id);
+    const research = seedResearchProject(s.db, s.team.id);
     s.db
       .insert(todoTable)
       .values({
@@ -479,7 +479,7 @@ ${handBackText}`,
     disposables.push(() => s.dispose());
     insertMachine(s, { name: 'sync-deliverable' });
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
-    const research = ensureResearchProject(s.db, s.team.id);
+    const research = seedResearchProject(s.db, s.team.id);
     const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
     const now = Date.now();
     s.db
@@ -1108,7 +1108,7 @@ ${handBackText}`,
     disposables.push(() => s.dispose());
     seedCoordinatorThread(s);
     const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
-    const research = ensureResearchProject(s.db, s.team.id);
+    const research = seedResearchProject(s.db, s.team.id);
     const now = Date.now();
 
     const otherThreadId = 'chief-thread-other-watch';
@@ -2559,7 +2559,7 @@ describe('a finished worker lands in the section that matches what the owner doe
       runtime: 'antigravity',
       machineId,
     });
-    const research = ensureResearchProject(s.db, s.team.id);
+    const research = seedResearchProject(s.db, s.team.id);
     const todoId = 'todo-unwatched-needs-owner';
     s.db
       .insert(todoTable)
@@ -2641,7 +2641,7 @@ describe('a finished worker lands in the section that matches what the owner doe
       disposables.push(() => s.dispose());
       insertMachine(s, { name: `sync-deliverable-${terminalStatus}` });
       const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
-      const research = ensureResearchProject(s.db, s.team.id);
+      const research = seedResearchProject(s.db, s.team.id);
       const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
       const now = Date.now();
       s.db
@@ -2764,7 +2764,7 @@ describe('a finished worker lands in the section that matches what the owner doe
       db: stoppedServer.db,
       streamsDir: join(stoppedServer.homeDir, 'streams'),
     });
-    const stoppedResearch = ensureResearchProject(stoppedServer.db, stoppedServer.team.id);
+    const stoppedResearch = seedResearchProject(stoppedServer.db, stoppedServer.team.id);
     const stoppedChief = ensureChief(
       { db: stoppedServer.db, hub: stoppedServer.hub, user: stoppedServer.user },
       stoppedServer.team.id,
@@ -2852,7 +2852,7 @@ describe('a finished worker lands in the section that matches what the owner doe
     disposables.push(() => s.dispose());
     insertMachine(s, { name: 'sync-stopped-without-deliverable' });
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
-    const research = ensureResearchProject(s.db, s.team.id);
+    const research = seedResearchProject(s.db, s.team.id);
     const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
     const now = Date.now();
     s.db

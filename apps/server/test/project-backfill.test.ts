@@ -7,7 +7,6 @@ import type { OarSessionStreamMetadata } from '../src/services/oar/oar-stream-st
 import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
-  ensureResearchProject,
   researchProjectId,
 } from '../src/services/projects/project-backfill.js';
 
@@ -280,41 +279,7 @@ describe('project-backfill', () => {
     }
   });
 
-  test('ensureResearchProject creates idempotently and rejects invalid existing rows', () => {
-    const { db, close } = openDbWithHandle(':memory:');
-    try {
-      const now = Date.now();
-      db.insert(team).values({ id: 'tr', name: 'Research', createdAt: now }).run();
-
-      expect(researchProjectId('tr')).toBe('research-tr');
-      const first = ensureResearchProject(db, 'tr');
-      expect(first.id).toBe('research-tr');
-      expect(first.teamId).toBe('tr');
-      expect(ensureResearchProject(db, 'tr').id).toBe(first.id);
-
-      db.update(project).set({ archivedAt: now }).where(eq(project.id, first.id)).run();
-      expect(() => ensureResearchProject(db, 'tr')).toThrowError(HttpError);
-      try {
-        ensureResearchProject(db, 'tr');
-      } catch (err) {
-        expect(err).toBeInstanceOf(HttpError);
-        expect((err as HttpError).status).toBe(409);
-        expect((err as HttpError).message).toContain('research project is unavailable');
-      }
-
-      db.update(project)
-        .set({ archivedAt: null, repoKind: 'github', githubRepo: 'org/repo' })
-        .where(eq(project.id, first.id))
-        .run();
-      expect(() => ensureResearchProject(db, 'tr')).toThrowError(HttpError);
-
-      db.update(project)
-        .set({ repoKind: null, githubRepo: null, localPath: '/tmp/repo' })
-        .where(eq(project.id, first.id))
-        .run();
-      expect(() => ensureResearchProject(db, 'tr')).toThrowError(HttpError);
-    } finally {
-      close();
-    }
+  test('researchProjectId returns the legacy research project id prefix', () => {
+    expect(researchProjectId('tr')).toBe('research-tr');
   });
 });

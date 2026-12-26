@@ -9,7 +9,7 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 
 export interface StepGitScope {
-  projectId: string;
+  projectId: string | null;
   buildId: string;
 }
 

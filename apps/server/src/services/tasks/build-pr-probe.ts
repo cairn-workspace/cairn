@@ -39,10 +39,10 @@ async function probePullState(
 export async function probeReworkTargetPr(
   deps: BuildDeps,
   target: BuildRow,
-  todo: { projectId: string; teamId: string },
+  todo: { projectId: string | null | undefined; teamId: string },
   requireReadable = false,
 ): Promise<'merged' | 'closed' | null> {
-  if (target.prNumber === null) return null;
+  if (target.prNumber === null || todo.projectId == null) return null;
   const state = await probePullState(deps, todo.teamId, todo.projectId, target.prNumber);
   if (state === null && requireReadable) {
     throw new HttpError(
@@ -62,7 +62,7 @@ export async function mergedPrElsewhere(
   excludeBuildId: string,
 ): Promise<{ prNumber: number; prUrl: string | null } | null> {
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();
-  if (todoRow === undefined) return null;
+  if (todoRow === undefined || todoRow.projectId === null) return null;
   const prior = deps.db
     .select()
     .from(build)

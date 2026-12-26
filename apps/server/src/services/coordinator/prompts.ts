@@ -25,11 +25,14 @@ function settleDeliveryBlock(db: Db, record: TodoRecord): string | null {
   const buildId = record.latestBuildId;
   if (buildId === null) return null;
   const buildRow = db.select().from(build).where(eq(build.id, buildId)).get();
-  const projectRow = db
-    .select({ name: project.name })
-    .from(project)
-    .where(eq(project.id, record.projectId))
-    .get();
+  const projectRow =
+    record.projectId === null
+      ? undefined
+      : db
+          .select({ name: project.name })
+          .from(project)
+          .where(eq(project.id, record.projectId))
+          .get();
   const deliveryState = wakeStateToken('delivery', record.id, { sessionId: buildId });
   const projectLabel =
     projectRow === undefined ? '' : `项目「${promptProjectName(projectRow.name)}」，`;

@@ -555,7 +555,7 @@ export async function handleArchiveTodos(
       missing.push(ref);
       continue;
     }
-    assertProjectWritable(deps.db, row.teamId, row.projectId);
+    if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
     resolvedRows.push(row);
   }
   for (const row of resolvedRows) {
@@ -608,7 +608,7 @@ export async function handleUnarchiveTodos(
       missing.push(ref);
       continue;
     }
-    assertProjectWritable(deps.db, row.teamId, row.projectId);
+    if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
     resolvedRows.push(row);
   }
   for (const row of resolvedRows) {

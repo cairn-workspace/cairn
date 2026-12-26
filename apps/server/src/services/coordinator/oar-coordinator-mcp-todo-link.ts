@@ -7,7 +7,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { chiefThread, todo } from '../../db/schema.js';
-import { HttpError, notFound } from '../../lib/errors.js';
+import { notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
 import { TeamStreamHub } from '../system/events.js';
@@ -30,7 +30,7 @@ export function supersedePriorFailedTodos(
   deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId' | 'hub' | 'user'>,
   args: {
     readonly newTodoId: string;
-    readonly projectId: string;
+    readonly projectId: string | null;
     readonly title: string;
     readonly explicitSourceTodoId?: string | null | undefined;
   },
@@ -41,7 +41,7 @@ export function supersedePriorFailedTodos(
     .where(
       and(
         eq(todo.teamId, deps.teamId),
-        eq(todo.projectId, args.projectId),
+        args.projectId === null ? isNull(todo.projectId) : eq(todo.projectId, args.projectId),
         eq(todo.phase, 'failed'),
         isNull(todo.archivedAt),
         isNull(todo.supersededBy),
@@ -173,7 +173,7 @@ export function linkWorkerTodoAndWatch(
   }
 
   const projectRow = resolveDispatchProject(deps.db, deps.teamId, args.projectId ?? deps.projectId);
-  if (!projectRow) return null;
+  const resolvedProjectId = projectRow?.id ?? null;
 
   const hub = deps.hub ?? new TeamStreamHub();
   const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
@@ -182,7 +182,7 @@ export function linkWorkerTodoAndWatch(
     { db: deps.db, hub, user: resolvedUser },
     {
       teamId: deps.teamId,
-      projectId: projectRow.id,
+      projectId: resolvedProjectId,
       title,
       spec: args.prompt,
       createdBy: deps.user?.id ?? null,
@@ -192,7 +192,7 @@ export function linkWorkerTodoAndWatch(
       ...(args.inheritedUserSpecAttachmentIds && args.inheritedUserSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.inheritedUserSpecAttachmentIds] }
         : {}),
-      output: projectRow.repoKind === null ? 'info' : 'code',
+      output: projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }
@@ -219,7 +219,7 @@ export function linkWorkerTodoAndWatch(
     .run();
   const supersededIds = supersedePriorFailedTodos(deps, {
     newTodoId: created.id,
-    projectId: projectRow.id,
+    projectId: resolvedProjectId,
     title,
     explicitSourceTodoId: args.supersedesTodoId ?? null,
   });
@@ -252,7 +252,7 @@ export function linkWorkerTodoAndWatch(
         {
           teamId: deps.teamId,
           todo: linked,
-          projectName: projectRow.name,
+          projectName: projectRow?.name ?? '',
           threadId: deps.threadId,
         },
       );
@@ -280,12 +280,6 @@ export function recordTodoWithoutStarting(
       ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
       : resolveDispatchProject(deps.db, deps.teamId, undefined);
   if (rawProjectId !== undefined && !projectRow) throw notFound(`project ${rawProjectId}`);
-  if (!projectRow) {
-    throw new HttpError(
-      400,
-      'start: false needs a project: pass projectId (name or ID) so the task can be saved under it.',
-    );
-  }
   const resolvedUser = resolveCoordinatorUser(deps);
   const hub = deps.hub ?? new TeamStreamHub();
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
@@ -294,7 +288,7 @@ export function recordTodoWithoutStarting(
     { db: deps.db, hub, user: resolvedUser },
     {
       teamId: deps.teamId,
-      projectId: projectRow.id,
+      projectId: projectRow?.id ?? null,
       title,
       spec: args.prompt,
       createdBy: deps.user?.id ?? null,
@@ -305,7 +299,7 @@ export function recordTodoWithoutStarting(
         ? { userSpecAttachmentIds: [...args.userSpecAttachmentIds] }
         : {}),
       ...(args.model ? { routeOverride: { model: { ...args.model, thinkingLevel: null } } } : {}),
-      output: projectRow.repoKind === null ? 'info' : 'code',
+      output: projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')
         ? { orchestration: { threadId: deps.threadId } }
@@ -328,6 +322,7 @@ export function recordTodoWithoutStarting(
       .run();
   }
   const link = safeTaskLink(created);
+  const whereLabel = projectRow ? projectRow.name : 'Coordinator';
   return {
     ok: true,
     started: false,
@@ -337,6 +332,6 @@ export function recordTodoWithoutStarting(
     title: created.title,
     link,
     projectId: created.projectId,
-    summary: `Saved ${link} under Up next in ${projectRow.name}; no Worker was started. Call dispatch_task with todoId "${created.id}" when the owner wants it run.`,
+    summary: `Saved ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with todoId "${created.id}" when the owner wants it run.`,
   };
 }

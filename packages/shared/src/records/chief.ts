@@ -68,7 +68,7 @@ export type ChiefRecord = z.infer<typeof chiefRecordSchema>;
 
 export const chiefWatchSchema = z.object({
   todoId: recordId,
-  projectId: recordId,
+  projectId: recordId.nullable(),
   seqNum: z.number().int(),
   title: z.string(),
   projectName: z.string(),

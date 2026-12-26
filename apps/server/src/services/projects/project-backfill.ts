@@ -1,10 +1,7 @@
-import { uiText } from '@cairn/shared';
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { computerCall, machine, project, session } from '../../db/schema.js';
-import { HttpError } from '../../lib/errors.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import { localeOfTeam } from '../system/user-locale.js';
 
 export function backfillLocalProjectMachineIds(
   db: Db,
@@ -140,28 +137,4 @@ export function backfillWorkerSessionProjectIds(
 
 export function researchProjectId(teamId: string): string {
   return `research-${teamId}`;
-}
-
-export function ensureResearchProject(db: Pick<Db, 'insert' | 'select'>, teamId: string) {
-  const id = researchProjectId(teamId);
-  db.insert(project)
-    .values({ id, name: uiText(localeOfTeam(db), 'misc.default_project.research'), teamId })
-    .onConflictDoNothing({ target: project.id })
-    .run();
-  const row = db.select().from(project).where(eq(project.id, id)).get();
-  if (
-    row === undefined ||
-    row.teamId !== teamId ||
-    row.repoKind !== null ||
-    row.githubRepo !== null ||
-    row.localPath !== null ||
-    row.archivedAt !== null
-  ) {
-    throw new HttpError(
-      409,
-      'the research project is unavailable (archived or holds a repository); ask the owner which project this belongs to',
-      'research-project-unavailable',
-    );
-  }
-  return row;
 }

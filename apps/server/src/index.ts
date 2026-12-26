@@ -284,7 +284,7 @@ const hub = new TeamStreamHub(
       .select({ projectId: todo.projectId })
       .from(todo)
       .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
-      .get()?.projectId,
+      .get()?.projectId ?? undefined,
 );
 const convHub = new ConversationStreamHub();
 const machineHub = new MachineWakeHub();

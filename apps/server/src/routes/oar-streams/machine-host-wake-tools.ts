@@ -77,7 +77,7 @@ function requireLinkedTodo(
   ctx: AppContext,
   teamId: string,
   sessionId: string,
-): { readonly id: string; readonly projectId: string } {
+): { readonly id: string; readonly projectId: string | null } {
   const metadata = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
   const linkedTodo = ctx.db
     .select({ id: todo.id, projectId: todo.projectId })

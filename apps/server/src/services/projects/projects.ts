@@ -28,7 +28,6 @@ import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js
 import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
-  ensureResearchProject,
   researchProjectId,
 } from './project-backfill.js';
 import { updateProject } from './project-update.js';
@@ -46,7 +45,6 @@ import {
 export {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
-  ensureResearchProject,
   type ProjectTx,
   researchProjectId,
   updateProject,

@@ -147,7 +147,7 @@ function bindTodoDelete(
       projectName: project.name,
     })
     .from(todo)
-    .innerJoin(project, eq(project.id, todo.projectId))
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(and(inArray(todo.id, input.todoIds), eq(todo.teamId, teamId)))
     .all();
   const missing = input.todoIds.find((id) => !rows.some((row) => row.id === id));
@@ -157,7 +157,7 @@ function bindTodoDelete(
     .map((row) =>
       uiText(locale, 'card.todoDelete.line', {
         title: cardText(row.title, CARD_TITLE_MAX_CHARS),
-        project: cardText(row.projectName, CARD_PROJECT_MAX_CHARS),
+        project: cardText(row.projectName ?? '', CARD_PROJECT_MAX_CHARS),
         phase: row.phase,
       }),
     );

@@ -20,8 +20,7 @@ import {
 } from '../src/services/coordinator/coordinator-task-links.js';
 import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
 import { taskLink } from '../src/services/coordinator/service.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, type TestServer, seedResearchProject } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -175,7 +174,7 @@ describe('Coordinator task reference contract', () => {
     const s = bootServer({ authToken: 'owner-token-compaction-links' });
     disposables.push(() => s.dispose());
     const { chiefId } = seedThread(s);
-    const proj = ensureResearchProject(s.db, s.team.id);
+    const proj = seedResearchProject(s.db, s.team.id);
     const now = Date.now();
     s.db
       .insert(sessionTable)
@@ -338,7 +337,7 @@ describe('normalizeCoordinatorTaskLinks', () => {
   test('normalizeTeamCoordinatorTaskLinks loads team todos from DB and normalizes replies', () => {
     const s = bootServer({ authToken: 'owner-token-db-norm' });
     disposables.push(() => s.dispose());
-    const proj = ensureResearchProject(s.db, s.team.id);
+    const proj = seedResearchProject(s.db, s.team.id);
     const now = Date.now();
     s.db
       .insert(todoTable)

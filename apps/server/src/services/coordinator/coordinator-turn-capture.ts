@@ -24,7 +24,7 @@ export function isCaptureTool(name: string): name is CaptureTool {
 
 const todoView = z.object({
   id: z.string(),
-  projectId: z.string(),
+  projectId: z.string().nullable(),
   title: z.string(),
   phase: z.string(),
   archivedAt: z.number().nullable(),
@@ -48,7 +48,7 @@ const projectView = z.object({
 
 const todoClosure = z.object({
   id: z.string(),
-  projectId: z.string(),
+  projectId: z.string().nullable(),
   title: z.string(),
   spec: z.string(),
   phase: z.string(),

@@ -85,15 +85,19 @@ export function rewatchCreatingThread(deps: ChiefDeps, record: TodoRecord): void
   const threadRow = threadId === null ? undefined : getChiefThread(deps, threadId);
   if (threadId === null || threadRow === undefined || threadRow.archivedAt !== null) return;
   const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
-  const projectRow = deps.db
-    .select({ name: project.name })
-    .from(project)
-    .where(eq(project.id, record.projectId))
-    .get();
-  if (chiefRow === undefined || projectRow === undefined) return;
+  if (chiefRow === undefined) return;
+  const projectRow =
+    record.projectId === null
+      ? undefined
+      : deps.db
+          .select({ name: project.name })
+          .from(project)
+          .where(eq(project.id, record.projectId))
+          .get();
+  if (record.projectId !== null && projectRow === undefined) return;
   appendChiefWatch(deps, chiefRow, {
     todo: record,
-    projectName: projectRow.name,
+    projectName: projectRow?.name ?? '',
     threadId,
   });
 }
@@ -221,7 +225,7 @@ function watchedThreadIds(chiefs: ChiefRow[], deps: ChiefDeps, todoId: string): 
 
 function researchAsker(record: TodoRecord): string | null {
   if (
-    record.projectId !== researchProjectId(record.teamId) ||
+    (record.projectId !== null && record.projectId !== researchProjectId(record.teamId)) ||
     record.sourceKind !== 'orchestration' ||
     record.sourceRef === null
   )

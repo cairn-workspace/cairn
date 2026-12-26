@@ -8,9 +8,8 @@ import type { MachineDeps, StepRow } from '../src/services/machines/machine-deps
 import { settleCoordinatorTurn } from '../src/services/oar/agent-turn-kernel.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { backfillReplyDiagrams } from '../src/services/tasks/reply-diagrams.js';
-import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedRoute, type TestServer, seedResearchProject } from './helpers.js';
 
 const FLOW = ['flowchart TD', '  A[收到需求] --> B[执行机]', '  B --> C[部署]'].join('\n');
 const SEQUENCE = [
@@ -172,7 +171,7 @@ describe('a Mermaid diagram in a task reply', () => {
   test('becomes a diagram file in that task once the worker turn ends', async () => {
     const { s } = world();
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
-    const research = ensureResearchProject(s.db, s.team.id);
+    const research = seedResearchProject(s.db, s.team.id);
     const workerSession = await store.createSession({
       teamId: s.team.id,
       kind: 'worker',

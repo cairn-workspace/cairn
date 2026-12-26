@@ -28,9 +28,8 @@ import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../src/services/oar/worker-artifact-check.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
-import { bootServer } from './helpers.js';
+import { bootServer, seedResearchProject } from './helpers.js';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -332,7 +331,7 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     disposables.push(() => s.dispose());
     seedThread(s);
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     const now = nowMs();
 
     const workerSession = await store.createSession({

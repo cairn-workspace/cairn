@@ -19,8 +19,12 @@ export function assertProjectWritable(
 
 export function assertTodoWritable(
   db: Db,
-  todo: { teamId: string; projectId: string; archivedAt?: number | null | undefined },
+  todo: {
+    teamId: string;
+    projectId: string | null | undefined;
+    archivedAt?: number | null | undefined;
+  },
 ): void {
-  assertProjectWritable(db, todo.teamId, todo.projectId);
+  if (todo.projectId != null) assertProjectWritable(db, todo.teamId, todo.projectId);
   if (todo.archivedAt != null) throw taskArchived();
 }

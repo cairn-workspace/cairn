@@ -7,9 +7,8 @@ import {
 } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { createTodo } from '../src/services/tasks/todos.js';
-import { bootServer, insertMachine } from './helpers.js';
+import { bootServer, insertMachine, seedResearchProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -21,7 +20,7 @@ describe('a runner going offline reaches the task without a refresh', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'goes-offline' });
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     const worker = await oarStreamStoreOf(s.ctx).createSession({
       teamId: s.team.id,
       kind: 'worker',

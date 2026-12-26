@@ -214,7 +214,8 @@ export function createTodoRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       if (body.assignment != null) throw new HttpError(410, AGENTS_REMOVED_MESSAGE);
       if (teamTodo.phase === 'closed' && body.phase !== undefined && body.phase !== 'closed') {
-        assertProjectWritable(svc.db, teamTodo.teamId, teamTodo.projectId);
+        if (teamTodo.projectId !== null)
+          assertProjectWritable(svc.db, teamTodo.teamId, teamTodo.projectId);
       } else {
         assertTodoWritable(svc.db, teamTodo);
       }
@@ -325,7 +326,7 @@ export function createTodoRoutes(ctx: AppContext) {
     .post('/api/todos/:id/archive', (c) => {
       const id = c.req.param('id');
       const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
-      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+      if (prior.projectId !== null) assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       const record = setTodoArchived(svc, id, true);
       if (!record) throw notFound(`todo ${id}`);
       stopActiveStepsForArchive(svc, id, {
@@ -337,7 +338,7 @@ export function createTodoRoutes(ctx: AppContext) {
     .post('/api/todos/:id/unarchive', (c) => {
       const id = c.req.param('id');
       const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
-      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+      if (prior.projectId !== null) assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       const record = setTodoArchived(svc, id, false);
       if (!record) throw notFound(`todo ${id}`);
       return c.json(record);
@@ -376,7 +377,7 @@ export function createTodoRoutes(ctx: AppContext) {
     .delete('/api/todos/:id', (c) => {
       const id = c.req.param('id');
       const prior = requireTeamTodo(ctx.db, id, ctx.team.id);
-      assertProjectWritable(svc.db, prior.teamId, prior.projectId);
+      if (prior.projectId !== null) assertProjectWritable(svc.db, prior.teamId, prior.projectId);
       stopActiveStepsForArchive(svc, id, { actor: 'system', reason: 'task deleted' });
       if (!deleteTodo(svc, id)) throw notFound(`todo ${id}`);
       return c.body(null, 204);
