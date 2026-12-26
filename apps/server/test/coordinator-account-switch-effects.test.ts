@@ -226,7 +226,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
       join(s.dataDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
     );
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
-    expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-b');
+    expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-a');
   });
 
   test('a quota-exhausted error switches to the next account and the same turn finishes there', async () => {
@@ -260,15 +260,9 @@ describe('Coordinator runs on a Cairn-managed account', () => {
         accountId: 'acct-a',
       }),
     );
-    expect(frames).toContainEqual(
-      expect.objectContaining({
-        type: 'machine.account.set_active',
-        vendor: 'antigravity',
-        accountId: 'acct-b',
-      }),
-    );
+    expect(frames.map((frame) => frame.type)).not.toContain('machine.account.set_active');
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
-    expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-b');
+    expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-a');
   });
 
   test('with every account exhausted the owner sees a named quota state with the reset time and no turn is sent', async () => {

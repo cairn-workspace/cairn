@@ -23,8 +23,8 @@ import { nowMs } from '../../lib/ids.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import {
+  chooseRunnerVendorAccount,
   isRunnerVendorAccountUsable,
-  resolveNextRunnerVendorAccount,
 } from '../machines/runner-account-eligibility.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import { missingCapabilityItems, workerToolsRefusal } from '../tasks/dispatch-eligibility.js';
@@ -157,7 +157,12 @@ function runnerAccountEligibility(
     }
     return { kind: 'not_signed_in', vendor };
   }
-  const targetId = explicitAccountId ?? vendorState.activeAccountId;
+  const targetId =
+    explicitAccountId ??
+    (switchesAccounts
+      ? chooseRunnerVendorAccount(vendorState, { now, scope: { vendor, model } })?.id
+      : undefined) ??
+    vendorState.activeAccountId;
   const active = vendorState.accounts.find((entry) => entry.id === targetId);
   if (active === undefined) {
     return { kind: 'not_signed_in', vendor };
@@ -169,11 +174,6 @@ function runnerAccountEligibility(
   if (isRunnerVendorAccountUsable(active, now, scope)) {
     return { kind: 'eligible', accountId: active.id };
   }
-  const spare =
-    switchesAccounts && explicitAccountId === undefined
-      ? resolveNextRunnerVendorAccount(vendorState, active.id, now, scope)
-      : null;
-  if (spare !== null) return { kind: 'eligible', accountId: spare.id };
   if (active.state === 'suspended') return { kind: 'not_signed_in', vendor };
   return {
     kind: 'limited',

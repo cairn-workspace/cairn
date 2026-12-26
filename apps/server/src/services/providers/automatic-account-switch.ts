@@ -12,6 +12,7 @@ import { nowMs } from '../../lib/ids.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import {
   isRunnerVendorAccountSwitchDestination,
+  isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
 } from '../machines/runner-account-eligibility.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
@@ -363,8 +364,8 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
 
-  // 5. Put old account into 5h cooldown + limited, and activate the new account on runner and server.
-  const retired = retireRunnerAccountOnQuota(ctx, {
+  // 5. Put old account into 5h cooldown + limited; only the owner changes the active account.
+  retireRunnerAccountOnQuota(ctx, {
     machineRow,
     caps,
     vendor,
@@ -374,9 +375,6 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     resetsAt: pending.resetsAt,
     now,
   });
-  if (!retired) {
-    return abortOrBlock('blocked', 'no-account');
-  }
 
   // 6. Restart and resume the rate-limited session (plus any idle/parked sibling sessions on fromAccountId).
   const restartSessionOnNewAccount = async (
@@ -484,11 +482,25 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     )
     .all();
 
+  const heldEntry = parseStoredCapabilities(
+    ctx.db
+      .select({ capabilities: machine.capabilities })
+      .from(machine)
+      .where(eq(machine.id, machineRow.id))
+      .get()?.capabilities,
+  )?.accounts?.[vendor]?.accounts.find((entry) => entry.id === fromAccountId);
+
   for (const sibling of siblingRows) {
     if (sibling.id === currentRow.id) continue;
     const siblingFrom = resolveSessionFromAccountId(input.store, sibling.id, caps, vendor);
     if (siblingFrom !== fromAccountId) continue;
     const siblingMeta = input.store.readSessionMetadata(sibling.id);
+    if (
+      heldEntry !== undefined &&
+      isRunnerVendorAccountUsable(heldEntry, now, { vendor, model: siblingMeta?.model })
+    ) {
+      continue;
+    }
     const siblingRecords = input.store.readAll(sibling.id);
     const siblingElig = evaluateSessionAccountSwitchEligibility(ctx, {
       row: sibling,
