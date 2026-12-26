@@ -13,7 +13,7 @@ import {
   type SecretBox,
   thinkingLevelSchema,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, max, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
@@ -58,8 +58,7 @@ interface SegmentFacts {
   messageCount: number;
 }
 
-const SEGMENT_MAX_ROWS = 200;
-const SEGMENT_MAX_CHARS = 30_000;
+const SEGMENT_MAX_CHARS = 120_000;
 const SUMMARIZE_TIMEOUT_MS = 25_000;
 const TASK_LINK_RE = /\[([^\]\n]{1,200})\]\(todo:([A-Za-z0-9_-]+)\)/g;
 const PATH_CLUE_RE = /\b(?:apps|packages|scripts|docs)\/[A-Za-z0-9_./-]{2,80}(?:\.[A-Za-z0-9]+)?/g;
@@ -182,6 +181,17 @@ function extractTextBlocksFromContent(parsed: unknown): string {
   return '';
 }
 
+function newestLines(lines: readonly string[], maxChars: number): string[] {
+  let room = maxChars;
+  let from = lines.length;
+  while (from > 0) {
+    room -= (lines[from - 1] ?? '').length;
+    if (room < 0) break;
+    from -= 1;
+  }
+  return lines.slice(from);
+}
+
 function collectSegmentFacts(
   db: Db,
   teamId: string,
@@ -195,7 +205,6 @@ function collectSegmentFacts(
   const pendingSeen = new Set<string>();
   const pathSet = new Set<string>();
   let memoryCount = 0;
-  let totalChars = 0;
   let startAt: number | null = null;
   let endAt: number | null = null;
   let messageCount = 0;
@@ -264,10 +273,7 @@ function collectSegmentFacts(
     }
 
     const line = `${row.role === 'user' ? '用户' : 'Coordinator'}：${clipText(plainText, 1200)}`;
-    if (totalChars + line.length <= SEGMENT_MAX_CHARS) {
-      transcriptLines.push(line);
-      totalChars += line.length;
-    }
+    transcriptLines.push(line);
   }
 
   const candidateIds = [...taskMap.keys()];
@@ -288,7 +294,7 @@ function collectSegmentFacts(
   }
 
   return {
-    transcriptLines,
+    transcriptLines: newestLines(transcriptLines, SEGMENT_MAX_CHARS),
     userLines,
     assistantLines,
     tasks,
@@ -336,10 +342,10 @@ function cleanTextField(text: string): string {
 }
 
 function parseModelSummary(raw: string, facts: SegmentFacts): CompactionSummary | null {
-  const trimmed = raw.trim();
-  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed);
-  const body = (fenced?.[1] ?? trimmed).trim();
-  if (body === '') return null;
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end < start) return null;
+  const body = raw.slice(start, end + 1);
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(body);
@@ -547,15 +553,12 @@ function enrichSummaryTasks(
   };
 }
 
-async function computeAndMaybeCacheSummary(
-  deps: CompactionSummaryDeps,
-  scope: HistoryScope,
-  projectId: string | null,
-  markerId: string,
-  upper: number,
-  lower: number | null,
-): Promise<CompactionSummaryResponse> {
-  const rows = deps.db
+function segmentFacts(
+  db: Db,
+  scope: { readonly teamId: string; readonly threadId: string },
+  range: { readonly after: number | null; readonly before: number },
+): SegmentFacts {
+  const rows = db
     .select({
       id: chiefMessage.id,
       role: chiefMessage.role,
@@ -566,49 +569,78 @@ async function computeAndMaybeCacheSummary(
     .where(
       and(
         eq(chiefMessage.threadId, scope.threadId),
-        lt(chiefMessage.createdAt, upper),
-        lower === null ? undefined : sql`${chiefMessage.createdAt} > ${lower}`,
+        lt(chiefMessage.createdAt, range.before),
+        range.after === null ? undefined : sql`${chiefMessage.createdAt} > ${range.after}`,
       ),
     )
     .orderBy(asc(chiefMessage.createdAt), sql`rowid asc`)
-    .limit(SEGMENT_MAX_ROWS)
     .all();
+  return collectSegmentFacts(db, scope.teamId, rows);
+}
 
-  const facts = collectSegmentFacts(deps.db, scope.teamId, rows);
-  if (facts.messageCount === 0 && facts.tasks.length === 0 && facts.pending.length === 0) {
-    return compactionSummaryResponseSchema.parse({
-      markerId,
-      empty: true,
-      summary: null,
-    });
-  }
+function hasNothingToSummarize(facts: SegmentFacts): boolean {
+  return facts.messageCount === 0 && facts.tasks.length === 0 && facts.pending.length === 0;
+}
 
-  let summary: CompactionSummary | null = null;
-  let shouldCache = true;
-  const summarizer = defaultSummarizerFor(deps, scope, projectId);
-  if (summarizer !== null) {
-    try {
-      const raw = await summarizer(buildSummaryPrompt(facts));
-      if (raw !== null && raw.trim() !== '') {
-        summary = parseModelSummary(raw, facts);
-      }
-      if (summary === null) shouldCache = false;
-    } catch (error) {
-      shouldCache = false;
-      deps.logger?.warn(
-        { event: 'compaction_summary_failed', threadId: scope.threadId, markerId, err: error },
-        'compaction summary generation failed; falling back to deterministic brief',
-      );
-    }
+async function modelSummaryOf(
+  deps: Pick<CompactionSummaryDeps, 'logger'>,
+  threadId: string,
+  facts: SegmentFacts,
+  summarize: CompactionSummarize,
+): Promise<CompactionSummary | null> {
+  try {
+    const raw = await summarize(buildSummaryPrompt(facts));
+    return raw === null ? null : parseModelSummary(raw, facts);
+  } catch (error) {
+    deps.logger?.warn(
+      { event: 'compaction_summary_failed', threadId, err: error },
+      'compaction summary generation failed; falling back to deterministic brief',
+    );
+    return null;
   }
+}
 
-  if (summary === null) {
-    summary = buildDeterministicCompactionSummary(facts);
+export async function summarizeUpToNow(
+  deps: {
+    readonly db: Db;
+    readonly logger?: Pick<Logger, 'warn'> | undefined;
+    readonly summarize: CompactionSummarize;
+  },
+  scope: { readonly teamId: string; readonly threadId: string },
+): Promise<{ readonly boundaryAt: number; readonly summary: CompactionSummary } | null> {
+  const newest = deps.db
+    .select({ at: max(chiefMessage.createdAt) })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, scope.threadId))
+    .get()?.at;
+  if (newest === null || newest === undefined) return null;
+  const facts = segmentFacts(deps.db, scope, {
+    after: previousMarkerAt(deps.db, scope.threadId, newest + 1),
+    before: newest + 1,
+  });
+  if (hasNothingToSummarize(facts)) return null;
+  const summary = await modelSummaryOf(deps, scope.threadId, facts, deps.summarize);
+  return summary === null ? null : { boundaryAt: newest, summary };
+}
+
+async function computeAndMaybeCacheSummary(
+  deps: CompactionSummaryDeps,
+  scope: HistoryScope,
+  projectId: string | null,
+  markerId: string,
+  range: { readonly after: number | null; readonly before: number },
+): Promise<CompactionSummaryResponse> {
+  const facts = segmentFacts(deps.db, scope, range);
+  if (hasNothingToSummarize(facts)) {
+    return compactionSummaryResponseSchema.parse({ markerId, empty: true, summary: null });
   }
-  if (shouldCache) {
+  const summarize = defaultSummarizerFor(deps, scope, projectId);
+  const written =
+    summarize === null ? null : await modelSummaryOf(deps, scope.threadId, facts, summarize);
+  const summary = written ?? buildDeterministicCompactionSummary(facts);
+  if (written !== null || summarize === null) {
     saveCompactionSummary(deps.db, scope.threadId, markerId, summary);
   }
-
   return compactionSummaryResponseSchema.parse({
     markerId,
     empty: false,
@@ -647,16 +679,10 @@ export async function readCompactionSummary(
   const existing = inFlight.get(key);
   if (existing !== undefined) return existing;
 
-  const upper = parsed.boundaryAt ?? marker.createdAt;
-  const lower = previousMarkerAt(deps.db, scope.threadId, marker.createdAt);
-  const task = computeAndMaybeCacheSummary(
-    deps,
-    scope,
-    thread.projectId,
-    markerId,
-    upper,
-    lower,
-  ).finally(() => {
+  const task = computeAndMaybeCacheSummary(deps, scope, thread.projectId, markerId, {
+    after: previousMarkerAt(deps.db, scope.threadId, marker.createdAt),
+    before: parsed.boundaryAt ?? marker.createdAt,
+  }).finally(() => {
     inFlight.delete(key);
   });
   inFlight.set(key, task);

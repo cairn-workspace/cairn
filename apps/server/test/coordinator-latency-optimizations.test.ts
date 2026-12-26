@@ -255,7 +255,6 @@ describe('coordinator latency optimizations', () => {
     const threadId = seedMainThread(s, 'chief-thread-bg-compact');
 
     const prompts: string[] = [];
-    let compactCalls = 0;
     const basePi = createCoordinatorRuntimeRegistry().get('pi');
     const runtime: Runtime = {
       ...basePi,
@@ -301,9 +300,6 @@ describe('coordinator latency optimizations', () => {
               emit(events);
             });
           },
-          onCompact: () => {
-            compactCalls += 1;
-          },
         });
       },
     };
@@ -319,9 +315,7 @@ describe('coordinator latency optimizations', () => {
     });
     expect(turn1.status).toBe('completed');
 
-    await waitUntil(() => compactCalls >= 1);
-    expect(compactCalls).toBe(1);
-    expect(prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
+    await waitUntil(() => prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT)));
 
     const turn2 = await supervisor.runTurn({
       teamId: s.team.id,
@@ -331,7 +325,6 @@ describe('coordinator latency optimizations', () => {
       messageId: 'step-compact-2',
     });
     expect(turn2.status).toBe('completed');
-    expect(compactCalls).toBe(1);
     expect(prompts[prompts.length - 1]).toContain('turn 2 runs immediately');
   });
 

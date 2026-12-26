@@ -234,6 +234,7 @@ export interface SupervisorState {
   readonly openingTurns: Map<string, OpeningTurnSlot>;
   readonly refreshingTools: Map<string, Promise<void>>;
   readonly pendingDisposals: Map<string, Promise<void>>;
+  readonly scratchSessions: Set<{ close(): Promise<void> }>;
   readonly lastActiveBySession: WeakMap<ManagedThreadSession, number>;
   idleEvictionTimer: ReturnType<typeof setInterval> | null;
   readonly reanchorTracker: PromptReanchorTracker;

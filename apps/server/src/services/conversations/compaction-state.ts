@@ -27,6 +27,8 @@ export interface CompactionEvidence {
   entries: number;
   reason: string;
   summaryChars: number;
+  boundaryAt?: number;
+  summary?: CompactionSummary;
 }
 
 function pendingQuestionOf(content: unknown) {
@@ -151,13 +153,13 @@ export function recordCompactionMarker(
     .where(eq(chiefThread.id, evidence.threadId))
     .get();
   if (thread === undefined) return null;
-  const boundaryAt = boundaryOf(deps.db, evidence.threadId, evidence.firstKept);
   const id = compactionMarkerId(evidence.threadId, evidence.firstKept);
   const payload = {
     kind: COMPACTION_ROW_KIND,
     firstKept: evidence.firstKept,
     entries: evidence.entries,
-    boundaryAt,
+    boundaryAt: evidence.boundaryAt ?? null,
+    ...(evidence.summary !== undefined ? { summary: evidence.summary } : {}),
   };
   const row: TranscriptRow = {
     id,
@@ -182,10 +184,6 @@ export function recordCompactionMarker(
     content: JSON.stringify({ kind: COMPACTION_ROW_KIND }),
   });
   return id;
-}
-
-function boundaryOf(_db: Db, _threadId: string, _firstKept: string): number | null {
-  return null;
 }
 
 export function compactionMarkerOf(content: unknown): {

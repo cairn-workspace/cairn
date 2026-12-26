@@ -851,6 +851,7 @@ export async function disposeAll(state: SupervisorState): Promise<void> {
     for (const threadId of [...state.threads.keys()]) {
       await disposeThreadSession(state, threadId);
     }
+    await Promise.all([...state.scratchSessions].map((scratch) => scratch.close()));
   } finally {
     state.disposingAll = false;
   }
