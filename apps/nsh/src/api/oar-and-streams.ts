@@ -1,5 +1,5 @@
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
-import { oarApprovalPath } from "../../../../packages/shared/src/client-api/index";
+import { oarApprovalPath, oarRecordPath } from "../../../../packages/shared/src/client-api/index";
 import type {
   CairnContextUsage,
   CairnConversationModel,
@@ -32,6 +32,18 @@ export async function fetchOarRecords(
     records: Array.isArray(data.records) ? data.records : [],
     latestGlobalSeq: typeof data.latestGlobalSeq === "number" ? data.latestGlobalSeq : 0,
   };
+}
+
+export async function fetchOarRecord(
+  host: HostConfig,
+  sessionId: string,
+  globalSeq: number,
+): Promise<OarStreamRecord | null> {
+  const data = await cairnFetch<{ record?: OarStreamRecord | null }>(
+    host,
+    oarRecordPath(sessionId, globalSeq),
+  );
+  return data?.record ?? null;
 }
 
 export function sendOarInput(

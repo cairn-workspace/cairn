@@ -1,5 +1,9 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import {
+  GIT_RECEIPT_STREAM_TYPE,
+  OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
+  OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
+} from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
@@ -22,6 +26,14 @@ import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
+export interface TruncatedStepRecord {
+  sessionId: string;
+  globalSeq: number;
+  originalChars: number;
+  hasInput?: boolean;
+  hasOutput?: boolean;
+}
+
 export interface WorkStep {
   key: string;
   kind: "thinking" | "tool" | "note";
@@ -38,6 +50,7 @@ export interface WorkStep {
   startedAt?: number;
   durationMs?: number;
   underway?: boolean;
+  truncatedRecords?: TruncatedStepRecord[];
   icon: WorkStepIcon;
 }
 export interface StepTokenUsage {
@@ -205,6 +218,8 @@ function tool(
   scope: string,
   key: string,
   at?: number,
+  recordRef?: { sessionId: string; globalSeq: number },
+  existing?: WorkStep,
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
@@ -226,7 +241,7 @@ function tool(
   }
   const serverLabel = server ? formatMcpServer(server) : undefined;
   const [title, icon] = serverLabel ? ([serverLabel, "plug"] as const) : describeTool(name);
-  let s = ref ? calls.get(ref) : undefined;
+  let s = existing ?? (ref ? calls.get(ref) : undefined);
   if (!s) {
     s = { key: ref || key, kind: "tool", title, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "", icon };
     steps.push(s);
@@ -313,7 +328,35 @@ function tool(
       s.status = "done";
     else s.status = "running";
   }
+  if (recordRef && p[OAR_TOOL_PAYLOAD_TRUNCATED_KEY] === true) {
+    const rawOriginal = p[OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY];
+    const originalChars =
+      typeof rawOriginal === "number" && Number.isFinite(rawOriginal) && rawOriginal > 0
+        ? Math.floor(rawOriginal)
+        : 0;
+    const hasInput = input != null && displayRaw(input) !== "{}";
+    const hasOutput = output != null;
+    const list = s.truncatedRecords ?? (s.truncatedRecords = []);
+    if (!list.some((item) => item.sessionId === recordRef.sessionId && item.globalSeq === recordRef.globalSeq)) {
+      list.push({
+        sessionId: recordRef.sessionId,
+        globalSeq: recordRef.globalSeq,
+        originalChars,
+        ...(hasInput ? { hasInput: true } : {}),
+        ...(hasOutput ? { hasOutput: true } : {}),
+      });
+    }
+  }
   return s;
+}
+export function applyFullToolRecords(step: WorkStep, records: OarStreamRecord[]): WorkStep {
+  const next: WorkStep = { ...step, truncatedRecords: undefined };
+  const sorted = [...records].sort((a, b) => a.globalSeq - b.globalSeq);
+  for (const rec of sorted) {
+    if (rec.kind !== "tool") continue;
+    tool([], new Map(), obj(rec.payload), "", next.key, undefined, undefined, next);
+  }
+  return next;
 }
 export function calledTool(
   name: string,
@@ -565,7 +608,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
-      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at);
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
       else {
         const thought = thoughts.add(p, key, at);
         if (thought) steps.push(thought);
