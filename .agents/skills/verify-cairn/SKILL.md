@@ -14,7 +14,7 @@ Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/
 - Never kill existing stacks (`8787` or another lane's port). A `VERIFY_PORT` pin is refused; scripts validate worktree ownership via `ports.json`.
 - Always run scripts from the worktree being tested (`node <worktree>/.claude/skills/verify-cairn/scripts/...` with `VERIFY_REPO_ROOT=<worktree>`).
 - After server or runner edits, run `cleanup.mjs`, then `launch.mjs`.
-- Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min (`VERIFY_MAX_AGE_MS`).
+- Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min, 60 min with `--real-agent` (`VERIFY_MAX_AGE_MS`).
 - Read logs with `read_file`, not `tail`.
 
 ## Commands

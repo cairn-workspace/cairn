@@ -1,7 +1,10 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const PROXY_ENV_KEYS = [
+const DROPPED_ENV_KEYS = [
+  'CLAUDECODE',
+  'CLAUDE_CODE_ENTRYPOINT',
+  'CLAUDE_CODE_SESSION_ID',
   'http_proxy',
   'https_proxy',
   'all_proxy',
@@ -56,20 +59,15 @@ export function buildDaemonEnv(
     NO_PROXY: '*',
     [stackIdEnv]: stackId,
   };
-  for (const key of PROXY_ENV_KEYS) {
+  for (const key of DROPPED_ENV_KEYS) {
     delete daemonEnv[key];
   }
   return daemonEnv;
 }
 
-export function hasReadyHostLogin(snapshot) {
-  const accounts = snapshot?.accounts;
-  if (!accounts || typeof accounts !== 'object') return false;
-  for (const entries of Object.values(accounts)) {
-    if (!Array.isArray(entries)) continue;
-    if (entries.some((entry) => entry?.hostLogin === true && entry?.status === 'ready')) {
-      return true;
-    }
-  }
-  return false;
+export function hasReadyHostLogin(bootstrap, machineId) {
+  const machine = bootstrap?.machines?.find((entry) => entry.id === machineId);
+  return Object.values(machine?.capabilities?.accounts ?? {}).some((held) =>
+    held?.accounts?.some((entry) => entry.hostLogin === true && entry.state === 'signed-in'),
+  );
 }
