@@ -2,7 +2,7 @@ import { isPhone } from "../lib/phone";
 import { effect, signal, Text, untracked, View } from "nsh";
 import type { OptionDetail as Described } from "../api/types";
 import { t } from "../i18n";
-import { effortDisplayLabel } from "../lib/format";
+import { defaultEffortFor, effortDisplayLabel } from "../lib/format";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
 import { fastTierOf, modelCatalog, modelMetaOf, openSettings, pickableModelGroups } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
@@ -66,7 +66,7 @@ function EffortRail(props: {
 }) {
   let lastWheelAt = 0;
   const stops = () => props.levels;
-  const activeStop = () => props.active ?? props.byDefault ?? "";
+  const activeStop = () => (props.active && props.levels.includes(props.active) ? props.active : (props.byDefault ?? ""));
 
   const selectStop = (stop: string) => {
     if (stop !== props.active) props.onSelect(stop);
@@ -146,6 +146,7 @@ export interface PickedModelOption {
   provider: string;
   modelId: string;
   label: string;
+  thinkingLevels?: readonly string[];
   thinkingDefault?: string;
 }
 
@@ -284,7 +285,12 @@ export function ModelPickerControl(props: {
 
   const levels = () => props.thinkingLevels ?? [];
   const offersEffort = () => levels().length > 0;
-  const effort = () => props.selectedEffort ?? props.thinkingDefault ?? null;
+  const resolvedDefault = () => defaultEffortFor(levels(), props.thinkingDefault);
+  const effort = () => {
+    const lv = levels();
+    if (lv.length === 0) return null;
+    return props.selectedEffort && lv.includes(props.selectedEffort) ? props.selectedEffort : resolvedDefault();
+  };
 
   return (
     <>
@@ -450,7 +456,7 @@ export function ModelPickerControl(props: {
             <EffortRail
               levels={levels()}
               active={props.selectedEffort ?? null}
-              byDefault={props.thinkingDefault}
+              byDefault={resolvedDefault() ?? undefined}
               details={details()}
               fast={fast()}
               tier={props.selectedTier}

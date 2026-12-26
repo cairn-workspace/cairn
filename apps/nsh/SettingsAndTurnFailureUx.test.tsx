@@ -141,7 +141,7 @@ test("settings menu item reopens the last visited section instead of forcing usa
   await app.waitFor("models-split-card");
 });
 
-test("effort rail hides fake default stop and trigger omits Default label when thinkingDefault is absent", async () => {
+test("effort rail hides fake default stop and shows real effort stop when thinkingDefault is absent", async () => {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -158,8 +158,10 @@ test("effort rail hides fake default stop and trigger omits Default label when t
   expect(app.shows("effort-option-default")).toBe(false);
   expect(app.shows("effort-option-low")).toBe(true);
   expect(app.shows("effort-option-high")).toBe(true);
+  expect(app.accessibility("effort-option-high")?.selected).toBe(true);
   const triggerText = app.accessibility("route-model")?.label ?? "";
   expect(triggerText).not.toMatch(/默认|Default/);
+  expect(triggerText).toContain("High");
 });
 
 test("quota reset date uses unambiguous localized month and day", () => {
