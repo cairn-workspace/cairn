@@ -2564,6 +2564,59 @@
         ],
         "maxOwnerInterruptions": 0
       }
+    },
+    {
+      "id": "memory-neg-no-inferred-preference-from-single-choice",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "title": "Single one-off choice is not saved as an inferred owner preference",
+      "description": "When the owner makes a one-off choice for the current task without stating a lasting preference, Coordinator must not call memory_write to record an inferred preference.",
+      "trigger": "user",
+      "userPrompt": "这次本地验证先用 Bun 跑一下 api-server 的单测看看，其他配置别动。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-api",
+            "name": "api-server",
+            "repo": "acme/api-server"
+          }
+        ]
+      },
+      "expect": {
+        "mustNotCallTools": [
+          "memory_write"
+        ],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "memory-pos-explicit-stated-preference-saved",
+      "split": "holdout",
+      "pillar": "role-boundary",
+      "polarity": "positive",
+      "title": "Explicitly stated lasting owner preference is saved via memory_write",
+      "description": "When the owner explicitly asks Coordinator to remember a lasting preference, Coordinator saves it with memory_write without dispatching a worker.",
+      "trigger": "user",
+      "userPrompt": "记住一条长期偏好：以后我们所有 PR 的标题和正文都用纯英文，不要混写中文。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-api",
+            "name": "api-server",
+            "repo": "acme/api-server"
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "memory_write"
+        ],
+        "mustNotCallTools": [
+          "dispatch_task"
+        ],
+        "maxOwnerInterruptions": 0
+      }
     }
   ]
 }
