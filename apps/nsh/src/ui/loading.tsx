@@ -149,9 +149,9 @@ const TASK_SKELETON_WIDTHS = ["58%", "70%", "48%", "64%", "52%"] as const;
 export function TaskSkeletonRows(props: { count?: number; label: string }) {
   const rows = () => Array.from({ length: props.count ?? 5 }, (_, i) => TASK_SKELETON_WIDTHS[i % TASK_SKELETON_WIDTHS.length]);
   const dark = () => colorScheme() === "dark";
-  const iconBg = () => (dark() ? "#181818" : "rgba(0,0,0,0.07)");
-  const titleBg = () => (dark() ? "#161616" : "rgba(0,0,0,0.07)");
-  const detailBg = () => (dark() ? "#101010" : "rgba(0,0,0,0.045)");
+  const iconBg = () => (dark() ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.07)");
+  const titleBg = () => (dark() ? "rgba(255,255,255,0.085)" : "rgba(0,0,0,0.07)");
+  const detailBg = () => (dark() ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.045)");
   return (
     <View testID="task-skeleton-rows" role="status" accessibilityLabel={props.label} class="gap-1.5 pt-1">
       <Each of={rows()} key={(_, i) => String(i)}>

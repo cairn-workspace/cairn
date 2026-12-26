@@ -131,7 +131,7 @@ export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }
               class="items-center justify-center rounded-r-full active:bg-foreground/[0.08]"
               style={{ width: BUTTON_PX, height: BUTTON_PX }}
             >
-              <Icon name="plus" size={19} />
+              <Icon name="plus" size={18} />
             </Button>
           </View>
         </View>
