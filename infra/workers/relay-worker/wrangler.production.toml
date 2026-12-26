@@ -1,0 +1,22 @@
+name = "cairn-e2ee-relay"
+main = "src/worker.ts"
+compatibility_date = "2025-05-01"
+preview_urls = false
+
+routes = [
+  { pattern = "relay.cairne.org", custom_domain = true }
+]
+
+[vars]
+LOCATION_HINT = "auto"
+RESUME_GRACE_S = "30"
+RELAY_TOKEN_TTL_S = "3600"
+
+[durable_objects]
+bindings = [
+  { name = "RELAY_ROOMS", class_name = "RelayRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]

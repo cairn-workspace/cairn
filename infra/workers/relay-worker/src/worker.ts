@@ -28,6 +28,7 @@ interface BufferedFrame {
 }
 
 const MAX_FRAME_BYTES = 131_072;
+const MAX_PEERS_PER_ROOM = 16;
 const MAX_BUFFERED_FRAMES = 64;
 const MAX_BUFFERED_BYTES = 1_048_576;
 const MAX_PEER_BUFFERED_BYTES = 524_288;
@@ -110,6 +111,9 @@ export class RelayRoom {
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }
+    if (this.state.getWebSockets().length >= MAX_PEERS_PER_ROOM) {
+      return new Response('Room peer limit exceeded', { status: 429 });
+    }
     const url = new URL(request.url);
     const role: RelayRole = url.searchParams.get('role') === 'host' ? 'host' : 'client';
     const pair = new WebSocketPair();
@@ -163,13 +167,18 @@ export class RelayRoom {
 export default {
   async fetch(request: Request, env: RelayEnv): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/health') {
+    if (url.pathname === '/' || url.pathname === '/health') {
       return Response.json({
         ok: true,
+        service: 'cairn-e2ee-relay',
         protocol: 'Noise_NK_25519_ChaChaPoly_SHA256',
         authRequired: Boolean(env.RELAY_TOKEN_SECRET),
         locationHint: env.LOCATION_HINT ?? 'auto',
         resumeGraceSeconds: parsePositiveInt(env.RESUME_GRACE_S, DEFAULT_RESUME_GRACE_S),
+        limits: {
+          maxFrameBytes: MAX_FRAME_BYTES,
+          maxPeersPerRoom: MAX_PEERS_PER_ROOM,
+        },
       });
     }
     if (url.pathname === '/v1/register' && request.method === 'POST') {
