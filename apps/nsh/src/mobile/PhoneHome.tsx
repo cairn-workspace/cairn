@@ -8,8 +8,7 @@ import { signOf } from "../components/TaskGroup";
 import { footRoom } from "../lib/phone";
 import { projectColorValue } from "../lib/project-colors";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
-import { bootstrapData, createProjectOpen, groupedProjects, openSettings, searchOpen, selectView, tasksBySection, todosForProject } from "../store/app-store";
-import { AccountFace } from "../ui/account-face";
+import { bootstrapData, createProjectOpen, groupedProjects, openPhoneDrawer, searchOpen, selectView, tasksBySection, todosForProject } from "../store/app-store";
 import { GlassFill } from "../ui/glass-fill";
 import { CairnMark, EngineMark, hasEngineMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -68,8 +67,6 @@ function Heading(props: { label: string; children?: JSX.Element }) {
 }
 
 export function PhoneHome() {
-  const user = () => bootstrapData()?.user;
-  const userName = () => user()?.displayName ?? user()?.name ?? user()?.email ?? "Cairn";
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
   const sections = () => tasksBySection().filter((section) => HOME_SECTIONS.has(section.id));
   const groups = () => groupedProjects().filter((group) => group.projects.length > 0);
@@ -81,9 +78,7 @@ export function PhoneHome() {
     <View testID="phone-home" class="flex-1 bg-background">
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between px-1">
-          <Button testID="open-settings-btn" accessibilityLabel={t("phone.settings")} onPress={() => openSettings()} class="items-center justify-center" style={{ width: BUTTON_PX, height: BUTTON_PX }}>
-            <AccountFace name={userName()} picture={user()?.avatarUrl} size={34} />
-          </Button>
+          <GlassCircleButton testID="phone-drawer-btn" icon="menu-lines" accessibilityLabel={t("phone.drawer")} size={BUTTON_PX} onPress={() => openPhoneDrawer()} />
           <View class="flex-row gap-2">
             <GlassCircleButton testID="phone-search" icon="search" accessibilityLabel={t("phone.search")} size={BUTTON_PX} onPress={() => searchOpen.set("all")} />
             <GlassCircleButton testID="project-new" icon="plus" accessibilityLabel={t("phone.newProject")} size={BUTTON_PX} onPress={() => createProjectOpen.set(true)} />

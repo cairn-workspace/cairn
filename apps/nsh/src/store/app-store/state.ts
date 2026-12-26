@@ -110,6 +110,7 @@ export const liveStreamThinking = signal(false);
 export const streamConnected = signal(false);
 
 export const sidebarOpen = signal(!isPhone);
+export const phoneDrawerOpen = signal(false);
 
 export const sidebarWidth = signal(264);
 
