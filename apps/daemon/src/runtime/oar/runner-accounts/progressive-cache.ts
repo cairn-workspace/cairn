@@ -1,4 +1,8 @@
-import type { MachineAccountsCapabilities, MachineVendorAccounts } from '@cairn/shared';
+import type {
+  MachineAccountEntry,
+  MachineAccountsCapabilities,
+  MachineVendorAccounts,
+} from '@cairn/shared';
 import type { RunnerAccountVendor } from './types.js';
 
 export class ProgressiveVendorCache {
@@ -35,6 +39,29 @@ export class ProgressiveVendorCache {
       }
     }, 80);
     this.timer.unref?.();
+  }
+
+  /**
+   * Update a single cached account entry in place without calling `notifyChange`.
+   * Used by passive live quota observation so it never triggers `markDirty()`.
+   */
+  patchAccount(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    updater: (entry: MachineAccountEntry) => MachineAccountEntry,
+  ): boolean {
+    const existing = this.snapshots.get(vendor);
+    if (existing === undefined) return false;
+    const index = existing.accounts.findIndex((entry) => entry.id === accountId);
+    if (index === -1) return false;
+    const current = existing.accounts[index];
+    if (current === undefined) return false;
+    const next = updater(current);
+    if (JSON.stringify(current) === JSON.stringify(next)) return false;
+    const nextAccounts = existing.accounts.slice();
+    nextAccounts[index] = next;
+    this.snapshots.set(vendor, { ...existing, accounts: nextAccounts });
+    return true;
   }
 
   async run<T>(fn: () => Promise<T>): Promise<T> {

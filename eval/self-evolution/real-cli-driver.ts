@@ -494,6 +494,7 @@ export async function createSelfEvolutionRealCliSession(
         snapshot: async () => undefined,
         cachedSnapshot: () => undefined,
         watch: () => () => {},
+        watchObserved: () => () => {},
       } as unknown as RunnerAccountsManager,
       machineTools: createMachineToolService({
         serverUrl: driver.baseUrl,
