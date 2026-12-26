@@ -116,8 +116,11 @@ describe('runner-accounts/host-login', () => {
     expect(notifyChange).toHaveBeenCalledTimes(1);
   });
 
-  test('migrateVendorCopiesToSystemLogin adopts matching host copy once and skips already-migrated vendors', async () => {
-    const { ctx, adoptAccountAsSystemLogin, probeHostLogin } = createContext();
+  test('migrateVendorCopiesToSystemLogin never adopts isolated copies into system logins or deletes their dirs', async () => {
+    const { ctx, home, adoptAccountAsSystemLogin, probeHostLogin } = createContext();
+    const copyDir = join(home, 'accounts', 'claude', 'copy-1');
+    mkdirSync(copyDir, { recursive: true });
+    writeFileSync(join(copyDir, 'cred.json'), '{}');
     ctx.vendors.claude = {
       activeAccountId: 'copy-1',
       order: ['copy-1'],
@@ -133,16 +136,23 @@ describe('runner-accounts/host-login', () => {
     probeHostLogin.mockResolvedValue({ loggedIn: true, identity: 'alice@example.com' });
 
     await migrateVendorCopiesToSystemLogin(ctx, 'claude', { kind: 'available' });
-    expect(adoptAccountAsSystemLogin).toHaveBeenCalledWith('claude', 'copy-1');
+    expect(adoptAccountAsSystemLogin).not.toHaveBeenCalled();
+    expect(probeHostLogin).not.toHaveBeenCalled();
+    expect(existsSync(copyDir)).toBe(true);
+    expect(ctx.vendors.claude.accounts['copy-1']?.system).toBeUndefined();
 
     await migrateVendorCopiesToSystemLogin(ctx, 'claude', { kind: 'available' });
-    expect(probeHostLogin).toHaveBeenCalledTimes(1);
+    expect(adoptAccountAsSystemLogin).not.toHaveBeenCalled();
+    expect(probeHostLogin).not.toHaveBeenCalled();
   });
 
-  test('migrateVendorCopiesToSystemLogin skips adoption when host is logged out or system account exists', async () => {
+  test('migrateVendorCopiesToSystemLogin cleans dirs only for entries already marked system', async () => {
     const { ctx, home, adoptAccountAsSystemLogin, probeHostLogin } = createContext();
     const sysDir = join(home, 'accounts', 'codex', 'sys-1');
+    const copyDir = join(home, 'accounts', 'codex', 'copy-1');
     mkdirSync(sysDir, { recursive: true });
+    mkdirSync(copyDir, { recursive: true });
+    writeFileSync(join(copyDir, 'auth.json'), '{}');
     ctx.vendors.codex = {
       activeAccountId: 'sys-1',
       order: ['sys-1', 'copy-1'],
@@ -160,24 +170,9 @@ describe('runner-accounts/host-login', () => {
 
     await migrateVendorCopiesToSystemLogin(ctx, 'codex', { kind: 'available' });
     expect(existsSync(sysDir)).toBe(false);
+    expect(existsSync(copyDir)).toBe(true);
     expect(adoptAccountAsSystemLogin).not.toHaveBeenCalled();
-
-    const second = createContext();
-    second.ctx.vendors.codex = {
-      activeAccountId: 'copy-2',
-      order: ['copy-2'],
-      accounts: {
-        'copy-2': {
-          id: 'copy-2',
-          label: 'c@example.com',
-          paused: false,
-          lastIdentity: 'c@example.com',
-        },
-      },
-    };
-    second.probeHostLogin.mockResolvedValue({ loggedIn: false });
-    await migrateVendorCopiesToSystemLogin(second.ctx, 'codex', { kind: 'available' });
-    expect(second.adoptAccountAsSystemLogin).not.toHaveBeenCalled();
+    expect(probeHostLogin).not.toHaveBeenCalled();
   });
 
   test('probeVendorHostLogin handles disableHostProbes, logged_in, and logged_out results', async () => {

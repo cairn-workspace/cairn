@@ -497,6 +497,7 @@ export interface PendingAttachment {
   attachmentId?: string;
   uploading: boolean;
   error?: string;
+  note?: { id: string; n: number; body: string; place: string };
 }
 
 export interface CreateProjectInput {

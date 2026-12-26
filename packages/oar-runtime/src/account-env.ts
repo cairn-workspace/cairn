@@ -407,9 +407,7 @@ function syncAntigravityStoreSurface(
 ): void {
   ensureDir0700(join(store, 'antigravity-cli'));
   if (linkConversations) {
-    const conversationsTarget = withinHostHome
-      ? join(effectiveHostHome, '.gemini', 'antigravity-cli', 'conversations')
-      : join(home, 'accounts', 'antigravity', '_shared', 'conversations');
+    const conversationsTarget = join(home, 'accounts', 'antigravity', '_shared', 'conversations');
     linkSharedHistorySubdir(conversationsTarget, join(store, 'antigravity-cli', 'conversations'));
   }
 
@@ -590,7 +588,18 @@ function resolveAccountEnv(
       return { CODEX_HOME: dir };
     case 'antigravity': {
       const store = antigravityOwnStoreDir(dir);
-      return existsSync(store) ? { GEMINI_HOME: store, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' } : {};
+      if (!existsSync(store)) {
+        createAntigravityOwnStore(home, accountId, options);
+        if (linkAntigravityConversations) {
+          const { effectiveHostHome, withinHostHome } = resolveHostContext(home, options);
+          syncAntigravityStoreSurface(home, store, effectiveHostHome, withinHostHome, true);
+        }
+      }
+      return {
+        GEMINI_HOME: store,
+        HOME: dirname(store),
+        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+      };
     }
     case 'codebuddy':
       return { CODEBUDDY_CONFIG_DIR: dir };

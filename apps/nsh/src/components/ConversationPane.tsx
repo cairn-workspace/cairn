@@ -73,6 +73,7 @@ import {
   oarRecords,
   openNativeMenu,
   openSideChatTab,
+  followArtifactNotes,
   pendingAttachments,
   pendingInputs,
   quotedSnippet,
@@ -235,6 +236,7 @@ export function ConversationPane() {
     pickModel: () => modelPickerOpen.set(true),
   });
   const composerWidth = signal(720);
+  followArtifactNotes();
   let composerBarRef: ViewRef | undefined;
 
   const switchMarksAfter = (visibleId: string | null) => {

@@ -4,11 +4,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   accountDirFor,
@@ -64,7 +65,7 @@ describe('the agy process of an Antigravity account reads that account credentia
     expect(argsB).not.toContain(join(home, 'accounts', 'antigravity', 'acct-a', '.gemini'));
   });
 
-  test('fresh store creation and login/probe env do not symlink host or shared conversations until session launch', () => {
+  test('fresh store creation and login/probe env do not symlink conversations; session launch links only Cairn shared conversations', () => {
     const hostHome = scratch();
     const home = join(hostHome, '.cairn');
     const hostConvDir = join(hostHome, '.gemini', 'antigravity-cli', 'conversations');
@@ -83,7 +84,10 @@ describe('the agy process of an Antigravity account reads that account credentia
     expect(existsSync(freshConvLink)).toBe(false);
 
     accountEnvFor(home, 'antigravity', 'acct-fresh', { hostHome });
-    expect(existsSync(join(freshConvLink, 'old-session.db'))).toBe(true);
+    const sharedConvDir = join(home, 'accounts', 'antigravity', '_shared', 'conversations');
+    expect(existsSync(freshConvLink)).toBe(true);
+    expect(resolve(readlinkSync(freshConvLink))).toBe(resolve(sharedConvDir));
+    expect(existsSync(join(freshConvLink, 'old-session.db'))).toBe(false);
 
     const isolatedHome = scratch();
     createAntigravityOwnStore(isolatedHome, 'acct-iso');
@@ -98,5 +102,45 @@ describe('the agy process of an Antigravity account reads that account credentia
 
     accountEnvFor(isolatedHome, 'antigravity', 'acct-iso');
     expect(existsSync(isoConvLink)).toBe(true);
+    expect(resolve(readlinkSync(isoConvLink))).toBe(
+      resolve(join(isolatedHome, 'accounts', 'antigravity', '_shared', 'conversations')),
+    );
+  });
+
+  test('resolving env for an uninitialized antigravity account creates its store and never returns empty env', () => {
+    const hostHome = scratch();
+    const home = join(hostHome, '.cairn');
+    const hostConvDir = join(hostHome, '.gemini', 'antigravity-cli', 'conversations');
+    mkdirSync(hostConvDir, { recursive: true });
+    writeFileSync(join(hostConvDir, 'host-only.db'), 'history');
+
+    const launchAccountDir = accountDirFor(home, 'antigravity', 'acct-new');
+    const launchStore = join(launchAccountDir, '.gemini');
+    const launchEnv = accountEnvFor(home, 'antigravity', 'acct-new', { hostHome });
+
+    expect(launchEnv).toEqual({
+      GEMINI_HOME: launchStore,
+      HOME: launchAccountDir,
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    });
+    expect(existsSync(launchStore)).toBe(true);
+    const launchConvLink = join(launchStore, 'antigravity-cli', 'conversations');
+    expect(existsSync(launchConvLink)).toBe(true);
+    expect(resolve(readlinkSync(launchConvLink))).toBe(
+      resolve(join(home, 'accounts', 'antigravity', '_shared', 'conversations')),
+    );
+    expect(existsSync(join(launchConvLink, 'host-only.db'))).toBe(false);
+
+    const probeAccountDir = accountDirFor(home, 'antigravity', 'acct-probe');
+    const probeStore = join(probeAccountDir, '.gemini');
+    const probeEnv = accountProbeEnvFor(home, 'antigravity', 'acct-probe', { hostHome });
+
+    expect(probeEnv).toEqual({
+      GEMINI_HOME: probeStore,
+      HOME: probeAccountDir,
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    });
+    expect(existsSync(probeStore)).toBe(true);
+    expect(existsSync(join(probeStore, 'antigravity-cli', 'conversations'))).toBe(false);
   });
 });
