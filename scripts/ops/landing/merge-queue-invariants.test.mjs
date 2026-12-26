@@ -149,7 +149,7 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
 });
 
-test('merge invariant: a non-draft pull request gets verify-core and vitest-light, plus native-client when it touches the native client', () => {
+test('merge invariant: a non-draft pull request gets verify-core, vitest-light and ops-tests, plus native-client when it touches the native client', () => {
   const ci = read('.github/workflows/ci.yml');
   assert.match(
     ci,
@@ -158,6 +158,11 @@ test('merge invariant: a non-draft pull request gets verify-core and vitest-ligh
   assert.match(
     ci,
     /if \[ "\$EVENT_NAME" != "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+heavy=true\n\s+fi/,
+  );
+  assert.match(
+    ci,
+    /ops_tests=false\n\s+if \[ "\$\(printf '%s\\n' "\$changed" \| node scripts\/testing\/ops-test-inputs\.mjs needed\)" = "true" \]; then/,
+    'ops tests are chosen by the changed files alone: in a pull request as in the queue, and for a change to AGENTS.md or docs too',
   );
   for (const job of ['ops-tests', 'vitest-integration', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
@@ -168,8 +173,18 @@ test('merge invariant: a non-draft pull request gets verify-core and vitest-ligh
     checkBlock,
     /pull_request\/true\/false \| pull_request\/false\/\* \| merge_group\/\*\/\*/,
   );
-  assert.match(checkBlock, /pull request: verify-core \+ vitest-light \+ native-client only/);
+  assert.match(
+    checkBlock,
+    /pull request: verify-core \+ vitest-light \+ ops-tests \+ native-client only/,
+  );
   assert.match(checkBlock, /\[ "\$result" = skipped \]/);
+  const onPullRequest = checkBlock.slice(0, checkBlock.indexOf('exit 0'));
+  assert.match(
+    onPullRequest,
+    /case "\$OPS_TESTS_RESULT\/\$OPS_TESTS_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+    'a failed ops test keeps the pull request out of the queue',
+  );
+  assert.doesNotMatch(onPullRequest, /for result in "\$OPS_TESTS_RESULT"/);
   assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(nativeBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
