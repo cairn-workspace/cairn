@@ -506,10 +506,17 @@ describe('coordinator latency optimizations', () => {
     await coordinator.idle();
     expect(launchedOptions[0]?.effort).toBe('low');
 
-    const reopenResult = await coordinator.supervisor.switchModelOrEffort(threadId, {
-      effort: 'high',
+    seedRoute(s, 'coordinator', {
+      provider: 'stub-gw',
+      modelId: 'stub-model',
+      thinkingLevel: 'high',
     });
-    expect(reopenResult.mode).toBe('cold_reopen');
+    sendChiefMessage(
+      { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+      s.team.id,
+      { threadId, content: 'turn with high thinking' },
+    );
+    await coordinator.idle();
     expect(launchedOptions[1]?.effort).toBe('high');
 
     seedRoute(s, 'coordinator', {

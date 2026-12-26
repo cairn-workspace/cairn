@@ -1,122 +1,81 @@
 ---------------- MODULE CoordinatorModelSwitch ----------------
-EXTENDS Naturals
+EXTENDS Naturals, Sequences
 
 CONSTANTS Mut
 
 Models == {"A", "B", "C"}
+MaxQueue == 2
 
 VARIABLES
+  pick,        \* model saved for the conversation
+  live,        \* model the open session is set to
+  sent,        \* model of the last message that started a turn
   inFlight,
-  switchActive,
-  pendingSwitch,
-  activeModel,
-  dbModel,
-  liveModel,
-  lastRequestModel,
-  sawConcurrent409
+  turnModel,   \* model the running turn uses
+  queue        \* models of the messages waiting for the running turn
 
-vars == <<
-  inFlight,
-  switchActive,
-  pendingSwitch,
-  activeModel,
-  dbModel,
-  liveModel,
-  lastRequestModel,
-  sawConcurrent409
->>
+vars == <<pick, live, sent, inFlight, turnModel, queue>>
 
 TypeOK ==
+  /\ pick \in Models
+  /\ live \in Models
+  /\ sent \in Models
   /\ inFlight \in BOOLEAN
-  /\ switchActive \in BOOLEAN
-  /\ pendingSwitch \in Models \cup {"none"}
-  /\ activeModel \in Models
-  /\ dbModel \in Models
-  /\ liveModel \in Models
-  /\ lastRequestModel \in Models
-  /\ sawConcurrent409 \in BOOLEAN
+  /\ turnModel \in Models
+  /\ queue \in Seq(Models)
+  /\ Len(queue) <= MaxQueue
 
 Init ==
+  /\ pick = "A"
+  /\ live = "A"
+  /\ sent = "A"
   /\ inFlight = FALSE
-  /\ switchActive = FALSE
-  /\ pendingSwitch = "none"
-  /\ activeModel = "A"
-  /\ dbModel = "A"
-  /\ liveModel = "A"
-  /\ lastRequestModel = "A"
-  /\ sawConcurrent409 = FALSE
+  /\ turnModel = "A"
+  /\ queue = <<>>
 
-StartTurn ==
-  /\ ~inFlight
-  /\ ~switchActive
+Pick(m) ==
+  /\ pick' = m
+  /\ live' = IF Mut = "applyOnPick" /\ ~inFlight THEN m ELSE live
+  /\ UNCHANGED <<sent, inFlight, turnModel, queue>>
+
+Start(m, keepsSession) ==
   /\ inFlight' = TRUE
-  /\ UNCHANGED <<switchActive, pendingSwitch, activeModel, dbModel, liveModel,
-                 lastRequestModel, sawConcurrent409>>
+  /\ sent' = m
+  /\ live' = IF keepsSession THEN live ELSE m
+  /\ turnModel' = live'
+
+Send ==
+  \/ /\ ~inFlight
+     /\ queue = <<>>
+     /\ Start(pick, FALSE)
+     /\ UNCHANGED <<pick, queue>>
+  \/ /\ inFlight
+     /\ Len(queue) < MaxQueue
+     /\ queue' = Append(queue, pick)
+     /\ UNCHANGED <<pick, live, sent, inFlight, turnModel>>
 
 EndTurn ==
   /\ inFlight
   /\ inFlight' = FALSE
-  /\ UNCHANGED <<switchActive, pendingSwitch, activeModel, dbModel, liveModel,
-                 lastRequestModel, sawConcurrent409>>
+  /\ UNCHANGED <<pick, live, sent, turnModel, queue>>
 
-RequestSwitch(m) ==
-  IF inFlight THEN
-    \* Real model turn is running: reject with 409.
-    \* Mutation "writeDbBeforeAdmit" writes DB before checking inFlight.
-    /\ IF Mut = "writeDbBeforeAdmit"
-       THEN dbModel' = m
-       ELSE UNCHANGED dbModel
-    /\ UNCHANGED <<inFlight, switchActive, pendingSwitch, activeModel,
-                   liveModel, lastRequestModel, sawConcurrent409>>
-  ELSE IF ~switchActive THEN
-    /\ switchActive' = TRUE
-    /\ activeModel' = m
-    /\ pendingSwitch' = "none"
-    /\ lastRequestModel' = m
-    /\ UNCHANGED <<inFlight, dbModel, liveModel, sawConcurrent409>>
-  ELSE
-    \* Another switch is already running while idle.
-    \* Mutation "rejectConcurrentSwitch409" rejects with 409 instead of coalescing.
-    IF Mut = "rejectConcurrentSwitch409" THEN
-      /\ sawConcurrent409' = TRUE
-      /\ UNCHANGED <<inFlight, switchActive, pendingSwitch, activeModel,
-                     dbModel, liveModel, lastRequestModel>>
-    ELSE
-      /\ pendingSwitch' = m
-      /\ lastRequestModel' = m
-      /\ UNCHANGED <<inFlight, switchActive, activeModel,
-                     dbModel, liveModel, sawConcurrent409>>
-
-FinishSwitch ==
-  /\ switchActive
-  /\ liveModel' = activeModel
-  /\ dbModel' = activeModel
-  /\ IF pendingSwitch # "none" THEN
-       /\ activeModel' = pendingSwitch
-       /\ pendingSwitch' = "none"
-       /\ switchActive' = TRUE
-     ELSE
-       /\ switchActive' = FALSE
-       /\ UNCHANGED <<activeModel, pendingSwitch>>
-  /\ UNCHANGED <<inFlight, lastRequestModel, sawConcurrent409>>
+StartQueued ==
+  /\ ~inFlight
+  /\ queue # <<>>
+  /\ Start(Head(queue), Mut = "queuedKeepsSession")
+  /\ queue' = Tail(queue)
+  /\ UNCHANGED pick
 
 Next ==
-  \/ StartTurn
+  \/ \E m \in Models : Pick(m)
+  \/ Send
   \/ EndTurn
-  \/ \E m \in Models : RequestSwitch(m)
-  \/ FinishSwitch
+  \/ StartQueued
 
 Spec == Init /\ [][Next]_vars
 
-DbMatchesLiveWhenIdle ==
-  (~inFlight /\ ~switchActive /\ pendingSwitch = "none")
-    => (dbModel = liveModel)
+PickAloneLeavesSessionAlone == live = sent
 
-ConcurrentSwitchesNever409 ==
-  ~sawConcurrent409
-
-LastSwitchWinsWhenIdle ==
-  (~inFlight /\ ~switchActive /\ pendingSwitch = "none")
-    => (liveModel = lastRequestModel)
+TurnRunsOnTheModelItWasSentWith == inFlight => turnModel = sent
 
 =====================================================================

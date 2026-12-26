@@ -308,16 +308,21 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
       kind: 'ok',
       answer: 'forked:status?',
     });
-    const hot = await supervisor.switchModelOrEffort('thread-s246', {
+    const hot = await supervisor.runTurn({
+      teamId,
+      threadId: 'thread-s246',
+      kind: 'user',
+      prompt: 'on the new model',
+      messageId: 'msg-s246-3',
       model: 'anthropic/claude-opus-4-6',
       effort: 'high',
     });
-    expect(hot).toEqual({ ok: true, mode: 'hot_switch' });
+    expect(hot.status).toBe('completed');
     expect(scripted.models).toEqual(['anthropic/claude-opus-4-6']);
     expect(scripted.efforts).toEqual(['high']);
   });
 
-  test('falls back to cold_reopen when setModel/setEffort are unsupported', async () => {
+  test('reopens the session for the new model when setModel/setEffort are unsupported', async () => {
     const server = bootServer({});
     disposables.push(() => server.dispose());
     const { db, dataDir } = server;
@@ -368,10 +373,7 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
     });
     expect(scripted.sessions()).toBe(1);
 
-    const switchPromise = supervisor.switchModelOrEffort('thread-s246-cold', {
-      model: 'openai/gpt-5.4',
-    });
-    const turnDuringReopen = supervisor.runTurn({
+    const turnResult = await supervisor.runTurn({
       teamId,
       threadId: 'thread-s246-cold',
       kind: 'user',
@@ -379,8 +381,6 @@ describe('s246 Coordinator Infinite Compaction & Session Capabilities', () => {
       messageId: 'msg-cold-2',
       model: 'openai/gpt-5.4',
     });
-    const [switched, turnResult] = await Promise.all([switchPromise, turnDuringReopen]);
-    expect(switched).toEqual({ ok: true, mode: 'cold_reopen' });
     expect(scripted.sessions()).toBe(2);
     expect(turnResult.status).toBe('completed');
     expect(turnResult.runEpoch).toBe(2);
