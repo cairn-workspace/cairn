@@ -451,3 +451,10 @@ test('floating windows clip their root to a declared continuous corner radius', 
   });
   assert.deepEqual(missingCorner, []);
 });
+
+test('preset="composer" is owned exclusively by SharedComposerShell', () => {
+  const owners = sources(join(APP, 'src'))
+    .filter((filePath) => /\bpreset=["']composer["']/.test(readFileSync(filePath, 'utf8')))
+    .map((filePath) => relative(APP, filePath));
+  assert.deepEqual(owners, ['src/components/SharedComposerShell.tsx']);
+});

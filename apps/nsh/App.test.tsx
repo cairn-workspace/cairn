@@ -822,7 +822,7 @@ test("typing after selecting reply text writes into a one-line field above the s
   await app.keyboard.press("i");
   expect(app.value("selection-comment-input")).toBe("hi");
   expect(app.shows("quote-block")).toBe(false);
-  expect(app.layout("selection-comment")!.height).toBe(46);
+  expect(app.layout("selection-comment")!.height).toBe(38);
   expect(app.value("composer-input")).toBe("");
   await app.press("selection-comment-send");
   await app.waitUntil(() => sent.length === 1);
