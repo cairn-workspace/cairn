@@ -45,7 +45,7 @@ function PhoneBar(props: { children?: JSX.Element }) {
               <Icon name={to().icon ?? "back"} size={18} tone="fg" />
             </Button>
             <If when={Boolean(to().badge)}>
-              <View testID="phone-bar-badge" class="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-[#d66848]" style={{ pointerEvents: "none" }} />
+              <View testID="phone-bar-badge" class="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full" style={{ pointerEvents: "none", backgroundColor: "rgb(214, 104, 72)" }} />
             </If>
           </View>
         )}

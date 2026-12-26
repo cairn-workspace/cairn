@@ -352,7 +352,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
     >
       <If when={isPhone}>
         <GlassFill corner={999} pressable />
-        <View testID="phone-title-dot" class="h-2 w-2 shrink-0 rounded-full bg-[#d66848]" />
+        <View testID="phone-title-dot" class="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: "rgb(214, 104, 72)" }} />
       </If>
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}

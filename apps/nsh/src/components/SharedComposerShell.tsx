@@ -172,7 +172,7 @@ export function SharedComposerShell(props: {
         style={{
           ...(isSingle() ? { borderRadius: 999 } : {}),
           ...(isPhone ? { minHeight: 44 } : {}),
-          ...(isPhone && props.slashActive ? { borderWidth: 1, borderColor: "#d6684880" } : {}),
+          ...(isPhone && props.slashActive ? { borderWidth: 1, borderColor: "rgba(214, 104, 72, 0.5)" } : {}),
           ...(props.overPage ? glassOverPage() : {}),
         }}
         class={
