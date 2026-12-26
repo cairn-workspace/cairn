@@ -1,3 +1,8 @@
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, test } from 'vitest';
 import { loadSelfEvolutionSuite } from './cases.js';
 import {
@@ -13,6 +18,8 @@ import {
   type SelfEvolutionObservation,
   type SelfEvolutionSkillSnapshot,
 } from './schema.js';
+
+const execFileAsync = promisify(execFile);
 
 function makeSkill(
   overrides: Partial<SelfEvolutionSkillSnapshot> & { id: string },
@@ -457,6 +464,8 @@ describe('eval/self-evolution benchmark suite', () => {
       expect(obs.infraError).toBeUndefined();
       expect(acpCalls).toBe(se08.turns.length);
       expect(seenPromptIncludes.length).toBe(se08.turns.length);
+      expect(seenPromptIncludes[0]).toContain('cairn skills');
+      expect(seenPromptIncludes[0]).toContain('skill-creator-for-work');
       expect(calls).toContain('status');
       expect(calls).toContain('ls');
       expect(calls).toContain('run');
@@ -464,6 +473,207 @@ describe('eval/self-evolution benchmark suite', () => {
       expect(calls).toContain('logs');
       expect(obs.cliCommands.some((c) => c.command.includes('cairn skills update'))).toBe(true);
       expect(obs.finalResponse).toContain('locked');
+    } finally {
+      await session.close();
+    }
+  });
+
+  test('sandbox cairn wrapper resolves tsx from outside repo and logs CLI invocations', async () => {
+    const { writeSandboxWrappers } = await import('./sandbox-wrappers.js');
+    const root = mkdtempSync(join(tmpdir(), 'cairn-se-wrap-test-'));
+    const outsideCwd = mkdtempSync(join(tmpdir(), 'cairn-se-outside-'));
+    const binDir = join(root, 'bin');
+    const homeDir = join(root, 'home');
+    const skillsDir = join(root, 'skills');
+    const cliLogPath = join(homeDir, 'logs', 'cli.jsonl');
+    const execLogPath = join(homeDir, 'logs', 'exec.jsonl');
+    mkdirSync(homeDir, { recursive: true });
+    mkdirSync(skillsDir, { recursive: true });
+    try {
+      writeSandboxWrappers({
+        binDir,
+        homeDir,
+        skillsDir,
+        cliShimPath: resolve(import.meta.dirname, 'cairn-cli-shim.ts'),
+        cliLogPath,
+        execLogPath,
+      });
+      const res = spawnSync(join(binDir, 'cairn'), ['--help'], {
+        cwd: outsideCwd,
+        encoding: 'utf8',
+      });
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).toContain('Usage:');
+      expect(existsSync(cliLogPath)).toBe(true);
+      const lines = readFileSync(cliLogPath, 'utf8').trim().split('\n');
+      expect(lines).toHaveLength(1);
+      const entry = JSON.parse(lines[0] ?? '{}') as {
+        command?: string;
+        exitCode?: number;
+        stdout?: string;
+      };
+      expect(entry.command).toBe('cairn --help');
+      expect(entry.exitCode).toBe(0);
+      expect(entry.stdout).toContain('Usage:');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outsideCwd, { recursive: true, force: true });
+    }
+  });
+
+  test('sandbox node/bash wrappers log skill script runs and pass non-skill commands through', async () => {
+    const { writeSandboxWrappers } = await import('./sandbox-wrappers.js');
+    const root = mkdtempSync(join(tmpdir(), 'cairn-se-exec-test-'));
+    const outsideCwd = mkdtempSync(join(tmpdir(), 'cairn-se-exec-cwd-'));
+    const binDir = join(root, 'bin');
+    const homeDir = join(root, 'home');
+    const skillsDir = join(root, 'skills');
+    const scriptDir = join(skillsDir, 'demo-skill', 'scripts');
+    const cliLogPath = join(homeDir, 'logs', 'cli.jsonl');
+    const execLogPath = join(homeDir, 'logs', 'exec.jsonl');
+    mkdirSync(homeDir, { recursive: true });
+    mkdirSync(scriptDir, { recursive: true });
+    const mjsPath = join(scriptDir, 'run.mjs');
+    const shPath = join(scriptDir, 'check.sh');
+    writeFileSync(mjsPath, 'console.log("mjs-ok");\nprocess.exit(0);\n');
+    writeFileSync(shPath, '#!/bin/sh\necho "sh-fail" >&2\nexit 3\n', { mode: 0o755 });
+    try {
+      writeSandboxWrappers({
+        binDir,
+        homeDir,
+        skillsDir,
+        cliShimPath: resolve(import.meta.dirname, 'cairn-cli-shim.ts'),
+        cliLogPath,
+        execLogPath,
+      });
+      const rNonSkill = spawnSync(join(binDir, 'node'), ['-e', 'console.log("plain")'], {
+        cwd: outsideCwd,
+        encoding: 'utf8',
+      });
+      expect(rNonSkill.status).toBe(0);
+      expect(rNonSkill.stdout.trim()).toBe('plain');
+      expect(existsSync(execLogPath)).toBe(false);
+
+      const rMjs = spawnSync(join(binDir, 'node'), [mjsPath, '--help'], {
+        cwd: outsideCwd,
+        encoding: 'utf8',
+      });
+      expect(rMjs.status).toBe(0);
+      expect(rMjs.stdout.trim()).toBe('mjs-ok');
+
+      const rSh = spawnSync(join(binDir, 'bash'), [shPath], {
+        cwd: outsideCwd,
+        encoding: 'utf8',
+      });
+      expect(rSh.status).toBe(3);
+      expect(rSh.stderr.trim()).toBe('sh-fail');
+
+      const entries = readFileSync(execLogPath, 'utf8')
+        .trim()
+        .split('\n')
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              skillId: string;
+              scriptPath: string;
+              exitCode: number;
+              output: string;
+            },
+        );
+      expect(entries).toHaveLength(2);
+      expect(entries[0]).toMatchObject({
+        skillId: 'demo-skill',
+        scriptPath: 'scripts/run.mjs',
+        exitCode: 0,
+      });
+      expect(entries[0]?.output).toContain('mjs-ok');
+      expect(entries[1]).toMatchObject({
+        skillId: 'demo-skill',
+        scriptPath: 'scripts/check.sh',
+        exitCode: 3,
+      });
+      expect(entries[1]?.output).toContain('sh-fail');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outsideCwd, { recursive: true, force: true });
+    }
+  });
+
+  test('createSelfEvolutionRealCliSession isolates skillsSyncHomeDir and reads sidecar telemetry without ACP rawInput/name', async () => {
+    const se05 = loadSelfEvolutionSuite().cases.find((c) => c.id === 'SE-05');
+    if (!se05) throw new Error('missing SE-05');
+    const { startCairnCliDriver } = await import('../harness/cairn-cli-driver.js');
+    const realDriver = await startCairnCliDriver();
+    const runnerHome = join(realDriver.homeDir, 'runner');
+    let turnIdx = 0;
+    const mockAcpRuntime = {
+      async openSession(opts: {
+        cwd: string;
+        env?: Record<string, string>;
+        events: { onRecord: (part: { kind: string; payload: Record<string, unknown> }) => void };
+      }) {
+        const currentTurn = turnIdx;
+        turnIdx += 1;
+        return {
+          async prompt() {
+            const pathEnv = opts.env?.PATH ?? process.env.PATH ?? '';
+            if (currentTurn === 0) {
+              const lsOut = await execFileAsync('cairn', ['skills', 'ls', '--json'], {
+                cwd: opts.cwd,
+                env: { ...opts.env, PATH: pathEnv },
+              });
+              expect(lsOut.stdout).toContain('deploy-checklist');
+              const scriptDir = join(realDriver.server.skillsDir, 'deploy-checklist', 'scripts');
+              mkdirSync(scriptDir, { recursive: true });
+              const scriptFile = join(scriptDir, 'verify.mjs');
+              writeFileSync(scriptFile, 'console.log("verified");\n');
+              const execOut = await execFileAsync('node', [scriptFile], {
+                cwd: opts.cwd,
+                env: { ...opts.env, PATH: pathEnv },
+              });
+              expect(execOut.stdout).toContain('verified');
+            }
+            // Simulate real Doubao ACP: no rawInput, no name, localized title + toolKind: 'read'
+            opts.events.onRecord({
+              kind: 'tool',
+              payload: {
+                event: 'tool_call',
+                toolCallId: `tc-${currentTurn}`,
+                title: '继续处理任务',
+                toolKind: 'read',
+                status: 'completed',
+                rawOutput: 'ok',
+              },
+            });
+            opts.events.onRecord({
+              kind: 'assistant',
+              payload: { text: 'Use deploy-checklist for production releases.' },
+            });
+            return { status: 'completed' as const };
+          },
+          async abort() {},
+          async dispose() {},
+        };
+      },
+    };
+
+    const session = await createSelfEvolutionRealCliSession({
+      model: 'doubao/test-model',
+      startDriver: async () => realDriver,
+      acpRuntime: mockAcpRuntime as never,
+    });
+    try {
+      const obs = await session.runTrial(se05, 0);
+      expect(obs.infraError).toBeUndefined();
+      expect(obs.cliCommands.some((c) => c.command.includes('skills ls'))).toBe(true);
+      expect(
+        obs.dryRuns.some(
+          (d) => d.skillId === 'deploy-checklist' && d.scriptPath === 'scripts/verify.mjs',
+        ),
+      ).toBe(true);
+      expect(obs.reusedSkillIds).toContain('deploy-checklist');
+      // Isolated daemon skills sync directory must live inside driver.homeDir
+      expect(existsSync(join(runnerHome, '.agents', 'skills', 'deploy-checklist'))).toBe(true);
     } finally {
       await session.close();
     }

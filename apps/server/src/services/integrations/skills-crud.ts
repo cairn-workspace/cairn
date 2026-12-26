@@ -127,6 +127,13 @@ function assertFrontmatterCoherence(
   return { name: fm.name, description: fm.description };
 }
 
+const SKILL_SCRIPT_PATH_RE = /^scripts\/.+\.(?:sh|bash|zsh|py|mjs|cjs|js|ts|rb|pl)$/i;
+
+function shouldMarkSkillFileExecutable(file: SkillFileBody): boolean {
+  if (file.executable !== undefined) return file.executable;
+  return SKILL_SCRIPT_PATH_RE.test(file.path) || file.content.startsWith('#!');
+}
+
 function writeSkillFile(dir: string, file: SkillFileBody): void {
   const target = resolve(dir, file.path);
   if (target === dir || !target.startsWith(dir + sep)) {
@@ -174,6 +181,9 @@ function writeSkillFile(dir: string, file: SkillFileBody): void {
   }
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, file.content);
+  if (process.platform !== 'win32') {
+    chmodSync(target, shouldMarkSkillFileExecutable(file) ? 0o755 : 0o644);
+  }
 }
 
 function insertSkillAudit(

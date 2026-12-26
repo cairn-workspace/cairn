@@ -88,6 +88,7 @@ export type LockSkillBody = z.infer<typeof lockSkillBodySchema>;
 export const skillFileBodySchema = z.object({
   path: z.string().min(1),
   content: z.string(),
+  executable: z.boolean().optional(),
 });
 export type SkillFileBody = z.infer<typeof skillFileBodySchema>;
 
