@@ -7,6 +7,7 @@ import {
   machineAccountChangeReplySchema,
   machineAccountLoginEventBodySchema,
   machineAccountSyncEventBodySchema,
+  machineAppOutputReplySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -18,6 +19,7 @@ import {
   machineWorkspaceReclaimResponseSchema,
   machineWorkspaceTestMergeReplySchema,
   machineWorktreesRemoveReplySchema,
+  taskAppsReportBodySchema,
   WORKSPACE_FILE_RAW_LIMIT,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -52,6 +54,7 @@ import {
   resendUnconfirmedOarWorkerInputsForMachine,
 } from '../services/oar/oar-worker-dispatch.js';
 import { receiveMachineAccountSyncEvent } from '../services/providers/account-sync.js';
+import { applyTaskAppReports } from '../services/tasks/task-apps.js';
 import {
   acceptWorkspaceFile,
   acceptWorkspaceFileRawError,
@@ -275,6 +278,32 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           const body = parseWith(machineDiskCleanupReplySchema, decoded, 'body');
           if (!acceptRunnerReply(ctx.machineHub, row.id, 'disk-cleanup', requestId, body)) {
             throw new HttpError(404, 'Disk cleanup request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post(MACHINE_API_ROUTES.apps, async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          applyTaskAppReports(ctx, row, parseWith(taskAppsReportBodySchema, decoded, 'body'));
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post(MACHINE_API_ROUTES.appOutput, async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineAppOutputReplySchema, decoded, 'body');
+          if (!acceptRunnerReply(ctx.machineHub, row.id, 'app-output', requestId, body)) {
+            throw new HttpError(404, 'App output request not found');
           }
           return c.json({ ok: true as const });
         },

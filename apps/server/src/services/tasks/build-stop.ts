@@ -34,6 +34,7 @@ import {
   workerSessionForTodo,
 } from './queued-send.js';
 import { automaticRetryOwed } from './retry-policy.js';
+import { stopTaskAppIfLive } from './task-apps.js';
 import { endMergeOfStoppedSession } from './task-ship.js';
 import { setTodoPhase } from './todos.js';
 
@@ -472,7 +473,7 @@ export function stopActiveStepsAfterExit(
 }
 
 function teardownTodoFollowupsAndMerge(
-  deps: Pick<StopArchiveDeps, 'db' | 'oarWorkers'>,
+  deps: StopArchiveDeps,
   todoRow: Pick<TodoRow, 'id' | 'latestBuildId'>,
 ): void {
   const sessionIds = deps.db
@@ -484,6 +485,7 @@ function teardownTodoFollowupsAndMerge(
   if (todoRow.latestBuildId !== null) sessionIds.push(todoRow.latestBuildId);
   cancelPendingOarSessionFollowups(deps.db, sessionIds);
   if (todoRow.latestBuildId !== null) endMergeOfStopped(deps, todoRow.latestBuildId);
+  stopTaskAppIfLive(deps, todoRow.id);
 }
 
 export function stopActiveStepsForArchive(

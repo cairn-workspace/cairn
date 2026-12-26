@@ -35,6 +35,7 @@ describe('stream-handlers transcribe error logging (#6365)', () => {
       },
       client: {} as never,
       desktop: {} as never,
+      taskApps: { liveCount: 0 } as never,
       machineTools: {} as never,
       accounts: {} as never,
       accountProber: {} as never,
