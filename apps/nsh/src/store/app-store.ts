@@ -416,8 +416,6 @@ export {
   askBtwForScope,
   askBtwForConversation,
   askBtwForTaskThread,
-  taskRecapOf,
-  loadTaskThreadRecap,
   type BtwCardEntry,
   type SideChatTurn,
 } from "./app-store/btw-and-recap";

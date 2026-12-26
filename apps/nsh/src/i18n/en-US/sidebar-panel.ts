@@ -130,8 +130,6 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskBeforeLog.waitingFirst": "{prefix}waiting for first event",
   "taskBeforeLog.offlineSuffix": "{name} (offline)",
 
-  "taskRecap.title": "Recap",
-
   "taskThread.builtinPrefix": "Built-in · {path}",
   "taskThread.assistantCount": "Assistants {count}",
   "taskThread.builtinCount": "Built-in {count}",

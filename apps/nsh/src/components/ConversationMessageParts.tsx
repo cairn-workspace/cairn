@@ -20,7 +20,9 @@ import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { draftScopeForView } from "../lib/composer-drafts";
 import { createReplyUiActions } from "../lib/reply-ui/cairn-host";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
-import { activeView } from "../store/app-store";
+import { activeView, selectView, traceLocale } from "../store/app-store";
+import { type TaskOrigin } from "../lib/task-origin";
+import { coordinatorFallbackTitle } from "../lib/trace-text";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
 import { approvalCard } from "../lib/approval";
@@ -259,8 +261,24 @@ export function OarRecordRow(props: {
   groupedPrev?: boolean;
   groupedNext?: boolean;
   hideFooter?: boolean;
+  isCoordinator?: boolean;
+  coordinatorOrigin?: TaskOrigin | null;
+  isFirstOrigin?: boolean;
 }) {
   const it = () => props.item;
+  const isCoord = () => it().kind === "user" && Boolean(props.isCoordinator);
+  const coordOrigin = () =>
+    isCoord()
+      ? {
+          label: traceText().fromConversation(
+            props.coordinatorOrigin?.title ?? coordinatorFallbackTitle(traceLocale()),
+          ),
+          testID: props.isFirstOrigin ? "task-origin-link" : "coordinator-message-origin",
+          onPress: props.coordinatorOrigin
+            ? () => selectView(props.coordinatorOrigin!.view)
+            : undefined,
+        }
+      : null;
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
@@ -269,9 +287,10 @@ export function OarRecordRow(props: {
           text={it().text}
           at={it().at}
           findKey={it().key}
+          origin={coordOrigin()}
           groupedPrev={props.groupedPrev}
           groupedNext={props.groupedNext}
-          hideFooter={props.hideFooter}
+          hideFooter={props.hideFooter && !isCoord()}
         />
       </If>
 

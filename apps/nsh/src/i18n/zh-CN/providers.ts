@@ -132,8 +132,4 @@ export const zhCNProviders = {
   "skills.loading": "正在加载技能…",
   "skills.countSuffix": "{count} 个技能",
   "skills.copyAll": "复制全文",
-
-  "workTrace.viewImage": "查看 {name}",
-  "workTrace.viewedImages": "查看了 {total} 张图片",
-  "workTrace.viewedImagesDeduped": "查看了 {total} 张图片（另有 {hidden} 张未在正文展示）",
 } as const;

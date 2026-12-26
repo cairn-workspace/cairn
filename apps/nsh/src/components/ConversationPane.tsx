@@ -807,21 +807,32 @@ export function ConversationPane() {
                     const prev = list[idx() - 1];
                     return prev?.kind === "work" ? prev.tokenUsage : undefined;
                   };
+                  const firstUserIdx = () => groupedOar().findIndex((entry) => entry.kind === "user");
+                  const isFirstUser = () => item().kind === "user" && idx() === firstUserIdx();
+                  const roleOf = (entry: TraceItem | undefined, entryIdx: number) => {
+                    if (!entry) return null;
+                    if (
+                      entry.kind === "user" &&
+                      (entry.sender === "coordinator" || (entryIdx === firstUserIdx() && taskOrigin() !== null))
+                    ) {
+                      return "coordinator";
+                    }
+                    return entry.kind === "user" ? "user" : entry.kind;
+                  };
+                  const isCoordinatorMsg = () => roleOf(item(), idx()) === "coordinator";
                   const prevItem = () => groupedOar()[idx() - 1];
                   const nextItem = () => groupedOar()[idx() + 1];
                   const showDivider = () => shouldShowTimeDivider(prevItem()?.at, item().at);
                   const groupedPrev = () =>
                     isGroupedUserPair(
-                      prevItem() ? { role: prevItem()!.kind === "user" ? "user" : prevItem()!.kind, at: prevItem()!.at } : null,
-                      { role: item().kind === "user" ? "user" : item().kind, at: item().at },
+                      prevItem() ? { role: roleOf(prevItem(), idx() - 1)!, at: prevItem()!.at } : null,
+                      { role: roleOf(item(), idx())!, at: item().at },
                     );
                   const groupedNext = () =>
                     isGroupedUserPair(
-                      { role: item().kind === "user" ? "user" : item().kind, at: item().at },
-                      nextItem() ? { role: nextItem()!.kind === "user" ? "user" : nextItem()!.kind, at: nextItem()!.at } : null,
+                      { role: roleOf(item(), idx())!, at: item().at },
+                      nextItem() ? { role: roleOf(nextItem(), idx() + 1)!, at: nextItem()!.at } : null,
                     );
-                  const firstUserIdx = () => groupedOar().findIndex((entry) => entry.kind === "user");
-                  const isFirstUser = () => item().kind === "user" && idx() === firstUserIdx();
                   return (
                     <View class={`w-full gap-2 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
                       <If when={showDivider()}>
@@ -834,8 +845,14 @@ export function ConversationPane() {
                         groupedPrev={groupedPrev()}
                         groupedNext={groupedNext()}
                         hideFooter={groupedNext()}
+                        isCoordinator={isCoordinatorMsg()}
+                        coordinatorOrigin={taskOrigin()}
+                        isFirstOrigin={isFirstUser() && taskOrigin() !== null}
                       />
-                      <TaskFirstRequestMeta show={isFirstUser} origin={taskOrigin} branch={checkoutBranch} />
+                      <TaskFirstRequestMeta
+                        show={isFirstUser}
+                        branch={checkoutBranch}
+                      />
                     </View>
                   );
                 }}

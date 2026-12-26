@@ -737,6 +737,9 @@ function followupUserRecordBatch(followup: FollowupRow) {
       payload: {
         text: followup.text,
         ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
+        ...(followup.clientMessageId?.startsWith('steer-followup-')
+          ? { origin: 'coordinator' as const }
+          : {}),
       },
     },
   ];

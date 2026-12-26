@@ -6,70 +6,13 @@ import { findOfflineWorkerMachine } from "../lib/machine-handoff";
 import {
   bootstrapData,
   closeTaskThreadHelper,
-  hostConfig,
   loadTaskThreadHandoffTargets,
-  loadTaskThreadRecap,
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
-  taskRecapOf,
   taskThreadOf,
 } from "../store/app-store";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { HelperTrace } from "./ConversationMenus";
-
-export function ThreadRecapBanner(props: {
-  todoId: string;
-  running: () => boolean;
-  phase: () => string | null | undefined;
-  sessionStatus: () => string | null;
-}) {
-  const recap = () => taskRecapOf(props.todoId);
-  let lastFetchKey = "";
-
-  effect(() => {
-    const host = hostConfig();
-    const running = props.running();
-    const phase = props.phase() ?? "";
-    const status = props.sessionStatus() ?? "";
-    if (!host || running) return;
-    const key = `${host.url}|${props.todoId}|${phase}|${status}`;
-    if (key === lastFetchKey) return;
-    lastFetchKey = key;
-    untracked(() => void loadTaskThreadRecap(props.todoId));
-  });
-
-  const shown = () => {
-    if (props.running()) return null;
-    const item = recap();
-    if (!item || !item.sleeping) return null;
-    return item;
-  };
-
-  return (
-    <If when={shown()}>
-      {(item) => (
-        <View
-          testID={`task-recap-banner-${props.todoId}`}
-          class="w-full max-w-[540px] gap-1 pt-1"
-        >
-          <Text
-            testID="task-recap-badge"
-            class="text-[12px] font-medium text-muted-foreground/75"
-            style={{ numberOfLines: 1 }}
-          >
-            {tr("taskRecap.title")}
-          </Text>
-          <Text
-            testID="task-recap-summary"
-            class="text-[12px] leading-[18px] text-muted-foreground/85"
-          >
-            {item().summary}
-          </Text>
-        </View>
-      )}
-    </If>
-  );
-}
 
 export function TaskThreadHelperTrace(props: { todoId: string }) {
   return (

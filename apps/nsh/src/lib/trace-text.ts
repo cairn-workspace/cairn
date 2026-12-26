@@ -50,6 +50,9 @@ const en = {
   rememberedUndo: "Undo",
   rememberedUndoing: "Undoing…",
   rememberedUndone: "Undone",
+  viewImage: (name: string) => `View ${name}`,
+  viewedImages: (total: number) => `Viewed ${plural(total, "image")}`,
+  viewedImagesDeduped: (total: number, hidden: number) => `Viewed ${plural(total, "image")} (${hidden} not shown inline)`,
   tools: {} as Record<string, string>,
   activity: {
     dispatch_task: "Dispatching a task",
@@ -121,6 +124,9 @@ const zh: typeof en = {
   rememberedUndo: "撤销",
   rememberedUndoing: "正在撤销…",
   rememberedUndone: "已撤销",
+  viewImage: (name) => `查看 ${name}`,
+  viewedImages: (total) => `查看了 ${total} 张图片`,
+  viewedImagesDeduped: (total, hidden) => `查看了 ${total} 张图片（另有 ${hidden} 张未在正文展示）`,
   tools: {
     "Run Command": "运行命令",
     Search: "搜索",
@@ -211,7 +217,11 @@ export function stepDuration(durationMs: number | undefined, locale: TraceLocale
   return text.minutes(Math.floor(sec / 60), sec % 60);
 }
 
-function mixedClause(title: string, count: number, locale: TraceLocale): string {
+function mixedClause(title: string, count: number, locale: TraceLocale, isMcp = false): string {
+  if (isMcp) {
+    if (locale === "zh") return count === 1 ? `调用 ${title}` : `调用 ${title} ${count} 次`;
+    return count === 1 ? `call ${title}` : `call ${title} (${count})`;
+  }
   if (locale === "zh") {
     if (title === "Read") return `读取 ${count} 个文件`;
     if (title === "Write") return `写入 ${count} 个文件`;
@@ -252,6 +262,21 @@ export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale
   if (!first) return text.thinking;
   if (n === 1 && first.description) return first.description;
   if (steps.every((s) => s.status === "stopped")) return text.stopped;
+  if (steps.every((s) => Boolean(s.mcpServer))) {
+    const servers = [...new Set(steps.map((s) => s.mcpServer!))];
+    if (servers.length === 1) {
+      if (locale === "zh") {
+        return n === 1
+          ? `调用 ${servers[0]} ${first.command ?? ""}`.trim()
+          : `调用了 ${servers[0]}（${n} 次）`;
+      }
+      return n === 1
+        ? `Called ${servers[0]} ${first.command ?? ""}`.trim()
+        : `Called ${servers[0]} (${n} times)`;
+    }
+    if (locale === "zh") return `调用了 ${servers.slice(0, -1).join("、")} 和 ${servers.at(-1)}`;
+    return `Called ${servers.slice(0, -1).join(", ")} and ${servers.at(-1)}`;
+  }
   const running = active && steps.some((s) => s.status === "running");
   if (steps.every((s) => s.title === first.title)) {
     if (first.title === "Run Command") return running ? text.running(n) : text.ran(n);
@@ -260,8 +285,14 @@ export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale
   }
   if (n === 1) return [toolTitle(first.title, locale), first.command].filter(Boolean).join(" ");
   const counts = new Map<string, number>();
-  for (const step of steps) counts.set(step.title, (counts.get(step.title) ?? 0) + 1);
-  const clauses = [...counts.entries()].map(([title, count]) => mixedClause(title, count, locale));
+  const mcpTitles = new Set<string>();
+  for (const step of steps) {
+    counts.set(step.title, (counts.get(step.title) ?? 0) + 1);
+    if (step.mcpServer) mcpTitles.add(step.title);
+  }
+  const clauses = [...counts.entries()].map(([title, count]) =>
+    mixedClause(title, count, locale, mcpTitles.has(title)),
+  );
   return joinClauses(clauses, locale);
 }
 
