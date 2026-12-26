@@ -5,7 +5,9 @@ import { type ArtifactNoteAnchor, type ArtifactNoteRecord, artifactNoteToken } f
 import { createArtifactNote, deleteArtifactNote, fetchArtifactNotes, fetchArtifactOf, fetchDesignPages, updateArtifactNote, uploadAttachment } from "../../api/cairn-client";
 import type { CairnArtifact, HostConfig, PendingAttachment } from "../../api/types";
 import { t } from "../../i18n";
+import { type PersistedArtifactNoteDraft, readPersistedArtifactNoteDrafts, writePersistedArtifactNoteDrafts } from "../../lib/artifact-note-drafts";
 import { draftScopeForView } from "../../lib/composer-drafts";
+import { hostCacheKey } from "../../lib/offline-cache";
 import { notePhrase } from "../../lib/note-phrase";
 import { showToast } from "../../lib/toast";
 import { dataUrlToPngBytes } from "../../lib/usage-share-card";
@@ -22,6 +24,7 @@ export interface NoteTarget {
 
 interface Drafted extends ArtifactNoteRecord {
   crop?: Promise<string>;
+  cropDataUrl?: string;
   error?: string;
   home?: string;
 }
@@ -34,6 +37,60 @@ const targets = signal<Record<string, NoteTarget | null>>({});
 const left = signal<readonly string[]>([]);
 const SAVING = "saving:";
 let made = 0;
+
+function persistUnsentDrafts(host: HostConfig | null) {
+  if (!host) return;
+  const drafts: PersistedArtifactNoteDraft[] = artifactNotes()
+    .filter((note) => note.id.startsWith(SAVING) && typeof note.cropDataUrl === "string" && note.cropDataUrl.length > 0)
+    .map((note) => ({
+      id: note.id,
+      scopeKey: note.scopeKey,
+      fileName: note.fileName,
+      versionLabel: note.versionLabel,
+      n: note.n,
+      anchor: note.anchor,
+      body: note.body,
+      route: note.route,
+      createdAt: note.createdAt,
+      ...(note.home ? { home: note.home } : {}),
+      ...(note.error ? { error: note.error } : {}),
+      cropDataUrl: note.cropDataUrl as string,
+    }));
+  void writePersistedArtifactNoteDrafts(hostCacheKey(host), drafts);
+}
+
+async function hydratePersistedDrafts(host: HostConfig) {
+  const saved = await readPersistedArtifactNoteDrafts(hostCacheKey(host));
+  if (hostConfig() !== host || saved.length === 0) return;
+  for (const draft of saved) {
+    const num = Number(draft.id.slice(SAVING.length));
+    if (Number.isFinite(num) && num > made) made = num;
+  }
+  artifactNotes.update((all) => {
+    const existing = new Set(all.map((note) => note.id));
+    const missing: Drafted[] = saved
+      .filter((draft) => !existing.has(draft.id))
+      .map((draft) => ({
+        id: draft.id,
+        scopeKey: draft.scopeKey,
+        fileName: draft.fileName,
+        versionLabel: draft.versionLabel,
+        n: draft.n,
+        anchor: draft.anchor,
+        body: draft.body,
+        token: "",
+        route: draft.route,
+        createdAt: draft.createdAt,
+        sentAt: null,
+        status: "draft",
+        crop: Promise.resolve(draft.cropDataUrl),
+        cropDataUrl: draft.cropDataUrl,
+        ...(draft.home ? { home: draft.home } : {}),
+        ...(draft.error ? { error: draft.error } : {}),
+      }));
+    return missing.length > 0 ? [...all, ...missing] : all;
+  });
+}
 
 export const noteTargetOf = (attachmentId: string): NoteTarget | null => targets()[attachmentId] ?? null;
 
@@ -164,6 +221,7 @@ export function followArtifactNotes() {
     const teamId = bootstrapData()?.teamId;
     if (!host || !teamId) return;
     untracked(() => {
+      void hydratePersistedDrafts(host);
       void loadNotes(host, teamId);
       if (!annotating()) void followPages(host);
     });
@@ -211,6 +269,10 @@ export async function addNote(target: NoteTarget, input: { anchor: ArtifactNoteA
     home: draftScopeForView(activeView()),
   };
   artifactNotes.update((all) => [...all, note]);
+  void input.crop.then((cropDataUrl) => {
+    patchNote(note.id, { cropDataUrl });
+    persistUnsentDrafts(hostConfig());
+  }).catch(() => {});
   await saveNote(note.id);
 }
 
@@ -221,7 +283,9 @@ async function saveNote(id: string): Promise<void> {
   if (!host || !teamId || !note?.crop) return;
   patchNote(id, { error: undefined });
   try {
-    const file = new File([dataUrlToPngBytes(await note.crop) as BlobPart], `note-${note.n}.png`, { type: "image/png" });
+    const cropDataUrl = note.cropDataUrl ?? (await note.crop);
+    patchNote(id, { cropDataUrl });
+    const file = new File([dataUrlToPngBytes(cropDataUrl) as BlobPart], `note-${note.n}.png`, { type: "image/png" });
     const { key } = await uploadAttachment(host, file, "message");
     const current = artifactNotes().find((candidate) => candidate.id === id);
     if (!current) return;
@@ -238,16 +302,19 @@ async function saveNote(id: string): Promise<void> {
     const latest = artifactNotes().find((candidate) => candidate.id === id);
     if (!latest) return void deleteArtifactNote(host, teamId, saved.id).catch(() => {});
     artifactNotes.update((all) => all.filter((n) => n.id !== saved.id).map((n) => (n.id === id ? { ...saved, body: latest.body, home: latest.home } : n)));
+    persistUnsentDrafts(host);
     if (latest.body !== saved.body) await updateArtifactNote(host, teamId, saved.id, latest.body);
   } catch (err) {
     patchNote(id, { error: errorText(err) });
+    persistUnsentDrafts(host);
   }
 }
 
 export async function changeNote(id: string, body: string): Promise<void> {
   const before = artifactNotes().find((note) => note.id === id)?.body;
   patchNote(id, { body });
-  if (id.startsWith(SAVING) || before === undefined) return;
+  if (id.startsWith(SAVING)) { persistUnsentDrafts(hostConfig()); return; }
+  if (before === undefined) return;
   const kept = await withHost(t("annotate.saveFailed"), (host, teamId) => updateArtifactNote(host, teamId, id, body));
   if (!kept) patchNote(id, { body: before });
 }
@@ -255,7 +322,8 @@ export async function changeNote(id: string, body: string): Promise<void> {
 export async function removeNote(id: string): Promise<void> {
   const note = artifactNotes().find((candidate) => candidate.id === id);
   artifactNotes.update((all) => all.filter((candidate) => candidate.id !== id));
-  if (!note || id.startsWith(SAVING)) return;
+  if (id.startsWith(SAVING)) { persistUnsentDrafts(hostConfig()); return; }
+  if (!note) return;
   const gone = await withHost(t("annotate.removeFailed"), (host, teamId) => deleteArtifactNote(host, teamId, id));
   if (!gone) artifactNotes.update((all) => [...all, note]);
 }
