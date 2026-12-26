@@ -7,7 +7,7 @@ Cairn runs every evaluation through one entrypoint (`pnpm cairn eval`) against t
 | Path | Role |
 |---|---|
 | `eval/checks/` | Deterministic, non-LLM checks (for example `html-gate`). Run on every relevant change. |
-| `eval/suites/<name>/` | Live LLM benchmark suites (`coordinator`, `memory`, `worker-tools`, `self-evolution`, `reply-drawing`, `suggest-replies`). Each exposes `runner.ts` and runs through `startCairnCliDriver` or `runBehaviorCase`. |
+| `eval/suites/<name>/` | Live LLM benchmark suites (`coordinator`, `memory`, `worker-tools`, `self-evolution`, `reply-drawing`, `suggest-replies`, `connectors-mcp`, `delivery-and-channels`). Each exposes `runner.ts` and runs through `startCairnCliDriver` or `runBehaviorCase`. |
 | `eval/baselines/<suite>.json` | Saved reference run (`cairn-eval-run/1`) used by `compare`. |
 | `eval/harness/` | Shared isolated server/CLI driver (`cairn-cli-driver.ts`), model runners (`cli-model.ts`), and runtime trace/isolation assertions (`trace-invariants.ts`). |
 | `eval/cli/` | Unified CLI (`pnpm cairn eval`) and HTML report renderer. |

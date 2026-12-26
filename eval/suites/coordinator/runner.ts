@@ -946,6 +946,25 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
       })
       .run();
   }
+  const chiefThreadId = coordinatorThreadRow(s.svc, chiefRow).id;
+  for (const sched of testCase.seed.schedules ?? []) {
+    s.db
+      .insert(scheduleTable)
+      .values({
+        id: sched.id,
+        teamId: s.team.id,
+        chiefThreadId,
+        kind: sched.kind,
+        ...(sched.cron !== undefined ? { cron: sched.cron } : {}),
+        tz: 'UTC',
+        prompt: sched.prompt,
+        enabled: sched.enabled,
+        createdAt: now - 60_000,
+        nextRunAt: now + 3_600_000,
+        createdBy: s.user.id,
+      })
+      .run();
+  }
   return projectMap;
 }
 

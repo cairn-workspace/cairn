@@ -13,6 +13,7 @@ import { modelTurn } from './model.js';
 
 export interface DrawingTrial extends Partial<DrawingGrade> {
   readonly id: string;
+  readonly split?: 'dev' | 'holdout';
   readonly repeat: number;
   readonly seconds: number;
   readonly tools: readonly string[];
@@ -74,6 +75,7 @@ export function summarize(
 export async function runDrawingSuite(options: {
   readonly model: string;
   readonly out: string;
+  readonly split?: 'dev' | 'holdout' | 'all';
   readonly repeats?: number;
   readonly concurrency?: number;
   readonly ids?: readonly string[];
@@ -88,7 +90,10 @@ export async function runDrawingSuite(options: {
       throw new Error('the server did not send the drawing prompt');
     return system.replace(REPLY_UI_VS_HTML_PROMPT, () => candidate);
   };
-  const cases = DRAWING_CASES.filter((c) => options.ids?.includes(c.id) ?? true);
+  const split = options.split ?? 'all';
+  const cases = DRAWING_CASES.filter(
+    (c) => (split === 'all' || c.split === split) && (options.ids?.includes(c.id) ?? true),
+  );
   const jobs = Array.from({ length: options.repeats ?? 3 }, (_, repeat) =>
     cases.map((testCase) => ({ testCase, repeat })),
   ).flat();
@@ -118,6 +123,7 @@ export async function runDrawingSuite(options: {
             : {};
         const trial: DrawingTrial = {
           id: testCase.id,
+          split: testCase.split,
           repeat: repeat + 1,
           seconds: Math.round(seen.wallMs / 1000),
           tools: seen.toolCalls.map((call) => call.name),
@@ -145,6 +151,7 @@ export async function runDrawingSuite(options: {
 }
 
 export function toDrawingResults(report: DrawingReport) {
+  const splitById = new Map(DRAWING_CASES.map((c) => [c.id, c.split]));
   return {
     model: report.model,
     results: report.trials.map((trial) => {
@@ -158,7 +165,7 @@ export function toDrawingResults(report: DrawingReport) {
       for (const fault of trial.faults ?? []) reasons.push(fault);
       return {
         caseId: `${trial.id}#${trial.repeat}`,
-        split: 'dev',
+        split: trial.split ?? splitById.get(trial.id) ?? 'dev',
         dimension: trial.choice === undefined ? 'infra' : trial.drew ? 'drawing' : 'text',
         passed,
         infraError,
@@ -176,6 +183,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   };
   const promptFile = flag('prompt-file');
   const ids = flag('ids')?.split(',').filter(Boolean);
+  const rawSplit = flag('split');
+  const split: 'dev' | 'holdout' | 'all' =
+    rawSplit === 'dev' || rawSplit === 'holdout' ? rawSplit : 'all';
   const rawOut = flag('out') ?? join(tmpdir(), 'reply-drawing-eval');
   const jsonOut = rawOut.endsWith('.json') ? resolve(rawOut) : undefined;
   const outDir =
@@ -185,6 +195,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const report = await runDrawingSuite({
     model: flag('model') ?? 'doubao/person-deepseek-v4-1-flash-261017',
     out: outDir,
+    split,
     repeats: Number(flag('repeats') ?? '3'),
     concurrency: Number(flag('concurrency') ?? '4'),
     ...(ids !== undefined && ids.length > 0 ? { ids } : {}),
