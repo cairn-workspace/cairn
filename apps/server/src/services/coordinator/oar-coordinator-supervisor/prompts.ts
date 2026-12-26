@@ -11,6 +11,7 @@ import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
 import {
+  COORDINATOR_AUTOMATIONS_NOTE,
   COORDINATOR_HELPER_BOUNDARY_NOTE,
   COORDINATOR_PROTOCOL_PROMPT,
   MARKED_SENTENCE_PROMPT,
@@ -426,7 +427,11 @@ export function defaultAppendSystemPromptLoader(
       return cached.prompt;
     }
 
-    const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
+    const sections: string[] = [
+      COORDINATOR_PROTOCOL_PROMPT,
+      COORDINATOR_AUTOMATIONS_NOTE,
+      COORDINATOR_HELPER_BOUNDARY_NOTE,
+    ];
     if (dataDir) {
       const teamMem = readMemoryDocument(
         dataDir,
