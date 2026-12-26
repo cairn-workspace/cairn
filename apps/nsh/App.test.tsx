@@ -426,6 +426,11 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
 
   expect(app.shows("right-pill-task-thread")).toBe(true);
   expect(app.shows("right-pill-tasks")).toBe(true);
+  const label = () => app.layout("id:right-task-tab-t1 >> text:" + app.accessibility("right-task-tab-t1")!.label)!;
+  const atRest = label();
+  await app.hover("right-pill-task-thread");
+  await app.wait(200);
+  expect([label().x, label().width]).toEqual([atRest.x, atRest.width]);
   await app.keyboard.press("alt+shift+mod+o");
   expect(app.shows("right-pill-tasks")).toBe(true);
   expect(app.shows("right-pill-outputs")).toBe(true);
