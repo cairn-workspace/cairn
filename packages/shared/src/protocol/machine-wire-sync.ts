@@ -140,6 +140,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/app',
+    reason: '[design] #7205 OAR runner host-tool offer_app names the web app its task made',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/subscribe-pr',
     reason:
       '[design] OAR runner host-tool subscribe_pr GitHub merged event trigger for its owned session',
@@ -267,6 +272,16 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'POST',
     path: '/api/machine/disk-cleanup/{requestId}',
     reason: '[design] #6437 correlated runner reply after running machine disk cleanup',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/apps',
+    reason: '[design] #7205 the Runner reports the state of the web apps it runs for tasks',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/app-output/{requestId}',
+    reason: '[design] #7205 correlated runner reply with the last output lines of a web app',
   },
   {
     method: 'POST',

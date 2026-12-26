@@ -14,6 +14,7 @@ import {
   taskMergeConflictSchema,
   taskShipSchema,
 } from './stream.js';
+import { taskAppSchema } from './task-app.js';
 import { type TaskDecision, taskDecisionSchema, taskRequestSchema } from './task-request.js';
 import { contextCacheSchema } from './token-usage.js';
 
@@ -178,6 +179,7 @@ export const todoRecordSchema = z.object({
     .lazy(() => taskRequestSchema)
     .nullable()
     .optional(),
+  app: taskAppSchema.nullable().optional(),
 });
 export type TodoRecord = z.infer<typeof todoRecordSchema>;
 export type TodoOwner = TodoRecord['owner'];

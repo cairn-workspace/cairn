@@ -5824,6 +5824,121 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "app": {
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
+            },
+            "cwd": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string",
+            },
+            "name": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string",
+            },
+            "setup": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "name",
+            "command",
+            "cwd",
+          ],
+          "type": "object",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "startedAt": {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer",
+        },
+        "todoId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.app.start",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "todoId",
+        "sessionId",
+        "startedAt",
+        "app",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "todoId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.app.stop",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "todoId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "todoId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.app.keep",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "todoId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "todoId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.app.output",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "todoId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "accountId": {
           "maxLength": 64,
           "minLength": 1,
@@ -12258,6 +12373,141 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
         "doc": {
           "additionalProperties": false,
           "properties": {
+            "app": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "command": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "cwd": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "failure": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "setup",
+                            "exited",
+                            "timeout",
+                            "crashed",
+                          ],
+                          "type": "string",
+                        },
+                        "output": {
+                          "items": {
+                            "maxLength": 300,
+                            "type": "string",
+                          },
+                          "maxItems": 40,
+                          "type": "array",
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "maxLength": 300,
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "reason",
+                        "output",
+                      ],
+                      "type": "object",
+                    },
+                    "icon": {
+                      "maxLength": 24000,
+                      "pattern": "^data:image\\/(?:svg\\+xml|png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$",
+                      "type": "string",
+                    },
+                    "machineId": {
+                      "type": "string",
+                    },
+                    "name": {
+                      "maxLength": 60,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "offeredAt": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "port": {
+                      "maximum": 65535,
+                      "minimum": 1,
+                      "type": "integer",
+                    },
+                    "sessionId": {
+                      "type": "string",
+                    },
+                    "setup": {
+                      "maxLength": 2000,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "startedAt": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "status": {
+                      "enum": [
+                        "ready",
+                        "starting",
+                        "running",
+                        "stopped",
+                        "failed",
+                        "fixing",
+                        "gone",
+                      ],
+                      "type": "string",
+                    },
+                    "step": {
+                      "enum": [
+                        "setup",
+                        "start",
+                        "open",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "name",
+                    "command",
+                    "cwd",
+                    "status",
+                    "machineId",
+                    "sessionId",
+                    "offeredAt",
+                    "startedAt",
+                  ],
+                  "type": "object",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
             "archivedAt": {
               "anyOf": [
                 {
@@ -16611,6 +16861,15 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "GET",
     "note": "every file an agent delivered to the team (task and Coordinator chat), one entry per file with its newest version; archived=1 lists the archived ones",
     "path": "/api/artifacts",
+  },
+  {
+    "method": "POST",
+    "note": "start, keep, stop or hand back the web app the task offered",
+    "path": "/api/todos/{id}/app",
+  },
+  {
+    "method": "GET",
+    "path": "/api/todos/{id}/app/output",
   },
   {
     "method": "GET",
@@ -27310,6 +27569,141 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "app": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
+            },
+            "cwd": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string",
+            },
+            "failure": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "setup",
+                    "exited",
+                    "timeout",
+                    "crashed",
+                  ],
+                  "type": "string",
+                },
+                "output": {
+                  "items": {
+                    "maxLength": 300,
+                    "type": "string",
+                  },
+                  "maxItems": 40,
+                  "type": "array",
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "maxLength": 300,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "kind",
+                "reason",
+                "output",
+              ],
+              "type": "object",
+            },
+            "icon": {
+              "maxLength": 24000,
+              "pattern": "^data:image\\/(?:svg\\+xml|png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$",
+              "type": "string",
+            },
+            "machineId": {
+              "type": "string",
+            },
+            "name": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string",
+            },
+            "offeredAt": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer",
+            },
+            "sessionId": {
+              "type": "string",
+            },
+            "setup": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string",
+            },
+            "startedAt": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "status": {
+              "enum": [
+                "ready",
+                "starting",
+                "running",
+                "stopped",
+                "failed",
+                "fixing",
+                "gone",
+              ],
+              "type": "string",
+            },
+            "step": {
+              "enum": [
+                "setup",
+                "start",
+                "open",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "name",
+            "command",
+            "cwd",
+            "status",
+            "machineId",
+            "sessionId",
+            "offeredAt",
+            "startedAt",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
     "archivedAt": {
       "anyOf": [
         {

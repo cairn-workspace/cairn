@@ -70,6 +70,7 @@ import {
 } from './machine-wire-oar.js';
 import { machineModelCheckEventSchema } from './model-check-wire.js';
 import { accountLoginStateSchema } from './sse.js';
+import { machineAppStreamEventSchemas } from './task-app-wire.js';
 import {
   machineSpeechModelEventSchema,
   machineTranscribeOpenEventSchema,
@@ -650,6 +651,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineModelCheckEventSchema,
   machineWorktreesRemoveEventSchema,
   machineDiskCleanupEventSchema,
+  ...machineAppStreamEventSchemas,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,

@@ -12,6 +12,7 @@ import type {
   ProjectRepository,
   RouteOverride,
   StoredSubscriptionModels,
+  TaskApp,
   TaskDecision,
   TaskRequest,
   TodoOutputKind,
@@ -130,6 +131,7 @@ export const todo = sqliteTable(
       .notNull()
       .default(sql`'[]'`),
     request: json<TaskRequest | null>('request'),
+    app: json<TaskApp | null>('app'),
   },
   (t) => [
     index('todo_phase_idx').on(t.phase),

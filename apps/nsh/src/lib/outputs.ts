@@ -1,16 +1,20 @@
-import type { CairnArtifact, CairnMessage, OarStreamRecord } from "../api/types";
+import type { CairnArtifact, CairnMessage, CairnTodo, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { extractMessageText } from "./format";
 import { type Attachment, isPageFile, isVideoFile, splitReply } from "./message-attachments";
 import { groupOarRecords } from "./work-trace";
 
-export type OutputType = "page" | "image" | "video" | "file";
+export type OutputType = "app" | "page" | "image" | "video" | "file";
 export type Output = { key: string; type: OutputType; name: string; attachmentId: string } & (
-  | { artifact: CairnArtifact; item?: undefined }
-  | { item: Attachment; artifact?: undefined }
+  | { artifact: CairnArtifact; item?: undefined; todoId?: undefined }
+  | { item: Attachment; artifact?: undefined; todoId?: undefined }
+  | { todoId: string; artifact?: undefined; item?: undefined }
 );
 
 export const OUTPUT_TYPE_NAMES: Record<OutputType, string> = {
+  get app() {
+    return t("outputs.type.app");
+  },
   get page() {
     return t("outputs.type.page");
   },
@@ -40,8 +44,12 @@ export function replyTexts(messages: readonly CairnMessage[], records: OarStream
   return [...said, ...worked];
 }
 
-export function collectOutputs(pages: readonly CairnArtifact[], replies: readonly string[]): Output[] {
-  const found = new Map<string, Output>();
+export function collectOutputs(pages: readonly CairnArtifact[], replies: readonly string[], apps: readonly CairnTodo[] = []): Output[] {
+  const found = new Map<string, Output>(
+    apps.flatMap((todo): [string, Output][] =>
+      todo.app ? [[`app:${todo.id}`, { key: `app-${todo.id}`, type: "app", name: todo.app.name, attachmentId: "", todoId: todo.id }]] : [],
+    ),
+  );
   for (const page of pages)
     found.set(page.attachmentId, { key: page.id, type: "page", name: page.fileName, attachmentId: page.attachmentId, artifact: page });
   for (const text of [...replies].reverse())

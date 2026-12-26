@@ -86,6 +86,7 @@ export * from './secret.js';
 export * from './skill.js';
 export * from './step.js';
 export * from './system-row.js';
+export * from './task-app.js';
 export * from './task-request.js';
 export * from './tasks.js';
 export * from './team.js';

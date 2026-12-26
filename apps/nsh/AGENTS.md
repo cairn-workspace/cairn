@@ -51,6 +51,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - What a turn used is in the tooltip of its time. A picture named in a reply loads from a path on this Mac or the server's attachments, never from a web address.
 - Panels that switch by tab or filter keep a fixed height and scroll inside.
 - Runner CLI install sheets (`MachinesSection.tsx`) take their URL from `src/lib/remote-url.ts`; when only loopback exists, show the warning and link to `settings("remote")`.
+- A web app a task made (`todo.app`) runs on the task's computer: the server owns its state, the runner its process. `TaskAppCard` is the one card for it (reply, Outputs) and `TaskAppTab` shows every state; an open tab renews the lease (`followTaskApps`), and only the computer that runs it can open it (`runsHere`).
 - The Outputs tab lists what `collectOutputs` (`src/lib/outputs.ts`) finds: design pages plus every file in a reply. Its cards are `OutputCard`.
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 

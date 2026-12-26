@@ -85,6 +85,7 @@ export const TOOL_NAMES = Object.freeze({
   mcpSearchTools: 'mcp_search_tools',
   mcpCallTool: 'mcp_call_tool',
   mcpExecuteJs: 'mcp_execute_js',
+  offerApp: 'offer_app',
   sendLater: 'send_later',
   subscribePr: 'subscribe_pr',
   watchUrl: 'watch_url',
