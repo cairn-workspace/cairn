@@ -15,6 +15,7 @@ import { AppSheet } from "./app-sheet";
 import { footMask } from "./scroll-edge";
 import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
+import { dimmedBehind } from "./app-focus";
 import { GlassFill } from "./glass-fill";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
@@ -50,21 +51,26 @@ export function HeaderSearch(props: {
         ...SURFACE_PRESETS.capsule,
         width: open() ? 220 : 36,
       }}
-      class={`h-9 shrink-0 flex-row items-center overflow-hidden ${surfaceShellClass("capsule")}`}
+      class={`h-9 shrink-0 flex-row items-center ${open() && props.value.length === 0 ? "pr-2.5" : ""} ${surfaceShellClass("capsule")}`}
     >
       <GlassFill corner={999} />
       <Button
         testID={`${props.testID}-open`}
         accessibilityLabel={t("ui.settingsParts.search")}
         onPress={expand}
-        class={`h-9 w-9 shrink-0 items-center justify-center rounded-full ${open() ? "" : FILL.idle}`}
+        class="group h-9 w-9 shrink-0 items-center justify-center rounded-full"
       >
-        <Icon
-          name="search"
-          size={open() ? 16 : TOOLBAR_ICON_SIZE}
-         
-          tone={open() ? "muted" : "fg"}
-        />
+        <View
+          class={`h-7 w-7 items-center justify-center rounded-full ${
+            open() ? "" : `${HOVER_FADE} group-hover:bg-foreground/[0.055] group-active:bg-foreground/[0.14]`
+          }`}
+        >
+          <If when={!open()} else={<Icon name="search" size={16} tone="muted" />}>
+            <View class={dimmedBehind()}>
+              <Icon name="search" size={TOOLBAR_ICON_SIZE} tone="fg" />
+            </View>
+          </If>
+        </View>
       </Button>
       <If when={open()}>
         <EscapeKey
@@ -93,7 +99,7 @@ export function HeaderSearch(props: {
               props.onChange("");
               input?.focus();
             }}
-            class="mr-2 h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-70 hover:opacity-100"
+            class="mr-2 ml-1 h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-70 hover:opacity-100"
           >
             <Icon name="clear" />
           </Button>
