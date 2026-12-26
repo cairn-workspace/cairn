@@ -4,7 +4,7 @@ import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { t } from "../i18n";
-import { bootstrapPending, ModelsLoadingRows } from "./AsyncCollection";
+import { modelsCollectionState, ModelsLoadingRows } from "./AsyncCollection";
 import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
@@ -55,6 +55,7 @@ import { ClippedText } from "../ui/clipped-text";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
+import { LoadingLine } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
@@ -452,7 +453,12 @@ function VendorAccounts(props: { vendor: string }) {
           <MacButton testID="account-add" label={t("models.addAccount")} menu={offers} />
         </If>
       </View>
-      <If when={held().length === 0}>
+      <If when={held().length === 0 && modelsCollectionState(0) === "loading"}>
+        <View testID="models-loading-accounts" class="py-2">
+          <LoadingLine label={t("asyncCollection.loadingModels")} />
+        </View>
+      </If>
+      <If when={held().length === 0 && modelsCollectionState(0) === "empty"}>
         <EmptyLine testID="models-empty-accounts" text={t("models.emptyAccounts")} class="py-2" />
       </If>
       <Each of={held()} key={(h) => h.host.id}>
@@ -700,8 +706,8 @@ export function ModelsSection() {
           class={`${isPhone ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
           style={{ height: isPhone ? 640 : 460, borderCurve: "continuous" }}
         >
-          <If when={sources().length === 0 && bootstrapPending()}><ModelsLoadingRows /></If>
-          <If when={sources().length === 0 && !bootstrapPending()}>
+          <If when={modelsCollectionState(sources().length) === "loading"}><ModelsLoadingRows /></If>
+          <If when={modelsCollectionState(sources().length) === "empty"}>
             <View testID="models-empty-sources" class="flex-1 items-center justify-center px-8 py-10">
               <If when={!filter()}>
                 <View class="w-full max-w-[340px] items-center gap-3">

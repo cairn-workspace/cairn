@@ -4,6 +4,7 @@ import {
   isBootstrapPending,
   resolveCollectionState,
   resolveMachineCollectionState,
+  resolveModelsCollectionState,
   resolveSubscriptionAccountsState,
 } from "./src/lib/async-list-state";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
@@ -127,6 +128,47 @@ test("resolveCollectionState and resolveMachineCollectionState separate loading,
       activeMachine: null,
     }),
   ).toBe("empty");
+
+  expect(
+    resolveModelsCollectionState({
+      connectionState: "connected",
+      hasBootstrap: true,
+      localBridgeActive: true,
+      localRunnerState: "starting",
+      machines: [],
+      sourcesCount: 0,
+    }),
+  ).toBe("loading");
+  expect(
+    resolveModelsCollectionState({
+      connectionState: "connected",
+      hasBootstrap: true,
+      localBridgeActive: true,
+      localRunnerState: "on",
+      machines: [{ online: true, capabilities: { accounts: {} } }],
+      sourcesCount: 0,
+    }),
+  ).toBe("loading");
+  expect(
+    resolveModelsCollectionState({
+      connectionState: "connected",
+      hasBootstrap: true,
+      localBridgeActive: false,
+      localRunnerState: null,
+      machines: [{ online: true, capabilities: { accounts: { claude: { accounts: [] } } } }],
+      sourcesCount: 0,
+    }),
+  ).toBe("empty");
+  expect(
+    resolveModelsCollectionState({
+      connectionState: "connected",
+      hasBootstrap: true,
+      localBridgeActive: true,
+      localRunnerState: "starting",
+      machines: [],
+      sourcesCount: 2,
+    }),
+  ).toBe("ready");
 });
 
 test("onboarding subscription tab separates loading, empty, and ready machine states", async () => {

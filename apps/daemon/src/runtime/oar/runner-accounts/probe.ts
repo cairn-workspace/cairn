@@ -589,10 +589,13 @@ export async function probeRunnerAccount(
       }
       usage = fresh;
     }
-  } else if (held !== null) {
+  } else if (held !== null || state === 'signed-in' || state === 'limited') {
     const previous = ctx.lastProbedUsage.get(accountKey);
     if (previous !== undefined) usage = cloneUsage(previous.usage);
-  } else if (currentProbe) {
+  } else if (
+    currentProbe &&
+    (state === 'signed-out' || state === 'expired' || state === 'suspended')
+  ) {
     ctx.lastProbedUsage.delete(accountKey);
   }
 

@@ -4,6 +4,7 @@ import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
 import { accountDisplay, quotaLines } from "../lib/accounts";
+import { parseAccountLoginError } from "../lib/account-login-error";
 import { providerName } from "../lib/format";
 import {
   accountLogin,
@@ -17,6 +18,7 @@ import { CopyButton } from "../ui/copy-button";
 import { EngineMark, Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { SHEET_INPUT } from "../ui/fields";
+import { MacButton } from "../ui/primitives";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 import { QuotaRow } from "./AccountParts";
 
@@ -52,10 +54,15 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const failed = () => state() === "failed";
   const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url" || state() === "completed");
   const repeated = () => outcome()?.kind === "already-there";
+  const parsedError = () => (failed() ? parseAccountLoginError(status()?.error ?? "") : null);
   const line = () => {
     const result = outcome();
     if (result) return t(OUTCOME[result.kind]);
-    if (failed()) return t("accountLogin.failed", { error: status()?.error ?? "" });
+    if (failed()) {
+      const parsed = parsedError();
+      if (parsed?.kind === "google-verify") return t("accountLogin.verifyRequired");
+      return t("accountLogin.failed", { error: parsed?.summary ?? status()?.error ?? "" });
+    }
     const key = WAITING[state()];
     return checking() ? t("accountLogin.checking") : key ? t(key) : "";
   };
@@ -120,6 +127,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             </If>
             <Text
               testID="account-login-line"
+              style={{ userSelect: "text" }}
               class={`min-w-0 flex-1 text-[13px] leading-[19px] ${
                 failed() ? "text-status-error" : repeated() ? "text-status-waiting" : "text-foreground"
               }`}
@@ -127,6 +135,38 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               {line()}
             </Text>
           </View>
+          <If when={failed() ? parsedError()?.actionUrl ?? null : null}>
+            {(actionUrl) => (
+              <View class="gap-2">
+                <View class="flex-row flex-wrap items-center gap-2">
+                  <MacButton
+                    testID="account-login-verify-open"
+                    variant="primary"
+                    label={
+                      parsedError()?.kind === "google-verify"
+                        ? t("accountLogin.openVerification")
+                        : t("accountLogin.openLink")
+                    }
+                    onPress={() => void openUrl(actionUrl())}
+                  />
+                  <CopyButton
+                    testID="account-login-verify-copy"
+                    showLabel
+                    text={() => actionUrl()}
+                    label={t("accountLogin.copyVerifyLink")}
+                    copiedLabel={t("accountLogin.copiedLink")}
+                  />
+                </View>
+                <Text
+                  testID="account-login-verify-url"
+                  class="font-mono text-[11px] text-muted-foreground"
+                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                >
+                  {actionUrl()}
+                </Text>
+              </View>
+            )}
+          </If>
           <If when={outcome()}>
             {(result) => {
               const info = () => (result().account ? accountDisplay(result().account!, vendor()) : null);
