@@ -211,10 +211,13 @@ function ReplyBody(props: {
   );
 }
 
-export function LiveReply(props: { text: string; onTouch?: () => void }) {
+export function LiveReply(props: { text: string; onTouch?: () => void; reserveActions?: boolean }) {
   return (
     <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
       <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
+      <If when={props.reserveActions}>
+        <View class="h-6 -ml-1.5 mt-1" />
+      </If>
     </View>
   );
 }

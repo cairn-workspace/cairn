@@ -33,7 +33,7 @@ export function shouldFollowLayout(state: {
   moved: number;
 }): boolean {
   if (!state.pinned || state.held) return false;
-  return state.settling || state.running || state.composerResized || state.widthResized || state.moved > 0;
+  return state.settling || state.running || state.composerResized || state.widthResized;
 }
 
 export function createEndFollower(

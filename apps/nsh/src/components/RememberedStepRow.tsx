@@ -6,6 +6,7 @@ import {
   resolveRememberedMemoryId,
 } from "../lib/remembered-memory";
 import { TRACE_TEXT, toolTitle } from "../lib/trace-text";
+import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import type { WorkStep } from "../lib/work-trace";
 import { loadMemories, memories, removeMemory, traceLocale } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -51,7 +52,10 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
         <Button
           testID="work-remembered-toggle"
           accessibilityState={{ expanded: open() }}
-          onPress={() => open.update((v) => !v)}
+          onPress={() => {
+            holdTraceScroll();
+            open.update((v) => !v);
+          }}
           class="group min-w-0 flex-1 flex-row items-center gap-2 -ml-2 pl-2 py-0.5"
         >
           <View class="shrink-0">
