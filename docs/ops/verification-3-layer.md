@@ -2,6 +2,8 @@
 
 Every non-trivial Cairn change flows through three ordered verification layers: **model** the state machine before writing complex code, lock behavior with **red-first** contracts and static gates, and prove the real **user surface** end to end.
 
+Split a large issue into its PRs before Layer 1 ([landing.md](landing.md), "Splitting a large issue"). The first PR carries the Layer 1 model for the whole change; every PR runs Layers 2 and 3 for its own part.
+
 ## Order of Execution
 
 ```text
