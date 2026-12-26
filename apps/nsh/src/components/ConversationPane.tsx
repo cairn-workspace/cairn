@@ -30,7 +30,7 @@ import {
   quotaExhaustedHeadline,
   turnFailureOf,
 } from "../lib/format";
-import { isGroupedUserPair, shouldShowTimeDivider } from "../lib/message-grouping";
+import { isGroupedUserPair, oarEntryGroupState, oarRecordGroupProps, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
@@ -855,52 +855,19 @@ export function ConversationPane() {
                     const prev = list[idx() - 1];
                     return prev?.kind === "work" ? prev.tokenUsage : undefined;
                   };
-                  const firstUserIdx = () => groupedOar().findIndex((entry) => entry.kind === "user");
-                  const isFirstUser = () => item().kind === "user" && idx() === firstUserIdx();
-                  const roleOf = (entry: TraceItem | undefined, entryIdx: number) => {
-                    if (!entry) return null;
-                    if (
-                      entry.kind === "user" &&
-                      (entry.sender === "coordinator" || (entryIdx === firstUserIdx() && taskOrigin() !== null))
-                    ) {
-                      return "coordinator";
-                    }
-                    return entry.kind === "user" ? "user" : entry.kind;
-                  };
-                  const isCoordinatorMsg = () => roleOf(item(), idx()) === "coordinator";
-                  const prevItem = () => groupedOar()[idx() - 1];
-                  const nextItem = () => groupedOar()[idx() + 1];
-                  const showDivider = () => shouldShowTimeDivider(prevItem()?.at, item().at);
-                  const groupedPrev = () =>
-                    isGroupedUserPair(
-                      prevItem() ? { role: roleOf(prevItem(), idx() - 1)!, at: prevItem()!.at } : null,
-                      { role: roleOf(item(), idx())!, at: item().at },
-                    );
-                  const groupedNext = () =>
-                    isGroupedUserPair(
-                      { role: roleOf(item(), idx())!, at: item().at },
-                      nextItem() ? { role: roleOf(nextItem(), idx() + 1)!, at: nextItem()!.at } : null,
-                    );
+                  const group = () => oarEntryGroupState(groupedOar(), idx(), taskOrigin() !== null);
                   return (
-                    <View class={`w-full gap-2 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
-                      <If when={showDivider()}>
+                    <View class={`w-full gap-2 ${idx() === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}>
+                      <If when={group().showDivider}>
                         <TimeDivider at={item().at} />
                       </If>
                       <OarRecordRow
                         item={item()}
                         dedupImageNames={nextInlineImgs()}
                         tokenUsage={prevTokenUsage()}
-                        groupedPrev={groupedPrev()}
-                        groupedNext={groupedNext()}
-                        hideFooter={groupedNext()}
-                        isCoordinator={isCoordinatorMsg()}
-                        coordinatorOrigin={taskOrigin()}
-                        isFirstOrigin={isFirstUser() && taskOrigin() !== null}
+                        {...oarRecordGroupProps(group(), taskOrigin())}
                       />
-                      <TaskFirstRequestMeta
-                        show={isFirstUser}
-                        branch={checkoutBranch}
-                      />
+                      <TaskFirstRequestMeta show={() => group().isFirstUser} branch={checkoutBranch} />
                     </View>
                   );
                 }}

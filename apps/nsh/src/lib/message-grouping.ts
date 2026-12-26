@@ -1,23 +1,9 @@
-import { type I18nKey, t } from "../i18n";
+import { t } from "../i18n";
+import { MONTH_SHORT_KEYS } from "./format";
 
 export const TIME_DIVIDER_GAP_MS = 5 * 60 * 1000;
 
 export type TimestampInput = string | number | null | undefined;
-
-const MONTH_SHORT_KEYS: readonly I18nKey[] = [
-  "format.monthShort.0",
-  "format.monthShort.1",
-  "format.monthShort.2",
-  "format.monthShort.3",
-  "format.monthShort.4",
-  "format.monthShort.5",
-  "format.monthShort.6",
-  "format.monthShort.7",
-  "format.monthShort.8",
-  "format.monthShort.9",
-  "format.monthShort.10",
-  "format.monthShort.11",
-];
 
 function toMs(ts: TimestampInput): number | null {
   if (ts === null || ts === undefined || ts === "") return null;
@@ -83,4 +69,66 @@ export function formatTimeDivider(at: TimestampInput, now = Date.now()): string 
     return t("timeDivider.date", { month, monthShort, day, time });
   }
   return t("timeDivider.yearDate", { year: target.getFullYear(), month, monthShort, day, time });
+}
+
+export interface OarGroupableEntry {
+  kind: string;
+  sender?: string;
+  at?: TimestampInput;
+}
+
+export function oarEntryGroupState(
+  entries: readonly OarGroupableEntry[],
+  idx: number,
+  hasTaskOrigin: boolean,
+): {
+  isFirstUser: boolean;
+  isCoordinator: boolean;
+  showDivider: boolean;
+  groupedPrev: boolean;
+  groupedNext: boolean;
+} {
+  const firstUserIdx = entries.findIndex((entry) => entry.kind === "user");
+  const entry = entries[idx];
+  const isFirstUser = entry?.kind === "user" && idx === firstUserIdx;
+  const roleOf = (item: OarGroupableEntry | undefined, itemIdx: number) => {
+    if (!item) return null;
+    if (
+      item.kind === "user" &&
+      (item.sender === "coordinator" || (itemIdx === firstUserIdx && hasTaskOrigin))
+    ) {
+      return "coordinator";
+    }
+    return item.kind === "user" ? "user" : item.kind;
+  };
+  const role = roleOf(entry, idx);
+  const prev = entries[idx - 1];
+  const next = entries[idx + 1];
+  return {
+    isFirstUser,
+    isCoordinator: role === "coordinator",
+    showDivider: shouldShowTimeDivider(prev?.at, entry?.at),
+    groupedPrev: isGroupedUserPair(
+      prev ? { role: roleOf(prev, idx - 1)!, at: prev.at } : null,
+      entry ? { role: role!, at: entry.at } : null,
+    ),
+    groupedNext: isGroupedUserPair(
+      entry ? { role: role!, at: entry.at } : null,
+      next ? { role: roleOf(next, idx + 1)!, at: next.at } : null,
+    ),
+  };
+}
+
+export function oarRecordGroupProps<TOrigin>(
+  group: ReturnType<typeof oarEntryGroupState>,
+  origin: TOrigin | null,
+) {
+  return {
+    groupedPrev: group.groupedPrev,
+    groupedNext: group.groupedNext,
+    hideFooter: group.groupedNext,
+    isCoordinator: group.isCoordinator,
+    coordinatorOrigin: origin,
+    isFirstOrigin: group.isFirstUser && origin !== null,
+  };
 }

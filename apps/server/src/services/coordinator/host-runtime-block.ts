@@ -34,17 +34,6 @@ export const SERVER_HOST_NAME = 'Coordinator';
 
 type MachineRow = typeof machine.$inferSelect;
 
-export function coordinatorHostMachine(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-): MachineRow | undefined {
-  return db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), eq(machine.kind, 'local'), isNull(machine.retiredAt)))
-    .get();
-}
-
 function runnerVendorOf(
   db: Pick<Db, 'select'>,
   teamId: string,
