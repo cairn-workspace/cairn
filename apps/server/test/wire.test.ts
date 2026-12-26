@@ -15,6 +15,7 @@ import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-too
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
+  'GET /api/todos/{id}/app/preview-target',
   'GET /api/machines/{id}/mobile/capabilities',
   'GET /api/mobile/sessions',
   'POST /api/mobile/sessions',

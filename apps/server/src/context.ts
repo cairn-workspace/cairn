@@ -42,6 +42,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './services/system/eve
 import type { LocalApiController } from './services/system/local-api.js';
 import type { ReleaseWatcher } from './services/system/release-watcher.js';
 import type { HostUpdateContext } from './services/system/server-version.js';
+import type { RemoteTaskAppProxy } from './services/tasks/task-app-preview.js';
 
 export interface ClerkAuthContext {
   publishableKey: string;
@@ -74,6 +75,7 @@ export interface AppContext {
   hub: TeamStreamHub;
   machineHub: MachineWakeHub;
   mobileBridge?: MobileBridgeService;
+  proxyRemoteTaskApp?: RemoteTaskAppProxy;
   relayBridge?: E2eeRelayBridge;
   runnerUpdateOrchestrator?: RunnerUpdateOrchestrator;
   convHub?: ConversationStreamHub;
