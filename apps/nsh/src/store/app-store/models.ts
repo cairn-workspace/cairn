@@ -545,14 +545,22 @@ export interface ModelSwitchMark {
 
 export const modelSwitchMarks = signal<ModelSwitchMark[]>([]);
 
-function markModelSwitch(provider: string, modelId: string, label: string) {
-  const list = messages();
+let switchMarkSeq = 0;
+
+function markModelSwitch(
+  provider: string,
+  modelId: string,
+  label: string,
+  afterMessageId: string | null,
+  viewKey: string,
+) {
+  switchMarkSeq += 1;
   modelSwitchMarks.update((marks) => [
     ...marks,
     {
-      id: `switch-${Date.now()}`,
-      viewKey: viewKeyOf(activeView()),
-      afterMessageId: list.at(-1)?.id ?? null,
+      id: `switch-${Date.now()}-${switchMarkSeq}`,
+      viewKey,
+      afterMessageId,
       label,
       provider,
       modelId,
@@ -589,20 +597,114 @@ export const fastTierOf = (sel: { provider?: string | null; modelId?: string | n
 export const tierToSend = (choice: ModelChoiceView): { serviceTier?: string | null } =>
   tierPayloadForCatalog(modelCatalog(), choice);
 
-export async function chooseConversationModel(
+const MODEL_SWITCH_COALESCE_MS = 120;
+
+interface PendingModelSwitch {
+  readonly seq: number;
+  readonly view: ActiveView;
+  readonly viewKey: string;
+  readonly host: HostConfig;
+  readonly teamId: string;
+  readonly chosen: ModelChoiceView;
+  readonly previous: ModelChoiceView | null;
+  readonly modelChanged: boolean;
+  readonly anchorMessageId: string | null;
+  readonly sessionId: string | null;
+  readonly threadId: string | null;
+}
+
+interface ViewModelSwitchState {
+  seq: number;
+  inFlight: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  latest: PendingModelSwitch | null;
+  waiters: Array<() => void>;
+}
+
+const modelSwitchQueues = new Map<string, ViewModelSwitchState>();
+
+function sameModelRef(a: ModelChoiceView | null | undefined, b: ModelChoiceView): boolean {
+  return Boolean(a && a.provider === b.provider && a.modelId === b.modelId);
+}
+
+function resolveSwitchWaiters(state: ViewModelSwitchState) {
+  if (state.inFlight || state.timer !== null || state.latest !== null) return;
+  const waiters = state.waiters.splice(0, state.waiters.length);
+  for (const resolve of waiters) resolve();
+}
+
+async function flushViewModelSwitches(viewKey: string): Promise<void> {
+  const state = modelSwitchQueues.get(viewKey);
+  if (!state || state.inFlight) return;
+  const task = state.latest;
+  if (!task) {
+    resolveSwitchWaiters(state);
+    return;
+  }
+  state.latest = null;
+  state.inFlight = true;
+  try {
+    const { chosen, host, teamId, view, sessionId, threadId, anchorMessageId, modelChanged } = task;
+    if (view.kind === "worker" && sessionId) {
+      const { applied } =
+        (await setOarModel(host, sessionId, {
+          provider: chosen.provider,
+          modelId: chosen.modelId,
+          thinkingLevel: chosen.thinkingLevel,
+          ...tierToSend(chosen),
+        })) ?? {};
+      if (task.seq === state.seq) {
+        rememberChoice(view, chosen);
+        if (modelChanged) {
+          markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
+        }
+        if (phaseTone(currentTodo()?.phase) === "running" && applied) {
+          showToast(t(applied === "now" ? "task.model.now" : "task.model.nextTurn", { name: chosen.label }));
+        }
+      }
+    } else if (threadId && view.kind !== "worker") {
+      await setThreadModel(host, teamId, threadId, {
+        provider: chosen.provider,
+        modelId: chosen.modelId,
+        thinkingLevel: chosen.thinkingLevel,
+        ...tierToSend(chosen),
+      });
+      if (task.seq === state.seq) {
+        rememberChoice(view, chosen);
+        if (modelChanged) {
+          markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
+        }
+      }
+    }
+  } catch (err) {
+    if (task.seq === state.seq) {
+      if (sameView(activeView(), task.view)) showModelChoice(task.previous);
+      showToast(t("storeModels.switchFailed", { message: errorText(err) }));
+    }
+  } finally {
+    state.inFlight = false;
+    if (state.latest !== null && state.timer === null) {
+      void flushViewModelSwitches(viewKey);
+    } else {
+      resolveSwitchWaiters(state);
+    }
+  }
+}
+
+export function chooseConversationModel(
   provider: string,
   modelId: string,
   label: string,
   thinkingLevel?: string | null,
   serviceTier: string | null = null,
-) {
+): Promise<void> {
   const meta = findCatalogMeta(modelCatalog(), provider, modelId);
   const level =
     thinkingLevel && (!meta?.thinkingLevels?.length || meta.thinkingLevels.includes(thinkingLevel))
       ? thinkingLevel
       : defaultEffortFor(meta?.thinkingLevels, meta?.thinkingDefault);
   const previous = selectedModelChoice();
-  const modelChanged = !previous || previous.provider !== provider || previous.modelId !== modelId;
+  const anchorMessageId = messages().at(-1)?.id ?? null;
   const chosen = { provider, modelId, label, thinkingLevel: level, serviceTier };
   showModelChoice(chosen);
 
@@ -610,32 +712,49 @@ export async function chooseConversationModel(
   const teamId = bootstrapData()?.teamId;
   const v = activeView();
   if (!host || !teamId || provider === "auto") {
-    return;
+    return Promise.resolve();
   }
-  try {
-    if (v.kind === "worker") {
-      const sid = currentTodo()?.oarSessionId;
-      if (sid) {
-        const { applied } = (await setOarModel(host, sid, { provider, modelId, thinkingLevel: level, ...tierToSend(chosen) })) ?? {};
-        rememberChoice(v, chosen);
-        if (modelChanged) markModelSwitch(provider, modelId, label);
-        if (phaseTone(currentTodo()?.phase) === "running" && applied) {
-          showToast(t(applied === "now" ? "task.model.now" : "task.model.nextTurn", { name: label }));
-        }
-        return;
-      }
-    }
-    const threadId = currentConversationId();
-    if (threadId && v.kind !== "worker") {
-      await setThreadModel(host, teamId, threadId, { provider, modelId, thinkingLevel: level, ...tierToSend(chosen) });
-      rememberChoice(v, chosen);
-      if (modelChanged) markModelSwitch(provider, modelId, label);
-      return;
-    }
-  } catch (err) {
-    if (sameView(activeView(), v)) showModelChoice(previous);
-    showToast(t("storeModels.switchFailed", { message: errorText(err) }));
+  const sessionId = v.kind === "worker" ? (currentTodo()?.oarSessionId ?? null) : null;
+  const threadId = v.kind !== "worker" ? (currentConversationId() ?? null) : null;
+  if ((v.kind === "worker" && !sessionId) || (v.kind !== "worker" && !threadId)) {
+    return Promise.resolve();
   }
+
+  const viewKey = viewKeyOf(v);
+  let state = modelSwitchQueues.get(viewKey);
+  if (!state) {
+    state = { seq: 0, inFlight: false, timer: null, latest: null, waiters: [] };
+    modelSwitchQueues.set(viewKey, state);
+  }
+  const prior = state.latest;
+  const rollbackTo = prior ? prior.previous : previous;
+  const modelChanged = !sameModelRef(rollbackTo, chosen);
+  const preservedAnchor =
+    prior && prior.modelChanged && sameModelRef(prior.chosen, chosen) ? prior.anchorMessageId : anchorMessageId;
+  state.seq += 1;
+  state.latest = {
+    seq: state.seq,
+    view: v,
+    viewKey,
+    host,
+    teamId,
+    chosen,
+    previous: rollbackTo,
+    modelChanged,
+    anchorMessageId: preservedAnchor,
+    sessionId,
+    threadId,
+  };
+
+  if (state.timer !== null) clearTimeout(state.timer);
+  const activeState = state;
+  return new Promise<void>((resolve) => {
+    activeState.waiters.push(resolve);
+    activeState.timer = setTimeout(() => {
+      activeState.timer = null;
+      void flushViewModelSwitches(viewKey);
+    }, MODEL_SWITCH_COALESCE_MS);
+  });
 }
 
 export async function chooseThinkingLevel(level: string | null) {

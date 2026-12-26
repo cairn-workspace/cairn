@@ -36,9 +36,10 @@ export function AppScroll(props: AppScrollProps) {
     );
   const resolvedContentClass = () => (fadeLength() > 0 ? undefined : props.contentClass);
   if (!hasNativeControls || props.horizontal) {
+    const { fadeEdges: _fadeEdges, ...scrollProps } = props;
     return (
       <Scroll
-        {...props}
+        {...scrollProps}
         contentClass={resolvedContentClass()}
         style={[props.style, maskStyle()]}
         onLayout={(e) => {

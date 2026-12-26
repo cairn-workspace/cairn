@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AvailableInstallation, UtcInstant } from '@botiverse/oar';
 import {
   antigravityReportSchema,
@@ -9,6 +12,7 @@ import {
   createOarPresenceCapabilitiesCollector,
   OAR_PRESENCE_PROBE_GRACE_MS,
 } from '../src/runtime/oar/presence-capabilities.js';
+import { createProviderCatalogCache } from '../src/runtime/oar/provider-catalog-cache.js';
 import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
 
 const AGY_INSTALL: AvailableInstallation = {
@@ -691,5 +695,115 @@ describe('OAR presence capabilities collector', () => {
     mode = 'empty';
     const afterEmpty = await collector.refresh();
     expect(afterEmpty.acp).toBeUndefined();
+  });
+
+  test('reuses cached antigravity models when binary fingerprint matches and re-probes on forceRefresh or fingerprint change', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-cache-'));
+    try {
+      const binPath = join(dir, 'agy');
+      writeFileSync(binPath, '#!/bin/sh\necho 1.5.25\n');
+      const cachePath = join(dir, 'provider-catalog-cache.json');
+      const catalogCache = createProviderCatalogCache({ filePath: cachePath });
+      catalogCache.set('antigravity', binPath, {
+        runtime: 'antigravity',
+        installState: 'available',
+        version: '1.5.25',
+        installable: true,
+        authState: 'logged_in',
+        models: [
+          {
+            id: 'gemini-helium',
+            name: 'Gemini Helium',
+            thinkingLevels: ['low', 'medium', 'high'],
+            thinkingDefault: 'high',
+          },
+        ],
+        probedAt: Date.now(),
+      });
+
+      const listModels = vi.fn(async () => ({
+        kind: 'ok' as const,
+        models: [
+          {
+            id: 'gemini-neon',
+            displayName: 'Gemini Neon',
+            effortLevels: ['low', 'high'],
+          },
+        ],
+      }));
+
+      const collector = createOarPresenceCapabilitiesCollector({
+        catalogCache,
+        antigravity: makeRuntime({
+          installation: async () => ({
+            kind: 'available',
+            via: 'executable',
+            command: binPath,
+            version: '1.5.25',
+          }),
+          authStatus: async () => ({
+            kind: 'logged_in',
+            source: 'agy auth status',
+          }),
+          listModels,
+        }),
+        codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+        devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      });
+
+      // Cold start hits catalog cache and skips slow listModels spawn
+      const cached = await collector();
+      expect(listModels).not.toHaveBeenCalled();
+      expect(cached.antigravity?.models).toEqual([
+        {
+          id: 'gemini-helium',
+          name: 'Gemini Helium',
+          thinkingLevels: ['low', 'medium', 'high'],
+          thinkingDefault: 'high',
+        },
+      ]);
+
+      // forceRefresh bypasses cache and runs listModels
+      const forced = await collector.refresh();
+      expect(listModels).toHaveBeenCalledTimes(1);
+      expect(forced.antigravity?.models).toEqual([
+        {
+          id: 'gemini-neon',
+          name: 'Gemini Neon',
+          thinkingLevels: ['low', 'high'],
+        },
+      ]);
+
+      // Changed binary fingerprint (new mtime/size) bypasses cache on a fresh collector
+      writeFileSync(binPath, '#!/bin/sh\necho 1.5.26-new-binary\n');
+      const nextTime = new Date(Date.now() + 10_000);
+      utimesSync(binPath, nextTime, nextTime);
+      const listModels2 = vi.fn(async () => ({
+        kind: 'ok' as const,
+        models: [{ id: 'gemini-carbon', displayName: 'Gemini Carbon' }],
+      }));
+      const collectorAfterUpgrade = createOarPresenceCapabilitiesCollector({
+        catalogCache,
+        antigravity: makeRuntime({
+          installation: async () => ({
+            kind: 'available',
+            via: 'executable',
+            command: binPath,
+            version: '1.5.25',
+          }),
+          authStatus: async () => ({ kind: 'logged_in', source: 'agy auth status' }),
+          listModels: listModels2,
+        }),
+        codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+        devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      });
+      const upgraded = await collectorAfterUpgrade();
+      expect(listModels2).toHaveBeenCalledTimes(1);
+      expect(upgraded.antigravity?.models).toEqual([
+        { id: 'gemini-carbon', name: 'Gemini Carbon' },
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
