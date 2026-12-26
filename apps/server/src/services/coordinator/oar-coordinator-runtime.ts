@@ -416,6 +416,7 @@ export interface CoordinatorSessionOpenOptions {
   readonly keepaliveTtlMs?: number;
   readonly resumeTimeoutMs?: number;
   readonly forceFreshNativeSession?: boolean;
+  readonly resumeNativeSessionId?: string;
   readonly reopenSession?: (
     nativeSessionId: string,
     context: {
@@ -678,7 +679,11 @@ export async function openCoordinatorOarSession(
     await prepareCoordinatorNativeOpen(opts);
   const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
 
-  const persistedState = opts.lifecycleStore.load(opts.sessionId);
+  const storedState = opts.lifecycleStore.load(opts.sessionId);
+  const persistedState =
+    storedState !== undefined && opts.resumeNativeSessionId !== undefined
+      ? { ...storedState, nativeSessionId: opts.resumeNativeSessionId }
+      : storedState;
   const openDropParts: OarStreamRecordPart[] = [];
 
   const reopenFn = async (nativeSessionId: string): Promise<OarRuntimeSession> => {

@@ -6,7 +6,7 @@ import {
   redactSecrets,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
@@ -116,14 +116,19 @@ function handoffEntry(row: { role: string; content: unknown }): string | null {
   return `${row.role === 'user' ? 'User' : 'Assistant'}: ${capped}`;
 }
 
-function newestHandoffEntries(db: Db, threadId: string): string[] {
+function newestHandoffEntries(db: Db, threadId: string, since: number | null): string[] {
   const newestFirst: string[] = [];
   let totalChars = 0;
   for (let offset = 0; ; offset += HANDOFF_PAGE_ROWS) {
     const rows = db
       .select({ role: chiefMessage.role, content: chiefMessage.content })
       .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, threadId))
+      .where(
+        and(
+          eq(chiefMessage.threadId, threadId),
+          since === null ? undefined : gt(chiefMessage.createdAt, since),
+        ),
+      )
       .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
       .limit(HANDOFF_PAGE_ROWS)
       .offset(offset)
@@ -139,8 +144,12 @@ function newestHandoffEntries(db: Db, threadId: string): string[] {
   }
 }
 
-export function buildHandoffSummaryForThread(db: Db, threadId: string): string | null {
-  const lines = newestHandoffEntries(db, threadId);
+export function buildHandoffSummaryForThread(
+  db: Db,
+  threadId: string,
+  since: number | null = null,
+): string | null {
+  const lines = newestHandoffEntries(db, threadId, since);
   if (lines.length === 0) return null;
   return [
     '[Conversation handoff summary — prior turns before runtime session refresh]',
@@ -149,10 +158,15 @@ export function buildHandoffSummaryForThread(db: Db, threadId: string): string |
   ].join('\n');
 }
 
-export function buildColdStartHandoff(db: Db, teamId: string, threadId: string): string | null {
-  const summary = buildHandoffSummaryForThread(db, threadId);
+export function buildColdStartHandoff(
+  db: Db,
+  teamId: string,
+  threadId: string,
+  since: number | null = null,
+): string | null {
+  const summary = buildHandoffSummaryForThread(db, threadId, since);
   const state = compactionStateBlock(db, { teamId, threadId });
-  const earlier = earlierSummariesBlock(db, threadId);
+  const earlier = earlierSummariesBlock(db, threadId, since);
   const parts = [
     ...(state !== null ? [`[Coordinator state at handoff]\n${state}`] : []),
     ...(earlier !== null ? [`[Summary of the earlier conversation]\n${earlier}`] : []),
@@ -499,12 +513,17 @@ export function composeTurnPrompt(
   state: SupervisorState,
   managed: ManagedThreadSession,
   promptText: string,
-  opts: { isHandoff: boolean; includeMemoryTail: boolean },
+  opts: { handoff: { readonly since: number | null } | null; includeMemoryTail: boolean },
 ): { text: string; memoryCurrent: MemoryPromptEntry[] | null } {
   let body = promptText;
-  if (opts.isHandoff) {
+  if (opts.handoff !== null) {
     state.reanchorTracker.reset(managed.threadId);
-    const baseHandoff = buildColdStartHandoff(state.deps.db, managed.teamId, managed.threadId);
+    const baseHandoff = buildColdStartHandoff(
+      state.deps.db,
+      managed.teamId,
+      managed.threadId,
+      opts.handoff.since,
+    );
     const incrementalBlock = formatShadowIncrementalTurns(managed.pendingShadowIncrementalTurns);
     managed.pendingShadowIncrementalTurns = [];
     const combinedHandoff =
@@ -528,7 +547,7 @@ export function composeTurnPrompt(
       managed.currentToolSnapshot,
     );
   }
-  if (turnContextPrefix && (turnBefore > 0 || opts.isHandoff)) {
+  if (turnContextPrefix && (turnBefore > 0 || opts.handoff !== null)) {
     parts.push(turnContextPrefix);
   }
   const memoryTail = opts.includeMemoryTail ? memoryTailForTurn(state, managed) : null;

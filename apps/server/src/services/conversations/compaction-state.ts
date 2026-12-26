@@ -9,7 +9,7 @@ import {
   projectCreateCardOf,
   secretCardOf,
 } from '@cairn/shared';
-import { and, asc, desc, eq, isNotNull, isNull, like, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, like, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
 import { taskLink } from '../coordinator/helpers.js';
@@ -267,7 +267,11 @@ function earlierSummaryText(summary: CompactionSummary): string {
   ].join('\n');
 }
 
-export function earlierSummariesBlock(db: Db, threadId: string): string | null {
+export function earlierSummariesBlock(
+  db: Db,
+  threadId: string,
+  since: number | null = null,
+): string | null {
   const rows = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
@@ -276,6 +280,7 @@ export function earlierSummariesBlock(db: Db, threadId: string): string | null {
         eq(chiefMessage.threadId, threadId),
         eq(chiefMessage.role, 'system'),
         like(chiefMessage.id, `${compactionMarkerId(threadId, '')}%`),
+        since === null ? undefined : gt(chiefMessage.createdAt, since),
       ),
     )
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)

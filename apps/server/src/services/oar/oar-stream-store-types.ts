@@ -130,6 +130,18 @@ export interface ListOarSessionsInput {
  */
 export const oarSessionStreamMetadataSchema = z.object({
   handoffOwed: z.boolean().optional(),
+  handoffSince: z.number().int().optional(),
+  harnessKey: z.string().optional(),
+  leftHarnessSessions: z
+    .record(
+      z.string(),
+      z.object({
+        nativeSessionId: z.string(),
+        accountId: z.string().optional(),
+        seenUntil: z.number().int(),
+      }),
+    )
+    .optional(),
   prompt: z.string().optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
   projectFolder: recordId.optional(),

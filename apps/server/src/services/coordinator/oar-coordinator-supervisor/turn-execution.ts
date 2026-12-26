@@ -27,6 +27,7 @@ import {
 } from '../coordinator-inputs.js';
 import { buildMessageTokenUsage } from '../coordinator-rows.js';
 import { normalizeTeamCoordinatorTaskLinks } from '../coordinator-task-links.js';
+import { coordinatorHarnessKey } from '../left-harness-sessions.js';
 import {
   type ExtractedProviderFailure,
   extractProviderFailureFromError,
@@ -618,9 +619,9 @@ export async function executeTurn(
       coldOpenSteerNotes.length > 0
         ? formatCoalescedUserMessages([promptText, ...coldOpenSteerNotes])
         : promptText;
-    const isHandoff = managed.pendingHandoff;
+    const handoff = managed.pendingHandoff;
     const initial = composeTurnPrompt(state, managed, combinedPromptText, {
-      isHandoff,
+      handoff,
       includeMemoryTail: true,
     });
     let nextPrompt = initial.text;
@@ -637,7 +638,7 @@ export async function executeTurn(
       publishActivity('awaiting_model');
       const outcome = await managed.live.prompt(nextPrompt);
       if (outcome.kind !== 'rejected') {
-        managed.pendingHandoff = false;
+        managed.pendingHandoff = null;
         noteHandoffOwed(state.deps.store, managed.sessionId, false);
       }
       if (outcome.kind !== 'rejected' && input.messageId !== undefined) {
@@ -718,7 +719,11 @@ export async function executeTurn(
             teamId: managed.teamId,
             runtime: managed.runtime,
             fromAccountId: managed.accountId,
-            boundAccountId: threadAccountId(state.deps.store, managed),
+            boundAccountId: threadAccountId(
+              state.deps.store,
+              managed,
+              coordinatorHarnessKey(managed.runtime, managed.model),
+            ),
             model: managed.model,
             resetsAt: quotaResetsAtOf(quotaFailure),
           },
@@ -738,7 +743,7 @@ export async function executeTurn(
           resetTurn();
           quotaFailure = undefined;
           nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
-            isHandoff: true,
+            handoff: { since: null },
             includeMemoryTail: false,
           }).text;
           continue;
@@ -756,7 +761,7 @@ export async function executeTurn(
         resetTurn();
         if (route === 'handoff') {
           nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
-            isHandoff: true,
+            handoff: { since: null },
             includeMemoryTail: false,
           }).text;
         }
@@ -793,7 +798,7 @@ export async function executeTurn(
         await reopenFreshSession(state, managed);
         resetTurn();
         nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
-          isHandoff: true,
+          handoff: { since: null },
           includeMemoryTail: false,
         }).text;
         continue;
@@ -817,7 +822,7 @@ export async function executeTurn(
         await reopenFreshSession(state, managed);
         resetTurn();
         nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
-          isHandoff: true,
+          handoff: { since: null },
           includeMemoryTail: false,
         }).text;
         continue;

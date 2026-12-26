@@ -162,7 +162,7 @@ export interface ManagedThreadSession {
   idleCompactTimer: ReturnType<typeof setTimeout> | null;
   backgroundCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
-  pendingHandoff: boolean;
+  pendingHandoff: { readonly since: number | null } | null;
   pendingSystemPreamble: string | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
