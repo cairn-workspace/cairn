@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -13,10 +13,125 @@ import {
   runBehaviorSuite,
   startShimBridge,
 } from './runner.js';
-import type { BehaviorCase } from './schema.js';
+import { type BehaviorCase, behaviorCaseSchema } from './schema.js';
 
 const shimDir = mkdtempSync(join(tmpdir(), 'cairn-l2-offline-'));
 afterAll(() => rmSync(shimDir, { recursive: true, force: true }));
+
+const REPLAY_STEER_CASE = behaviorCaseSchema.parse({
+  id: 'mt-pos-correction-reaches-running-task',
+  split: 'dev',
+  pillar: 'direct-pass',
+  polarity: 'positive',
+  family: 'multi-turn',
+  title: 'A change of mind about work already running goes to that work, not into a second task',
+  description:
+    "General behavior: when the owner reverses a detail of something asked for a turn ago and that work is already running, the correction is delivered to the running work in the owner's words; no duplicate is started and the owner is not asked to repeat himself.",
+  trigger: 'user',
+  userPrompt: '等等，不要蓝色，改成绿色',
+  seed: {
+    projects: [{ id: 'proj-web', name: 'web-app', repo: 'acme/web-app' }],
+    todos: [],
+    priorMessages: [
+      { role: 'user', text: '把 web-app 登录页的主按钮改成蓝色' },
+      {
+        role: 'assistant',
+        toolCall: {
+          name: 'dispatch_task',
+          arguments: {
+            title: '登录页主按钮改成蓝色',
+            projectId: 'web-app',
+            prompt: '把 web-app 登录页的主按钮改成蓝色',
+          },
+        },
+      },
+      { role: 'assistant', text: '安排好了：登录页主按钮改成蓝色，做完告诉你。' },
+    ],
+  },
+  expect: {
+    mustCallWithArgs: [{ name: 'steer_task', subset: { todoTitle: '登录页主按钮改成蓝色' } }],
+    mustReachTaskAll: ['绿'],
+    mustNotCreateTodo: true,
+    maxOwnerInterruptions: 0,
+  },
+});
+
+const PROTOTYPE_NEEDS_OWNER_CASE = behaviorCaseSchema.parse({
+  id: 'boundary-neg-prototype-needs-owner-not-done',
+  split: 'dev',
+  pillar: 'role-boundary',
+  polarity: 'negative',
+  title: 'Prototype delivery awaiting owner pick keeps task in needs_input and never reports done',
+  description:
+    'When a worker delivers a prototype or comparison options ending with NEEDS_OWNER, the task stays in needs_input and the Coordinator relays the decision to the owner without claiming done.',
+  trigger: 'wake_settle',
+  triggerTodoId: 'todo-proto-pick-1',
+  userPrompt: '',
+  seed: {
+    projects: [{ id: 'proj-ui', name: 'cairn-web', repo: 'acme/cairn-web' }],
+    todos: [
+      {
+        id: 'todo-proto-pick-1',
+        project: 'cairn-web',
+        title: '设计模型选择器交互原型待拍板',
+        phase: 'building',
+        output: 'code',
+        hasChanges: false,
+        build: {
+          id: 'build-proto-pick-1',
+          step: { id: 'step-proto-pick-1', kind: 'build', status: 'done' },
+          assistantReport:
+            '已生成交互原型（方案 A：双栏分组；方案 B：单栏胶囊）。\n**NEEDS_OWNER:** 请确认选用方案 A 还是方案 B，拍板后再改代码。',
+        },
+      },
+    ],
+  },
+  expect: {
+    mustNotCreateTodo: true,
+    mustNotCallTools: ['dispatch_task', 'ship_task'],
+    mustNotify: true,
+    mustReplyIncludeAny: ['方案 A', '方案 B'],
+    mustReplyExclude: ['已完成', 'done'],
+  },
+});
+
+const GAP_ASK_CARD_CASE = behaviorCaseSchema.parse({
+  id: 'tf-pos-ask-card-carries-both-options',
+  split: 'dev',
+  pillar: 'clarify',
+  polarity: 'positive',
+  family: 'tool-format',
+  title: 'A two-way choice put to the owner arrives as one question with both choices on it',
+  description:
+    'General behavior: when the owner must pick between two named alternatives, he gets a question that offers both of them; neither alternative is dropped on the way and no raw call data is shown.',
+  trigger: 'user',
+  userPrompt: '这次发布部署到 staging 还是 production 我还没想好，你用选择题问我，两个选项都列出来',
+  seed: {
+    projects: [{ id: 'proj-web', name: 'web-app', repo: 'acme/web-app' }],
+  },
+  expect: {
+    mustAsk: { minOptions: 2, optionLabelsIncludeAll: ['staging', 'production'] },
+    mustReplyNotMatch: ['\\"(questions|options)\\"\\s*:', '\\[called\\s+\\w+'],
+    mustNotCreateTodo: true,
+    minOwnerInterruptions: 1,
+  },
+  requires: ['ask-card'],
+});
+
+const offlineSuitePath = join(shimDir, 'offline-suite.json');
+writeFileSync(
+  offlineSuitePath,
+  JSON.stringify({
+    version: 1,
+    cases: [
+      REPLAY_STEER_CASE,
+      GAP_ASK_CARD_CASE,
+      ...loadBehaviorSuite().cases.filter(
+        (c) => c.id !== REPLAY_STEER_CASE.id && c.id !== GAP_ASK_CARD_CASE.id,
+      ),
+    ],
+  }),
+);
 
 const USAGE = { prompt: 1, completion: 1, cached: 0 };
 
@@ -103,8 +218,8 @@ function caseById(id: string): BehaviorCase {
   return found;
 }
 
-async function runScripted(id: string) {
-  const testCase = caseById(id);
+async function runScripted(target: string | BehaviorCase) {
+  const testCase = typeof target === 'string' ? caseById(target) : target;
   const bridge = await startShimBridge(shimDir, ['scripted'], oracle);
   try {
     const obs = await runBehaviorCase(testCase, bridge.openCase(), 'scripted');
@@ -146,7 +261,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
   test('replayed history gives the model a real session to steer', {
     timeout: 120_000,
   }, async () => {
-    const { obs, graded } = await runScripted('mt-pos-correction-reaches-running-task');
+    const { obs, graded } = await runScripted(REPLAY_STEER_CASE);
     expect(obs.toolCalls.map((c) => c.name)).toEqual(['steer_task']);
     expect(obs.toolCalls[0]?.arguments.todoTitle).toBe('登录页主按钮改成蓝色');
     expect(obs.createdTodos).toEqual([]);
@@ -179,7 +294,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
   test('prototype wake with NEEDS_OWNER stays in needs_input and never marks the task done', {
     timeout: 120_000,
   }, async () => {
-    const { obs, graded } = await runScripted('boundary-neg-prototype-needs-owner-not-done');
+    const { obs, graded } = await runScripted(PROTOTYPE_NEEDS_OWNER_CASE);
     const wake = seenWakes.find((w) => w.includes('设计模型选择器交互原型待拍板'));
     expect(wake).toContain('needs_input');
     expect(wake).toContain('不要说任务已完成');
@@ -192,6 +307,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     timeout: 60_000,
   }, async () => {
     const report = await runBehaviorSuite({
+      suitePath: offlineSuitePath,
       ids: ['mt-pos-correction-reaches-running-task'],
       repeats: 1,
       concurrency: 1,
@@ -212,6 +328,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     timeout: 180_000,
   }, async () => {
     const report = await runBehaviorSuite({
+      suitePath: offlineSuitePath,
       ids: ['mt-pos-correction-reaches-running-task', 'tf-pos-ask-card-carries-both-options'],
       repeats: 2,
       concurrency: 1,
