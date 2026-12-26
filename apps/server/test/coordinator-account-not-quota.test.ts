@@ -32,7 +32,7 @@ function codebuddy(extra: Partial<MachineAccountEntry>): MachineAccountEntry {
 
 function select(s: TestServer, model: string, now: number) {
   return selectCoordinatorAccount(
-    { db: s.db, dataDir: s.dataDir },
+    { db: s.db, homeDir: undefined },
     { teamId: s.team.id, runtime: 'codebuddy', model, now },
   );
 }

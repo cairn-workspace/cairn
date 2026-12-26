@@ -106,9 +106,8 @@ function accountLaunchEnv(
   vendor: AccountVendor,
   account: MachineAccountEntry,
 ): { readonly env: Record<string, string>; readonly missingAccountDir?: string } {
-  if (accountsHome === undefined || !isRunnerAccountVendor(vendor) || account.hostLogin === true) {
-    return { env: {} };
-  }
+  if (!isRunnerAccountVendor(vendor) || account.hostLogin === true) return { env: {} };
+  if (accountsHome === undefined) return { env: {}, missingAccountDir: '(home not configured)' };
   const dir = accountDirFor(accountsHome, vendor, account.id);
   if (!existsSync(dir)) return { env: {}, missingAccountDir: dir };
   return { env: accountEnvFor(accountsHome, vendor, account.id) };
@@ -138,7 +137,7 @@ function isCoordinatorLaunchable(
 }
 
 export function selectCoordinatorAccount(
-  deps: { readonly db: Db; readonly homeDir?: string; readonly dataDir?: string },
+  deps: { readonly db: Db; readonly homeDir: string | undefined },
   input: {
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
@@ -175,7 +174,7 @@ export function selectCoordinatorAccount(
       ),
     };
   }
-  const resolvedEnv = accountLaunchEnv(deps.homeDir ?? deps.dataDir, vendor, account);
+  const resolvedEnv = accountLaunchEnv(deps.homeDir, vendor, account);
   return {
     kind: 'selected',
     machineId: row.id,

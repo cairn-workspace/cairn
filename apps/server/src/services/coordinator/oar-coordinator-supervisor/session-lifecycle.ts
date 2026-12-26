@@ -124,8 +124,7 @@ export async function checkReadiness(
   const account = selectCoordinatorAccount(
     {
       db: state.deps.db,
-      ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
-      ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+      homeDir: state.deps.homeDir,
     },
     { teamId: input.teamId, runtime: input.runtime, model },
   );
@@ -162,8 +161,7 @@ export function selectAccount(
   const selection = selectCoordinatorAccount(
     {
       db: state.deps.db,
-      ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
-      ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+      homeDir: state.deps.homeDir,
     },
     { teamId, runtime, model },
   );

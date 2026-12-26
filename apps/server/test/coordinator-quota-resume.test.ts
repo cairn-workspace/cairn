@@ -128,7 +128,7 @@ describe('the Coordinator resumes by itself once its quota window has reset', ()
 
     expect(
       selectCoordinatorAccount(
-        { db: s.db },
+        { db: s.db, homeDir: undefined },
         { teamId: s.team.id, runtime: 'antigravity', model: 'gemini-4-hydrogen' },
       ).kind,
     ).toBe('selected');
