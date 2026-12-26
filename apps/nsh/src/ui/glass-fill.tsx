@@ -41,7 +41,9 @@ export function GlassFill(props: { corner: number; pressable?: boolean; frosted?
   );
 }
 
-const GLASS_REACH = 44;
+const GLASS_REACH = 56;
+
+const MENU_LENS = { frost: 7.5, bend: 36, band: 22 };
 
 export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: number; grown: AnimatedNode }) {
   const reach = () => {
@@ -61,10 +63,11 @@ export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: numb
           source={GROWING_GLASS}
           uniforms={{
             ...GLASS_PANE.lens[colorScheme() === "dark" ? "dark" : "light"],
+            ...MENU_LENS,
             button: within(props.button),
             menu: within(props.menu),
             corner: props.corner,
-            shadow: colorScheme() === "dark" ? 0.5 : 0.2,
+            shadow: colorScheme() === "dark" ? 0.45 : 0.12,
             grown: props.grown,
           }}
           onError={() => refused.set(true)}

@@ -13,7 +13,7 @@ ${shape}
 
 const LIGHT = `
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
-const TAPS = 96;
+const TAPS = 128;
 
 struct Edge { depth: f32, out: vec2f }
 `;
@@ -107,9 +107,9 @@ fn shade(uv: vec2f) -> vec4f {
   let p = uv * nsh.size;
   let d = outline(p);
   let cover = clamp(0.5 - d * nsh.scale, 0.0, 1.0);
-  let lift = vec2f(0.0, 5.0);
-  let shade_far = max(outline(p - lift), 0.0) / 13.0;
-  let dark = uniforms.shadow * exp(-shade_far * shade_far);
+  let fall = max(outline(p - vec2f(0.0, 12.0)), 0.0) / 20.0;
+  let rim = max(d, 0.0) / 1.2;
+  let dark = uniforms.shadow * max(exp(-fall * fall), 1.1 * exp(-rim * rim));
   if (cover <= 0.0) { return vec4f(0.0, 0.0, 0.0, dark); }
   let nudge = vec2f(0.5, 0.0);
   let slope = vec2f(outline(p + nudge.xy) - outline(p - nudge.xy), outline(p + nudge.yx) - outline(p - nudge.yx));
