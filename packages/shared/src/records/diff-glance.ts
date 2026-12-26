@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { DocumentDiffFile } from './document-diff.js';
 
-export const GLANCE_MAX_LINES = 10;
-export const GLANCE_NOTE_MAX_CHARS = 120;
+const GLANCE_MAX_LINES = 10;
+const GLANCE_NOTE_MAX_CHARS = 120;
 
 export const glanceLineSchema = z.object({
   kind: z.enum(['context', 'add', 'del', 'gap', 'note']),

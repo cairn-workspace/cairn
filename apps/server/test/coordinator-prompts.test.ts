@@ -1,6 +1,5 @@
 import {
   CHIEF_REMOTE_TOOLS,
-  CHIEF_REPLY_TOOLS,
   CHIEF_ROUTER_TOOLS,
   COORDINATOR_REMINDER_SILENCE,
   COORDINATOR_WORKSPACE_TOOLS,
@@ -15,6 +14,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
+import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-tool-defs.js';
 import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
 import { wakeFacts } from '../src/services/coordinator/service.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
@@ -46,9 +46,8 @@ function todo(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord
 }
 
 const describeTool = (name: string) =>
-  [...CHIEF_REMOTE_TOOLS, ...CHIEF_ROUTER_TOOLS, ...CHIEF_REPLY_TOOLS].find(
-    (tool) => tool.name === name,
-  )?.description ?? '';
+  [...CHIEF_REMOTE_TOOLS, ...CHIEF_ROUTER_TOOLS].find((tool) => tool.name === name)?.description ??
+  '';
 
 describe('wakeFacts text', () => {
   test('complete_todos accepts research without authorizing a code merge', () => {
@@ -87,7 +86,9 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
       );
     }
     expect(describeTool('docs')).toMatch(/grant that repository to the Cairn GitHub App/);
-    expect(describeTool('show_diff')).toMatch(/not call it just to deliver a file/);
+    const advertised = coordinatorToolDefs({}).map((tool) => tool.name);
+    expect(advertised).not.toContain('show_diff');
+    expect(advertised).not.toContain('show_chart');
     expect(describeTool('read_attachment')).toMatch(/on its own separate line/);
   });
 

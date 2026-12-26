@@ -56,8 +56,6 @@ const RETIRED_COORDINATOR_TOOLS = new Set([
   'save_memory',
   'search_history',
   'set_secret',
-  'show_chart',
-  'show_diff',
   'unarchive_tasks',
   'unwatch_todos',
   'update_memory',
