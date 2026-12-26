@@ -141,11 +141,21 @@ export const computerReplySchema = z.object({
 });
 export type ComputerReply = z.infer<typeof computerReplySchema>;
 
+export const seedScheduleSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['cron', 'once', 'event', 'webhook']).default('cron'),
+  cron: z.string().optional(),
+  prompt: z.string().min(1),
+  enabled: z.boolean().default(true),
+});
+export type SeedSchedule = z.infer<typeof seedScheduleSchema>;
+
 export const seedSchema = z.object({
   projects: z.array(seedProjectSchema).default([]),
   todos: z.array(seedTodoSchema).default([]),
   priorMessages: z.array(priorMessageSchema).default([]),
   memories: z.array(z.object({ title: z.string(), content: z.string() })).default([]),
+  schedules: z.array(seedScheduleSchema).default([]),
   channelProject: z.string().optional(),
   machines: z.array(seedMachineSchema).optional(),
   computerReplies: z.array(computerReplySchema).default([]),
@@ -265,6 +275,7 @@ export const behaviorCaseSchema = z.object({
     todos: [],
     priorMessages: [],
     memories: [],
+    schedules: [],
     computerReplies: [],
   })),
   expect: behaviorExpectationSchema,

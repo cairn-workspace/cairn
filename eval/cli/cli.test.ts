@@ -24,12 +24,13 @@ describe('cairn eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
     expect(DEFAULT_MODEL).toBe('doubao/person-deepseek-v4-1-flash-261017');
     const audit = buildAuditReport();
-    expect(audit.suites.deterministicTests.totalConfigured).toBe(11);
-    expect(audit.suites.coordinator.count).toBe(108);
-    expect(audit.suites.coordinator.splits).toEqual({ dev: 65, holdout: 43 });
+    expect(audit.suites.deterministicTests.totalConfigured).toBe(13);
+    expect(audit.suites.coordinator.count).toBe(48);
+    expect(audit.suites.coordinator.splits).toEqual({ dev: 28, holdout: 20 });
     expect(audit.suites.coordinator.chain).toBe('real-server-coordinator');
     expect(audit.suites.coordinator.mode).toBe('live');
-    expect(audit.suites.memory.count).toBe(60);
+    expect(audit.suites.memory.count).toBe(42);
+    expect(audit.suites.memory.splits).toEqual({ dev: 24, holdout: 18 });
     expect(audit.suites.memory.chain).toBe('real-fts5-plus-real-services');
     expect(audit.suites.memory.mode).toBe('live');
     expect(audit.suites.workerTools.count).toBe(24);
@@ -40,11 +41,21 @@ describe('cairn eval CLI', () => {
     expect(audit.suites.selfEvolution.chain).toBe('real-cli-sandbox');
     expect(audit.suites.selfEvolution.mode).toBe('live');
     expect(audit.suites.replyDrawing.count).toBe(14);
+    expect(audit.suites.replyDrawing.splits).toEqual({ dev: 8, holdout: 6 });
     expect(audit.suites.replyDrawing.chain).toBe('real-server-coordinator');
     expect(audit.suites.replyDrawing.mode).toBe('live');
     expect(audit.suites.suggestReplies.count).toBe(8);
+    expect(audit.suites.suggestReplies.splits).toEqual({ dev: 5, holdout: 3 });
     expect(audit.suites.suggestReplies.chain).toBe('real-server-coordinator');
     expect(audit.suites.suggestReplies.mode).toBe('live');
+    expect(audit.suites.connectorsMcp.count).toBe(10);
+    expect(audit.suites.connectorsMcp.splits).toEqual({ dev: 6, holdout: 4 });
+    expect(audit.suites.connectorsMcp.chain).toBe('real-server-coordinator');
+    expect(audit.suites.connectorsMcp.mode).toBe('live');
+    expect(audit.suites.deliveryAndChannels.count).toBe(10);
+    expect(audit.suites.deliveryAndChannels.splits).toEqual({ dev: 6, holdout: 4 });
+    expect(audit.suites.deliveryAndChannels.chain).toBe('real-server-coordinator');
+    expect(audit.suites.deliveryAndChannels.mode).toBe('live');
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
       status: 'Implemented',
       checks: 5,
@@ -61,17 +72,29 @@ describe('cairn eval CLI', () => {
       'self-evolution',
       'reply-drawing',
       'suggest-replies',
+      'connectors-mcp',
+      'delivery-and-channels',
     ]);
     const byName = new Map(suites.map((s) => [s.name, s]));
     expect(byName.get('coordinator')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
-      caseCount: 108,
+      caseCount: 48,
     });
     expect(byName.get('memory')).toMatchObject({
       mode: 'live',
       chain: 'real-fts5-plus-real-services',
-      caseCount: 60,
+      caseCount: 42,
+    });
+    expect(byName.get('connectors-mcp')).toMatchObject({
+      mode: 'live',
+      chain: 'real-server-coordinator',
+      caseCount: 10,
+    });
+    expect(byName.get('delivery-and-channels')).toMatchObject({
+      mode: 'live',
+      chain: 'real-server-coordinator',
+      caseCount: 10,
     });
     expect(byName.get('worker-tools')).toMatchObject({
       mode: 'live',
@@ -462,8 +485,8 @@ describe('cairn eval CLI', () => {
         returned: number;
         cases: Array<{ suite: string; chain?: string }>;
       };
-      expect(parsedMem.totalMatched).toBe(60);
-      expect(parsedMem.returned).toBe(60);
+      expect(parsedMem.totalMatched).toBe(42);
+      expect(parsedMem.returned).toBe(42);
       expect(
         parsedMem.cases.every(
           (c) => c.suite === 'memory' && c.chain === 'real-fts5-plus-real-services',
@@ -654,14 +677,38 @@ describe('cairn eval CLI', () => {
       suiteName: 'suggest-replies',
       model: 'doubao/m1',
       fallbackModel: 'fallback/m2',
-      ids: ['SR1'],
+      split: 'holdout',
+      ids: ['SR2'],
       repeats: 1,
       tmpOut: '/tmp/sr.json',
       baseEnv: {},
     });
     expect(srInv.args.join(' ')).toContain('suites/suggest-replies/runner.ts');
+    expect(srInv.args).toContain('--split');
+    expect(srInv.args).toContain('holdout');
     expect(srInv.args).toContain('--fallback-model');
     expect(srInv.args).toContain('--ids');
+
+    const mcpInv = buildSimpleSuiteInvocation({
+      suiteName: 'connectors-mcp',
+      model: 'doubao/m1',
+      split: 'dev',
+      tmpOut: '/tmp/mcp.json',
+      baseEnv: {},
+    });
+    expect(mcpInv.args.join(' ')).toContain('suites/connectors-mcp/runner.ts');
+    expect(mcpInv.args).toContain('--split');
+
+    const dcInv = buildSimpleSuiteInvocation({
+      suiteName: 'delivery-and-channels',
+      model: 'doubao/m1',
+      split: 'holdout',
+      concurrency: 2,
+      tmpOut: '/tmp/dc.json',
+      baseEnv: {},
+    });
+    expect(dcInv.args.join(' ')).toContain('suites/delivery-and-channels/runner.ts');
+    expect(dcInv.args).toContain('--concurrency');
 
     const normalized = normalizeSuiteResults(
       {
@@ -731,6 +778,8 @@ describe('cairn eval CLI', () => {
     expect(usage).toContain('--suite coordinator');
     expect(usage).toContain('reply-drawing');
     expect(usage).toContain('suggest-replies');
+    expect(usage).toContain('connectors-mcp');
+    expect(usage).toContain('delivery-and-channels');
     expect(usage).toContain('pnpm cairn eval');
   });
 

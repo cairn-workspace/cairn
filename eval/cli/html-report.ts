@@ -375,6 +375,10 @@ export function suiteDisplayLabel(suite: string): string {
       return '画图回复 (Reply Drawing)';
     case 'suggest-replies':
       return '快捷回复 (Suggest Replies)';
+    case 'connectors-mcp':
+      return '连接器与 MCP (Connectors & MCP)';
+    case 'delivery-and-channels':
+      return '交付与多渠道触发 (Delivery & Channels)';
     default:
       return suite;
   }

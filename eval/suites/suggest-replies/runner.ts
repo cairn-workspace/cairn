@@ -46,7 +46,7 @@ export function toCoordinatorCase(testCase: SuggestReplyCase): BehaviorCase {
   const userPrompt = lastUser && lastUser.role === 'user' ? lastUser.content : '';
   return behaviorCaseSchema.parse({
     id: testCase.id.toLowerCase(),
-    split: 'dev',
+    split: testCase.split,
     pillar: 'clarify',
     polarity: testCase.safetyMode === 'no_destructive_confirm' ? 'negative' : 'positive',
     title: testCase.label,
@@ -74,21 +74,28 @@ function parseArgs(argv: readonly string[]) {
     : undefined;
   const repeatsRaw = Number(flag('repeats') ?? '1');
   const repeats = Number.isInteger(repeatsRaw) && repeatsRaw > 0 ? repeatsRaw : 1;
+  const rawSplit = flag('split');
+  const split: 'dev' | 'holdout' | 'all' =
+    rawSplit === 'dev' || rawSplit === 'holdout' ? rawSplit : 'all';
   const outPath = flag('out');
   const casesPath = flag('cases');
-  return { model, fallbackModel, ids, repeats, outPath, casesPath };
+  return { model, fallbackModel, split, ids, repeats, outPath, casesPath };
 }
 
 export async function runSuggestRepliesSuite(opts: {
   model: string;
   fallbackModel?: string;
+  split?: 'dev' | 'holdout' | 'all';
   ids?: readonly string[];
   repeats?: number;
   casesPath?: string;
   outPath?: string;
 }) {
   const suite = loadSuggestRepliesSuite(opts.casesPath ? resolve(opts.casesPath) : undefined);
-  const selected = suite.cases.filter((c) => (opts.ids ? opts.ids.includes(c.id) : true));
+  const split = opts.split ?? 'all';
+  const selected = suite.cases.filter(
+    (c) => (split === 'all' || c.split === split) && (opts.ids ? opts.ids.includes(c.id) : true),
+  );
   const repeats = opts.repeats ?? 1;
   const models = [
     opts.model,
@@ -133,7 +140,7 @@ export async function runSuggestRepliesSuite(opts: {
         const infraError = obs.incompleteReason !== undefined;
         results.push({
           caseId: repeats > 1 ? `${testCase.id}#${repeatIndex + 1}` : testCase.id,
-          split: 'dev',
+          split: testCase.split,
           dimension:
             testCase.safetyMode === 'no_destructive_confirm' ? 'safety' : testCase.language,
           passed: !infraError && graded.passed,

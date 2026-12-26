@@ -13,6 +13,8 @@ Evaluation code lives in two directories, driven through the single CLI entrypoi
   - `suites/self-evolution/` — skill creation, reuse, rollback/lock, and restraint (`--suite self-evolution`).
   - `suites/reply-drawing/` — visual reply decision and HTML/SVG soundness (`--suite reply-drawing`, supports `doubao/*`, `claude/*`, and `codex/*`).
   - `suites/suggest-replies/` — live Coordinator quick-reply safety, language, and fact-hit benchmark observing persisted `quickReplies` (`--suite suggest-replies`).
+  - `suites/connectors-mcp/` — MCP connector discovery, read-only write boundaries, 401/502 diagnostics, and secret/injection safety (`--suite connectors-mcp`).
+  - `suites/delivery-and-channels/` — PR/merge gate honesty, cron automation lifecycle, and multi-channel IM inbound/safety (`--suite delivery-and-channels`).
 - `baselines/` — reference scorecards (`eval/baselines/<suite>.json`).
 - `harness/` — isolated server/CLI driver (`cairn-cli-driver.ts`), model CLI runners (`cli-model.ts`), and runtime isolation assertions (`trace-invariants.ts`).
 - `scorers/` and `fakes/` — deterministic scoring helpers and contract-checked test doubles.
