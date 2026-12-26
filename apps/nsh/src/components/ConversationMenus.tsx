@@ -74,18 +74,26 @@ function ArrowKeys(props: { onMove: (by: number) => void }) {
   return null;
 }
 
-export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; composer: () => ViewRef | undefined }) {
+type RoundLeave = { id: string; label: string; onPress: () => void };
+
+export function ComposerPlusMenu(props: {
+  quiet: boolean;
+  popupWidth: number;
+  composer: () => ViewRef | undefined;
+  leave?: RoundLeave | null;
+}) {
   const open = signal(false);
   const query = signal("");
   const highlighted = signal(0);
   const glyph = createMotion();
+  const crossed = () => open() || Boolean(props.leave);
   let glyphOpen = false;
   effect(() => {
     void query();
     highlighted.set(0);
   });
   effect(() => {
-    const next = open();
+    const next = crossed();
     if (next === glyphOpen) return;
     glyphOpen = next;
     void glyph.play({ duration: 160, easing: Easing.out(Easing.cubic), keyframes: { rotate: next ? [0, 45] : [45, 0] } });
@@ -141,18 +149,25 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
       align="start"
       offset={10}
       trigger={({ measure, toggle, warmAnchor }) => (
-        <NativeTooltip text={t("convMenu.addTooltip")} disabled={open()} testID="tooltip-composer-plus">
+        <NativeTooltip
+          text={props.leave ? props.leave.label : t("convMenu.addTooltip")}
+          disabled={open()}
+          testID="tooltip-composer-plus"
+        >
           <NativePressButton
-            testID="composer-plus-btn"
+            testID={props.leave ? props.leave.id : "composer-plus-btn"}
             active={open()}
             onHover={warmAnchor}
-            onPressDown={toggle}
-            accessibilityLabel={open() ? t("convMenu.closeActions") : t("convMenu.addAttachment")}
+            onPressDown={() => {
+              if (props.leave) props.leave.onPress();
+              else toggle();
+            }}
+            accessibilityLabel={props.leave ? props.leave.label : open() ? t("convMenu.closeActions") : t("convMenu.addAttachment")}
             class="h-7 w-7 rounded-full items-center justify-center shrink-0"
           >
             {measure}
             <View testID="composer-plus-glyph" style={{ transform: glyph.transform }}>
-              <Icon name="plus-20" size={18} tone={props.quiet ? "muted" : "fg"} />
+              <Icon name="plus-20" size={18} tone={props.quiet && !props.leave ? "muted" : "fg"} />
             </View>
           </NativePressButton>
         </NativeTooltip>

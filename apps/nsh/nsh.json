@@ -65,6 +65,7 @@
     "application": true,
     "statusBar": true,
     "speech": true,
+    "audio": true,
     "fs": {
       "read": [
         "${homeDir}/Library/Application Support/com.xiechimon.cairn",

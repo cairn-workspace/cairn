@@ -46,6 +46,8 @@ import { placeStartedTasks } from "../lib/started-tasks";
 import { taskOriginConversation } from "../lib/task-origin";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
+import { createVoiceConversation, type VoiceConversation } from "../lib/voice-conversation";
+import { createVoiceSounds } from "../lib/voice-sounds";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
@@ -191,9 +193,11 @@ export function copyLatestReply() {
 
 
 let composerVoice: VoiceInput | undefined;
+let composerTalk: VoiceConversation | undefined;
 
 export function toggleVoiceInput() {
-  composerVoice?.toggle();
+  if (composerTalk && untracked(composerTalk.active)) composerTalk.toggleMute();
+  else composerVoice?.toggle();
 }
 
 export function ConversationPane() {
@@ -203,11 +207,12 @@ export function ConversationPane() {
   const narrow = () => paneWidth() < 520;
   const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(
     () => {
-      if (untracked(voice.active)) voice.finish();
+      if (untracked(talk.active)) talk.saidIt();
+      else if (untracked(voice.active)) voice.finish();
       else void sendDraft();
     },
     () => {
-      if (!untracked(voice.active)) void sendDraft("queue");
+      if (!untracked(voice.active) && !untracked(talk.active)) void sendDraft("queue");
     },
   );
   const voice = createVoiceInput({
@@ -225,8 +230,39 @@ export function ConversationPane() {
   });
   composerVoice = voice;
   cleanup(voice.leave);
+  const talk = createVoiceConversation({
+    voice,
+    words: composer.text,
+    send: () => sendDraft("interrupt"),
+    stop: () => stopActiveRun(),
+    sending: sendingMessage,
+    running: () => isRunningNow(),
+    reply: () => {
+      const last = messages().findLast((m) => m.role === "assistant" && extractMessageText(visibleReply(m.content)).trim().length > 0);
+      return last ? { id: last.id, text: extractMessageText(visibleReply(last.content)) } : null;
+    },
+    writing: liveStreamText,
+    host: () => {
+      const host = hostConfig();
+      const teamId = bootstrapData()?.teamId;
+      return host && teamId ? { host, teamId } : null;
+    },
+    onUnspoken: (why) => {
+      const key =
+        why === "stand-in"
+          ? "voiceControls.talkStandIn"
+          : why === "no-voice"
+            ? "voiceControls.talkNoVoice"
+            : "voiceControls.talkFailed";
+      showToast(t(key), { tone: "warn" });
+    },
+  });
+  composerTalk = talk;
+  createVoiceSounds({ talking: talk.active, hearing: voice.active });
+  cleanup(talk.end);
   effect(() => {
     void currentDraftScope();
+    untracked(talk.end);
     untracked(voice.leave);
   });
   const draft = composer.text;
@@ -250,16 +286,27 @@ export function ConversationPane() {
     return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
   };
 
-  const composerPlaceholder = () =>
-    voice.active()
-      ? t("convPane.placeholderListening")
-      : question()
-        ? question()!.card.questions[question()!.step()]!.options.length > 0
-          ? t("convPane.placeholderQuestionOptions")
-          : t("convPane.placeholderQuestion")
-        : narrow()
-          ? t("convPane.placeholderCompact")
-          : t("convPane.placeholderDefault");
+  const composerPlaceholder = () => {
+    if (talk.active()) {
+      if (talk.phase() === "speaking") {
+        return talk.canCutIn()
+          ? t("voiceControls.talkCutInPlaceholder")
+          : t("voiceControls.talkButtonBreakInPlaceholder");
+      }
+      return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
+    }
+    if (voice.active()) return t("convPane.placeholderListening");
+    if (question()) {
+      return question()!.card.questions[question()!.step()]!.options.length > 0
+        ? t("convPane.placeholderQuestionOptions")
+        : t("convPane.placeholderQuestion");
+    }
+    return narrow() ? t("convPane.placeholderCompact") : t("convPane.placeholderDefault");
+  };
+
+  const canTalk = () => !question() && !isRunningNow() && !canSend() && voice.available();
+  const leaveVoice = () =>
+    talk.active() ? { id: "talk-end", label: t("voiceControls.talkEnd"), onPress: talk.end } : null;
 
   const boxWidth = () => (starting() ? MEASURE.startComposer : MEASURE.composer);
   const composerSingleRow = () =>
@@ -277,7 +324,7 @@ export function ConversationPane() {
           : "",
       }),
       attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
-      voiceActive: voice.active(),
+      voiceActive: voice.active() || talk.active(),
     });
 
   let scrollRef: ScrollRef | undefined;
@@ -1119,6 +1166,7 @@ export function ConversationPane() {
               sendTestID="composer-send-btn"
               stopTestID="composer-stop-btn"
               micTestID="composer-mic-btn"
+              talkTestID="composer-talk-btn"
               surfaceRef={(r) => {
                 composerBarRef = r;
               }}
@@ -1126,6 +1174,8 @@ export function ConversationPane() {
               placeholder={composerPlaceholder()}
               onPasteFiles={(paste) => void uploadPastedFiles(paste)}
               voice={voice}
+              talk={talk}
+              canTalk={canTalk()}
               canSend={canSend()}
               busy={sendingMessage()}
               running={isRunningNow()}
@@ -1143,7 +1193,12 @@ export function ConversationPane() {
                 </>
               }
               leading={
-                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+                <ComposerPlusMenu
+                  quiet={question() !== null}
+                  popupWidth={composerWidth()}
+                  composer={() => composerBarRef}
+                  leave={leaveVoice()}
+                />
               }
               controls={
                 <If when={!question()}>

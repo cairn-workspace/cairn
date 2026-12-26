@@ -201,7 +201,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 name = "cairn-native"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "cpal",
+ "dispatch2",
  "nsh-core",
  "nsh-dev",
  "nsh-extra",
@@ -211,8 +213,12 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-updater",
  "objc2-app-kit",
+ "objc2-avf-audio",
  "objc2-foundation",
+ "objc2-speech",
  "serde_json",
+ "tokio",
+ "windows",
 ]
 
 [[package]]
@@ -1628,7 +1634,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
 dependencies = [
  "bitflags 2.13.2",
+ "block2",
  "objc2",
+ "objc2-core-audio-types",
  "objc2-foundation",
 ]
 
@@ -1753,6 +1761,18 @@ dependencies = [
  "objc2",
  "objc2-core-foundation",
  "objc2-core-graphics",
+ "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-speech"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9eb609f9d2a25e0f8b76954f3acaa58348ce2a91285fe867643b2224ac4d263"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-avf-audio",
  "objc2-foundation",
 ]
 

@@ -39,6 +39,11 @@ export interface VoiceFallbackPrompt {
   canUseSystemSpeech: boolean;
 }
 
+export interface TalkingOptions {
+  saidMs: number;
+  onSilence: () => void;
+}
+
 export interface ReadySpeechModel {
   machineId: string;
   machineName: string;
@@ -171,6 +176,8 @@ export function createVoiceInput(input: {
   let place = { from: 0, to: 0 };
   let before: { doc: RichNodeJSON; from: number; to: number } | null = null;
   let lead = "";
+  let talking: TalkingOptions | null = null;
+  let echoFree = false;
   let size = 0;
 
   const docSize = () => input.editor.characters("nodeSize");
@@ -187,6 +194,18 @@ export function createVoiceInput(input: {
     waveTimer = undefined;
     clearInterval(takeTimer);
     takeTimer = undefined;
+    if (!echoFree) Microphone.rest();
+  };
+
+  const openMicrophone = () => {
+    if (echoFree) return true;
+    echoFree = talking !== null && Microphone.listen(true);
+    return echoFree || Microphone.listen(false);
+  };
+
+  const hangUp = () => {
+    if (!echoFree) return;
+    echoFree = false;
     Microphone.rest();
   };
 
@@ -263,7 +282,7 @@ export function createVoiceInput(input: {
     mine.on("start", () => {
       if (session !== mine) return;
       if (untracked(phase) === "asking") phase.set("listening");
-      Microphone.listen();
+      openMicrophone();
       startHearing(Microphone.level);
       countSeconds();
     });
@@ -274,8 +293,10 @@ export function createVoiceInput(input: {
     });
     mine.on("end", ({ error }) => {
       if (session !== mine) return;
-      close(!error);
-      if (error) input.onProblem(voiceProblem(error));
+      const quiet = error === "no-speech" ? talking?.onSilence : undefined;
+      close(!error || quiet !== undefined);
+      if (quiet) quiet();
+      else if (error) input.onProblem(voiceProblem(error));
     });
   };
 
@@ -316,7 +337,7 @@ export function createVoiceInput(input: {
   };
 
   const startRunnerSpeech = async (host: HostConfig, teamId: string, chosen: ReadySpeechModel) => {
-    if (!Microphone.listen()) return input.onProblem(voiceProblem("audio-capture"));
+    if (!openMicrophone()) return input.onProblem(voiceProblem("audio-capture"));
     fallback.set(null);
     pendingSendAfterEnd = null;
     runnerActive = true;
@@ -390,8 +411,10 @@ export function createVoiceInput(input: {
     takeTimer = setInterval(sendHeard, TAKE_MS);
   };
 
-  const withMicrophone = (begin: () => void) => () => {
+  const withMicrophone = (begin: () => void) => (options?: TalkingOptions) => {
     if (session || runnerActive) return;
+    talking = options ?? null;
+    if (talking && echoFree) Microphone.keep(talking.saidMs);
     if (!Microphone.present()) return input.onProblem(voiceProblem("audio-capture"));
     if (!Microphone.allowed()) return input.onProblem(voiceProblem("not-allowed"));
     begin();
@@ -475,13 +498,17 @@ export function createVoiceInput(input: {
     partialTentative,
     available: () => systemAvailable() || modelInUse() !== null,
     active: () => phase() !== "off",
-    start,
+    start: (options?: TalkingOptions) => start(options),
     finish,
     finishAndSend,
     cancel,
     leave,
     consumeLastVoiceText,
-    useSystemSpeech: withMicrophone(startSystemSpeech),
+    useSystemSpeech: () => withMicrophone(startSystemSpeech)(),
+    hearsOverSpeaker: () => echoFree,
+    level: () => (echoFree ? Microphone.level() : 0),
+    mute: (muted: boolean) => Microphone.mute(muted),
+    hangUp,
     dismissFallback: () => fallback.set(null),
     toggle: () => (session || runnerActive ? finish() : start()),
   };
