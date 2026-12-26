@@ -124,7 +124,7 @@ test("ChatGPT browser OAuth launches start URL and refreshes accounts and bootst
 
   await app.waitFor("account-login-outcome");
   expect(app.openedUrls()).toEqual(["https://auth.openai.com/oauth/authorize?state=codex1"]);
-  expect(app.texts().join(" ")).toContain("dev@openai.test");
+  await app.waitFor("dev@openai.test 已添加");
   expect(bootstrapCalls).toBeGreaterThan(bootstrapBefore);
 });
 
@@ -192,7 +192,7 @@ test("xAI browser OAuth sits alongside API key entry, launches URL, and refreshe
 
   await app.waitFor("account-login-outcome");
   expect(app.openedUrls()).toEqual(["https://accounts.x.ai/device?code=XAI-99"]);
-  expect(app.texts().join(" ")).toContain("grok@x.test");
+  await app.waitFor("grok@x.test 已添加");
   expect(bootstrapCalls).toBeGreaterThan(bootstrapBefore);
 });
 

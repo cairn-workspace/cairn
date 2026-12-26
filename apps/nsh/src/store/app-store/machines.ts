@@ -3,9 +3,10 @@ import { homedir } from "os";
 import { run as runProcess } from "process";
 import { getLocale, t } from "../../i18n";
 import { resolveLocalMachineId } from "../../lib/local-machine-id";
-import { pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
+import { accountDisplay, pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
+import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/records/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
@@ -189,13 +190,14 @@ export interface AccountLogin {
   loginId?: string;
   heldBefore: readonly string[];
   checkingCode?: boolean;
-  outcome?: { kind: "added" | "already-there" | "signed-in-again"; account: MachineAccountEntry | null };
+  outcome?: { kind: "added" | "already-there" | "signed-in-again"; name: string | null };
   status: AccountLoginStatus;
 }
 
 type LoginTarget = Pick<AccountLogin, "hostId" | "hostName" | "vendor" | "window" | "mode" | "accountId" | "label">;
 
 export const accountLogin = signal<AccountLogin | null>(null);
+export const quotaPending = signal<ReadonlySet<string>>(new Set());
 export const importingAccounts = signal(false);
 
 export async function importDetectedAccounts(
@@ -333,6 +335,21 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
     }
     const current = accountLogin();
     if (current?.loginId !== loginId) return;
+    if (status.state === "completed") {
+      const { accountId } = status;
+      const again = accountId ? accountsHeld(hostId, vendor).find((a) => a.id === accountId) : undefined;
+      const kind = current.accountId
+        ? "signed-in-again"
+        : accountId && current.heldBefore.includes(accountId)
+          ? "already-there"
+          : "added";
+      const told = status.identity && idOfAccountIdIdentity(status.identity) === null ? status.identity : null;
+      const name = told ?? (again ? accountDisplay(again, vendor).primary : null);
+      accountLogin.set({ ...current, status, checkingCode: false, outcome: { kind, name } });
+      if (accountId) await followNewAccount(host, teamId, hostId, vendor, accountId, loginId);
+      else await refreshAccounts(hostId);
+      return;
+    }
     accountLogin.set({ ...current, status, checkingCode: current.checkingCode && status.state === "enter-code" });
     if (status.url && status.url !== opened) {
       opened = status.url;
@@ -343,40 +360,40 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
       accountLogin.set(null);
       return;
     }
-    if (status.state === "completed") {
-      const account = status.accountId ? await waitForAccount(host, teamId, hostId, vendor, status.accountId, loginId) : null;
-      await refreshAccounts(hostId);
-      accountLogin.update((prev) => {
-        if (prev?.loginId !== loginId) return prev;
-        const kind = prev.accountId
-          ? "signed-in-again"
-          : status.accountId && prev.heldBefore.includes(status.accountId)
-            ? "already-there"
-            : "added";
-        return { ...prev, outcome: { kind, account } };
-      });
-      return;
-    }
     await new Promise((resolve) => setTimeout(resolve, ACCOUNT_LOGIN_POLL_MS));
   }
 }
 
-async function waitForAccount(
+async function followNewAccount(
   host: HostConfig,
   teamId: string,
   hostId: string,
   vendor: string,
   accountId: string,
   loginId: string,
-): Promise<MachineAccountEntry | null> {
+) {
+  const waits = !isAccountVendor(vendor) || accountVendorReportsQuota(vendor);
+  if (waits) quotaPending.update((ids) => new Set([...ids, accountId]));
   const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline && accountLogin()?.loginId === loginId) {
-    const accounts = await fetchHostAccounts(host, teamId, hostId);
-    const account = accounts?.[vendor]?.accounts.find((a) => a.id === accountId);
-    if (account) return account;
-    await new Promise((resolve) => setTimeout(resolve, ACCOUNT_LOGIN_POLL_MS));
+  try {
+    for (;;) {
+      const accounts = await fetchHostAccounts(host, teamId, hostId).catch(() => null);
+      const account = accounts?.[vendor]?.accounts.find((a) => a.id === accountId);
+      if (account) {
+        await refreshAccounts(hostId);
+        const name = accountDisplay(account, vendor).primary;
+        const shown = accountLogin();
+        if (shown?.loginId === loginId && shown.outcome && !shown.outcome.name) {
+          accountLogin.set({ ...shown, outcome: { kind: shown.outcome.kind, name } });
+        }
+        if (!waits || account.usage || account.state !== "signed-in") return;
+      }
+      if (Date.now() >= deadline) return;
+      await new Promise((resolve) => setTimeout(resolve, ACCOUNT_LOGIN_POLL_MS));
+    }
+  } finally {
+    quotaPending.update((ids) => new Set([...ids].filter((id) => id !== accountId)));
   }
-  return null;
 }
 
 export async function sendAccountLoginCode(code: string) {
