@@ -517,6 +517,7 @@ describe('cairn-eval CLI', () => {
     expect(behaviorInv.args).toContain('c1,c2');
     expect(behaviorInv.env.CAIRN_BEHAVIOR_MODEL).toBe('primary/m1');
     expect(behaviorInv.env.CAIRN_BEHAVIOR_FALLBACK_MODELS).toBe('fallback/m2');
+    expect(behaviorInv.timeoutMs).toBe(90 * 60_000);
 
     const behaviorNoFallback = buildBehaviorInvocation({
       split: 'dev',
@@ -528,6 +529,7 @@ describe('cairn-eval CLI', () => {
       baseEnv: {},
     });
     expect(behaviorNoFallback.env.CAIRN_BEHAVIOR_FALLBACK_MODELS).toBe('');
+    expect(behaviorNoFallback.timeoutMs).toBe(60 * 60_000);
 
     const memoryInv = buildSimpleSuiteInvocation({
       suiteName: 'memory',

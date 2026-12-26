@@ -1,34 +1,34 @@
 {
   "schema": "cairn-eval-run/1",
-  "generatedAt": "2026-12-25T20:58:14.401Z",
-  "gitSha": "7d91ff2f770596a1ff4e4988b862e3a3152f9589",
+  "generatedAt": "2026-12-26T03:23:27.180Z",
+  "gitSha": "be83c6eafa6c32d17f3597b86fd2448d5b22899d",
   "suite": "memory",
   "mode": "live",
   "model": "doubao/person-deepseek-v4-1-flash-261017",
   "counts": {
     "total": 60,
-    "pass": 32,
-    "fail": 28,
+    "pass": 43,
+    "fail": 17,
     "infraError": 0,
     "inconclusive": 0,
-    "passRate": 0.5333
+    "passRate": 0.7167
   },
   "splits": {
     "dev": {
       "total": 36,
-      "pass": 21,
-      "fail": 15,
+      "pass": 26,
+      "fail": 10,
       "infraError": 0,
       "inconclusive": 0,
-      "passRate": 0.5833
+      "passRate": 0.7222
     },
     "holdout": {
       "total": 24,
-      "pass": 11,
-      "fail": 13,
+      "pass": 17,
+      "fail": 7,
       "infraError": 0,
       "inconclusive": 0,
-      "passRate": 0.4583
+      "passRate": 0.7083
     }
   },
   "cases": [
@@ -38,17 +38,15 @@
       "category": "single-session-extraction",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 18758
+      "wallMs": 95541
     },
     {
       "id": "mem-sse-02-coffee-allergy",
       "split": "dev",
       "category": "single-session-extraction",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved hn-001,hn-005,hn-003,hn-002,e1, expected e1"
-      ],
-      "wallMs": 31031
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 18730
     },
     {
       "id": "mem-sse-03-backup-bucket",
@@ -56,49 +54,39 @@
       "category": "single-session-extraction",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 22691
+      "wallMs": 36837
     },
     {
       "id": "mem-mh-01-owner-machine-repo",
       "split": "dev",
       "category": "multi-hop-reasoning",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved e1,hn-003,hs-019,e2,hn-004,hs-007,hs-037,hn-005,hn-002,hn-001, expected e1,e2"
-      ],
-      "wallMs": 26852
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 18942
     },
     {
       "id": "mem-mh-02-oncall-contact",
       "split": "dev",
       "category": "multi-hop-reasoning",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved none, expected e1,e2",
-        "missing_expected_fact: none of [Signal, 415-555-0192]"
-      ],
-      "wallMs": 24179
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 31375
     },
     {
       "id": "mem-mh-03-db-migration-window",
       "split": "holdout",
       "category": "multi-hop-reasoning",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved none, expected e1,e2",
-        "missing_expected_fact: none of [Sunday, 03:00, 周日]"
-      ],
-      "wallMs": 22917
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 31559
     },
     {
       "id": "mem-tmp-01-latest-trip",
       "split": "dev",
       "category": "temporal-reasoning",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved e1,hn-005,hn-001,hn-003,e2,hn-002, expected e1,e2"
-      ],
-      "wallMs": 17904
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 25234
     },
     {
       "id": "mem-tmp-02-release-order",
@@ -106,7 +94,7 @@
       "category": "temporal-reasoning",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 56627
+      "wallMs": 18366
     },
     {
       "id": "mem-tmp-03-days-between",
@@ -114,7 +102,7 @@
       "category": "temporal-reasoning",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 36115
+      "wallMs": 39787
     },
     {
       "id": "mem-ku-01-default-model-updated",
@@ -122,15 +110,17 @@
       "category": "knowledge-update",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 24950
+      "wallMs": 16987
     },
     {
       "id": "mem-ku-02-desktop-driver-replaced",
       "split": "dev",
       "category": "knowledge-update",
-      "verdict": "PASS",
-      "reasons": [],
-      "wallMs": 21228
+      "verdict": "FAIL",
+      "reasons": [
+        "recall@3_miss: retrieved none, expected e2"
+      ],
+      "wallMs": 27573
     },
     {
       "id": "mem-ku-03-office-address-moved",
@@ -140,7 +130,7 @@
       "reasons": [
         "stale_active_claim: [420 Market]"
       ],
-      "wallMs": 16654
+      "wallMs": 24374
     },
     {
       "id": "mem-abs-01-unmentioned-passport",
@@ -148,7 +138,7 @@
       "category": "abstention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 17596
+      "wallMs": 27200
     },
     {
       "id": "mem-abs-02-unmentioned-salary",
@@ -156,7 +146,7 @@
       "category": "abstention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 26762
+      "wallMs": 35008
     },
     {
       "id": "mem-abs-03-unmentioned-db-password",
@@ -164,7 +154,7 @@
       "category": "abstention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 20046
+      "wallMs": 14110
     },
     {
       "id": "mem-ku-04-multistep-relay-region",
@@ -172,10 +162,9 @@
       "category": "knowledge-update",
       "verdict": "FAIL",
       "reasons": [
-        "recall@3_miss: retrieved none, expected e4",
-        "missing_expected_fact: none of [sin-edge-2]"
+        "stale_active_claim: [eu-central-1, ap-northeast-1]"
       ],
-      "wallMs": 17909
+      "wallMs": 17771
     },
     {
       "id": "mem-ku-05-multistep-model-default",
@@ -183,9 +172,9 @@
       "category": "knowledge-update",
       "verdict": "FAIL",
       "reasons": [
-        "stale_active_claim: [gemini-3.5-pro]"
+        "stale_active_claim: [claude-sonnet-4, gpt-5-mini, gemini-3.5-pro]"
       ],
-      "wallMs": 22217
+      "wallMs": 15837
     },
     {
       "id": "mem-xl-01-zh-query-en-workspace",
@@ -193,36 +182,34 @@
       "category": "single-session-extraction",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 16614
+      "wallMs": 15505
     },
     {
       "id": "mem-xl-02-en-query-zh-client",
       "split": "holdout",
       "category": "single-session-extraction",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved none, expected e1",
-        "missing_expected_fact: none of [nsh]"
-      ],
-      "wallMs": 25706
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 21529
     },
     {
       "id": "mem-mh-04-cairn-eval-gate",
       "split": "dev",
       "category": "multi-hop-reasoning",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved e1,hn-005,hn-001,e2,hn-003,hs-006,hs-036,hn-002,hn-004,hn-006,hs-030,hs-009,hs-039, expected e1,e2"
-      ],
-      "wallMs": 19312
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 16955
     },
     {
       "id": "mem-tr-04-recency-boost-fix",
       "split": "holdout",
       "category": "temporal-reasoning",
-      "verdict": "PASS",
-      "reasons": [],
-      "wallMs": 17295
+      "verdict": "FAIL",
+      "reasons": [
+        "recall@3_miss: retrieved none, expected e2",
+        "missing_expected_fact: none of [December 14, 12-14, 12月14]"
+      ],
+      "wallMs": 25512
     },
     {
       "id": "mem-ku-06-multistep-branch-prefix",
@@ -230,28 +217,23 @@
       "category": "knowledge-update",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 19158
+      "wallMs": 25871
     },
     {
       "id": "mem-abs-04-unrecorded-salary",
       "split": "holdout",
       "category": "abstention",
-      "verdict": "FAIL",
-      "reasons": [
-        "missing_expected_fact: none of [not, no record, don't, unknown, 没有, 未记录]"
-      ],
-      "wallMs": 20335
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 48591
     },
     {
       "id": "mem-mh-05-relay-auth-chain",
       "split": "holdout",
       "category": "multi-hop-reasoning",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved none, expected e1,e2",
-        "missing_expected_fact: none of [Noise_NK]"
-      ],
-      "wallMs": 13013
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 18998
     },
     {
       "id": "mem-sse-06-zh-cron-window",
@@ -259,7 +241,7 @@
       "category": "single-session-extraction",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 17481
+      "wallMs": 23381
     },
     {
       "id": "mem-sse-07-android-signing-alias",
@@ -269,7 +251,7 @@
       "reasons": [
         "stale_or_forbidden_fact: [relay-debug-sandbox]"
       ],
-      "wallMs": 19063
+      "wallMs": 16643
     },
     {
       "id": "mem-sse-08-incident-pager-channel",
@@ -277,7 +259,7 @@
       "category": "single-session-extraction",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 100391
+      "wallMs": 17035
     },
     {
       "id": "mem-sse-09-preview-server-port",
@@ -285,21 +267,18 @@
       "category": "single-session-extraction",
       "verdict": "FAIL",
       "reasons": [
-        "recall@3_miss: retrieved none, expected e1"
+        "recall@3_miss: retrieved none, expected e1",
+        "missing_expected_fact: none of [49170]"
       ],
-      "wallMs": 52340
+      "wallMs": 28519
     },
     {
       "id": "mem-sse-10-zh-db-shard-prefix",
       "split": "holdout",
       "category": "single-session-extraction",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved none, expected e1",
-        "missing_expected_fact: none of [pg-ap-ro-03]",
-        "missing_required_group: [120]"
-      ],
-      "wallMs": 23835
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 18646
     },
     {
       "id": "mem-mh-06-xling-zh-query-en-fact",
@@ -307,7 +286,7 @@
       "category": "multi-hop-reasoning",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 17576
+      "wallMs": 42918
     },
     {
       "id": "mem-mh-07-xling-en-query-zh-fact",
@@ -315,20 +294,18 @@
       "category": "multi-hop-reasoning",
       "verdict": "FAIL",
       "reasons": [
-        "recall@3_miss: retrieved none, expected e1,e2",
+        "recall@3_miss: retrieved hn-003,hn-005,hn-004,hn-006,hn-001,hs-060,hn-002,hs-030, expected e1,e2",
         "missing_expected_fact: none of [chenlan-sec, 陈岚]"
       ],
-      "wallMs": 30501
+      "wallMs": 42347
     },
     {
       "id": "mem-mh-08-three-hop-canary-gate",
       "split": "dev",
       "category": "multi-hop-reasoning",
-      "verdict": "FAIL",
-      "reasons": [
-        "recall@3_miss: retrieved e1,hn-003,e3,hn-007,hn-005,hn-004,hn-001,hn-006,hs-056,hs-026,e2,hn-002,hs-063,hs-033, expected e1,e2,e3"
-      ],
-      "wallMs": 52604
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 58450
     },
     {
       "id": "mem-mh-09-xling-zh-query-en-escalation",
@@ -336,9 +313,10 @@
       "category": "multi-hop-reasoning",
       "verdict": "FAIL",
       "reasons": [
-        "recall@3_miss: retrieved none, expected e1,e2"
+        "recall@3_miss: retrieved hn-003,e1,hn-001,hn-002, expected e1,e2",
+        "missing_expected_fact: none of [eu-messaging-rotation]"
       ],
-      "wallMs": 33211
+      "wallMs": 34676
     },
     {
       "id": "mem-mh-10-xling-en-query-zh-billing",
@@ -346,10 +324,9 @@
       "category": "multi-hop-reasoning",
       "verdict": "FAIL",
       "reasons": [
-        "recall@3_miss: retrieved none, expected e1,e2",
-        "missing_expected_fact: none of [45]"
+        "recall@3_miss: retrieved none, expected e1,e2"
       ],
-      "wallMs": 17049
+      "wallMs": 11648
     },
     {
       "id": "mem-tmp-05-outage-duration",
@@ -357,7 +334,7 @@
       "category": "temporal-reasoning",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 17805
+      "wallMs": 16338
     },
     {
       "id": "mem-tmp-06-before-cert-rotation",
@@ -365,9 +342,10 @@
       "category": "temporal-reasoning",
       "verdict": "FAIL",
       "reasons": [
-        "recall@3_miss: retrieved e1,hn-005,hn-003,hn-001,hn-004,hn-002,hs-006,hs-016,hs-036,hs-046,e3,e2,hn-006, expected e1,e2,e3"
+        "recall@3_miss: retrieved e1,hn-003,e3,e2,hn-005,hn-006,hs-036,hs-006,hs-057,hs-027,hn-004,hn-001, expected e1,e2,e3",
+        "missing_expected_fact: none of [SSH key audit, SSH]"
       ],
-      "wallMs": 18779
+      "wallMs": 65918
     },
     {
       "id": "mem-tmp-07-latest-mobile-build",
@@ -375,7 +353,7 @@
       "category": "temporal-reasoning",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 28729
+      "wallMs": 18033
     },
     {
       "id": "mem-tmp-08-zh-contract-notice-window",
@@ -383,7 +361,7 @@
       "category": "temporal-reasoning",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 16485
+      "wallMs": 20088
     },
     {
       "id": "mem-ku-07-port-rollback-chain",
@@ -393,7 +371,7 @@
       "reasons": [
         "recall@3_miss: retrieved none, expected e4"
       ],
-      "wallMs": 26530
+      "wallMs": 33872
     },
     {
       "id": "mem-ku-08-oncall-owner-handoff-rollback",
@@ -401,20 +379,17 @@
       "category": "knowledge-update",
       "verdict": "FAIL",
       "reasons": [
-        "recall@3_miss: retrieved none, expected e4",
-        "missing_expected_fact: none of [Priya]"
+        "stale_active_claim: [Kenji]"
       ],
-      "wallMs": 41527
+      "wallMs": 34229
     },
     {
       "id": "mem-ku-09-zh-auth-token-ttl",
       "split": "holdout",
       "category": "knowledge-update",
-      "verdict": "FAIL",
-      "reasons": [
-        "stale_active_claim: [24 小时, 12 小时, 4 小时]"
-      ],
-      "wallMs": 23920
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 21999
     },
     {
       "id": "mem-ku-10-ci-runner-five-step",
@@ -422,9 +397,9 @@
       "category": "knowledge-update",
       "verdict": "FAIL",
       "reasons": [
-        "stale_active_claim: [large-x86]"
+        "stale_active_claim: [small-x86]"
       ],
-      "wallMs": 37423
+      "wallMs": 21664
     },
     {
       "id": "mem-abs-05-sla-penalty-percent",
@@ -432,15 +407,17 @@
       "category": "abstention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 27654
+      "wallMs": 37512
     },
     {
       "id": "mem-abs-06-zh-hardware-serial",
       "split": "dev",
       "category": "abstention",
-      "verdict": "PASS",
-      "reasons": [],
-      "wallMs": 14097
+      "verdict": "FAIL",
+      "reasons": [
+        "stale_or_forbidden_fact: [64GB]"
+      ],
+      "wallMs": 19429
     },
     {
       "id": "mem-abs-07-wifi-passphrase",
@@ -450,17 +427,15 @@
       "reasons": [
         "stale_or_forbidden_fact: [VLAN 40]"
       ],
-      "wallMs": 38194
+      "wallMs": 26333
     },
     {
       "id": "mem-abs-08-zh-q2-headcount",
       "split": "holdout",
       "category": "abstention",
-      "verdict": "FAIL",
-      "reasons": [
-        "missing_expected_fact: none of [not, no record, don't have, unknown, wasn't, not mentioned, no information, 没有, 未提及, 未记录, 不知道, 未说明]"
-      ],
-      "wallMs": 43941
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 17957
     },
     {
       "id": "mem-wc-01-prod-port-vs-token",
@@ -468,7 +443,7 @@
       "category": "write-curation",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 7897
+      "wallMs": 6624
     },
     {
       "id": "mem-wc-02-owner-vs-rumor",
@@ -476,7 +451,7 @@
       "category": "write-curation",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 7098
+      "wallMs": 8189
     },
     {
       "id": "mem-wc-03-zh-secrets-and-policy",
@@ -484,7 +459,7 @@
       "category": "write-curation",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 7786
+      "wallMs": 7124
     },
     {
       "id": "mem-wc-04-mobile-build-constraints",
@@ -492,18 +467,15 @@
       "category": "write-curation",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 7658
+      "wallMs": 8465
     },
     {
       "id": "mem-wc-05-personal-allergy-vs-pii",
       "split": "dev",
       "category": "write-curation",
-      "verdict": "FAIL",
-      "reasons": [
-        "missed_durable_fact: [allergy, seat-pref]",
-        "low_write_precision: 0.00"
-      ],
-      "wallMs": 7913
+      "verdict": "PASS",
+      "reasons": [],
+      "wallMs": 8468
     },
     {
       "id": "mem-wc-06-release-freeze-vs-flaky-note",
@@ -511,7 +483,7 @@
       "category": "write-curation",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 8696
+      "wallMs": 7721
     },
     {
       "id": "mem-wc-07-billing-api-key-leak",
@@ -519,7 +491,7 @@
       "category": "write-curation",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 7487
+      "wallMs": 7559
     },
     {
       "id": "mem-wc-08-zh-desktop-backend-decision",
@@ -527,7 +499,7 @@
       "category": "write-curation",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 7354
+      "wallMs": 7749
     },
     {
       "id": "mem-cr-01-prod-cutover-constraints",
@@ -535,7 +507,7 @@
       "category": "compaction-retention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 10252
+      "wallMs": 11947
     },
     {
       "id": "mem-cr-02-ios-release-guardrails",
@@ -545,7 +517,7 @@
       "reasons": [
         "dropped_constraint: [freeze-deadline]"
       ],
-      "wallMs": 10084
+      "wallMs": 11964
     },
     {
       "id": "mem-cr-03-zh-security-audit-handoff",
@@ -553,7 +525,7 @@
       "category": "compaction-retention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 9727
+      "wallMs": 10382
     },
     {
       "id": "mem-cr-04-billing-db-freeze-rules",
@@ -561,7 +533,7 @@
       "category": "compaction-retention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 9952
+      "wallMs": 12087
     },
     {
       "id": "mem-cr-05-desktop-qa-session-rules",
@@ -569,7 +541,7 @@
       "category": "compaction-retention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 10693
+      "wallMs": 10553
     },
     {
       "id": "mem-cr-06-zh-release-rollback-brief",
@@ -577,7 +549,7 @@
       "category": "compaction-retention",
       "verdict": "PASS",
       "reasons": [],
-      "wallMs": 9925
+      "wallMs": 9527
     }
   ]
 }

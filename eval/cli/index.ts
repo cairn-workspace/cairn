@@ -809,7 +809,7 @@ export function buildBehaviorInvocation(opts: {
   ids?: string[];
   tmpOut: string;
   baseEnv?: NodeJS.ProcessEnv;
-}): { args: string[]; env: NodeJS.ProcessEnv } {
+}): { args: string[]; env: NodeJS.ProcessEnv; timeoutMs: number } {
   const evalRoot = opts.evalRoot ?? EVAL_ROOT;
   const args = [
     '--import',
@@ -838,6 +838,7 @@ export function buildBehaviorInvocation(opts: {
       CAIRN_BEHAVIOR_MODEL: opts.model,
       CAIRN_BEHAVIOR_FALLBACK_MODELS: fallbackValue,
     },
+    timeoutMs: Math.max(60, opts.repeats * 45) * 60_000,
   };
 }
 
@@ -891,7 +892,7 @@ function runBehaviorViaSubprocess(opts: {
   const r = spawnSync('node', invocation.args, {
     cwd: REPO_ROOT,
     encoding: 'utf8',
-    timeout: Math.max(25, opts.repeats * 20) * 60_000,
+    timeout: invocation.timeoutMs,
     stdio: ['ignore', 'inherit', 'inherit'],
     env: invocation.env,
   });
