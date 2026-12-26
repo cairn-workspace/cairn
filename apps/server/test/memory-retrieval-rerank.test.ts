@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';
 import { reconcileMemoryFts, searchMemoryFts } from '../src/services/memory/memory-index.js';
+import { isNonAuthoritativeMemoryDoc } from '../src/services/memory/memory-stale-rules.js';
 import { executeMemorySearchTool } from '../src/services/memory/memory-tools-vnext.js';
 
 const tempDirs: string[] = [];
@@ -153,5 +154,54 @@ describe('memory retrieval rerank and bi-temporal search metadata', () => {
     expect(empty.results).toHaveLength(0);
     expect(typeof empty.hint).toBe('string');
     expect(empty.hint?.length).toBeGreaterThan(10);
+  });
+
+  test('demotes QA mirror, decoy, shadow benchmark, and test fixture notes unless explicitly queried', () => {
+    const decoyText =
+      '# Decoy\n\nQA mirror note (2026-11-02): cobalt push in canary-west uses decoy listener 7880 owned by Taro.\n';
+    expect(
+      isNonAuthoritativeMemoryDoc(decoyText, 'Which rotation schedule handles Cobalt outages?'),
+    ).toBe(true);
+    expect(
+      isNonAuthoritativeMemoryDoc(decoyText, 'What listener does the canary QA mirror use?'),
+    ).toBe(false);
+
+    const dataDir = makeTempDir();
+    const db = openMemoryDb();
+    const scope = { teamId: 'team-1' };
+    writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope,
+        relPath: 'memory/hn-003.md',
+        content: decoyText,
+        createOnly: true,
+        actor: 'coordinator',
+      },
+    );
+    writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope,
+        relPath: 'memory/prod-cobalt.md',
+        content:
+          '# Cobalt Service\n\nService Cobalt handles all mobile push notifications for Europe.\n',
+        createOnly: true,
+        actor: 'coordinator',
+      },
+    );
+
+    reconcileMemoryFts(db, dataDir, { teamId: 'team-1' });
+    const prodSearch = searchMemoryFts(db, {
+      teamId: 'team-1',
+      query: 'Cobalt push notifications',
+    });
+    expect(prodSearch.hits[0]?.relPath).toBe('memory/prod-cobalt.md');
+
+    const canarySearch = searchMemoryFts(db, {
+      teamId: 'team-1',
+      query: 'canary-west decoy listener Cobalt',
+    });
+    expect(canarySearch.hits[0]?.relPath).toBe('memory/hn-003.md');
   });
 });

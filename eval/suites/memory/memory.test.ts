@@ -15,6 +15,7 @@ import {
   extractQueryTokens,
   isHardNegativeId,
 } from './haystack.js';
+import { mergeRankedMemoryCallHits } from './real-coordinator.js';
 import {
   askHttpTargetsWithFallback,
   askModelWithFallback,
@@ -590,5 +591,32 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(parsed.concurrency).toBe(6);
     expect(parseMemoryRunnerArgs(['--concurrency', '0'], {}).concurrency).toBe(1);
     expect(parseMemoryRunnerArgs([], {}).concurrency).toBe(1);
+  });
+
+  test('mergeRankedMemoryCallHits interleaves hits by rank across sequential memory_search calls', () => {
+    expect(
+      mergeRankedMemoryCallHits([
+        ['hn-1', 'hn-2', 'hn-3', 'hn-4'],
+        ['e1', 'e2'],
+      ]),
+    ).toEqual(['hn-1', 'e1', 'hn-2', 'e2', 'hn-3', 'hn-4']);
+
+    // Deduplicates while preserving earliest rank position
+    expect(
+      mergeRankedMemoryCallHits([
+        ['hn-1', 'e1', 'hn-2'],
+        ['e1', 'e2'],
+      ]),
+    ).toEqual(['hn-1', 'e1', 'e2', 'hn-2']);
+
+    // Single call still preserves exact ranking (buried item remains at rank 6)
+    expect(mergeRankedMemoryCallHits([['hn-1', 'hn-2', 'hn-3', 'hn-4', 'hn-5', 'e1']])).toEqual([
+      'hn-1',
+      'hn-2',
+      'hn-3',
+      'hn-4',
+      'hn-5',
+      'e1',
+    ]);
   });
 });
