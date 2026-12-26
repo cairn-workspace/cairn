@@ -16,6 +16,7 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { formatTurnPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
 import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
@@ -597,5 +598,21 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     const text = formatWorkerArtifactCheckLines(result).join('\n');
     expect(text).not.toContain('sk-ant-api03-1234567890abcdefghijklmnop');
     expect(text).not.toContain('desktop[1]\nfake.png');
+  });
+
+  test('automation_wake requires live read-only tool verification before <noop/> (#7456)', () => {
+    const prompt = formatTurnPrompt({
+      teamId: 'team-1',
+      threadId: 'thread-1',
+      kind: 'automation_wake',
+      prompt: '巡检团队当前任务与机器状态',
+    });
+    expect(prompt).toContain('[automation_wake]');
+    expect(prompt).toContain('reply with exact `<noop/>`');
+    expect(prompt).toContain('declarative sentences');
+    expect(prompt).toContain('list_tasks');
+    expect(prompt).toContain('inspect_task');
+    expect(prompt).toContain('list_machines');
+    expect(prompt).toMatch(/verify live state before deciding to stay silent/i);
   });
 });
