@@ -55,18 +55,6 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `architecture/15-contributor-engineering-guide.md` — local setup, test taxonomy, CI gate/ratchet catalog, landing, and post-deploy checks
 - `architecture/16-agent-settings-control-plane.md` — `CAIRN_API_OPS` `agentPolicy` SSOT, 4 permission groups, 3-tier risk isolation, and Prompt-Cache-safe runtime context
 
-### Architecture Decision Records (`adr/`)
-
-- `adr/0001-git-worktree-and-cow-over-layerfs.md` — stay on git worktrees + CoW instead of LayerFS
-- `adr/0002-single-oar-runtime-boundary.md` — isolate `@botiverse/oar` behind one runtime seam
-- `adr/0003-sqlite-wal-single-control-plane.md` — SQLite WAL single control-plane database
-- `adr/0004-outbound-only-runner-websocket.md` — outbound-only Runner WebSocket protocol
-- `adr/0005-shared-single-source-of-truth.md` — `@cairn/shared` as the single source of truth
-- `adr/0006-native-nsh-client-and-local-first-host.md` — native `nsh` client and local-first host
-- `adr/0007-confirmed-merge-card-over-auto-ship.md` — commit-bound merge confirmation card over auto-ship
-- `adr/0008-formal-tla-and-ratchet-ci-gates.md` — TLA+ models and ratchet CI gates
-- `adr/0009-p2p-udp-hole-punching-with-443-relay-fallback.md` — P2P UDP hole-punching (`iroh` vs WebRTC ICE) with sub-second 443 WSS E2EE relay fallback
-
 ### Local module rules
 
 Architecture rules live next to the code they govern and are loaded automatically:

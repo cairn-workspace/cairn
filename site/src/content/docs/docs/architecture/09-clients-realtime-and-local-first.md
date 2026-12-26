@@ -48,6 +48,5 @@ The React SPA and Tauri wrapper have been retired in favor of `apps/nsh`.
 
 ## Related Decisions
 
-- [ADR-0006: Native nsh Client & Local-First Host Architecture](/docs/adr/0006-native-nsh-client-and-local-first-host/)
 - [01. System Overview & Deployment Topology](/docs/architecture/01-system-overview/)
 - [Tailscale mobile deployment guide](https://github.com/cairn-workspace/cairn/blob/main/docs/deploy/tailscale-mobile.md)

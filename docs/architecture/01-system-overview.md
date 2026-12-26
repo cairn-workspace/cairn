@@ -45,6 +45,3 @@ flowchart LR
 
 ## Related Decisions
 
-- [ADR-0003: SQLite WAL Single Control-Plane Database](../adr/0003-sqlite-wal-single-control-plane.md)
-- [ADR-0004: Outbound-Only Runner WebSocket Protocol](../adr/0004-outbound-only-runner-websocket.md)
-- [ADR-0006: Native nsh Client & Local-First Host Architecture](../adr/0006-native-nsh-client-and-local-first-host.md)

@@ -58,7 +58,6 @@ pnpm install --frozen-lockfile --ignore-scripts
 | `scripts/gates/file-lines-ratchet.mjs` | 1200 行大文件提醒（无基线 JSON） |
 | `scripts/gates/type-escape-ratchet.mjs` | 阻止新增不安全类型逃逸（基线见 `scripts/gates/type-escape-baseline.json`） |
 | `scripts/gates/public-content-gate.mjs` | 拦截 diff 与提交信息中的私有额度、内部 ID 与敏感信息 |
-| `scripts/gates/docs-path-gate.mjs` | 校验文档中所有反引号仓库路径、旧域名/仓库禁令、中英对等、自动同步与 `pele` Mermaid 语法 |
 | `scripts/gates/site-config-gate.test.mjs` | 锁定 `site/`、README 与部署流均源自 `packages/shared/src/data/site-config.json` |
 | `scripts/gates/nsh-surface-gate.test.mjs` | 守卫原生客户端界面契约 |
 | `scripts/gates/issue-ref-gate.mjs` | 强制 PR 关联跟踪 Issue |
@@ -73,11 +72,10 @@ pnpm install --frozen-lockfile --ignore-scripts
 1. **隔离工作树**：不在干净的主检出目录直接编辑；每个任务开独立分支与 worktree，合入后立即删除。
 2. **只走合并队列**：禁止直推 `main`，统一经 `node scripts/ops/landing/land.mjs` 排队合入（详见 `docs/ops/landing.md`）。
 3. **核对真实线上**：合入后执行 `node scripts/ops/verify/agent-passage.mjs health --target prod`（详见 `docs/ops/production-checks.md`），涉及 `site/` 改动需确认 `site-deploy.yml` 绿灯。
-4. **活文档同次更新**：修改 `docs/architecture/` 或 `docs/adr/` 后执行 `node scripts/docs/sync-site-architecture.mjs`，并同步补齐 `site/src/content/docs/zh-cn/` 对应中文页。
+4. **活文档同次更新**：修改 `docs/architecture/` 后执行 `node scripts/docs/sync-site-architecture.mjs`，并同步补齐 `site/src/content/docs/zh-cn/` 对应中文页。
 
 ## 相关文档
 
 - [01. 系统全景与部署拓扑](/zh-cn/docs/architecture/01-system-overview/)
 - [10. 安全边界、形式化验证与运维](/zh-cn/docs/architecture/10-security-verification-and-operations/)
 - [12. 协议契约、线协议 Schema 与性能预算](/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/)
-- [ADR-0005: @cairn/shared 单一真源](/zh-cn/docs/adr/0005-shared-single-source-of-truth/)

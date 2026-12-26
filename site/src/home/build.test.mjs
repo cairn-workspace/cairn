@@ -364,7 +364,7 @@ test('download split button avoids mouse-click focus ring and dialog header lays
   assert.ok(!template.includes('class="arrival"'));
 });
 
-test('homepage footer includes architecture and ADR links without duplicating sidebar groups', async () => {
+test('homepage footer includes architecture links without duplicating sidebar groups', async () => {
   const { manual } = await import('../lib/manual.mjs');
   for (const lang of ['en', 'zh']) {
     const data = manual(lang);
@@ -372,9 +372,7 @@ test('homepage footer includes architecture and ADR links without duplicating si
     const sidebarHrefs = data.groups.flatMap((g) => g.entries.map((e) => e.href));
     const prefix = lang === 'zh' ? '/zh-cn/' : '/';
     assert.ok(footerHrefs.includes(`${prefix}docs/architecture/`));
-    assert.ok(footerHrefs.includes(`${prefix}docs/adr/`));
     assert.ok(!sidebarHrefs.includes(`${prefix}docs/architecture/`));
-    assert.ok(!sidebarHrefs.includes(`${prefix}docs/adr/`));
   }
 });
 
@@ -383,9 +381,9 @@ test('docs sidebar collapses non-active groups except the first group', () => {
   assert.match(middleware, /collapsed:\s*groupIndex\s*!==\s*0\s*&&\s*!mappedEntries\.some/);
 });
 
-test('EditLink override points English architecture and ADR pages to docs/ source files', () => {
+test('EditLink override points English architecture pages to docs/ source files', () => {
   const editLink = readFileSync(join(SITE_ROOT, 'src/components/EditLink.astro'), 'utf8');
-  const pattern = /\/edit\/main\/site\/src\/content\/docs\/docs\/(architecture|adr)\/([^/]+)\.md$/;
+  const pattern = /\/edit\/main\/site\/src\/content\/docs\/docs\/(architecture)\/([^/]+)\.md$/;
   assert.ok(editLink.includes(pattern.source));
   assert.ok(editLink.includes("'/edit/main/docs/$1/$2.md'"));
   const repo = 'https://github.com/cairn-workspace/cairn/edit/main';
@@ -395,13 +393,6 @@ test('EditLink override points English architecture and ADR pages to docs/ sourc
       '/edit/main/docs/$1/$2.md',
     ),
     `${repo}/docs/architecture/01-system-overview.md`,
-  );
-  assert.equal(
-    `${repo}/site/src/content/docs/docs/adr/0001-git-worktree-and-cow-over-layerfs.md`.replace(
-      pattern,
-      '/edit/main/docs/$1/$2.md',
-    ),
-    `${repo}/docs/adr/0001-git-worktree-and-cow-over-layerfs.md`,
   );
   assert.equal(
     `${repo}/site/src/content/docs/zh-cn/docs/architecture/01-system-overview.md`.replace(

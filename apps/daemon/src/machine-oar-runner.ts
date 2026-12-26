@@ -1,7 +1,11 @@
 import { spawn as spawnChild } from 'node:child_process';
 import { join } from 'node:path';
 import type { FailureClass } from '@botiverse/oar';
-import { loadRepoInstructionBackfillPrompt, type OarStreamRecordPart } from '@cairn/oar-runtime';
+import {
+  extractObservedAccountQuota,
+  loadRepoInstructionBackfillPrompt,
+  type OarStreamRecordPart,
+} from '@cairn/oar-runtime';
 import {
   type BoundGitCredentials,
   gitReceiptStreamPayload,
@@ -42,6 +46,7 @@ import {
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
 import { createMobileBridge } from './mobile/mobile-bridge.js';
+import { mobileRuntime } from './mobile/mobile-runtime-adapters.js';
 import {
   formatOarGithubPrepareError,
   type OarSessionGitCredential,
@@ -56,7 +61,7 @@ import {
   repoMissingGitReceipt,
 } from './oar-git-receipt.js';
 import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
-import { RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
@@ -125,7 +130,9 @@ export async function connectOarMachineRunner(
   const { desktop, speech } = await loadOptionalRunnerCapabilities(options, () =>
     triggerPresenceIfConnected(),
   );
-  const mobileBridge = options.mobileBridge ?? createMobileBridge({ adapters: {} });
+  const mobileBridge =
+    options.mobileBridge ??
+    createMobileBridge({ adapters: mobileRuntime.createDefaultMobileAdapters() });
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
 
   const accounts =
@@ -191,6 +198,7 @@ export async function connectOarMachineRunner(
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);
+  const unwatchObservedAccounts = accounts.watchObserved(handlers.presentObservedAccounts);
 
   let runnerDisposeStarted = false;
   const activeShipsBySession = new Map<string, ActiveWorkspaceShipContext>();
@@ -280,12 +288,22 @@ export async function connectOarMachineRunner(
       return { at: Date.now(), kind: 'tool' as const, payload: gitReceiptStreamPayload(receipt) };
     };
     let sawFirstRecord = false;
+    const observedVendor =
+      event.runtime !== undefined && isRunnerAccountVendor(event.runtime) ? event.runtime : null;
     const observedCtx: typeof ctx = {
       ...ctx,
       append: async (input) => {
         const res = await ctx.append(input);
         if (input.records.length > 0) sawFirstRecord = true;
         return res;
+      },
+      onRawEvent: (record) => {
+        ctx.onRawEvent?.(record);
+        if (observedVendor === null || event.runtime === undefined) return;
+        const observed = extractObservedAccountQuota(event.runtime, record);
+        if (observed === null) return;
+        const targetAccountId = event.accountId ?? accounts.activeAccountId(observedVendor);
+        accounts.observeUsage(observedVendor, targetAccountId, observed);
       },
       reportStatus: (body) =>
         ctx.reportStatus({
@@ -621,7 +639,10 @@ export async function connectOarMachineRunner(
     stream,
     presence,
     provisionAbort,
-    unwatchAccounts,
+    unwatchAccounts: () => {
+      unwatchObservedAccounts();
+      unwatchAccounts();
+    },
     portAllocator,
     keepAwakeStop: () => keepAwake.stop(),
     ptySessions: handlers.ptySessions,

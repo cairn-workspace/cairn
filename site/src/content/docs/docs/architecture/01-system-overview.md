@@ -47,7 +47,3 @@ flowchart LR
 - **Single public brand configuration**: `packages/shared/src/data/site-config.json` drives URLs, repo slug, and analytics across `site`, `README.md`, and `.github/workflows/site-deploy.yml`.
 
 ## Related Decisions
-
-- [ADR-0003: SQLite WAL Single Control-Plane Database](/docs/adr/0003-sqlite-wal-single-control-plane/)
-- [ADR-0004: Outbound-Only Runner WebSocket Protocol](/docs/adr/0004-outbound-only-runner-websocket/)
-- [ADR-0006: Native nsh Client & Local-First Host Architecture](/docs/adr/0006-native-nsh-client-and-local-first-host/)

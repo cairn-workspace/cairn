@@ -130,4 +130,3 @@ flowchart LR
 - [02. Coordinator、任务与助手编排](/zh-cn/docs/architecture/02-coordinator-and-tasks/)
 - [04. 执行机 Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
 - [11. Agent ADE 架构对比](/zh-cn/docs/architecture/11-agent-ade-comparison/)
-- [ADR-0005: 以 @cairn/shared 作为单一真源](/zh-cn/docs/adr/0005-shared-single-source-of-truth/)

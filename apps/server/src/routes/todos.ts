@@ -43,6 +43,10 @@ import {
 import { listNeedsYou } from '../services/tasks/needs-you.js';
 import { orchestrateTodo } from '../services/tasks/orchestrate.js';
 import { PhaseTransitionError } from '../services/tasks/phase.js';
+import {
+  proxyTaskAppPreviewRequest,
+  resolveTaskAppPreviewTarget,
+} from '../services/tasks/task-app-preview.js';
 import { actOnTaskApp, readTaskAppOutput } from '../services/tasks/task-apps.js';
 import { moveTaskToMachine } from '../services/tasks/task-move.js';
 import { listTasks } from '../services/tasks/tasks.js';
@@ -280,6 +284,43 @@ export function createTodoRoutes(ctx: AppContext) {
     .get('/api/todos/:id/app/output', async (c) => {
       const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);
       return c.json(await readTaskAppOutput(ctx, row.id));
+    })
+    .get('/api/todos/:id/app/preview-target', (c) => {
+      const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);
+      c.header('cache-control', 'no-store');
+      return c.json(
+        resolveTaskAppPreviewTarget(ctx, {
+          teamId: ctx.team.id,
+          todoId: row.id,
+          viewerMachineId: c.req.query('viewerMachineId') || undefined,
+        }),
+      );
+    })
+    .all('/api/todos/:id/app/preview', (c) => {
+      const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);
+      return proxyTaskAppPreviewRequest(ctx, {
+        teamId: ctx.team.id,
+        todoId: row.id,
+        subpath: '/',
+        request: c.req.raw,
+      });
+    })
+    .all('/api/todos/:id/app/preview/*', (c) => {
+      const row = requireTeamTodo(ctx.db, c.req.param('id'), ctx.team.id);
+      const prefix = `/api/todos/${encodeURIComponent(row.id)}/app/preview`;
+      const rawPrefix = `/api/todos/${row.id}/app/preview`;
+      const pathname = new URL(c.req.url).pathname;
+      const subpath = pathname.startsWith(prefix)
+        ? pathname.slice(prefix.length) || '/'
+        : pathname.startsWith(rawPrefix)
+          ? pathname.slice(rawPrefix.length) || '/'
+          : '/';
+      return proxyTaskAppPreviewRequest(ctx, {
+        teamId: ctx.team.id,
+        todoId: row.id,
+        subpath,
+        request: c.req.raw,
+      });
     })
     .post('/api/todos/:id/archive', (c) => {
       const id = c.req.param('id');

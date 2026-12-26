@@ -10,7 +10,7 @@ const AWAY = { ...READY, machineId: "m2" };
 
 const REPORTED = [
   { id: "ask", role: "user", content: "做一个记账小本", createdAt: 1 },
-  { id: "report", role: "system", content: { kind: "thread-report", todoId: "t-merge", phase: "done", seqNum: 1, title: "做一个记账小应用" }, createdAt: 2 },
+  { id: "report", role: "system", content: JSON.stringify({ kind: "thread-report", todoId: "t-merge", phase: "done", seqNum: 1, title: "做一个记账小应用" }), createdAt: 2 },
   { id: "reply", role: "assistant", content: "记账小本做好了，可以直接试用。", createdAt: 3 },
 ];
 

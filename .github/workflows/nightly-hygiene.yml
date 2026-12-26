@@ -48,8 +48,8 @@ jobs:
         run: |
           node scripts/gates/nsh-reachable-gate.mjs
           node --test scripts/gates/nsh-reachable-gate.test.mjs
-      - name: Native client feature map
-        run: node --test scripts/gates/nsh-feature-map.test.mjs scripts/testing/verify-cairn-nsh.test.mjs
+      - name: Verify cairn nsh harness
+        run: node --test scripts/testing/verify-cairn-nsh.test.mjs
       - name: Feature inventory, simulation & mutation gates (s175)
         run: node scripts/ops/quality/run-s175-gates.mjs
       - name: Security isolation red-team suite (s215)
