@@ -133,6 +133,19 @@ describe('TaskApps', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
   });
 
+  test('two starts at once leave one app that keep still holds', async () => {
+    await manager.dispose();
+    manager = make({ idleMs: 700 });
+    await Promise.all([manager.start(event()), manager.start({ ...event(), startedAt: 6 })]);
+    expect(manager.liveCount).toBe(1);
+    for (let turn = 0; turn < 10; turn += 1) {
+      manager.keep('t1');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(manager.liveCount).toBe(1);
+    expect(last()).toMatchObject({ startedAt: 6, status: 'running' });
+  });
+
   test('a crash after it ran turns into a failure', async () => {
     await manager.start(event());
     process.kill((await pids())[0] as number, 'SIGKILL');

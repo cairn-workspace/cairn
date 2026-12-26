@@ -166,7 +166,7 @@ export class TaskApps {
     if (app === undefined || !isTaskAppLive(app.state.status)) return;
     if (app.idle !== null) clearTimeout(app.idle);
     app.idle = setTimeout(() => {
-      void this.stop(todoId);
+      if (this.apps.get(todoId) === app) void this.stop(todoId);
     }, this.options.idleMs ?? TASK_APP_IDLE_MS);
     app.idle.unref();
   }

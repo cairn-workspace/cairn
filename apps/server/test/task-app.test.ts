@@ -164,6 +164,38 @@ describe('the web app of a task', () => {
     expect(app().status).toBe('stopped');
   });
 
+  test('a stop the runner missed is sent again when the app still reports itself live', async () => {
+    await offerApp();
+    await act('start');
+    await act('stop');
+    await report({ status: 'starting', step: 'start' });
+    expect(app().status).toBe('stopped');
+    expect(sentTypes()).toEqual(['machine.app.start', 'machine.app.stop', 'machine.app.stop']);
+  });
+
+  test('a start the runner missed does not stay on starting', async () => {
+    await offerApp();
+    await act('start');
+    const first = app().startedAt ?? 0;
+    await act('stop');
+    await act('start');
+    const full = { apps: [{ todoId, startedAt: first, status: 'running' }], complete: true };
+    await post(MACHINE_API_ROUTES.apps, full);
+    expect(app().status).toBe('stopped');
+    expect(sentTypes().at(-1)).toBe('machine.app.stop');
+  });
+
+  test('a late live report of an earlier start never stops the new one', async () => {
+    await offerApp();
+    await act('start');
+    const first = app().startedAt ?? 0;
+    await act('stop');
+    await act('start');
+    await report({ status: 'running', port: 41_000 }, first);
+    expect(app().status).toBe('starting');
+    expect(sentTypes().at(-1)).toBe('machine.app.start');
+  });
+
   test('an offline computer refuses the start and keeps the state', async () => {
     await offerApp();
     disconnect();

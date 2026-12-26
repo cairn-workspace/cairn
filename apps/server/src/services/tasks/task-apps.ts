@@ -127,7 +127,7 @@ export function settleFixedTaskApp(
 }
 
 export function applyTaskAppReports(
-  deps: AppDeps,
+  deps: TaskAppDeps,
   machine: { id: string; teamId: string },
   body: TaskAppsReportBody,
 ): void {
@@ -138,18 +138,23 @@ export function applyTaskAppReports(
     .where(and(eq(todo.teamId, machine.teamId), isNotNull(todo.app)))
     .all();
   for (const { id, app } of rows) {
-    if (app === null || app.machineId !== machine.id) continue;
+    if (app === null) continue;
     const report = reports.get(id);
-    if (report === undefined) {
-      if (body.complete && isTaskAppLive(app.status)) {
-        saveApp(deps, id, { ...settled(app), status: 'stopped' });
+    const live = report !== undefined && isTaskAppLive(report.status);
+    let wanted = app.machineId === machine.id && isTaskAppLive(app.status);
+    if (app.machineId === machine.id && report?.startedAt === app.startedAt) {
+      if (app.status !== 'stopped' || !live) {
+        const { todoId: _todoId, ...state } = report;
+        saveApp(deps, id, { ...settled(app), ...state });
+        continue;
       }
-      continue;
+    } else if (wanted && body.complete) {
+      saveApp(deps, id, { ...settled(app), status: 'stopped' });
+      wanted = false;
     }
-    if (report.startedAt !== app.startedAt) continue;
-    if (app.status === 'stopped' && isTaskAppLive(report.status)) continue;
-    const { todoId: _todoId, ...state } = report;
-    saveApp(deps, id, { ...settled(app), ...state });
+    if (live && !wanted) {
+      deps.machineHub.sendToMachine(machine.id, { type: 'machine.app.stop', todoId: id });
+    }
   }
 }
 

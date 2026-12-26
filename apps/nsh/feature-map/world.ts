@@ -591,6 +591,7 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
   },
   "desktop-app": DESKTOP,
   "task-made-an-app": {
+    storage: { [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t", name: "Mac Studio", runsTasksHere: true }) },
     modules: DESKTOP.modules,
     network: {
       ...DESKTOP.network,

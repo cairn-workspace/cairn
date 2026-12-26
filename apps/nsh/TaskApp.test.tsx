@@ -8,7 +8,13 @@ const FAILURE = { kind: "exited", reason: "Error: DATABASE_URL is not set", outp
 const READY = { status: "ready", startedAt: null, port: undefined };
 const AWAY = { ...READY, machineId: "m2" };
 
-const boot = async (first: Record<string, unknown>, refuse = false) => {
+const REPORTED = [
+  { id: "ask", role: "user", content: "做一个记账小本", createdAt: 1 },
+  { id: "report", role: "system", content: { kind: "thread-report", todoId: "t-merge", phase: "done", seqNum: 1, title: "做一个记账小应用" }, createdAt: 2 },
+  { id: "reply", role: "assistant", content: "记账小本做好了，可以直接试用。", createdAt: 3 },
+];
+
+const boot = async (first: Record<string, unknown>, refuse = false, home = false) => {
   const situation = SITUATIONS["task-made-an-app"];
   const saw = { actions: [] as string[], sent: [] as string[] };
   let current: Record<string, unknown> = { ...TASK_APP, ...first };
@@ -28,13 +34,15 @@ const boot = async (first: Record<string, unknown>, refuse = false) => {
     modules: situation.modules,
     storage: {
       ...SIGNED_IN,
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: "https://cairn.test", hostUrl: "https://cairn.test", data: bootstrap().body }),
       [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t", name: "Mac Studio", runsTasksHere: true }),
-      [STORAGE_KEYS.ACTIVE_VIEW]: JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t-merge" } }),
+      ...(home ? {} : { [STORAGE_KEYS.ACTIVE_VIEW]: JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t-merge" } }) }),
     },
     network: {
       ...NETWORK,
       ...situation.network,
       "GET *api/bootstrap": bootstrap,
+      ...(home ? { "GET *api/conversations/coord-1/messages*": ok({ messages: REPORTED }) } : {}),
       "GET *api/todos/t-merge/design": ok({ pages: [] }),
       "POST *api/todos/t-merge/app": (request: StubRequest) => {
         const { action } = JSON.parse(String(request.body)) as { action: string };
@@ -58,7 +66,7 @@ test("trying an app starts it and opens its tab", async () => {
   const { app, saw } = await boot(READY);
   await app.press("task-app-act-t-merge");
   await app.waitFor("task-app-tab");
-  await app.waitFor('text="安装需要的组件"');
+  await app.waitFor("text:安装需要的组件");
   expect(saw.actions[0]).toBe("start");
 });
 
@@ -69,7 +77,7 @@ test("a running app shows its page, its output and stops from the menu", async (
   await app.waitFor("right-annotate-btn");
   await app.press("right-app-menu");
   await app.chooseMenuItem("查看输出");
-  await app.waitFor('text="ready in 412 ms"');
+  await app.waitFor("text:$ pnpm dev\nready in 412 ms");
   await app.press("right-app-menu");
   await app.chooseMenuItem("停止");
   await app.waitFor("task-app-start");
@@ -81,7 +89,7 @@ test("a failed app says why and hands the output to the task", async () => {
   await app.press("task-app-open-t-merge");
   await app.waitFor("task-app-failure");
   await app.press("task-app-fix");
-  await app.waitFor('text="正在修记账小本"');
+  await app.waitFor("text:正在修记账小本");
   expect(saw.actions).toEqual(["fix"]);
   expect(saw.sent[0]).toContain("DATABASE_URL is not set");
 });
@@ -89,7 +97,7 @@ test("a failed app says why and hands the output to the task", async () => {
 test("an app on another computer cannot be started here", async () => {
   const { app } = await boot(AWAY);
   expect(app.count("task-app-act-t-merge")).toBe(0);
-  await app.waitFor('text="在 MacBook Air 上，去那台电脑打开"');
+  await app.waitFor("text:在 MacBook Air 上，去那台电脑打开");
 });
 
 test("a start the server refuses leaves the button in place", async () => {
@@ -104,8 +112,16 @@ test("the card wears the app's own icon, or a coloured letter until there is one
   const icon = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="red"/></svg>')}`;
   const bare = await boot(READY);
   await bare.app.waitFor("task-app-letter");
-  expect(await bare.app.count("task-app-icon")).toBe(0);
+  expect(bare.app.count("task-app-icon")).toBe(0);
   const own = await boot({ status: "stopped", icon });
   await own.app.waitFor("task-app-icon");
-  expect(await own.app.count("task-app-letter")).toBe(0);
+  expect(own.app.count("task-app-letter")).toBe(0);
+});
+
+test("the main conversation shows the same card under the reply that reports the task", async () => {
+  const { app, saw } = await boot({ status: "failed", failure: FAILURE }, false, true);
+  await app.waitFor("text:记账小本做好了，可以直接试用。");
+  await app.press("task-app-act-t-merge");
+  await app.waitFor("task-app-tab");
+  expect(saw.actions[0]).toBe("start");
 });
