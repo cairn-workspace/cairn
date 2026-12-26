@@ -11,6 +11,7 @@ import {
   type QuotaUsageRecap,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import { isCardMessage } from "./code-card";
+import { parseJsonObject } from "./json-object";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
@@ -72,26 +73,6 @@ export interface SystemEventView {
   detail: string;
   tone: "running" | "waiting" | "error" | "done";
   raw: string;
-}
-
-function parseJsonObject(value: unknown): Record<string, unknown> | null {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          return parsed as Record<string, unknown>;
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
 }
 
 export function extractSystemEvent(content: unknown): SystemEventView | null {

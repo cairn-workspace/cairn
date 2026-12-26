@@ -1,5 +1,6 @@
 import type { CairnMessage } from "../api/types";
-const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+import { parseJsonObject } from "./json-object";
+
 const str = (...vals: unknown[]): string => {
   for (const v of vals) if (typeof v === "string" && v.trim()) return v.trim();
   return "";
@@ -30,8 +31,8 @@ export interface PlacedReports {
 const VALID_PHASES: ReadonlySet<string> = new Set(["done", "failed", "review", "needs-you", "working"]);
 
 export function reportedTaskOf(content: unknown, id = ""): ThreadReportItem | null {
-  const rec = obj(content);
-  if (rec.kind !== "thread-report") return null;
+  const rec = parseJsonObject(content);
+  if (rec?.kind !== "thread-report") return null;
   const todoId = str(rec.todoId);
   const phase = str(rec.phase);
   const title = str(rec.title);
