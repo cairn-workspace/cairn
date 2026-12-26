@@ -28,7 +28,7 @@ import {
   reconcileFetchedSnapshot,
   reconcileServerAck,
 } from "../../lib/thread-ledger";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { currentPresenceClientId, notePresenceActivity, resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
@@ -251,6 +251,7 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     lastLiveWriteByConv.clear();
     tombstonesByConv.clear();
     disposeAllTaskThreads();
+    todoDetails.set({});
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
   const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;

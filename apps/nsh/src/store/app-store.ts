@@ -12,6 +12,7 @@ export {
   occupiedServer,
   pairingBusy,
   bootstrapData,
+  todoDetails,
   activeView,
   messages,
   messagesLoading,
@@ -533,6 +534,7 @@ export {
   resetLocalHostState,
 } from "./app-store/local-host";
 export { showWorkspace } from "./app-store/workspace-moves";
+export { ensureTodoDetail } from "./app-store/todo-details";
 
 export { offlineOutbox, outboxForConversation, outboxForWorker, retryOfflineMessage, withdrawOfflineMessage } from "./app-store/outbox";
 export { keepOpenTask } from "./app-store/open-task";

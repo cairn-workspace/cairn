@@ -9,7 +9,7 @@ import {
   createCairnApiClient,
 } from "../../../../packages/shared/src/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
-import type { CairnBootstrap, HostConfig, TranscribeSessionResponse } from "./types";
+import type { CairnBootstrap, CairnTodo, HostConfig, TranscribeSessionResponse } from "./types";
 
 interface RawHostFile {
   hosts?: {
@@ -101,7 +101,7 @@ export async function fetchBootstrapIfChanged(
   host: HostConfig,
   priorEtag: string | null,
 ): Promise<BootstrapSnapshot> {
-  const url = `${host.url.replace(/\/+$/, "")}/api/bootstrap`;
+  const url = `${host.url.replace(/\/+$/, "")}/api/bootstrap?mode=skeleton`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${host.token}`,
     Accept: "application/json",
@@ -116,6 +116,10 @@ export async function fetchBootstrapIfChanged(
   }
   if (!res.ok) throw requestError(res.status, await res.text().catch(() => ""));
   return { status: "changed", data: (await res.json()) as CairnBootstrap, etag: res.headers.get("etag") };
+}
+
+export function fetchTodoDetail(host: HostConfig, todoId: string): Promise<CairnTodo> {
+  return cairnFetch<CairnTodo>(host, `/api/todos/${encodeURIComponent(todoId)}`);
 }
 
 export function requestTranscribeSession(

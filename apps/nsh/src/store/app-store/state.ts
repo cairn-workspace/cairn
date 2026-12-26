@@ -8,6 +8,7 @@ import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
 import { createWidgetHeights } from "../../lib/widget-heights";
+import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
@@ -38,6 +39,8 @@ export const occupiedServer = signal<{
 } | null>(null);
 
 export const bootstrapData = signal<CairnBootstrap | null>(null);
+
+export const todoDetails = signal<Record<string, TodoDetail>>({});
 
 export const activeView = signal<ActiveView>({ kind: "coordinator" });
 
@@ -249,7 +252,8 @@ export function activeProjects(): CairnProject[] {
 
 export function activeTodos(): CairnTodo[] {
   const all = bootstrapData()?.todos ?? [];
-  return all.filter((t) => !t.archivedAt);
+  const details = todoDetails();
+  return all.filter((t) => !t.archivedAt).map((t) => withTodoDetail(t, details[t.id]));
 }
 
 export function viewKeyOf(v: ActiveView): string {

@@ -140,6 +140,7 @@ export interface CairnTodo {
   hasChanges?: boolean;
   hasPlan?: boolean;
   spec?: string | null;
+  v?: number;
   output?: unknown;
   lastRunAt?: string | number | null;
   seqNum?: number | null;

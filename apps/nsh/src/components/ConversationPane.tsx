@@ -109,6 +109,7 @@ import {
   searchOpen,
   settingsOpen,
   settledQuestions,
+  ensureTodoDetail,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
@@ -458,7 +459,7 @@ export function ConversationPane() {
     ),
   );
   const startedTasks = computed(() =>
-    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
+    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), activeTodos(), coordinatorWork().folded),
   );
   const reportedTasks = computed(() =>
     placeReportedTasks(
@@ -546,6 +547,10 @@ export function ConversationPane() {
         });
 
   const taskRequest = () => (currentTodo()?.spec ?? "").trim();
+  effect(() => {
+    const id = currentTodo()?.id;
+    if (id !== undefined) void ensureTodoDetail(id);
+  });
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
 
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
