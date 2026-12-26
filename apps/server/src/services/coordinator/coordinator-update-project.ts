@@ -1,9 +1,14 @@
-import { type PatchProjectBody, patchProjectBodySchema, type SecretBox } from '@cairn/shared';
+import {
+  createProjectBodySchema,
+  type PatchProjectBody,
+  patchProjectBodySchema,
+  type SecretBox,
+} from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { toProjectRecord } from '../projects/git.js';
-import { updateProject } from '../projects/projects.js';
+import { createProject, updateProject } from '../projects/projects.js';
 import type { ConversationStreamHub } from '../system/events.js';
 
 export const COORDINATOR_REGULAR_PROJECT_FIELDS = [
@@ -139,5 +144,50 @@ export async function invokeCoordinatorUpdateProject(
     ok: true,
     project: toProjectRecord(updated, undefined),
     settingsUrl: projectSettingsHref(updated.id),
+  };
+}
+
+export async function invokeCoordinatorCreateProject(
+  deps: CoordinatorUpdateProjectDeps,
+  rawArgs: Readonly<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  const restrictedFields: string[] = [];
+  for (const field of ['kind', ...COORDINATOR_RESTRICTED_PROJECT_FIELDS]) {
+    if (rawArgs[field] !== undefined) {
+      restrictedFields.push(field);
+    }
+  }
+  if (restrictedFields.length > 0) {
+    return {
+      ok: false,
+      restricted: true,
+      restrictedFields,
+      message: `create_project only accepts name; connect a repository or configure restricted settings (${restrictedFields.join(', ')}) via request_project_code or Project Settings.`,
+    };
+  }
+
+  const parsed = createProjectBodySchema.safeParse({ name: rawArgs.name });
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+    };
+  }
+
+  const created = await createProject(
+    {
+      db: deps.db,
+      box: deps.secretBox,
+      reposDir: deps.reposDir ?? '',
+      ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+      attachmentsDir: deps.attachmentsDir,
+    },
+    { name: parsed.data.name, teamId: deps.teamId },
+  );
+
+  return {
+    ok: true,
+    project: toProjectRecord(created, undefined),
+    settingsUrl: projectSettingsHref(created.id),
   };
 }
