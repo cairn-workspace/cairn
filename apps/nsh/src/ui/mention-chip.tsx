@@ -13,10 +13,10 @@ export function MentionChip(props: { mention: Mention; testID: string; selected?
     <View
       testID={props.testID}
       style={{ borderCurve: "continuous" }}
-      class={`h-[20px] flex-row items-center gap-1 rounded-[5px] pl-[3px] pr-[5px] ${props.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
+      class={`h-[20px] max-w-full flex-row items-center gap-1 rounded-[5px] pl-[3px] pr-[5px] ${props.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
     >
       <MentionIcon mention={props.mention} size={16} report={props.report} todos={props.todos} />
-      <Text class="text-[14px] leading-[20px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="shrink text-[14px] leading-[20px] text-foreground" style={{ numberOfLines: 1 }}>
         {props.mention.label}
       </Text>
     </View>
@@ -54,7 +54,7 @@ export function SentMention(props: { mention: Mention; report?: ThreadReportItem
         accessibilityLabel={props.mention.label}
         disabled={!open()}
         onPress={() => open()?.()}
-        class={`rounded-[5px] ${open() ? "hover:opacity-75 active:opacity-60" : ""}`}
+        class={`max-w-full rounded-[5px] ${open() ? "hover:opacity-75 active:opacity-60" : ""}`}
       >
         <MentionChip testID="sent-mention" mention={props.mention} report={props.report} todos={props.todos} />
       </Button>

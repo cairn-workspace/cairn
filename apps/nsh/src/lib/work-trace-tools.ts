@@ -148,6 +148,40 @@ export function describeTool(name: string): [string, WorkStepIcon] {
     case "tool_search":
     case "mcp_search_tools":
       return ["Find Tools", "search"];
+    case "search_history":
+      return ["Search History", "search"];
+    case "read_history":
+      return ["Read History", "search"];
+    case "find_thread":
+      return ["Find Conversation", "search"];
+    case "read_thread":
+      return ["Read Conversation", "search"];
+    case "steer_task":
+      return ["Steer Task", "git-branch"];
+    case "ship_task":
+      return ["Ship Task", "git-branch"];
+    case "stop_task":
+      return ["Stop Task", "git-branch"];
+    case "list_models":
+      return ["List Models", "sparkles"];
+    case "list_machines":
+      return ["List Computers", "terminal"];
+    case "get_runtime_info":
+      return ["Check Environment", "terminal"];
+    case "automations":
+      return ["Set Automations", "git-branch"];
+    case "send_later":
+      return ["Send Later", "message"];
+    case "subscribe_pr":
+      return ["Watch Pull Request", "git-branch"];
+    case "watch_url":
+      return ["Watch Web Page", "globe"];
+    case "unwatch_url":
+      return ["Stop Watching Web Page", "globe"];
+    case "read_attachment":
+      return ["Read Attachment", "file"];
+    case "unarchive_tasks":
+      return ["Restore Tasks", "git-branch"];
     case "archive_tasks":
       return ["Archive Tasks", "git-branch"];
     case "memory_search":
