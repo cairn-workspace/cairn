@@ -180,8 +180,6 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
 
   // 4. Remembered step row with exclusive sparkles + unified StepExpandCard
   await app.press("scene-remembered");
-  await app.waitFor("trace-turn");
-  await app.press("trace-turn");
   await app.waitFor("work-remembered-row");
   await app.press("work-remembered-toggle");
   await app.waitFor("work-remembered-card");
