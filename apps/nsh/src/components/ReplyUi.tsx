@@ -8,6 +8,7 @@ import { diffWords, wordDiff } from "../lib/reply-ui/word-diff";
 import { APPEAR_MS, Appear } from "../ui/appear";
 import { FIELD_FOCUS } from "../ui/fields";
 import { Icon } from "../ui/icons";
+import { GLYPHS } from "../ui/glyph-registry";
 import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
@@ -154,7 +155,10 @@ const PressButton: Part = (props) => {
   const full = () => variant() === "primary";
   const ghost = () => variant() === "ghost";
   const small = () => props.view.words("size") === "small";
-  const icon = () => props.view.words("icon");
+  const icon = () => {
+    const raw = props.view.words("icon");
+    return raw && Object.hasOwn(GLYPHS, raw) ? raw : "";
+  };
   const label = () => props.view.text() || props.view.words("label");
   return (
     <Button

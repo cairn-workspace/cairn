@@ -177,7 +177,11 @@ function ReplyBody(props: {
     return map;
   });
   let running = false;
-  const host = hostOf(() => memoryOf(props.msgId, props.text, draftScopeForView(activeView())), () => running, createReplyUiActions(draftInComposer));
+  const host = hostOf(
+    () => memoryOf(props.msgId, props.text, draftScopeForView(activeView())),
+    () => running,
+    createReplyUiActions(draftInComposer, { msgId: props.msgId }),
+  );
   const scope = computed(() => {
     const { parts, scripts } = reply();
     if (scripts.length === 0 && !parts.some((part) => part.kind === "ui")) return null;
