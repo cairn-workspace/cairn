@@ -375,7 +375,6 @@ export function AppsSection() {
         </View>
       </If>
       <ComposioKeySheet />
-      <GithubCodeSheet />
       <CustomAppSheet />
     </View>
   );

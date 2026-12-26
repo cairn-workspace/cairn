@@ -12,6 +12,7 @@ import type {
   ConversationUsageResponse,
   CreateProjectInput,
   CairnProject,
+  GithubReposResponse,
   PatchProjectInput,
   DailyUsageResponse,
   HoldingUpdatesState,
@@ -185,6 +186,13 @@ export function fetchProjectBranches(
   projectId: string,
 ): Promise<ProjectBranchesResponse> {
   return nshApiClient(host).projects.branches<ProjectBranchesResponse>(projectId);
+}
+
+export function fetchGithubRepos(
+  host: HostConfig,
+  opts?: { teamId?: string; q?: string },
+): Promise<GithubReposResponse> {
+  return nshApiClient(host).github.repos<GithubReposResponse>(opts);
 }
 
 export function fetchAllProjects(host: HostConfig, teamId: string): Promise<CairnProject[]> {

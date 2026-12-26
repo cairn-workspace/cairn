@@ -148,7 +148,7 @@ import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
-import { AppsPageActions, AppsSection } from "./AppsSection";
+import { AppsPageActions, AppsSection, GithubCodeSheet } from "./AppsSection";
 import { GitPageActions, GitSection } from "./GitSection";
 import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
@@ -1507,6 +1507,7 @@ export function SettingsWindow() {
           </View>
         </View>
         <ConnectSheets />
+        <GithubCodeSheet />
         <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />

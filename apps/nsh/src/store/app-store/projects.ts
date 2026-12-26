@@ -12,8 +12,8 @@ import {
   planGroupRename,
 } from "../../../../../packages/shared/src/sidebar-groups";
 import { batch, signal, Storage } from "nsh";
-import { createProject, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
-import type { CairnProject, CairnTodo, CreateProjectInput, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
+import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
+import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
 import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import { openSettings } from "./settings";
 
@@ -249,6 +249,16 @@ export async function loadProjectBranches(projectId: string): Promise<ProjectBra
   } catch (err) {
     throw new Error(errorText(err));
   }
+}
+
+export async function loadGithubRepos(q?: string): Promise<GithubReposResponse> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host) throw new Error(t("githubRepo.notConnected"));
+  return fetchGithubRepos(host, {
+    ...(teamId ? { teamId } : {}),
+    ...(q?.trim() ? { q: q.trim() } : {}),
+  });
 }
 
 export async function updateProjectBaseBranch(
