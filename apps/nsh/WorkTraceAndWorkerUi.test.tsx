@@ -142,6 +142,8 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
   });
 
   // 1. Single-step thought exposed at outer level, NO left icon
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
   await app.waitFor("work-thought-row");
   expect(app.shows("work-thought-icon")).toBe(false);
   await app.press("work-thought-row");
@@ -151,8 +153,8 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
 
   // 2. Multi-step work trace (thought + built-in tool)
   await app.press("scene-multi-tool");
-  await app.waitFor("trace-group");
-  await app.press("trace-group");
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
   await app.waitFor("work-tool-row >> nth=1");
   await app.press("work-tool-row >> nth=1");
   await app.waitFor("work-tool-card");
@@ -162,14 +164,13 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
 
   // 3. External MCP tool (GitHub list_issues + Linear list_issues + plug icon + readable card)
   await app.press("scene-mcp");
-  await app.waitFor("trace-group");
-  await app.press("trace-group");
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
   await app.waitFor("work-tool-row >> nth=0");
   await app.press("work-tool-row >> nth=0");
   await app.waitFor("work-tool-card");
   await app.wait(350);
   const mcpText = app.texts().join("\n");
-  expect(mcpText).toContain("调用了 GitHub 和 Linear");
   expect(mcpText).toContain("GitHub");
   expect(mcpText).toContain("Linear");
   expect(mcpText).toContain("list_issues");

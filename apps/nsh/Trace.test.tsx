@@ -401,7 +401,7 @@ test("the time on Coordinator steps leaves out the hours between turns, and olde
   ];
   const messages = [{ id: "m", role: "assistant", content: "早", createdAt: 50_000 }, { id: "n", role: "user", content: "在吗", createdAt: 9_100_000 }] as never;
   const placed = placeCoordinatorWork(messages, records, false);
-  expect([...placed.before].map(([id, w]) => [id, w.steps.length, w.durationMs])).toEqual([["n", 2, 6000]]);
+  expect([...placed.before].map(([id, w]) => [id, w.steps.length, w.durationMs])).toEqual([["n", 2, 8000]]);
 });
 
 test("a tool reached through a deferring wrapper goes by its own name", () => {
@@ -496,4 +496,48 @@ test("resolveTraceLocale normalizes BCP-47 English locales and describeTool form
   expect(describeTool("mcp__google_drive__search_files")).toEqual(["Google Drive · search_files", "plug"]);
   expect(describeTool("mcp__cairn__dispatch_task")).toEqual(["Dispatch Worker", "git-branch"]);
   expect(describeTool("memory_write")).toEqual(["Remembered", "sparkles"]);
+});
+
+test("an active worker group shows the step it is on now instead of a command count", () => {
+  const steps = [
+    { key: "1", kind: "tool" as const, title: "Read", command: "a.ts", detail: "", status: "done", icon: "file" as const },
+    { key: "2", kind: "tool" as const, title: "Run Command", command: "pnpm test", description: "Run work-trace tests", detail: "", status: "running", icon: "terminal" as const },
+  ];
+  expect(groupTitle(steps, true, "en")).toBe("Run work-trace tests");
+  expect(groupTitle(steps, true, "zh")).toBe("Run work-trace tests");
+  const unnamed = [
+    steps[0]!,
+    { key: "3", kind: "tool" as const, title: "Run Command", command: "git status", detail: "", status: "running", icon: "terminal" as const },
+  ];
+  expect(groupTitle(unnamed, true, "en")).toBe("Running command git status");
+  expect(groupTitle(unnamed, true, "zh")).toBe("正在运行命令 git status");
+});
+
+test("search_history and other built-in tools read cleanly in Chinese summaries", () => {
+  expect(toolTitle(describeTool("search_history")[0], "zh")).toBe("搜索历史消息");
+  expect(toolTitle(describeTool("read_history")[0], "zh")).toBe("查看历史消息");
+  expect(toolTitle(describeTool("find_thread")[0], "zh")).toBe("查找对话");
+  expect(toolTitle(describeTool("channel_messages")[0], "zh")).toBe("查看频道消息");
+  expect(toolTitle(describeTool("inspect_run")[0], "zh")).toBe("查看运行记录");
+  expect(toolTitle(describeTool("cairn_docs_search")[0], "zh")).toBe("搜索文档");
+});
+
+test("placeCoordinatorWork counts a turn from its start to its end like a worker turn", () => {
+  const rec = (globalSeq: number, time: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: time, kind, payload }) as never;
+  const records = [
+    rec(1, 0, "user", { text: "查一下" }),
+    rec(2, 10_000, "lifecycle", { event: "turn_started" }),
+    rec(3, 20_000, "tool", { callId: "t1", stage: "started", tool: "search_history", input: { query: "x" } }),
+    rec(4, 22_000, "tool", { callId: "t1", stage: "ended", result: "ok" }),
+    rec(5, 37_000, "lifecycle", { event: "turn_ended" }),
+  ];
+  const messages = [
+    { id: "u1", role: "user", content: "查一下", createdAt: 0 },
+    { id: "a1", role: "assistant", content: "查到了", createdAt: 37_000 },
+  ] as never;
+  const coord = placeCoordinatorWork(messages, records, false);
+  const worker = groupOarRecords(records, false).find((item) => item.kind === "work");
+  expect(coord.before.get("a1")?.durationMs).toBe(27_000);
+  expect(coord.before.get("a1")?.durationMs).toBe(worker?.durationMs);
 });

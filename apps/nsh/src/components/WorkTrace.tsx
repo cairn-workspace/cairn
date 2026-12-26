@@ -339,7 +339,7 @@ function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolea
   );
 }
 
-function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string> }) {
+function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string>; flat?: boolean }) {
   const ranHere = () => selfMachineId() !== null && currentTodo()?.execution?.machineId === selfMachineId();
   const allImgs = () => (ranHere() ? props.steps.map(stepImagePath).filter((x): x is string => x?.startsWith("/") === true) : []);
   const shownImgs = () => {
@@ -367,11 +367,25 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
           </If>
         </View>
       </If>
-      <If when={allImgs().length >= 2 && nonImgs().length > 0}>
+      <If when={allImgs().length >= 2 && nonImgs().length > 0 && !props.flat}>
         <TraceGroup steps={nonImgs()} active={props.active} live={props.live} stopped={props.stopped} />
       </If>
-      <If when={allImgs().length < 2 && otherSteps().length > 0}>
+      <If when={allImgs().length >= 2 && nonImgs().length > 0 && Boolean(props.flat)}>
+        <View>
+          <Each of={nonImgs()} key={(s) => s.key}>
+            {(s) => <StepRow step={s()} active={props.active} />}
+          </Each>
+        </View>
+      </If>
+      <If when={allImgs().length < 2 && otherSteps().length > 0 && !props.flat}>
         <TraceGroup steps={otherSteps()} active={props.active} live={props.live} stopped={props.stopped} />
+      </If>
+      <If when={allImgs().length < 2 && otherSteps().length > 0 && Boolean(props.flat)}>
+        <View>
+          <Each of={otherSteps()} key={(s) => s.key}>
+            {(s) => <StepRow step={s()} active={props.active} />}
+          </Each>
+        </View>
       </If>
       <If when={remembered().length > 0}>
         <View>
@@ -427,7 +441,7 @@ export function WorkTraceDisclosure(props: {
   const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
   const title = () => props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale());
 
-  const pinned = () => !props.collapsible && (active() || props.state === "stopped" || (props.state !== "failed" && onlyRow()));
+  const pinned = () => !props.collapsible && (active() || props.state === "stopped");
   return (
     <If when={active() || sections().length > 0 || Boolean(props.header)}>
       <View testID={props.testID ?? "oar-work-group"} class={`w-full ${MEASURE.workTrace}`}>
@@ -462,6 +476,7 @@ export function WorkTraceDisclosure(props: {
                         steps={section().steps}
                         active={active()}
                         live={live}
+                        flat={!active() && onlyRow()}
                         dedupImageNames={props.dedupImageNames}
                         stopped={
                           props.state === "stopped" &&

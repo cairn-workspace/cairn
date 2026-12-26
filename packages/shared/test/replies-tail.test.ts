@@ -58,4 +58,17 @@ describe('replies tail of a Coordinator answer', () => {
     reader.flush();
     expect(reader.take()).toEqual([]);
   });
+
+  it('streams past a named <replies> mention in a table and still extracts the trailing replies', () => {
+    const tablePart =
+      '| Scenario | Now |\n|---|---|\n| Names `<replies>` in a table | broken |\n\n';
+    const tailPart = '<replies>["Fix it","Explain"]</replies>\n';
+    const reader = createRepliesTailReader();
+    const streamedBeforeTail = reader.push(tablePart);
+    expect(streamedBeforeTail).toBe(tablePart);
+    const streamedTail = reader.push(tailPart);
+    const flushed = reader.flush();
+    expect(streamedBeforeTail + streamedTail + flushed).toBe(tablePart);
+    expect(reader.take()).toEqual(['Fix it', 'Explain']);
+  });
 });

@@ -153,6 +153,68 @@ const zh: typeof en = {
     "Update Project": "修改项目",
     "Call Helper": "调用助手",
     "Wait for Helpers": "等待助手",
+    "Search History": "搜索历史消息",
+    "Read History": "查看历史消息",
+    "Find Thread": "查找对话",
+    "Read Thread": "查看对话",
+    "Read Channel": "查看频道消息",
+    "Inspect Run": "查看运行记录",
+    "Read Attachment": "查看附件",
+    "Search Docs": "搜索文档",
+    "List Models": "查看模型",
+    "List Machines": "查看电脑",
+    "Check Runtime": "查看运行环境",
+    "Steer Task": "调整任务",
+    "Ship Task": "交付任务",
+    "Stop Task": "停止任务",
+    "Update Task": "更新任务",
+    "Move Task": "移动任务",
+    "Delete Tasks": "删除任务",
+    "Restore Tasks": "恢复任务",
+    "Complete Tasks": "完成任务",
+    "Connect Repo": "关联代码库",
+    "Create Skill": "新建技能",
+    "Update Skill": "更新技能",
+    "Save Key": "保存密钥",
+    "Delete Keys": "删除密钥",
+    "Cancel Builds": "取消构建",
+    "Merge Builds": "合并构建",
+    "Notify User": "通知用户",
+    "Watch Tasks": "关注任务",
+    "Unwatch Tasks": "取消关注",
+    "Open Thread": "开启对话",
+    "Message Thread": "发送消息",
+    "Stop Thread": "停止对话",
+    "Answer Question": "回答问题",
+    "Update Task Details": "更新任务信息",
+    "Show Diff": "展示改动",
+    "Show Chart": "展示图表",
+    "Suggest Replies": "建议回复",
+    "Subagent": "子代理",
+    "Inspect Page": "查看页面",
+    "Use Browser": "操作浏览器",
+    "Request Takeover": "请求接管",
+    "Inspect Screen": "查看屏幕",
+    "Control Computer": "操作电脑",
+    "Schedule Message": "定时发送",
+    "Watch PR": "关注 PR",
+    "Watch URL": "监控网页",
+    "Unwatch URL": "取消监控",
+    "Suggest App": "推荐应用",
+    "Check Automations": "查看定时任务",
+    "List Projects": "查看项目",
+    "Check Settings": "查看设置",
+    "List Skills": "查看技能",
+    "List Keys": "查看密钥",
+    "List Apps": "查看应用",
+    "Read Docs": "查看文档",
+    "Check Usage": "查看用量",
+    "List Issues": "查看议题",
+    "List Pull Requests": "查看 PR",
+    "Check Builds": "查看构建",
+    "Read Conversation": "查看对话",
+    "List Threads": "查看对话列表",
+    "Check Pending Items": "查看待处理项",
     Tool: "工具",
   },
   activity: {
@@ -263,6 +325,18 @@ export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale
   const first = steps[0];
   const n = steps.length;
   if (!first) return text.thinking;
+  if (active) {
+    const current = steps.findLast((s) => s.status === "running") ?? all.at(-1);
+    if (current) {
+      if (current.kind === "thinking") return thoughtTitle({ ...current, underway: true }, locale);
+      if (current.description) return current.description;
+      const label =
+        current.status === "running" && current.title === "Run Command"
+          ? text.runningOne
+          : toolTitle(current.title, locale);
+      return [label, current.command?.replace(/\s+/g, " ").slice(0, 84)].filter(Boolean).join(" ");
+    }
+  }
   if (n === 1 && first.description) return first.description;
   if (steps.every((s) => s.status === "stopped")) return text.stopped;
   if (steps.every((s) => Boolean(s.mcpServer))) {

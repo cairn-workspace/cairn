@@ -13,10 +13,10 @@ export function MentionChip(props: { mention: Mention; testID: string; selected?
     <View
       testID={props.testID}
       style={{ borderCurve: "continuous" }}
-      class={`h-[20px] flex-row items-center gap-1 rounded-[5px] pl-[3px] pr-[5px] ${props.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
+      class={`h-[20px] max-w-full min-w-0 shrink overflow-hidden flex-row items-center gap-1 rounded-[5px] pl-[3px] pr-[5px] ${props.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
     >
-      <MentionIcon mention={props.mention} size={16} report={props.report} todos={props.todos} />
-      <Text class="text-[14px] leading-[20px] text-foreground" style={{ numberOfLines: 1 }}>
+      <View class="shrink-0"><MentionIcon mention={props.mention} size={16} report={props.report} todos={props.todos} /></View>
+      <Text class="min-w-0 shrink text-[14px] leading-[20px] text-foreground" style={{ numberOfLines: 1 }}>
         {props.mention.label}
       </Text>
     </View>
@@ -48,13 +48,13 @@ export function SentMention(props: { mention: Mention; report?: ThreadReportItem
     if (props.mention.kind === "app" && !untracked(settingsCache).apps) untracked(() => void loadSettingsSection("apps"));
   });
   return (
-    <EntityHover entity={props.mention} report={props.report} todos={props.todos}>
+    <EntityHover entity={props.mention} report={props.report} todos={props.todos} class="max-w-full min-w-0 shrink">
       <Button
         testID={props.testID ?? `open-mention-${props.mention.id}`}
         accessibilityLabel={props.mention.label}
         disabled={!open()}
         onPress={() => open()?.()}
-        class={`rounded-[5px] ${open() ? "hover:opacity-75 active:opacity-60" : ""}`}
+        class={`max-w-full min-w-0 shrink rounded-[5px] ${open() ? "hover:opacity-75 active:opacity-60" : ""}`}
       >
         <MentionChip testID="sent-mention" mention={props.mention} report={props.report} todos={props.todos} />
       </Button>

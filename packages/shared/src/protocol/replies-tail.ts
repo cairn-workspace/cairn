@@ -59,7 +59,21 @@ export function createRepliesTailReader(): RepliesTailReader {
       held += delta;
       let visible = release();
       while (held.startsWith(REPLIES_TAIL_OPEN)) {
-        const close = held.indexOf(REPLIES_TAIL_CLOSE);
+        const afterOpen = held.slice(REPLIES_TAIL_OPEN.length);
+        const trimmed = afterOpen.trimStart();
+        if (trimmed.length > 0 && !trimmed.startsWith('[')) {
+          visible += REPLIES_TAIL_OPEN;
+          held = afterOpen;
+          visible += release();
+          continue;
+        }
+        const close = held.indexOf(REPLIES_TAIL_CLOSE, REPLIES_TAIL_OPEN.length);
+        const nextOpen = held.indexOf(REPLIES_TAIL_OPEN, REPLIES_TAIL_OPEN.length);
+        if (nextOpen >= 0 && (close < 0 || nextOpen < close)) {
+          visible += held.slice(0, nextOpen);
+          held = held.slice(nextOpen);
+          continue;
+        }
         if (close < 0) break;
         const end = close + REPLIES_TAIL_CLOSE.length;
         if (held.slice(end).trim() === '' && repliesOf(held.slice(REPLIES_TAIL_OPEN.length, close)))

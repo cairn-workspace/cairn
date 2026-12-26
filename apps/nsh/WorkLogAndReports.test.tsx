@@ -201,10 +201,10 @@ test("conversation renders reported-back task cards and pressing opens the task 
   expect(taskTexts).toContain("From Release Prep");
   expect(taskTexts).toContain("Working directory created");
   expect(taskTexts).toContain("feat/parser-edge-cases");
-  expect(taskTexts).toContain("Read 3 files, search memory and list tasks");
+  expect(taskTexts).toMatch(/Worked/);
   await maybeShoot(app, "02-task-origin-checkout-and-sentence");
 
-  await app.press("trace-group");
+  await app.press("trace-turn");
   await app.waitFor("work-thought-row");
   expect(app.shows("work-thought-icon")).toBe(false);
   await app.waitFor("work-tool-description");

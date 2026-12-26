@@ -692,6 +692,7 @@ export function placeCoordinatorWork(
 ): { before: Map<string, PlacedWork>; trailing?: PlacedWork; folded: Set<string> } {
   const spans = new Map<WorkStep, { turn: number; startedAt: number; endedAt: number }>();
   const turnStarts: number[] = [];
+  const turnEnds = new Map<number, number>();
   const spoken: { turn: number; startedAt: number; text: string; open: boolean }[] = [];
   let turn = 0;
   let open: WorkStep[] = [];
@@ -724,12 +725,17 @@ export function placeCoordinatorWork(
       if (speech?.open) speech.text += typeof p.text === "string" ? p.text : "";
       else spoken.push({ turn, startedAt: rec.at, text: typeof p.text === "string" ? p.text : "", open: true });
     } else if (speech && ["tool", "thinking", "user"].includes(rec.kind)) speech.open = false;
-    if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event)))
+    if (rec.kind === "lifecycle" && p.event === "turn_started" && turn > 0) {
+      turnStarts[turn - 1] = rec.at;
+    }
+    if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
+      if (turn > 0) turnEnds.set(turn, rec.at);
       settleOpen(
         p.event === "turn_aborted" || /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome))
           ? "stopped"
           : "done",
       );
+    }
     if (rec.kind === "thinking" && !housekeeping) {
       const step = thoughts.add(p, `${session}-${rec.globalSeq}`, rec.at) ?? thoughts.current();
       if (step) spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
@@ -785,16 +791,21 @@ export function placeCoordinatorWork(
     if (cards.has(step.title) || !worthShowing(step)) continue;
     const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
     const group = next ? before.get(next.id) : trailing;
+    const turnStart =
+      span.turn > 0 && turnStarts[span.turn - 1] !== undefined && turnStarts[span.turn - 1]! <= span.startedAt
+        ? turnStarts[span.turn - 1]!
+        : span.startedAt;
+    const turnEnd = Math.max(span.endedAt, turnEnds.get(span.turn) ?? span.endedAt);
     if (group) {
       group.steps.push(step);
-      const from = last?.group === group && last.turn === span.turn ? last.endedAt : span.startedAt;
-      group.durationMs += Math.max(0, span.endedAt - from);
-      last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
+      const from = last?.group === group && last.turn === span.turn ? last.endedAt : turnStart;
+      group.durationMs += Math.max(0, turnEnd - from);
+      last = { group, turn: span.turn, endedAt: Math.max(from, turnEnd) };
       if (step.status === "stopped") group.state = "stopped";
       continue;
     }
-    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - span.startedAt };
-    last = { group: created, turn: span.turn, endedAt: span.endedAt };
+    const created: PlacedWork = { key: step.key, steps: [step], durationMs: Math.max(0, turnEnd - turnStart) };
+    last = { group: created, turn: span.turn, endedAt: turnEnd };
     if (step.status === "stopped") created.state = "stopped";
     if (next) before.set(next.id, created);
     else trailing = created;
