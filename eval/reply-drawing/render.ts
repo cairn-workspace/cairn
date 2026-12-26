@@ -1,34 +1,69 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Browser } from '@playwright/test';
-import { projectColorValue } from '../../apps/nsh/src/lib/project-colors.js';
-import { type WidgetColors, widgetDocument } from '../../apps/nsh/src/lib/widget.js';
+
+interface WidgetColors {
+  ground: string;
+  foreground: string;
+  muted: string;
+  tile: string;
+  line: string;
+  accent: string;
+  accentForeground: string;
+  series: readonly string[];
+}
+
+interface WidgetHost {
+  readonly colors: Record<'light' | 'dark', WidgetColors>;
+  readonly widgetDocument: (html: string, colors: WidgetColors, dark: boolean) => string;
+}
 
 const SERIES = ['slate', 'amber', 'moss', 'rose', 'plum', 'teal', 'gray'];
-const series = (dark: boolean) => SERIES.map((name) => projectColorValue(name, dark) ?? '#888');
 
-const COLORS: Record<'light' | 'dark', WidgetColors> = {
-  light: {
-    ground: '#ffffff',
-    foreground: '#1d1d1f',
-    muted: '#6e6e73',
-    tile: '#f5f5f5',
-    line: '#e6e6e6',
-    accent: '#1d1d1f',
-    accentForeground: '#ffffff',
-    series: series(false),
-  },
-  dark: {
-    ground: '#1a1a1b',
-    foreground: '#ececec',
-    muted: '#9b9b9f',
-    tile: '#262627',
-    line: '#333334',
-    accent: '#ececec',
-    accentForeground: '#1a1a1b',
-    series: series(true),
-  },
-};
+let cachedHost: Promise<WidgetHost> | undefined;
+
+function loadWidgetHost(): Promise<WidgetHost> {
+  if (cachedHost === undefined) {
+    cachedHost = (async () => {
+      const colorsUrl = new URL('../../apps/nsh/src/lib/project-colors.ts', import.meta.url).href;
+      const widgetUrl = new URL('../../apps/nsh/src/lib/widget.ts', import.meta.url).href;
+      const { projectColorValue } = (await import(colorsUrl)) as {
+        projectColorValue: (name: string, dark: boolean) => string | undefined;
+      };
+      const { widgetDocument } = (await import(widgetUrl)) as {
+        widgetDocument: (html: string, colors: WidgetColors, dark: boolean) => string;
+      };
+      const series = (dark: boolean) =>
+        SERIES.map((name) => projectColorValue(name, dark) ?? '#888');
+      return {
+        widgetDocument,
+        colors: {
+          light: {
+            ground: '#ffffff',
+            foreground: '#1d1d1f',
+            muted: '#6e6e73',
+            tile: '#f5f5f5',
+            line: '#e6e6e6',
+            accent: '#1d1d1f',
+            accentForeground: '#ffffff',
+            series: series(false),
+          },
+          dark: {
+            ground: '#1a1a1b',
+            foreground: '#ececec',
+            muted: '#9b9b9f',
+            tile: '#262627',
+            line: '#333334',
+            accent: '#ececec',
+            accentForeground: '#1a1a1b',
+            series: series(true),
+          },
+        },
+      };
+    })();
+  }
+  return cachedHost;
+}
 
 export type DrawingFault =
   | 'blank'
@@ -128,7 +163,8 @@ export async function checkDrawing(
           faults.push({ fault: 'network', detail: `${at}: ${route.request().url().slice(0, 80)}` });
           await route.abort();
         });
-        await page.setContent(widgetDocument(html, COLORS[theme], theme === 'dark'), {
+        const host = await loadWidgetHost();
+        await page.setContent(host.widgetDocument(html, host.colors[theme], theme === 'dark'), {
           waitUntil: 'load',
         });
         await page.waitForTimeout(150);
