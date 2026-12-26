@@ -1,7 +1,7 @@
-const WIDE_GLYPH = 15;
-const NARROW_GLYPH = 8.2;
+const WIDE_GLYPH = 13.5;
+const NARROW_GLYPH = 7.2;
 const MIN_TYPING_ROOM = 160;
-const BASE_CHROME_PX = 86;
+const BASE_CHROME_PX = 82;
 const ICON_BUTTON_PX = 30;
 const MODEL_BUTTON_CHROME_PX = 48;
 const QUESTION_ACTIONS_DISMISSIBLE_PX = 190;
@@ -26,12 +26,14 @@ export function modelButtonWidth(model: string, effort: string): number {
 export function mainComposerControlsWidth(input: {
   hasContextRing: boolean;
   hasVoiceButton: boolean;
+  hasTtsButton?: boolean;
   question: { canDismiss: boolean } | null;
   modelLabel: string;
   effortLabel: string;
 }): number {
   let width = BASE_CHROME_PX;
   if (input.hasVoiceButton) width += ICON_BUTTON_PX;
+  if (input.hasTtsButton) width += ICON_BUTTON_PX;
   if (input.question) {
     width += input.question.canDismiss ? QUESTION_ACTIONS_DISMISSIBLE_PX : QUESTION_ACTIONS_FIXED_PX;
   } else {

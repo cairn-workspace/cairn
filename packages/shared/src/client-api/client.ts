@@ -179,6 +179,9 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
       agentSnapshot: <T = unknown>(teamId: string) =>
         call<T>('settings.agent-snapshot', { teamId }),
     },
+    voice: {
+      status: <T = unknown>(teamId: string) => call<T>('voice.status', { teamId }),
+    },
   };
 }
 
