@@ -18,7 +18,7 @@ import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
-import { oarEntryGroupState, oarRecordGroupProps } from "../lib/message-grouping";
+import { isGroupedUserPair, oarEntryGroupState, oarRecordGroupProps, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { approvalCard } from "../lib/approval";
 import { drawnPagesOf } from "../lib/message-attachments";
