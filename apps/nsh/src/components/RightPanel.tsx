@@ -49,7 +49,6 @@ import {
   appZoom,
   artifactStatus,
   outputs,
-  outputType,
   bootstrapData,
   closeRightTab,
   computers,
@@ -77,7 +76,7 @@ import {
 } from "../store/app-store";
 import { ComputerLive } from "./ComputerLive";
 import { MobileLiveView } from "./MobileLiveView";
-import { OutputCard } from "./MessageAttachments";
+import { OutputCard, OutputFile } from "./MessageAttachments";
 import { AnnotatedPage } from "./AnnotatedPage";
 import { appMenu, TaskAppCard, TaskAppTab } from "./TaskApp";
 import { SideChatTab } from "./SideChatTab";
@@ -268,41 +267,21 @@ function TasksTab() {
   );
 }
 
+const OUTPUT_GRID = { gap: 10, tile: 190, most: 4, single: 460 };
+
 function OutputsTab() {
   const width = signal(0);
-  const types = () => (Object.keys(OUTPUT_TYPE_NAMES) as OutputType[]).filter((t) => outputs().some((o) => o.type === t));
-  const chosen = () => {
-    const type = outputType();
-    return type !== "all" && types().includes(type) ? type : "all";
-  };
-  const shown = () => outputs().filter((o) => chosen() === "all" || o.type === chosen());
-  const thumbnails = () => new Set(shown().filter((o) => o.type === "page").slice(0, THUMBNAIL_LIMIT).map((o) => o.key));
-  const label = () => {
-    const type = chosen();
-    return type === "all" ? t("rightPanel.all") : OUTPUT_TYPE_NAMES[type];
-  };
+  const sections = () =>
+    (Object.keys(OUTPUT_TYPE_NAMES) as OutputType[])
+      .map((type) => ({ type, items: outputs().filter((o) => o.type === type) }))
+      .filter((section) => section.items.length > 0);
+  const thumbnails = () => new Set(outputs().filter((o) => o.type === "page").slice(0, THUMBNAIL_LIMIT).map((o) => o.key));
+  const columns = () => Math.min(OUTPUT_GRID.most, Math.max(2, Math.floor((width() + OUTPUT_GRID.gap) / (OUTPUT_GRID.tile + OUTPUT_GRID.gap))));
+  const tile = (type: OutputType, count: number) =>
+    count === 1 && type !== "image" ? Math.min(width(), OUTPUT_GRID.single) : Math.floor((width() - OUTPUT_GRID.gap * (columns() - 1)) / columns()) - 1;
   const empty = () => outputs().length === 0;
   return (
-    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
-      <If when={!empty()}>
-        <NativePressButton
-          testID="output-type"
-          accessibilityLabel={t("rightPanel.outputTypeLabel", { label: label() })}
-          onPressDown={() =>
-            openNativeMenu(
-              (["all", ...types()] as const).map((type) => ({
-                label: type === "all" ? t("rightPanel.all") : OUTPUT_TYPE_NAMES[type],
-                checked: chosen() === type,
-                onSelect: () => outputType.set(type),
-              })),
-            )
-          }
-          class={`h-7 flex-row items-center gap-1 self-start rounded-[8px] px-2 ${FILL.idle}`}
-        >
-          <Text class="text-[13px] text-muted-foreground">{label()}</Text>
-          <Icon name="chevron-down" size={16} tone="muted" />
-        </NativePressButton>
-      </If>
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-2 pb-6 gap-3">
       <If when={artifactStatus() === "loading" && empty()}>
         <SkeletonRows label={t("rightPanel.loadingOutputs")} />
       </If>
@@ -312,16 +291,32 @@ function OutputsTab() {
       <If when={artifactStatus() === "ready" && empty()}>
         <EmptyState title={t("rightPanel.emptyOutputsTitle")} detail={t("rightPanel.emptyOutputsDetail")} />
       </If>
-      <View class="gap-4" onLayout={(e) => width.set(Math.round(e.bounds.size.width))}>
-        <Each of={width() > 0 ? shown() : []} key={(o) => o.key}>
-          {(output) => (
-            <If
-              when={output().todoId}
-              else={<OutputCard output={output()} among={shown()} width={Math.min(width(), 460)} thumbnail={thumbnails().has(output().key)} />}
-            >
-              {(todoId) => <TaskAppCard todoId={todoId()} width={Math.min(width(), 460)} />}
-            </If>
-          )}
+      <View testID="outputs-list" class="gap-6" onLayout={(e) => width.set(Math.round(e.bounds.size.width))}>
+        <Each of={width() > 0 ? sections() : []} key={(section) => section.type}>
+          {(section) => {
+            const type = section().type;
+            return (
+              <View class="gap-2">
+                <If when={sections().length > 1}>
+                  <View testID={`outputs-section-${type}`} class="flex-row items-center gap-1.5 px-0.5">
+                    <Text class="text-[13px] text-muted-foreground">{OUTPUT_TYPE_NAMES[type]}</Text>
+                    <If when={section().items.length > 1}>
+                      <Text class="text-[13px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{section().items.length}</Text>
+                    </If>
+                  </View>
+                </If>
+                <View class={type === "app" || type === "file" ? "gap-1.5" : "flex-row flex-wrap"} style={type === "app" || type === "file" ? {} : { gap: OUTPUT_GRID.gap }}>
+                  <Each of={section().items} key={(o) => o.key}>
+                    {(output) => {
+                      if (output().todoId) return <TaskAppCard todoId={output().todoId!} width={Math.min(width(), OUTPUT_GRID.single)} />;
+                      if (type === "file") return <OutputFile output={output()} width={Math.min(width(), OUTPUT_GRID.single)} />;
+                      return <OutputCard output={output()} among={section().items} width={tile(type, section().items.length)} thumbnail={thumbnails().has(output().key)} />;
+                    }}
+                  </Each>
+                </View>
+              </View>
+            );
+          }}
         </Each>
       </View>
     </TopBarScroll>

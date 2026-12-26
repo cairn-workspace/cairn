@@ -78,7 +78,7 @@ export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePo
       },
       { label: t("ui.taskMenu.renameEllipsis"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
       {
-        label: isTodoManualUnread(todo.id) ? t("sidebarOptions.markRead") : t("sidebarOptions.markUnread"),
+        label: isTodoManualUnread(todo.id) ? t("taskMenu.markRead") : t("taskMenu.markUnread"),
         symbol: isTodoManualUnread(todo.id) ? "envelope.open" : "envelope.badge",
         onSelect: () => toggleTodoManualUnread(todo.id),
       },

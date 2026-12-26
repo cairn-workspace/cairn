@@ -135,18 +135,12 @@ export {
 } from "./app-store/state";
 export {
   isTodoManualUnread,
-  loadSidebarListPrefs,
+  loadManualUnread,
   manualUnreadTodoIds,
   markTodoRead,
   markTodoUnread,
-  resetSidebarListOptions,
-  setSidebarGroupBy,
-  setSidebarHideFinishedAfterDays,
-  setSidebarProjectFilter,
-  sidebarListOptions,
-  toggleSidebarStateFilter,
   toggleTodoManualUnread,
-} from "./app-store/sidebar-options";
+} from "./app-store/manual-unread";
 export {
   automationActivity,
   automationActivityError,
@@ -373,7 +367,6 @@ export {
   toggleRightPanel,
   toggleRightExpanded,
   pageHtml,
-  outputType,
   outputs,
   openArtifact,
   localCopyOf,

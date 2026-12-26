@@ -3,8 +3,6 @@ export const zhCNSidebarPanel = {
   "rightPanel.loadingTasks": "正在加载任务",
   "rightPanel.emptyTasksTitle": "还没有任务",
   "rightPanel.emptyTasksDetail": "在对话里交代一件事，任务会出现在这里。",
-  "rightPanel.all": "全部",
-  "rightPanel.outputTypeLabel": "成果类型：{label}",
   "rightPanel.loadingOutputs": "正在加载成果",
   "rightPanel.outputsError": "成果没有加载出来",
   "rightPanel.retry": "重试",
