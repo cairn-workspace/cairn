@@ -38,7 +38,7 @@ const seedBootstrap = (running: boolean) => {
         pending: [],
       },
     ],
-    coordinatorChief: { threadId: "coord-1", chief: { conversationId: "coord-1" } },
+    coordinatorChief: { threadId: "coord-1", chief: { chief: { id: "coord-1" } } },
   });
   activeView.set({ kind: "coordinator" });
   connectionState.set("connected");
