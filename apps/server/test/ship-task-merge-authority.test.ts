@@ -171,12 +171,30 @@ describe('ship_task merge authority (#7418)', () => {
     expect(wake).toContain('ship_task（sessionId=sess_box）');
     expect(wake).not.toContain('mergeSessionId=');
 
+    await expect(
+      tool('ship_task', []).invoke({ sessionId: 'sess_box', ownerQuote: 'merge it now' }),
+    ).rejects.toThrow(/ownerQuote is not in any message/);
+    expect(
+      await tool('ship_task', []).invoke({ sessionId: 'sess_box', ownerQuote: '做完直接合并' }),
+    ).toMatchObject({ ok: true });
+    expect(shipRow()?.ownerMessageId).toBe('msg-when-done');
+    expect(mergeCards()).toHaveLength(0);
+    expect(recorded()).toBeNull();
+  });
+
+  test('the recorded request is enough without a quote', async () => {
+    const { t, insertMsg, shipRow, tool } = await ctx();
+    insertMsg('msg-when-done', { text: '做完直接合并' });
+    await tool('steer_task', ['msg-when-done']).invoke({
+      sessionId: 'sess_box',
+      text: 'Merge when done',
+      mergeRequestQuote: '做完直接合并',
+    });
+    await t.finishTurn(2, 'done');
     expect(await tool('ship_task', []).invoke({ sessionId: 'sess_box' })).toMatchObject({
       ok: true,
     });
     expect(shipRow()?.ownerMessageId).toBe('msg-when-done');
-    expect(mergeCards()).toHaveLength(0);
-    expect(recorded()).toBeNull();
   });
 
   test('dispatch_task keeps the request on the task, started or saved for later', async () => {

@@ -21,7 +21,12 @@ export function ownerSaidText(content: unknown): string {
   return replyQuoteText(stripTurnContext(ownerTextOf(content))).trim();
 }
 
-export function ownerMessages(db: Db, threadId: string, ids: readonly string[]) {
+export interface OwnerMessage {
+  readonly id: string;
+  readonly text: string;
+}
+
+export function ownerMessages(db: Db, threadId: string, ids: readonly string[]): OwnerMessage[] {
   if (ids.length === 0) return [];
   return db
     .select()
@@ -41,7 +46,7 @@ export function recordedMergeRequest(
   db: Db,
   threadId: string | null | undefined,
   messageId: string | null | undefined,
-): { readonly id: string; readonly text: string } | null {
+): OwnerMessage | null {
   if (threadId == null || messageId == null) return null;
   return ownerMessages(db, threadId, [messageId])[0] ?? null;
 }

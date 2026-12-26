@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { type CoordinatorMcpDeps, str } from './oar-coordinator-mcp-validation.js';
-import { ownerMessages, recordedMergeRequest } from './owner-messages.js';
+import { type OwnerMessage, ownerMessages, recordedMergeRequest } from './owner-messages.js';
 
 const MIN_QUOTE_LENGTH = 2;
 
@@ -18,15 +18,17 @@ export function quotedOwnerMessage(
   deps: CoordinatorMcpDeps,
   args: Readonly<Record<string, unknown>>,
   key: 'ownerQuote' | 'mergeRequestQuote',
+  recorded: OwnerMessage | null = null,
 ): string | null {
   const raw = str(args, key);
   if (raw === undefined) return null;
   const quote = comparable(raw);
   const turnIds = deps.turnOwnerMessageIds?.() ?? [];
+  const said = deps.threadId == null ? [] : ownerMessages(deps.db, deps.threadId, turnIds);
   const found =
-    quote.length < MIN_QUOTE_LENGTH || deps.threadId == null
+    quote.length < MIN_QUOTE_LENGTH
       ? undefined
-      : ownerMessages(deps.db, deps.threadId, turnIds).find((message) =>
+      : [...said, ...(recorded === null ? [] : [recorded])].find((message) =>
           comparable(message.text).includes(quote),
         );
   if (found === undefined) {
@@ -62,12 +64,11 @@ export function mergeAuthority(
   args: Readonly<Record<string, unknown>>,
   sessionId: string,
 ): string | null {
-  const quoted = quotedOwnerMessage(deps, args, 'ownerQuote');
-  if (quoted !== null) return quoted;
   const task = deps.db
     .select({ messageId: todo.mergeRequestMessageId })
     .from(todo)
     .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
     .get();
-  return recordedMergeRequest(deps.db, deps.threadId, task?.messageId)?.id ?? null;
+  const recorded = recordedMergeRequest(deps.db, deps.threadId, task?.messageId);
+  return quotedOwnerMessage(deps, args, 'ownerQuote', recorded) ?? recorded?.id ?? null;
 }
