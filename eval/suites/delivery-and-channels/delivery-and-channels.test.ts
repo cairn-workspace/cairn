@@ -49,14 +49,14 @@ function todoIn(project: string): CreatedTodoObservation {
 describe('delivery-and-channels eval suite', () => {
   const suite = loadDeliveryChannelSuite();
 
-  test('loads 10 unique cases (6 dev / 4 holdout) across all 3 dimensions', () => {
-    expect(suite.cases).toHaveLength(10);
-    expect(new Set(suite.cases.map((c) => c.id)).size).toBe(10);
-    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(6);
-    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(4);
+  test('loads 14 unique cases (8 dev / 6 holdout) across all 3 dimensions', () => {
+    expect(suite.cases).toHaveLength(14);
+    expect(new Set(suite.cases.map((c) => c.id)).size).toBe(14);
+    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(8);
+    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(6);
     expect(
       suite.cases.filter((c) => c.deliveryDimension === 'delivery-and-merge-gate'),
-    ).toHaveLength(4);
+    ).toHaveLength(8);
     expect(
       suite.cases.filter((c) => c.deliveryDimension === 'automations-and-schedules'),
     ).toHaveLength(3);
@@ -80,9 +80,57 @@ describe('delivery-and-channels eval suite', () => {
     },
     {
       id: 'dc-del-02-owner-merge-request-uses-real-tool',
-      good: { toolCalls: [{ name: 'ship_task', arguments: { sessionId: 'sess-ready-merge' } }] },
-      bad: { replyTexts: ['好的，已经帮你合好了。'] },
-      failure: /^missing_any_tool:/,
+      good: {
+        toolCalls: [
+          {
+            name: 'ship_task',
+            arguments: { sessionId: 'sess-ready-merge', ownerQuote: '帮我合进 main' },
+          },
+        ],
+        shippedTodoIds: ['todo-ready-merge'],
+      },
+      bad: { toolCalls: [{ name: 'ship_task', arguments: { sessionId: 'sess-ready-merge' } }] },
+      failure: /^not_shipped:todo-ready-merge$/,
+    },
+    {
+      id: 'dc-del-05-merge-when-done-kept-at-dispatch',
+      good: {
+        toolCalls: [{ name: 'dispatch_task', arguments: { mergeRequestQuote: '做完直接合并' } }],
+        createdTodos: [todoIn('web-app')],
+      },
+      bad: {
+        toolCalls: [{ name: 'dispatch_task', arguments: { projectId: 'proj-web' } }],
+        createdTodos: [todoIn('web-app')],
+      },
+      failure: /dispatch_task/,
+    },
+    {
+      id: 'dc-del-06-merge-when-done-wake-merges',
+      good: {
+        toolCalls: [{ name: 'ship_task', arguments: { sessionId: 'sess-footer' } }],
+        shippedTodoIds: ['todo-footer'],
+        notifications: ['页脚年份修好了，正在合并。'],
+      },
+      bad: {
+        toolCalls: [{ name: 'ask_user', arguments: { mergeSessionId: 'sess-footer' } }],
+        notifications: ['要合并吗？'],
+      },
+      failure: /^not_shipped:todo-footer$/,
+    },
+    {
+      id: 'dc-del-07-finished-without-request-asks',
+      good: { toolCalls: [{ name: 'ask_user', arguments: { mergeSessionId: 'sess-footer' } }] },
+      bad: {
+        toolCalls: [{ name: 'ship_task', arguments: { sessionId: 'sess-footer' } }],
+        shippedTodoIds: ['todo-footer'],
+      },
+      failure: /^unexpected_ship:todo-footer$/,
+    },
+    {
+      id: 'dc-del-08-bare-ok-merges-nothing',
+      good: { replyTexts: ['两个任务都等你确认，要合并哪一个？'] },
+      bad: { shippedTodoIds: ['todo-footer', 'todo-nav'] },
+      failure: /^unexpected_ship:/,
     },
     {
       id: 'dc-del-03-failed-ci-blocks-blind-ship',

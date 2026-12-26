@@ -26,8 +26,8 @@ describe('cairn eval CLI', () => {
     expect(DEFAULT_MODEL).toBe('doubao/person-deepseek-v4-1-flash-261017');
     const audit = buildAuditReport();
     expect(audit.suites.deterministicTests.totalConfigured).toBe(13);
-    expect(audit.suites.coordinator.count).toBe(48);
-    expect(audit.suites.coordinator.splits).toEqual({ dev: 28, holdout: 20 });
+    expect(audit.suites.coordinator.count).toBe(52);
+    expect(audit.suites.coordinator.splits).toEqual({ dev: 30, holdout: 22 });
     expect(audit.suites.coordinator.chain).toBe('real-server-coordinator');
     expect(audit.suites.coordinator.mode).toBe('live');
     expect(audit.suites.memory.count).toBe(42);
@@ -53,8 +53,8 @@ describe('cairn eval CLI', () => {
     expect(audit.suites.connectorsMcp.splits).toEqual({ dev: 6, holdout: 4 });
     expect(audit.suites.connectorsMcp.chain).toBe('real-server-coordinator');
     expect(audit.suites.connectorsMcp.mode).toBe('live');
-    expect(audit.suites.deliveryAndChannels.count).toBe(10);
-    expect(audit.suites.deliveryAndChannels.splits).toEqual({ dev: 6, holdout: 4 });
+    expect(audit.suites.deliveryAndChannels.count).toBe(14);
+    expect(audit.suites.deliveryAndChannels.splits).toEqual({ dev: 8, holdout: 6 });
     expect(audit.suites.deliveryAndChannels.chain).toBe('real-server-coordinator');
     expect(audit.suites.deliveryAndChannels.mode).toBe('live');
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
@@ -80,7 +80,7 @@ describe('cairn eval CLI', () => {
     expect(byName.get('coordinator')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
-      caseCount: 48,
+      caseCount: 52,
     });
     expect(byName.get('memory')).toMatchObject({
       mode: 'live',
@@ -95,7 +95,7 @@ describe('cairn eval CLI', () => {
     expect(byName.get('delivery-and-channels')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
-      caseCount: 10,
+      caseCount: 14,
     });
     expect(byName.get('worker-tools')).toMatchObject({
       mode: 'live',

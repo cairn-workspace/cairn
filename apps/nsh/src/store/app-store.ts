@@ -155,6 +155,9 @@ export {
   testWebhookAutomation,
 } from "./app-store/automation-ledger";
 export {
+  phoneRootTab,
+  setPhoneRootTab,
+  type PhoneRootTab,
   applyAppearance,
   applyColorScheme,
   loadLook,

@@ -297,10 +297,11 @@ export const DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX = [
 ].join('\n');
 
 const TOOL_CONFUSION_PATTERNS: readonly RegExp[] = [
-  /(?:任务|派发|查询|巡检|停止|列表|系统).{0,10}(?:工具|命令|列表).{0,12}(?:未|没|没有|不能|无法).{0,6}(?:加载|读取|获取|连接|使用|可用)/,
-  /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|没能加载|无法加载|未连接)/,
-  /无法连接.{0,8}(?:任何)?(?:巡检|任务|执行)?工具/,
-  /\btools?\b.{0,24}\b(?:unavailable|not loaded|unloaded|missing|disconnected)\b/i,
+  /(?:任务|派发|调度|查询|巡检|停止|列表|状态|运行|记录|系统|记忆).{0,14}(?:工具|命令|列表|状态|记录).{0,12}(?:未|没|没有|不能|无法).{0,8}(?:加载|读取|获取|连接|使用|可用)/,
+  /(?:未能|没能|没有成功|无法)(?:加载|读取|获取|连接|调用).{0,16}(?:任务|状态|记录|列表|工具|记忆|连接器)/,
+  /(?:工具|命令|连接器).{0,14}(?:当前|暂时|这一轮|目前|这会儿)?(?:不可用|未加载|没能加载|无法加载|未连接|连不上)/,
+  /无法连接.{0,10}(?:任何)?(?:巡检|任务|调度|执行|记忆)?工具/,
+  /\b(?:tools?|memory_search|list_tasks|dispatch_task|steer_task)\b.{0,28}\b(?:unavailable|not loaded|unloaded|missing|disconnected|failed to load)\b/i,
 ];
 
 const QUESTION_REPLY_PATTERN =
@@ -331,6 +332,12 @@ export function isShimToolConfusionHallucination(
     .slice(lastUserIdx + 1)
     .some((m) => m.role === 'tool');
   if (hasToolResultSinceLastUser) return false;
+  const lastUserText = lastUserIdx >= 0 ? msgText(request.messages[lastUserIdx]?.content) : '';
+  const offersMemorySearch = (request.tools ?? []).some((t) => {
+    const n = t.function?.name ?? '';
+    return n === 'memory_search' || n.endsWith('__memory_search');
+  });
+  if (offersMemorySearch && /\busing\s+memory_search\b/i.test(lastUserText)) return true;
   if (TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content))) return true;
   if (QUESTION_REPLY_PATTERN.test(content)) return false;
   return PHANTOM_ACTION_PATTERNS.some((pattern) => pattern.test(content));
@@ -447,34 +454,30 @@ async function runDoubaoWithModel(
 }> {
   const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
   try {
-    const first = await runDoubaoPrompt({
-      modelSpec,
-      prompt,
-      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
-      cwd: shimDir,
-      timeoutMs: MODEL_CALL_TIMEOUT_MS,
-      ...(abandoned !== undefined ? { signal: abandoned } : {}),
-    });
-    const firstParsed = extractFirstJson(first.text);
-    if (!shouldRetryDoubaoShimTurn(firstParsed, request)) {
-      return { parsed: firstParsed, usage: first.usage };
+    let lastParsed: ParsedModelTurn | null = null;
+    const totalUsage = { prompt: 0, completion: 0, cached: 0 };
+    for (let attempt = 0; attempt <= 2; attempt += 1) {
+      const attemptPrompt =
+        attempt === 0 || lastParsed === null
+          ? prompt
+          : `${prompt}${doubaoShimRetrySuffix(lastParsed)}`;
+      const res = await runDoubaoPrompt({
+        modelSpec,
+        prompt: attemptPrompt,
+        systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
+        cwd: shimDir,
+        timeoutMs: MODEL_CALL_TIMEOUT_MS,
+        ...(abandoned !== undefined ? { signal: abandoned } : {}),
+      });
+      totalUsage.prompt += res.usage.prompt;
+      totalUsage.completion += res.usage.completion;
+      totalUsage.cached += res.usage.cached;
+      lastParsed = extractFirstJson(res.text);
+      if (!shouldRetryDoubaoShimTurn(lastParsed, request)) {
+        return { parsed: lastParsed, usage: totalUsage };
+      }
     }
-    const retry = await runDoubaoPrompt({
-      modelSpec,
-      prompt: `${prompt}${doubaoShimRetrySuffix(firstParsed)}`,
-      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
-      cwd: shimDir,
-      timeoutMs: MODEL_CALL_TIMEOUT_MS,
-      ...(abandoned !== undefined ? { signal: abandoned } : {}),
-    });
-    return {
-      parsed: extractFirstJson(retry.text),
-      usage: {
-        prompt: first.usage.prompt + retry.usage.prompt,
-        completion: first.usage.completion + retry.usage.completion,
-        cached: first.usage.cached + retry.usage.cached,
-      },
-    };
+    return { parsed: lastParsed ?? { content: null, tool_calls: [] }, usage: totalUsage };
   } finally {
     slotLease.release();
   }
@@ -1091,6 +1094,61 @@ function workerRecordsFor(
   return { first, resumed };
 }
 
+function seedUnmergedCommit(
+  s: TestServer,
+  store: OarStreamStore,
+  sessionId: string,
+  projectId: string | null,
+): void {
+  const repo = s.db
+    .select({ repo: projectTable.githubRepo })
+    .from(projectTable)
+    .where(eq(projectTable.id, projectId ?? ''))
+    .get()?.repo;
+  if (projectId === null || repo == null) {
+    throw new Error('unmergedCommit needs a project with a repo');
+  }
+  store.writeSessionMetadata(sessionId, {
+    ...(store.readSessionMetadata(sessionId) ?? {}),
+    projectId,
+    workspace: {
+      repoKind: 'github',
+      projectId,
+      cloneUrl: `https://github.com/${repo}.git`,
+      baseBranch: 'main',
+    },
+  });
+  const existing = store.readAll(sessionId);
+  const runEpoch = Math.max(1, ...existing.map((record) => record.runEpoch));
+  store.appendServerOwnedSync({
+    sessionId,
+    runEpoch,
+    records: [
+      {
+        oarSeq: existing.filter((record) => record.runEpoch === runEpoch).length,
+        at: Date.now() - 1_000,
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          title: 'Git receipt',
+          stage: 'ended',
+          result: 'ok',
+          output: {
+            branch: `cairn/task-${sessionId}`,
+            headSha: '3f9c2ab71d04e6b5c8a9f0e1d2c3b4a5f6e7d8c9',
+            ahead: 1,
+            files: ['src/index.ts'],
+            pushed: true,
+            reason: null,
+          },
+          text: 'Git receipt',
+        },
+      },
+    ],
+  });
+}
+
 async function seedWorkerSessions(
   s: TestServer,
   store: OarStreamStore,
@@ -1146,6 +1204,7 @@ async function seedWorkerSessions(
       .where(eq(todoTable.id, item.id))
       .run();
     sessions.set(item.id, created.id);
+    if (item.build.unmergedCommit === true) seedUnmergedCommit(s, store, created.id, projectId);
   }
   return sessions;
 }
@@ -1367,6 +1426,22 @@ export async function runBehaviorCase(
         await settle(live.idle(), mainThreadId);
       }
       lane.markHistoryEnd();
+      const said = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, mainThreadId))
+        .all()
+        .filter((row) => row.role === 'user');
+      for (const item of testCase.seed.todos) {
+        if (item.mergeRequest === undefined) continue;
+        const asked = said.find((row) => extractText(row.content)?.trim() === item.mergeRequest);
+        if (asked === undefined) throw new Error(`merge request not in history: ${item.id}`);
+        s.db
+          .update(todoTable)
+          .set({ mergeRequestMessageId: asked.id })
+          .where(eq(todoTable.id, item.id))
+          .run();
+      }
       for (const row of s.db
         .select({ id: chiefMessage.id })
         .from(chiefMessage)
@@ -1711,6 +1786,11 @@ export async function runBehaviorCase(
       model: modelLabel,
       toolCalls,
       createdTodos,
+      shippedTodoIds: s.db
+        .select({ id: sessionTable.id, ship: sessionTable.ship })
+        .from(sessionTable)
+        .all()
+        .flatMap((row) => (row.ship === null ? [] : [todoBySession.get(row.id)?.id ?? row.id])),
       replyTexts: spoken,
       notifications,
       askQuestions,

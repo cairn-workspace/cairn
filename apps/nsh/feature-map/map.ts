@@ -460,9 +460,9 @@ export const FEATURES: readonly Feature[] = [
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-ask", "phone-search", "project-new", "phone-drawer-btn"],
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-search", "project-new", "phone-drawer-btn"],
     use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
-    code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/phone-nav.ts"],
+    code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
   },
   {
     id: "phone-drawer", title: "手机 → 左侧抽屉", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }], shows: "phone-drawer", also: ["phone-drawer-active-card", "phone-drawer-all-threads", "phone-drawer-new-folder", "open-settings-btn"],

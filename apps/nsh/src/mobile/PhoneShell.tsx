@@ -11,6 +11,7 @@ import { closePhoneDrawer, phoneDrawerOpen, rightTabs } from "../store/app-store
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneDrawer } from "./PhoneDrawer";
 import { PhoneHome } from "./PhoneHome";
+import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
 import { PhoneSettings, PhoneSettingsSection } from "./PhoneSettings";
 
@@ -40,6 +41,7 @@ function Page(props: { route: PhoneRoute }) {
       <>
         <PhoneHome />
         <ConnectionNotice />
+        <PhoneTabDock />
       </>
     );
   }
