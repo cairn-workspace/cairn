@@ -6,7 +6,9 @@ import {
   startConversation,
 } from "../../api/cairn-client";
 import type { HostConfig, MessageArrival } from "../../api/types";
+import { t } from "../../i18n";
 import { hostCacheKey } from "../../lib/offline-cache";
+import { showToast } from "../../lib/toast";
 import {
   drainOutboxQueue,
   extractCreatedConversationId,
@@ -152,6 +154,12 @@ export function flushOfflineOutboxForHost(host: HostConfig, onlyClientMessageId?
       setItems: updateOutbox,
       sendItem: (item) => deliverOutboxItem(host, item),
       onlyClientMessageId,
+      onItemFailed: (_item, message) => {
+        const trimmed = message.trim();
+        showToast(trimmed ? t("storeOar.sendFailed", { message: trimmed }) : t("attachments.sendFailedOffline"), {
+          tone: "error",
+        });
+      },
     });
   });
   const entry = {

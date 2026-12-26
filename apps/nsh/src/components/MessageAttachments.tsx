@@ -672,7 +672,7 @@ export function UserBubble(props: {
       <If when={parts().text.length > 0 || notes().length > 0 || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
-          class={`gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-50" : props.offlineStatus === "offline" || props.offlineStatus === "sending" ? "opacity-55" : ""}`}
+          class={`gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
@@ -687,40 +687,14 @@ export function UserBubble(props: {
       <If when={props.queued ? props.onSendNow : undefined}>
         {(send) => <SendQueuedNow queuedId={props.queuedId} onSend={send()} />}
       </If>
-      <If when={props.offlineStatus}>
-        <View testID={props.queuedId ? `offline-actions-${props.queuedId}` : "offline-actions"} class="flex-row flex-wrap items-center justify-end gap-2 pr-1">
-          <Text class={`text-[12px] ${props.offlineStatus === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
-            {props.offlineStatus === "sending"
-              ? t("attachments.sending")
-              : props.offlineStatus === "failed"
-                ? (props.offlineError ? `${t("attachments.sendFailedOffline")}: ${props.offlineError}` : t("attachments.sendFailedOffline"))
-                : t("attachments.waitingForNetwork")}
-          </Text>
-          <If when={props.offlineStatus !== "sending" && props.onRetry}>
-            <Button
-              testID={props.queuedId ? `offline-retry-${props.queuedId}` : "offline-retry"}
-              accessibilityLabel={props.offlineStatus === "failed" ? t("attachments.retry") : t("attachments.retryNow")}
-              onPress={props.onRetry}
-              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
-            >
-              <Text class="text-[12px] font-medium text-foreground">
-                {props.offlineStatus === "failed" ? t("attachments.retry") : t("attachments.retryNow")}
-              </Text>
-            </Button>
-          </If>
-          <If when={props.offlineStatus !== "sending" && props.onWithdraw}>
-            <Button
-              testID={props.queuedId ? `offline-withdraw-${props.queuedId}` : "offline-withdraw"}
-              accessibilityLabel={props.offlineStatus === "failed" ? t("attachments.remove") : t("attachments.recall")}
-              onPress={props.onWithdraw}
-              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
-            >
-              <Text class="text-[12px] text-muted-foreground">
-                {props.offlineStatus === "failed" ? t("attachments.remove") : t("attachments.recall")}
-              </Text>
-            </Button>
-          </If>
-        </View>
+      <If when={props.offlineStatus && props.onRetry}>
+        <SendQueuedNow
+          queuedId={props.queuedId}
+          testID={props.queuedId ? `offline-retry-${props.queuedId}` : "offline-retry"}
+          label={props.offlineStatus === "failed" ? t("attachments.retry") : t("attachments.sendNow")}
+          disabled={props.offlineStatus === "sending"}
+          onSend={props.onRetry!}
+        />
       </If>
       <If when={!props.hideFooter && !props.queued && !props.offlineStatus ? props.origin : null}>
         {(origin) => (
