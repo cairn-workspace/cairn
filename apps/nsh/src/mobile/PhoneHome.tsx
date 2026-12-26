@@ -18,6 +18,7 @@ import { StateSign } from "../ui/state-sign";
 import { SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { openPhoneMake } from "./phone-nav";
 
 const HOME_SECTIONS = new Set(["failed", "needs_input", "working", "up_next"]);
 const BUTTON_PX = 44;
@@ -85,6 +86,7 @@ export function PhoneHome() {
             <AccountFace name={userName()} picture={user()?.avatarUrl} size={34} />
           </Button>
           <View class="flex-row gap-2">
+            <GlassCircleButton testID="nav-make" icon="layers" accessibilityLabel={t("phoneMake.title")} size={BUTTON_PX} onPress={openPhoneMake} />
             <GlassCircleButton testID="phone-search" icon="search" accessibilityLabel={t("phone.search")} size={BUTTON_PX} onPress={() => searchOpen.set("all")} />
             <GlassCircleButton testID="project-new" icon="plus" accessibilityLabel={t("phone.newProject")} size={BUTTON_PX} onPress={() => createProjectOpen.set(true)} />
           </View>

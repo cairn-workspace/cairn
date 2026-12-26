@@ -465,6 +465,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/phone-nav.ts"],
   },
   {
+    id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-home", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],
+    use: "Cross-session artifact and output center with dismissible warm Hero card, category pills, featured card, and action sheet.",
+    code: ["src/mobile/PhoneMake.tsx", "src/lib/outputs.ts", "src/mobile/phone-nav.ts"],
+  },
+  {
     id: "phone-conversation", title: "手机 → 对话", on: "phone", after: "phone-home", enter: [{ press: "nav-coordinator" }], shows: "conversation-scroll", also: ["phone-back", "phone-panels"],
     use: "Swipe from the left edge or `phone-back` returns. `phone-panels` lists the pages the desktop keeps in its right panel.",
     code: ["src/mobile/PhoneShell.tsx", "src/components/ConversationMenus.tsx"],
