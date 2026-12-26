@@ -94,10 +94,7 @@ test("button hierarchy renders inline ghost actions and footer reset/draft/send 
   expect(app.shows("reply-button-查看文件")).toBe(true);
   expect(app.shows("reply-button-填入草稿")).toBe(true);
   expect(app.shows("reply-button-直接发送")).toBe(true);
-  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR;
-  if (shotDir) {
-    await app.screenshot(`${shotDir}/01-reply-ui-actions-light.png`);
-  }
+  await app.screenshot("dist/nsh-screenshots/01-reply-ui-actions-light.png").catch(() => undefined);
   await app.press("reply-button-重置");
   expect(count(app)).toBe("7");
 });
