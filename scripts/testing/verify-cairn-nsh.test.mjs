@@ -123,8 +123,8 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     assert.ok(hostConfig.token.trim().length > 0, 'scratch host token must be non-empty');
 
     assert.match(source, /modules:\s*\{\s*os:\s*\{\s*homedir:\s*\(\)\s*=>\s*"\/nobody"\s*\}\s*\}/);
-    assert.match(source, /cairn\.cache\.bootstrap/);
-    assert.match(source, /expect\([^)]*hostUrl[^)]*\)\.toBe\("http:\/\/127\.0\.0\.1:41234"\)/);
+    assert.match(source, /readCachedBootstrap/);
+    assert.match(source, /await connected\(app, "http:\/\/127\.0\.0\.1:41234"\)/);
   });
 
   it('runs through the .claude/skills link that vp.mjs drives it by', () => {
@@ -203,13 +203,20 @@ describe('verify-cairn real-agent source-build walk (#7283)', () => {
     );
     assert.equal(isolatedEnv.CAIRN_AGENT_IMPORT_HOME, '/tmp/run/home');
 
-    assert.equal(
-      launch.hasReadyHostLogin({
-        accounts: { claude: [{ id: 'host', hostLogin: true, status: 'ready' }] },
-      }),
-      true,
-    );
-    assert.equal(launch.hasReadyHostLogin({ accounts: { claude: [] } }), false);
+    const held = (state) => ({
+      machines: [
+        { id: 'other' },
+        {
+          id: 'm1',
+          capabilities: {
+            accounts: { claude: { accounts: [{ id: 'a', state, hostLogin: true }] } },
+          },
+        },
+      ],
+    });
+    assert.equal(launch.hasReadyHostLogin(held('signed-in'), 'm1'), true);
+    assert.equal(launch.hasReadyHostLogin(held('signed-in'), 'other'), false);
+    assert.equal(launch.hasReadyHostLogin(held('signed-out'), 'm1'), false);
     assert.throws(() => launch.parseLaunchOptions(['--unknown-flag'], {}), /unknown/i);
   });
 
@@ -240,13 +247,16 @@ describe('verify-cairn real-agent source-build walk (#7283)', () => {
       captureScreenshots: true,
       send: 'Check git status and report',
       walk: ['reply', 'tools', 'tasks'],
+      until: 'text:骰子',
       waitTimeoutMs: 90000,
     });
+    assert.match(source, /count\("assistant-bubble"\) > earlier/);
+    assert.match(source, /waitFor\("text:骰子"/);
     assert.match(source, /app\.type\("composer-input"/);
     assert.match(source, /app\.press\("composer-send-btn"\)/);
     assert.match(source, /work-tool-row/);
     assert.match(source, /task-group/);
-    assert.match(source, /agent-walk-result\.json/);
+    assert.doesNotMatch(source, /node:/, 'the client bundle has no node modules');
     assert.match(source, /agent-after-reply-light\.png/);
   });
 

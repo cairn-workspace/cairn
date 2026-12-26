@@ -5,7 +5,7 @@ Live-stack verification for the native `apps/nsh` client against the isolated `v
 ## Sub-features
 
 - `live` connects `apps/nsh/App.tsx` with `network: "live"` to the isolated stack URL from `ports.json`, asserts real `testID` elements (`sidebar`, `nav-coordinator`, `composer-input`, `settings-window`), and captures real native AppKit Light-mode screenshots into the drive's evidence directory.
-- `agent-walk` runs against a source-build `--real-agent` stack (`vp.mjs launch --real-agent`, which attaches a local runner using this computer's host login), types a real prompt into `composer-input`, presses `composer-send-btn`, and walks what follows (assistant reply, `work-tool-row` / `work-tool-card`, and `task-group` / `task-pages`), writing `agent-walk-result.json` plus stage screenshots.
+- `agent-walk` runs against a source-build `--real-agent` stack (`vp.mjs launch --real-agent`, which attaches a local runner using this computer's host login), types a real prompt into `composer-input`, presses `composer-send-btn`, and walks what follows (assistant reply, `work-tool-row` / `work-tool-card`, and `task-group` / `task-pages`), writing `nsh-live-summary.json` plus stage screenshots.
 - `first-run` starts its own empty server and walks a new user's first ten minutes (`apps/nsh/journeys/first-run.ts`): the guide, a message without a model, a first project, settings, a lost connection, a restart without the server, the connection back. It fails when a step loses the text, the place or the way back. CI walks it headless (`native-client`).
 
 ## How to get to it (user POV)
@@ -32,10 +32,11 @@ Options passed after `--`:
 - `--screens=coordinator,settings` (comma-separated screen IDs from `LIVE_SCREENS`).
 - `--send="<message>"` (sends a real message in `composer-input` and walks the live agent response).
 - `--walk=reply,tools,tasks` (comma-separated activity stages to record while walking the agent turn).
+- `--until=<testID|text:<words>>` (after the turn settles, waits for this, e.g. the card a dispatched task ends with, and takes `agent-until-<scheme>.png`; the window counts as another computer than the runner, so 试用 is not offered).
 - `--wait-timeout-ms=120000` (timeout in milliseconds while waiting for the real agent reply and settlement).
 - `--dry-run` (prints the resolved stack URL, `nsh` command, and evidence directory without launching `nsh`).
 
-Outputs in the evidence directory: `<screen>-<scheme>.png` (or `agent-after-reply-<scheme>.png` / `agent-settled-<scheme>.png` and `agent-walk-result.json` for `agent-walk`) and `nsh-live-summary.json`.
+Outputs in the evidence directory: `<screen>-<scheme>.png` (or `agent-after-reply-<scheme>.png` / `agent-settled-<scheme>.png` for `agent-walk`) and `nsh-live-summary.json`.
 
 ## Gotchas
 
