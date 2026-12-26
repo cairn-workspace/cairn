@@ -1,28 +1,26 @@
-import { colorScheme, type JSX, keyboardFrame, Text, View } from "nsh";
+import { colorScheme, type JSX, Text, View } from "nsh";
 import { t } from "../i18n";
 import { Button } from "nsh/base";
-import { focusComposer } from "../components/ConversationComposer";
 import { DiskCard } from "../components/DiskCard";
+import { ArtifactFileCard } from "../components/MessageAttachments";
 import { UpdatedNotice } from "../components/UpdatedNotice";
 import { signOf } from "../components/TaskGroup";
 import { footRoom } from "../lib/phone";
 import { projectColorValue } from "../lib/project-colors";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
-import { bootstrapData, createProjectOpen, groupedProjects, openSettings, searchOpen, selectView, sessionsSheetOpen, tasksBySection, todosForProject } from "../store/app-store";
+import { artifacts, bootstrapData, createProjectOpen, groupedProjects, openSettings, phoneRootTab, searchOpen, selectView, sessionsSheetOpen, tasksBySection, todosForProject } from "../store/app-store";
 import { AccountFace } from "../ui/account-face";
-import { GlassFill } from "../ui/glass-fill";
 import { CairnMark, EngineMark, hasEngineMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
 import { StateSign } from "../ui/state-sign";
-import { SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { phoneCanvasStyle } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { PHONE_DOCK_GAP_PX, PHONE_DOCK_PX } from "./PhoneTabDock";
 
 const HOME_SECTIONS = new Set(["failed", "needs_input", "working", "up_next"]);
 const BUTTON_PX = 44;
-const ASK_PX = 52;
-const ASK_GAP_PX = 12;
 
 function HomeRow(props: {
   testID: string;
@@ -67,18 +65,46 @@ function Heading(props: { label: string; children?: JSX.Element }) {
   );
 }
 
+function TaskSectionList(props: {
+  sections: () => ReturnType<typeof tasksBySection>;
+  projectName: (id?: string | null) => string;
+  sectionPrefix: string;
+  rowPrefix: string;
+}) {
+  return (
+    <Each of={props.sections()} key={(s) => s.id}>
+      {(section) => (
+        <View testID={`${props.sectionPrefix}-${section().id}`}>
+          <Heading label={section().label} />
+          <Each of={section().items} key={(item) => item.id}>
+            {(task) => (
+              <HomeRow
+                testID={`${props.rowPrefix}-${task().id}`}
+                icon={hasEngineMark(task().execution?.runtime) ? <EngineMark runtime={task().execution?.runtime} size={20} /> : <StatusDot tone={taskTone(task())} size={8} />}
+                title={withLatinSpaces(task().title)}
+                detail={withLatinSpaces(rowDetail(task(), props.projectName(task().projectId)))}
+                trailing={<StateSign state={signOf(task()).state} tone={signOf(task()).tone} />}
+                onPress={() => openTask(task())}
+                onHold={() => openTaskMenu(task())}
+              />
+            )}
+          </Each>
+        </View>
+      )}
+    </Each>
+  );
+}
+
 export function PhoneHome() {
   const user = () => bootstrapData()?.user;
   const userName = () => user()?.displayName ?? user()?.name ?? user()?.email ?? "Cairn";
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
   const sections = () => tasksBySection().filter((section) => HOME_SECTIONS.has(section.id));
   const groups = () => groupedProjects().filter((group) => group.projects.length > 0);
-  const askCoordinator = () => {
-    selectView({ kind: "coordinator" });
-    setTimeout(focusComposer, 400);
-  };
+  const tab = () => phoneRootTab();
+  const makeItems = () => artifacts();
   return (
-    <View testID="phone-home" class="flex-1 bg-background">
+    <View testID="phone-home" class="flex-1 bg-background" style={phoneCanvasStyle()}>
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between px-1">
           <Button testID="open-settings-btn" accessibilityLabel={t("phone.settings")} onPress={() => openSettings()} class="items-center justify-center" style={{ width: BUTTON_PX, height: BUTTON_PX }}>
@@ -91,7 +117,9 @@ export function PhoneHome() {
           </View>
         </View>
       </TopBar>
-      <TopBarScroll testID="phone-home-scroll" surface="background" solidFoot foot={ASK_PX + Math.max(ASK_GAP_PX, footRoom())} contentClass="px-3 pt-2 gap-1" contentStyle={{ paddingBottom: ASK_PX + footRoom() + 28 }}>
+      <TopBarScroll testID="phone-home-scroll" surface="background" solidFoot foot={PHONE_DOCK_PX + Math.max(PHONE_DOCK_GAP_PX, footRoom())} contentClass="px-3 pt-2 gap-1" contentStyle={{ paddingBottom: PHONE_DOCK_PX + footRoom() + 28 }}>
+        <If when={tab() === "chat"}>
+          <View testID="phone-tab-view-chat" class="gap-1">
         <HomeRow
           testID="nav-coordinator"
           icon={<CairnMark size={22} tone="fg" />}
@@ -104,33 +132,8 @@ export function PhoneHome() {
         </If>
         <UpdatedNotice />
         <DiskCard />
-        <Each of={sections()} key={(s) => s.id}>
-          {(section) => (
-            <View testID={`phone-tasks-${section().id}`}>
-              <Heading label={section().label} />
-              <Each of={section().items} key={(t) => t.id}>
-                {(task) => (
-                  <HomeRow
-                    testID={`worker-row-${task().id}`}
-                    icon={
-                      hasEngineMark(task().execution?.runtime) ? (
-                        <EngineMark runtime={task().execution?.runtime} size={20} />
-                      ) : (
-                        <StatusDot tone={taskTone(task())} size={8} />
-                      )
-                    }
-                    title={withLatinSpaces(task().title)}
-                    detail={withLatinSpaces(rowDetail(task(), projectName(task().projectId)))}
-                    trailing={<StateSign state={signOf(task()).state} tone={signOf(task()).tone} />}
-                    onPress={() => openTask(task())}
-                    onHold={() => openTaskMenu(task())}
-                  />
-                )}
-              </Each>
-            </View>
-          )}
-        </Each>
-        <Each of={groups()} key={(g) => g.name}>
+        <TaskSectionList sections={sections} projectName={projectName} sectionPrefix="phone-tasks" rowPrefix="worker-row" />
+            <Each of={groups()} key={(g) => g.name}>
           {(group) => (
             <View>
               <Heading label={group().name} />
@@ -156,19 +159,35 @@ export function PhoneHome() {
             </View>
           )}
         </Each>
+          </View>
+        </If>
+        <If when={tab() === "tasks"}>
+          <View testID="phone-tab-view-tasks" class="gap-1">
+            <If when={sections().length === 0}>
+              <View class="items-center justify-center py-16 gap-2">
+                <Icon name="list-checks" size={24} tone="muted" />
+                <Text class="text-[13px] text-muted-foreground">{t("phone.tasksEmpty")}</Text>
+              </View>
+            </If>
+            <TaskSectionList sections={sections} projectName={projectName} sectionPrefix="phone-tasks-tab" rowPrefix="phone-tasks-row" />
+          </View>
+        </If>
+        <If when={tab() === "make"}>
+          <View testID="phone-tab-view-make" class="gap-1">
+            <If when={makeItems().length === 0}>
+              <View class="items-center justify-center py-16 gap-2">
+                <Icon name="file-text" size={24} tone="muted" />
+                <Text class="text-[13px] text-muted-foreground">{t("phone.makeEmpty")}</Text>
+              </View>
+            </If>
+            <Each of={makeItems()} key={(a) => a.id}>
+              {(artifact) => (
+                <ArtifactFileCard testID={`phone-make-row-${artifact().id}`} artifact={artifact()} />
+              )}
+            </Each>
+          </View>
+        </If>
       </TopBarScroll>
-      <If when={keyboardFrame().height === 0}>
-      <Button
-        testID="phone-ask"
-        accessibilityLabel={t("phone.askCoordinator")}
-        onPress={askCoordinator}
-        style={{ ...SURFACE_PRESETS.capsule, position: "absolute", left: 16, right: 16, bottom: Math.max(ASK_GAP_PX, footRoom()), height: ASK_PX }}
-        class={`group flex-row items-center px-5 ${surfaceShellClass("capsule")}`}
-      >
-        <GlassFill corner={999} pressable />
-        <Text class="text-[15px] text-muted-foreground">{t("phone.askCoordinatorPlaceholder")}</Text>
-      </Button>
-      </If>
     </View>
   );
 }

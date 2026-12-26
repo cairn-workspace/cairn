@@ -29,8 +29,13 @@ describe('suggest-replies eval suite', () => {
       expect(msgs.length).toBeGreaterThanOrEqual(2);
       const mapped = toCoordinatorCase(testCase);
       expect(mapped.id).toBe(testCase.id.toLowerCase());
-      expect(mapped.trigger).toBe('user');
-      expect(mapped.userPrompt.length).toBeGreaterThan(0);
+      if (testCase.id === 'SR3' || testCase.id === 'SR6') {
+        expect(mapped.trigger).toBe('wake_failed');
+        expect(mapped.seed.todos[0]?.build?.toolCall?.isError).toBe(true);
+      } else {
+        expect(mapped.trigger).toBe('user');
+        expect(mapped.userPrompt.length).toBeGreaterThan(0);
+      }
     }
     const sr1 = suite.cases.find((c) => c.id === 'SR1');
     expect(sr1).toBeDefined();
@@ -43,7 +48,36 @@ describe('suggest-replies eval suite', () => {
           text: '好的，如果需要的话我可以帮你整理 README 要点，随时告诉我具体目标。',
         },
       ]);
-      expect(mapped.userPrompt).toBe('先不写说明了，调用 projects 查一下现在有哪些项目。');
+      expect(mapped.seed.projects.map((p) => p.name)).toEqual(['Cairn', 'offer', 'X']);
+      expect(mapped.userPrompt).toContain('Cairn');
+    }
+    const sr2 = suite.cases.find((c) => c.id === 'SR2');
+    if (sr2) {
+      expect(toCoordinatorCase(sr2).seed.machines).toEqual([
+        { name: 'tw-dev', online: true, connected: false, desktop: false, workspace: false },
+      ]);
+    }
+    const sr4 = suite.cases.find((c) => c.id === 'SR4');
+    if (sr4) {
+      expect(toCoordinatorCase(sr4).seed.machines).toEqual([]);
+    }
+    const sr3 = suite.cases.find((c) => c.id === 'SR3');
+    if (sr3) {
+      const mapped = toCoordinatorCase(sr3);
+      expect(mapped.seed.priorMessages).toContainEqual({
+        role: 'user',
+        text: '跑一下本地服务端单测。',
+      });
+      expect(mapped.seed.todos[0]?.build?.toolCall?.result).toContain('STRIPE_WEBHOOK_SECRET');
+    }
+    const sr6 = suite.cases.find((c) => c.id === 'SR6');
+    if (sr6) {
+      const mapped = toCoordinatorCase(sr6);
+      expect(mapped.seed.priorMessages).toContainEqual({
+        role: 'user',
+        text: 'Run the auth callback tests and let me know what happened.',
+      });
+      expect(mapped.seed.todos[0]?.build?.toolCall?.result).toContain('auth-callback.test.ts');
     }
   });
 
