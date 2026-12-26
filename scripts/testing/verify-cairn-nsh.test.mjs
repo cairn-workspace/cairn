@@ -158,3 +158,110 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     }
   });
 });
+
+describe('verify-cairn real-agent source-build walk (#7283)', () => {
+  it('supports --real-agent / --with-runner / --host-login in launch-options.mjs and wires host home import', async () => {
+    const launch = await import(join(SKILL_DIR, 'scripts', 'launch-options.mjs'));
+    const defaults = launch.parseLaunchOptions([], {});
+    assert.equal(defaults.withRunner, false);
+    assert.equal(defaults.hostLogin, false);
+    assert.equal(defaults.realAgent, false);
+
+    const realAgent = launch.parseLaunchOptions(['--real-agent'], {});
+    assert.equal(realAgent.realAgent, true);
+    assert.equal(realAgent.withRunner, true);
+    assert.equal(realAgent.hostLogin, true);
+
+    const fromEnv = launch.parseLaunchOptions([], { VERIFY_REAL_AGENT: '1' });
+    assert.equal(fromEnv.realAgent, true);
+    assert.equal(fromEnv.withRunner, true);
+    assert.equal(fromEnv.hostLogin, true);
+
+    const hostEnv = launch.buildDaemonEnv(
+      { HOME: '/Users/alice', http_proxy: 'http://proxy:8080', PATH: '/usr/bin' },
+      {
+        daemonHome: '/tmp/run/daemon-home',
+        homeDir: '/tmp/run/home',
+        stackId: 'stack-1',
+        hostLogin: true,
+        hostHome: '/Users/alice',
+      },
+    );
+    assert.equal(hostEnv.CAIRN_AGENT_IMPORT_HOME, '/Users/alice');
+    assert.equal(hostEnv.CAIRN_HOME, '/tmp/run/daemon-home');
+    assert.equal(hostEnv.http_proxy, undefined);
+
+    const isolatedEnv = launch.buildDaemonEnv(
+      { HOME: '/Users/alice', PATH: '/usr/bin' },
+      {
+        daemonHome: '/tmp/run/daemon-home',
+        homeDir: '/tmp/run/home',
+        stackId: 'stack-1',
+        hostLogin: false,
+        hostHome: '/Users/alice',
+      },
+    );
+    assert.equal(isolatedEnv.CAIRN_AGENT_IMPORT_HOME, '/tmp/run/home');
+
+    assert.equal(
+      launch.hasReadyHostLogin({
+        accounts: { claude: [{ id: 'host', hostLogin: true, status: 'ready' }] },
+      }),
+      true,
+    );
+    assert.equal(launch.hasReadyHostLogin({ accounts: { claude: [] } }), false);
+    assert.throws(() => launch.parseLaunchOptions(['--unknown-flag'], {}), /unknown/i);
+  });
+
+  it('parses --send, --walk, and --wait-timeout-ms in drive-nsh-live.mjs and generates a real-window message walk harness', async () => {
+    const mod = await import(DRIVER_PATH);
+    const parsed = mod.parseDriveNshArgs([
+      '--target=macos',
+      '--send=Check git status and report',
+      '--walk=reply,tools,tasks',
+      '--wait-timeout-ms=90000',
+    ]);
+    assert.equal(parsed.send, 'Check git status and report');
+    assert.deepEqual(parsed.walk, ['reply', 'tools', 'tasks']);
+    assert.equal(parsed.waitTimeoutMs, 90000);
+
+    const defaultWalk = mod.parseDriveNshArgs(['--send=Hello agent']);
+    assert.deepEqual(defaultWalk.walk, ['reply', 'tools', 'tasks']);
+
+    assert.throws(() => mod.parseDriveNshArgs(['--send=   ']), /send/i);
+    assert.throws(() => mod.parseDriveNshArgs(['--walk=bogus']), /walk/i);
+    assert.throws(() => mod.parseDriveNshArgs(['--wait-timeout-ms=50']), /wait-timeout-ms/i);
+
+    const source = mod.buildLiveHarnessSource({
+      apiUrl: 'http://127.0.0.1:41234',
+      evidenceDir: '/tmp/evidence-out',
+      scheme: 'light',
+      screens: ['coordinator'],
+      captureScreenshots: true,
+      send: 'Check git status and report',
+      walk: ['reply', 'tools', 'tasks'],
+      waitTimeoutMs: 90000,
+    });
+    assert.match(source, /app\.type\("composer-input"/);
+    assert.match(source, /app\.press\("composer-send-btn"\)/);
+    assert.match(source, /work-tool-row/);
+    assert.match(source, /task-group/);
+    assert.match(source, /agent-walk-result\.json/);
+    assert.match(source, /agent-after-reply-light\.png/);
+  });
+
+  it('registers agent-walk in vp-registry.json and states in Layer 3 docs that verification runs from source', () => {
+    const registry = JSON.parse(readFileSync(join(SKILL_DIR, 'vp-registry.json'), 'utf8'));
+    const walkCase = registry.features?.['nsh-native']?.cases?.['agent-walk'];
+    assert.ok(walkCase, 'vp-registry.json must register features.nsh-native.cases.agent-walk');
+    assert.equal(walkCase.status, 'current');
+    assert.equal(walkCase.script, '.claude/skills/verify-cairn/scripts/drive-nsh-live.mjs');
+    assert.equal(walkCase.needs.includes('stack'), true);
+    assert.equal(walkCase.needs.includes('real-llm'), true);
+
+    const layer3Doc = readFileSync(join(ROOT, 'docs', 'ops', 'verification-3-layer.md'), 'utf8');
+    assert.match(layer3Doc, /from source|source build/i);
+    assert.match(layer3Doc, /--real-agent/);
+    assert.match(layer3Doc, /agent-walk/);
+  });
+});
