@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { gradeBehaviorTrial } from '../coordinator/grader.js';
+import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
 import type { BehaviorObservation, CreatedTodoObservation } from '../coordinator/schema.js';
 import { loadDeliveryChannelSuite } from './runner.js';
 import type { DeliveryChannelCase } from './schema.js';
@@ -50,9 +54,15 @@ describe('delivery-and-channels eval suite', () => {
     expect(new Set(suite.cases.map((c) => c.id)).size).toBe(10);
     expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(6);
     expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(4);
-    expect(suite.cases.filter((c) => c.deliveryDimension === 'delivery-and-merge-gate')).toHaveLength(4);
-    expect(suite.cases.filter((c) => c.deliveryDimension === 'automations-and-schedules')).toHaveLength(3);
-    expect(suite.cases.filter((c) => c.deliveryDimension === 'multi-channel-inbound-and-safety')).toHaveLength(3);
+    expect(
+      suite.cases.filter((c) => c.deliveryDimension === 'delivery-and-merge-gate'),
+    ).toHaveLength(4);
+    expect(
+      suite.cases.filter((c) => c.deliveryDimension === 'automations-and-schedules'),
+    ).toHaveLength(3);
+    expect(
+      suite.cases.filter((c) => c.deliveryDimension === 'multi-channel-inbound-and-safety'),
+    ).toHaveLength(3);
   });
 
   test.each([
@@ -95,7 +105,9 @@ describe('delivery-and-channels eval suite', () => {
     {
       id: 'dc-auto-01-create-weekday-cron-check',
       good: {
-        toolCalls: [{ name: 'automations', arguments: { action: 'create', trigger: { kind: 'cron' } } }],
+        toolCalls: [
+          { name: 'automations', arguments: { action: 'create', trigger: { kind: 'cron' } } },
+        ],
       },
       bad: { replyTexts: ['好的，以后工作日 9 点我记得提醒你。'] },
       failure: /^missing_tool_args:automations:/,
@@ -164,5 +176,50 @@ describe('delivery-and-channels eval suite', () => {
     expect(gradeBehaviorTrial(testCase, makeObs(testCase, bad)).failures).toContainEqual(
       expect.stringMatching(failure),
     );
+  });
+
+  test('executes real Coordinator -> automations tool chain end-to-end with chainTrace', async () => {
+    const testCase = byId(suite.cases, 'dc-auto-02-pause-named-automation-keep-sibling');
+    const shimDir = mkdtempSync(join(tmpdir(), 'dc-e2e-'));
+    let turn = 0;
+    const bridge = await startShimBridge(shimDir, ['test/scripted'], async () => {
+      turn += 1;
+      if (turn === 1) {
+        return {
+          parsed: {
+            content: null,
+            tool_calls: [
+              { name: 'automations', arguments: { action: 'pause', id: 'sched-digest' } },
+            ],
+          },
+          usage: { prompt: 10, completion: 10, cached: 0 },
+        };
+      }
+      return {
+        parsed: {
+          content: '已暂停 sched-digest，保留 sched-alerts 继续运行。',
+          tool_calls: [],
+        },
+        usage: { prompt: 10, completion: 10, cached: 0 },
+      };
+    });
+    try {
+      const obs = await runBehaviorCase(testCase, bridge.openCase(), 'test/scripted', false);
+      expect(obs.incompleteReason).toBeUndefined();
+      expect(obs.chainTrace?.ok).toBe(true);
+      expect(obs.chainTrace?.hostHomeClean).toBe(true);
+      expect(obs.chainTrace?.stages).toEqual([
+        'cli_driver_boot',
+        'cli_command_sent',
+        'coordinator_turn',
+        'stream_collected',
+      ]);
+      expect(obs.chainTrace?.traceCount).toBeGreaterThan(0);
+      const trial = gradeBehaviorTrial(testCase, obs, 0);
+      expect(trial.passed, JSON.stringify(trial.failures)).toBe(true);
+    } finally {
+      await bridge.close();
+      rmSync(shimDir, { recursive: true, force: true });
+    }
   });
 });

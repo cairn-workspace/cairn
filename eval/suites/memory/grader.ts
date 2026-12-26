@@ -1,3 +1,4 @@
+import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 import {
   type CompactionSpec,
   MEMORY_DIMENSIONS,
@@ -37,6 +38,7 @@ export interface MemoryCaseGrade {
   fellBack?: boolean;
   wallMs?: number;
   answerPreview?: string;
+  chainTrace?: EvalChainTraceSummary;
   reasons: string[];
 }
 

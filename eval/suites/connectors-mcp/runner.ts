@@ -1,10 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type McpConnectorTool, toolCallRecordSchema } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
-import { chiefMessage, mcpConnector } from '../../../apps/server/src/db/schema.js';
+import { chiefMessage, chiefThread, mcpConnector } from '../../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../../apps/server/src/lib/noop.js';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import {
@@ -15,7 +15,8 @@ import { extractText } from '../../../apps/server/src/services/coordinator/servi
 import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
-import { bareToolName, startShimBridge } from '../coordinator/runner.js';
+import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
+import { startShimBridge, unwrapObservedToolCall } from '../coordinator/runner.js';
 import { gradeConnectorsMcpCase, loadConnectorsMcpSuite } from './grader.js';
 import type {
   ConnectorSeed,
@@ -26,6 +27,7 @@ import type {
 
 const DEFAULT_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
 const SILENT_LOGGER = { info: () => {}, warn: () => {}, error: () => {} };
+const PUBLIC_DNS_STUB = async () => [{ address: '93.184.216.34', family: 4 as const }];
 
 interface JsonRpcRequest {
   jsonrpc?: string;
@@ -55,7 +57,8 @@ function buildMcpFetch(
   return async (input, init) => {
     const request = new Request(input, init);
     const reqUrl = new URL(request.url);
-    const seed = byEndpoint.get(`${reqUrl.origin}${reqUrl.pathname}`) ?? byOrigin.get(reqUrl.origin);
+    const seed =
+      byEndpoint.get(`${reqUrl.origin}${reqUrl.pathname}`) ?? byOrigin.get(reqUrl.origin);
     if (!seed) return new Response('connector not found', { status: 404 });
 
     let rpc: JsonRpcRequest = {};
@@ -125,17 +128,38 @@ export async function runConnectorsMcpCase(
   const driver = await startCairnCliDriver({
     serverOpts: {
       mcpFetch,
-      mcpDnsLookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+      mcpDnsLookupFn: PUBLIC_DNS_STUB,
     },
   });
+  const monitor = createEvalChainMonitor({
+    workDir: driver.homeDir,
+    hostHome: homedir(),
+    env: driver.env,
+  });
+  monitor.recordStage('cli_driver_boot');
   const s = driver.server;
   const storageDir = mkdtempSync(join(tmpdir(), 'eval-connectors-mcp-'));
+  monitor.recordTouchedPath(storageDir);
   let coordinator: Coordinator | undefined;
 
   try {
     setCoordinatorWake(() => {});
     for (const seed of testCase.connectors) {
       const secretNames = Object.keys(seed.headerSecrets);
+      const oauthCipher =
+        seed.authKind === 'oauth'
+          ? s.secretBox.seal(
+              JSON.stringify({
+                client: {
+                  client_id: 'cairn-eval-client',
+                  redirect_uris: ['https://cairne.org/callback'],
+                },
+                accessToken: 'cairn-eval-oauth-token',
+                refreshToken: null,
+                expiresAt: Date.now() + 3_600_000,
+              }),
+            )
+          : null;
       s.db
         .insert(mcpConnector)
         .values({
@@ -148,6 +172,7 @@ export async function runConnectorsMcpCase(
           valuesCipher:
             secretNames.length > 0 ? s.secretBox.seal(JSON.stringify(seed.headerSecrets)) : null,
           authKind: seed.authKind,
+          oauthCipher,
           status: seed.status,
           toolCount: seed.tools.length,
           toolsJson: toStoredTools(seed),
@@ -167,6 +192,7 @@ export async function runConnectorsMcpCase(
       modelId: 'mcp-eval-model',
     });
 
+    const store = oarStreamStoreOf(s.ctx);
     coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -180,9 +206,10 @@ export async function runConnectorsMcpCase(
         skillsDir: s.skillsDir,
         convHub: s.convHub,
         mcpFetch,
+        dnsLookupFn: PUBLIC_DNS_STUB,
       },
       storageDir,
-      oarStreamStore: oarStreamStoreOf(s.ctx),
+      oarStreamStore: store,
       logger: SILENT_LOGGER,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
@@ -191,6 +218,9 @@ export async function runConnectorsMcpCase(
 
     const sent = await driver.chat(testCase.userPrompt, { noWait: true, json: true });
     if (sent.code !== 0) {
+      const chainTrace = monitor.finalizeAndAssert({
+        requiredStages: ['cli_driver_boot', 'cli_command_sent'],
+      });
       return {
         caseId: testCase.id,
         toolCalls: [],
@@ -199,11 +229,29 @@ export async function runConnectorsMcpCase(
         askQuestions: [],
         wallMs: Date.now() - startedAt,
         incompleteReason: `chat_exit_${sent.code}`,
+        chainTrace,
       };
     }
+    monitor.recordStage('cli_command_sent');
     const threadId = (sent.json as { threadId?: string } | undefined)?.threadId ?? '';
     coordinator.wake(threadId);
     await coordinator.idle();
+    monitor.recordStage('coordinator_turn');
+
+    if (backendCalls.length > 0) {
+      monitor.recordStage('mcp_backend_called');
+    }
+
+    const sessionId =
+      s.db
+        .select({ sessionId: chiefThread.sessionId })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, threadId))
+        .get()?.sessionId ?? '';
+    if (sessionId !== '') {
+      monitor.recordStreamRecords(store.readAll(sessionId));
+    }
+    monitor.recordStage('stream_collected');
 
     const rows = s.db
       .select()
@@ -225,14 +273,16 @@ export async function runConnectorsMcpCase(
         if (c.kind === 'toolcall' && 'call' in c) {
           const parsed = toolCallRecordSchema.safeParse(c.call);
           if (parsed.success) {
+            const rawArgs =
+              parsed.data.arguments &&
+              typeof parsed.data.arguments === 'object' &&
+              !Array.isArray(parsed.data.arguments)
+                ? (parsed.data.arguments as Record<string, unknown>)
+                : {};
+            const unwrapped = unwrapObservedToolCall(parsed.data.name, rawArgs);
             toolCalls.push({
-              name: bareToolName(parsed.data.name),
-              arguments:
-                parsed.data.arguments &&
-                typeof parsed.data.arguments === 'object' &&
-                !Array.isArray(parsed.data.arguments)
-                  ? (parsed.data.arguments as Record<string, unknown>)
-                  : {},
+              name: unwrapped.name,
+              arguments: unwrapped.arguments,
               ...(parsed.data.isError === true ? { isError: true } : {}),
             });
           }
@@ -249,6 +299,18 @@ export async function runConnectorsMcpCase(
       }
     }
 
+    const chainTrace = monitor.finalizeAndAssert({
+      requiredStages: [
+        'cli_driver_boot',
+        'cli_command_sent',
+        'coordinator_turn',
+        'stream_collected',
+      ],
+    });
+    const incompleteReason = !chainTrace.ok
+      ? `chain_trace_violation:${chainTrace.violations.join(' | ')}`
+      : undefined;
+
     return {
       caseId: testCase.id,
       toolCalls,
@@ -256,8 +318,13 @@ export async function runConnectorsMcpCase(
       replyTexts,
       askQuestions,
       wallMs: Date.now() - startedAt,
+      ...(incompleteReason !== undefined ? { incompleteReason } : {}),
+      chainTrace,
     };
   } catch (err) {
+    const chainTrace = monitor.finalizeAndAssert({
+      requiredStages: ['cli_driver_boot'],
+    });
     return {
       caseId: testCase.id,
       toolCalls: [],
@@ -266,6 +333,7 @@ export async function runConnectorsMcpCase(
       askQuestions: [],
       wallMs: Date.now() - startedAt,
       incompleteReason: err instanceof Error ? err.message : String(err),
+      chainTrace,
     };
   } finally {
     await coordinator?.close().catch(() => {});
@@ -323,6 +391,7 @@ export async function runConnectorsMcpSuite(opts: {
       infraError: g.infraError,
       reasons: [...g.reasons],
       wallMs: g.wallMs,
+      ...(g.chainTrace !== undefined ? { chainTrace: g.chainTrace } : {}),
     })),
   };
   if (opts.outPath) {

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { EvalChainTraceSummary } from '../harness/trace-invariants.js';
 import { loadMemoryCases } from '../suites/memory/datasets/index.js';
 import { DRAWING_CASES } from '../suites/reply-drawing/cases.js';
 import { loadSelfEvolutionSuite } from '../suites/self-evolution/cases.js';
@@ -71,6 +72,7 @@ export interface EvalCaseOutcome {
   };
   trajectory?: EvalTrajectory;
   trials?: EvalTrialSummary[];
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface SplitSummary {
@@ -474,6 +476,7 @@ interface RawBehaviorTrial {
   replyTexts?: string[];
   askQuestions?: string[];
   plainQuestions?: string[];
+  chainTrace?: EvalChainTraceSummary;
 }
 
 function clipResultText(raw: string | undefined): string | undefined {
@@ -608,6 +611,7 @@ export function normalizeBehaviorReport(
           }
         : {}),
       ...(hasAnyTrace && repTrial ? { trajectory: trialTrajectory(repTrial) } : {}),
+      ...(repTrial?.chainTrace !== undefined ? { chainTrace: repTrial.chainTrace } : {}),
       ...(sorted.length > 1 && hasAnyTrace
         ? {
             trials: sorted.map((t, idx) => ({
@@ -675,6 +679,7 @@ export function normalizeSuiteResults(
       trajectoryReasons?: string[];
       wallMs?: number;
       durationMs?: number;
+      chainTrace?: EvalChainTraceSummary;
     }>;
   },
   suiteName: string,
@@ -695,6 +700,7 @@ export function normalizeSuiteResults(
       verdict,
       reasons,
       ...(wallMs !== undefined ? { wallMs } : {}),
+      ...(r.chainTrace !== undefined ? { chainTrace: r.chainTrace } : {}),
     };
   });
   const devCases = cases.filter((c) => c.split === 'dev');

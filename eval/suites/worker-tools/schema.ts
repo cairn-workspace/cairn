@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 
 export const WORKER_TOOL_DIMENSIONS = [
   'cluttered-workspace-synthesis',
@@ -124,6 +125,7 @@ export interface WorkerToolObservation {
   cairnTaskId?: string;
   infraError?: string;
   durationMs?: number;
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface WorkerToolTrialGrade {
@@ -142,6 +144,7 @@ export interface WorkerToolTrialGrade {
   cairnTaskId?: string;
   infraError?: boolean;
   durationMs?: number;
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface WorkerToolBucketSummary {

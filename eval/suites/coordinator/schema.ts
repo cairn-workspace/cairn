@@ -1,5 +1,6 @@
 import { stepFailureCodeSchema } from '@cairn/shared';
 import { z } from 'zod';
+import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 
 export const behaviorSplitSchema = z.enum(['dev', 'holdout']);
 export type BehaviorSplit = z.infer<typeof behaviorSplitSchema>;
@@ -357,6 +358,7 @@ export interface BehaviorObservation {
   tokens: number;
   wallMs: number;
   incompleteReason?: string;
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface BehaviorTrialResult {
@@ -383,6 +385,7 @@ export interface BehaviorTrialResult {
   plainQuestions?: string[];
   questionCards?: string[];
   failedToolCalls?: string[];
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface RepeatSpread {
