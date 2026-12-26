@@ -1130,7 +1130,11 @@ async function connect(chosen?: SavedHostEntry) {
     });
     void flushOfflineOutboxForHost(cfg);
     setMutationOutboxCallbacks({
-      onFlushed: () => scheduleBootstrapRefresh(),
+      onFlushed: (item) => {
+        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group") {
+          scheduleBootstrapRefresh();
+        }
+      },
       onFailed: (item, err) => {
         showToast(
           item.op.kind === "rename-todo"

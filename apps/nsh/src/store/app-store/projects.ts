@@ -190,17 +190,10 @@ export async function renameSidebarGroup(oldGroup: string, nextGroup: string): P
   });
   const host = hostConfig();
   if (!host) return true;
-  try {
-    await Promise.all(plan.projectIds.map((id) => patchProject(host, id, { group: plan.nextGroup })));
-    return true;
-  } catch {
-    batch(() => {
-      setProjectsGroupLocally(plan.projectIds, plan.oldGroup);
-      foldedGroups.set(previousFolded);
-    });
-    showToast(t("storeProjects.renameGroupFailed"));
-    return false;
+  for (const id of plan.projectIds) {
+    enqueueOptimisticMutation(host, { kind: "move-project-group", projectId: id, group: plan.nextGroup });
   }
+  return true;
 }
 
 export async function dissolveSidebarGroup(groupName: string): Promise<boolean> {
@@ -219,17 +212,10 @@ export async function dissolveSidebarGroup(groupName: string): Promise<boolean> 
   });
   const host = hostConfig();
   if (!host) return true;
-  try {
-    await Promise.all(plan.projectIds.map((id) => patchProject(host, id, { group: null })));
-    return true;
-  } catch {
-    batch(() => {
-      setProjectsGroupLocally(plan.projectIds, plan.groupName);
-      foldedGroups.set(previousFolded);
-    });
-    showToast(t("storeProjects.dissolveGroupFailed"));
-    return false;
+  for (const id of plan.projectIds) {
+    enqueueOptimisticMutation(host, { kind: "move-project-group", projectId: id, group: null });
   }
+  return true;
 }
 
 export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {
