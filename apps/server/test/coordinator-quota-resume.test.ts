@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { CHIEF_TURN_ERROR_KIND, type MachineAccountEntry } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
@@ -53,6 +55,9 @@ function seedCoordinator(s: TestServer, account: MachineAccountEntry): void {
       antigravity: { installed: true, authenticated: true },
       accounts: { antigravity: { activeAccountId: account.id, accounts: [account] } },
     },
+  });
+  mkdirSync(join(s.homeDir, 'accounts', 'antigravity', account.id, '.gemini'), {
+    recursive: true,
   });
 }
 
@@ -128,7 +133,7 @@ describe('the Coordinator resumes by itself once its quota window has reset', ()
 
     expect(
       selectCoordinatorAccount(
-        { db: s.db },
+        { db: s.db, homeDir: s.homeDir },
         { teamId: s.team.id, runtime: 'antigravity', model: 'gemini-4-hydrogen' },
       ).kind,
     ).toBe('selected');

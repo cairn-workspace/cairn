@@ -19,6 +19,7 @@ import {
 import { connectorSlugs } from '../integrations/mcp-servers.js';
 import {
   buildAgentSettingsControlPlaneTools,
+  buildCoordinatorRuntimeInfoTool,
   FORBIDDEN_COORDINATOR_TOOL_NAMES,
 } from './agent-settings-control-plane.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
@@ -104,6 +105,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.unarchiveTodos,
   TOOL_NAMES.listModels,
   TOOL_NAMES.listMachines,
+  TOOL_NAMES.runtimeInfo,
   TOOL_NAMES.updateProject,
   TOOL_NAMES.memorySearch,
   TOOL_NAMES.memoryWrite,
@@ -410,6 +412,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       },
       invoke: (args) => handleListMachines(deps, args),
     },
+    buildCoordinatorRuntimeInfoTool(deps),
     {
       name: TOOL_NAMES.updateProject,
       description:

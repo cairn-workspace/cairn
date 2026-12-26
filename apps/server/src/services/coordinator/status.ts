@@ -24,7 +24,7 @@ import {
   harnessRuntimeForTeamProvider,
   runtimeGatePasses,
 } from '../tasks/dispatch-eligibility.js';
-import { selectCoordinatorAccount } from './coordinator-account.js';
+import { selectCoordinatorAccountPool } from './coordinator-account.js';
 import { channelUsageSummary, lastTurnContext } from './coordinator-context.js';
 import { existingCoordinatorThread, notChiefSideThread } from './coordinator-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from './coordinator-store.js';
@@ -241,7 +241,7 @@ function chiefOutage(
   }
   if (profile?.provider != null) {
     const runtime = harnessRuntimeForTeamProvider(db, chiefRow.teamId, profile.provider);
-    const pool = selectCoordinatorAccount(
+    const pool = selectCoordinatorAccountPool(
       { db },
       { teamId: chiefRow.teamId, runtime, model: profile.modelId ?? undefined },
     );
