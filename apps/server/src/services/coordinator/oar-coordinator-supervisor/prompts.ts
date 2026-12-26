@@ -16,7 +16,10 @@ import {
   MARKED_SENTENCE_PROMPT,
   SUGGESTED_REPLIES_PROMPT,
 } from '../../../prompts/coordinator.js';
-import { compactionStateBlock } from '../../conversations/compaction-state.js';
+import {
+  compactionStateBlock,
+  earlierSummariesBlock,
+} from '../../conversations/compaction-state.js';
 import { scanLocalSkills } from '../../integrations/skills.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
 import { memoryScopeRoot, readMemoryDocument } from '../../memory/memory-files.js';
@@ -149,8 +152,10 @@ export function buildHandoffSummaryForThread(db: Db, threadId: string): string |
 export function buildColdStartHandoff(db: Db, teamId: string, threadId: string): string | null {
   const summary = buildHandoffSummaryForThread(db, threadId);
   const state = compactionStateBlock(db, { teamId, threadId });
+  const earlier = earlierSummariesBlock(db, threadId);
   const parts = [
     ...(state !== null ? [`[Coordinator state at handoff]\n${state}`] : []),
+    ...(earlier !== null ? [`[Summary of the earlier conversation]\n${earlier}`] : []),
     ...(summary !== null ? [summary] : []),
   ];
   return parts.length > 0 ? parts.join('\n\n') : null;
