@@ -31,7 +31,19 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
       },
       "GET *api/conversations/*": {
         status: 200,
-        body: { messages: [{ id: "a1", role: "assistant", content: REPLY_TEXT }] },
+        body: {
+          messages: [
+            { id: "u0", role: "user", content: "First question to leave headroom above the quoted reply." },
+            {
+              id: "a0",
+              role: "assistant",
+              content:
+                "Earlier assistant reply spanning a couple of lines so the second reply sits comfortably below the top edge of the viewport.\n\nSecond paragraph of earlier context for vertical clearance.",
+            },
+            { id: "u1", role: "user", content: "Follow-up prompt before the reply under test." },
+            { id: "a1", role: "assistant", content: REPLY_TEXT },
+          ],
+        },
       },
       "POST *api/conversations/*/messages": (req) => {
         sent.push(JSON.parse(String(req.body)));
