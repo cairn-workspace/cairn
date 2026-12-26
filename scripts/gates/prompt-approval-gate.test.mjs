@@ -68,6 +68,17 @@ test('a modified prompt registry file without the approved label fails', () => {
   assert.match(result.reason, /approved/);
 });
 
+test('coordinator wake prompt templates stay free of DB imports while data assembly stays unprotected', () => {
+  const templateRel = 'apps/server/src/prompts/coordinator-wakes.ts';
+  const assemblyRel = 'apps/server/src/services/coordinator/prompts.ts';
+  assert.equal(isPromptApprovalPath(templateRel), true);
+  assert.equal(isPromptApprovalPath(assemblyRel), false);
+  const templateSrc = readFileSync(join(REPO_ROOT, templateRel), 'utf8');
+  assert.doesNotMatch(templateSrc, /drizzle-orm|db\/client|db\/schema|\.\.\/services\//);
+  const assemblySrc = readFileSync(join(REPO_ROOT, assemblyRel), 'utf8');
+  assert.match(assemblySrc, /\.\.\/\.\.\/prompts\/coordinator-wakes\.js/);
+});
+
 test('a modified prompt registry file with the approved label passes', () => {
   const result = evaluatePromptApproval({
     changedFiles: ['apps/server/src/prompts/coordinator.ts'],
@@ -104,7 +115,7 @@ test('only the registry directories and the gate script are protected, matched b
     'scripts/gates/prompt-injection-boundary-gate.mjs',
     'scripts/gates/prompt-injection-boundary-gate.test.mjs',
     'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
-    'apps/server/src/services/coordinator/prompts.ts',
+    'apps/server/src/prompts/coordinator-wakes.ts',
     'apps/server/src/services/coordinator/coordinator-inputs.ts',
     'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   ]) {
@@ -114,6 +125,7 @@ test('only the registry directories and the gate script are protected, matched b
     'packages/shared/src/prompts.ts',
     'packages/shared/src/prompts-legacy/a.ts',
     'packages/shared/test/prompts/a.test.ts',
+    'apps/server/src/services/coordinator/prompts.ts',
     'apps/server/src/services/coordinator/service.ts',
     'apps/daemon/src/prompts/a.ts',
     'scripts/gates/prompt-approval-gate.test.mjs',

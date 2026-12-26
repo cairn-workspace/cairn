@@ -3,15 +3,10 @@ import { join } from 'node:path';
 import { READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { gitPrim } from '../git.js';
-import { hasGitEntry } from '../workspace/paths.js';
+import { hasGitEntry, resolveRepoMetadataDir } from '../workspace/paths.js';
 
 async function hasVerifiedRefs(cache: string, prefix: string): Promise<boolean> {
   return gitPrim.hasRefsUnderPrefix(cache, prefix, 15_000);
-}
-
-function resolveRepoMetadataDir(dir: string): string {
-  const gitDir = join(dir, '.git');
-  return existsSync(gitDir) ? gitDir : dir;
 }
 
 function isValidRepoMetadataDir(metadata: string): boolean {

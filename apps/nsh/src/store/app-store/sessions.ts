@@ -1130,12 +1130,20 @@ async function connect(chosen?: SavedHostEntry) {
     });
     void flushOfflineOutboxForHost(cfg);
     setMutationOutboxCallbacks({
-      onFlushed: () => scheduleBootstrapRefresh(),
+      onFlushed: (item) => {
+        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group") {
+          scheduleBootstrapRefresh();
+        }
+      },
       onFailed: (item, err) => {
         showToast(
           item.op.kind === "rename-todo"
             ? t("ui.taskMenu.renameFailed")
-            : t("storeSessions.actionFailed", { message: errorText(err) }),
+            : item.op.kind === "rename-project"
+              ? t("storeProjects.renameFailed")
+              : item.op.kind === "move-project-group"
+                ? t("storeProjects.moveFailed")
+                : t("storeSessions.actionFailed", { message: errorText(err) }),
           { tone: "error" },
         );
         void refreshBootstrapQuiet();

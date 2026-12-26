@@ -5,7 +5,9 @@ import { STORAGE_KEYS } from "./storage-keys";
 export type MutationOp =
   | { kind: "rename-todo"; todoId: string; title: string }
   | { kind: "archive-todo"; todoId: string }
-  | { kind: "unarchive-todo"; todoId: string };
+  | { kind: "unarchive-todo"; todoId: string }
+  | { kind: "rename-project"; projectId: string; name: string }
+  | { kind: "move-project-group"; projectId: string; group: string | null };
 
 export type MutationOutboxStatus = "pending" | "sending" | "failed";
 
@@ -27,6 +29,9 @@ export interface MutationStorageAdapter {
 const MAX_MUTATION_OUTBOX_ITEMS = 100;
 
 export function mutationScopeKey(op: MutationOp): string {
+  if (op.kind === "rename-project" || op.kind === "move-project-group") {
+    return `project:${op.projectId}`;
+  }
   return `todo:${op.todoId}`;
 }
 
@@ -41,7 +46,11 @@ export function enqueueMutationItem(
   const scopeKey = mutationScopeKey(input.op);
   const createdAt = input.createdAt ?? Date.now();
 
-  if (input.op.kind === "rename-todo") {
+  if (
+    input.op.kind === "rename-todo" ||
+    input.op.kind === "rename-project" ||
+    input.op.kind === "move-project-group"
+  ) {
     let lastIdx = -1;
     for (let i = items.length - 1; i >= 0; i -= 1) {
       const candidate = items[i];
@@ -50,7 +59,7 @@ export function enqueueMutationItem(
         candidate.hostKey === input.hostKey &&
         candidate.scopeKey === scopeKey &&
         candidate.status === "pending" &&
-        candidate.op.kind === "rename-todo"
+        candidate.op.kind === input.op.kind
       ) {
         lastIdx = i;
         break;
@@ -63,7 +72,7 @@ export function enqueueMutationItem(
           item.hostKey === input.hostKey &&
           item.scopeKey === scopeKey &&
           item.status === "pending" &&
-          item.op.kind === "rename-todo"
+          item.op.kind === input.op.kind
         ) {
           return [];
         }

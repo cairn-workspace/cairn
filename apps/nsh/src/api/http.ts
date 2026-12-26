@@ -15,7 +15,13 @@ import type { CairnBootstrap, CairnTodo, HostConfig, TranscribeSessionResponse }
 interface RawHostFile {
   hosts?: {
     activeId?: string;
-    remotes?: { id?: string; name?: string; url?: string; environmentId?: string }[];
+    remotes?: {
+      id?: string;
+      name?: string;
+      url?: string;
+      environmentId?: string;
+      relay?: { url?: string; roomId?: string; responderPublicKey?: string };
+    }[];
     deviceTokens?: Record<string, string>;
     envDeviceTokens?: Record<string, string>;
   };
@@ -38,12 +44,21 @@ export async function loadLocalHostConfig(): Promise<HostConfig | null> {
       (active.environmentId ? hosts?.envDeviceTokens?.[active.environmentId] : "") ??
       "";
     if (!token) return null;
+    const relay =
+      active.relay?.url && active.relay?.roomId && active.relay?.responderPublicKey
+        ? {
+            url: active.relay.url,
+            roomId: active.relay.roomId,
+            responderPublicKey: active.relay.responderPublicKey,
+          }
+        : undefined;
     return {
       id: active.id ?? cleanUrl,
       name: active.name ?? cleanUrl,
       url: cleanUrl,
       token,
       source: "local-config",
+      ...(relay ? { relay } : {}),
     };
   } catch {
     return null;

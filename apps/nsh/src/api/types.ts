@@ -50,6 +50,12 @@ export interface OarQueuedInput {
   text: string;
   at: number;
 }
+export interface RelayEndpointConfig {
+  url: string;
+  roomId: string;
+  responderPublicKey: string;
+}
+
 export interface HostConfig {
   id: string;
   name: string;
@@ -59,6 +65,7 @@ export interface HostConfig {
   deviceId?: string;
   environmentId?: string;
   runsTasksHere?: boolean;
+  relay?: RelayEndpointConfig;
 }
 
 export type SavedHostEntry =

@@ -136,6 +136,7 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'memory_write',
   'automations',
   'read_attachment',
+  TOOL_NAMES.getRuntimeInfo,
 ]);
 
 export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
