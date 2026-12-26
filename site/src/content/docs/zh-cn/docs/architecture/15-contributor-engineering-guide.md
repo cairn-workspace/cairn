@@ -33,7 +33,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 | `pnpm lint` | 运行 Biome 格式与 Lint 检查 |
 | `pnpm test` | 运行 Vitest 测试套件 |
 | `pnpm test:changed` | 仅运行当前 Git 改动影响到的测试（`scripts/testing/test-changed.mjs`） |
-| `pnpm cairn-eval` | 运行离线 Coordinator 与 Worker 行为评测 |
+| `pnpm cairn eval` | 运行 Coordinator 与 Worker 行为评测 |
 | `pnpm prepush` | 执行推送前校验（`scripts/release/prepush.mjs`） |
 
 ## 测试分层

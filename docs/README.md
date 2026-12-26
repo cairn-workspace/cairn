@@ -19,6 +19,7 @@ This tree is intentionally small. It documents the current system for users and 
 
 - `ops/landing.md` — how code safely enters `main`
 - `ops/verification-3-layer.md` — 3-layer verification loop (TLA+, red-first gates, CLI-only backend & native `apps/nsh` acceptance)
+- `ops/eval-playbook.md` — evaluation playbook (`checks/` vs `suites/`, `pnpm cairn eval` loop, `dev`/`holdout` discipline)
 - `ops/production-checks.md` — production verification after landing
 - `ops/database-backup.md` — backup and restore
 - `ops/desktop-signing.md` — desktop signing key recovery

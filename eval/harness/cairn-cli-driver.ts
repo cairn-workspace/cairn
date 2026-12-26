@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import {
@@ -13,6 +13,7 @@ import {
 import { runTaskCliCommand } from '@cairn/shared/task-cli';
 import { serve } from '@hono/node-server';
 import { bootServer, type TestServer } from '../../apps/server/test/helpers.js';
+import { assertEvalTraceAndIsolationInvariants } from './trace-invariants.js';
 
 export interface CairnCliResult {
   readonly code: number;
@@ -131,6 +132,12 @@ export async function startCairnCliDriver(
   const homeDir = options.homeDir ?? mkdtempSync(join(tmpdir(), 'cairn-cli-driver-'));
   const dataDir = join(homeDir, 'server');
   const localApiDir = join(homeDir, LOCAL_API_DIR_NAME);
+  assertEvalTraceAndIsolationInvariants({
+    workDir: homeDir,
+    hostHome: homedir(),
+    traceSeqs: [],
+    touchedPaths: [homeDir, dataDir, localApiDir, join(homeDir, ACCESS_TOKEN_FILE_NAME)],
+  });
   mkdirSync(dataDir, { recursive: true });
   mkdirSync(localApiDir, { recursive: true });
 

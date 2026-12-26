@@ -360,8 +360,9 @@ function renderComparisonSection(
 
 export function suiteDisplayLabel(suite: string): string {
   switch (suite) {
+    case 'coordinator':
     case 'behavior':
-      return '总管调度 (Coordinator / behavior)';
+      return '总管调度 (Coordinator)';
     case 'smoke':
       return '总管调度烟测 (Coordinator / smoke)';
     case 'memory':
@@ -370,6 +371,10 @@ export function suiteDisplayLabel(suite: string): string {
       return 'Worker 工具执行 (Worker Tools)';
     case 'self-evolution':
       return '自我进化 (Self-Evolution)';
+    case 'reply-drawing':
+      return '画图回复 (Reply Drawing)';
+    case 'suggest-replies':
+      return '快捷回复 (Suggest Replies)';
     default:
       return suite;
   }
