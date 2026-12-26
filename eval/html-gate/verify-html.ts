@@ -59,7 +59,11 @@ export async function withHtmlGateBrowser<T>(
   fn: (browser: Browser) => Promise<T>,
 ): Promise<T> {
   const pw = loadPlaywright(repoRoot);
-  const browser = await pw.chromium.launch({ headless: true });
+  const executablePath = process.env.CAIRN_EVAL_CHROMIUM;
+  const browser = await pw.chromium.launch({
+    headless: true,
+    ...(executablePath !== undefined ? { executablePath } : {}),
+  });
   try {
     return await fn(browser);
   } finally {
