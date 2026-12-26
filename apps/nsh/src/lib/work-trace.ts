@@ -29,6 +29,7 @@ export interface WorkStep {
   command?: string;
   description?: string;
   input?: string;
+  copyInput?: string;
   detail: string;
   status?: string;
   exitCode?: number;
@@ -160,6 +161,23 @@ function askedInput(a: Data): string | undefined {
     .join("\n\n");
 }
 
+const DISPATCH_CLIP_CHARS = 240;
+
+function clipDispatchText(text: string, max = DISPATCH_CLIP_CHARS): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+}
+
+function dispatchInput(title: string, a: Data): string | undefined {
+  if (title !== "Dispatch Worker") return undefined;
+  const heading = str(a.title);
+  const todoRef = str(a.todoId, a.sourceTodoId, a.supersedesTodoId);
+  const meta = [str(a.projectId), str(a.machineId), str(a.model), todoRef ? `todo:${todoRef}` : ""].filter(Boolean).join(" · ");
+  const body = str(a.briefing, a.prompt);
+  if (!heading && !meta && !body) return undefined;
+  return [heading, meta, body ? clipDispatchText(body) : ""].filter(Boolean).join("\n");
+}
+
 const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
 
 function tool(
@@ -234,7 +252,12 @@ function tool(
     if (s.startedAt === undefined) s.startedAt = at;
     else if (at >= s.startedAt) s.durationMs = at - s.startedAt;
   }
-  if (input != null && displayRaw(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? displayRaw(input);
+  if (input != null && displayRaw(input) !== "{}") {
+    const raw = displayRaw(input);
+    const formatted = fileInput(s.title, a) ?? askedInput(a) ?? dispatchInput(s.title, a);
+    s.input = formatted ?? raw;
+    if (s.title === "Dispatch Worker" && formatted && formatted !== raw) s.copyInput = raw;
+  }
   if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.title === "Run Command" });
   const status = str(p.status, p.stage, p.result);
   const report = s.title === "Run Command" ? COMMAND_REPORT.exec(s.detail) : null;

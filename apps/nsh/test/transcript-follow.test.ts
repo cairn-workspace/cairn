@@ -31,13 +31,35 @@ test("a page that fits does not move when its rows do, and one that overflows mo
   expect(end(560) - end(660)).toBe(-80);
 });
 
-test("a pinned conversation follows content growth after an uncached image loads even after settling ends", () => {
+test("an idle conversation does not jump to end when content height changes from a disclosure toggle", () => {
   expect(
     shouldFollowLayout({
       pinned: true,
       held: false,
       settling: false,
       running: false,
+      composerResized: false,
+      widthResized: false,
+      moved: 180,
+    }),
+  ).toBe(false);
+  expect(
+    shouldFollowLayout({
+      pinned: true,
+      held: false,
+      settling: true,
+      running: false,
+      composerResized: false,
+      widthResized: false,
+      moved: 180,
+    }),
+  ).toBe(true);
+  expect(
+    shouldFollowLayout({
+      pinned: true,
+      held: false,
+      settling: false,
+      running: true,
       composerResized: false,
       widthResized: false,
       moved: 180,

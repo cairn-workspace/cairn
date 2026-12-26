@@ -53,6 +53,7 @@ import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
 import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
+import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -303,6 +304,7 @@ export function ConversationPane() {
   let settling = false;
   let held = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let followTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
   const endFollower = createEndFollower(
     () => scrollRef?.scrollToEnd({ animated: false }),
@@ -310,6 +312,7 @@ export function ConversationPane() {
   );
   cleanup(() => {
     clearTimeout(settleTimer);
+    clearTimeout(followTimer);
     endFollower.cancel();
   });
   let lastComposerHeight = 68;
@@ -353,6 +356,7 @@ export function ConversationPane() {
     prevViewKey = key;
     prevTailCount = 0;
     lastSpacerTop = 0;
+    clearTimeout(followTimer);
     endFollower.cancel();
     pinned = true;
     held = false;
@@ -400,15 +404,18 @@ export function ConversationPane() {
       settling = false;
       if (!pinned) endFollower.cancel();
     }
-    else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
+    else if (grew && !settling && isRunningNow()) scrollRef?.scrollToEnd({ animated: false });
   };
 
   const holdStill = () => {
     held = true;
     pinned = false;
     settling = false;
+    clearTimeout(settleTimer);
+    clearTimeout(followTimer);
     endFollower.cancel();
   };
+  cleanup(registerTraceScrollHold(holdStill));
 
   effect(() => {
     const view = helperView();
@@ -426,15 +433,16 @@ export function ConversationPane() {
     const isInitial = prevTailCount === 0;
     if (streaming > 0 || count > prevTailCount) answerSettling = false;
     prevTailCount = count + streaming;
-    if (!pinned) return;
+    if (!pinned || held) return;
     settling = true;
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
       settling = false;
     }, 700);
-    setTimeout(() => {
-      if (!pinned) return;
-      scrollRef?.scrollToEnd({ animated: !isInitial });
+    clearTimeout(followTimer);
+    followTimer = setTimeout(() => {
+      if (!pinned || held) return;
+      scrollRef?.scrollToEnd({ animated: !isInitial && streaming === 0 });
     }, 60);
   });
 
@@ -1124,7 +1132,7 @@ export function ConversationPane() {
               }
             >
               <View testID="assistant-streaming" class="w-full gap-1.5">
-                <If when={coordinatorWork().trailing?.state !== "active" && (liveActivity() || (thinkingAloud() && !liveStreamText()))}>
+                <If when={coordinatorWork().trailing?.state !== "active" && !liveStreamText() && (liveActivity() || thinkingAloud())}>
                   <Arriving>
                     <ShimmerText class="text-[14px] text-muted-foreground" style={{ numberOfLines: 2 }}>
                       {liveActivity() || traceText().thinking}
@@ -1132,7 +1140,7 @@ export function ConversationPane() {
                   </Arriving>
                 </If>
                 <If when={liveStreamText().length > 0}>
-                  <LiveReply text={liveStreamText()} onTouch={holdStill} />
+                  <LiveReply text={liveStreamText()} onTouch={holdStill} reserveActions />
                 </If>
               </View>
             </If>
@@ -1163,9 +1171,9 @@ export function ConversationPane() {
             const scrolled = endAt(e.bounds.origin.y) - endAt(lastSpacerTop);
             lastSpacerTop = e.bounds.origin.y;
             const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
-            if (pinned && inSight && !composerResized && !widthResized && (answerSettling || isRunningNow())) {
+            if (pinned && !held && inSight && !composerResized && !widthResized && (answerSettling || isRunningNow())) {
               scrollRef?.scrollToEnd({ animated: false });
-              easePage(scrolled);
+              if (liveStreamText().length === 0) easePage(scrolled);
               return;
             }
             if (
