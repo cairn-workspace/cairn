@@ -53,6 +53,7 @@ export {
   sidebarGroupBy,
   searchOpen,
   createProjectOpen,
+  sessionsSheetOpen,
   modelNeededOpen,
   rightOpen,
   rightExpanded,

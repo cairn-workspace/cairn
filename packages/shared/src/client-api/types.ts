@@ -175,3 +175,7 @@ export function accountLoginsRefreshPath(teamId: string): string {
 export function oarApprovalPath(sessionId: string, requestId: string): string {
   return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/approvals/${enc(requestId, 'requestId')}`;
 }
+
+export function oarRecordPath(sessionId: string, globalSeq: number): string {
+  return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/records/${enc(String(globalSeq), 'globalSeq')}`;
+}

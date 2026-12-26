@@ -11,6 +11,7 @@ import { closePhoneDrawer, phoneDrawerOpen, rightTabs } from "../store/app-store
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneDrawer } from "./PhoneDrawer";
 import { PhoneHome } from "./PhoneHome";
+import { PhoneSessionsSheet } from "./PhoneSessionsSheet";
 import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
 import { PhoneSettings, PhoneSettingsSection } from "./PhoneSettings";
@@ -102,6 +103,7 @@ export function PhoneShell() {
           }}
         />
       </If>
+      <PhoneSessionsSheet />
       <ConnectSheets />
       <AccountLoginSheet window="settings" />
     </View>

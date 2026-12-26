@@ -125,6 +125,7 @@ export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
 export const searchOpen = signal<false | "all" | "tasks" | "tabs">(false);
 
 export const createProjectOpen = signal(false);
+export const sessionsSheetOpen = signal(false);
 export const modelNeededOpen = signal(false);
 
 export const rightOpen = signal(false);

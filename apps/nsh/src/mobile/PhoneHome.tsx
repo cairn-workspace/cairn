@@ -8,7 +8,7 @@ import { signOf } from "../components/TaskGroup";
 import { footRoom } from "../lib/phone";
 import { projectColorValue } from "../lib/project-colors";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
-import { artifacts, bootstrapData, createProjectOpen, groupedProjects, openPhoneDrawer, phoneRootTab, searchOpen, selectView, tasksBySection, todosForProject } from "../store/app-store";
+import { artifacts, bootstrapData, createProjectOpen, groupedProjects, openPhoneDrawer, phoneRootTab, searchOpen, selectView, sessionsSheetOpen, tasksBySection, todosForProject } from "../store/app-store";
 import { CairnMark, EngineMark, hasEngineMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
@@ -106,6 +106,7 @@ export function PhoneHome() {
         <View class="flex-1 flex-row items-center justify-between px-1">
           <GlassCircleButton testID="phone-drawer-btn" icon="menu-lines" accessibilityLabel={t("phone.drawer")} size={BUTTON_PX} onPress={() => openPhoneDrawer()} />
           <View class="flex-row gap-2">
+            <GlassCircleButton testID="phone-sessions" icon="laptop" accessibilityLabel={t("phoneSessions.title")} size={BUTTON_PX} onPress={() => sessionsSheetOpen.set(true)} />
             <GlassCircleButton testID="phone-search" icon="search" accessibilityLabel={t("phone.search")} size={BUTTON_PX} onPress={() => searchOpen.set("all")} />
             <GlassCircleButton testID="project-new" icon="plus" accessibilityLabel={t("phone.newProject")} size={BUTTON_PX} onPress={() => createProjectOpen.set(true)} />
           </View>
