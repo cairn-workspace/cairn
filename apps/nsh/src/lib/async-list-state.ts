@@ -68,6 +68,6 @@ export function isModelsAccountsPending(opts: {
   });
   if (machineState === "loading") return true;
   return opts.machines
-    .filter((m) => Boolean(m.online))
+    .filter((m) => Boolean(m.online) && m.capabilities != null)
     .some((m) => !hasMachineAccountsSnapshot(m.capabilities?.accounts));
 }
