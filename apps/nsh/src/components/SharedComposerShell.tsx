@@ -6,7 +6,7 @@ import { dimmedBehind } from "../ui/app-focus";
 import { ComposerEditor, type ComposerEditorSession } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { SendButton } from "./ConversationComposer";
-import { UnderVoice, VoiceButton, VoiceControls } from "./VoiceControls";
+import { TtsToggleButton, UnderVoice, VoiceButton, VoiceControls } from "./VoiceControls";
 
 export function SharedComposerShell(props: {
   testID: string;
@@ -23,6 +23,12 @@ export function SharedComposerShell(props: {
   controls?: JSX.Element;
   trailing?: JSX.Element;
   voice?: VoiceInput;
+  tts?: {
+    enabled: () => boolean;
+    speaking: () => boolean;
+    onToggle: () => void;
+    onStop: () => void;
+  };
   showVoiceButton?: boolean;
   hideSend?: boolean;
   canSend: boolean;
@@ -51,6 +57,14 @@ export function SharedComposerShell(props: {
       {props.controls}
       <If when={Boolean(props.voice) && (props.showVoiceButton ?? true) && Boolean(props.voice?.available())}>
         <VoiceButton voice={props.voice!} testID={props.micTestID} />
+      </If>
+      <If when={Boolean(props.tts)}>
+        <TtsToggleButton
+          enabled={props.tts!.enabled}
+          speaking={props.tts!.speaking}
+          onToggle={props.tts!.onToggle}
+          onStop={props.tts!.onStop}
+        />
       </If>
       {props.trailing}
       <If when={!props.hideSend}>

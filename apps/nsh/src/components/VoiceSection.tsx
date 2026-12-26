@@ -29,6 +29,7 @@ import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primit
 import { KeyCaps } from "../ui/key-cap";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
+import { SpeakerSettings } from "./SpeakerSettings";
 
 function VocabChip(props: { label: string; onRemove?: () => void }) {
   return (
@@ -300,6 +301,7 @@ export function VoiceSection() {
           </If>
         </View>
       </SettingsGroup>
+      <SpeakerSettings />
     </View>
   );
 }

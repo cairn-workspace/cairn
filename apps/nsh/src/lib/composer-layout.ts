@@ -26,12 +26,14 @@ export function modelButtonWidth(model: string, effort: string): number {
 export function mainComposerControlsWidth(input: {
   hasContextRing: boolean;
   hasVoiceButton: boolean;
+  hasTtsButton?: boolean;
   question: { canDismiss: boolean } | null;
   modelLabel: string;
   effortLabel: string;
 }): number {
   let width = BASE_CHROME_PX;
   if (input.hasVoiceButton) width += ICON_BUTTON_PX;
+  if (input.hasTtsButton) width += ICON_BUTTON_PX;
   if (input.question) {
     width += input.question.canDismiss ? QUESTION_ACTIONS_DISMISSIBLE_PX : QUESTION_ACTIONS_FIXED_PX;
   } else {
