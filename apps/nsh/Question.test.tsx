@@ -116,7 +116,7 @@ test("Escape leaves the question unanswered and gives the composer back", async 
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel")));
   await app.waitUntil(() => !app.shows("question-panel"));
   expect(app.texts().join(" ")).toContain("没有回答");
-  expect(app.shows("composer-send-btn")).toBe(true);
+  expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
 });
 
 test("an approval only accepts one of its own choices", async () => {
@@ -183,7 +183,7 @@ test("a short question sits in the conversation with its answers as buttons, the
   const app = await start([DUPLICATE]);
   await app.waitFor("suggested-answers");
   expect(app.shows("question-panel")).toBe(false);
-  expect(app.shows("composer-send-btn")).toBe(true);
+  expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
   const shown = app.texts();
   expect(shown.indexOf("停掉") < shown.indexOf("先留着")).toBe(true);
   await app.keyboard.press("mod+enter");

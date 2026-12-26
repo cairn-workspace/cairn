@@ -1,6 +1,6 @@
 use std::{
     cell::RefCell,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
 use cpal::{
@@ -14,25 +14,48 @@ const LOUD_DB: f64 = -12.0;
 const SPEECH_RATE: f64 = 16_000.0;
 const KEPT_BYTES: usize = 16_000 * 2 * 30;
 
+const BYTES_PER_MS: f64 = SPEECH_RATE * 2.0 / 1000.0;
+
+type Follower = Box<dyn FnMut(&[u8]) + Send>;
+
+static HEARD: LazyLock<Arc<Mutex<Heard>>> = LazyLock::new(Arc::default);
+
 thread_local! {
     static RECORDING: RefCell<Option<Recording>> = const { RefCell::new(None) };
 }
 
+enum Source {
+    Device(#[expect(dead_code, reason = "recording stops when it drops")] Stream),
+    #[cfg(target_os = "macos")]
+    EchoCancelled(crate::echo::EchoCancelled),
+}
+
 struct Recording {
-    _stream: Stream,
-    heard: Arc<Mutex<Heard>>,
+    #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "recording stops when it drops"))]
+    source: Source,
+    cancels_echo: bool,
 }
 
 #[derive(Default)]
-struct Heard {
+pub struct Heard {
     pcm: Vec<u8>,
     decibels: Option<f64>,
     sum: f64,
     counted: f64,
+    muted: bool,
+    follower: Option<Follower>,
+}
+
+pub fn heard() -> MutexGuard<'static, Heard> {
+    HEARD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Heard {
-    fn take_in(&mut self, frames: impl Iterator<Item = f32>, step: f64) {
+    pub fn take_in(&mut self, frames: impl Iterator<Item = f32>, step: f64) {
+        if self.muted {
+            return;
+        }
+        let known = self.pcm.len();
         let (mut power, mut samples) = (0.0, 0u32);
         for sample in frames {
             let sample = f64::from(sample);
@@ -51,8 +74,38 @@ impl Heard {
         if samples > 0 {
             self.decibels = Some(10.0 * (power / f64::from(samples)).max(1e-16).log10());
         }
-        let extra = self.pcm.len().saturating_sub(KEPT_BYTES);
+        if let Some(follower) = &mut self.follower {
+            follower(&self.pcm[known..]);
+        }
+        self.keep(KEPT_BYTES);
+    }
+
+    fn keep(&mut self, bytes: usize) {
+        let extra = self.pcm.len().saturating_sub(bytes & !1);
         self.pcm.drain(..extra);
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub fn follow(&mut self, mut follower: Follower) {
+        follower(&std::mem::take(&mut self.pcm));
+        self.follower = Some(follower);
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub fn unfollow(&mut self) {
+        self.follower = None;
+        self.pcm.clear();
+    }
+
+    fn mute(&mut self, muted: bool) {
+        self.muted = muted;
+        self.decibels = None;
+        (self.sum, self.counted) = (0.0, 0.0);
+    }
+
+    fn clear(&mut self) {
+        self.pcm.clear();
+        self.mute(false);
     }
 
     fn write(&mut self, sample: f64) {
@@ -61,7 +114,7 @@ impl Heard {
     }
 }
 
-fn record<T>(device: &cpal::Device, config: StreamConfig, heard: Arc<Mutex<Heard>>) -> Option<Stream>
+fn record<T>(device: &cpal::Device, config: StreamConfig) -> Option<Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
@@ -72,32 +125,33 @@ where
         let mono = data.chunks_exact(channels).map(|frame| {
             frame.iter().map(|sample| f32::from_sample(*sample)).sum::<f32>() / channels as f32
         });
-        heard.lock().unwrap_or_else(PoisonError::into_inner).take_in(mono, step);
+        heard().take_in(mono, step);
     };
     device.build_input_stream(config, hear, |_| {}, None).ok()
 }
 
-fn start() -> Option<Recording> {
+fn start_device() -> Option<Source> {
     let device = cpal::default_host().default_input_device()?;
     let supported = device.default_input_config().ok()?;
     let config = supported.config();
-    let heard = Arc::new(Mutex::new(Heard::default()));
     let stream = match supported.sample_format() {
-        SampleFormat::F32 => record::<f32>(&device, config, heard.clone()),
-        SampleFormat::I16 => record::<i16>(&device, config, heard.clone()),
-        SampleFormat::I32 => record::<i32>(&device, config, heard.clone()),
+        SampleFormat::F32 => record::<f32>(&device, config),
+        SampleFormat::I16 => record::<i16>(&device, config),
+        SampleFormat::I32 => record::<i32>(&device, config),
         _ => None,
     }?;
     stream.play().ok()?;
-    Some(Recording { _stream: stream, heard })
+    Some(Source::Device(stream))
 }
 
-fn with_heard<R>(read: impl FnOnce(&mut Heard) -> R) -> Option<R> {
-    RECORDING.with(|recording| {
-        let recording = recording.borrow();
-        let mut heard = recording.as_ref()?.heard.lock().unwrap_or_else(PoisonError::into_inner);
-        Some(read(&mut heard))
-    })
+#[cfg(target_os = "macos")]
+fn start_echo_cancelled() -> Option<Source> {
+    crate::echo::EchoCancelled::start().map(Source::EchoCancelled)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_echo_cancelled() -> Option<Source> {
+    None
 }
 
 #[module]
@@ -113,23 +167,47 @@ impl Microphone {
         permission::allowed()
     }
 
-    pub fn listen() -> bool {
-        let started = start();
-        let running = started.is_some();
-        RECORDING.with(|recording| *recording.borrow_mut() = started);
-        running
+    pub fn listen(cancel_echo: bool) -> bool {
+        RECORDING.with(|recording| {
+            let mut recording = recording.borrow_mut();
+            if recording.as_ref().is_some_and(|now| now.cancels_echo == cancel_echo) {
+                return true;
+            }
+            *recording = None;
+            heard().clear();
+            let source = if cancel_echo { start_echo_cancelled() } else { start_device() };
+            *recording = source.map(|source| Recording { source, cancels_echo: cancel_echo });
+            recording.is_some()
+        })
     }
 
     pub fn level() -> f64 {
-        loudness(with_heard(|heard| heard.decibels).flatten())
+        #[cfg(target_os = "macos")]
+        RECORDING.with(|recording| {
+            if let Some(Recording { source: Source::EchoCancelled(engine), .. }) =
+                recording.borrow_mut().as_mut()
+            {
+                engine.follow_device();
+            }
+        });
+        loudness(heard().decibels)
     }
 
     pub fn take() -> Vec<u8> {
-        with_heard(|heard| std::mem::take(&mut heard.pcm)).unwrap_or_default()
+        std::mem::take(&mut heard().pcm)
+    }
+
+    pub fn keep(ms: f64) {
+        heard().keep((ms.max(0.0) * BYTES_PER_MS) as usize);
+    }
+
+    pub fn mute(muted: bool) {
+        heard().mute(muted);
     }
 
     pub fn rest() {
         RECORDING.with(|recording| recording.borrow_mut().take());
+        heard().clear();
     }
 }
 
@@ -164,7 +242,38 @@ mod permission {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::{Heard, loudness};
+
+    #[test]
+    fn a_recognizer_that_joins_late_gets_what_was_said_before_it_joined() {
+        let mut heard = Heard::default();
+        heard.take_in(std::iter::repeat_n(0.5f32, 1_600), 1.0);
+        heard.keep(1_600);
+        let got = Arc::new(Mutex::new(0));
+        let count = got.clone();
+        heard.follow(Box::new(move |pcm| *count.lock().unwrap() += pcm.len()));
+        assert_eq!(*got.lock().unwrap(), 1_600);
+        heard.take_in(std::iter::repeat_n(0.5f32, 160), 1.0);
+        assert_eq!(*got.lock().unwrap(), 1_600 + 320);
+        heard.unfollow();
+        heard.take_in(std::iter::repeat_n(0.5f32, 160), 1.0);
+        assert_eq!(*got.lock().unwrap(), 1_600 + 320);
+    }
+
+    #[test]
+    fn a_muted_microphone_hands_on_nothing_and_shows_no_level() {
+        let mut heard = Heard::default();
+        heard.take_in(std::iter::repeat_n(0.5f32, 160), 1.0);
+        heard.mute(true);
+        let known = heard.pcm.len();
+        heard.take_in(std::iter::repeat_n(0.5f32, 160), 1.0);
+        assert_eq!((heard.pcm.len(), heard.decibels), (known, None));
+        heard.mute(false);
+        heard.take_in(std::iter::repeat_n(0.5f32, 160), 1.0);
+        assert_eq!(heard.pcm.len(), known + 320);
+    }
 
     #[test]
     fn speech_fills_the_bar_and_silence_leaves_a_dot() {

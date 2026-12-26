@@ -586,10 +586,11 @@ test("minimum window keeps all toolbar and composer controls inside their panes"
     const p = app.layout(parent)!;
     expect(c.x >= p.x && c.x + c.width <= p.x + p.width + 1).toBe(true);
   };
+  const primaryAction = () => (app.shows("composer-send-btn") ? "composer-send-btn" : "composer-talk-btn");
   inside("right-panel", "workspace-root");
   inside("place-menu-trigger", "sidebar");
   inside("right-close-btn", "right-panel");
-  inside("composer-send-btn", "composer-bar");
+  inside(primaryAction(), "composer-bar");
   inside("model-picker-trigger", "composer-bar");
   expect(app.layout("composer-input")!.width >= 110).toBe(true);
   await app.press("sidebar-collapse-btn");
@@ -597,7 +598,7 @@ test("minimum window keeps all toolbar and composer controls inside their panes"
   expect(app.shows("sidebar-expand-btn")).toBe(true);
   await app.press("sidebar-expand-btn");
   await app.press("right-expand-btn");
-  inside("composer-send-btn", "composer-bar");
+  inside(primaryAction(), "composer-bar");
 });
 
 test("right tabs use browser shortcuts from the composer, and ⌘T offers the tab kinds", async () => {

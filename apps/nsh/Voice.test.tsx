@@ -30,7 +30,20 @@ async function openApp(network: Network = {}, microphone = true) {
     width: 1280,
     height: 820,
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
-    modules: { "cairn/native": { "Microphone.present": microphone, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(), "Microphone.level": 0.5, "Microphone.rest": null } },
+    modules: {
+      "cairn/native": {
+        "Microphone.present": microphone,
+        "Microphone.allowed": true,
+        "Microphone.listen": true,
+        "Microphone.take": new Uint8Array(),
+        "Microphone.keep": null,
+        "Microphone.mute": null,
+        "Microphone.level": 0.5,
+        "Microphone.rest": null,
+        "SystemVoice.voices": [],
+        "SystemVoice.record": false,
+      },
+    },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },

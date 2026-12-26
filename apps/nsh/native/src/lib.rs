@@ -2,7 +2,12 @@ use nsh_core::prelude::*;
 
 mod local_host;
 mod microphone;
+mod system_voice;
 
+#[cfg(target_os = "macos")]
+mod dictation;
+#[cfg(target_os = "macos")]
+mod echo;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -10,6 +15,9 @@ mod macos;
 fn module(registry: &mut Registry) {
     registry.module::<local_host::LocalHost>();
     registry.module::<microphone::Microphone>();
+    registry.module::<system_voice::SystemVoice>();
+    #[cfg(target_os = "macos")]
+    dictation::install();
 }
 
 #[cfg(target_os = "macos")]

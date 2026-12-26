@@ -699,6 +699,7 @@
       "AppMark",
       "BrandMark",
       "CairnMark",
+      "ComposerMark",
       "DeviceMark",
       "DiskGauge",
       "DocumentShape",
@@ -822,6 +823,9 @@
       "REVEAL_MS",
       "Reveal"
     ],
+    "src/ui/round-button.tsx": [
+      "RoundButton"
+    ],
     "src/ui/scroll-edge.ts": [
       "FOOT_SPILL",
       "LIST_FADE_PX",
@@ -884,6 +888,7 @@
       "SURFACE_PRESETS",
       "SWITCH_THUMB_SHADOW",
       "TAKEOVER_COLORS",
+      "TALK_GLOW",
       "TEXT_SELECTION_CLASS",
       "THEME_PREVIEW_LOOKS",
       "THEME_PREVIEW_SHADOW",

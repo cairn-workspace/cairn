@@ -108,11 +108,15 @@ export const MOBILE_BEZEL_COLORS = {
 } as const;
 export type NoticeTone = ToastTone;
 
-const NOTICE_INK: Record<NoticeTone, { light: string; dark: string }> = {
-  ok: { light: "#006046", dark: "#34d399" },
-  info: { light: "#355d8a", dark: "#8fb4dc" },
-  warn: { light: "#92400e", dark: "#f0a35e" },
-  error: { light: "#991b1b", dark: "#f28b8b" },
+const NOTICE_INK: Record<NoticeTone, { glow: string; light: string; dark: string }> = {
+  ok: { glow: "#615e57", light: "#006046", dark: "#34d399" },
+  info: { glow: "#3b6ea5", light: "#355d8a", dark: "#8fb4dc" },
+  warn: { glow: "#b45309", light: "#92400e", dark: "#f0a35e" },
+  error: { glow: "#b91c1c", light: "#991b1b", dark: "#f28b8b" },
+};
+
+export const TALK_GLOW: ViewStyle = {
+  backgroundImage: `radial-gradient(ellipse closest-side, ${NOTICE_INK.info.glow}66, ${NOTICE_INK.info.glow}2e 45%, ${NOTICE_INK.info.glow}00)`,
 };
 
 export const noticeInk = (tone: NoticeTone): string => NOTICE_INK[tone][colorScheme() === "dark" ? "dark" : "light"];
