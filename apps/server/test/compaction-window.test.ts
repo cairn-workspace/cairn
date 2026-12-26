@@ -22,7 +22,7 @@ describe('compaction-window', () => {
   });
 
   test('evaluatePreTtlIdleCompaction covers all eligibility gates and boundary values', () => {
-    expect(PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS).toBe(200_000);
+    expect(PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS).toBe(60_000);
     expect(PRE_TTL_IDLE_COMPACT_MIN_TTL_MS).toBe(ANTHROPIC_LONG_TTL_MS);
     expect(PRE_TTL_IDLE_COMPACT_LEAD_MS).toBe(6 * 60_000);
 
@@ -53,7 +53,7 @@ describe('compaction-window', () => {
     expect(
       evaluatePreTtlIdleCompaction({
         ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 199_999,
+        contextTokens: 59_999,
         cacheRead: 100_000,
       }),
     ).toEqual({ eligible: false, delayMs: null, reason: 'below_context_floor' });
@@ -61,7 +61,7 @@ describe('compaction-window', () => {
     expect(
       evaluatePreTtlIdleCompaction({
         ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 200_000,
+        contextTokens: 60_000,
         cacheRead: 0,
       }),
     ).toEqual({ eligible: false, delayMs: null, reason: 'no_warm_cache_hit' });
@@ -69,7 +69,7 @@ describe('compaction-window', () => {
     expect(
       evaluatePreTtlIdleCompaction({
         ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 200_000,
+        contextTokens: 60_000,
         cacheRead: 1,
       }),
     ).toEqual({
