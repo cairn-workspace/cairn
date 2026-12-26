@@ -81,4 +81,3 @@ stateDiagram-v2
 
 - [03. Merge Queue & Delivery Pipeline](./03-merge-queue-and-delivery.md)
 - [05. OAR Runtime & Harness Boundary](./05-oar-runtime-and-harnesses.md)
-- [ADR-0007: Commit-Bound Merge Confirmation Card Over Auto-Ship](../adr/0007-confirmed-merge-card-over-auto-ship.md)

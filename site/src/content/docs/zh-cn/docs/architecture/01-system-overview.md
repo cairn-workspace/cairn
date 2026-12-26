@@ -46,8 +46,3 @@ flowchart LR
 - **单一 OAR 边界**：仅 `packages/oar-runtime` 允许直接引用 `@botiverse/oar`，由 `scripts/gates/oar-boundary-gate.mjs` 强约束。
 - **单一品牌站点配置**：`packages/shared/src/data/site-config.json` 统一驱动站点域名、仓库地址与统计配置，由 `scripts/gates/site-config-gate.test.mjs` 校验。
 
-## 相关决策
-
-- [ADR-0003: 单控制面 SQLite WAL 数据库](/zh-cn/docs/adr/0003-sqlite-wal-single-control-plane/)
-- [ADR-0004: 纯出站执行机 WebSocket 协议](/zh-cn/docs/adr/0004-outbound-only-runner-websocket/)
-- [ADR-0006: 原生 nsh 客户端与本地优先宿主](/zh-cn/docs/adr/0006-native-nsh-client-and-local-first-host/)

@@ -15,7 +15,7 @@ const docsHref = zh ? '/zh-cn/docs/intro/' : '/docs/intro/';
 const archHref = zh ? '/zh-cn/docs/architecture/' : '/docs/architecture/';
 const logHref = zh ? '/zh-cn/changelog/' : '/changelog/';
 const isLog = pathname === logHref;
-const isArch = pathname.includes('/docs/architecture') || pathname.includes('/docs/adr');
+const isArch = pathname.includes('/docs/architecture');
 const isDocs = !isArch && (pathname.includes('/docs/') || pathname.includes('/guides/'));
 
 const altLang = zh ? 'en' : 'zh';

@@ -39,7 +39,7 @@ Skip Layer 1 for stateless helpers, copy changes, or pure visual tweaks.
    - Backend acceptance CLI-only discipline: `node --test scripts/gates/backend-cli-acceptance-gate.test.mjs` and `node scripts/gates/eval-cli-only-gate.mjs`.
    - TLA+ runtime inventory and `Mut` pairing: `node --test scripts/gates/tla-inventory-gate.test.mjs`.
    - `CAIRN_API_OPS` policy completeness: verify every registered operation in `packages/shared/src/client-api/registry.ts` satisfies its contract test.
-   - Repository hygiene and docs: `pnpm exec biome check <paths>`, `node scripts/gates/docs-path-gate.mjs`, `node scripts/gates/file-lines-ratchet.mjs`, `node scripts/ops/quality/hygiene-ratchet.mjs`, and `node --test scripts/gates/knip-production-gate.test.mjs`.
+   - Repository hygiene: `pnpm exec biome check <paths>`, `node scripts/gates/file-lines-ratchet.mjs`, `node scripts/ops/quality/hygiene-ratchet.mjs`, and `node --test scripts/gates/knip-production-gate.test.mjs`.
 
 ## Layer 3: Real User-Surface Acceptance
 

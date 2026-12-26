@@ -5,8 +5,6 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "rightPanel.loadingTasks": "Loading tasks",
   "rightPanel.emptyTasksTitle": "No tasks yet",
   "rightPanel.emptyTasksDetail": "Ask for something in chat and tasks will appear here.",
-  "rightPanel.all": "All",
-  "rightPanel.outputTypeLabel": "Output type: {label}",
   "rightPanel.loadingOutputs": "Loading outputs",
   "rightPanel.outputsError": "Could not load outputs",
   "rightPanel.retry": "Retry",

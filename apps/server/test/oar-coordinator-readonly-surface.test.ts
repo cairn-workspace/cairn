@@ -139,6 +139,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'archive_tasks',
       'ask_user',
       'automations',
+      'create_project',
       'dispatch_task',
       'get_runtime_info',
       'inspect_task',

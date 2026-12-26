@@ -1,5 +1,4 @@
 import { DiskCard } from "./DiskCard";
-import { SidebarListOptionsButton } from "./SidebarListOptionsButton";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
@@ -734,7 +733,6 @@ export function Sidebar() {
           <AccountMenu />
         </View>
         <UpdateButton />
-        <SidebarListOptionsButton />
         <UsageButton />
       </View>
     </View>

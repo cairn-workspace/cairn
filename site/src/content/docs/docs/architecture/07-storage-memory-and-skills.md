@@ -64,6 +64,4 @@ flowchart LR
 
 ## Related Decisions
 
-- [ADR-0003: SQLite WAL Single Control-Plane Database](/docs/adr/0003-sqlite-wal-single-control-plane/)
-- [ADR-0005: @cairn/shared as the Single Source of Truth](/docs/adr/0005-shared-single-source-of-truth/)
 - [Database backup runbook](https://github.com/cairn-workspace/cairn/blob/main/docs/ops/database-backup.md)

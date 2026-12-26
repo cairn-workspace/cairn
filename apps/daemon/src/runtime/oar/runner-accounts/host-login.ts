@@ -34,6 +34,7 @@ import {
   removeAccountDirInsideStore,
 } from './storage.js';
 import {
+  type AccountSnapshotOptions,
   HOST_LOGIN_RETRY_DELAYS_MS,
   type HostLoginProbeResult,
   type ProbedUsageRecord,
@@ -86,6 +87,7 @@ export interface HostLoginContext {
     meta: StoredAccountMeta,
     installation?: unknown,
     prefetchedAuth?: unknown,
+    options?: AccountSnapshotOptions,
   ): Promise<MachineAccountEntry>;
   deduplicateVendorAccounts(
     vendor: RunnerAccountVendor,
@@ -510,6 +512,7 @@ function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
 
 export async function buildAccountsSnapshot(
   ctx: HostLoginContext,
+  options?: AccountSnapshotOptions,
 ): Promise<MachineAccountsCapabilities> {
   if (!ctx.disableHostProbes) {
     ensureStandardCliPathsInEnv(process.env, { platform: ctx.platform });
@@ -603,7 +606,7 @@ export async function buildAccountsSnapshot(
         cur.order
           .map((id) => cur.accounts[id])
           .filter((m): m is StoredAccountMeta => m !== undefined)
-          .map((meta) => ctx.probeAccount(vendor, meta, inst)),
+          .map((meta) => ctx.probeAccount(vendor, meta, inst, undefined, options)),
       );
       const entries = ctx.deduplicateVendorAccounts(vendor, probedEntries);
       let activeAccountId = ctx.vendors[vendor].activeAccountId;

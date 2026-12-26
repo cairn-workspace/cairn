@@ -97,22 +97,6 @@ const architectureGroupSections = [
       ['16. Agent settings control plane', '16. Agent 设置控制面', 'docs/architecture/16-agent-settings-control-plane'],
     ],
   },
-  {
-    title: ['Decision records (ADRs)', '架构决策 (ADR)'],
-    collapsed: true,
-    links: [
-      ['ADR overview', 'ADR 总览', 'docs/adr'],
-      ['ADR-0001: Worktrees + CoW', 'ADR-0001: Worktree + CoW', 'docs/adr/0001-git-worktree-and-cow-over-layerfs'],
-      ['ADR-0002: OAR runtime seam', 'ADR-0002: OAR 运行时边界', 'docs/adr/0002-single-oar-runtime-boundary'],
-      ['ADR-0003: SQLite WAL', 'ADR-0003: SQLite WAL', 'docs/adr/0003-sqlite-wal-single-control-plane'],
-      ['ADR-0004: Outbound Runner WS', 'ADR-0004: 纯出站执行机协议', 'docs/adr/0004-outbound-only-runner-websocket'],
-      ['ADR-0005: @cairn/shared SSOT', 'ADR-0005: @cairn/shared 单一真源', 'docs/adr/0005-shared-single-source-of-truth'],
-      ['ADR-0006: Native nsh client', 'ADR-0006: 原生 nsh 客户端', 'docs/adr/0006-native-nsh-client-and-local-first-host'],
-      ['ADR-0007: Commit-bound merge card', 'ADR-0007: 绑定 Commit 合并卡', 'docs/adr/0007-confirmed-merge-card-over-auto-ship'],
-      ['ADR-0008: TLA+ & ratchet CI gates', 'ADR-0008: TLA+ 与棘轮门禁', 'docs/adr/0008-formal-tla-and-ratchet-ci-gates'],
-      ['ADR-0009: P2P UDP & 443 relay fallback', 'ADR-0009: P2P UDP 打洞与 443 中继回退', 'docs/adr/0009-p2p-udp-hole-punching-with-443-relay-fallback'],
-    ],
-  },
 ];
 
 const homeArchitectureSections = [
@@ -122,7 +106,6 @@ const homeArchitectureSections = [
       ['Architecture overview', '系统架构总览', 'docs/architecture'],
       ['Agent ADE comparison', 'Agent ADE 架构对比', 'docs/architecture/11-agent-ade-comparison'],
       ['Failure modes (FMEA)', '故障模式与恢复', 'docs/architecture/13-failure-modes-and-fmea'],
-      ['Decision records (ADRs)', '架构决策 (ADR)', 'docs/adr'],
     ],
   },
 ];

@@ -11,6 +11,7 @@ import {
   type AccountSuspension,
   type MachineAccountLoginEventBody,
   type MachineAccountUsage,
+  type MachineAccountUsageWindow,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarManagedHarnessRuntime,
   type OarRunnerAccountVendor,
@@ -81,9 +82,16 @@ export const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
 export const ACCOUNT_LOGOUT_TIMEOUT_MS = 60_000;
 export const HOST_LOGIN_RETRY_DELAYS_MS: readonly number[] = [30_000, 120_000, 600_000];
 
+export interface AccountSnapshotOptions {
+  readonly forceRefresh?: boolean;
+}
+
 export interface ProbedUsageRecord {
   readonly fingerprint: string;
   readonly usage: MachineAccountUsage;
+  readonly lastActiveProbeAt?: number;
+  readonly lastObservedAt?: number;
+  readonly observedWindows?: readonly MachineAccountUsageWindow[];
 }
 
 export type StateReason =
