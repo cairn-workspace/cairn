@@ -1,5 +1,5 @@
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
-import { enqueueOfflineMessage, flushOfflineOutboxForHost } from "./outbox";
+import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch, signal } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
 import {
   cairnFetch,
@@ -535,6 +535,12 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
   patchThread(todoId, (prev) => ({ ...prev, sending: true }));
   try {
     const todo = activeTodos().find((t) => t.id === todoId);
+    const workerScope = { kind: "worker" as const, todoId, oarSessionId: todo?.oarSessionId ?? null };
+    if (hasPendingOutboxForScope(host, workerScope)) {
+      enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: workerScope, content, arrival });
+      void flushOfflineOutboxForHost(host);
+      return true;
+    }
     if (todo?.oarSessionId) {
       const cid = newClientMessageId();
       const sessionId = todo.oarSessionId;
@@ -574,11 +580,12 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
       }
       return true;
     }
+    const fallbackCid = newClientMessageId();
     try {
-      await sendTodoMessage(host, todoId, content);
+      await sendTodoMessage(host, todoId, content, fallbackCid);
     } catch (err) {
       if (isOfflineRetryableError(err)) {
-        enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: { kind: "worker", todoId, oarSessionId: null }, content, arrival });
+        enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId, oarSessionId: null }, content, arrival });
         return true;
       }
       throw err;

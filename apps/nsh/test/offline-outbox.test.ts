@@ -1,6 +1,8 @@
 import { describe, expect, test } from "nsh/test";
 import {
   drainOutboxQueue,
+  extractCreatedConversationId,
+  hasPendingOutboxItemsForScope,
   isOfflineRetryableError,
   isPermanentClientError,
   type OfflineOutboxItem,
@@ -8,6 +10,7 @@ import {
   outboxItemsForScope,
   outboxScopeKey,
   readOfflineOutbox,
+  rebindNewConversationScope,
   reconcileOutboxAfterRestart,
   writeOfflineOutbox,
 } from "../src/lib/offline-outbox";
@@ -40,6 +43,7 @@ function makeItem(overrides: Partial<OfflineOutboxItem> = {}): OfflineOutboxItem
     status: overrides.status ?? "offline",
     ...(overrides.arrival ? { arrival: overrides.arrival } : {}),
     ...(overrides.error !== undefined ? { error: overrides.error } : {}),
+    ...(overrides.noteIds ? { noteIds: overrides.noteIds } : {}),
   };
 }
 
@@ -152,5 +156,183 @@ describe("offline-outbox", () => {
       },
     });
     expect(sent).toEqual([]);
+  });
+
+  test("classifies 502/503/504 gateway errors and abort/timeout errors as offline retryable", () => {
+    expect(isOfflineRetryableError(new RequestError(502, "Bad Gateway"))).toBe(true);
+    expect(isOfflineRetryableError(new RequestError(503, "Service Unavailable"))).toBe(true);
+    expect(isOfflineRetryableError(new RequestError(504, "Gateway Timeout"))).toBe(true);
+    const abortErr = new Error("The operation was aborted");
+    abortErr.name = "AbortError";
+    expect(isOfflineRetryableError(abortErr)).toBe(true);
+    const timeoutErr = new Error("Request timed out");
+    timeoutErr.name = "TimeoutError";
+    expect(isOfflineRetryableError(timeoutErr)).toBe(true);
+    expect(isOfflineRetryableError(new RequestError(500, "Internal Server Error"))).toBe(false);
+    expect(isOfflineRetryableError(new RequestError(404, "Not Found"))).toBe(false);
+  });
+
+  test("extracts created conversationId and rebinds remaining blank-conversation items without splitting", async () => {
+    expect(extractCreatedConversationId({ thread: { id: "conv-new-1" } })).toBe("conv-new-1");
+    expect(extractCreatedConversationId({ conversation: { id: "conv-new-2" } })).toBe("conv-new-2");
+    expect(extractCreatedConversationId({ message: { conversationId: "conv-new-3" } })).toBe("conv-new-3");
+    expect(extractCreatedConversationId({})).toBe(null);
+
+    const blankScope = { kind: "conversation" as const, conversationId: null, projectId: "proj-1", teamId: "team-1" };
+    const otherProjScope = { kind: "conversation" as const, conversationId: null, projectId: "proj-2", teamId: "team-1" };
+    let state: OfflineOutboxItem[] = [
+      makeItem({ clientMessageId: "cid-1", content: "first", createdAt: 100, scope: blankScope }),
+      makeItem({ clientMessageId: "cid-2", content: "second", createdAt: 200, scope: blankScope }),
+      makeItem({ clientMessageId: "cid-other", content: "other project", createdAt: 300, scope: otherProjScope }),
+    ];
+    const started: string[] = [];
+    const continued: Array<{ convId: string; cid: string }> = [];
+    await drainOutboxQueue({
+      hostKey: "https://host-a.test",
+      getItems: () => state,
+      setItems: (next) => {
+        state = next;
+      },
+      sendItem: async (item) => {
+        if (item.scope.kind === "conversation" && item.scope.conversationId === null) {
+          started.push(item.clientMessageId);
+          const created = item.scope.projectId === "proj-1" ? "conv-proj-1" : "conv-proj-2";
+          state = rebindNewConversationScope(state, item.hostKey, item.scopeKey, created);
+        } else if (item.scope.kind === "conversation" && item.scope.conversationId) {
+          continued.push({ convId: item.scope.conversationId, cid: item.clientMessageId });
+        }
+      },
+    });
+    expect(started).toEqual(["cid-1", "cid-other"]);
+    expect(continued).toEqual([{ convId: "conv-proj-1", cid: "cid-2" }]);
+    expect(state).toEqual([]);
+  });
+
+  test("hasPendingOutboxItemsForScope detects offline/sending items and ignores failed items", () => {
+    const scope = { kind: "conversation" as const, conversationId: "conv-1", projectId: null, teamId: "team-1" };
+    const key = outboxScopeKey(scope);
+    expect(hasPendingOutboxItemsForScope([], "https://host-a.test", key)).toBe(false);
+    expect(
+      hasPendingOutboxItemsForScope(
+        [makeItem({ clientMessageId: "f1", status: "failed", scope })],
+        "https://host-a.test",
+        key,
+      ),
+    ).toBe(false);
+    expect(
+      hasPendingOutboxItemsForScope(
+        [makeItem({ clientMessageId: "o1", status: "offline", scope })],
+        "https://host-a.test",
+        key,
+      ),
+    ).toBe(true);
+    expect(
+      hasPendingOutboxItemsForScope(
+        [makeItem({ clientMessageId: "s1", status: "sending", scope })],
+        "https://host-a.test",
+        key,
+      ),
+    ).toBe(true);
+  });
+
+  test("preserves FIFO, single-conversation creation, note rollback, and restart invariants under randomized interleavings", async () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      let rng = seed * 2654435761;
+      const nextRand = () => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+        return rng / 0x100000000;
+      };
+      const hostKey = "https://host-a.test";
+      const blankScope = { kind: "conversation" as const, conversationId: null, projectId: null, teamId: "team-1" };
+      let state: OfflineOutboxItem[] = [];
+      let activeConvId: string | null = null;
+      let startCalls = 0;
+      let seq = 0;
+      const delivered: string[] = [];
+      const withdrawn = new Set<string>();
+      const leftNotes = new Set<string>();
+      const expectedOrder: string[] = [];
+
+      for (let step = 0; step < 20; step++) {
+        const roll = nextRand();
+        if (roll < 0.45) {
+          seq += 1;
+          const cid = `cid-${seed}-${seq}`;
+          const noteId = `note-${seed}-${seq}`;
+          const scope = activeConvId
+            ? { kind: "conversation" as const, conversationId: activeConvId, projectId: null, teamId: "team-1" }
+            : blankScope;
+          state = [
+            ...state,
+            makeItem({
+              clientMessageId: cid,
+              hostKey,
+              scope,
+              scopeKey: outboxScopeKey(scope),
+              content: `msg-${seq}`,
+              createdAt: seq * 10,
+              status: "offline",
+              noteIds: [noteId],
+            }),
+          ];
+          leftNotes.add(noteId);
+          expectedOrder.push(cid);
+        } else if (roll < 0.6 && state.length > 0) {
+          const target = state[Math.floor(nextRand() * state.length)];
+          if (target && target.status !== "sending") {
+            state = state.filter((i) => i.clientMessageId !== target.clientMessageId);
+            withdrawn.add(target.clientMessageId);
+            for (const nid of target.noteIds ?? []) leftNotes.delete(nid);
+          }
+        } else if (roll < 0.72) {
+          state = reconcileOutboxAfterRestart(state);
+        } else {
+          const failMode = nextRand();
+          await drainOutboxQueue({
+            hostKey,
+            getItems: () => state,
+            setItems: (next) => {
+              state = next;
+            },
+            sendItem: async (item) => {
+              if (failMode < 0.25) throw new RequestError(502, "Bad Gateway");
+              if (failMode < 0.4) throw unreachableError(hostKey);
+              if (item.scope.kind === "conversation" && item.scope.conversationId === null) {
+                startCalls += 1;
+                activeConvId = `conv-${seed}`;
+                state = rebindNewConversationScope(state, item.hostKey, item.scopeKey, activeConvId);
+              }
+              delivered.push(item.clientMessageId);
+            },
+          });
+        }
+      }
+
+      await drainOutboxQueue({
+        hostKey,
+        getItems: () => state,
+        setItems: (next) => {
+          state = next;
+        },
+        sendItem: async (item) => {
+          if (item.scope.kind === "conversation" && item.scope.conversationId === null) {
+            startCalls += 1;
+            activeConvId = `conv-${seed}`;
+            state = rebindNewConversationScope(state, item.hostKey, item.scopeKey, activeConvId);
+          }
+          delivered.push(item.clientMessageId);
+        },
+      });
+
+      const remainingExpected = expectedOrder.filter((cid) => !withdrawn.has(cid));
+      expect(delivered).toEqual(remainingExpected);
+      expect(new Set(delivered).size).toBe(delivered.length);
+      expect(startCalls).toBeLessThanOrEqual(1);
+      expect(state).toEqual([]);
+      for (const cid of withdrawn) {
+        expect(delivered.includes(cid)).toBe(false);
+      }
+      expect(leftNotes.size).toBe(remainingExpected.length);
+    }
   });
 });

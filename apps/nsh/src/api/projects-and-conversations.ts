@@ -295,8 +295,8 @@ export async function fetchAttachmentBytes(host: HostConfig, attachmentId: strin
   return new Uint8Array(await (await fetchAttachment(host, attachmentId)).arrayBuffer());
 }
 
-export function sendTodoMessage(host: HostConfig, todoId: string, content: string): Promise<unknown> {
-  return nshApiClient(host).todos.send(todoId, content);
+export function sendTodoMessage(host: HostConfig, todoId: string, content: string, clientMessageId?: string): Promise<unknown> {
+  return nshApiClient(host).todos.send(todoId, content, clientMessageId);
 }
 
 export function renameTodo(host: HostConfig, todoId: string, title: string): Promise<unknown> {

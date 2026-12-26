@@ -19,6 +19,7 @@ export interface OfflineOutboxItem {
   createdAt: number;
   status: OutboxItemStatus;
   error?: string | null;
+  noteIds?: readonly string[];
 }
 
 export interface OutboxStorageAdapter {
@@ -36,7 +37,60 @@ export function outboxScopeKey(scope: OutboxScope): string {
 export function isOfflineRetryableError(err: unknown): boolean {
   if (isUnreachableError(err)) return true;
   if (err instanceof TypeError) return true;
+  if (err instanceof RequestError && (err.status === 502 || err.status === 503 || err.status === 504)) return true;
+  if (typeof err === "object" && err !== null && "name" in err) {
+    const name = (err as { name?: unknown }).name;
+    if (name === "AbortError" || name === "TimeoutError") return true;
+  }
   return false;
+}
+
+export function extractCreatedConversationId(response: unknown): string | null {
+  if (!response || typeof response !== "object") return null;
+  const payload = response as {
+    thread?: { id?: unknown };
+    conversation?: { id?: unknown };
+    message?: { conversationId?: unknown };
+    conversationId?: unknown;
+  };
+  for (const candidate of [payload.thread?.id, payload.conversation?.id, payload.message?.conversationId, payload.conversationId]) {
+    if (typeof candidate === "string" && candidate.length > 0) return candidate;
+  }
+  return null;
+}
+
+export function rebindNewConversationScope(
+  items: readonly OfflineOutboxItem[],
+  hostKey: string,
+  oldScopeKey: string,
+  conversationId: string,
+): OfflineOutboxItem[] {
+  return items.map((item) => {
+    if (
+      item.hostKey !== hostKey ||
+      item.scopeKey !== oldScopeKey ||
+      item.scope.kind !== "conversation" ||
+      item.scope.conversationId !== null
+    ) {
+      return item;
+    }
+    const nextScope: OutboxScope = { ...item.scope, conversationId };
+    return {
+      ...item,
+      scope: nextScope,
+      scopeKey: outboxScopeKey(nextScope),
+    };
+  });
+}
+
+export function hasPendingOutboxItemsForScope(
+  items: readonly OfflineOutboxItem[],
+  hostKey: string,
+  scopeKey: string,
+): boolean {
+  return items.some(
+    (item) => item.hostKey === hostKey && item.scopeKey === scopeKey && (item.status === "offline" || item.status === "sending"),
+  );
 }
 
 export function isPermanentClientError(err: unknown): boolean {
