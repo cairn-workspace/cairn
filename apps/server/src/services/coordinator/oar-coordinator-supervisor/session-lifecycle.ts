@@ -54,6 +54,7 @@ import {
   noteHandoffOwed,
   owedHandoff,
   threadAccountId,
+  threadSessionId,
 } from '../thread-account.js';
 import {
   formatToolsChangedNotice,
@@ -63,7 +64,12 @@ import {
   toolSnapshotPath,
   writeToolSnapshot,
 } from './prompts.js';
-import type { CoordinatorTurnInput, ManagedThreadSession, SupervisorState } from './types.js';
+import type {
+  CoordinatorSessionInput,
+  CoordinatorTurnInput,
+  ManagedThreadSession,
+  SupervisorState,
+} from './types.js';
 
 export function clearIdleCompactionTimer(
   _state: SupervisorState,
@@ -306,18 +312,17 @@ async function switchSessionForTurn(
   if (change.effort !== undefined) managed.effort = change.effort;
 }
 
+export function threadSessionMetadata(
+  state: SupervisorState,
+  thread: { readonly teamId: string; readonly threadId: string },
+): ReturnType<SupervisorState['deps']['store']['readSessionMetadata']> {
+  const sessionId = threadSessionId(state.deps.store, thread);
+  return sessionId === undefined ? null : state.deps.store.readSessionMetadata(sessionId);
+}
+
 export async function ensureManagedSession(
   state: SupervisorState,
-  input: {
-    readonly teamId: string;
-    readonly threadId: string;
-    readonly projectId?: string | null;
-    readonly runtime?: CoordinatorHarnessRuntime;
-    readonly provider?: string;
-    readonly model?: string;
-    readonly effort?: string | null;
-    readonly cwd?: string;
-  },
+  input: CoordinatorSessionInput,
 ): Promise<ManagedThreadSession> {
   const runtime = input.runtime ?? state.defaultRuntime;
   const wireModel =
@@ -851,6 +856,10 @@ export async function disposeAll(state: SupervisorState): Promise<void> {
     for (const threadId of [...state.threads.keys()]) {
       await disposeThreadSession(state, threadId);
     }
+    for (const change of state.modelChanges.values()) {
+      if (change.timer !== null) clearTimeout(change.timer);
+    }
+    state.modelChanges.clear();
     await Promise.all([...state.scratchSessions].map((scratch) => scratch.close()));
   } finally {
     state.disposingAll = false;

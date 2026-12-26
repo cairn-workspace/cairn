@@ -14,7 +14,10 @@ interface CoordinatorThreadRef {
   readonly threadId: string;
 }
 
-function threadSessionId(store: OarStreamStore, thread: CoordinatorThreadRef): string | undefined {
+export function threadSessionId(
+  store: OarStreamStore,
+  thread: CoordinatorThreadRef,
+): string | undefined {
   return store.sessionByDispatchClientMessageId(thread.teamId, 'coordinator', thread.threadId)?.id;
 }
 

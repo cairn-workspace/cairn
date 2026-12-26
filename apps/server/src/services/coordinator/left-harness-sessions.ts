@@ -33,6 +33,19 @@ function lastReplyAt(db: Db, threadId: string): number {
   );
 }
 
+function isWarm(session: LeftHarnessSession, now: number): boolean {
+  return now - session.seenUntil < ANTHROPIC_LONG_TTL_MS;
+}
+
+export function hasWarmLeftSession(
+  meta: ReturnType<OarStreamStore['readSessionMetadata']>,
+  key: string,
+  now: number,
+): boolean {
+  const left = meta?.leftHarnessSessions?.[key];
+  return left !== undefined && isWarm(left, now);
+}
+
 export function planHarnessChange(
   deps: { readonly db: Db; readonly store: OarStreamStore; readonly now: number },
   input: {
@@ -66,9 +79,7 @@ export function planHarnessChange(
         };
   const known = meta.leftHarnessSessions?.[key];
   const usable =
-    known !== undefined &&
-    known.accountId === input.accountId &&
-    deps.now - known.seenUntil < ANTHROPIC_LONG_TTL_MS;
+    known !== undefined && known.accountId === input.accountId && isWarm(known, deps.now);
   return { key, switched, left, returnTo: usable ? known : null };
 }
 

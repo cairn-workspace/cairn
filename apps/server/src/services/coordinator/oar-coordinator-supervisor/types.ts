@@ -17,6 +17,7 @@ import type {
 import type { PromptReanchorTracker } from '../prompt-split.js';
 import type { ShadowCompactionSlot, ShadowIncrementalTurn } from '../shadow-compaction.js';
 import type { createTtftMetricsTracker } from '../ttft-metrics.js';
+import type { ModelChange } from './model-change-summary.js';
 
 export type CoordinatorTurnKind =
   'user' | 'worker_completion' | 'ask_user_followup' | 'automation_wake';
@@ -92,6 +93,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly env?: Record<string, string | undefined>;
   readonly preTtlIdleLeadMs?: number;
   readonly preTtlIdleDelayOverrideMs?: number;
+  readonly modelChangeSettleMs?: number;
   readonly shadowCompactionTimeoutMs?: number;
   readonly askUserParkMs?: number;
   readonly spuriousInterruptAbortRetryDelayMs?: number;
@@ -222,6 +224,17 @@ export interface SupervisorOps {
   ) => Promise<{ steered: boolean }>;
 }
 
+export interface CoordinatorSessionInput {
+  readonly teamId: string;
+  readonly threadId: string;
+  readonly projectId?: string | null;
+  readonly runtime?: CoordinatorHarnessRuntime;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly effort?: string | null;
+  readonly cwd?: string;
+}
+
 export interface SupervisorState {
   readonly deps: OarCoordinatorSupervisorDeps;
   readonly registry: CoordinatorRuntimeRegistry;
@@ -234,6 +247,7 @@ export interface SupervisorState {
   readonly openingTurns: Map<string, OpeningTurnSlot>;
   readonly refreshingTools: Map<string, Promise<void>>;
   readonly pendingDisposals: Map<string, Promise<void>>;
+  readonly modelChanges: Map<string, ModelChange>;
   readonly scratchSessions: Set<{ close(): Promise<void> }>;
   readonly lastActiveBySession: WeakMap<ManagedThreadSession, number>;
   idleEvictionTimer: ReturnType<typeof setInterval> | null;

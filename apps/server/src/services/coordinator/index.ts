@@ -83,6 +83,7 @@ export interface Coordinator {
   readonly supervisor: OarCoordinatorSupervisor;
   isThreadActive(threadId: string): boolean;
   prewarmThread(threadId: string): void;
+  modelChanging(threadId: string): () => void;
   wake(threadId: string): void;
   signalSteer(threadId: string): void;
   signalStop(threadId: string): void;
@@ -469,6 +470,29 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     );
   };
 
+  const threadLaunchInput = (threadId: string) => {
+    const row = db
+      .select({
+        id: chiefThread.id,
+        teamId: chiefThread.teamId,
+        projectId: chiefThread.projectId,
+      })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, threadId))
+      .get();
+    return row === undefined
+      ? undefined
+      : buildPrewarmInput(row, resolveThreadLaunchConfig(row.teamId, row.id, row.projectId));
+  };
+
+  const modelChanging = (threadId: string): (() => void) => {
+    const from = threadLaunchInput(threadId);
+    return () => {
+      const to = threadLaunchInput(threadId);
+      if (from && to) supervisor.noteModelPicked(from, to);
+    };
+  };
+
   const prewarmThread = (threadId: string): void => {
     if (closing || readDeployLease(db).status === 'draining') return;
     if (
@@ -547,6 +571,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     isThreadActive: (threadId: string) =>
       draining.has(threadId) || supervisor.hasActiveTurn(threadId),
     prewarmThread,
+    modelChanging,
     wake,
     signalSteer: (threadId: string) => {
       const runningStepId = runningSteps.get(threadId);

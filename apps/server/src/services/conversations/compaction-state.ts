@@ -265,6 +265,26 @@ function earlierSummaryText(summary: CompactionSummary): string {
   ].join('\n');
 }
 
+export function summarizedUntil(db: Db, threadId: string): number | null {
+  const rows = db
+    .select({ content: chiefMessage.content, createdAt: chiefMessage.createdAt })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        eq(chiefMessage.role, 'system'),
+        like(chiefMessage.id, `${compactionMarkerId(threadId, '')}%`),
+      ),
+    )
+    .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+    .all();
+  for (const row of rows) {
+    const marker = compactionMarkerOf(row.content);
+    if (marker?.summary?.source === 'model') return marker.boundaryAt ?? row.createdAt;
+  }
+  return null;
+}
+
 export function earlierSummariesBlock(
   db: Db,
   threadId: string,

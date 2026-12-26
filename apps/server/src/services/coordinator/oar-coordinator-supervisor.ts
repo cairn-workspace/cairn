@@ -27,6 +27,7 @@ import {
   startIdleEvictionTimer,
   touchManagedSessionActivity,
 } from './oar-coordinator-supervisor/idle-eviction.js';
+import { noteModelPicked } from './oar-coordinator-supervisor/model-change-summary.js';
 import { defaultAppendSystemPromptLoader } from './oar-coordinator-supervisor/prompts.js';
 import {
   checkReadiness,
@@ -51,6 +52,7 @@ import { executeTurn } from './oar-coordinator-supervisor/turn-execution.js';
 import type {
   CoordinatorCompactionRecord,
   CoordinatorHarnessReport,
+  CoordinatorSessionInput,
   CoordinatorTurnInput,
   CoordinatorTurnResult,
   OarCoordinatorSupervisorDeps,
@@ -98,6 +100,7 @@ export class OarCoordinatorSupervisor {
       openingTurns: new Map(),
       refreshingTools: new Map(),
       pendingDisposals: new Map(),
+      modelChanges: new Map(),
       scratchSessions: new Set(),
       lastActiveBySession: new WeakMap(),
       idleEvictionTimer: null,
@@ -161,6 +164,10 @@ export class OarCoordinatorSupervisor {
   }
   async checkReadiness(input: Parameters<typeof checkReadiness>[1]) {
     return checkReadiness(this.state, input);
+  }
+
+  noteModelPicked(from: CoordinatorSessionInput, to: CoordinatorSessionInput): void {
+    noteModelPicked(this.state, from, to);
   }
 
   async prewarmThread(input: {
