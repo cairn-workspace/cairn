@@ -441,7 +441,7 @@ export function WorkTraceDisclosure(props: {
   const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
   const title = () => props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale());
 
-  const allRemembered = () => props.steps.length > 0 && props.steps.every((s) => s.kind === "remembered");
+  const allRemembered = () => props.steps.length > 0 && props.steps.every(isRememberedStep);
   const pinned = () => !props.collapsible && (active() || props.state === "stopped" || allRemembered());
   return (
     <If when={active() || sections().length > 0 || Boolean(props.header)}>
