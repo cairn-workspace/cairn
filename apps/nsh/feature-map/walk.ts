@@ -33,7 +33,7 @@ export async function visit(feature: Feature, { colorScheme, platform = "macos",
       : {
           storage: { ...SIGNED_IN, ...situation.storage },
           network: { ...NETWORK, ...situation.network, ...network },
-          modules: { ...situation.modules, ...modules, "cairn/native": { "Graphics.hasCard": true, ...situation.modules?.["cairn/native"], ...modules?.["cairn/native"] } },
+          modules: modules ?? situation.modules,
         }),
     colorScheme,
     clock,
