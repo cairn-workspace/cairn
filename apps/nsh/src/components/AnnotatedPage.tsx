@@ -2,7 +2,19 @@ import { type Bounds, cleanup, computed, effect, keymap, signal, Text, untracked
 import { Button } from "nsh/base";
 import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/records/artifact-note";
 import { t } from "../i18n";
-import { type PageRect, annotationEvent, annotationStateMessage } from "../lib/annotate-page";
+import {
+  ANNOTATION_HANDSHAKE_TIMEOUT_MS,
+  annotationEvent,
+  annotationHandshakeMessage,
+  annotationStateMessage,
+  type PageRect,
+} from "../lib/annotate-page";
+import {
+  type AnnotationSurfaceState,
+  INITIAL_ANNOTATION_SURFACE,
+  isAnnotationSurfaceReady,
+  reduceAnnotationSurface,
+} from "../lib/annotate-surface";
 import { roleWords } from "../lib/note-phrase";
 import { addNote, annotating, changeNote, findNoteTarget, markSurface, nextNoteNumber, notesOn, noteTargetOf, noteToOpen, removeNote } from "../store/app-store";
 import { createComposerEditor } from "../ui/composer-editor";
@@ -21,7 +33,7 @@ type Shown = { html: string; url?: undefined } | { url: string; html?: undefined
 export function AnnotatedPage(props: { testID: string; attachmentId: string; picture?: boolean; onPage?: (page: WebViewRef) => void; onLoad?: () => void } & Shown) {
   let page: WebViewRef | undefined;
   let frame: ViewRef | undefined;
-  const loaded = signal(false);
+  const surface = signal<AnnotationSurfaceState>(INITIAL_ANNOTATION_SURFACE);
   const editing = signal<Editing | null>(null);
   const origin = signal<{ x: number; y: number; width: number; height: number } | null>(null);
   const crops = new Map<string, { resolve: (dataUrl: string) => void; ready: Promise<string> }>();
@@ -72,7 +84,18 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
 
   const receive = (data: string) => {
     const event = annotationEvent(data);
-    if (!event || !on()) return;
+    if (!event) return;
+    if (event.kind === "ready") {
+      surface.update((now) => reduceAnnotationSurface(now, { type: "layer-ready", generation: event.generation }));
+      return;
+    }
+    if (event.kind === "failed") {
+      surface.update((now) => reduceAnnotationSurface(now, { type: "layer-failed", generation: event.generation }));
+      if (annotating() === props.attachmentId) annotating.set(null);
+      close();
+      return;
+    }
+    if (!on()) return;
     if (event.kind === "crop") return cropOf(event.id).resolve(event.dataUrl);
     if (event.kind === "leave") return editing() ? close() : annotating.set(null);
     if (event.kind === "moved") return editing.update((now) => (now ? { ...now, rect: event.rect } : now));
@@ -106,16 +129,33 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
   });
   effect(() => {
     const message = state();
-    if (loaded()) page?.postMessage(message);
+    if (isAnnotationSurfaceReady(surface())) page?.postMessage(message);
   });
+  let firstSource = true;
   effect(() => {
     void props.html;
-    loaded.set(false);
+    void props.url;
+    if (firstSource) {
+      firstSource = false;
+      return;
+    }
+    surface.update((now) => reduceAnnotationSurface(now, { type: "reset" }));
     untracked(close);
+    if (untracked(annotating) === props.attachmentId) annotating.set(null);
+  });
+  effect(() => {
+    const now = surface();
+    if (!now.pageLoaded || now.status !== "pending") return;
+    const generation = now.generation;
+    const timer = setTimeout(() => {
+      surface.update((current) => reduceAnnotationSurface(current, { type: "timeout", generation }));
+      if (untracked(annotating) === props.attachmentId) annotating.set(null);
+    }, ANNOTATION_HANDSHAKE_TIMEOUT_MS);
+    cleanup(() => clearTimeout(timer));
   });
   effect(() => {
     const id = props.attachmentId;
-    markSurface(id, loaded());
+    markSurface(id, isAnnotationSurfaceReady(surface()));
     cleanup(() => markSurface(id, false));
   });
   effect(() => {
@@ -163,7 +203,8 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; pic
         }}
         onAnnotate={receive}
         onLoad={() => {
-          loaded.set(true);
+          surface.update((now) => reduceAnnotationSurface(now, { type: "page-load" }));
+          page?.postMessage(annotationHandshakeMessage(untracked(surface).generation));
           props.onLoad?.();
         }}
       />

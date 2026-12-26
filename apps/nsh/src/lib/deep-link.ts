@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { parseHostPairingLink } from "../../../../packages/shared/src/e2ee-relay/relay-protocol";
+import { parseHostPairingLink, parseRelayPairingLink, type RelayPairingPayload } from "../../../../packages/shared/src/e2ee-relay/relay-protocol";
 
 export const CAIRN_URL_SCHEME = "cairn";
 
@@ -347,4 +347,39 @@ export async function routeDeepLink(
       await handlers.onAuthError(route.authKind, route.reason, route.message);
       return true;
   }
+}
+
+export type RelayPairingDeepLinkParseResult =
+  | { ok: true; payload: RelayPairingPayload }
+  | { ok: false; code: DeepLinkErrorCode };
+
+export function parseRelayPairingDeepLink(rawUrl: string): RelayPairingDeepLinkParseResult {
+  if (typeof rawUrl !== "string") return { ok: false, code: "malformed-url" };
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > MAX_URL_LENGTH || CONTROL_CHAR_RE.test(trimmed)) {
+    return { ok: false, code: "unsafe-url" };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, code: "malformed-url" };
+  }
+  if (parsed.protocol.toLowerCase() !== `${CAIRN_URL_SCHEME}:`) {
+    return { ok: false, code: "invalid-scheme" };
+  }
+  if (parsed.username !== "" || parsed.password !== "" || parsed.port !== "") {
+    return { ok: false, code: "unsafe-url" };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host !== "pair") {
+    return { ok: false, code: "unsupported-route" };
+  }
+  const segments = parseRawSegments(parsed.pathname);
+  if (segments === null) return { ok: false, code: "unsafe-url" };
+  if (segments.length > 0) return { ok: false, code: "unsupported-route" };
+  const normalized = trimmed.replace(/^cairn:\/\//i, "cairn://");
+  const payload = parseRelayPairingLink(normalized);
+  if (!payload) return { ok: false, code: "unsafe-url" };
+  return { ok: true, payload };
 }

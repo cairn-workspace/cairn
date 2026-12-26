@@ -145,7 +145,12 @@ describe("mutation-outbox", () => {
       let seq = 0;
 
       const applyOp = (store: Map<string, { title: string; archived: boolean }>, op: MutationOp) => {
-        if (op.kind === "answer-approval" || op.kind === "reorder-providers") return;
+        if (
+          op.kind === "answer-approval" ||
+          op.kind === "reorder-providers" ||
+          op.kind === "rename-project" ||
+          op.kind === "move-project-group"
+        ) return;
         const cur = store.get(op.todoId)!;
         if (op.kind === "rename-todo") store.set(op.todoId, { ...cur, title: op.title });
         else if (op.kind === "archive-todo") store.set(op.todoId, { ...cur, archived: true });
@@ -263,5 +268,81 @@ describe("mutation-outbox", () => {
       { kind: "reorder-providers", teamId: "team-1", order: ["c", "a", "b"] },
       { kind: "answer-approval", sessionId: "s1", requestId: "req-1", optionId: "allow" },
     ]);
+  });
+
+  test("coalesces pending project rename and group move mutations per project scope without dropping distinct kinds", async () => {
+    const hostKey = "https://host-a.test";
+    let items: MutationOutboxItem[] = [];
+    items = enqueueMutationItem(items, {
+      id: "p1",
+      hostKey,
+      op: { kind: "rename-project", projectId: "proj-1", name: "Alpha" },
+      createdAt: 100,
+    });
+    items = enqueueMutationItem(items, {
+      id: "p2",
+      hostKey,
+      op: { kind: "move-project-group", projectId: "proj-1", group: "Work" },
+      createdAt: 150,
+    });
+    items = enqueueMutationItem(items, {
+      id: "p3",
+      hostKey,
+      op: { kind: "rename-project", projectId: "proj-1", name: "Alpha v2" },
+      createdAt: 200,
+    });
+    items = enqueueMutationItem(items, {
+      id: "p4",
+      hostKey,
+      op: { kind: "move-project-group", projectId: "proj-1", group: null },
+      createdAt: 250,
+    });
+
+    expect(items).toHaveLength(2);
+    expect(items.map((i) => i.scopeKey)).toEqual(["project:proj-1", "project:proj-1"]);
+    expect(items.map((i) => i.op)).toEqual([
+      { kind: "rename-project", projectId: "proj-1", name: "Alpha v2" },
+      { kind: "move-project-group", projectId: "proj-1", group: null },
+    ]);
+
+    const sent: MutationOp[] = [];
+    const failed: MutationOp[] = [];
+    let attempt = 0;
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => items,
+      setItems: (next) => {
+        items = next;
+      },
+      sendItem: async (item) => {
+        attempt += 1;
+        if (attempt === 1) throw unreachableError("offline");
+        if (item.op.kind === "move-project-group") throw new RequestError(404, "missing");
+        sent.push(item.op);
+      },
+      onPermanentFailure: (item) => {
+        failed.push(item.op);
+      },
+    });
+    expect(items).toHaveLength(2);
+    expect(items[0]?.status).toBe("pending");
+
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => items,
+      setItems: (next) => {
+        items = next;
+      },
+      sendItem: async (item) => {
+        if (item.op.kind === "move-project-group") throw new RequestError(404, "missing");
+        sent.push(item.op);
+      },
+      onPermanentFailure: (item) => {
+        failed.push(item.op);
+      },
+    });
+    expect(items).toHaveLength(0);
+    expect(sent).toEqual([{ kind: "rename-project", projectId: "proj-1", name: "Alpha v2" }]);
+    expect(failed).toEqual([{ kind: "move-project-group", projectId: "proj-1", group: null }]);
   });
 });
