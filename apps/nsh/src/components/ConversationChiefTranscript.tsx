@@ -240,7 +240,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
                     {(card) => (
                       <SecretCard
                         card={card()}
-                        onView={(view) => props.onSecretView(card().requestId, view)}
+                        onView={(view) => props.onSecretView(card().requestId, view ?? null)}
                       />
                     )}
                   </If>

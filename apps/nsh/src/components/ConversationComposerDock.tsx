@@ -142,12 +142,12 @@ export function ConversationComposerDock(props: ConversationComposerDockProps) {
             style={isPhone && props.suggestions.activeKey() === "command" ? { borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: "rgba(214, 104, 72, 0.5)" } : undefined}
           >
           <SharedComposerShell
-            testID="props.composer-bar"
-            inputTestID="props.composer-input"
-            sendTestID="props.composer-send-btn"
-            stopTestID="props.composer-stop-btn"
-            micTestID="props.composer-mic-btn"
-            talkTestID="props.composer-props.talk-btn"
+            testID="composer-bar"
+            inputTestID="composer-input"
+            sendTestID="composer-send-btn"
+            stopTestID="composer-stop-btn"
+            micTestID="composer-mic-btn"
+            talkTestID="composer-talk-btn"
             surfaceRef={(r) => {
               composerBarRef = r;
             }}
