@@ -2083,7 +2083,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       const res = (await shipTool.invoke({
         sessionId: 'sess_coord_ship_00000001',
-        ownerMessageId: 'msg-coord-ship-1',
+        ownerQuote: 'merge it',
       })) as { ok: boolean; shipId: string; sessionId: string };
 
       expect(res.ok).toBe(true);
@@ -2271,7 +2271,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       const res = (await shipTool.invoke({
         sessionId: 'sess_coord_ship_offline',
-        ownerMessageId: 'msg-coord-ship-offline',
+        ownerQuote: 'merge when online',
       })) as { ok: boolean; shipId: string; sessionId: string; queued: boolean };
 
       expect(res).toMatchObject({ ok: true, queued: true });

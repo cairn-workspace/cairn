@@ -147,6 +147,9 @@ export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
 /**
  * Build the Coordinator core MCP tool definitions plus the machine tools reported by runners.
  */
+const MERGE_REQUEST_QUOTE_DESCRIPTION =
+  'Only when the owner asked in this turn to merge this task once it is done: those words, copied exactly (e.g. "做完直接合并"). The task keeps the request, and ship_task then merges without asking again.';
+
 export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   const dispatchRuntime = createCoordinatorDispatchRuntime(deps);
   const queryRuntime = createCoordinatorQueryRuntime(deps, dispatchRuntime.dispatchDeps);
@@ -221,11 +224,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               'Default true. Pass false only when the owner asks to record the task for later without running it now (e.g. "先记下来，先别开始"): the task is saved under Up next with no Worker. Start it later with dispatch_task and its todoId.',
           },
           ...DISPATCH_SCOPE_TOOL_PROPERTIES,
-          mergeRequestMessageId: {
-            type: 'string',
-            description:
-              'Optional owner message ID from the current turn when the owner explicitly asked to merge this task once done.',
-          },
+          mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
         },
         required: [],
@@ -247,11 +246,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Instruction or owner follow-up text. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
           },
-          mergeRequestMessageId: {
-            type: 'string',
-            description:
-              'Optional owner message ID from the current turn when the owner explicitly asked to merge this task once done.',
-          },
+          mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
         },
         required: ['text'],
@@ -262,15 +257,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.shipTask,
       description:
-        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). Pass ownerMessageId citing the owner message that asked to merge (in the current turn or recorded on this task via dispatch_task/steer_task); without a verified owner message, Cairn shows the merge confirmation card instead of merging immediately.',
+        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). It merges at once when ownerQuote matches the owner in this turn, or when the merge request recorded on the task still stands; otherwise it shows the owner the merge card.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
-          ownerMessageId: {
+          ownerQuote: {
             type: 'string',
             description:
-              'Owner message ID from this conversation authorizing the merge (either from the current turn or recorded on the task).',
+              'The owner\'s own words from this turn that ask for this merge, copied exactly (e.g. "合并 #12"). Leave it out when the owner did not ask in this turn.',
           },
         },
         required: ['sessionId'],

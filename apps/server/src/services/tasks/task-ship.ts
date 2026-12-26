@@ -95,8 +95,8 @@ export function buildCoordinatorShipPromptSection(
 
   return [
     '## Merging & Shipping Project Tasks (Never Auto-Merge Unless Asked)',
-    '1. When the user explicitly asks to merge/ship an existing finished task now (e.g. 「合并到 main」 / 「合并 #N」 / 「把这个任务合了」 / "merge task #N"), call `ship_task({ sessionId })` on that task\'s `workerSessionId` (do NOT call `steer_task` to merge — `ship_task` attaches Cairn\'s atomic merge/ship spec and starts the ship turn).',
-    '2. When the user explicitly asks at dispatch time to merge when done (e.g. 「做完直接合并」 / "merge when done"), dispatch with `dispatch_task` first (and optionally note 「完成后按本项目的合并说明合并」), then call `ship_task({ sessionId })` once the Worker completes.',
+    '1. When the user explicitly asks to merge/ship an existing finished task now (e.g. 「合并到 main」 / 「合并 #N」 / 「把这个任务合了」 / "merge task #N"), call `ship_task({ sessionId, ownerQuote })` on that task\'s `workerSessionId`, with `ownerQuote` copying the words that ask for it (do NOT call `steer_task` to merge — `ship_task` attaches Cairn\'s atomic merge/ship spec and starts the ship turn).',
+    '2. When the user explicitly asks to merge when done (e.g. 「做完直接合并」 / "merge when done"), pass those words as `mergeRequestQuote` to `dispatch_task`, or to `steer_task` when the task is already running. The task keeps the request; call `ship_task({ sessionId })` once the Worker completes.',
     '3. NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked to merge.',
     '',
     ...blocks,
@@ -414,6 +414,10 @@ export function startOarSessionShip(
       .from(todo)
       .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
       .get();
+    if (linked !== undefined) {
+      // One request covers one merge: work added afterwards needs a new one.
+      deps.db.update(todo).set({ mergeRequestMessageId: null }).where(eq(todo.id, linked.id)).run();
+    }
     if (linked?.phase === 'needs_input') {
       deps.db
         .update(todo)

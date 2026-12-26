@@ -1,13 +1,15 @@
 import type { AskUserQuestionContent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, session, todo } from '../src/db/schema.js';
+import { chiefMessage, chiefThread, coordinatorInput, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   coordinatorThreadRow,
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
+import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+import { seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board } from './task-merge-harness.js';
 
@@ -58,136 +60,149 @@ async function setupMergeAuth() {
   return { t, threadId, insertMsg, mergeCards, shipRow };
 }
 
-describe('ship_task merge authority (#7418)', () => {
-  test('shows the merge card instead of shipping when no ownerMessageId is provided', async () => {
-    const { t, threadId, mergeCards, shipRow } = await setupMergeAuth();
-    const shipTool = testCoordinatorMcpTool(t.srv, 'ship_task', {
-      threadId,
-      sessionId: 'coord-sess-auth-1',
-      askUserParkMs: 0,
-      turnOwnerMessageIds: () => [],
-    });
-    const res = (await shipTool.invoke({ sessionId: 'sess_box' })) as Record<string, unknown>;
-    expect(res.confirmationRequired).toBe(true);
-    expect(shipRow()).toBeNull();
-    expect(mergeCards()).toHaveLength(1);
-  });
+const card = { confirmationRequired: true };
 
-  test('shows the merge card when ownerMessageId belongs to another conversation or is not an owner message', async () => {
-    const { t, threadId, insertMsg, mergeCards, shipRow } = await setupMergeAuth();
-    insertMsg('msg-coord-assistant', { role: 'assistant', origin: null, text: 'I will merge' });
-    insertMsg('msg-schedule-wake', { role: 'user', origin: 'synthetic', text: 'wake' });
-    const shipTool = testCoordinatorMcpTool(t.srv, 'ship_task', {
-      threadId,
-      sessionId: 'coord-sess-auth-2',
-      askUserParkMs: 0,
-      turnOwnerMessageIds: () => ['msg-coord-assistant', 'msg-schedule-wake', 'msg-other-thread'],
-    });
-    for (const badId of ['msg-other-thread', 'msg-coord-assistant', 'msg-schedule-wake']) {
-      const res = (await shipTool.invoke({
-        sessionId: 'sess_box',
-        ownerMessageId: badId,
-      })) as Record<string, unknown>;
-      expect(res.confirmationRequired).toBe(true);
+describe('ship_task merge authority (#7418)', () => {
+  async function ctx() {
+    const m = await setupMergeAuth();
+    const tool = (name: string, turnIds: readonly string[]) =>
+      testCoordinatorMcpTool(m.t.srv, name, {
+        threadId: m.threadId,
+        projectId: 'proj_board',
+        sessionId: 'coord-sess-auth',
+        askUserParkMs: 0,
+        turnOwnerMessageIds: () => turnIds,
+      });
+    const recorded = () =>
+      m.t.srv.db.select().from(todo).where(eq(todo.id, 'todo_box')).get()?.mergeRequestMessageId;
+    return { ...m, tool, recorded };
+  }
+
+  test('no owner words: a wake, or a turn about something else, gets the merge card', async () => {
+    const { insertMsg, mergeCards, shipRow, tool } = await ctx();
+    insertMsg('msg-other', { text: 'how is it going?' });
+    for (const turn of [[], ['msg-other']]) {
+      expect(await tool('ship_task', turn).invoke({ sessionId: 'sess_box' })).toMatchObject(card);
     }
     expect(shipRow()).toBeNull();
     expect(mergeCards().length).toBeGreaterThanOrEqual(1);
   });
 
-  test('shows the merge card on a wake with no owner message and no recorded merge request', async () => {
-    const { t, threadId, insertMsg, mergeCards, shipRow } = await setupMergeAuth();
-    insertMsg('msg-old-owner', { text: 'fix the counter' });
-    const shipTool = testCoordinatorMcpTool(t.srv, 'ship_task', {
-      threadId,
-      sessionId: 'coord-sess-auth-3',
-      askUserParkMs: 0,
-      turnOwnerMessageIds: () => [],
+  test('a quote the owner did not say in this turn merges nothing', async () => {
+    const { t, threadId, insertMsg, shipRow, tool } = await ctx();
+    insertMsg('msg-earlier', { text: 'merge the box task' });
+    insertMsg('msg-now', { text: 'thanks' });
+    insertMsg('msg-assistant', { role: 'assistant', origin: null, text: 'merge the box task' });
+    insertMsg('msg-synthetic', { origin: 'synthetic', text: 'merge the box task' });
+    insertMsg('msg-agent', { sentByAgent: true, text: 'merge the box task' });
+    insertMsg('msg-quoting', {
+      text: '<!-- reply source=msg-assistant -->\n> merge the box task\n\nwhat does this mean?',
     });
-    const res = (await shipTool.invoke({
-      sessionId: 'sess_box',
-      ownerMessageId: 'msg-old-owner',
-    })) as Record<string, unknown>;
-    expect(res.confirmationRequired).toBe(true);
-    expect(shipRow()).toBeNull();
-    expect(mergeCards()).toHaveLength(1);
-  });
-
-  test('merges directly without a card when owner asks in the current turn and records ownerMessageId', async () => {
-    const { t, threadId, insertMsg, mergeCards, shipRow } = await setupMergeAuth();
-    insertMsg('msg-merge-now', { text: 'merge #1' });
-    const shipTool = testCoordinatorMcpTool(t.srv, 'ship_task', {
-      threadId,
-      sessionId: 'coord-sess-auth-4',
-      askUserParkMs: 0,
-      turnOwnerMessageIds: () => ['msg-merge-now'],
-    });
-    const res = (await shipTool.invoke({
-      sessionId: 'sess_box',
-      ownerMessageId: 'msg-merge-now',
-    })) as Record<string, unknown>;
-    expect(res.ok).toBe(true);
-    expect(res.ownerMessageId).toBe('msg-merge-now');
-    expect(shipRow()?.ownerMessageId).toBe('msg-merge-now');
-    expect(mergeCards()).toHaveLength(0);
-  });
-
-  test('merges directly on a later wake when steer_task recorded the owner merge request', async () => {
-    const { t, threadId, insertMsg, mergeCards, shipRow } = await setupMergeAuth();
-    insertMsg('msg-merge-when-done', { text: 'merge when done' });
-    const steerTool = testCoordinatorMcpTool(t.srv, 'steer_task', {
-      threadId,
-      sessionId: 'coord-sess-auth-5',
-      turnOwnerMessageIds: () => ['msg-merge-when-done'],
-    });
-    await steerTool.invoke({
-      sessionId: 'sess_box',
-      text: 'Owner asked to merge when done',
-      mergeRequestMessageId: 'msg-merge-when-done',
-    });
-    await t.finishTurn(2, 'done');
-    const wakeShipTool = testCoordinatorMcpTool(t.srv, 'ship_task', {
-      threadId,
-      sessionId: 'coord-sess-auth-5',
-      askUserParkMs: 0,
-      turnOwnerMessageIds: () => [],
-    });
-    const res = (await wakeShipTool.invoke({
-      sessionId: 'sess_box',
-      ownerMessageId: 'msg-merge-when-done',
-    })) as Record<string, unknown>;
-    expect(res.ok).toBe(true);
-    expect(res.ownerMessageId).toBe('msg-merge-when-done');
-    expect(shipRow()?.ownerMessageId).toBe('msg-merge-when-done');
-    expect(mergeCards()).toHaveLength(0);
-  });
-  test('records mergeRequestMessageId on dispatch_task and rejects invalid message IDs', async () => {
-    const { t, threadId, insertMsg } = await setupMergeAuth();
-    insertMsg('msg-dispatch-merge', { text: 'fix footer and merge once done' });
-    insertMsg('msg-dispatch-old', { text: 'earlier message' });
-    const dispatchTool = testCoordinatorMcpTool(t.srv, 'dispatch_task', {
-      threadId,
-      projectId: 'proj_board',
-      sessionId: 'coord-sess-auth-6',
-      turnOwnerMessageIds: () => ['msg-dispatch-merge'],
-    });
-    await expect(
-      dispatchTool.invoke({
-        title: 'Bad merge ref',
-        prompt: 'fix footer',
+    t.srv.db
+      .insert(chiefThread)
+      .values({
+        ...coordinatorThreadRow(
+          { db: t.srv.db, hub: t.srv.hub, user: t.srv.user },
+          ensureChief({ db: t.srv.db, hub: t.srv.hub, user: t.srv.user }, t.srv.team.id),
+        ),
+        id: 'chief-other-thread',
         projectId: 'proj_board',
-        mergeRequestMessageId: 'msg-dispatch-old',
-      }),
-    ).rejects.toThrow(/owner message in the current turn/);
+      })
+      .run();
+    insertMsg('msg-elsewhere', { thread: 'chief-other-thread', text: 'merge the box task' });
+    expect(threadId).not.toBe('chief-other-thread');
+    const turn = [
+      'msg-now',
+      'msg-assistant',
+      'msg-synthetic',
+      'msg-agent',
+      'msg-quoting',
+      'msg-elsewhere',
+    ];
+    for (const ownerQuote of ['merge the box task', '!', 't']) {
+      await expect(
+        tool('ship_task', turn).invoke({ sessionId: 'sess_box', ownerQuote }),
+      ).rejects.toThrow(/ownerQuote is not in any message/);
+    }
+    expect(shipRow()).toBeNull();
+  });
 
-    const dispatched = (await dispatchTool.invoke({
-      title: 'Fix footer',
-      prompt: 'fix footer and merge once done',
-      projectId: 'proj_board',
-      mergeRequestMessageId: 'msg-dispatch-merge',
-    })) as { workerSessionId: string; todoId: string };
-    const meta = oarStreamStoreOf(t.srv.ctx).readSessionMetadata(dispatched.workerSessionId);
-    expect(meta?.mergeRequestMessageId).toBe('msg-dispatch-merge');
-    const linked = t.srv.db.select().from(todo).where(eq(todo.id, dispatched.todoId)).get();
-    expect(linked?.request?.mergeRequestMessageId).toBe('msg-dispatch-merge');
+  test('"merge #N" merges without a card, from what the model is shown', async () => {
+    const { t, threadId, mergeCards, shipRow, tool } = await ctx();
+    seedRoute(t.srv, 'coordinator');
+    const { message } = sendChiefMessage(
+      { db: t.srv.db, hub: t.srv.hub, user: t.srv.user },
+      t.srv.team.id,
+      { threadId, content: '看过了，合并 #1 吧。', clientMessageId: 'c-merge-1' },
+    );
+    const input = t.srv.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all()
+      .at(-1);
+    expect(input?.ownerMessageIds).toEqual([message.id]);
+    expect(input?.content).toContain('合并 #1 吧');
+    expect(input?.content).not.toContain(message.id);
+    const res = await tool('ship_task', input?.ownerMessageIds ?? []).invoke({
+      sessionId: 'sess_box',
+      ownerQuote: '合并#1',
+    });
+    expect(res).toMatchObject({ ok: true });
+    expect(shipRow()?.ownerMessageId).toBe(message.id);
+    expect(mergeCards()).toHaveLength(0);
+  });
+
+  test('"merge when done" on a running task: the wake says so, and one request covers one merge', async () => {
+    const { t, threadId, insertMsg, mergeCards, shipRow, tool, recorded } = await ctx();
+    insertMsg('msg-when-done', { text: '标题改成蓝色，做完直接合并' });
+    await tool('steer_task', ['msg-when-done']).invoke({
+      sessionId: 'sess_box',
+      text: 'Make the title blue',
+      mergeRequestQuote: '做完直接合并',
+    });
+    expect(recorded()).toBe('msg-when-done');
+    await t.finishTurn(2, 'done');
+    const wake = renderWakeState(t.srv.db, wakeStateToken('closing', 'todo_box'), {
+      threadId,
+      stepId: 'step-wake',
+    });
+    expect(wake).toContain('做完直接合并');
+    expect(wake).toContain('ship_task（sessionId=sess_box）');
+    expect(wake).not.toContain('mergeSessionId=');
+
+    expect(await tool('ship_task', []).invoke({ sessionId: 'sess_box' })).toMatchObject({
+      ok: true,
+    });
+    expect(shipRow()?.ownerMessageId).toBe('msg-when-done');
+    expect(mergeCards()).toHaveLength(0);
+    expect(recorded()).toBeNull();
+  });
+
+  test('dispatch_task keeps the request on the task, started or saved for later', async () => {
+    const { t, insertMsg, tool } = await ctx();
+    insertMsg('msg-dispatch', { text: 'fix the footer and merge once done' });
+    const dispatch = tool('dispatch_task', ['msg-dispatch']);
+    for (const start of [true, false]) {
+      const made = (await dispatch.invoke({
+        title: `Fix footer ${start}`,
+        prompt: 'fix the footer and merge once done',
+        projectId: 'proj_board',
+        mergeRequestQuote: 'merge once done',
+        ...(start ? {} : { start: false }),
+      })) as { todoId: string };
+      const row = t.srv.db.select().from(todo).where(eq(todo.id, made.todoId)).get();
+      expect(row?.mergeRequestMessageId).toBe('msg-dispatch');
+    }
+    const before = t.srv.db.select().from(todo).all().length;
+    await expect(
+      dispatch.invoke({
+        title: 'Bad quote',
+        prompt: 'fix the footer',
+        projectId: 'proj_board',
+        mergeRequestQuote: 'ship it to production',
+      }),
+    ).rejects.toThrow(/mergeRequestQuote is not in any message/);
+    expect(t.srv.db.select().from(todo).all()).toHaveLength(before);
   });
 });

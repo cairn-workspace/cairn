@@ -53,8 +53,8 @@ describe('cairn eval CLI', () => {
     expect(audit.suites.connectorsMcp.splits).toEqual({ dev: 6, holdout: 4 });
     expect(audit.suites.connectorsMcp.chain).toBe('real-server-coordinator');
     expect(audit.suites.connectorsMcp.mode).toBe('live');
-    expect(audit.suites.deliveryAndChannels.count).toBe(10);
-    expect(audit.suites.deliveryAndChannels.splits).toEqual({ dev: 6, holdout: 4 });
+    expect(audit.suites.deliveryAndChannels.count).toBe(14);
+    expect(audit.suites.deliveryAndChannels.splits).toEqual({ dev: 8, holdout: 6 });
     expect(audit.suites.deliveryAndChannels.chain).toBe('real-server-coordinator');
     expect(audit.suites.deliveryAndChannels.mode).toBe('live');
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
@@ -95,7 +95,7 @@ describe('cairn eval CLI', () => {
     expect(byName.get('delivery-and-channels')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
-      caseCount: 10,
+      caseCount: 14,
     });
     expect(byName.get('worker-tools')).toMatchObject({
       mode: 'live',

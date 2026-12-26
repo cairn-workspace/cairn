@@ -2549,6 +2549,13 @@
       "when": 1798288790998,
       "tag": "0371_faithful_banshee",
       "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "6",
+      "when": 1798310245566,
+      "tag": "0372_merge_request",
+      "breakpoints": true
     }
   ]
 }
