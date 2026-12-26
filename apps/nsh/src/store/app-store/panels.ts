@@ -2,7 +2,7 @@ import { Share } from "nsh-extra";
 import { isPhone } from "../../lib/phone";
 import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
-import { markTodoRead } from "./sidebar-options";
+import { markTodoRead } from "./manual-unread";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
 import { mkdir, writeFile } from "fs/promises";

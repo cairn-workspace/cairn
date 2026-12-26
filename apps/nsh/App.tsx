@@ -70,7 +70,7 @@ import {
   appZoom,
   loadLook,
   loadNotificationPrefs,
-  loadSidebarListPrefs,
+  loadManualUnread,
   loadServerAccounts,
   loadZoom,
   loadLastSettingsSection,
@@ -157,7 +157,7 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
-  void loadSidebarListPrefs();
+  void loadManualUnread();
   void loadLastSettingsSection();
   void loadVoicePrefs();
   void loadVoiceVocab();

@@ -1,6 +1,4 @@
-import { filterSidebarTodos } from "../../lib/sidebar-list-options";
 import { t } from "../../i18n";
-import { sidebarListOptions } from "./sidebar-options";
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
@@ -359,10 +357,8 @@ export function groupedProjects(): { name: string; projects: CairnProject[] }[] 
 }
 
 export function todosForProject(projectId: string): CairnTodo[] {
-  return filterSidebarTodos(
-    activeTodos().filter((t) => t.projectId === projectId),
-    sidebarListOptions(),
-    todoSection,
+  return activeTodos().filter(
+    (t) => t.projectId === projectId && ["needs_input", "working"].includes(todoSection(t)),
   );
 }
 
