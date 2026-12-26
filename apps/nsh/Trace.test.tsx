@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { formatMessageTime, phaseLabel } from "./src/lib/format";
+import { TOOL_NAMES } from "../../packages/shared/src/protocol/tool-names";
 import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, toolTitle, turnTitle } from "./src/lib/trace-text";
 import { shellTokens } from "./src/lib/shell-tokens";
 import { splitReply } from "./src/lib/message-attachments";
@@ -37,7 +38,7 @@ test("helper identity is independent of todos and native agents", () => {
 });
 test("status stays separate from failure output and model activity", () => {
   expect(activityLabel({ phase: "tool", tool: "dispatch_task" }, "zh")).toBe("正在派发任务");
-  expect(activityLabel({ phase: "tool", tool: "web_search" }, "zh")).toBe(toolTitle("Search the Web", "zh"));
+  expect(activityLabel({ phase: "tool", tool: "web_search" }, "zh")).toBe(toolTitle(describeTool("web_search"), "zh"));
   expect(activityLabel({ phase: "tool", tool: "ask_user" }, "zh")).toBe("");
   expect(activityLabel({ phase: "retrying", attempt: 2 }, "zh")).toBe("正在重试 · 2");
   const r = {
@@ -190,10 +191,10 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   expect(resolveTraceLocale(null)).toBe("zh");
   expect([turnTitle(false, 88000, "zh"), turnTitle(false, 88000, "en")]).toEqual(["用时 1\u00a0分 28\u00a0秒", "Worked for 1m 28s"]);
   expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2\u00a0分", "Worked for 2m"]);
-  const step = (title: string) => ({ key: title, kind: "tool" as const, title, detail: "", status: "done", icon: "plug" as const });
-  const mixed = [step("Run Command"), step("Call Helper"), step("ToolSearch")];
-  expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、调用助手和ToolSearch");
-  expect(groupTitle(mixed, false, "en")).toBe("Run a command, call helper and ToolSearch");
+  const step = (name: string) => ({ key: name, kind: "tool" as const, detail: "", status: "done" as const, ...describeTool(name) });
+  const mixed = [step("run_command"), step("call_helper"), step("LatestNews")];
+  expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、调用助手和LatestNews");
+  expect(groupTitle(mixed, false, "en")).toBe("Run a command, call helper and LatestNews");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
 });
 
@@ -219,7 +220,7 @@ test("every runtime's file tools name what they did and to which file", () => {
     ran(5, "call_mcp_tool", { ServerName: "linear", ToolName: "list_issues", Arguments: {} }),
     ran(6, "Read", { file_path: "/Users/me/Library/Application Support/tool/cache/steps/73/media_0.png" }),
   ])[0].steps;
-  expect(steps?.map((s) => [toolTitle(s.title, "zh"), s.command ?? ""])).toEqual([
+  expect(steps?.map((s) => [toolTitle(s, "zh"), s.command ?? ""])).toEqual([
     ["读取", "apps/web/src/app.css"],
     ["编辑", "apps/web/src/app.css"],
     ["写入", "notes.md"],
@@ -316,7 +317,7 @@ test("a question asked through a tool reads as the question and its options", ()
       },
     }),
   ])[0].steps?.[0];
-  expect(toolTitle(step?.title ?? "", "zh")).toBe("向你提问");
+  expect(toolTitle(step!, "zh")).toBe("向你提问");
   expect(step?.command).toBe("如何继续？");
   expect(step?.input).toBe("如何继续？\n1. 重试合并 — 先修权限\n2. 暂缓");
 });
@@ -501,19 +502,21 @@ test("resolveTraceLocale normalizes BCP-47 English locales and describeTool form
   expect(resolveTraceLocale("en-GB")).toBe("en");
   expect(resolveTraceLocale("zh-CN")).toBe("zh");
   expect(resolveTraceLocale(undefined)).toBe("zh");
-  expect(describeTool("mcp__github__create_issue")).toEqual(["GitHub · create_issue", "plug"]);
-  expect(describeTool("connector_linear__list_issues")).toEqual(["Linear · list_issues", "plug"]);
-  expect(describeTool("connector_google_calendar__list_events")).toEqual(["Google Calendar · list_events", "plug"]);
-  expect(describeTool("connector__notion__search_pages")).toEqual(["Notion · search_pages", "plug"]);
-  expect(describeTool("mcp__google_drive__search_files")).toEqual(["Google Drive · search_files", "plug"]);
-  expect(describeTool("mcp__cairn__dispatch_task")).toEqual(["Dispatch Worker", "git-branch"]);
-  expect(describeTool("memory_write")).toEqual(["Remembered", "sparkles"]);
+  expect(describeTool("mcp__github__create_issue")).toEqual({ title: "GitHub · create_issue", icon: "plug" });
+  expect(describeTool("connector_linear__list_issues")).toEqual({ title: "Linear · list_issues", icon: "plug" });
+  expect(describeTool("connector_google_calendar__list_events")).toEqual({ title: "Google Calendar · list_events", icon: "plug" });
+  expect(describeTool("connector__notion__search_pages")).toEqual({ title: "Notion · search_pages", icon: "plug" });
+  expect(describeTool("mcp__google_drive__search_files")).toEqual({ title: "Google Drive · search_files", icon: "plug" });
+  expect(describeTool("mcp__cairn__dispatch_task")).toEqual({ tool: "dispatchTask", title: "Dispatch Worker", icon: "git-branch" });
+  expect(describeTool("memory_write")).toEqual({ tool: "remember", title: "Remembered", icon: "sparkles" });
 });
 
-test("every readable tool name has a Chinese one", () => {
-  const names = [
-    "search_history", "read_history", "find_thread", "read_thread", "steer_task", "ship_task", "stop_task", "list_models", "list_machines", "get_runtime_info",
-    "automations", "send_later", "subscribe_pr", "watch_url", "unwatch_url", "read_attachment", "unarchive_tasks", "archive_tasks", "query_result", "create_project",
-  ];
-  expect(names.filter((name) => toolTitle(describeTool(name)[0], "zh") === describeTool(name)[0])).toEqual([]);
+test("every tool Cairn has reads as words in both languages", () => {
+  const unread = Object.values(TOOL_NAMES).filter((name) => {
+    const called = describeTool(name);
+    return called.title === name || toolTitle(called, "zh") === called.title;
+  });
+  expect(unread).toEqual([]);
+  expect(activityLabel({ phase: "tool", tool: "open_thread" }, "zh")).toBe("新建对话");
+  expect(activityLabel({ phase: "tool", tool: "ask_user" }, "zh")).toBe("");
 });

@@ -17,22 +17,15 @@ async function maybeShoot(app: Awaited<ReturnType<typeof open>>, name: string) {
   }
 }
 
-const toolStep = (title: string, key: string): WorkStep => ({
-  key,
-  kind: "tool",
-  title,
-  detail: "",
-  status: "done",
-  icon: "plug",
-});
+const toolStep = (name: string, key: string): WorkStep => ({ key, kind: "tool", detail: "", status: "done", ...describeTool(name) });
 
 test("mixed steps read as a sentence, toolSummary carries description + duration, and git receipt exposes checkout branch", () => {
   const mixed = [
     toolStep("Read", "r1"),
     toolStep("Read", "r2"),
     toolStep("Read", "r3"),
-    toolStep("Search Memory", "m1"),
-    toolStep("List Tasks", "l1"),
+    toolStep("memory_search", "m1"),
+    toolStep("list_tasks", "l1"),
   ];
   expect(groupTitle(mixed, false, "en")).toBe("Read 3 files, search memory and list tasks");
   expect(groupTitle(mixed, false, "zh")).toBe("读取 3 个文件、搜索记忆和列出任务");
@@ -306,10 +299,7 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
 });
 
 test("only a step that changed something or used another app has an icon, only a long one its time", () => {
-  const marked = (name: string) => {
-    const [title, icon] = describeTool(name);
-    return stepMark({ title, icon });
-  };
+  const marked = (name: string) => stepMark(describeTool(name));
   for (const name of ["read_file", "run_command", "search_web", "list_tasks", "inspect_task", "memory_search"]) expect(marked(name)).toBe(null);
   expect(marked("edit_file")).toBe("file");
   expect(marked("dispatch_task")).toBe("git-branch");

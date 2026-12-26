@@ -32,7 +32,7 @@ export function scanNshHardcodedChinese(rootDir = process.cwd()) {
   const hits = [];
   for (const absPath of walkSourceFiles(srcDir)) {
     const rel = relative(rootDir, absPath).split(sep).join('/');
-    if (rel.startsWith('apps/nsh/src/i18n/') || rel === 'apps/nsh/src/lib/trace-text.ts') {
+    if (rel.startsWith('apps/nsh/src/i18n/')) {
       continue;
     }
     const content = readFileSync(absPath, 'utf8');
