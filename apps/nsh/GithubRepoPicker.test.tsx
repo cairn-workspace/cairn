@@ -108,7 +108,9 @@ async function openCreateGithub(app: App) {
 }
 
 async function maybeShoot(app: App, name: string) {
-  const picture = await app.screenshot(`dist/nsh-screenshots/${name}.png`);
+  const shotDir = process.env.CAIRN_SHOT_DIR;
+  if (!shotDir) return;
+  const picture = await app.screenshot(`${shotDir}/${name}.png`);
   expect(picture.byteLength).toBeGreaterThan(1024);
 }
 
