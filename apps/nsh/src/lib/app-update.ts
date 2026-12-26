@@ -14,6 +14,11 @@ export interface AppUpdateProgress {
 
 export interface AppUpdateApi {
   check(): Promise<AppUpdateFound | null>;
+  /**
+   * Optional abortable manifest peek that does not acquire `nsh-core`'s
+   * updater lock or disturb a verified downloaded archive.
+   */
+  peekLatestVersion?(signal: AbortSignal): Promise<string | null>;
   download(onProgress: (progress: AppUpdateProgress) => void, signal: AbortSignal): Promise<void>;
   installAndRestart(): Promise<void>;
   installOnQuit(): Promise<void>;
@@ -61,10 +66,27 @@ export {
   resolveLocalizedReleaseNotes,
 } from "./changelog-releases";
 import { nonEmptyNotes, RELEASE_CANARY_URL, RELEASE_PREVIEW_URL } from "./changelog-releases";
+import { compareSemverVersions } from "./onboarding-update-policy";
 import { t } from "../i18n";
+
+export const DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS = 3_000;
+export const CANARY_UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
 export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Preview" {
   return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Preview";
+}
+
+export function resolveAppUpdateCheckIntervalMs(updaterUrl?: string | null): number {
+  return resolveReleaseChannelLabel(updaterUrl) === "Canary"
+    ? CANARY_UPDATE_CHECK_INTERVAL_MS
+    : DEFAULT_UPDATE_CHECK_INTERVAL_MS;
+}
+
+export function compareUpdateVersions(a: string, b: string): number {
+  const cmp = compareSemverVersions(a, b);
+  if (cmp !== null) return cmp;
+  return a === b ? 0 : 1;
 }
 
 export function resolveReleasePageUrl(updaterUrl?: string | null): string {
@@ -345,7 +367,12 @@ function isAbort(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
 
-export function createAppUpdateController(api: AppUpdateApi, publish: (state: AppUpdateState) => void) {
+export function createAppUpdateController(
+  api: AppUpdateApi,
+  publish: (state: AppUpdateState) => void,
+  options?: { relaunchRecheckTimeoutMs?: number },
+) {
+  const relaunchRecheckTimeoutMs = options?.relaunchRecheckTimeoutMs ?? DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS;
   let state = IDLE_APP_UPDATE;
   let busy = false;
   let download: AbortController | null = null;
@@ -358,6 +385,59 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
   const clear = () =>
     set({ phase: "idle", version: null, notes: null, notesZh: null, progress: null, error: null });
 
+  async function downloadAndStage(found: AppUpdateFound): Promise<boolean> {
+    set({
+      phase: "downloading",
+      version: found.version,
+      notes: found.notes ?? null,
+      notesZh: found.notesZh ?? null,
+      progress: null,
+      error: null,
+    });
+    const controller = new AbortController();
+    download = controller;
+    try {
+      await api.download(
+        ({ received, total }) =>
+          set({ progress: total && total > 0 ? Math.max(0, Math.min(1, received / total)) : null }),
+        controller.signal,
+      );
+    } catch (err) {
+      if (isAbort(err)) {
+        clear();
+        return false;
+      }
+      throw err;
+    } finally {
+      download = null;
+    }
+    await api.installOnQuit();
+    set({ phase: "ready", progress: 1, error: null });
+    return true;
+  }
+
+  async function peekLatestWithinBudget(): Promise<string | null> {
+    if (!api.peekLatestVersion) return null;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const timeoutPromise = new Promise<null>((resolve) => {
+        if (!Number.isFinite(relaunchRecheckTimeoutMs) || relaunchRecheckTimeoutMs <= 0) return;
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(null);
+        }, relaunchRecheckTimeoutMs);
+      });
+      const result = await Promise.race([
+        api.peekLatestVersion(controller.signal).catch(() => null),
+        timeoutPromise,
+      ]);
+      return typeof result === "string" && result.trim().length > 0 ? result.trim() : null;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
   async function check(): Promise<void> {
     if (busy) return;
     busy = true;
@@ -369,27 +449,8 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
         clear();
         return;
       }
-      if (found.version === waiting) return;
-      set({ phase: "downloading", version: found.version, notes: found.notes ?? null, notesZh: found.notesZh ?? null, progress: null, error: null });
-      const controller = new AbortController();
-      download = controller;
-      try {
-        await api.download(
-          ({ received, total }) =>
-            set({ progress: total && total > 0 ? Math.max(0, Math.min(1, received / total)) : null }),
-          controller.signal,
-        );
-      } catch (err) {
-        if (isAbort(err)) {
-          clear();
-          return;
-        }
-        throw err;
-      } finally {
-        download = null;
-      }
-      await api.installOnQuit();
-      set({ phase: "ready", progress: 1, error: null });
+      if (waiting !== null && compareUpdateVersions(found.version, waiting) <= 0) return;
+      await downloadAndStage(found);
     } catch (err) {
       if (!waiting || state.phase !== "ready") set({ phase: "failed", error: errorText(err) });
     } finally {
@@ -400,8 +461,41 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
   async function relaunch(): Promise<void> {
     if (busy || state.phase !== "ready") return;
     busy = true;
+    const readyVersion = state.version;
     set({ phase: "installing", error: null });
     try {
+      if (readyVersion) {
+        let shouldCheck = !api.peekLatestVersion;
+        if (api.peekLatestVersion) {
+          const peeked = await peekLatestWithinBudget();
+          shouldCheck = peeked !== null && compareUpdateVersions(peeked, readyVersion) > 0;
+        }
+        if (shouldCheck) {
+          let found: AppUpdateFound | null = null;
+          let checkFailed = false;
+          try {
+            found = await api.check();
+          } catch (err) {
+            if (isSignatureVerificationError(err)) throw err;
+            checkFailed = true;
+          }
+          if (!checkFailed) {
+            if (!found || !found.canInstall) {
+              clear();
+              busy = false;
+              return;
+            }
+            if (compareUpdateVersions(found.version, readyVersion) > 0) {
+              const staged = await downloadAndStage(found);
+              if (!staged) {
+                busy = false;
+                return;
+              }
+              set({ phase: "installing", progress: 1, error: null });
+            }
+          }
+        }
+      }
       await api.installAndRestart();
     } catch (err) {
       busy = false;
@@ -521,6 +615,33 @@ const GH_LATEST_JSON_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/d
 export interface ReleaseNotesBundle {
   notes: string | null;
   notesZh: string | null;
+}
+
+export async function fetchLatestManifestVersion(
+  sources: readonly UpdaterSourceSpec[],
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<{ version: string; sourceId: string } | null> {
+  const validSources = sources.filter((source) => typeof source.url === "string" && source.url.trim().length > 0);
+  if (validSources.length === 0) return null;
+  const settled = await Promise.allSettled(
+    validSources.map(async (source) => {
+      const res = await fetcher(source.url.trim(), { signal, cache: "no-store" });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { version?: unknown };
+      const version = typeof data.version === "string" ? data.version.trim() : "";
+      if (!version) return null;
+      return { version, sourceId: source.id };
+    }),
+  );
+  let best: { version: string; sourceId: string } | null = null;
+  for (const item of settled) {
+    if (item.status !== "fulfilled" || !item.value) continue;
+    if (!best || compareUpdateVersions(item.value.version, best.version) > 0) {
+      best = item.value;
+    }
+  }
+  return best;
 }
 
 export async function fetchReleaseNotesBundleForVersion(

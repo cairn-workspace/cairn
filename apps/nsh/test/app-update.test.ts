@@ -1,7 +1,11 @@
 import { expect, test } from "nsh/test";
 import {
+  CANARY_UPDATE_CHECK_INTERVAL_MS,
+  compareUpdateVersions,
   createAppUpdateController,
+  DEFAULT_UPDATE_CHECK_INTERVAL_MS,
   fetchAllChannelReleases,
+  fetchLatestManifestVersion,
   fetchReleaseNotesBundleForVersion,
   formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
@@ -13,6 +17,7 @@ import {
   RELEASE_STABLE_URL,
   RELEASES_API_URL,
   releasePageUrlForChannel,
+  resolveAppUpdateCheckIntervalMs,
   resolveLocalizedReleaseNotes,
   resolveReleaseChannelLabel,
   resolveReleasePageUrl,
@@ -404,4 +409,364 @@ test("fetchReleaseNotesBundleForVersion and fetchAllChannelReleases hydrate opti
   expect(releases.usedFallback).toBe(false);
   expect(releases.releases.preview[0]?.notes).toContain("Bilingual release notes");
   expect(releases.releases.preview[0]?.notesZh).toContain("双语更新日志");
+});
+
+test("relaunch peeks latest manifest and upgrades to newer release in a single click", async () => {
+  let remote = "0.1.9663";
+  const downloaded: string[] = [];
+  const installed: string[] = [];
+  let checkedVersion = "";
+
+  const { controller, calls } = harness({
+    peekLatestVersion: async () => remote,
+    check: async () => {
+      calls.check += 1;
+      checkedVersion = remote;
+      return { version: remote, notes: `notes ${remote}`, canInstall: true };
+    },
+    download: async (onProgress) => {
+      calls.download += 1;
+      downloaded.push(checkedVersion);
+      onProgress({ received: 100, total: 100 });
+    },
+    installAndRestart: async () => {
+      calls.restart += 1;
+      installed.push(controller.state().version ?? "");
+    },
+  });
+
+  await controller.check();
+  expect(controller.state().version).toBe("0.1.9663");
+  expect(downloaded).toEqual(["0.1.9663"]);
+
+  remote = "0.1.9665";
+  await controller.relaunch();
+  expect(downloaded).toEqual(["0.1.9663", "0.1.9665"]);
+  expect(installed).toEqual(["0.1.9665"]);
+  expect(calls.restart).toBe(1);
+  expect(calls.quit).toBe(2);
+});
+
+test("relaunch installs the already-ready archive on same version, stale mirror, error, or timeout", async () => {
+  const cases: Array<{
+    name: string;
+    peek: AppUpdateApi["peekLatestVersion"];
+  }> = [
+    { name: "same", peek: async () => "0.1.9663" },
+    { name: "stale", peek: async () => "0.1.9660" },
+    {
+      name: "throw",
+      peek: async () => {
+        throw new Error("network down");
+      },
+    },
+    {
+      name: "timeout",
+      peek: (signal) =>
+        new Promise<string | null>((resolve) => {
+          signal.addEventListener("abort", () => resolve(null), { once: true });
+        }),
+    },
+  ];
+
+  for (const item of cases) {
+    const installed: string[] = [];
+    const calls = { check: 0, download: 0, restart: 0, quit: 0 };
+    const controller = createAppUpdateController(
+      {
+        peekLatestVersion: item.peek,
+        check: async () => {
+          calls.check += 1;
+          return { version: "0.1.9663", canInstall: true };
+        },
+        download: async () => {
+          calls.download += 1;
+        },
+        installOnQuit: async () => {
+          calls.quit += 1;
+        },
+        installAndRestart: async () => {
+          calls.restart += 1;
+          installed.push(controller.state().version ?? "");
+        },
+      },
+      () => {},
+      { relaunchRecheckTimeoutMs: 25 },
+    );
+    await controller.check();
+    await controller.relaunch();
+    expect({ name: item.name, check: calls.check }).toEqual({ name: item.name, check: 1 });
+    expect({ name: item.name, download: calls.download }).toEqual({ name: item.name, download: 1 });
+    expect({ name: item.name, restart: calls.restart }).toEqual({ name: item.name, restart: 1 });
+    expect({ name: item.name, installed }).toEqual({ name: item.name, installed: ["0.1.9663"] });
+  }
+});
+
+test("relaunch handles cancel and download failure for the newer version without installing", async () => {
+  let remote = "0.1.9663";
+  let startedSecond = false;
+  let attempt = 0;
+  let restarted = 0;
+  const controllerCancel = createAppUpdateController(
+    {
+      peekLatestVersion: async () => remote,
+      check: async () => ({ version: remote, canInstall: true }),
+      download: (_onProgress, signal) => {
+        attempt += 1;
+        if (attempt === 1) return Promise.resolve();
+        return new Promise<void>((_resolve, reject) => {
+          startedSecond = true;
+          signal.addEventListener("abort", () => {
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        });
+      },
+      installOnQuit: async () => {},
+      installAndRestart: async () => {
+        restarted += 1;
+      },
+    },
+    () => {},
+  );
+  await controllerCancel.check();
+  remote = "0.1.9665";
+  const relaunching = controllerCancel.relaunch();
+  while (!startedSecond) await new Promise((resolve) => setTimeout(resolve, 0));
+  controllerCancel.cancel();
+  await relaunching;
+  expect(controllerCancel.state()).toEqual(IDLE_APP_UPDATE);
+  expect(restarted).toBe(0);
+
+  let failAttempt = 0;
+  let failRestart = 0;
+  const controllerFail = createAppUpdateController(
+    {
+      peekLatestVersion: async () => "0.1.9665",
+      check: async () => ({ version: failAttempt === 0 ? "0.1.9663" : "0.1.9665", canInstall: true }),
+      download: async () => {
+        failAttempt += 1;
+        if (failAttempt === 2) throw new Error("disk full");
+      },
+      installOnQuit: async () => {},
+      installAndRestart: async () => {
+        failRestart += 1;
+      },
+    },
+    () => {},
+  );
+  await controllerFail.check();
+  await controllerFail.relaunch();
+  expect(controllerFail.state().phase).toBe("failed");
+  expect(controllerFail.state().version).toBe("0.1.9665");
+  expect(controllerFail.state().error).toBe("disk full");
+  expect(failRestart).toBe(0);
+});
+
+test("relaunch without peekLatestVersion falls back to api.check and keeps ready version on error", async () => {
+  let online = true;
+  let remote = "0.1.9663";
+  let checked = "";
+  const installed: string[] = [];
+  const { controller } = harness({
+    check: async () => {
+      if (!online) throw new Error("offline");
+      checked = remote;
+      return { version: remote, canInstall: true };
+    },
+    installAndRestart: async () => {
+      installed.push(controller.state().version ?? "");
+    },
+  });
+  await controller.check();
+  online = false;
+  await controller.relaunch();
+  expect(installed).toEqual(["0.1.9663"]);
+
+  online = true;
+  remote = "0.1.9665";
+  const c2 = createAppUpdateController(
+    {
+      check: async () => {
+        checked = remote;
+        return { version: remote, canInstall: true };
+      },
+      download: async () => {},
+      installOnQuit: async () => {},
+      installAndRestart: async () => {
+        installed.push(checked);
+      },
+    },
+    () => {},
+  );
+  await c2.check();
+  remote = "0.1.9666";
+  await c2.relaunch();
+  expect(installed).toEqual(["0.1.9663", "0.1.9666"]);
+});
+
+test("check while ready ignores older versions from a stale mirror", async () => {
+  let remote = "1.2.0";
+  const { controller, calls } = harness({
+    check: async () => ({ version: remote, canInstall: true }),
+  });
+  await controller.check();
+  remote = "1.1.0";
+  await controller.check();
+  expect(controller.state().phase).toBe("ready");
+  expect(controller.state().version).toBe("1.2.0");
+  expect(calls.download).toBe(1);
+});
+
+test("resolveAppUpdateCheckIntervalMs polls Canary every 15m and Preview/Stable every 60m", () => {
+  expect(resolveAppUpdateCheckIntervalMs("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe(
+    CANARY_UPDATE_CHECK_INTERVAL_MS,
+  );
+  expect(resolveAppUpdateCheckIntervalMs("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe(
+    DEFAULT_UPDATE_CHECK_INTERVAL_MS,
+  );
+  expect(resolveAppUpdateCheckIntervalMs(null)).toBe(DEFAULT_UPDATE_CHECK_INTERVAL_MS);
+  expect(CANARY_UPDATE_CHECK_INTERVAL_MS).toBe(15 * 60 * 1000);
+  expect(DEFAULT_UPDATE_CHECK_INTERVAL_MS).toBe(60 * 60 * 1000);
+});
+
+test("fetchLatestManifestVersion picks highest semver across sources and handles errors cleanly", async () => {
+  const sources = [
+    { id: "mirror", channel: "mirror", label: "mirror", url: "https://mirror.example/nsh-canary/latest.json" },
+    { id: "github", label: "GitHub Releases", url: "https://github.example/nsh-canary/latest.json" },
+  ];
+  const fetcher = async (input: string | URL) => {
+    const url = String(input);
+    if (url.includes("mirror.example")) {
+      return new Response(JSON.stringify({ version: "0.1.9663" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ version: "0.1.9665" }), { status: 200 });
+  };
+  expect(await fetchLatestManifestVersion(sources, undefined, fetcher as typeof fetch)).toEqual({
+    version: "0.1.9665",
+    sourceId: "github",
+  });
+
+  const failingFetcher = async () => new Response("err", { status: 503 });
+  expect(await fetchLatestManifestVersion(sources, undefined, failingFetcher as typeof fetch)).toBeNull();
+  expect(compareUpdateVersions("0.1.9665", "0.1.9663")).toBe(1);
+  expect(compareUpdateVersions("0.1.9663", "0.1.9663")).toBe(0);
+  expect(compareUpdateVersions("0.1.9660", "0.1.9663")).toBe(-1);
+});
+
+test("deterministic seeded interleaving property test preserves relaunch freshness and lock invariants", async () => {
+  function mulberry32(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const rng = mulberry32(seed);
+    let remote = 1;
+    let online = true;
+    let staleMirror = false;
+    let failNextDownload = false;
+    let nshLockHeld = false;
+    let nshArchive = 0;
+    let highestReady = 0;
+    let lastChecked = 0;
+
+    const acquireLock = () => {
+      if (nshLockHeld) throw new Error(`concurrent nsh-core op at seed=${seed}`);
+      nshLockHeld = true;
+    };
+    const releaseLock = () => {
+      nshLockHeld = false;
+    };
+
+    const controller = createAppUpdateController(
+      {
+        peekLatestVersion: async () => {
+          if (!online) throw new Error("offline");
+          const offered = staleMirror && remote > 1 ? 1 : remote;
+          return `0.1.${offered}`;
+        },
+        check: async () => {
+          acquireLock();
+          try {
+            if (!online) throw new Error("offline");
+            const offered = staleMirror && remote > 1 ? 1 : remote;
+            lastChecked = offered;
+            return { version: `0.1.${offered}`, canInstall: true };
+          } finally {
+            releaseLock();
+          }
+        },
+        download: async () => {
+          acquireLock();
+          try {
+            if (failNextDownload) {
+              failNextDownload = false;
+              throw new Error("download failed");
+            }
+            nshArchive = lastChecked;
+          } finally {
+            releaseLock();
+          }
+        },
+        installOnQuit: async () => {
+          acquireLock();
+          try {
+            if (nshArchive === 0) throw new Error(`installOnQuit without archive seed=${seed}`);
+          } finally {
+            releaseLock();
+          }
+        },
+        installAndRestart: async () => {
+          acquireLock();
+          try {
+            if (nshArchive === 0) throw new Error(`installAndRestart without archive seed=${seed}`);
+            const installedNum = nshArchive;
+            if (online && !staleMirror && installedNum < remote) {
+              throw new Error(`stale install ${installedNum} < ${remote} at seed=${seed}`);
+            }
+          } finally {
+            releaseLock();
+          }
+        },
+      },
+      (next) => {
+        if (next.phase === "ready" && next.version) {
+          const num = Number(next.version.split(".")[2]);
+          if (num < highestReady) {
+            throw new Error(`downgraded ready ${num} < ${highestReady} at seed=${seed}`);
+          }
+          highestReady = num;
+        }
+      },
+    );
+
+    for (let step = 0; step < 16; step += 1) {
+      const r = rng();
+      if (r < 0.25) {
+        remote += 1;
+      } else if (r < 0.4) {
+        online = !online;
+      } else if (r < 0.55) {
+        staleMirror = !staleMirror;
+      } else if (r < 0.65) {
+        failNextDownload = true;
+      } else if (r < 0.85) {
+        await controller.check();
+      } else {
+        const beforePhase = controller.state().phase;
+        await controller.relaunch();
+        if (beforePhase === "ready" && controller.state().phase === "installing") {
+          break;
+        }
+      }
+      expect(nshLockHeld).toBe(false);
+    }
+  }
 });

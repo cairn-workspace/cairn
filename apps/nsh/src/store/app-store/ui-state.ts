@@ -7,7 +7,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -281,17 +281,33 @@ const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
 const appUpdateManualFailure = signal(false);
 let activeUpdateSource: UpdaterSourceSpec | null = null;
 let lastFailedDownloadSourceId: string | null = null;
+let preferredCheckSourceId: string | null = null;
 const appUpdate = createAppUpdateController(
   {
+    peekLatestVersion: async (signal) => {
+      const latest = await fetchLatestManifestVersion(resolveOrderedUpdaterSources(configuredUpdaterConfig()), signal);
+      if (latest) {
+        preferredCheckSourceId = latest.sourceId;
+        return latest.version;
+      }
+      return null;
+    },
     check: async () => {
       const configured = resolveOrderedUpdaterSources(configuredUpdaterConfig());
+      const preferred = preferredCheckSourceId;
+      preferredCheckSourceId = null;
       const sources =
-        lastFailedDownloadSourceId && configured.length > 1
+        preferred && configured.length > 1
           ? [
-              ...configured.filter((source) => source.id !== lastFailedDownloadSourceId),
-              ...configured.filter((source) => source.id === lastFailedDownloadSourceId),
+              ...configured.filter((source) => source.id === preferred),
+              ...configured.filter((source) => source.id !== preferred),
             ]
-          : configured;
+          : lastFailedDownloadSourceId && configured.length > 1
+            ? [
+                ...configured.filter((source) => source.id !== lastFailedDownloadSourceId),
+                ...configured.filter((source) => source.id === lastFailedDownloadSourceId),
+              ]
+            : configured;
       const res = await checkUpdateWithFallback(
         (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
         { sources },
@@ -403,11 +419,11 @@ export function cancelAppUpdate() {
 }
 
 const APP_UPDATE_FIRST_CHECK_MS = 5000;
-const APP_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startAppUpdateChecks() {
   if (appUpdateTimer) return;
+  const intervalMs = resolveAppUpdateCheckIntervalMs(configuredUpdaterUrl());
   setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
-  appUpdateTimer = setInterval(() => void checkAppUpdate(false), APP_UPDATE_CHECK_INTERVAL_MS);
+  appUpdateTimer = setInterval(() => void checkAppUpdate(false), intervalMs);
 }
