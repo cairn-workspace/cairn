@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
 import {
@@ -277,7 +277,7 @@ async function main() {
   let hostLoginReady = false;
   if (WITH_RUNNER) {
     const { enrollVerifyMachine, writeDaemonMachineJson } = await import('./enroll-machine.mjs');
-    const machineName = `verify-mac-${stackId.slice(0, 8)}`;
+    const machineName = REAL_AGENT ? hostname() : `verify-mac-${stackId.slice(0, 8)}`;
     const enrolled = await enrollVerifyMachine(apiBase, {
       teamId,
       name: machineName,
