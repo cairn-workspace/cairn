@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
-const UI_PATH_RE = /^apps\/nsh\/(?:src\/(?:components|ui|mobile)\/.+|src\/App\.tsx|App\.tsx)$/;
+const UI_PATH_RE =
+  /^apps\/nsh\/(?:src\/(?:components|ui|mobile|store|hooks)\/.+|src\/App\.tsx|App\.tsx)$/;
 const TEST_FILE_RE = /\.(?:test|spec)\.[^/]+$/i;
 const EVIDENCE_URL_RE =
   /https?:\/\/[^\s)>"'\]]*(?:(?:cairn-evidence|user-attachments\/assets)[^\s)>"'\]]*|\.(?:png|jpe?g|webp|mp4|webm)(?:[?#][^\s)>"'\]]*)?(?=$|[\s)>"'\]]))/gi;

@@ -43,11 +43,15 @@ test('isNshUiPath matches apps/nsh UI files and ignores tests and non-UI paths',
   assert.equal(isNshUiPath('apps/nsh/src/components/UpdatedNotice.tsx'), true);
   assert.equal(isNshUiPath('apps/nsh/src/ui/primitives.tsx'), true);
   assert.equal(isNshUiPath('apps/nsh/src/mobile/Home.tsx'), true);
+  assert.equal(isNshUiPath('apps/nsh/src/store/app-store.ts'), true);
+  assert.equal(isNshUiPath('apps/nsh/src/hooks/use-theme.ts'), true);
   assert.equal(isNshUiPath('apps/nsh/src/App.tsx'), true);
   assert.equal(isNshUiPath('apps/nsh/App.tsx'), true);
 
   assert.equal(isNshUiPath('apps/nsh/src/components/UpdatedNotice.test.tsx'), false);
   assert.equal(isNshUiPath('apps/nsh/src/ui/button.spec.ts'), false);
+  assert.equal(isNshUiPath('apps/nsh/src/store/app-store.test.ts'), false);
+  assert.equal(isNshUiPath('apps/nsh/src/hooks/use-theme.spec.ts'), false);
   assert.equal(isNshUiPath('apps/nsh/src/api/types.ts'), false);
   assert.equal(isNshUiPath('scripts/gates/nsh-visual-evidence-gate.mjs'), false);
   assert.equal(isNshUiPath('apps/server/src/index.ts'), false);

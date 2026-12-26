@@ -174,6 +174,16 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/gates/nsh-visual-evidence-gate.mjs
+      - name: Backend Layer 3 CLI evidence gate
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/gates/backend-layer3-evidence-gate.mjs
       - name: OAR boundary gate
         run: pnpm check:oar-boundary
       - name: Install gitleaks for secret scan (sha256-verified)
@@ -251,7 +261,7 @@ jobs:
       - name: Production operations tests
         run: node --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/hold-label-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/hold-label-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
 
   vitest-light:
     needs: changes
