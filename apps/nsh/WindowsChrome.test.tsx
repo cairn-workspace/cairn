@@ -106,6 +106,7 @@ test("windows main window and SettingsWindow adapt cleanly at narrow size and 1.
   const root = app.layout("workspace-root")!;
   expect(root.width).toBeGreaterThan(0);
   expect(root.height).toBeGreaterThan(0);
+  await app.screenshot("dist/nsh-screenshots/01-windows-narrow-main-zoom.png").catch(() => undefined);
 
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
@@ -116,4 +117,5 @@ test("windows main window and SettingsWindow adapt cleanly at narrow size and 1.
   expect(settingsWindow.width).toBeGreaterThan(0);
   expect(settingsPage.width).toBeGreaterThan(120);
   expect(settingsPage.x + settingsPage.width).toBeLessThanOrEqual(settingsWindow.x + settingsWindow.width + 2);
+  await app.screenshot("dist/nsh-screenshots/02-windows-narrow-settings-zoom.png").catch(() => undefined);
 });
