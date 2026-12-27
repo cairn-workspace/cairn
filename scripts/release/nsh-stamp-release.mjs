@@ -51,6 +51,10 @@ export function stampNshRelease(
       channels: {
         ...(config.updater?.channels ?? {}),
         mirror: mirrorUrl,
+        stable: nshUpdaterManifestUrl({ repo, channel: 'stable' }),
+        'stable-mirror': nshUpdaterMirrorManifestUrl({ mirrorBaseUrl, channel: 'stable' }),
+        canary: nshUpdaterManifestUrl({ repo, channel: 'canary' }),
+        'canary-mirror': nshUpdaterMirrorManifestUrl({ mirrorBaseUrl, channel: 'canary' }),
       },
     },
   };
