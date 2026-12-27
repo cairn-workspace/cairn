@@ -51,6 +51,10 @@ export const LOGIN_SHELL_ENV_NAMES = [
   'HTTPS_PROXY',
   'ALL_PROXY',
   'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy',
+  'no_proxy',
 ] as const;
 
 const LOGIN_SHELL_ENV_SET = new Set<string>(LOGIN_SHELL_ENV_NAMES);

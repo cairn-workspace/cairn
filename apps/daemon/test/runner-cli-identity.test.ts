@@ -4,9 +4,10 @@ import {
   PROXY_PROBE_LOG_CANON,
   WORKSPACES_DIR_GUARD_CANON,
 } from '@cairn/shared';
+import { getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { describe, expect, test } from 'vitest';
 import { buildProgram } from '../src/cli.js';
-import { setupProxy } from '../src/proxy.js';
+import { followTerminalProxy } from '../src/proxy.js';
 import { launchdManager } from '../src/runner-launch-agent.js';
 import { systemdManager } from '../src/runner-service.js';
 
@@ -29,13 +30,16 @@ describe('Runner CLI name', () => {
     expect(systemdManager.logsHint('cairn-daemon.service')).not.toContain('`cairn logs`');
     expect(launchdManager.logsHint('app.cairn.runner')).toContain('`cairn-runner logs`');
     expect(launchdManager.logsHint('app.cairn.runner')).not.toContain('`cairn logs`');
-    const lines: string[] = [];
-    const handle = setupProxy(
-      { raw: (line: string) => lines.push(line) },
-      { HTTPS_PROXY: 'http://proxy.example:8080' },
-    );
-    handle.reset();
-    expect(lines).toEqual(['[cairn-runner] Proxy: http://proxy.example:8080']);
+    const original = getGlobalDispatcher();
+    try {
+      expect(
+        followTerminalProxy('https://cairn.example.com', {
+          HTTPS_PROXY: 'http://user:secret@proxy.example:8080',
+        }),
+      ).toBe('[cairn-runner] Proxy: http://proxy.example:8080');
+    } finally {
+      setGlobalDispatcher(original);
+    }
   });
 
   test('shared Runner copy names cairn-runner', () => {

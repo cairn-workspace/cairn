@@ -57,7 +57,6 @@ import {
   PI_STREAM_EVENTS,
   PROVIDER_COMMAND_NOTICE,
   PROVIDER_PRESET_IDS,
-  PROXY_ENV_VARS,
   PROXY_PROBE_LOG_CANON,
   planResponseSchema,
   planRowSchema,
@@ -203,7 +202,6 @@ describe('protocol vocabulary snapshot (02 §5/§6 canonical)', () => {
       STREAM_TIMEOUTS_MS,
       MACHINE_CUSTOM_TOOLS,
       RELAY_TOOLS,
-      PROXY_ENV_VARS,
       PROXY_PROBE_LOG_CANON,
     }).toMatchSnapshot();
   });

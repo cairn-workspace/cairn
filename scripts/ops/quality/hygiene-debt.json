@@ -25,7 +25,6 @@
       "processAlive",
       "settleCustomShipOutcome"
     ],
-    "apps/daemon/src/proxy.ts": ["setupProxy"],
     "apps/daemon/src/runtime/oar/sessionless.ts": ["pushAntigravityInventory"],
     "apps/daemon/src/self-update/install.ts": ["isRunnerWorkIdle"],
     "apps/daemon/src/state.ts": [

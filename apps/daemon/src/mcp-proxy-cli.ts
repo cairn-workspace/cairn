@@ -10,6 +10,7 @@ import {
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { loadDaemonConfig } from './config.js';
 import { RunnerAccess } from './machine-credential.js';
+import { followTerminalProxy } from './proxy.js';
 import { loadMachineJson, statePaths } from './state.js';
 
 export interface StdioMcpProxyCliOptions {
@@ -112,6 +113,7 @@ export async function runStdioMcpProxyCli(options: StdioMcpProxyCliOptions): Pro
     throw new Error('the runner is not enrolled; missing machine.json');
   }
 
+  followTerminalProxy(machine.serverUrl);
   const baseFetch = options.fetchImpl ?? fetch;
   const deviceKey = readDeviceKey(paths.home);
   let access: RunnerAccess | undefined;
