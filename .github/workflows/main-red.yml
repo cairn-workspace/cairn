@@ -4,7 +4,6 @@ on:
   workflow_run:
     workflows:
       - daily-eval
-      - nightly-hygiene
       - nsh-build
       - nsh-cache
       - nsh-canary

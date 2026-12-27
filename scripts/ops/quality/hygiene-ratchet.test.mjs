@@ -3,34 +3,50 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkDuplicationRatchet, scanCrossFileClones } from './hygiene-ratchet.mjs';
+import { clonesIn, compareClones, compareExports } from './hygiene-ratchet.mjs';
 
-test('hygiene-ratchet catches planted 12-line cross-file clone and passes when deduplicated', () => {
+const ROOTS = ['apps/server', 'apps/daemon', 'apps/nsh', 'packages/shared', 'packages/oar-runtime'];
+
+function clonesOf(t, files) {
   const dir = mkdtempSync(join(tmpdir(), 'hygiene-ratchet-'));
-  try {
-    const srcDir = join(dir, 'apps/server/src');
-    mkdirSync(srcDir, { recursive: true });
-    const sharedBlock = Array.from(
-      { length: 14 },
-      (_, i) => `  const step_${i} = computeValue(${i});`,
-    ).join('\n');
-    writeFileSync(join(srcDir, 'a.ts'), `export function alpha() {\n${sharedBlock}\n}\n`);
-    writeFileSync(join(srcDir, 'b.ts'), `export function beta() {\n${sharedBlock}\n}\n`);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const root of ROOTS) mkdirSync(join(dir, root, 'src'), { recursive: true });
+  for (const [name, source] of Object.entries(files))
+    writeFileSync(join(dir, 'apps/server/src', name), source);
+  return clonesIn(dir);
+}
 
-    const dirty = checkDuplicationRatchet(dir, { maxCloneWindows12: 0, maxCloneFiles: 0 });
-    assert.equal(dirty.ok, false);
-    assert.ok(dirty.metrics.crossFileCloneWindows12 >= 1);
-    assert.equal(dirty.metrics.filesWithCrossFileClones, 2);
+const block = Array.from({ length: 12 }, (_, i) => `  const step_${i} = computeValue(${i});`).join(
+  '\n',
+);
+const PAIR = 'apps/server/src/a.ts + apps/server/src/b.ts';
+const listed = {
+  files: ['apps/server/src/b.ts', 'apps/server/src/a.ts'],
+  windows: 1,
+  priority: 'p2',
+  reason: 'why',
+};
 
-    writeFileSync(
-      join(srcDir, 'b.ts'),
-      `import { alpha } from './a.js';\nexport const beta = alpha;\n`,
-    );
-    const clean = scanCrossFileClones(dir);
-    assert.equal(clean.crossFileCloneWindows12, 0);
-    assert.equal(clean.filesWithCrossFileClones, 0);
-    assert.equal(checkDuplicationRatchet(dir, { maxCloneWindows12: 0, maxCloneFiles: 0 }).ok, true);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test('code repeated in two files is found and named, and a shared list of imports is not', (t) => {
+  const repeated = clonesOf(t, { 'a.ts': `${block}\n`, 'b.ts': `let b;\n${block}\n` });
+  assert.deepEqual([...repeated], [[PAIR, 1]]);
+  const names = Array.from({ length: 20 }, (_, i) => `  importedThingNumber${i},`).join('\n');
+  const imports = `import {\n${names}\n} from './c.js';\n`;
+  assert.equal(clonesOf(t, { 'a.ts': `${imports}a();\n`, 'b.ts': `${imports}b();\n` }).size, 0);
+});
+
+test('a duplicate has to be on the list with a reason, and leaves the list when it is gone', () => {
+  assert.deepEqual(compareClones(new Map([[PAIR, 1]]), [listed]), []);
+  assert.match(compareClones(new Map([[PAIR, 1]]), [])[0], /new duplicated code/);
+  assert.match(compareClones(new Map([[PAIR, 2]]), [listed])[0], /more duplicated code/);
+  assert.match(compareClones(new Map(), [listed])[0], /less duplicated code/);
+  assert.match(compareClones(new Map([[PAIR, 1]]), [{ ...listed, reason: '' }])[0], /reason/);
+});
+
+test('a new unused export is refused even when an old one goes at the same time', () => {
+  const errors = compareExports(new Map([['a.ts', ['fresh']]]), { 'a.ts': ['old'] });
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /new export that no production code uses: a\.ts: fresh/);
+  assert.match(errors[1], /take it off the list: a\.ts: old/);
+  assert.deepEqual(compareExports(new Map([['a.ts', ['old']]]), { 'a.ts': ['old'] }), []);
 });

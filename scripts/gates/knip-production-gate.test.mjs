@@ -36,17 +36,16 @@ function runKnip() {
   }
 }
 
-test('production dead-code and zero-stale gates are wired into scripts and nightly-hygiene', () => {
-  // Production export ratcheting is out of scope for this slice.
+test('production dead-code and zero-stale gates are wired into scripts and pull requests', () => {
   const packageJson = readJson('package.json');
   assert.match(packageJson.scripts['check:dead-code'], /(?:^|\s)--production(?:\s|$)/);
 
-  const nightly = readFileSync(join(root, '.github/workflows/nightly-hygiene.yml'), 'utf8');
-  assert.match(nightly, /pnpm check:dead-code/);
-  assert.match(nightly, /pnpm check:oar-zero-stale/);
+  const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+  assert.match(ci, /pnpm check:dead-code/);
+  assert.match(ci, /pnpm check:oar-zero-stale/);
 
   const stepBlock = (name) =>
-    nightly.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
+    ci.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
   const deadCodeStep = stepBlock('Dead production files (knip)');
   const zeroStaleStep = stepBlock('OAR zero-stale scan (strict)');
   assert.match(deadCodeStep, /run: pnpm check:dead-code/);
@@ -185,7 +184,7 @@ test('scheme C wave 2 consolidates infra, systemd, docker, and categorizes all s
     'ops',
     'Dockerfile',
     'scripts/ops/systemd',
-    'scripts/nightly-scan/systemd',
+    'scripts/ci-scan/systemd',
   ]) {
     assert.equal(existsSync(join(root, oldPath)), false, `${oldPath} should be moved`);
   }
@@ -196,7 +195,7 @@ test('scheme C wave 2 consolidates infra, systemd, docker, and categorizes all s
     'infra/docker/litestream-config.mjs',
     'infra/systemd/cairn-app-token-mint.service',
     'infra/systemd/cairn-server.service',
-    'infra/systemd/cairn-nightly-scan.service',
+    'infra/systemd/cairn-ci-scan.service',
   ]) {
     assert.equal(existsSync(join(root, newPath)), true, `${newPath} should exist`);
   }
