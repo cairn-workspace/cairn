@@ -45,6 +45,7 @@ import {
   workerDispatchRunner,
 } from './worker-dispatch-runner-selection.js';
 import {
+  claimAndSendParkedWorker,
   dispatchOrParkWithScopeLease,
   isSessionWaitingOnScopeLease,
 } from './worker-scope-dispatch.js';
@@ -570,48 +571,14 @@ export function resumeParkedOarWorkersForMachine(
     ) {
       continue;
     }
-    const prompt = meta.prompt;
-    const now = nowMs();
-    const claimed = deps.db
-      .update(session)
-      .set({ machineId: runner.id, status: 'opening', updatedAt: now })
-      .where(
-        and(
-          eq(session.id, row.id),
-          eq(session.status, 'parked_offline'),
-          isNull(session.machineId),
-        ),
-      )
-      .run();
-    if (claimed.changes !== 1) continue;
-
-    const effectiveAccountId =
-      meta.accountId ?? workerAccountOnRunner(deps, runner, row.runtime, meta.model);
-    const event = buildOarWorkerEvent(deps, {
-      sessionId: row.id,
-      runtime: row.runtime,
-      runEpoch: row.runEpoch,
-      clientMessageId: row.dispatchClientMessageId ?? row.id,
-      prompt,
+    const outcome = claimAndSendParkedWorker(deps, {
+      row,
+      prompt: meta.prompt,
+      meta,
       projectId,
       runner,
-      ...(meta.model !== undefined ? { model: meta.model } : {}),
-      ...(meta.serviceTier !== undefined ? { serviceTier: meta.serviceTier } : {}),
-      ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
     });
-    if (!deps.machineHub.sendToMachine(runner.id, event)) {
-      deps.db
-        .update(session)
-        .set({ machineId: null, status: 'parked_offline', updatedAt: nowMs() })
-        .where(and(eq(session.id, row.id), eq(session.machineId, runner.id)))
-        .run();
-      continue;
-    }
-    deps.db
-      .update(todo)
-      .set({ phase: 'building', phaseAt: now, lastRunAt: now })
-      .where(and(eq(todo.latestBuildId, row.id), eq(todo.phase, 'queued')))
-      .run();
+    if (outcome !== 'sent') continue;
     resumed += 1;
   }
   return resumed;

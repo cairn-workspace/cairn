@@ -293,4 +293,35 @@ describe('worker-dispatch-core (#6116)', () => {
     expect(resumed).toBe(1);
     expect(sent.find((e) => e.sessionId === parked.id)?.serviceTier).toBe('fast');
   });
+
+  test('a worker that waited for an offline computer keeps the choice to run without helpers', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'core-m', kind: 'local' });
+    setAccounts(s, machineId, { claude: 'signed-in', codex: 'signed-in' });
+    const setOnline = (online: boolean) =>
+      s.db
+        .update(machineTable)
+        .set({ online, acceptsAutoDispatch: true })
+        .where(eq(machineTable.id, machineId))
+        .run();
+    const deps = oarWorkerDispatchOf(s.ctx);
+    setOnline(false);
+    const waiting = await dispatchOarWorker(deps, { prompt: 'Work alone', helperPolicy: 'none' });
+    expect(waiting.status).toBe('parked_offline');
+
+    const sent: Array<{ sessionId?: string; helperPolicy?: string; appendSystemPrompt?: string }> =
+      [];
+    disposables.push(
+      s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+        sent.push(event as (typeof sent)[number]);
+      }),
+    );
+    setOnline(true);
+    if (sent.every((event) => event.sessionId !== waiting.session.id))
+      expect(resumeParkedOarWorkersForMachine(deps, machineId)).toBe(1);
+    const event = sent.find((entry) => entry.sessionId === waiting.session.id);
+    expect(event?.helperPolicy).toBe('none');
+    expect(event?.appendSystemPrompt).toContain('Helpers are disabled for this task');
+  });
 });
