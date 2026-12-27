@@ -33,8 +33,6 @@ const HY_MODEL_RE = /^hy(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
 const HUNYUAN_MODEL_RE = /^hunyuan[-_]?(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
 const FREE_MODEL_ID_SUFFIX_RE = /[-_:]free$/i;
 const HAS_FREE_LABEL_RE = /(?:^|[\s\-_:(/[（])free(?:$|[\s\-_:)/\]）])|免费/i;
-const TRAILING_FREE_LABEL_RE =
-  /(?:\s*(?:\(|\[|（)\s*(?:free|免费)\s*(?:\)|\]|）)|\s+(?:free|免费)|[-_:]free)$/i;
 
 function titleWord(word: string): string {
   return word.length === 0 ? '' : `${word.slice(0, 1).toUpperCase()}${word.slice(1).toLowerCase()}`;
@@ -86,8 +84,41 @@ export function isFreeModel(
 
 export function stripFreeModelLabel(label: string): string {
   const trimmed = label.trim();
-  const stripped = trimmed.replace(TRAILING_FREE_LABEL_RE, '').trim();
-  return stripped !== '' ? stripped : trimmed;
+  if (trimmed === '') return '';
+  const end = trimmed.length;
+  const last = trimmed[end - 1];
+  if (last === ')' || last === ']' || last === '）') {
+    const open = last === ')' ? '(' : last === ']' ? '[' : '（';
+    const openIdx = trimmed.lastIndexOf(open, end - 2);
+    if (openIdx >= 0) {
+      const inner = trimmed
+        .slice(openIdx + 1, end - 1)
+        .trim()
+        .toLowerCase();
+      if (inner === 'free' || inner === '免费') {
+        const stripped = trimmed.slice(0, openIdx).trim();
+        return stripped !== '' ? stripped : trimmed;
+      }
+    }
+  }
+  const lower = trimmed.toLowerCase();
+  for (const suffix of ['free', '免费']) {
+    if (lower.endsWith(suffix)) {
+      const beforeIdx = trimmed.length - suffix.length;
+      if (beforeIdx > 0) {
+        const sep = trimmed[beforeIdx - 1] ?? '';
+        const isValidSep =
+          suffix === 'free'
+            ? /\s/.test(sep) || sep === '-' || sep === '_' || sep === ':'
+            : /\s/.test(sep);
+        if (isValidSep) {
+          const stripped = trimmed.slice(0, beforeIdx - 1).trim();
+          return stripped !== '' ? stripped : trimmed;
+        }
+      }
+    }
+  }
+  return trimmed;
 }
 
 export function parseModelKey(raw: string): { provider: string | null; modelId: string } {

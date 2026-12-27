@@ -171,6 +171,7 @@ export interface PickedModelOption {
   provider: string;
   modelId: string;
   label: string;
+  free?: boolean;
   thinkingLevels?: readonly string[];
   thinkingDefault?: string;
 }
