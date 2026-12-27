@@ -134,6 +134,7 @@ function recordDispatchMetadata(
     model?: string | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
+    helperPolicy: HelperPolicy;
     appendSystemPrompt: string | null;
     memoryIds: readonly string[];
     memoriesOmitted: number;
@@ -174,6 +175,7 @@ function recordDispatchMetadata(
         ? { serviceTier: input.serviceTier, fastMode: isFastModeServiceTier(input.serviceTier) }
         : {}),
       ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
+      helperPolicy: input.helperPolicy,
       appendSystemPrompt:
         input.appendSystemPrompt === null
           ? null
@@ -366,7 +368,9 @@ export function buildOarWorkerEventPlan(
   if (placement === 'unreachable') throw workspaceUnreachableError(input.runner);
   const projectId = input.projectId;
   const effectiveHelperPolicy: HelperPolicy =
-    row.kind === 'worker' ? (input.helperPolicy ?? DEFAULT_HELPER_POLICY) : 'none';
+    row.kind === 'worker'
+      ? (input.helperPolicy ?? existingMeta?.helperPolicy ?? DEFAULT_HELPER_POLICY)
+      : 'none';
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,
@@ -448,6 +452,7 @@ export function buildOarWorkerEventPlan(
         model: resolved.model,
         ...(effectiveServiceTier !== undefined ? { serviceTier: effectiveServiceTier } : {}),
         accountId: resolved.accountId,
+        helperPolicy: effectiveHelperPolicy,
         appendSystemPrompt,
         memoryIds: promptContext.memoryIds,
         memoriesOmitted: promptContext.memoriesOmitted,

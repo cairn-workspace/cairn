@@ -1,5 +1,6 @@
 import {
   CLIENT_ERROR_CODES,
+  helperPolicySchema,
   type OarSessionKind,
   type OarSessionStatus,
   oarPreparingSchema,
@@ -151,6 +152,7 @@ export const oarSessionStreamMetadataSchema = z.object({
   model: z.string().optional(),
   serviceTier: serviceTierSchema.optional(),
   fastMode: z.boolean().optional(),
+  helperPolicy: helperPolicySchema.optional(),
   preparing: oarPreparingSchema.nullable().optional(),
   modelChoice: topModelSchema.nullable().optional(),
   pendingModelSwitchEpoch: z.number().int().nonnegative().optional(),

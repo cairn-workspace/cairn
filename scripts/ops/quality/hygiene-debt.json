@@ -2,15 +2,6 @@
   "clones": [
     {
       "files": [
-        "apps/server/src/services/oar/worker-dispatch-core.ts",
-        "apps/server/src/services/oar/worker-scope-dispatch.ts"
-      ],
-      "windows": 1,
-      "priority": "p1",
-      "reason": "A parked worker is claimed and sent in two places that already differ; becomes one function."
-    },
-    {
-      "files": [
         "apps/nsh/src/components/ComputerLive.tsx",
         "apps/nsh/src/components/MobileLiveView.tsx"
       ],
