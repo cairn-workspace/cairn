@@ -665,8 +665,8 @@ describe('watch_url and unwatch_url tools', () => {
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
     });
-    const otherUnwatch = otherCoordTools.find((t) => t.name === 'unwatch_url');
-    await expect(otherUnwatch?.invoke({ watchId: created.id })).rejects.toThrow(/not found/i);
+    const otherWatch = otherCoordTools.find((t) => t.name === 'watch_url');
+    await expect(otherWatch?.invoke({ cancel: created.id })).rejects.toThrow(/not found/i);
 
     // Owning worker cancels cleanly.
     const cancelRes = await postMachine(s, token, MACHINE_API_ROUTES.oarUnwatchUrl, {
@@ -686,17 +686,16 @@ describe('watch_url and unwatch_url tools', () => {
     });
     expect(afterCancel.status).toBe(401);
 
-    // Coordinator unwatch_url works on its own watch too.
+    // The Coordinator's watch_url cancels its own watch too.
     const threadId = insertCoordinatorThread(s, projectId, 'coord-unwatch-self');
     const coordTools = buildCoordTools(s, projectId, threadId);
     const coordWatch = coordTools.find((t) => t.name === 'watch_url');
-    const coordUnwatch = coordTools.find((t) => t.name === 'unwatch_url');
     const coordCreated = (await coordWatch?.invoke({ note: 'temp watch' })) as {
       id: string;
       webhookPath: string;
     };
     expect(coordCreated.id).toBeTruthy();
-    const coordCancelled = await coordUnwatch?.invoke({ watchId: coordCreated.id });
+    const coordCancelled = await coordWatch?.invoke({ cancel: coordCreated.id });
     expect(coordCancelled).toEqual({ id: coordCreated.id, cancelled: true });
     expect(todoId).toBeTruthy();
     const afterCoordCancel = await s.app.request(coordCreated.webhookPath, {

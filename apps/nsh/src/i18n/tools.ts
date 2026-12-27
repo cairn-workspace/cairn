@@ -76,6 +76,9 @@ export const TOOLS = {
   listApps: { en: "List Apps", zh: "列出应用", icon: "plug" },
   listProjects: { en: "List Projects", zh: "列出项目", icon: "git-branch" },
   createProject: { en: "Create Project", zh: "新建项目", icon: "git-branch", changesSomething: true },
+  archiveProject: { en: "Archive Project", zh: "归档项目", icon: "git-branch", changesSomething: true },
+  restoreProject: { en: "Restore Project", zh: "恢复项目", icon: "git-branch", changesSomething: true },
+  deleteProject: { en: "Delete Project", zh: "删除项目", icon: "git-branch", changesSomething: true },
   updateProject: { en: "Update Project", zh: "修改项目", icon: "git-branch", changesSomething: true },
   listSkills: { en: "List Skills", zh: "列出技能", icon: "sparkles" },
   saveSkill: { en: "Save Skill", zh: "保存技能", icon: "sparkles", changesSomething: true },
@@ -219,6 +222,9 @@ const ENGINE_TOOLS: Record<string, ToolId> = {
   askuserquestion: "askUser",
   request_approval: "requestApproval",
   list_todos: "listTasks",
+  archive_project: "archiveProject",
+  unarchive_project: "restoreProject",
+  delete_project: "deleteProject",
   save_memory: "remember",
   toolsearch: "findTools",
   tool_search: "findTools",
@@ -228,6 +234,18 @@ const ENGINE_TOOLS: Record<string, ToolId> = {
 
 const TOOL_OF = new Map<string, ToolId>([...Object.entries(ENGINE_TOOLS), ...Object.entries(CAIRN_TOOLS)]);
 
-export const toolIdOf = (name: string): ToolId | undefined => TOOL_OF.get(name.toLowerCase());
+const UNDONE_BY: Partial<Record<ToolId, { argument: string; is: ToolId }>> = {
+  archiveTasks: { argument: "restore", is: "restoreTasks" },
+  archiveProject: { argument: "restore", is: "restoreProject" },
+  watchPage: { argument: "cancel", is: "unwatchPage" },
+};
+
+export function toolIdOf(name: string, input: Record<string, unknown> = {}): ToolId | undefined {
+  const tool = TOOL_OF.get(name.toLowerCase());
+  const undo = tool && UNDONE_BY[tool];
+  return undo && input[undo.argument] ? undo.is : tool;
+}
+
+export const undoes = (step: ToolId | undefined, tool: ToolId | undefined): boolean => tool !== undefined && step !== undefined && UNDONE_BY[tool]?.is === step;
 
 export const toolEntry = (id: ToolId): ToolEntry => TOOLS[id];

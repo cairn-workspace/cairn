@@ -6,8 +6,8 @@ import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordi
 import { setTodoArchived } from '../src/services/tasks/todos.js';
 import { bootServer, req } from './helpers.js';
 
-describe('archived project blocks MCP archive_tasks/unarchive_tasks and setTodoArchived', () => {
-  test('rejects archive_tasks (normal & close), unarchive_tasks, and direct setTodoArchived with 409', async () => {
+describe('archived project blocks MCP archive_tasks (both ways) and setTodoArchived', () => {
+  test('rejects archive_tasks (normal, close & restore) and direct setTodoArchived with 409', async () => {
     const s = bootServer();
     const projectId = 'proj-arch-mcp-5830';
     const activeTodoId = 'todo-active-5830';
@@ -65,9 +65,7 @@ describe('archived project blocks MCP archive_tasks/unarchive_tasks and setTodoA
       attachmentsDir: s.dataDir,
     });
     const archiveTool = tools.find((tool) => tool.name === 'archive_tasks');
-    const unarchiveTool = tools.find((tool) => tool.name === 'unarchive_tasks');
     expect(archiveTool).toBeDefined();
-    expect(unarchiveTool).toBeDefined();
 
     const expectedMsg = `project ${projectId} is archived; unarchive it before changing it`;
 
@@ -81,7 +79,9 @@ describe('archived project blocks MCP archive_tasks/unarchive_tasks and setTodoA
       status: 409,
       message: expectedMsg,
     });
-    await expect(unarchiveTool!.invoke({ todoIds: [closedTodoId] })).rejects.toMatchObject({
+    await expect(
+      archiveTool!.invoke({ todoIds: [closedTodoId], restore: true }),
+    ).rejects.toMatchObject({
       status: 409,
       message: expectedMsg,
     });

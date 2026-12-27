@@ -47,11 +47,16 @@ function journals(s: ReturnType<typeof world>) {
   return s.db.select().from(actionJournal).all();
 }
 
-async function chiefAction(s: ReturnType<typeof world>, name: string, projectId: string) {
+async function chiefAction(
+  s: ReturnType<typeof world>,
+  name: string,
+  projectId: string,
+  more: Record<string, unknown> = {},
+) {
   return (await testCoordinatorMcpTool(s, name, {
     projectId,
     sessionId: 'coord-session-action-registry',
-  }).invoke({ projectId })) as { status: string; journalId?: string; output?: unknown };
+  }).invoke({ projectId, ...more })) as { status: string; journalId?: string; output?: unknown };
 }
 
 function expectStatus(run: () => void, status: number): void {
@@ -244,6 +249,21 @@ describe('action registry execute', () => {
     }
   });
 
+  test('the Coordinator names a project the way the owner does', async () => {
+    const s = world();
+    const tool = testCoordinatorMcpTool(s, 'archive_project', { sessionId: 'by-name' });
+    expect(await tool.invoke({ projectId: 'alpha' })).toMatchObject({
+      status: 'executed',
+      output: { projectId: 'project-a' },
+    });
+    await tool.invoke({ projectId: 'Alpha', restore: true });
+    expect(s.db.select().from(projectTable).get()?.archivedAt).toBeNull();
+    s.db.insert(projectTable).values({ id: 'project-b', teamId: s.team.id, name: 'Alpha' }).run();
+    await expect(tool.invoke({ projectId: 'Alpha' })).rejects.toThrow(/project-a, project-b/);
+    expect(await tool.invoke({ projectId: 'project-b' })).toMatchObject({ status: 'executed' });
+    s.dispose();
+  });
+
   test('coordinator archive and unarchive run through execute and journal the actor', async () => {
     const s = world();
     await expect(chiefAction(s, 'archive_project', 'missing')).rejects.toMatchObject({
@@ -256,7 +276,7 @@ describe('action registry execute', () => {
       output: { projectId: 'project-a' },
     });
     expect(s.db.select().from(projectTable).get()?.archivedAt).toEqual(expect.any(Number));
-    const unarchived = await chiefAction(s, 'unarchive_project', 'project-a');
+    const unarchived = await chiefAction(s, 'archive_project', 'project-a', { restore: true });
     expect(unarchived).toMatchObject({
       status: 'executed',
       output: { projectId: 'project-a', archivedAt: null },
