@@ -10,6 +10,8 @@ import {
   isChiefConversationId,
   latestGitReceipt,
   PROJECT_CREATE_POSTED,
+  projectArchiveAction,
+  projectUnarchiveAction,
   REQUEST_CODE_TOOL,
   REQUEST_SECRET_TOOL,
   SECRET_REQUEST_POSTED,
@@ -19,7 +21,7 @@ import {
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { session, todo } from '../../db/schema.js';
+import { project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import { proposalCardId } from '../actions/action-proposals.js';
@@ -252,8 +254,8 @@ function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
 }
 
 const COORDINATOR_ACTION_COPY: Record<string, string> = {
-  archive_project: 'Archive a project. It stays readable and can be unarchived.',
-  unarchive_project: 'Unarchive a project so it can be changed again.',
+  archive_project:
+    'Archive a project. It stays readable. With `restore: true`, bring an archived project back so it can be changed again.',
   delete_project:
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
   delete_tasks:
@@ -279,17 +281,41 @@ function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSc
   return {
     type: 'object',
     properties: {
-      projectId: { type: 'string', description: 'Project id' },
+      projectId: { type: 'string', description: 'Project id or its exact name' },
+      ...(name === projectArchiveAction.toolName
+        ? {
+            restore: { type: 'boolean', description: 'Bring the archived project back.' },
+          }
+        : {}),
     },
     required: ['projectId'],
     additionalProperties: false,
   };
 }
 
+function withProjectId(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const ref = str(args, 'projectId')?.trim();
+  if (ref === undefined) return args;
+  const projects = deps.db
+    .select({ id: project.id, name: project.name })
+    .from(project)
+    .where(eq(project.teamId, deps.teamId))
+    .all();
+  if (projects.some((row) => row.id === ref)) return { ...args, projectId: ref };
+  const named = projects.filter((row) => row.name.toLowerCase() === ref.toLowerCase());
+  if (named.length > 1) {
+    throw new Error(
+      `${named.length} projects are named "${ref}"; pass one of these ids: ${named.map((row) => row.id).join(', ')}`,
+    );
+  }
+  return { ...args, projectId: named[0]?.id ?? ref };
+}
+
 export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   return SLICE1_ACTIONS.flatMap((entry) => {
     const name = entry.toolName;
     if (name === undefined || !entry.surfaces.includes('coordinator')) return [];
+    if (entry.id === projectUnarchiveAction.id) return [];
     const description = COORDINATOR_ACTION_COPY[name];
     if (description === undefined) throw new Error(`no Coordinator MCP copy for ${name}`);
     return [
@@ -297,7 +323,11 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
         name,
         description,
         inputSchema: coordinatorActionInputSchema(name),
-        invoke: async (args) => {
+        invoke: async ({ restore, ...input }) => {
+          const action =
+            entry.id === projectArchiveAction.id && restore === true
+              ? projectUnarchiveAction
+              : entry;
           if (deps.reposDir === undefined) {
             throw new Error('Coordinator action tools require reposDir');
           }
@@ -314,8 +344,8 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
               ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
             },
             {
-              id: entry.id,
-              input: args,
+              id: action.id,
+              input: withProjectId(deps, input),
               actor: 'coordinator',
               surface: 'coordinator',
               teamId: deps.teamId,
@@ -526,6 +556,7 @@ export async function handleArchiveTodos(
   runtime: CoordinatorQueryRuntime,
   args: Record<string, unknown>,
 ) {
+  if (bool(args, 'restore') === true) return restoreTodos(deps, args);
   const { dispatchDeps } = runtime;
   const uniqueIds = normalizeTodoRefs(args, 'archive_tasks');
   const supersededByRef = str(args, 'supersededBy');
@@ -582,11 +613,11 @@ export async function handleArchiveTodos(
   }
   return { ok: true, archived, missing };
 }
-export async function handleUnarchiveTodos(
-  deps: CoordinatorMcpDeps,
-  args: Record<string, unknown>,
-) {
-  const uniqueIds = normalizeTodoRefs(args, 'unarchive_tasks');
+function restoreTodos(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  if (args.close !== undefined || args.supersededBy !== undefined) {
+    throw new Error('archive_tasks: restore cannot be combined with close or supersededBy');
+  }
+  const uniqueIds = normalizeTodoRefs(args, 'archive_tasks');
   const archiveDeps = {
     db: deps.db,
     hub: deps.hub ?? new TeamStreamHub(),
@@ -869,7 +900,7 @@ export async function handleUpdateProject(deps: CoordinatorMcpDeps, args: Record
       attachmentsDir: deps.attachmentsDir,
       defaultProjectId: deps.turnProjectId?.() ?? deps.projectId ?? null,
     },
-    args,
+    withProjectId(deps, args),
   );
 }
 

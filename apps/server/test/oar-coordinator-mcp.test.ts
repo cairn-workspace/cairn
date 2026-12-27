@@ -9,13 +9,13 @@ import {
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine } from './helpers.js';
 
-describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
+describe('Coordinator archive_tasks tool', () => {
   const disposables: Array<() => void> = [];
   afterEach(() => {
     for (const dispose of disposables.splice(0)) dispose();
   });
 
-  test('exposes archive_tasks and unarchive_tasks and archives/stops/unarchives todos cleanly', async () => {
+  test('exposes archive_tasks and archives/stops/unarchives todos cleanly', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     const projRes = await s.app.request('/api/projects', {
@@ -80,13 +80,9 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
     });
-    expect(COORDINATOR_CORE_TOOL_NAMES).toEqual(
-      expect.arrayContaining(['archive_tasks', 'unarchive_tasks']),
-    );
+    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('archive_tasks');
     const archiveTool = tools.find((t) => t.name === 'archive_tasks');
-    const unarchiveTool = tools.find((t) => t.name === 'unarchive_tasks');
     expect(archiveTool).toBeDefined();
-    expect(unarchiveTool).toBeDefined();
 
     const archRes = (await archiveTool?.invoke({
       todoIds: [t1.id, 'non-existent-id'],
@@ -107,7 +103,7 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       .get();
     expect(stoppedSession?.status).not.toBe('active');
 
-    const unarchRes = (await unarchiveTool?.invoke({ todoIds: [t1.id] })) as {
+    const unarchRes = (await archiveTool?.invoke({ todoIds: [t1.id], restore: true })) as {
       ok: boolean;
       unarchived: Array<{ id: string }>;
       missing: string[];
