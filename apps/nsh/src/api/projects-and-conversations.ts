@@ -24,7 +24,7 @@ import type {
 import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
 import { requestError } from "../lib/request-error";
 import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
-import { cairnFetch, nshApiClient } from "./http";
+import { nshApiClient } from "./http";
 
 export async function fetchMessages(
   host: HostConfig,
@@ -492,5 +492,5 @@ export async function saveComposerDraft(
 }
 
 export function searchWorkspace(host: HostConfig, query: string): Promise<SearchResponse> {
-  return cairnFetch<SearchResponse>(host, `/api/search?q=${encodeURIComponent(query)}`);
+  return nshApiClient(host).search.query<SearchResponse>(query);
 }
