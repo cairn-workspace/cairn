@@ -129,6 +129,7 @@ test("settings open as a sheet and each section as its own page", async () => {
   }
   await app.press("settings-nav-advanced");
   await app.waitFor("phone-settings-advanced");
+  await app.waitUntil(() => app.count("phone-settings") === 0);
   for (const id of ["voice", "automations", "git", "web-search", "im", "remote", "secrets"]) {
     await app.press(`settings-nav-${id}`);
     await app.waitFor(`phone-settings-${id}`);
