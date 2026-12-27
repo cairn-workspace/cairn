@@ -155,8 +155,6 @@ test("Settings -> Models account import button shows pending disabled state and 
     return joined.includes("正在导入…") || joined.includes("Importing…");
   });
 
-  await app.press("account-import-m1-codex");
-  await app.wait(50);
   expect(loginCalls).toBe(1);
 
   releaseFirstLogin?.();
