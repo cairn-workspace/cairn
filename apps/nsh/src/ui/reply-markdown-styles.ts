@@ -1,7 +1,10 @@
-import type { TextViewStyles } from "nsh/base";
+import type { TextViewCodeAction, TextViewStyles } from "nsh/base";
+import { t } from "../i18n";
 
 export const REPLY_BLOCK_RADIUS = 14;
 export const REPLY_BLOCK_BORDER_WIDTH = 0.5;
+
+export const codeBlockActions = (): TextViewCodeAction[] => [{ id: "copy", label: t("convParts.copy") }];
 
 export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewStyles): TextViewStyles {
   return {
@@ -41,6 +44,10 @@ export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewSt
     codeBlockCode: {
       fontSize: 13,
       lineHeight: 20,
+    },
+    codeBlockHeader: {
+      top: 12,
+      right: 12,
     },
     codeBlock: {
       borderRadius: REPLY_BLOCK_RADIUS,

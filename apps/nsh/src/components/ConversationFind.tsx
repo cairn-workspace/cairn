@@ -11,7 +11,7 @@ import { SentMention } from "../ui/mention-chip";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { GlassFill } from "../ui/glass-fill";
 import { FILL, SURFACE_PRESETS, surfaceShellClass, TEXT_SELECTION_CLASS, textSelectionStyle } from "../ui/surface-tokens";
-import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
+import { buildReplyMarkdownStyles, codeBlockActions } from "../ui/reply-markdown-styles";
 import { barHeight } from "../lib/phone";
 
 const open = signal(false);
@@ -297,6 +297,7 @@ export function FindableText(
           searchMatches={own()}
           currentSearchMatch={at()}
           styles={buildReplyMarkdownStyles(token("border"), matchStyles())}
+          codeBlockActions={codeBlockActions()}
           class={`${props.class} ${TEXT_SELECTION_CLASS}`}
         />
       </If>

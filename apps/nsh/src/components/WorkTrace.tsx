@@ -17,6 +17,7 @@ import { MEASURE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 import { isRememberedStep } from "../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
+import { codeBlockActions } from "../ui/reply-markdown-styles";
 import { StepExpandCard } from "./StepExpandCard";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
@@ -106,6 +107,7 @@ function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean) => void 
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
+            codeBlockActions={codeBlockActions()}
             class={`ml-4 mr-4 flex-1 text-[13px] text-muted-foreground leading-[20px] ${TEXT_SELECTION_CLASS}`}
           />
         </View>
