@@ -106,6 +106,8 @@ export const zhCNApiStoreB = {
   "storeSettings.keyInvalid": "密钥没有通过验证",
   "storeSettings.openLoginFailed": "打开登录页失败",
   "storeSettings.removeFailed": "移除失败",
+  "storeSettings.restoreSkillFailed": "恢复技能失败",
+  "storeSettings.skillRestored": "已恢复技能",
   "storeSettings.connectMcpFailed": "接入 {label} 失败",
   "storeSettings.connectedMcp": "已接入 {label}",
   "storeSettings.saveFailedShort": "保存失败",

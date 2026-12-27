@@ -46,6 +46,7 @@ import {
   createPrewarmUnavailableGuard,
 } from './host-runtime-block.js';
 import { beginTurnOwnerNotifications, drainTurnOwnerNotifications } from './notify-owner.js';
+import type { CoordinatorMcpToolEvent } from './oar-coordinator-mcp.js';
 import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorRuntimeRegistry,
@@ -79,6 +80,7 @@ export interface CoordinatorOptions {
   stopPollMs?: number;
   streamIdleTimeoutMs?: number;
   prewarmMainThreads?: boolean;
+  onMcpToolCall?: (event: CoordinatorMcpToolEvent) => void;
   now?: () => number;
 }
 
@@ -157,6 +159,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           reposDir: machine.reposDir,
         },
       },
+      ...(options.onMcpToolCall !== undefined ? { onMcpToolCall: options.onMcpToolCall } : {}),
       registry,
       stateMachine,
       idleCloseMs: options.idleCloseMs ?? DEFAULT_COORDINATOR_IDLE_CLOSE_MS,

@@ -34,6 +34,7 @@ export const enUSMobile: Record<keyof typeof zhCNMobile, string> = {
   "phoneMake.action.copyLink": "Copy link",
   "phoneMake.action.share": "Share",
   "phoneMake.copiedLink": "Link copied",
+  "phoneMake.shareFailed": "Could not share item; please retry",
   "phoneMake.moreActions": "More actions",
   "phoneMake.emptyTitle": "No matching artifacts",
   "phoneMake.emptyDetail": "Interactive pages, docs, and code generated in your chats appear here.",
@@ -70,4 +71,6 @@ export const enUSMobile: Record<keyof typeof zhCNMobile, string> = {
   "phoneSessions.repoBranchPlaceholder": "main",
   "phoneSessions.bindRepo": "Add repository",
   "phoneSessions.binding": "Adding…",
+  "phoneSessions.refreshFailed": "Failed to refresh status; please retry",
+  "phoneSessions.dismissError": "Dismiss error",
 };

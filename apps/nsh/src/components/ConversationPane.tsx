@@ -1,3 +1,4 @@
+import { clearHighlightedMessage, clearMessageJump, highlightedMessageId, pendingMessageJump } from "../lib/message-jump";
 import { isPhone, dockFoot} from "../lib/phone";
 import {
   cleanup,
@@ -397,8 +398,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     clearTimeout(mediaTimer);
     mediaResized = false;
     endFollower.cancel();
-    pinned = true;
-    held = false;
+    const jumpingHere = untracked(pendingMessageJump)?.viewKey === viewKeyOf(v);
+    if (!jumpingHere) clearHighlightedMessage();
+    pinned = !jumpingHere;
+    held = jumpingHere;
     void stageMotion.play({
       duration: 180,
       easing: Easing.out(Easing.cubic),
@@ -689,6 +692,22 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
   const secretViews = new Map<string, ViewRef>();
+  const messageViews = new Map<string, ViewRef>();
+  const revealJumpedMessage = async (messageId: string) => {
+    const [box, page] = await Promise.all([messageViews.get(messageId)?.measure(), scrollRef?.measure()]);
+    if (!box || !page) return;
+    holdStill();
+    const top = box.pagePosition.y - page.pagePosition.y;
+    scrollRef?.scrollTo({ y: Math.max(0, lastScroll.y + top - TOP_BAR_HEIGHT - 24), animated: false });
+    clearMessageJump();
+  };
+  effect(() => {
+    const target = pendingMessageJump();
+    if (!target || target.viewKey !== viewKeyOf(activeView())) return;
+    if (!visibleMessages().some((m) => m.id === target.messageId)) return;
+    holdStill();
+    setTimeout(() => void revealJumpedMessage(target.messageId), 0);
+  });
   const secretAbove = signal(false);
   const secretBox = async () => {
     const card = untracked(secretWanted);
@@ -892,6 +911,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             else secretViews.delete(requestId);
             void placeSecret();
           }}
+          onMessageView={(messageId, view) => {
+            if (view) messageViews.set(messageId, view);
+            else messageViews.delete(messageId);
+          }}
+          highlightedMessageId={highlightedMessageId}
           offlineConversationMessages={offlineConversationMessages}
           thinkingAloud={thinkingAloud}
           holdStill={holdStill}
@@ -1077,11 +1101,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
-            </If>
-            <If when={isPhone && visibleMessages().length > 0 && !starting()}>
-              <Text testID="phone-ai-disclaimer" class="px-4 pt-1.5 pb-0.5 text-center text-[11px] leading-[14px] text-muted-foreground/70">
-                {t("convPane.aiDisclaimer")}
-              </Text>
             </If>
           </View>
         </View>

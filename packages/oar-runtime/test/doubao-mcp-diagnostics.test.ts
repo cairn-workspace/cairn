@@ -1,0 +1,217 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  AcpOpenError,
+  AcpRequestRejectError,
+  AcpSessionRuntime,
+  collectDoubaoMcpHelperDiagnostics,
+  isDoubaoMcpHelperUnavailableError,
+} from '@cairn/oar-runtime/acp';
+import { afterEach, describe, expect, test } from 'vitest';
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function createFakeDoubaoAgent(opts: {
+  failNewWithMcp?: boolean;
+  failNewAlways?: boolean;
+  failLoadWithMcp?: boolean;
+}) {
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-doubao-helper-'));
+  tempDirs.push(dir);
+  const scriptPath = join(dir, 'fake-doubao-acp.mjs');
+  const nativeLogDir = join(dir, 'doubao_cli', 'logs', 'native');
+  mkdirSync(nativeLogDir, { recursive: true });
+  writeFileSync(
+    join(nativeLogDir, 'doubao-20261227-01.log'),
+    [
+      'INFO startup complete',
+      'ERROR MCP_HELPER failed to spawn doubao_mcp_helper.exe (win32 err=2)',
+      'ERROR mcp_runtime HELPER_UNAVAILABLE during stdio bridge init',
+    ].join('\n'),
+  );
+  const lines = [
+    "import { createInterface } from 'node:readline';",
+    `const FAIL_NEW_WITH_MCP = ${JSON.stringify(Boolean(opts.failNewWithMcp))};`,
+    `const FAIL_NEW_ALWAYS = ${JSON.stringify(Boolean(opts.failNewAlways))};`,
+    `const FAIL_LOAD_WITH_MCP = ${JSON.stringify(Boolean(opts.failLoadWithMcp))};`,
+    'const send = (msg) => process.stdout.write(JSON.stringify(msg) + "\\n");',
+    'const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });',
+    'rl.on("line", (raw) => {',
+    '  if (!raw.trim()) return;',
+    '  const msg = JSON.parse(raw);',
+    '  if (msg.method === "initialize") return send({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: {} } } });',
+    '  const hasMcp = Array.isArray(msg.params?.mcpServers) && msg.params.mcpServers.length > 0;',
+    '  if (msg.method === "session/new") {',
+    '    if (FAIL_NEW_ALWAYS || (FAIL_NEW_WITH_MCP && hasMcp)) return send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "MCP Server startup failed: HELPER_UNAVAILABLE" } });',
+    '    return send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "doubao-sess-1" } });',
+    '  }',
+    '  if (msg.method === "session/load") {',
+    '    if (FAIL_LOAD_WITH_MCP && hasMcp) return send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "HELPER_UNAVAILABLE" } });',
+    '    return send({ jsonrpc: "2.0", id: msg.id, result: { sessionId: msg.params.sessionId } });',
+    '  }',
+    '});',
+  ];
+  writeFileSync(scriptPath, lines.join('\n'), 'utf8');
+  chmodSync(scriptPath, 0o755);
+  return { dir, scriptPath, nativeLogDir };
+}
+
+describe('Doubao MCP HELPER_UNAVAILABLE diagnostics and recovery', () => {
+  test('detects HELPER_UNAVAILABLE in error, rpc data, or stderr', () => {
+    expect(isDoubaoMcpHelperUnavailableError(new Error('MCP error: HELPER_UNAVAILABLE'))).toBe(
+      true,
+    );
+    expect(
+      isDoubaoMcpHelperUnavailableError(
+        new AcpRequestRejectError({
+          code: -32000,
+          message: 'failed',
+          data: { code: 'HELPER_UNAVAILABLE' },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isDoubaoMcpHelperUnavailableError(new Error('generic'), 'doubao_mcp_helper.exe missing'),
+    ).toBe(true);
+    expect(isDoubaoMcpHelperUnavailableError(new Error('connection reset'), '')).toBe(false);
+  });
+
+  test('checks companion helper binary and extracts native log lines', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-doubao-diag-'));
+    tempDirs.push(dir);
+    const binPath = join(dir, 'doubao.exe');
+    writeFileSync(binPath, '');
+    const logDir = join(dir, 'logs');
+    mkdirSync(logDir, { recursive: true });
+    writeFileSync(
+      join(logDir, 'doubao-20261227-10.log'),
+      'INFO ok\nERROR MCP_HELPER pipe failed\nWARN HELPER_UNAVAILABLE\n',
+    );
+
+    const missing = collectDoubaoMcpHelperDiagnostics({
+      command: binPath,
+      platform: 'win32',
+      logDir,
+    });
+    expect(missing.helperExists).toBe(false);
+    expect(missing.helperPath).toContain('doubao_mcp_helper.exe');
+    expect(missing.logLines).toEqual(['ERROR MCP_HELPER pipe failed', 'WARN HELPER_UNAVAILABLE']);
+    expect(missing.summary).toContain('missing');
+    expect(missing.summary).toContain('MCP_HELPER pipe failed');
+
+    writeFileSync(join(dir, 'doubao_mcp_helper.exe'), '');
+    const present = collectDoubaoMcpHelperDiagnostics({
+      command: binPath,
+      platform: 'win32',
+      logDir,
+    });
+    expect(present.helperExists).toBe(true);
+    expect(present.summary).toContain('present');
+  });
+
+  test('recovers Doubao session/new and session/load by retrying without MCP servers', async () => {
+    const f1 = createFakeDoubaoAgent({ failNewWithMcp: true });
+    const records: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+    const rt1 = new AcpSessionRuntime({
+      agents: [{ id: 'doubao', name: 'Doubao', command: process.execPath, args: [f1.scriptPath] }],
+    });
+    const s1 = await rt1.openSession({
+      agentId: 'doubao',
+      cwd: f1.dir,
+      env: { LOCALAPPDATA: f1.dir },
+      mcpServers: [
+        {
+          name: 'cairn_host_tools',
+          command: 'cairn',
+          args: ['mcp-bridge', '--socket', '/tmp/s.sock'],
+        },
+      ],
+      events: {
+        onRecord: (part) =>
+          records.push(part as { kind: string; payload: Record<string, unknown> }),
+      },
+    });
+    expect(s1.sessionId).toBe('doubao-sess-1');
+    const fb = records.find((r) => r.kind === 'lifecycle' && r.payload.event === 'mcp_fallback');
+    expect(fb?.payload.reason).toBe('HELPER_UNAVAILABLE');
+    expect(String(fb?.payload.diagnostics)).toContain('MCP_HELPER');
+    await s1.dispose();
+
+    const f2 = createFakeDoubaoAgent({ failLoadWithMcp: true });
+    const rec2: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+    const rt2 = new AcpSessionRuntime({
+      agents: [{ id: 'doubao', name: 'Doubao', command: process.execPath, args: [f2.scriptPath] }],
+    });
+    const s2 = await rt2.openSession({
+      agentId: 'doubao',
+      cwd: f2.dir,
+      resume: 'doubao-resume-1',
+      env: { LOCALAPPDATA: f2.dir },
+      mcpServers: [
+        {
+          name: 'cairn_host_tools',
+          command: 'cairn',
+          args: ['mcp-bridge', '--socket', '/tmp/s.sock'],
+        },
+      ],
+      events: {
+        onRecord: (part) => rec2.push(part as { kind: string; payload: Record<string, unknown> }),
+      },
+    });
+    expect(s2.sessionId).toBe('doubao-resume-1');
+    expect(rec2.some((r) => r.kind === 'lifecycle' && r.payload.event === 'mcp_fallback')).toBe(
+      true,
+    );
+    await s2.dispose();
+  });
+
+  test('non-Doubao agents do not drop MCP servers and double failure includes diagnostics', async () => {
+    const f1 = createFakeDoubaoAgent({ failNewWithMcp: true });
+    const nonDoubao = new AcpSessionRuntime({
+      agents: [
+        { id: 'other-agent', name: 'Other', command: process.execPath, args: [f1.scriptPath] },
+      ],
+    });
+    await expect(
+      nonDoubao.openSession({
+        agentId: 'other-agent',
+        cwd: f1.dir,
+        mcpServers: [
+          {
+            name: 'cairn_host_tools',
+            command: 'cairn',
+            args: ['mcp-bridge', '--socket', '/tmp/s.sock'],
+          },
+        ],
+        events: { onRecord: () => {} },
+      }),
+    ).rejects.toBeInstanceOf(AcpOpenError);
+
+    const f2 = createFakeDoubaoAgent({ failNewAlways: true });
+    const doubao = new AcpSessionRuntime({
+      agents: [{ id: 'doubao', name: 'Doubao', command: process.execPath, args: [f2.scriptPath] }],
+    });
+    await expect(
+      doubao.openSession({
+        agentId: 'doubao',
+        cwd: f2.dir,
+        env: { LOCALAPPDATA: f2.dir },
+        mcpServers: [
+          {
+            name: 'cairn_host_tools',
+            command: 'cairn',
+            args: ['mcp-bridge', '--socket', '/tmp/s.sock'],
+          },
+        ],
+        events: { onRecord: () => {} },
+      }),
+    ).rejects.toThrow(/HELPER_UNAVAILABLE.*doubao_mcp_helper/i);
+  });
+});

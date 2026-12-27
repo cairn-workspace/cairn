@@ -108,6 +108,8 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storeSettings.keyInvalid": "Key validation failed",
   "storeSettings.openLoginFailed": "Failed to open sign-in page",
   "storeSettings.removeFailed": "Failed to remove",
+  "storeSettings.restoreSkillFailed": "Failed to restore skill",
+  "storeSettings.skillRestored": "Skill restored",
   "storeSettings.connectMcpFailed": "Failed to connect {label}",
   "storeSettings.connectedMcp": "Connected {label}",
   "storeSettings.saveFailedShort": "Save failed",

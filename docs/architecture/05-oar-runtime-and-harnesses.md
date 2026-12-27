@@ -28,12 +28,21 @@ Enforced by CI:
 | `lifecycle.ts` | Session start, follow-up, steer, stop, and teardown orchestration |
 | `stream-mapper.ts`, `record-pump.ts` | Maps vendor stream events into canonical Cairn `StreamRecord` items |
 | `harness-registry.ts`, `harness-config-locations.ts`, `harness-fallback.ts` | Discovers installed harnesses, resolves config paths across OSes, and handles fallback routing |
-| `managed-install.ts` | Installs and verifies pinned harness versions without requiring manual global installs |
+| `managed-install.ts` | Installs and verifies pinned harness versions without requiring manual global installs; gates eager startup model probing to `CORE_STARTUP_CATALOG_RUNTIMES` when `catalogPolicy: 'core_when_logged_in'` is set |
+| `runtime-probe-singleflight.ts` | Coalesces concurrent `installation`, `authStatus`, and `listModels` probes per runtime and env scope |
 | `account-env.ts`, `provider-auth.ts`, `credentials.ts` | Constructs isolated per-account environment variables and auth checks |
 | `mcp.ts`, `mcp-bridge.ts`, `stdio-mcp-proxy.ts` | Exposes Cairn control-plane tools and bridges user-configured stdio/HTTP MCP servers |
 | `mcp-result-gate.ts` | Enforces 8 KB response caps with lossless JMESPath filtering, line/substring slicing, `offset`/`nextOffset` chunking, and a 3-strike futility circuit breaker |
 | `mcp-tool-economy.ts` | Keeps tool schemas and payload footprints compact to protect model context windows |
 | `repo-instructions.ts`, `tui-handoff.ts` | Loads repository `AGENTS.md` / instruction files and supports handing sessions back to interactive TUIs |
+
+## Capability Discovery Invariants
+
+Runner capability discovery follows Paseo (`getpaseo/paseo`: `provider-snapshot-manager.ts`, `provider-catalog-cache.ts`, `provider-refresh-schedule.ts`, `provider-manifest.ts`) and Pi (`ModelRegistry` zero-subprocess startup) rather than concurrency-capped cold spawns:
+
+1. **Single probe owner (no duplicate cold-spawns)**: `apps/daemon/src/runtime/oar/presence-capabilities.ts` derives `antigravity`, `codexLogin`, and `devin` from the unified `runtimes` inventory when `probeRuntimes` is the owner (or when hydrated from cache) instead of running separate `probeAntigravity` / `probeCodex` / `probeDevin` probes in parallel with `probeAllManagedRuntimes`. `probeInstalledSkills` goes through `singleFlightRuntimeProbe`, and `apps/daemon/src/runtime/oar/runner-accounts/host-login.ts` shares the same single-flight probe keys and host discovery cache so startup never spawns a redundant third copy of each CLI.
+2. **Zero-subprocess disk hydration and `on_demand` catalogs for heavy or unused CLIs**: On startup, `ProviderCatalogCache` (`apps/daemon/src/runtime/oar/provider-catalog-cache.ts`) hydrates entries whose binary fingerprints still match with zero subprocesses. For non-core or heavy runtimes (outside `CORE_STARTUP_CATALOG_RUNTIMES`: `claude`, `codex`, `antigravity`, `opencode`, `pi`) and logged-out runtimes, `probeManagedRuntime` with `catalogPolicy: 'core_when_logged_in'` checks installation and auth cheaply and defers catalog refresh to `on_demand` instead of spawning live ACP servers (which can boot user MCP servers such as `@browsermcp/mcp` or `@playwright/mcp`).
+3. **No global 15s `startProbe(true)` retry storm**: `scheduleIncompleteRetry` never calls `startProbe(true)` (`forceRefresh = true`) to bypass `ProviderCatalogCache` across every runtime. `presenceProbeIncomplete` excludes logged-out or unavailable `devin`, `unsupported` auth reasons (such as `minimax-code`), runner-only vendors, and non-core `on_demand` runtimes without models. When an active runtime is genuinely incomplete, retry calls `probeOneRuntime` only for that runtime. Background refresh uses `ProviderRefreshSchedule` (30-minute staggered single-provider refresh) with Paseo's `decidePublication` rule so background failures or timeouts never overwrite an existing good cached entry.
 
 ## The 8 KB MCP Result Gate
 

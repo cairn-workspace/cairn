@@ -37,6 +37,7 @@ import { NoticeCorner, ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
+import { closeBehavior, loadCloseBehavior, resolveApplicationQuitMode, resolveMainWindowCloseAction } from "./src/lib/close-behavior";
 import { loadVoicePrefs } from "./src/lib/voice-prefs";
 import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
@@ -45,6 +46,7 @@ import {
   bootstrapData,
   closeRightTab,
   connectionState,
+  createProjectOpen,
   currentConversationId,
   hostTrayState,
   localRunnerManaged,
@@ -379,7 +381,7 @@ function Workspace() {
       </NoticeCorner>
 
       <CreateProjectSheet />
-      <If when={!settingsOpen() && !onboardingOpen()}>
+      <If when={!settingsOpen() && !onboardingOpen() && !createProjectOpen()}>
         <GithubCodeSheet />
       </If>
       <AddProviderSheet
@@ -565,13 +567,28 @@ function App() {
     );
   }
   cleanup(disposeKeepAwake);
-  if (isAvailable) effect(syncTray);
+  void loadCloseBehavior();
+  if (isAvailable) {
+    effect(syncTray);
+    effect(() => {
+      Application.setQuitMode?.(resolveApplicationQuitMode({ behavior: closeBehavior(), trayAvailable: isAvailable }));
+    });
+  }
   return (
     <>
       <Window
         id="main"
         open={mainWindowOpen()}
-        onOpenChange={(e) => mainWindowOpen.set(e.open)}
+        onOpenChange={(e) => {
+          mainWindowOpen.set(e.open);
+          if (
+            !e.open &&
+            isAvailable &&
+            resolveMainWindowCloseAction({ behavior: closeBehavior(), trayAvailable: isAvailable }) === "quit"
+          ) {
+            Application.quit?.();
+          }
+        }}
         title="Cairn"
         restoreBounds
         defaultSize={{ width: 1280, height: 820 }}

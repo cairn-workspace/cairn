@@ -63,17 +63,6 @@ function createInitialState(stepRow: StepRow, now: number): RelayResponsivenessS
   };
 }
 
-function getOrHydrateState(db: Db, stepRow: StepRow, now: number): RelayResponsivenessState {
-  const store = dbStore(db, now);
-  const existing = store.get(stepRow.id);
-  if (existing !== undefined && existing.claimedAt === (stepRow.claimedAt ?? existing.claimedAt)) {
-    return existing;
-  }
-  const initial = createInitialState(stepRow, now);
-  store.set(stepRow.id, initial);
-  return initial;
-}
-
 export function trackRelayResponsivenessClaim(
   db: Db,
   stepRow: StepRow,
@@ -96,18 +85,4 @@ export function clearRelayResponsivenessMany(db: Db, stepIds: readonly string[])
   const store = relayStateByDb.get(databaseIdentity(db));
   if (store === undefined) return;
   for (const stepId of stepIds) store.delete(stepId);
-}
-
-export function noteRelayVisibleSpeech(
-  db: Db,
-  stepRow: StepRow,
-  machineId: string | null,
-  now: number = Date.now(),
-): void {
-  if (!isInteractiveRunnerChiefStep(db, stepRow, machineId)) return;
-  const state = getOrHydrateState(db, stepRow, now);
-  state.hasSpoken = true;
-  state.silentToolCalls = 0;
-  state.lastVisibleAt = now;
-  state.updatedAt = now;
 }

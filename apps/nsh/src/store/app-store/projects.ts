@@ -341,15 +341,18 @@ export function todosForProject(projectId: string): CairnTodo[] {
   );
 }
 
-export async function createNewProject(
+export type CreateProjectResult = { ok: true; id: string } | { ok: false; error: string };
+
+export async function createNewProjectResult(
   input: CreateProjectInput | string,
   icon?: string,
-): Promise<string | null> {
+): Promise<CreateProjectResult> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   const req: CreateProjectInput = typeof input === "string" ? { name: input, icon } : input;
   const clean = req.name.trim();
-  if (!host || !teamId || !clean) return null;
+  if (!host || !teamId) return { ok: false, error: t("storeProjects.notConnected") };
+  if (!clean) return { ok: false, error: t("storeProjects.createFailed", { message: "" }).replace(/[:：]\s*$/, "") };
   try {
     const created = await createProject(host, teamId, { ...req, name: clean });
     if (req.icon || req.color || req.group || req.description) {
@@ -361,11 +364,22 @@ export async function createNewProject(
       }).catch((err) => showToast(t("storeProjects.createdIconFailed", { message: errorText(err) })));
     }
     await sessionBridge.refreshBootstrapQuiet();
-    return created.id;
+    return { ok: true, id: created.id };
   } catch (err) {
-    showToast(t("storeProjects.createFailed", { message: errorText(err) }));
+    return { ok: false, error: t("storeProjects.createFailed", { message: errorText(err) }) };
+  }
+}
+
+export async function createNewProject(
+  input: CreateProjectInput | string,
+  icon?: string,
+): Promise<string | null> {
+  const result = await createNewProjectResult(input, icon);
+  if (!result.ok) {
+    showToast(result.error);
     return null;
   }
+  return result.id;
 }
 
 export async function browseProjectFolder(): Promise<string | null> {

@@ -32,6 +32,7 @@ export const zhCNMobile = {
   "phoneMake.action.copyLink": "复制链接",
   "phoneMake.action.share": "分享",
   "phoneMake.copiedLink": "已复制链接",
+  "phoneMake.shareFailed": "分享失败，请重试",
   "phoneMake.moreActions": "更多操作",
   "phoneMake.emptyTitle": "暂无匹配的产物",
   "phoneMake.emptyDetail": "在对话中生成页面、文档或代码后，会汇总显示在这里。",
@@ -68,4 +69,6 @@ export const zhCNMobile = {
   "phoneSessions.repoBranchPlaceholder": "main",
   "phoneSessions.bindRepo": "添加并打开仓库",
   "phoneSessions.binding": "绑定中…",
+  "phoneSessions.refreshFailed": "刷新状态失败，请重试",
+  "phoneSessions.dismissError": "关闭错误提示",
 } as const;

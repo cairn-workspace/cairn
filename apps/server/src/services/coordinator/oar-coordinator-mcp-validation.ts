@@ -80,6 +80,13 @@ export interface AutomationsInput {
   readonly enabled?: boolean;
 }
 
+export interface CoordinatorMcpToolEvent {
+  readonly name: string;
+  readonly arguments: Record<string, unknown>;
+  readonly result: unknown;
+  readonly isError: boolean;
+}
+
 export type MemorySearchHandler = (input: MemorySearchInput) => Promise<unknown> | unknown;
 export type MemoryWriteHandler = (input: MemoryWriteInput) => Promise<unknown> | unknown;
 export type AutomationsHandler = (input: AutomationsInput) => Promise<unknown> | unknown;
@@ -126,6 +133,7 @@ export interface CoordinatorMcpDeps {
   readonly turnAbortSignal?: () => AbortSignal | undefined;
   readonly askUserParkMs?: number;
   readonly vapidKeys?: VapidKeys | null;
+  readonly onMcpToolCall?: (event: CoordinatorMcpToolEvent) => void;
 }
 
 export function str(raw: Readonly<Record<string, unknown>>, key: string): string | undefined {
