@@ -23,6 +23,12 @@ import {
   resolveFollowupEpochRestartInTransaction,
 } from '../oar/oar-worker-dispatch.js';
 import {
+  recordTurnAccountFailure,
+  recordTurnAccountSwitchCommit,
+  recordVendorRateLimitFailure,
+  revalidateSwitchDestination,
+} from './account-circuit-breaker.js';
+import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
   writeCoordinatorAccountSwitchedNotice,
@@ -81,7 +87,7 @@ function pendingSwitchKey(sessionId: string, runEpoch: number): string {
   return `${sessionId}:${runEpoch}`;
 }
 
-function currentManualSelectionSeq(
+export function currentManualSelectionSeq(
   teamId: string,
   machineId: string,
   vendor: AccountVendor,
@@ -89,7 +95,7 @@ function currentManualSelectionSeq(
   return manualSelectionSeqByScope.get(selectionScopeKey(teamId, machineId, vendor)) ?? 0;
 }
 
-function currentSettingDisableSeq(teamId: string): number {
+export function currentSettingDisableSeq(teamId: string): number {
   return settingDisableSeqByTeam.get(teamId) ?? 0;
 }
 
@@ -362,26 +368,63 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
 
-  // 4. Resolve next eligible account in owner's order (not paused, not in 5h cooldown, signed-in with quota).
   const now = nowMs();
+  const turnKey = currentRow.id;
+  const turnAttempt = recordTurnAccountFailure(turnKey, fromAccountId);
+  const breaker = recordVendorRateLimitFailure({
+    teamId,
+    vendor,
+    model: quotaScope.model,
+    accountId: fromAccountId,
+    errorPayload: pending.errorPayload,
+    now,
+  });
+  if (turnAttempt.capReached || breaker.tripped) {
+    return abortOrBlock('blocked', 'no-account');
+  }
   const vendorAccounts = caps?.accounts?.[vendor];
   const currentActiveEntry =
     vendorAccounts?.activeAccountId !== null &&
     vendorAccounts?.activeAccountId !== undefined &&
-    vendorAccounts.activeAccountId !== fromAccountId
+    vendorAccounts.activeAccountId !== fromAccountId &&
+    !turnAttempt.triedAccountIds.has(vendorAccounts.activeAccountId)
       ? vendorAccounts.accounts.find((a) => a.id === vendorAccounts.activeAccountId)
       : undefined;
-  const nextAccount =
+  const candidateAccount =
     currentActiveEntry !== undefined &&
     isRunnerVendorAccountSwitchDestination(currentActiveEntry, now, quotaScope, fromAccountId)
       ? currentActiveEntry
-      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope);
+      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope, {
+          role: 'worker',
+          machineId: machineRow.id,
+          excludeAccountIds: turnAttempt.triedAccountIds,
+        });
 
-  if (nextAccount === null) {
+  if (candidateAccount === null) {
     return abortOrBlock('blocked', 'no-account');
   }
+  const validated = revalidateSwitchDestination({
+    db: ctx.db,
+    machineId: machineRow.id,
+    vendor,
+    accountId: candidateAccount.id,
+    now,
+    scope: quotaScope,
+    isAutomaticSwitchingEnabled: isTeamAutomaticAccountSwitchingEnabled(ctx, teamId),
+    baselineSettingDisableSeq: pending.baselineSettingDisableSeq,
+    currentSettingDisableSeq: currentSettingDisableSeq(teamId),
+    baselineManualSelectionSeq: pending.baselineManualSelectionSeq,
+    currentManualSelectionSeq: currentManualSelectionSeq(teamId, machineId, vendor),
+  });
+  if (!validated.ok) {
+    if (validated.reason === 'setting-disabled' || validated.reason === 'owner-changed-selection') {
+      return abortOrBlock('aborted', validated.reason);
+    }
+    return abortOrBlock('blocked', 'no-account');
+  }
+  const nextAccount = validated.account;
+  recordTurnAccountSwitchCommit(turnKey, nextAccount.id);
 
-  // 5. Put old account into 5h cooldown + limited; only the owner changes the active account.
   retireRunnerAccountOnQuota(ctx, {
     machineRow,
     caps,

@@ -13,6 +13,12 @@ import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { quotaRenewedSinceHold } from '../quota-renewal.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
+import {
+  accountRoutingModeSchema,
+  accountWeightSchema,
+  DEFAULT_ACCOUNT_WEIGHT,
+  recommendedAccountWeightForPlan,
+} from './account-weight.js';
 import { osDistributionSchema, osVersionSchema, parseReportedOsIdentity } from './machine-os.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
@@ -438,6 +444,7 @@ export const machineAccountEntrySchema = z.object({
   appealUrl: httpsUrlSchema.optional(),
   hostLogin: z.literal(true).optional(),
   plan: z.string().min(1).max(64).optional(),
+  weight: accountWeightSchema.optional(),
   usage: machineAccountUsageSchema.optional(),
   limitResets: machineAccountLimitResetsSchema.optional(),
   paused: z.boolean(),
@@ -458,6 +465,7 @@ export const machineVendorAccountsSchema = z.object({
   accounts: z.array(machineAccountEntrySchema).max(32),
   detected: machineDetectedLoginSchema.optional(),
   canSignIn: z.boolean().optional(),
+  routingMode: accountRoutingModeSchema.optional(),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 
@@ -752,17 +760,25 @@ function everyModelFamilyQuotaGroupHeld(
   );
 }
 
+function seedInitialAccountWeight(reported: MachineAccountEntry): MachineAccountEntry {
+  if (reported.weight !== undefined) return reported;
+  return { ...reported, weight: recommendedAccountWeightForPlan(reported.plan) };
+}
+
 function mergeReportedAccountEntry(
   previous: MachineAccountEntry | undefined,
   reported: MachineAccountEntry,
   now: number,
 ): MachineAccountEntry {
-  if (previous === undefined) return reported;
-  if (reported.state === 'signed-out' || reported.state === 'expired') return reported;
+  if (previous === undefined) return seedInitialAccountWeight(reported);
+  const preservedWeight = reported.weight ?? previous.weight ?? DEFAULT_ACCOUNT_WEIGHT;
+  if (reported.state === 'signed-out' || reported.state === 'expired') {
+    return { ...reported, weight: preservedWeight };
+  }
   const prevIdentity = previous.identity?.trim().toLowerCase() ?? '';
   const repIdentity = reported.identity?.trim().toLowerCase() ?? '';
   if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) {
-    return reported;
+    return seedInitialAccountWeight(reported);
   }
   const hold = mergeHold(previous, reported, reported.usage, null, now);
   const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, reported.usage, now);
@@ -775,6 +791,7 @@ function mergeReportedAccountEntry(
   } = reported;
   const merged: MachineAccountEntry = {
     ...base,
+    weight: preservedWeight,
     ...hold,
     ...(groupHolds !== undefined ? { groupHolds } : {}),
     ...(base.usage === undefined && previous.usage !== undefined && base.state !== 'suspended'
@@ -792,15 +809,17 @@ function mergeReportedAccounts(
   reported: MachineAccountsCapabilities | undefined,
   now: number,
 ): MachineAccountsCapabilities | undefined {
-  if (previous === undefined || reported === undefined) return reported;
-  const next: MachineAccountsCapabilities = { ...previous, ...reported };
+  if (reported === undefined) return undefined;
+  const next: MachineAccountsCapabilities = { ...(previous ?? {}), ...reported };
   for (const vendor of ACCOUNT_VENDORS) {
     const repSlot = reported[vendor];
-    const prevSlot = previous[vendor];
-    if (repSlot === undefined || prevSlot === undefined) continue;
-    const prevById = new Map(prevSlot.accounts.map((entry) => [entry.id, entry]));
+    if (repSlot === undefined) continue;
+    const prevSlot = previous?.[vendor];
+    const prevById = new Map((prevSlot?.accounts ?? []).map((entry) => [entry.id, entry]));
+    const routingMode = repSlot.routingMode ?? prevSlot?.routingMode;
     next[vendor] = {
       ...repSlot,
+      ...(routingMode !== undefined ? { routingMode } : {}),
       accounts: repSlot.accounts.map((entry) =>
         mergeReportedAccountEntry(prevById.get(entry.id), entry, now),
       ),

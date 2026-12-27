@@ -160,7 +160,12 @@ function runnerAccountEligibility(
   const targetId =
     explicitAccountId ??
     (switchesAccounts
-      ? chooseRunnerVendorAccount(vendorState, { now, scope: { vendor, model } })?.id
+      ? chooseRunnerVendorAccount(vendorState, {
+          now,
+          scope: { vendor, model },
+          role: 'worker',
+          machineId: runner.id,
+        })?.id
       : undefined) ??
     vendorState.activeAccountId;
   const active = vendorState.accounts.find((entry) => entry.id === targetId);
