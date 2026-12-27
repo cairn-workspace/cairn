@@ -233,7 +233,9 @@ export function runEvalOverfitGate({
     log(`[eval-overfit-gate] PASS (${result.reason}; files=${changedFiles.length})`);
     return { code: 0, ok: true, result };
   }
-  error(`[eval-overfit-gate] FAIL: ${result.reason}`);
+  error(
+    `[eval-overfit-gate] FAIL: ${result.reason} (see docs/ops/eval-playbook.md; re-run \`node scripts/gates/eval-overfit-gate.mjs\`)`,
+  );
   return { code: 1, ok: false, result };
 }
 
