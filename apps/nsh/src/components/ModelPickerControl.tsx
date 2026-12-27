@@ -8,7 +8,7 @@ import {
   bootstrapData,
   connectionState,
   fastTierOf,
-  hostTrayState,
+  localRunnerState,
   modelCatalog,
   modelMetaOf,
   openSettings,
@@ -212,12 +212,12 @@ export function ModelPickerControl(props: {
   const loadingModels = () =>
     !searching() &&
     groups().length === 0 &&
-    (connectionState() === "loading" || !bootstrapData() || hostTrayState()?.runner === "starting");
+    (connectionState() === "loading" || !bootstrapData() || localRunnerState() === "starting");
   const needsModelSetup = () =>
     groups().length === 0 &&
     !(props.selectedProvider && props.selectedModelId) &&
     Boolean(bootstrapData()) &&
-    hostTrayState()?.runner !== "starting";
+    localRunnerState() !== "starting";
   const emptyText = () => props.emptyLabel ?? t("modelPicker.emptyDefault");
   const openSetup = () => {
     if (props.onSetupModel) props.onSetupModel();
