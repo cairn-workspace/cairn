@@ -490,7 +490,7 @@ describe('s152 #5: Coordinator wake carries merge outcome after ship and owner f
     expect(wakes.length).toBeGreaterThan(0);
     const content = renderWakeState(s.db, wakes[wakes.length - 1]!.content);
     // Must carry both the settled merge outcome and the owner's follow-up instruction!
-    expect(content).toContain('已合并到 main');
+    expect(content).toContain('merged into main');
     expect(content).toContain('5e09274');
     expect(content).toContain('再在 README.md 里加一行「第二轮」，提交即可。');
   });

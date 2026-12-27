@@ -34,7 +34,7 @@ test('model-facing text names nothing that only exists in our own setup', () => 
 });
 
 const HAN = /\p{Script=Han}/u;
-const CHINESE_LINES_LEFT = 84;
+const CHINESE_LINES_LEFT = 42;
 
 test('prompt text is written in English, and the Chinese lines left from before only go down', () => {
   const files = globSync(
@@ -42,6 +42,7 @@ test('prompt text is written in English, and the Chinese lines left from before 
       'packages/shared/src/prompts/**/*.ts',
       'packages/shared/src/protocol/prompt-protocol-markers.ts',
       'apps/server/src/prompts/**/*.ts',
+      'apps/server/src/services/coordinator/delivery-fact.ts',
       'apps/server/src/services/coordinator/wake-state.ts',
       'apps/server/src/services/oar/worker-todo-sync-prompts.ts',
     ],
@@ -53,4 +54,19 @@ test('prompt text is written in English, and the Chinese lines left from before 
       .filter((line) => HAN.test(line)),
   );
   expect(lines.length).toBeLessThanOrEqual(CHINESE_LINES_LEFT);
+});
+
+test('coordinator wake, delivery fact, and worker sync prompts are written in English', () => {
+  const files = [
+    'apps/server/src/prompts/coordinator-wakes.ts',
+    'apps/server/src/services/coordinator/delivery-fact.ts',
+    'apps/server/src/services/coordinator/wake-state.ts',
+    'apps/server/src/services/oar/worker-todo-sync-prompts.ts',
+  ];
+  const hits = files.flatMap((file) =>
+    readFileSync(resolve(ROOT, file), 'utf8')
+      .split('\n')
+      .flatMap((line, i) => (HAN.test(line) ? [`${file}:${i + 1}`] : [])),
+  );
+  expect(hits).toEqual([]);
 });

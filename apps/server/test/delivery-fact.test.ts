@@ -29,19 +29,19 @@ describe('deliveryFact', () => {
       'develop',
     );
     expect(landed.landed).toBe(true);
-    expect(landed.text).toBe(`已合并到 develop (${SHA.slice(0, 12)})`);
+    expect(landed.text).toBe(`merged into develop (${SHA.slice(0, 12)})`);
     const notLanded = factFor(
       { ship: { state: 'shipped', target: 'main', headSha: SHA, at: 1 } },
       'develop',
     );
     expect(notLanded.landed).toBe(false);
-    expect(notLanded.text).toContain('未合并到 develop');
+    expect(notLanded.text).toContain('not merged into develop');
   });
 
   test('a ship without a recorded target is never reported as merged', () => {
     const fact = factFor({ ship: { state: 'shipped', headSha: SHA, at: 1 } });
     expect(fact.landed).toBe(false);
-    expect(fact.text).toContain('不能说已合并');
+    expect(fact.text).toContain('do not claim merged');
   });
 
   test('new commits after a landed ship are reported as unmerged work branch', () => {
@@ -50,21 +50,21 @@ describe('deliveryFact', () => {
       unmergedAfterShip: true,
     });
     expect(fact.landed).toBe(false);
-    expect(fact.text).toContain('之后又有新改动');
-    expect(fact.text).toContain('工作分支 cairn/task-sess1');
+    expect(fact.text).toContain('new changes added afterward');
+    expect(fact.text).toContain('work branch cairn/task-sess1');
   });
 
   test('failed ship with commits keeps the work branch; without commits it does not', () => {
     const failed = { state: 'failed', reason: 'conflict', at: 1 } as const;
     expect(factFor({ ship: failed }).text).toBe(
-      '合并失败（conflict）；改动保存在工作分支 cairn/task-sess1，尚未合并到 main',
+      'merge failed (conflict); changes are on work branch cairn/task-sess1, not yet merged into main',
     );
-    expect(factFor({ ship: failed, hasChanges: false }).text).toBe('合并失败（conflict）');
+    expect(factFor({ ship: failed, hasChanges: false }).text).toBe('merge failed (conflict)');
   });
 
   test('an unfinished ship says so; a receipt ahead of base counts as changes', () => {
     expect(factFor({ ship: { state: 'shipping', target: 'main', at: 1 } }).text).toBe(
-      '正在合并到 main，尚未完成',
+      'merging into main, not finished yet',
     );
     const receipt = {
       branch: 'cairn/task-x',
@@ -74,6 +74,6 @@ describe('deliveryFact', () => {
       pushed: true,
       reason: null,
     };
-    expect(factFor({ hasChanges: false, receipt }).text).toContain('工作分支 cairn/task-x');
+    expect(factFor({ hasChanges: false, receipt }).text).toContain('work branch cairn/task-x');
   });
 });

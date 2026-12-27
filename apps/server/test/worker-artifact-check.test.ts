@@ -413,7 +413,7 @@ describe('worker artifact self-check', () => {
     const turn1Rendered = renderWakeState(s.db, turn1Raw ?? '');
 
     const debugIdx = turn1Rendered.indexOf(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    const replyIdx = turn1Rendered.indexOf('Worker 最终回复');
+    const replyIdx = turn1Rendered.indexOf('Worker final reply');
     expect(debugIdx).toBeGreaterThan(-1);
     expect(replyIdx).toBeGreaterThan(debugIdx);
     expect(turn1Rendered).toContain('desktop-light.png (UI screenshot)');

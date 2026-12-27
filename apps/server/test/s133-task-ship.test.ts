@@ -2209,9 +2209,9 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         .all();
       expect(wakeRows.length).toBeGreaterThanOrEqual(1);
       const wakeBody = renderWakeState(srv.db, wakeRows.at(-1)?.content ?? '');
-      expect(wakeBody).toContain(`合并结果：已合并到 main (${landedSha.slice(0, 12)})。`);
-      expect(wakeBody).toContain('只用 1 句');
-      expect(wakeBody).toContain('严禁把功能改动摘要再重复写一遍');
+      expect(wakeBody).toContain(`Merge result: merged into main (${landedSha.slice(0, 12)}).`);
+      expect(wakeBody).toContain('only 1 crisp, short confirmation sentence');
+      expect(wakeBody).toContain('Never repeat the feature change summary again');
     } finally {
       unsubscribe();
     }
