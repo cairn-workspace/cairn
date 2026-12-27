@@ -210,6 +210,7 @@ function nextContent(
   return {
     ...current,
     machineName: machineRowDisplayName(runner),
+    offlineReason: runner.online ? null : (runner.offlineReason ?? null),
     todos,
     backAt,
     recoveredAt: settled ? now : null,
@@ -280,6 +281,7 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
         machineId,
         machineName: machineRowDisplayName(runner),
         lastSeenAt,
+        offlineReason: runner.offlineReason ?? null,
         todos: [],
         backAt: null,
         recoveredAt: null,

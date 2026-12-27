@@ -1,5 +1,6 @@
 import {
   isRegisteredMachine,
+  type MachineOfflineReason,
   type Phase,
   TODO_PHASE_CONTRACT,
   type TodoContractSection,
@@ -55,6 +56,7 @@ export interface TaskListItem {
 export interface TaskListMachine {
   readonly name: string;
   readonly online: boolean;
+  readonly offlineReason: MachineOfflineReason | null;
 }
 
 export interface TaskListResult {
@@ -105,12 +107,19 @@ function sectionOf(phase: Phase, supersededBy: string | null): TodoContractSecti
   return TODO_PHASE_CONTRACT[phase].section;
 }
 
+function offlineReasonLabel(reason: MachineOfflineReason | null | undefined): string {
+  if (reason === 'closed') return 'closed';
+  if (reason === 'asleep') return 'asleep';
+  if (reason === 'connection_lost') return 'connection lost';
+  return 'offline';
+}
+
 function noteOf(
   sessionStatus: string | null,
-  host: { name: string; online: boolean } | null,
+  host: { name: string; online: boolean; offlineReason?: MachineOfflineReason | null } | null,
 ): string | null {
   if (host !== null && !host.online && sessionStatus !== 'completed') {
-    return `computer ${host.name} is offline`;
+    return `computer ${host.name} is ${offlineReasonLabel(host.offlineReason)}`;
   }
   switch (sessionStatus) {
     case 'parked_offline':
@@ -216,7 +225,7 @@ function machinesLine(machines: readonly TaskListMachine[]): string {
   if (machines.length === 0) return '';
   const shown = machines
     .slice(0, 8)
-    .map((row) => `${row.name} ${row.online ? 'online' : 'offline'}`)
+    .map((row) => `${row.name} ${row.online ? 'online' : offlineReasonLabel(row.offlineReason)}`)
     .join(', ');
   const more = machines.length > 8 ? `, +${machines.length - 8} more` : '';
   return ` Computers: ${shown}${more}.`;
@@ -230,6 +239,7 @@ export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
       name: machine.name,
       capabilities: machine.capabilities,
       online: machine.online,
+      offlineReason: machine.offlineReason,
       kind: machine.kind,
       lastSeenAt: machine.lastSeenAt,
     })
@@ -237,7 +247,11 @@ export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all()
     .filter((row) => isRegisteredMachine(row) && names.has(row.id))
-    .map((row) => ({ name: names.get(row.id) ?? row.name, online: row.online === true }))
+    .map((row) => ({
+      name: names.get(row.id) ?? row.name,
+      online: row.online === true,
+      offlineReason: row.online ? null : (row.offlineReason ?? null),
+    }))
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
@@ -304,7 +318,12 @@ export async function listCoordinatorTasks(
         machineId: session.machineId,
         updatedAt: session.updatedAt,
       },
-      machine: { id: machine.id, name: machine.name, online: machine.online },
+      machine: {
+        id: machine.id,
+        name: machine.name,
+        online: machine.online,
+        offlineReason: machine.offlineReason,
+      },
     })
     .from(todo)
     .leftJoin(project, eq(project.id, todo.projectId))

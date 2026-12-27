@@ -144,6 +144,6 @@ export function revokeMachineToken(
     .set({ defaultMachineId: null })
     .where(eq(team.defaultMachineId, machineId))
     .run();
-  markOffline(deps, machineId);
+  markOffline(deps, machineId, 'closed');
   deps.machineHub.revokeMachine(machineId);
 }

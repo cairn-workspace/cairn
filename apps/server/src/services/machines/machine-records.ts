@@ -113,6 +113,7 @@ export function toMachineRecord(
     ...(reportedHostname !== undefined ? { hostname: reportedHostname } : {}),
     teamId: row.teamId,
     online: row.online,
+    offlineReason: row.online ? null : (row.offlineReason ?? null),
     lastSeenAt: row.lastSeenAt,
     latestCliVersion: row.latestCliVersion,
     kind: row.kind,

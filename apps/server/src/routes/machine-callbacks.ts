@@ -121,7 +121,8 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
         }
         const pingTimer = setInterval(() => {
           if (!machineStillAuthorized(ctx, token, row.id)) {
-            if (ctx.machineHub.endConnection(row.id, connectionId)) markOffline(deps, row.id);
+            if (ctx.machineHub.endConnection(row.id, connectionId))
+              markOffline(deps, row.id, 'closed');
             release();
             return;
           }
@@ -132,7 +133,9 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           release = resolve;
         });
         stream.onAbort(() => {
-          ctx.machineHub.dropConnection(row.id, connectionId, () => markOffline(deps, row.id));
+          ctx.machineHub.dropConnection(row.id, connectionId, () =>
+            markOffline(deps, row.id, 'connection_lost'),
+          );
           release();
         });
         await held;

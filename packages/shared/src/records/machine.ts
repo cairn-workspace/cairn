@@ -8,6 +8,14 @@ import { MODEL_SOURCE_RUNTIMES, type ModelSourceRuntime } from './model-source.j
 export const MACHINE_HOST_KEY_PATTERN = /^[a-f0-9]{64}$/;
 export const hostKeySchema = z.string().regex(MACHINE_HOST_KEY_PATTERN);
 
+export const MACHINE_OFFLINE_REASONS = ['closed', 'asleep', 'connection_lost'] as const;
+export const machineOfflineReasonSchema = z.enum(MACHINE_OFFLINE_REASONS);
+export type MachineOfflineReason = z.infer<typeof machineOfflineReasonSchema>;
+
+export const MACHINE_GOODBYE_REASONS = ['closed', 'asleep'] as const;
+export const machineGoodbyeReasonSchema = z.enum(MACHINE_GOODBYE_REASONS);
+export type MachineGoodbyeReason = z.infer<typeof machineGoodbyeReasonSchema>;
+
 export const MACHINE_RUNTIMES = MODEL_SOURCE_RUNTIMES;
 export type MachineRuntime = ModelSourceRuntime;
 
@@ -53,6 +61,7 @@ export const machineRecordSchema = z.object({
   hostname: z.string().optional(),
   teamId: recordId,
   online: z.boolean(),
+  offlineReason: machineOfflineReasonSchema.nullable().optional(),
   starting: z.boolean().optional(),
   lastSeenAt: z.number().int().nullable().optional(),
   latestCliVersion: z.string().nullable(),
