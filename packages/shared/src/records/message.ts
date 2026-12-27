@@ -570,15 +570,25 @@ export const ASK_USER_CANCEL_KINDS = [
 export const askUserCancelKindSchema = z.enum(ASK_USER_CANCEL_KINDS);
 export type AskUserCancelKind = z.infer<typeof askUserCancelKindSchema>;
 
+// The Chinese reasons are in rows that earlier versions stored without a cancelKind.
+const CANCEL_KIND_BY_REASON: ReadonlyMap<string, AskUserCancelKind> = new Map([
+  [AGENT_ASK_CLOSED_BY_MESSAGE_REASON, 'superseded_by_message'],
+  [OAR_TASK_ENDED_REASON, 'task_ended'],
+  [AGENT_TURN_END_REASON, 'turn_ended'],
+  [
+    '用户没有在卡片上回答，而是直接发了一条新消息，这张问题卡已关闭。按那条消息做；那条消息若不在你这一轮的输入里，就简短收尾结束本轮，它会作为下一轮开始。只有仍然需要这个答案时才再问一次。',
+    'superseded_by_message',
+  ],
+  ['任务已结束', 'task_ended'],
+  ['回合已结束', 'turn_ended'],
+]);
+
 export function resolveAskUserCancelKind(item: {
   cancelKind?: AskUserCancelKind | undefined;
   cancelReason?: string | undefined;
 }): AskUserCancelKind {
   if (item.cancelKind !== undefined) return item.cancelKind;
-  if (item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON) return 'superseded_by_message';
-  if (item.cancelReason === OAR_TASK_ENDED_REASON) return 'task_ended';
-  if (item.cancelReason === AGENT_TURN_END_REASON) return 'turn_ended';
-  return 'skipped';
+  return CANCEL_KIND_BY_REASON.get(item.cancelReason ?? '') ?? 'skipped';
 }
 
 export const mergeConfirmationSchema = z.object({

@@ -244,3 +244,57 @@ test('readCompactionSummary deterministic fallback retains hard constraints from
   expect(joined).toContain(':9091');
   expect(joinedNarrative).toContain('draft the release checklist');
 });
+
+test('the model is asked in English and told who said what and which questions wait', async () => {
+  const row = (id: string, role: 'user' | 'assistant' | 'system', content: string, at: number) => ({
+    id,
+    threadId: H.threadId,
+    role,
+    content,
+    createdAt: BASE + at,
+  });
+  const marker = (id: string, at: number) =>
+    row(
+      id,
+      'system',
+      JSON.stringify({ kind: COMPACTION_ROW_KIND, firstKept: '50', entries: 2, boundaryAt: null }),
+      at,
+    );
+  const asked: string[] = [];
+  const summarize = async (prompt: string) => {
+    asked.push(prompt);
+    return JSON.stringify({ lead: '按钮用绿色。' });
+  };
+  const scope = { threadId: H.threadId, userId: H.userId, teamId: H.teamId };
+  H.s.db
+    .insert(chiefMessage)
+    .values([
+      row('p-u', 'user', '按钮用绿色', 10),
+      row('p-a', 'assistant', '好的', 20),
+      marker('p-m1', 30),
+      row(
+        'p-q',
+        'assistant',
+        JSON.stringify({
+          kind: 'ask_user_question',
+          requestId: 'ask-1',
+          status: 'pending',
+          questions: [{ header: '标题', question: '要加粗吗？', options: [] }],
+          answers: null,
+        }),
+        40,
+      ),
+      row('p-u2', 'user', '再想想', 50),
+      marker('p-m2', 60),
+    ])
+    .run();
+
+  const first = await readCompactionSummary({ db: H.s.db, summarize }, scope, 'p-m1');
+  await readCompactionSummary({ db: H.s.db, summarize }, scope, 'p-m2');
+
+  expect(first.summary).toMatchObject({ source: 'model', lead: '按钮用绿色。' });
+  expect(asked[0]).toContain('User: 按钮用绿色\nCoordinator: 好的');
+  expect(asked[0]).toContain('Questions waiting for the user:\n(none)');
+  expect(asked[1]).toContain('Questions waiting for the user:\n- 标题：要加粗吗？');
+  expect(asked[0]).toContain('in the language the user writes in');
+});

@@ -15,7 +15,11 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { wakeCoordinator } from '../coordinator/coordinator-context.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
-import { directThreadMessagesSinceLastTurn, getChiefThread } from '../coordinator/helpers.js';
+import {
+  DIRECT_MESSAGES_HEAD,
+  directThreadMessagesSinceLastTurn,
+  getChiefThread,
+} from '../coordinator/helpers.js';
 import {
   activeChatQuietRemainingMs,
   CONCURRENT_WORKERS_HOLD_CAP_MS,
@@ -80,7 +84,8 @@ function parseExistingWatchWake(content: string): {
   let rest = content.slice(match[0].length);
 
   let directNote = '';
-  if (rest.startsWith('【')) {
+  // A wake stored before an update can still carry the Chinese heading.
+  if (rest.startsWith(DIRECT_MESSAGES_HEAD) || rest.startsWith('【')) {
     const markerEnd = rest.indexOf('\n\n');
     if (markerEnd >= 0) {
       directNote = rest.slice(0, markerEnd + 2);

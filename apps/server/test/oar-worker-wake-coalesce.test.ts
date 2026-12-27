@@ -2,7 +2,10 @@ import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { coordinatorInput } from '../src/db/schema.js';
 import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
-import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
+import {
+  enqueueCoalescedWorkerWake,
+  foldWatchWakes,
+} from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -195,4 +198,16 @@ describe('oar worker wake coalesce', () => {
     expect(pending[0]!.content).toContain('todo-b');
     expect(pending[0]!.content).toContain('B completed output');
   });
+});
+
+test.each([
+  ['written now', '[Since your last turn the user wrote to these tasks directly.]'],
+  ['stored before the heading was English', '【你上一轮之后，用户直接对这些 thread 说了话】'],
+])('the direct message note %s stays above every folded task', (_name, heading) => {
+  const wake = (note: string, id: string) =>
+    `[wake:settle] provenance=watch:${id}\n${note}provenance=watch:${id} status=completed\n${id} is done`;
+  const folded = foldWatchWakes([wake('', 'a'), wake(`${heading}\n- hello\n\n`, 'b')]) ?? '';
+  expect(folded.split(heading)).toHaveLength(2);
+  expect(folded.indexOf('hello')).toBeLessThan(folded.indexOf('a is done'));
+  expect(folded).toContain('b is done');
 });

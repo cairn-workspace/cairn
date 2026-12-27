@@ -45,6 +45,7 @@ import {
   coordinatorRuntimeBlock,
   createPrewarmUnavailableGuard,
 } from './host-runtime-block.js';
+import { beginTurnOwnerNotifications, drainTurnOwnerNotifications } from './notify-owner.js';
 import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorRuntimeRegistry,
@@ -247,22 +248,31 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
       const turnProjectId = stepScopeProjectId(row) ?? projectId;
       placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
-      const result = await supervisor.runTurn({
-        teamId,
-        threadId: row.buildId,
-        kind,
-        prompt: renderWakeState(db, row.prompt ?? '', { threadId: row.buildId, stepId: row.id }),
-        ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
-          ? { ownerMessageIds: row.ownerMessageIds }
-          : {}),
-        messageId: row.id,
-        projectId: turnProjectId,
-        ...(unseenWakeBeforeRun ? { suppressTextStream: true } : {}),
-        ...(runtime !== undefined ? { runtime } : {}),
-        ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
-        ...(formattedModel !== undefined ? { model: formattedModel } : {}),
-        effort: effort ?? null,
-      });
+      beginTurnOwnerNotifications(db, row.buildId);
+      let explicitOwnerNotices: string[] = [];
+      let result: Awaited<ReturnType<typeof supervisor.runTurn>>;
+      try {
+        result = await supervisor.runTurn({
+          teamId,
+          threadId: row.buildId,
+          kind,
+          prompt: renderWakeState(db, row.prompt ?? '', { threadId: row.buildId, stepId: row.id }),
+          ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
+            ? { ownerMessageIds: row.ownerMessageIds }
+            : {}),
+          messageId: row.id,
+          projectId: turnProjectId,
+          ...(unseenWakeBeforeRun || kind === 'automation_wake'
+            ? { suppressTextStream: true }
+            : {}),
+          ...(runtime !== undefined ? { runtime } : {}),
+          ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
+          ...(formattedModel !== undefined ? { model: formattedModel } : {}),
+          effort: effort ?? null,
+        });
+      } finally {
+        explicitOwnerNotices = drainTurnOwnerNotifications(db, row.buildId);
+      }
 
       if (closing) return;
 
@@ -273,31 +283,44 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         consumeCoordinatorInput(txDeps.db, row.id);
         const { settledRow, mergedOwners } = resolveSettledRow(txDeps.db, row);
         const settledDirectUserTurn = kind === 'user' || mergedOwners.length > 0;
-        const noop = classifyQuietNoop({
-          text: result.assistantText,
-          isDirectUserTurn: settledDirectUserTurn,
-        });
+        const explicitNotifyOnly = kind === 'automation_wake' && !settledDirectUserTurn;
+        const effectiveRawText = explicitNotifyOnly
+          ? explicitOwnerNotices.join('\n\n').trim()
+          : result.assistantText.trim();
+        const noop = explicitNotifyOnly
+          ? {
+              kind: effectiveRawText === '' ? ('noop' as const) : ('reply' as const),
+              suppress: effectiveRawText === '',
+            }
+          : classifyQuietNoop({
+              text: result.assistantText,
+              isDirectUserTurn: settledDirectUserTurn,
+            });
         const buildCombinedAssistantText = (trailingText: string): string =>
-          sealedSegments.length === 0
+          explicitNotifyOnly
             ? trailingText
-            : [
-                ...sealedSegments,
-                ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
-              ].join('\n\n');
-        combinedAssistantText = buildCombinedAssistantText(result.assistantText);
+            : sealedSegments.length === 0
+              ? trailingText
+              : [
+                  ...sealedSegments,
+                  ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
+                ].join('\n\n');
+        combinedAssistantText = buildCombinedAssistantText(
+          explicitNotifyOnly ? effectiveRawText : result.assistantText,
+        );
         const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);
         if (
           !noop.suppress &&
           !unseenWakeAfterRun &&
           result.status === 'completed' &&
-          result.assistantText.trim() !== ''
+          effectiveRawText !== ''
         ) {
           const scopeProjectId = stepScopeProjectId(settledRow);
           const answerText = markEscapedOutputsInReply(
             normalizeTeamCoordinatorTaskLinks(
               txDeps.db,
               teamId,
-              result.assistantText.trim(),
+              effectiveRawText,
               scopeProjectId ?? projectId,
             ),
           );

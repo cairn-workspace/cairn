@@ -247,6 +247,7 @@ test('every check in scripts/gates and scripts/testing is wired into .github/wor
     'scripts/gates/api-route-ssot-ratchet.mjs',
     'scripts/gates/eval-cli-only-gate.mjs',
     'scripts/gates/generate-feature-map.mjs',
+    'scripts/gates/issue-fields-gate.mjs',
     'scripts/gates/nsh-i18n-gate.mjs',
     'scripts/gates/pull-request-texts.mjs',
     'scripts/testing/clock-skew-preload.mjs',

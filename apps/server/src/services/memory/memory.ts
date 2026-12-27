@@ -113,7 +113,7 @@ export function boundMemoryIndex(content: string): { content: string; omitted: n
   return {
     content:
       omitted > 0
-        ? `${loaded}\n（MEMORY.md 后面还有 ${omitted} 行没有加载；Coordinator 在正常回合里用 ${TOOL_NAMES.memorySearch} 分页读全文，用 ${TOOL_NAMES.memoryWrite} 合并、移出细节或删除过时条目与记忆文件，不为此另开后台回合）`
+        ? `${loaded}\n(MEMORY.md lines not loaded: ${omitted}. In a normal turn the Coordinator reads the rest page by page with ${TOOL_NAMES.memorySearch}, and uses ${TOOL_NAMES.memoryWrite} to merge entries, move details out, or delete outdated entries and files.)`
         : loaded,
     omitted,
   };
