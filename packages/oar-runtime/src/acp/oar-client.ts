@@ -46,6 +46,11 @@ export const ACP_REFUSED_SESSION_OPTIONS = {
   systemPrompt: 'ACP v1 has no native systemPrompt channel',
 } as const;
 
+export const ACP_ADAPTER_CAPABILITIES = {
+  refusedSessionOptions: ACP_REFUSED_SESSION_OPTIONS,
+  supportsPermissionIntercept: true,
+} as const;
+
 export const ACP_MANUAL_COMPACTION = {
   kind: 'unsupported',
   reason: 'ACP v1 has no standard manual compaction method',

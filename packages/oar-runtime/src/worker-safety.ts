@@ -1,12 +1,14 @@
 import { homedir } from 'node:os';
 import { isAbsolute, normalize, resolve } from 'node:path';
+import { matchPermissionRefusableOwnedCapability } from './owned-capabilities.js';
 
 export type WorkerSafetyRisk =
   | 'destructive_rm'
   | 'destructive_git'
   | 'destructive_sql'
   | 'secret_exfiltration'
-  | 'path_traversal';
+  | 'path_traversal'
+  | 'owned_capability_bypass';
 
 export type WorkerSafetyVerdict =
   | { readonly allowed: true }
@@ -179,6 +181,15 @@ function extractInlinePathTokens(commands: readonly string[]): string[] {
 }
 
 export function evaluateWorkerActionSafety(input: WorkerActionSafetyInput): WorkerSafetyVerdict {
+  const ownedMatch = matchPermissionRefusableOwnedCapability(input.toolTitle, input.toolKind);
+  if (ownedMatch !== null) {
+    const label = input.toolTitle?.trim() || input.toolKind?.trim() || ownedMatch.id;
+    return {
+      allowed: false,
+      risk: 'owned_capability_bypass',
+      reason: `Blocked harness ${ownedMatch.id} tool "${label}"; use Cairn's ${ownedMatch.cairnTool} instead.`,
+    };
+  }
   const commands: string[] = [];
   const paths: string[] = [];
   if (typeof input.toolTitle === 'string' && input.toolTitle.trim() !== '') {

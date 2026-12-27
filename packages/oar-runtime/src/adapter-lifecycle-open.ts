@@ -16,6 +16,7 @@ import {
   verifierDisallowedToolsForRuntime,
 } from './adapter-helpers.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
+import { ownedDisallowedToolsForRuntime } from './owned-capabilities.js';
 import type { McpServer } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
@@ -69,13 +70,10 @@ export async function openAndBindAdapterLifecycle(params: {
     resolvedInput.env !== undefined || runtimeEnv !== undefined
       ? { ...resolvedInput.env, ...runtimeEnv }
       : undefined;
+  const useBuiltInRuntime = options.createClient === undefined;
   const isVerifierRole = resolvedInput.role === 'verifier';
   const verifierPlan = isVerifierRole
-    ? verifierDisallowedToolsForRuntime(
-        runtime,
-        resolvedInput.disallowedTools,
-        options.createClient === undefined,
-      )
+    ? verifierDisallowedToolsForRuntime(runtime, resolvedInput.disallowedTools, useBuiltInRuntime)
     : undefined;
   if (verifierPlan?.preDroppedReason !== undefined) {
     openDropParts.push({
@@ -88,14 +86,23 @@ export async function openAndBindAdapterLifecycle(params: {
       },
     });
   }
-  const verifierDisallowed = isVerifierRole
+  const baseDisallowed = isVerifierRole
     ? verifierPlan?.disallowedTools
     : resolvedInput.disallowedTools;
+  const effectiveDisallowed =
+    isVerifierRole && verifierPlan?.preDroppedReason !== undefined
+      ? undefined
+      : ownedDisallowedToolsForRuntime(runtime, baseDisallowed, useBuiltInRuntime);
+  const allowRefusedDisallowedTools =
+    isVerifierRole ||
+    (useBuiltInRuntime &&
+      resolvedInput.disallowedTools === undefined &&
+      effectiveDisallowed !== undefined);
   const { disallowedTools: _rawDisallowedTools, ...resolvedWithoutDisallowed } = resolvedInput;
   const sessionOptions = oarWorkerSessionOptions(
     {
       ...resolvedWithoutDisallowed,
-      ...(verifierDisallowed !== undefined ? { disallowedTools: verifierDisallowed } : {}),
+      ...(effectiveDisallowed !== undefined ? { disallowedTools: effectiveDisallowed } : {}),
       runtime,
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
       onOpenStep: (step) => {
@@ -181,7 +188,7 @@ export async function openAndBindAdapterLifecycle(params: {
           }
         }
       },
-      { allowRefusedDisallowedTools: isVerifierRole, retry: openRetryOptions },
+      { allowRefusedDisallowedTools, retry: openRetryOptions },
     );
 
   let openedSession: OarRuntimeSession;
