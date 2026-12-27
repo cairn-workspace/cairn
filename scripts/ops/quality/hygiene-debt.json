@@ -251,14 +251,9 @@
       "saveMemoryEntry"
     ],
     "apps/server/src/services/memory/subdir-agents-lazyload.ts": ["withSubdirAgentsLazyLoad"],
-    "apps/server/src/services/notifications/notifications.ts": [
-      "clearDismissibleNotifications",
-      "notifyNoMachine",
-      "notifyWatchdogFlag"
-    ],
+    "apps/server/src/services/notifications/notifications.ts": ["clearDismissibleNotifications"],
     "apps/server/src/services/notifications/push.ts": [
       "pushToUserSafely",
-      "queuePushDigest",
       "shouldDeliverMobilePush"
     ],
     "apps/server/src/services/oar/agent-turn-kernel.ts": ["readTurnTranscriptContents"],

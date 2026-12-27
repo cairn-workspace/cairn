@@ -9,21 +9,13 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { SITE_URL, serverText } from '@cairn/shared';
+import { SITE_URL } from '@cairn/shared';
 import { fchmodPosixSync } from '@cairn/shared/posix-fs';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import * as webpush from 'web-push';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
-import {
-  externalEffect,
-  project,
-  pushDelivery,
-  pushDigestItem,
-  pushSubscription,
-  todo,
-  user,
-} from '../../db/schema.js';
+import { externalEffect, project, pushDelivery, pushSubscription, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeDecodeURIComponent } from '../../lib/safe-uri.js';
 import {
@@ -340,21 +332,6 @@ export function isSilencedTodoPush(db: Db, teamId: string, href: string): boolea
 
 export function retireTodoPushState(db: Db, teamId: string, todoIds: readonly string[]): void {
   if (todoIds.length === 0) return;
-  const idSet = new Set(todoIds);
-  const digestRows = db
-    .select({ id: pushDigestItem.id, href: pushDigestItem.href })
-    .from(pushDigestItem)
-    .where(eq(pushDigestItem.teamId, teamId))
-    .all();
-  const digestIdsToDelete = digestRows
-    .filter((item) => {
-      const scope = pushScopeOf(item.href);
-      return scope?.kind === 'todo' && idSet.has(scope.id);
-    })
-    .map((item) => item.id);
-  if (digestIdsToDelete.length > 0) {
-    db.delete(pushDigestItem).where(inArray(pushDigestItem.id, digestIdsToDelete)).run();
-  }
   cancelPendingEffects(
     db,
     and(
@@ -465,83 +442,4 @@ export function pushToUserSafely(
       process.stderr.write('web push delivery failed\n');
     });
   });
-}
-
-export function queuePushDigest(db: Db, userId: string, teamId: string, msg: PushMessage): void {
-  if (isSilencedTodoPush(db, teamId, msg.href)) return;
-  db.insert(pushDigestItem)
-    .values({
-      id: newRecordId(),
-      userId,
-      teamId,
-      title: msg.title,
-      body: msg.body,
-      href: msg.href,
-      createdAt: nowMs(),
-    })
-    .run();
-}
-
-export function buildDigestBody(items: readonly { title: string; body: string }[]): string {
-  return items.map((item) => `${item.title}: ${item.body}`).join('\n');
-}
-
-export function digestSlotDueAt(now: number, hhmm: string): number | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
-  if (match === null) return null;
-  const local = new Date(now);
-  local.setHours(Number(match[1]), Number(match[2]), 0, 0);
-  const at = local.getTime();
-  return at <= now ? at : null;
-}
-
-export function digestSlotsDue(
-  now: number,
-  times: readonly string[],
-  lastRunAt: ReadonlyMap<string, number>,
-): string[] {
-  return times.filter((slot) => {
-    const at = digestSlotDueAt(now, slot);
-    return at !== null && (lastRunAt.get(slot) ?? 0) < at;
-  });
-}
-
-export async function sweepPushDigest(db: Db, vapid: VapidKeys | null): Promise<void> {
-  if (vapid === null) return;
-  const groups = db
-    .select({ userId: pushDigestItem.userId, teamId: pushDigestItem.teamId })
-    .from(pushDigestItem)
-    .groupBy(pushDigestItem.userId, pushDigestItem.teamId)
-    .all();
-  for (const group of groups) {
-    const queued = db
-      .select()
-      .from(pushDigestItem)
-      .where(and(eq(pushDigestItem.userId, group.userId), eq(pushDigestItem.teamId, group.teamId)))
-      .all();
-    const items = queued.filter((item) => {
-      if (!isSilencedTodoPush(db, group.teamId, item.href)) return true;
-      db.delete(pushDigestItem).where(eq(pushDigestItem.id, item.id)).run();
-      return false;
-    });
-    if (items.length === 0) continue;
-    const locale =
-      db.select({ locale: user.locale }).from(user).where(eq(user.id, group.userId)).get()
-        ?.locale ?? 'zh';
-    const delivered = await sendPushToUser(db, vapid, group.userId, group.teamId, {
-      title: serverText(locale, 'push_daily_brief'),
-      body: buildDigestBody(items).slice(0, 800),
-      href: CAIRN_NATIVE_HOME_LINK,
-      tag: `${group.userId}:digest`,
-    });
-    if (
-      delivered.status !== 'failed' &&
-      delivered.status !== 'unknown' &&
-      (delivered.status !== 'delivered' || delivered.failedCount === 0)
-    ) {
-      for (const item of items) {
-        db.delete(pushDigestItem).where(eq(pushDigestItem.id, item.id)).run();
-      }
-    }
-  }
 }

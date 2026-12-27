@@ -4,13 +4,8 @@ import * as webpush from 'web-push';
 
 vi.mock('web-push', { spy: true });
 
-import { externalEffect, pushDigestItem, pushSubscription } from '../src/db/schema.js';
-import {
-  isSilencedTodoPush,
-  pushToUserSafely,
-  queuePushDigest,
-  sweepPushDigest,
-} from '../src/services/notifications/push.js';
+import { externalEffect, pushSubscription } from '../src/db/schema.js';
+import { isSilencedTodoPush, pushToUserSafely } from '../src/services/notifications/push.js';
 import { entityIdFromHref } from '../src/services/tasks/thread-presence.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
@@ -35,7 +30,7 @@ function insertSubscription(
     .run();
 }
 
-test('deleting a todo clears pending push digest items and cancels pending web-push effects', async () => {
+test('deleting a todo cancels pending web-push effects', async () => {
   const s = bootServer();
   const projectId = await postProject(s.app);
   const record = createTodo(s.svc, {
@@ -57,8 +52,6 @@ test('deleting a todo clears pending push digest items and cancels pending web-p
     tag: `${s.user.id}:${record.id}:deleted`,
   };
 
-  queuePushDigest(s.db, s.user.id, s.team.id, msg);
-  expect(s.db.select().from(pushDigestItem).all()).toHaveLength(1);
   pushToUserSafely(s.db, s.vapidKeys, s.user.id, s.team.id, msg, undefined, {
     commitEffects: { hubs: { hub: s.hub }, schedule: () => {}, defer: undefined },
   });
@@ -72,9 +65,7 @@ test('deleting a todo clears pending push digest items and cancels pending web-p
 
   expect((await req(s.app, 'DELETE', `/api/todos/${record.id}`)).status).toBe(204);
 
-  await sweepPushDigest(s.db, s.vapidKeys);
   expect(send).not.toHaveBeenCalled();
-  expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
   expect(
     s.db
       .select()

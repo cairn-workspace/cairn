@@ -16,7 +16,6 @@ import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../machines/machin
 import { sweepOfflineRunners } from '../machines/runner-offline.js';
 import { purgeExpiredMemoryVersions } from '../memory/memory.js';
 import { sweepIdleChiefUnread } from '../notifications/notifications.js';
-import { digestSlotDueAt, digestSlotsDue, sweepPushDigest } from '../notifications/push.js';
 import { sweepPendingPushAlerts } from '../notifications/push-alerts.js';
 import { expireStalledStops } from '../oar/oar-stop-timeout.js';
 import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
@@ -33,7 +32,6 @@ import { dueSchedules } from './schedules.js';
 
 export interface SchedulerOptions {
   tickMs: number;
-  pushDigestTimes?: readonly string[];
   clock?: DueClock;
   logger?: {
     info?: (obj: object, msg?: string) => void;
@@ -59,8 +57,6 @@ export function createTickRunner(
   tick: (now?: number) => Promise<void>;
   stopGc: () => void;
 } {
-  const lastDigestRun = new Map<string, number>();
-  let digestSweeping = false;
   let alertsSweeping = false;
   let effectsSweeping = false;
   let quotaWaitsSweeping = false;
@@ -188,22 +184,6 @@ export function createTickRunner(
     if (!hostSettling) sweepOfflineRunners(deps, now);
     expireStalledStops(deps.db, { now });
     void sweepFailedRetries(deps).catch(() => {});
-    const digestTimes = opts.pushDigestTimes ?? [];
-    if (digestTimes.length > 0 && !digestSweeping) {
-      const due = digestSlotsDue(now, digestTimes, lastDigestRun);
-      if (due.length > 0) {
-        for (const slot of due) {
-          const at = digestSlotDueAt(now, slot);
-          if (at !== null) lastDigestRun.set(slot, at);
-        }
-        digestSweeping = true;
-        void sweepPushDigest(deps.db, deps.vapidKeys ?? null)
-          .catch(() => {})
-          .finally(() => {
-            digestSweeping = false;
-          });
-      }
-    }
     if (
       gc !== undefined &&
       gc !== null &&

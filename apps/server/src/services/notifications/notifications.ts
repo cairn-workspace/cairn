@@ -245,22 +245,6 @@ export function notifyScheduleRun(
   });
 }
 
-export function notifyWatchdogFlag(
-  deps: NotificationDeps,
-  todoRow: TodoNoticeSource,
-  notice: ServerNotice,
-): NotificationRecord {
-  return upsertAndPublish(deps, {
-    teamId: todoRow.teamId,
-    type: 'watchdog_flag',
-    entityId: todoRow.id,
-    entityRef: { title: todoRow.title, projectId: todoRow.projectId, seqNum: todoRow.seqNum },
-    agent: todoNoticeAgent(deps),
-    snippet: noticeText(deps, notice, null),
-    notice,
-  });
-}
-
 export function listUnreadEntityIds(deps: NotificationDeps, teamId: string): string[] {
   return deps.db
     .selectDistinct({ entityId: notification.entityId })
@@ -449,22 +433,6 @@ export function sweepIdleChiefUnread(deps: { db: Db; hub?: TeamStreamHub }, now:
       }
     }
   }
-}
-
-export function notifyNoMachine(
-  deps: NotificationDeps,
-  todoRow: { id: string; teamId: string; title: string; projectId: string; seqNum: number },
-  notice: ServerNotice,
-): NotificationRecord {
-  return upsertAndPublish(deps, {
-    teamId: todoRow.teamId,
-    type: 'no_machine',
-    entityId: todoRow.id,
-    entityRef: { title: todoRow.title, projectId: todoRow.projectId, seqNum: todoRow.seqNum },
-    agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
-    snippet: noticeText(deps, notice, null),
-    notice,
-  });
 }
 
 export const LOCKED_NEEDS_INPUT_NOTIFICATION_TYPES = [

@@ -10,12 +10,10 @@ export const NOTIFICATION_TYPES = [
   'chief_message',
   'quota_wait',
   'model_fallback',
-  'no_machine',
   'todo_done',
   'todo_failed',
   'schedule_run',
   'marked_unread',
-  'watchdog_flag',
 ] as const;
 export const SILENT_NOTIFICATION_TYPES: readonly NotificationType[] = [
   'todo_done',

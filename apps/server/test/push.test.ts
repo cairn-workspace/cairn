@@ -25,21 +25,15 @@ import {
   build as buildTable,
   chief as chiefTable,
   chiefThread,
-  pushDigestItem,
   pushSubscription,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import {
   buildPushPayload,
-  digestSlotDueAt,
-  digestSlotsDue,
   loadOrCreateVapidKeys,
-  queuePushDigest,
   sendPushToUser,
-  sweepPushDigest,
 } from '../src/services/notifications/push.js';
-import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { finishTodoDone } from '../src/services/tasks/builds.js';
 import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
@@ -817,11 +811,7 @@ describe('delivery: only decisions push immediately', () => {
 });
 
 describe('phase pushes reach only needs-human events (#1784); 410 prunes', () => {
-  function digestRows(s: ReturnType<typeof bootServer>) {
-    return s.db.select().from(pushDigestItem).all();
-  }
-
-  test('PATCH todo phase to confirm pushes once to the person and queues no digest', async () => {
+  test('PATCH todo phase to confirm pushes once to the person', async () => {
     const fake = await fakePushServer();
     const s = bootServer({ pushEndpointHosts: TEST_PUSH_HOSTS });
     try {
@@ -830,14 +820,13 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
       const response = await req(s.app, 'PATCH', `/api/todos/${todo.id}`, { phase: 'confirm' });
       expect(response.status).toBe(200);
       await expect.poll(() => fake.requests.length, { timeout: 1500 }).toBe(1);
-      expect(digestRows(s)).toHaveLength(0);
     } finally {
       fake.close();
       s.dispose();
     }
   });
 
-  test('a user-started PR completion is fyi: no push and no digest', async () => {
+  test('a user-started PR completion is fyi: no push', async () => {
     const fake = await fakePushServer();
     const s = bootServer({ pushEndpointHosts: TEST_PUSH_HOSTS });
     try {
@@ -863,14 +852,13 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
       finishTodoDone(s.svc, todo.id, buildId);
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(fake.requests).toHaveLength(0);
-      expect(digestRows(s)).toHaveLength(0);
     } finally {
       fake.close();
       s.dispose();
     }
   });
 
-  test('a first failure that will be retried sends and queues nothing', async () => {
+  test('a first failure that will be retried sends nothing', async () => {
     const fake = await fakePushServer();
     const s = bootServer({ pushEndpointHosts: TEST_PUSH_HOSTS });
     try {
@@ -880,14 +868,13 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
       setTodoPhase(s.svc, todo.id, 'failed');
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(fake.requests).toHaveLength(0);
-      expect(digestRows(s)).toHaveLength(0);
     } finally {
       fake.close();
       s.dispose();
     }
   });
 
-  test('completed work without a PR is neither queued nor pushed', async () => {
+  test('completed work without a PR is not pushed', async () => {
     const s = bootServer();
     const send = vi.spyOn(webpush, 'sendNotification');
     try {
@@ -896,7 +883,6 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
       setTodoPhase(s.svc, todo.id, 'building');
       setTodoPhase(s.svc, todo.id, 'done');
       setTodoPhase(s.svc, todo.id, 'done');
-      expect(digestRows(s)).toHaveLength(0);
       expect(send).not.toHaveBeenCalled();
     } finally {
       send.mockRestore();
@@ -934,193 +920,13 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
   test('sends nothing when VAPID is disabled', async () => {
     const s = bootServer({ vapidKeys: null });
     const todo = await makeTodo(s);
-    setTodoPhase(s.svc, todo.id, 'confirm');
-    setTodoPhase(s.svc, todo.id, 'building');
-    setTodoPhase(s.svc, todo.id, 'failed');
     const send = vi.spyOn(webpush, 'sendNotification');
     try {
-      await sweepPushDigest(s.db, null);
+      setTodoPhase(s.svc, todo.id, 'confirm');
       expect(send).not.toHaveBeenCalled();
     } finally {
       send.mockRestore();
       s.dispose();
     }
-  });
-});
-
-describe('digest sweep job', () => {
-  test('sends one push per subscription with the queued items, then clears them', async () => {
-    const s = bootServer();
-    const send = vi.spyOn(webpush, 'sendNotification').mockResolvedValue({
-      statusCode: 201,
-      body: '',
-      headers: {},
-    });
-    try {
-      await subscribe(s.app, s.team.id, 'https://fcm.googleapis.com/sub-1');
-      await subscribe(s.app, s.team.id, 'https://fcm.googleapis.com/sub-2');
-      queuePushDigest(s.db, s.user.id, s.team.id, {
-        title: '方案已就绪',
-        body: '#1 写周报',
-        href: '/app/todo/x',
-        tag: 'digest-item',
-      });
-      const vapid = s.vapidKeys;
-      if (vapid === null) throw new Error('test VAPID keys missing');
-      await sweepPushDigest(s.db, vapid);
-      expect(send).toHaveBeenCalledTimes(2);
-      const payload = JSON.parse(String(send.mock.calls[0]?.[1] ?? '{}')) as {
-        notification: { title: string; body: string; tag: string; navigate: string };
-      };
-      expect(payload.notification.tag).toBe(`${s.user.id}:digest`);
-      expect(payload.notification.navigate).toBe('cairn://chief');
-      expect(payload.notification.body).toContain('写周报');
-      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
-      send.mockClear();
-      await sweepPushDigest(s.db, vapid);
-      expect(send).not.toHaveBeenCalled();
-    } finally {
-      send.mockRestore();
-      s.dispose();
-    }
-  });
-
-  test('preserves events queued while a digest is being delivered', async () => {
-    const s = bootServer();
-    const message = { title: 'Merged', body: 'First event', href: '/app', tag: 'digest' };
-    const send = vi.spyOn(webpush, 'sendNotification').mockImplementation(async () => {
-      queuePushDigest(s.db, s.user.id, s.team.id, { ...message, body: 'New event' });
-      return { statusCode: 201, body: '', headers: {} };
-    });
-    try {
-      await subscribe(s.app, s.team.id, 'https://fcm.googleapis.com/sub-1');
-      queuePushDigest(s.db, s.user.id, s.team.id, message);
-      await sweepPushDigest(s.db, s.vapidKeys);
-      expect(
-        s.db
-          .select()
-          .from(pushDigestItem)
-          .all()
-          .map((row) => row.body),
-      ).toEqual(['New event']);
-    } finally {
-      send.mockRestore();
-      s.dispose();
-    }
-  });
-
-  test('keeps queued events when every delivery fails transiently', async () => {
-    const s = bootServer();
-    const send = vi.spyOn(webpush, 'sendNotification').mockRejectedValue(new Error('Unavailable'));
-    try {
-      await subscribe(s.app, s.team.id, 'https://fcm.googleapis.com/sub-1');
-      queuePushDigest(s.db, s.user.id, s.team.id, {
-        title: 'Failed',
-        body: 'Retry later',
-        href: '/app',
-        tag: 'digest',
-      });
-      await sweepPushDigest(s.db, s.vapidKeys);
-      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(1);
-    } finally {
-      send.mockRestore();
-      s.dispose();
-    }
-  });
-
-  test('rejects invalid, duplicate, or non-paired digest times', () => {
-    expect(loadConfig().pushDigestTimes).toEqual(['09:00', '18:00']);
-    for (const times of [['25:00', '18:00'], ['09:60', '18:00'], ['09:00'], ['09:00', '09:00']]) {
-      expect(() => loadConfig({ pushDigestTimes: times })).toThrow();
-    }
-  });
-
-  test('scheduler delivers at both local slots without overlapping sweeps', async () => {
-    const s = bootServer();
-    let release: (() => void) | undefined;
-    const send = vi.spyOn(webpush, 'sendNotification').mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve({ statusCode: 201, body: '', headers: {} });
-        }),
-    );
-    const scheduler = createScheduler(s.svc, {
-      tickMs: 15_000,
-      pushDigestTimes: ['09:00', '18:00'],
-    });
-    const message = { title: 'Merged', body: 'Task done', href: '/app', tag: 'digest' };
-    try {
-      await subscribe(s.app, s.team.id, 'https://fcm.googleapis.com/sub-1');
-      queuePushDigest(s.db, s.user.id, s.team.id, message);
-      scheduler.tick(new Date(2026, 0, 2, 8, 59).getTime());
-      expect(send).not.toHaveBeenCalled();
-      scheduler.tick(new Date(2026, 0, 2, 9, 0).getTime());
-      expect(send).toHaveBeenCalledTimes(1);
-      scheduler.tick(new Date(2026, 0, 2, 18, 0).getTime());
-      expect(send).toHaveBeenCalledTimes(1);
-      release?.();
-      await expect.poll(() => s.db.select().from(pushDigestItem).all().length).toBe(0);
-      queuePushDigest(s.db, s.user.id, s.team.id, message);
-      scheduler.tick(new Date(2026, 0, 2, 18, 1).getTime());
-      expect(send).toHaveBeenCalledTimes(2);
-      release?.();
-      await expect.poll(() => s.db.select().from(pushDigestItem).all().length).toBe(0);
-      scheduler.tick(new Date(2026, 0, 2, 18, 2).getTime());
-      expect(send).toHaveBeenCalledTimes(2);
-    } finally {
-      release?.();
-      scheduler.stop();
-      send.mockRestore();
-      s.dispose();
-    }
-  });
-
-  test('an empty queue sends nothing', async () => {
-    const s = bootServer();
-    const send = vi.spyOn(webpush, 'sendNotification');
-    try {
-      const vapid = s.vapidKeys;
-      if (vapid === null) throw new Error('test VAPID keys missing');
-      await sweepPushDigest(s.db, vapid);
-      expect(send).not.toHaveBeenCalled();
-    } finally {
-      send.mockRestore();
-      s.dispose();
-    }
-  });
-
-  test('queuePushDigest writes one row per event', async () => {
-    const s = bootServer();
-    try {
-      queuePushDigest(s.db, s.user.id, s.team.id, {
-        title: 'PR 已合并',
-        body: '#9 写周报',
-        href: '/app/todo/todo-1',
-        tag: 'x',
-      });
-      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(1);
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('digestSlotsDue fires each configured local time once per day', async () => {
-    const times = ['09:00', '18:00'];
-    const last = new Map<string, number>();
-    const morning = new Date(2026, 0, 2, 9, 1).getTime();
-    const afternoon = new Date(2026, 0, 2, 18, 1).getTime();
-    const nextDay = new Date(2026, 0, 3, 9, 1).getTime();
-    const first = digestSlotsDue(morning, times, last);
-    expect(first).toEqual(['09:00']);
-    const at = digestSlotDueAt(morning, '09:00');
-    if (at !== null) last.set('09:00', at);
-    expect(digestSlotsDue(new Date(2026, 0, 2, 12, 0).getTime(), times, last)).toEqual([]);
-    const second = digestSlotsDue(afternoon, times, last);
-    expect(second).toEqual(['18:00']);
-    const afternoonAt = digestSlotDueAt(afternoon, '18:00');
-    if (afternoonAt !== null) last.set('18:00', afternoonAt);
-    expect(digestSlotsDue(new Date(2026, 0, 2, 23, 0).getTime(), times, last)).toEqual([]);
-    expect(digestSlotsDue(nextDay, times, last)).toEqual(['09:00']);
-    expect(digestSlotsDue(morning, [], last)).toEqual([]);
   });
 });
