@@ -18,6 +18,7 @@ import { t } from "../i18n";
 import { actLasts, flightLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../lib/cairn-pointer";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { clamp, mix } from "../lib/curves";
+import { takeoverClock } from "../lib/takeover-clock";
 import {
   COMPUTER_SAY_GAP,
   computeComputerStage,
@@ -25,7 +26,6 @@ import {
   pointerHome,
   SEAT,
   type Stage,
-  TAKEOVER_MS,
 } from "../lib/takeover-motion";
 import { errorText, hostConfig } from "../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../store/app-store";
@@ -107,43 +107,18 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     if (message.type === "act" && act) follow(act, message.x === undefined || message.y === undefined ? null : { x: clamp(message.x), y: clamp(message.y) });
   };
 
-  const moved = signal(untracked(controlling) ? TAKEOVER_MS : 0);
   const flight = signal<Flight | null>(null);
   const clock = signal(Date.now());
-  let frame: number | undefined;
-  let last = 0;
   const flown = (path: Flight, now: number) => {
     const t = reduceMotion() ? 1 : path.lasts === 0 ? 1 : clamp((now - path.at) / path.lasts);
     const eased = 1 - (1 - t) ** 3;
     const arc = Math.sin(Math.PI * eased) * Math.min(0.09, Math.hypot(path.to.x - path.from.x, path.to.y - path.from.y) * 0.16);
     return { x: mix(path.from.x, path.to.x, eased), y: mix(path.from.y, path.to.y, eased) - arc, landed: t >= 1 };
   };
-  const step = () => {
-    frame = undefined;
-    const now = Date.now();
-    const target = controlling() ? TAKEOVER_MS : 0;
-    const by = Math.min(50, now - last);
-    last = now;
-    const at = untracked(moved);
-    if (at !== target) moved.set(reduceMotion() ? target : clamp(at + (target > at ? by : -by), 0, TAKEOVER_MS));
+  const { moved, wake } = takeoverClock(controlling, (now) => {
     clock.set(now);
     const path = untracked(flight);
-    if (untracked(moved) !== target || (path && now - path.at < path.lasts + actLasts(path.act))) run();
-  };
-  const run = () => {
-    if (frame === undefined) frame = requestAnimationFrame(step);
-  };
-  const wake = () => {
-    if (frame !== undefined) return;
-    last = Date.now();
-    run();
-  };
-  cleanup(() => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
-  });
-  effect(() => {
-    void controlling();
-    untracked(wake);
+    return path !== null && now - path.at < path.lasts + actLasts(path.act);
   });
   const follow = (act: PointerAct, to: { x: number; y: number } | null) => {
     const now = Date.now();
