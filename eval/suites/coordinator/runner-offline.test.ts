@@ -297,8 +297,8 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     const { obs, graded } = await runScripted(PROTOTYPE_NEEDS_OWNER_CASE);
     const wake = seenWakes.find((w) => w.includes('设计模型选择器交互原型待拍板'));
     expect(wake).toContain('needs_input');
-    expect(wake).toContain('不要说任务已完成');
-    expect(wake).not.toContain('任务已标为 done');
+    expect(wake).toContain("waiting for the user's decision");
+    expect(wake).not.toContain('the task is done');
     expect(obs.notifications).toHaveLength(1);
     expect(graded.failures).toEqual([]);
   });

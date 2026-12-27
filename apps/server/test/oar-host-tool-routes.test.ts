@@ -1089,7 +1089,7 @@ describe('OAR worker host-tool routes', () => {
       .where(eq(coordinatorInput.threadId, threadId))
       .all()
       .map((row) => renderWakeState(s.db, row.content));
-    expect(wakes.at(-1)).toContain('已自动内嵌展示在主对话流中');
+    expect(wakes.at(-1)).toContain('the conversation already shows them');
     expect(wakes.at(-1)).toContain('acceptance-report.html');
   });
 });
