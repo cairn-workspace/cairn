@@ -10,7 +10,7 @@ export const zhCNCore = {
   "start.setProjectGoalPrompt": "帮我定下这个项目的目标和第一步",
 
   "localHost.runner.on": "运行中",
-  "localHost.runner.starting": "启动中",
+  "localHost.runner.starting": "连接中…",
   "localHost.runner.served": "托管中",
   "localHost.runner.failed": "启动失败",
   "localHost.runner.off": "已关闭",

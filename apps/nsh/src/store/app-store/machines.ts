@@ -11,6 +11,7 @@ import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { refreshHostBootState, refreshHostTrayState } from "./local-host";
 import { updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
@@ -420,6 +421,8 @@ export function openTrayPopover(
   if (bounds !== undefined) trayPopoverAnchor.set(bounds);
   trayPopoverOpen.set(true);
   void loadServerAccounts();
+  void refreshHostBootState();
+  void refreshHostTrayState();
 }
 
 export function closeTrayPopover() {

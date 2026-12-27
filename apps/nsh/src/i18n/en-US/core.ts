@@ -12,7 +12,7 @@ export const enUSCore: Record<keyof typeof zhCNCore, string> = {
   "start.setProjectGoalPrompt": "Help me define this project's goal and first step",
 
   "localHost.runner.on": "Running",
-  "localHost.runner.starting": "Starting",
+  "localHost.runner.starting": "Connecting…",
   "localHost.runner.served": "Managed",
   "localHost.runner.failed": "Failed to start",
   "localHost.runner.off": "Off",

@@ -511,14 +511,18 @@ export {
 } from "./app-store/session-messages";
 export { answerTaskApproval } from "./app-store/task-approvals";
 export {
+  hostBootState,
   hostTrayState,
   selfMachineId,
   togglingLocalRunner,
   localRunnerError,
   localHostBridgeActive,
+  localRunnerState,
+  localRunnerStarting,
   localRunnerManaged,
   runnerStateLabel,
   awakeModeLabel,
+  refreshHostBootState,
   refreshHostTrayState,
   syncKeepAwakeStatus,
   toggleLocalRunner,
