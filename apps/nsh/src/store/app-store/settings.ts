@@ -325,11 +325,26 @@ export async function runAutomation(id: string) {
   }
 }
 
+let githubAuthAttempt = 0;
+let githubPollAbort: (() => void) | null = null;
+
+export function cancelGithubAuth() {
+  githubAuthAttempt += 1;
+  const abort = githubPollAbort;
+  githubPollAbort = null;
+  abort?.();
+  githubCode.set(null);
+  if (connectingAppId() === "github") connectingAppId.set("");
+}
+
 export async function addApp(app: ConnectAppInput) {
   if (connectingAppId()) return;
+  const isGithub = app.id === "github";
+  const attempt = isGithub ? ++githubAuthAttempt : 0;
   connectingAppId.set(app.id);
   await withHost(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
     const result = await connectApp(host, teamId, app);
+    if (isGithub && attempt !== githubAuthAttempt) return;
     if (result.status === "needs-composio-key") {
       composioKeyFor.set(app);
       return;
@@ -338,7 +353,8 @@ export async function addApp(app: ConnectAppInput) {
       if (result.code && result.attemptId) {
         githubCode.set({ code: result.code, url: result.url });
         await openUrl(result.url);
-        await waitForGithub(host, teamId, result.attemptId);
+        if (isGithub && attempt !== githubAuthAttempt) return;
+        await waitForGithub(host, teamId, result.attemptId, attempt);
         return;
       }
       await openUrl(result.url);
@@ -346,7 +362,14 @@ export async function addApp(app: ConnectAppInput) {
     }
     await loadSettingsSection("apps", { force: true });
   });
-  connectingAppId.set("");
+  if (isGithub) {
+    if (attempt === githubAuthAttempt) {
+      githubCode.set(null);
+      if (connectingAppId() === "github") connectingAppId.set("");
+    }
+  } else if (connectingAppId() === app.id) {
+    connectingAppId.set("");
+  }
 }
 
 export function connectGithubAccount() {
@@ -359,11 +382,20 @@ export function connectGithubAccount() {
   });
 }
 
-async function waitForGithub(host: HostConfig, teamId: string, attemptId: string) {
-  while (githubCode()) {
-    await new Promise((resolve) => setTimeout(resolve, WECHAT_POLL_INTERVAL_MS));
-    if (!githubCode()) return;
+async function waitForGithub(host: HostConfig, teamId: string, attemptId: string, attempt: number) {
+  while (attempt === githubAuthAttempt && githubCode()) {
+    await new Promise<void>((resolve) => {
+      const abort = () => {
+        clearTimeout(timer);
+        if (githubPollAbort === abort) githubPollAbort = null;
+        resolve();
+      };
+      const timer = setTimeout(abort, WECHAT_POLL_INTERVAL_MS);
+      githubPollAbort = abort;
+    });
+    if (attempt !== githubAuthAttempt || !githubCode()) return;
     const { status } = await pollGithubDevice(host, teamId, attemptId);
+    if (attempt !== githubAuthAttempt || !githubCode()) return;
     if (status === "pending") continue;
     githubCode.set(null);
     if (status !== "complete") throw new Error(t("storeSettings.githubAuthIncomplete"));

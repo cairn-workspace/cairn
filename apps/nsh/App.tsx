@@ -81,6 +81,7 @@ import {
   loadSettingsSection,
   refreshBootstrapQuiet,
   refreshNotificationPermission,
+  createProjectOpen,
   settingsOpen,
   settingsSection,
   shortcutsOpen,
@@ -379,7 +380,7 @@ function Workspace() {
       </NoticeCorner>
 
       <CreateProjectSheet />
-      <If when={!settingsOpen() && !onboardingOpen()}>
+      <If when={!settingsOpen() && !onboardingOpen() && !createProjectOpen()}>
         <GithubCodeSheet />
       </If>
       <AddProviderSheet

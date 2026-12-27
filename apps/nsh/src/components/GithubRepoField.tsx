@@ -6,11 +6,14 @@ import { normalizeGithubRepoInput } from "../lib/git-settings";
 import { isNotFound } from "../lib/request-error";
 import {
   bootstrapData,
+  cancelGithubAuth,
   connectGithubAccount,
   connectingAppId,
+  githubCode,
   loadGithubRepos,
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
+import { CopyButton } from "../ui/copy-button";
 import { FieldFrame } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
@@ -267,23 +270,78 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
       </If>
 
       <If when={!connected()}>
-        <View
-          testID="github-repo-connect-row"
-          style={{ borderCurve: "continuous" }}
-          class={`flex-row items-center gap-2.5 rounded-[12px] border-[0.5px] border-hairline px-3 py-2 ${props.inCard ? "bg-background" : "bg-card"}`}
+        <If
+          when={githubCode()}
+          else={
+            <View
+              testID="github-repo-connect-row"
+              style={{ borderCurve: "continuous" }}
+              class={`flex-row items-center gap-2.5 rounded-[12px] border-[0.5px] border-hairline px-3 py-2 ${props.inCard ? "bg-background" : "bg-card"}`}
+            >
+              <BrandMark vendor="github" size={16} />
+              <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground">
+                {t("githubRepo.connectHint")}
+              </Text>
+              <If when={connecting()}>
+                <MacButton
+                  testID="github-repo-cancel-btn"
+                  label={t("githubRepo.cancelButton")}
+                  onPress={cancelGithubAuth}
+                />
+              </If>
+              <MacButton
+                testID="github-repo-connect-btn"
+                label={t("githubRepo.connectButton")}
+                busy={connecting()}
+                disabled={connecting()}
+                onPress={() => void connectGithubAccount()}
+              />
+            </View>
+          }
         >
-          <BrandMark vendor="github" size={16} />
-          <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground">
-            {t("githubRepo.connectHint")}
-          </Text>
-          <MacButton
-            testID="github-repo-connect-btn"
-            label={t("githubRepo.connectButton")}
-            busy={connecting()}
-            disabled={connecting()}
-            onPress={() => void connectGithubAccount()}
-          />
-        </View>
+          {(code) => (
+            <View
+              testID="github-repo-device-code"
+              style={{ borderCurve: "continuous" }}
+              class={`gap-2 rounded-[12px] border-[0.5px] border-hairline px-3 py-2.5 ${props.inCard ? "bg-background" : "bg-card"}`}
+            >
+              <View class="flex-row items-center gap-2">
+                <BrandMark vendor="github" size={16} />
+                <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground">
+                  {t("githubRepo.deviceCodeHint")}
+                </Text>
+                <MacButton
+                  testID="github-repo-cancel-btn"
+                  label={t("githubRepo.cancelButton")}
+                  onPress={cancelGithubAuth}
+                />
+              </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text
+                  testID="github-repo-code-value"
+                  class="font-mono text-[16px] font-semibold text-foreground"
+                  style={{ userSelect: "text" }}
+                >
+                  {code().code}
+                </Text>
+                <View class="flex-row items-center gap-1.5">
+                  <CopyButton
+                    testID="github-repo-copy-btn"
+                    text={() => code().code}
+                    label={t("githubRepo.copyCode")}
+                    copiedLabel={t("githubRepo.copiedCode")}
+                    showLabel
+                  />
+                  <MacButton
+                    testID="github-repo-open-btn"
+                    label={t("githubRepo.openGithub")}
+                    onPress={() => void openUrl(code().url)}
+                  />
+                </View>
+              </View>
+            </View>
+          )}
+        </If>
       </If>
     </View>
   );

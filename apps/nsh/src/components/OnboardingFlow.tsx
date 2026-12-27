@@ -20,6 +20,7 @@ import { Button, TitleBar } from "nsh/base";
 import { openMacPermissionPane } from "../api/cairn-client";
 import {
   addApp,
+  cancelGithubAuth,
   closeOnboarding,
   composioToolkits,
   connectingAppId,
@@ -231,19 +232,28 @@ function ToolsStep() {
                             {tool().description || tool().categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
                           </Text>
                         </View>
-                        <MacButton
-                          testID={`mcp-add-${tool().id}`}
-                          label={isAdded() ? t("onboarding.tools.added") : t("onboarding.tools.add")}
-                          busy={busy()}
-                          disabled={connectingAppId().length > 0 && !busy()}
-                          onPress={() => {
-                            if (isAdded()) {
-                              openSettings("apps");
-                              return;
-                            }
-                            void addApp(tool() as DirectoryAppEntry);
-                          }}
-                        />
+                        <View class="flex-row items-center gap-1.5">
+                          <If when={busy() && tool().id === "github"}>
+                            <MacButton
+                              testID={`mcp-cancel-${tool().id}`}
+                              label={t("apps.cancel")}
+                              onPress={cancelGithubAuth}
+                            />
+                          </If>
+                          <MacButton
+                            testID={`mcp-add-${tool().id}`}
+                            label={isAdded() ? t("onboarding.tools.added") : t("onboarding.tools.add")}
+                            busy={busy()}
+                            disabled={connectingAppId().length > 0 && !busy()}
+                            onPress={() => {
+                              if (isAdded()) {
+                                openSettings("apps");
+                                return;
+                              }
+                              void addApp(tool() as DirectoryAppEntry);
+                            }}
+                          />
+                        </View>
                       </View>
                     );
                   }}
