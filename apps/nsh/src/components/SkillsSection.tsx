@@ -1,7 +1,7 @@
 import { ClippedText } from "../ui/clipped-text";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import type { CairnArchivedSkill, CairnSkill } from "../api/types";
 import { t } from "../i18n";
 import { isBootstrapPending } from "../lib/async-list-state";
@@ -40,17 +40,6 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
   const name = () => props.skill.name ?? "";
   const description = () => (props.skill.description ?? "").trim();
   const off = () => props.skill.enabled === false;
-  const confirmRemove = async () => {
-    const answer = await AlertDialog.show({
-      title: t("skills.removeTitle", { name: name() }),
-      description: t("skills.removeDesc"),
-      actions: [
-        { id: "cancel", label: t("skills.cancel"), role: "cancel" },
-        { id: "delete", label: t("skills.remove"), role: "destructive" },
-      ],
-    });
-    if (answer.action === "delete") await removeSkill(skillKey(props.skill));
-  };
   return (
     <View
       testID={`skill-row-${skillKey(props.skill)}`}
@@ -85,7 +74,7 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
             onSelect: () => void toggleSkill(skillKey(props.skill), off()),
           },
           { type: "separator" },
-          { label: t("skills.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
+          { label: t("skills.archive"), symbol: "archivebox", onSelect: () => void removeSkill(skillKey(props.skill), name()) },
         ]}
       />
     </View>

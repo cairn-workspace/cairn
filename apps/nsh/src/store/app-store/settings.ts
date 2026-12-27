@@ -416,8 +416,12 @@ export async function loadArchivedSkills() {
   }
 }
 
-export async function removeSkill(skillId: string) {
+export async function removeSkill(skillId: string, name: string) {
   if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) {
+    showToast(t("storeProjSet.archived", { name }), {
+      tone: "ok",
+      action: { label: t("storeProjSet.undo"), testID: "skill-archive-undo", onPress: () => void restoreSkill(skillId) },
+    });
     await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
   }
 }

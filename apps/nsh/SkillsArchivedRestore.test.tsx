@@ -1,6 +1,4 @@
 import { expect, test } from "nsh/test";
-import { enUS } from "./src/i18n/en-US";
-import { zhCN } from "./src/i18n/zh-CN";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
@@ -46,6 +44,13 @@ async function openDesktopSkillsSettings(restoreFail = false) {
         status: 200,
         body: archived,
       }),
+      "DELETE *api/teams/team-demo/skills/*": (req) => {
+        const id = req.url.split("/").at(-1) ?? "";
+        const gone = skills.find((item) => item.id === id);
+        skills = skills.filter((item) => item.id !== id);
+        if (gone) archived = [...archived, { ...gone, archivedAt: 1_760_000_000_001 }];
+        return { status: 200, body: { id } };
+      },
       "POST *api/teams/team-demo/archived-skills/*/restore": (req) => {
         const parts = req.url.split("/");
         const id = parts.at(-2) ?? "";
@@ -105,9 +110,13 @@ test("desktop: restore failure surfaces server error and keeps skill archived", 
   expect(app.count("archived-skill-row-legacy-linter")).toBe(1);
 });
 
-test("remove skill confirmation copy points to in-app archive instead of web client", () => {
-  expect(enUS["skills.removeDesc"]).not.toMatch(/web/i);
-  expect(enUS["skills.removeDesc"]).toMatch(/archived/i);
-  expect(zhCN["skills.removeDesc"]).not.toContain("网页");
-  expect(zhCN["skills.removeDesc"]).toContain("已归档");
+test("desktop: archiving a skill happens at once, and Undo in the notice brings it back", async () => {
+  const { app, restoreCalls } = await openDesktopSkillsSettings();
+  await app.press("skill-menu-deploy-check");
+  await app.chooseMenuItem("归档");
+  await app.waitFor("archived-skill-row-deploy-check");
+  await app.waitUntil(() => app.count("skill-row-deploy-check") === 0);
+  await app.press("skill-archive-undo >> nth=0");
+  await app.waitFor("skill-row-deploy-check");
+  expect(restoreCalls).toEqual(["deploy-check"]);
 });

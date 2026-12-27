@@ -105,10 +105,7 @@ export const zhCNProviders = {
   "secretCard.decline": "不提供",
   "secretCard.save": "保存",
 
-  "skills.removeTitle": "移除技能「{name}」？",
-  "skills.removeDesc": "移除后新的对话不再使用它，可以在下方的「已归档」里恢复。",
-  "skills.cancel": "取消",
-  "skills.remove": "移除",
+  "skills.archive": "归档",
   "skills.disabledSuffix": "{name}（已停用）",
   "skills.collapse": "收起",
   "skills.expand": "展开",
