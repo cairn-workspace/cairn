@@ -9,6 +9,8 @@ import {
   formatReleaseNoteItemMarkdown,
   parseReleaseMeta,
   parseStructuredReleaseNotes,
+  RELEASE_CHANNEL_LABELS,
+  RELEASE_CHANNELS,
   type ReleaseChannelId,
   type ReleaseNoteKind,
   releasePageUrlForChannel,
@@ -44,19 +46,9 @@ const SECTION_ICON: Record<ReleaseNoteKind, string> = {
   other: "layers",
 };
 
-const CHANNEL_OPTIONS: readonly { id: ReleaseChannelId; label: string }[] = [
-  { id: "preview", label: "Preview" },
-  { id: "canary", label: "Canary" },
-  { id: "stable", label: "Stable" },
-];
+const CHANNEL_OPTIONS = RELEASE_CHANNELS.map((id) => ({ id, label: RELEASE_CHANNEL_LABELS[id] }));
 
-const CHANNEL_DISPLAY: Record<ReleaseChannelId, string> = {
-  preview: "Preview",
-  canary: "Canary",
-  stable: "Stable",
-};
-
-const EMPTY_RELEASES: ChannelReleasesMap = { preview: [], canary: [], stable: [] };
+const EMPTY_RELEASES: ChannelReleasesMap = { stable: [], canary: [] };
 
 export function ReleaseNotesBody(props: {
   title: string;
@@ -202,7 +194,7 @@ export function UpdatedNotice() {
 
 export function ChangelogWindow() {
   const defaultChannel = (): ReleaseChannelId =>
-    appReleaseChannel() === "Canary" ? "canary" : "preview";
+    appReleaseChannel() === "Canary" ? "canary" : "stable";
   const selectedChannel = signal<ReleaseChannelId>(defaultChannel());
   const releases = signal<ChannelReleasesMap>(EMPTY_RELEASES);
   const loading = signal(false);
@@ -296,13 +288,13 @@ export function ChangelogWindow() {
                   const date = () =>
                     entry().publishedAt ? entry().publishedAt!.slice(0, 10) : (meta().date ?? null);
                   const title = () =>
-                    meta().headline ?? `Cairn ${CHANNEL_DISPLAY[entry().channel]} ${entry().version}`;
+                    meta().headline ?? `Cairn ${RELEASE_CHANNEL_LABELS[entry().channel]} ${entry().version}`;
                   return (
                     <View class={idx() > 0 ? "border-t-[0.5px] border-hairline pt-6" : ""}>
                       <ReleaseNotesBody
                         title={title()}
                         version={entry().version}
-                        channel={CHANNEL_DISPLAY[entry().channel]}
+                        channel={RELEASE_CHANNEL_LABELS[entry().channel]}
                         date={date()}
                         notes={entry().notes}
                         notesZh={entry().notesZh}
@@ -315,40 +307,13 @@ export function ChangelogWindow() {
             </If>
 
             <If when={!loading() && activeEntries().length === 0}>
-              <If
-                when={selectedChannel() === "stable"}
-                else={
-                  <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
-                    <Text class="text-[14px] font-medium text-foreground">{t("updatedNotice.emptyTitle")}</Text>
-                    <Text class="text-center text-[13px] leading-[20px] text-muted-foreground">
-                      {t("updatedNotice.emptyDetail")}
-                    </Text>
-                    <MacButton testID="changelog-window-retry" label={t("updatedNotice.reload")} onPress={() => void loadReleases(true)} />
-                  </View>
-                }
-              >
-                <View testID="changelog-window-stable-empty" class="items-center justify-center gap-3 py-16">
-                  <View class="h-10 w-10 items-center justify-center rounded-full bg-foreground/[0.06]">
-                    <Icon name="layers" size={18} tone="muted" />
-                  </View>
-                  <Text class="text-[15px] font-semibold text-foreground">{t("updatedNotice.stableEmptyTitle")}</Text>
-                  <Text class="max-w-[340px] text-center text-[13px] leading-[20px] text-muted-foreground">
-                    {t("updatedNotice.stableEmptyDetail")}
-                  </Text>
-                  <View class="flex-row items-center gap-2 pt-1">
-                    <MacButton
-                      testID="changelog-goto-preview"
-                      label={t("updatedNotice.viewPreview")}
-                      onPress={() => selectedChannel.set("preview")}
-                    />
-                    <MacButton
-                      testID="changelog-goto-canary"
-                      label={t("updatedNotice.viewCanary")}
-                      onPress={() => selectedChannel.set("canary")}
-                    />
-                  </View>
-                </View>
-              </If>
+              <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
+                <Text class="text-[14px] font-medium text-foreground">{t("updatedNotice.emptyTitle")}</Text>
+                <Text class="text-center text-[13px] leading-[20px] text-muted-foreground">
+                  {t("updatedNotice.emptyDetail")}
+                </Text>
+                <MacButton testID="changelog-window-retry" label={t("updatedNotice.reload")} onPress={() => void loadReleases(true)} />
+              </View>
             </If>
           </AppScroll>
 
