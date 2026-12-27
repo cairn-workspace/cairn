@@ -49,7 +49,7 @@ test("ios: mobile settings exposes Archived projects with Restore and confirmed 
   await app.waitFor("project-restore-p9");
   await app.waitFor("project-delete-permanent-p9");
 
-  const captureDir = process.env.CAIRN_CAPTURE_DIR;
+  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || process.env.CAIRN_CAPTURE_DIR;
   if (captureDir) await app.screenshot(`${captureDir}/04-ios-archived-list.png`);
 
   await app.press("project-delete-permanent-p9");

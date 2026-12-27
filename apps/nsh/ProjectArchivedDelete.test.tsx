@@ -50,7 +50,7 @@ async function openDesktopProjectsSettings(deleteFail = false) {
 
 test("desktop: archived project permanent delete requires confirmation and removes project", async () => {
   const { app, deleteCalls } = await openDesktopProjectsSettings();
-  const captureDir = process.env.CAIRN_CAPTURE_DIR;
+  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || process.env.CAIRN_CAPTURE_DIR;
   await app.waitFor("project-restore-p9");
   await app.waitFor("project-delete-permanent-p9");
   if (captureDir) await app.screenshot(`${captureDir}/01-desktop-archived-list.png`);
