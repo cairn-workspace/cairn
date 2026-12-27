@@ -8,6 +8,8 @@ import {
   type OwnedCapabilityStep,
   ownedDisallowedToolsForDeclaration,
   ownedDisallowedToolsForRuntime,
+  ownedPromptGuidanceForDeclaration,
+  ownedPromptGuidanceForRuntime,
   resolveOwnedCapabilityPolicy,
 } from '../src/owned-capabilities.js';
 import { ACP_ADAPTER_CAPABILITIES } from '../src/session-options.js';
@@ -100,6 +102,65 @@ describe('Cairn owned-capabilities contract across every harness', () => {
     });
     expect(fromEmptyDecl).toEqual([]);
   });
+});
+
+test('ownedPromptGuidanceForDeclaration returns promptRule lines only for prompt_guidance capabilities when appendSystemPrompt is accepted', () => {
+  const promptRules = ownedPromptGuidanceForDeclaration({
+    refusedSessionOptions: { disallowedTools: 'unsupported' },
+    supportsPermissionIntercept: false,
+  });
+  expect(promptRules).toEqual(CAIRN_OWNED_CAPABILITIES.map((c) => c.promptRule));
+
+  const permissionPlusPrompt = ownedPromptGuidanceForDeclaration({
+    refusedSessionOptions: { disallowedTools: 'unsupported' },
+    supportsPermissionIntercept: true,
+  });
+  expect(permissionPlusPrompt).toEqual(
+    CAIRN_OWNED_CAPABILITIES.filter((c) => !c.refuseAtPermission).map((c) => c.promptRule),
+  );
+
+  const disallowed = ownedPromptGuidanceForDeclaration({
+    refusedSessionOptions: {},
+    supportsPermissionIntercept: false,
+  });
+  expect(disallowed).toEqual([]);
+
+  const refusedAppend = ownedPromptGuidanceForDeclaration({
+    refusedSessionOptions: {
+      disallowedTools: 'unsupported',
+      appendSystemPrompt: 'unsupported',
+    },
+    supportsPermissionIntercept: false,
+  });
+  expect(refusedAppend).toEqual([]);
+});
+
+test('ownedPromptGuidanceForRuntime appends rules idempotently only when runtime needs prompt_guidance', () => {
+  expect(ownedPromptGuidanceForRuntime('claude', undefined, true)).toBeUndefined();
+  expect(ownedPromptGuidanceForRuntime('claude', 'project context', true)).toBe('project context');
+  expect(ownedPromptGuidanceForRuntime('acp', undefined, true)).toBeUndefined();
+  expect(ownedPromptGuidanceForRuntime('antigravity', 'project context', false)).toBe(
+    'project context',
+  );
+
+  const promptRuntimeId = OAR_HARNESS_RUNTIME_IDS.find((id) => {
+    const decl = declareAdapterCapabilities(resolveOarHarnessRuntime(id));
+    return ownedPromptGuidanceForDeclaration(decl).length > 0;
+  });
+  expect(promptRuntimeId).toBeDefined();
+  if (!promptRuntimeId) return;
+
+  const bare = ownedPromptGuidanceForRuntime(promptRuntimeId, undefined, true);
+  expect(bare).toBeDefined();
+  expect(bare).toContain('Publish pages and HTML artifacts through Cairn outputs');
+  expect(bare).toContain('Reminders and recurring jobs use Cairn automations');
+
+  const withContext = ownedPromptGuidanceForRuntime(promptRuntimeId, 'Base context.', true);
+  expect(withContext?.startsWith('Base context.\n\n')).toBe(true);
+  expect(withContext).toContain('Publish pages and HTML artifacts through Cairn outputs');
+
+  const idempotent = ownedPromptGuidanceForRuntime(promptRuntimeId, withContext, true);
+  expect(idempotent).toBe(withContext);
 });
 
 describe('evaluateWorkerActionSafety & ACP permission refusal for owned capabilities', () => {

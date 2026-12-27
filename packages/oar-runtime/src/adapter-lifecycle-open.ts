@@ -16,7 +16,10 @@ import {
   verifierDisallowedToolsForRuntime,
 } from './adapter-helpers.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
-import { ownedDisallowedToolsForRuntime } from './owned-capabilities.js';
+import {
+  ownedDisallowedToolsForRuntime,
+  ownedPromptGuidanceForRuntime,
+} from './owned-capabilities.js';
 import type { McpServer } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
@@ -98,10 +101,18 @@ export async function openAndBindAdapterLifecycle(params: {
     (useBuiltInRuntime &&
       resolvedInput.disallowedTools === undefined &&
       effectiveDisallowed !== undefined);
+  const effectiveAppendSystemPrompt = ownedPromptGuidanceForRuntime(
+    runtime,
+    resolvedInput.appendSystemPrompt,
+    useBuiltInRuntime,
+  );
   const { disallowedTools: _rawDisallowedTools, ...resolvedWithoutDisallowed } = resolvedInput;
   const sessionOptions = oarWorkerSessionOptions(
     {
       ...resolvedWithoutDisallowed,
+      ...(effectiveAppendSystemPrompt !== undefined
+        ? { appendSystemPrompt: effectiveAppendSystemPrompt }
+        : {}),
       ...(effectiveDisallowed !== undefined ? { disallowedTools: effectiveDisallowed } : {}),
       runtime,
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
