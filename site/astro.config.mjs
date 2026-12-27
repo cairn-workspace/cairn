@@ -58,10 +58,6 @@ export default defineConfig({
             sameAs: [siteConfig.githubRepoUrl],
           }),
         },
-        {
-          tag: 'meta',
-          attrs: { property: 'og:image', content: `${siteConfig.siteUrl}/img/share-card-en.png` },
-        },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
         {
           tag: 'script',
