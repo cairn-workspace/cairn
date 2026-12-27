@@ -9,7 +9,7 @@ import { openFind, stepFind } from "./src/components/ConversationFind";
 import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { AddProviderSheet } from "./src/components/ProviderChoices";
-import { stopThisComputer } from "./src/api/this-computer";
+import { detachThisComputer } from "./src/api/this-computer";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
 import { RightPanel, RightToolbar } from "./src/components/RightPanel";
@@ -553,7 +553,7 @@ function App() {
     cleanup(
       Application.on("quit", () => {
         stopHostEventStream();
-        void stopThisComputer().catch(() => {});
+        void detachThisComputer().catch(() => {});
       }),
     );
   }

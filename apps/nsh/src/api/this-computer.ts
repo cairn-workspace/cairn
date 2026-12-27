@@ -130,6 +130,11 @@ export async function runTasksHereFor(host: HostConfig): Promise<void> {
   await askLocalHost<BootState>(await launch(), "POST", "/host/remote-runner", { origin: host.url, token: host.token });
 }
 
+export const detachThisComputer = (): Promise<void> => {
+  const host = LocalHost as typeof LocalHost & { detach?: () => Promise<void> };
+  return typeof host.detach === "function" ? host.detach() : Promise.resolve();
+};
+
 export const stopThisComputer = (): Promise<void> => LocalHost.stop();
 
 export const fetchHostAwake = (): Promise<HostAwakeStatus> => requestBridge<HostAwakeStatus>("GET", "/host/awake");
