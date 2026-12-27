@@ -28,6 +28,31 @@ function makeBootstrap() {
           },
         },
       },
+      {
+        id: "m2",
+        name: "MacBook Pro",
+        kind: "local",
+        online: true,
+        capabilities: {
+          osPlatform: "darwin",
+          computerName: "MacBook Pro",
+          accounts: {
+            codex: {
+              activeAccountId: "codex-1",
+              accounts: [
+                {
+                  id: "codex-1",
+                  label: "Work",
+                  identity: "work@example.com",
+                  plan: "Plus",
+                  state: "signed-in",
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      },
     ],
     topModels: { models: [], updatedAt: 100 },
     routingSettings: {
