@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 import { placeCoordinatorWork, groupOarRecords } from "./src/lib/work-trace";
+import { createCoordinatorChunkBatcher } from "./src/store/app-store/oar-streams";
 import type { CairnMessage, OarStreamRecord } from "./src/api/types";
 
 const SHOT_DIR = "dist/nsh-screenshots";
@@ -190,4 +191,157 @@ test("groupOarRecords + coordinator thinking burst stays responsive with 160 mes
   expect(collapseMs).toBeLessThan(850);
   expect(expandMs).toBeLessThan(850);
   expect(openWorkerMs).toBeLessThan(1500);
+});
+
+test("placeCoordinatorWork hides settled CodeBuddy post-reply thoughts when optimistic user follow-up starts running", () => {
+  const t0 = BASE_AT;
+  const msgs: CairnMessage[] = [
+    { id: "u1", role: "user", content: { text: "First question" }, createdAt: new Date(t0).toISOString() } as CairnMessage,
+    { id: "a1", role: "assistant", content: { text: "Here is the answer." }, createdAt: new Date(t0 + 2_000).toISOString() } as CairnMessage,
+    { id: "u2-opt", role: "user", content: { text: "Follow-up question" }, createdAt: new Date(t0 + 20_000).toISOString() } as CairnMessage,
+  ];
+  const recs: OarStreamRecord[] = [
+    { sessionId: "s1", runEpoch: 1, globalSeq: 1, oarSeq: 1, at: t0, kind: "user", payload: { text: "First question" } } as OarStreamRecord,
+    { sessionId: "s1", runEpoch: 1, globalSeq: 2, oarSeq: 2, at: t0 + 500, kind: "thinking", payload: { text: "Initial plan" } } as OarStreamRecord,
+    { sessionId: "s1", runEpoch: 1, globalSeq: 3, oarSeq: 3, at: t0 + 700, kind: "assistant", payload: { text: "   \n" } } as OarStreamRecord,
+    { sessionId: "s1", runEpoch: 1, globalSeq: 4, oarSeq: 4, at: t0 + 900, kind: "thinking", payload: { text: " continued" } } as OarStreamRecord,
+    { sessionId: "s1", runEpoch: 1, globalSeq: 5, oarSeq: 5, at: t0 + 2_000, kind: "assistant", payload: { text: "Here is the answer." } } as OarStreamRecord,
+  ];
+  let seq = 6;
+  for (let i = 0; i < 12; i += 1) {
+    recs.push({
+      sessionId: "s1",
+      runEpoch: 1,
+      globalSeq: seq,
+      oarSeq: seq,
+      at: t0 + 2_500 + i * 200,
+      kind: "thinking",
+      payload: { text: `Post-reply tail thought ${i}` },
+    } as OarStreamRecord);
+    seq += 1;
+    recs.push({
+      sessionId: "s1",
+      runEpoch: 1,
+      globalSeq: seq,
+      oarSeq: seq,
+      at: t0 + 2_600 + i * 200,
+      kind: "assistant",
+      payload: { text: i % 2 === 0 ? "" : " \t\n " },
+    } as OarStreamRecord);
+    seq += 1;
+  }
+  recs.push({
+    sessionId: "s1",
+    runEpoch: 1,
+    globalSeq: seq,
+    oarSeq: seq,
+    at: t0 + 6_000,
+    kind: "lifecycle",
+    payload: { event: "turn_ended" },
+  } as OarStreamRecord);
+
+  const placed = placeCoordinatorWork(msgs, recs, true);
+  expect(placed.trailing).toBeUndefined();
+  expect(placed.before.get("u2-opt")).toBeUndefined();
+  const beforeReply = placed.before.get("a1");
+  expect(beforeReply).toBeDefined();
+  expect(beforeReply!.steps.filter((s) => s.kind === "thinking")).toHaveLength(1);
+});
+
+test("groupOarRecords coalesces consecutive thinking steps across empty assistant and non-content records", () => {
+  const t0 = BASE_AT;
+  const recs: OarStreamRecord[] = [
+    { sessionId: "w1", runEpoch: 1, globalSeq: 1, oarSeq: 1, at: t0, kind: "user", payload: { text: "Run" } } as OarStreamRecord,
+    { sessionId: "w1", runEpoch: 1, globalSeq: 2, oarSeq: 2, at: t0 + 100, kind: "thinking", payload: { text: "Step A" } } as OarStreamRecord,
+    { sessionId: "w1", runEpoch: 1, globalSeq: 3, oarSeq: 3, at: t0 + 150, kind: "assistant", payload: { text: "" } } as OarStreamRecord,
+    { sessionId: "w1", runEpoch: 1, globalSeq: 4, oarSeq: 4, at: t0 + 200, kind: "thinking", payload: { text: " Step B" } } as OarStreamRecord,
+    { sessionId: "w1", runEpoch: 1, globalSeq: 5, oarSeq: 5, at: t0 + 250, kind: "assistant", payload: { text: "   " } } as OarStreamRecord,
+    { sessionId: "w1", runEpoch: 1, globalSeq: 6, oarSeq: 6, at: t0 + 300, kind: "thinking", payload: { text: " Step C" } } as OarStreamRecord,
+    { sessionId: "w1", runEpoch: 1, globalSeq: 7, oarSeq: 7, at: t0 + 400, kind: "assistant", payload: { text: "Done." } } as OarStreamRecord,
+  ];
+  const grouped = groupOarRecords(recs, false);
+  const work = grouped.find((item) => item.kind === "work");
+  expect(work).toBeDefined();
+  expect(work!.steps!.filter((s) => s.kind === "thinking")).toHaveLength(1);
+});
+
+test("createCoordinatorChunkBatcher coalesces thinking/usage/raw chunks and flushes immediately on tool or close", async () => {
+  const flushes: OarStreamRecord[][] = [];
+  const batcher = createCoordinatorChunkBatcher((records) => flushes.push(records), 40);
+  const mk = (seq: number, kind: OarStreamRecord["kind"]) =>
+    ({ sessionId: "s1", runEpoch: 1, globalSeq: seq, oarSeq: seq, at: BASE_AT + seq * 10, kind, payload: {} }) as OarStreamRecord;
+
+  batcher.push([mk(1, "thinking")]);
+  batcher.push([mk(2, "usage"), mk(3, "raw")]);
+  expect(flushes).toHaveLength(0);
+  await new Promise((resolve) => setTimeout(resolve, 70));
+  expect(flushes).toHaveLength(1);
+  expect(flushes[0]!.map((r) => r.globalSeq)).toEqual([1, 2, 3]);
+
+  batcher.push([mk(4, "thinking")]);
+  expect(flushes).toHaveLength(1);
+  batcher.push([mk(5, "tool")]);
+  expect(flushes).toHaveLength(2);
+  expect(flushes[1]!.map((r) => r.globalSeq)).toEqual([4, 5]);
+
+  batcher.push([mk(6, "thinking")]);
+  expect(flushes).toHaveLength(2);
+  batcher.close();
+  expect(flushes).toHaveLength(3);
+  expect(flushes[2]!.map((r) => r.globalSeq)).toEqual([6]);
+});
+
+test("Windows disables ShimmerText dual motion overlay while keeping thinking text visible", async () => {
+  const t0 = BASE_AT;
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1120,
+    height: 760,
+    storage: {
+      [STORAGE_KEYS.APPEARANCE]: "light",
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: HOST_URL, token: "tok-demo", source: "remote" }),
+    },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "xmon", email: "xmon@example.com", locale: "en" },
+          projects: [],
+          chiefThreads: [{ id: "c1", projectId: null, title: "Main" }],
+          coordinatorChief: { threadId: "c1", chief: { conversationId: "c1" } },
+          todos: [
+            { id: "t1", projectId: null, title: "Worker thinking", status: "running", phase: "running", oarSessionId: "oar-t1", conversationId: "conv-t1", updatedAt: t0 },
+          ],
+          machines: [],
+          topModels: { models: [], updatedAt: 100 },
+          routingSettings: { rules: [], ruleIssues: [] },
+          modelSources: { sources: [] },
+          providers: { providers: [] },
+          automations: [],
+        },
+      },
+      "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
+      "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
+      "GET *oar/sessions/oar-t1/records*": {
+        status: 200,
+        body: {
+          records: [
+            { sessionId: "oar-t1", runEpoch: 1, globalSeq: 1, oarSeq: 1, at: t0, kind: "user", payload: { text: "Check" } },
+            { sessionId: "oar-t1", runEpoch: 1, globalSeq: 2, oarSeq: 2, at: t0 + 100, kind: "thinking", payload: { text: "Reasoning..." } },
+          ],
+          latestGlobalSeq: 2,
+          nativeAgents: [],
+        },
+      },
+      "GET *oar/sessions/oar-t1": { status: 200, body: { id: "oar-t1", kind: "worker", status: "running", queuedInputs: [] } },
+      "GET *oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/teams/*/artifacts*": { status: 200, body: { artifacts: [], notes: [] } },
+    },
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("oar-work-group");
+  expect(app.count("shimmer-overlay")).toBe(0);
 });
