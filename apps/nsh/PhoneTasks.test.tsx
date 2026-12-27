@@ -36,7 +36,7 @@ test("Tasks page shows centered title, dual action capsule, and dark skeleton ro
   expect(app.count("phone-tasks-new")).toBe(1);
   const newBtn = app.layout("phone-tasks-new");
   const searchBtn = app.layout("phone-search");
-  const settingsBtn = app.layout("open-settings-btn");
+  const drawerBtn = app.layout("phone-drawer-btn");
   if (newBtn) {
     expect(newBtn.width).toBeGreaterThanOrEqual(44);
     expect(newBtn.height).toBeGreaterThanOrEqual(44);
@@ -45,9 +45,9 @@ test("Tasks page shows centered title, dual action capsule, and dark skeleton ro
     expect(searchBtn.width).toBeGreaterThanOrEqual(44);
     expect(searchBtn.height).toBeGreaterThanOrEqual(44);
   }
-  if (settingsBtn) {
-    expect(settingsBtn.width).toBeGreaterThanOrEqual(44);
-    expect(settingsBtn.height).toBeGreaterThanOrEqual(44);
+  if (drawerBtn) {
+    expect(drawerBtn.width).toBeGreaterThanOrEqual(44);
+    expect(drawerBtn.height).toBeGreaterThanOrEqual(44);
   }
   await app.wait(250);
   await capture(app, "tasks-skeleton-dark");

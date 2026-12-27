@@ -11,8 +11,6 @@ async function openDarkPhoneChat(): Promise<App> {
     storage: { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" },
     network: NETWORK,
   });
-  await app.waitFor("worker-row-t-merge");
-  await app.press("nav-coordinator");
   await app.waitFor("conversation-pane");
   await app.waitFor("composer-bar");
   return app;
@@ -28,7 +26,7 @@ test("iOS dark-mode Chat renders collapsed pill PhoneComposer, icon-only model t
   await app.waitFor("phone-ai-disclaimer");
   await app.waitFor("model-picker-trigger");
 
-  const back = app.layout("phone-back")!;
+  const drawer = app.layout("phone-drawer-btn")!;
   const title = app.layout("thread-title-trigger")!;
   const search = app.layout("phone-quick-search")!;
   const panels = app.layout("phone-panels")!;
@@ -37,8 +35,8 @@ test("iOS dark-mode Chat renders collapsed pill PhoneComposer, icon-only model t
   const disclaimer = app.layout("phone-ai-disclaimer")!;
   const pane = app.layout("conversation-pane")!;
 
-  expect(back.width).toBeGreaterThanOrEqual(44);
-  expect(back.height).toBeGreaterThanOrEqual(44);
+  expect(drawer.width).toBeGreaterThanOrEqual(44);
+  expect(drawer.height).toBeGreaterThanOrEqual(44);
   expect(title.height).toBeGreaterThanOrEqual(44);
   expect(search.width).toBeGreaterThanOrEqual(44);
   expect(search.height).toBeGreaterThanOrEqual(44);

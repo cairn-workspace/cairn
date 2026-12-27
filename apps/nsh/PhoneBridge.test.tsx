@@ -27,7 +27,9 @@ test("N-1 drawer edge strip arbitrates at root stack depth 1 and yields to nativ
   await app.press("phone-drawer-backdrop");
   await app.waitFor("phone-drawer-edge-strip");
 
-  await app.press("nav-coordinator");
+  await app.press("phone-drawer-btn");
+  await app.waitFor("phone-drawer-project-p3");
+  await app.press("phone-drawer-project-p3");
   await app.waitFor("conversation-pane");
   expect(app.layout("phone-drawer-edge-strip")).toBeNull();
   await app.screenshot(`${SHOT_DIR}/02-child-native-pop-unblocked.png`).catch(() => undefined);

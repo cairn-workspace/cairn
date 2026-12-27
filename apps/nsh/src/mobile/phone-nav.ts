@@ -2,7 +2,7 @@ import { batch, cleanup, effect, untracked } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { RightPanelTabKind, SettingsSectionId } from "../api/types";
 import { isAdvancedSettingsSection } from "../lib/settings-nav";
-import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, phoneDrawerOpen, type PhoneRootTab, phoneRootTab, rightOpen, rightTabs, setPhoneRootTab, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
+import { activeRightTabId, activateRightTab, activeView, closeRightTab, needsPairing, phoneDrawerOpen, type PhoneRootTab, phoneRootTab, rightOpen, rightTabs, selectView, setPhoneRootTab, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
 
 export type PhoneRoute =
   | { name: "home" }
@@ -27,6 +27,9 @@ export const openPhoneMake = () => {
 
 export function selectPhoneRootTab(tab: PhoneRootTab) {
   setPhoneRootTab(tab);
+  if (tab === "chat" && untracked(activeView).kind !== "coordinator") {
+    selectView({ kind: "coordinator" });
+  }
   if (phoneNav.routes().length > 1) phoneNav.setRoutes([HOME]);
 }
 
@@ -67,6 +70,11 @@ export function followStore() {
     untracked(() => {
       phoneDrawerOpen.set(false);
       settingsOpen.set(false);
+      if (request.view.kind === "coordinator") {
+        setPhoneRootTab("chat");
+        phoneNav.setRoutes([HOME]);
+        return;
+      }
       phoneNav.setRoutes([HOME, CONVERSATION]);
     });
   });

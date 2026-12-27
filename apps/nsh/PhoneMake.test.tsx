@@ -22,6 +22,8 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
     storage: SIGNED_IN,
     network: makeNetwork,
   });
+  await app.waitFor("phone-tab-tabs");
+  await app.press("phone-tab-tabs");
   await app.waitFor("nav-make");
   await app.press("nav-make");
   await app.waitFor("phone-make");

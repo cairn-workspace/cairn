@@ -25,7 +25,7 @@ import { Icon } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { SkeletonRows } from "../ui/loading";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
-import { goBack } from "./phone-nav";
+import { goBack, phoneNav, selectPhoneRootTab } from "./phone-nav";
 
 const HERO_DISMISSED_KEY = STORAGE_KEYS.PHONE_MAKE_HERO_DISMISSED;
 const TOUCH_PX = 44;
@@ -111,7 +111,7 @@ function StackedCardsIllustration(props: { dark: boolean }) {
   );
 }
 
-export function PhoneMake() {
+export function PhoneMake(props: { bottomInset?: number } = {}) {
   const dark = () => colorScheme() === "dark";
   const heroDismissed = signal(false);
   const category = signal<MakeCategory>("all");
@@ -152,7 +152,7 @@ export function PhoneMake() {
       <View style={{ pointerEvents: "none", position: "absolute", top: 0, left: 0, right: 0, height: 280, backgroundColor: dark() ? "rgba(148, 81, 57, 0.16)" : "rgba(180, 77, 52, 0.06)" }} />
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between">
-          <Button testID="phone-make-menu" accessibilityLabel={t("phone.back")} onPress={goBack} class="items-center justify-center rounded-full" style={{ width: TOUCH_PX, height: TOUCH_PX, backgroundColor: dark() ? "#1C1C1E" : "rgba(0,0,0,0.06)", borderWidth: 0.5, borderColor: hairline() }}>
+          <Button testID="phone-make-menu" accessibilityLabel={t("phone.back")} onPress={() => (phoneNav.routes().length > 1 ? goBack() : selectPhoneRootTab("chat"))} class="items-center justify-center rounded-full" style={{ width: TOUCH_PX, height: TOUCH_PX, backgroundColor: dark() ? "#1C1C1E" : "rgba(0,0,0,0.06)", borderWidth: 0.5, borderColor: hairline() }}>
             <View class="gap-[5px]">
               <View class="h-[2px] w-[16px] rounded-full bg-foreground" style={primaryInk() ? { backgroundColor: primaryInk() } : undefined} />
               <View class="h-[2px] w-[12px] rounded-full bg-foreground" style={primaryInk() ? { backgroundColor: primaryInk() } : undefined} />
@@ -172,7 +172,7 @@ export function PhoneMake() {
           </View>
         </View>
       </TopBar>
-      <TopBarScroll testID="phone-make-scroll" surface="translucent" contentClass="px-4 pt-3 gap-4" contentStyle={{ paddingBottom: footRoom() + 36 }}>
+      <TopBarScroll testID="phone-make-scroll" surface="translucent" contentClass="px-4 pt-3 gap-4" foot={props.bottomInset} contentStyle={{ paddingBottom: (props.bottomInset ?? footRoom()) + 36 }}>
         <If when={searchVisible()}>
           <View class="flex-row items-center gap-2 rounded-[14px] px-3" style={{ minHeight: TOUCH_PX, backgroundColor: dark() ? "#2C2C2E" : undefined, borderWidth: 0.5, borderColor: hairline(), borderCurve: "continuous" }}>
             <Icon name="search" size={16} color={secondaryInk()} tone={secondaryInk() ? undefined : "muted"} />

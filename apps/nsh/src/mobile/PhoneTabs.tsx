@@ -18,6 +18,7 @@ import { Icon } from "../ui/icons";
 import { GlassCircleButton } from "../ui/primitives";
 import { glassOverPage, phoneCanvasStyle, SURFACE_PRESETS } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
+import { openPhoneMake } from "./phone-nav";
 
 const BUTTON_PX = 44;
 
@@ -74,13 +75,22 @@ export function PhoneTabs(props: { bottomInset?: number }) {
           >
             {t("phone.tabTabs")}
           </Text>
-          <GlassCircleButton
-            testID="phone-tabs-add"
-            icon="plus"
-            accessibilityLabel={t("rightPanel.newTab")}
-            size={BUTTON_PX}
-            onPress={openNewTab}
-          />
+          <View class="flex-row items-center gap-1.5">
+            <GlassCircleButton
+              testID="nav-make"
+              icon="sparkles"
+              accessibilityLabel={t("phoneMake.title")}
+              size={BUTTON_PX}
+              onPress={openPhoneMake}
+            />
+            <GlassCircleButton
+              testID="phone-tabs-add"
+              icon="plus"
+              accessibilityLabel={t("rightPanel.newTab")}
+              size={BUTTON_PX}
+              onPress={openNewTab}
+            />
+          </View>
         </View>
       </TopBar>
 
