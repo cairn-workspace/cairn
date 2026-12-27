@@ -460,7 +460,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-sessions", "phone-search", "project-new", "phone-drawer-btn"],
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-sessions", "phone-drawer-btn", "conversation-pane"],
     use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
   },
@@ -475,7 +475,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/PhoneHome.tsx"],
   },
   {
-    id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-home", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],
+    id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],
     use: "Cross-session artifact and output center with dismissible warm Hero card, category pills, featured card, and action sheet.",
     code: ["src/mobile/PhoneMake.tsx", "src/lib/outputs.ts", "src/mobile/phone-nav.ts"],
   },
@@ -485,7 +485,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneSessionsSheet.tsx", "src/ui/phone-sheet.tsx", "src/mobile/PhoneHome.tsx"],
   },
   {
-    id: "phone-conversation", title: "手机 → 对话", on: "phone", after: "phone-home", enter: [{ press: "nav-coordinator" }], shows: "conversation-scroll", also: ["phone-back", "phone-panels"],
+    id: "phone-conversation", title: "手机 → 对话", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }, { press: "phone-drawer-project-p3" }], shows: "conversation-scroll", also: ["phone-back", "phone-panels"],
     use: "Swipe from the left edge or `phone-back` returns. `phone-panels` lists the pages the desktop keeps in its right panel.",
     code: ["src/mobile/PhoneShell.tsx", "src/components/ConversationMenus.tsx"],
   },

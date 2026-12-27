@@ -10,15 +10,12 @@ async function openDarkPhone() {
     storage: { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" },
     network: NETWORK,
   });
-  await app.waitFor("worker-row-t-merge");
+  await app.waitFor("phone-home");
   return app;
 }
 
 test("Settings opens as a dark modal sheet over a dimmed conversation with HIG targets", async () => {
   const app = await openDarkPhone();
-  await app.press("nav-coordinator");
-  await app.waitFor("conversation-pane");
-  await app.press("phone-back");
   await app.waitFor("phone-drawer-btn");
   await app.press("phone-drawer-btn");
   await app.waitFor("open-settings-btn");

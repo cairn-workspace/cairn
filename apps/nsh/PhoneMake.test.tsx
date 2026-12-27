@@ -22,8 +22,8 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
     storage: SIGNED_IN,
     network: makeNetwork,
   });
-  await app.waitFor("nav-make");
-  await app.press("nav-make");
+  await app.waitFor("phone-tab-make");
+  await app.press("phone-tab-make");
   await app.waitFor("phone-make");
   await app.waitFor("phone-make-hero");
   await app.waitFor("phone-make-featured-art-page-1");
@@ -64,7 +64,7 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
   await app.waitUntil(() => app.count("phone-make") === 0);
   await app.waitFor("phone-home");
 
-  await app.press("nav-make");
+  await app.press("phone-tab-make");
   await app.waitFor("phone-make");
   expect(app.count("phone-make-hero")).toBe(0);
 });

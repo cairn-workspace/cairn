@@ -22,6 +22,7 @@ import {
   loadCurrentMessages,
   nativeAgents,
   openNativeMenu,
+  openPhoneDrawer,
   openSettings,
   pickAndUploadFiles,
   pickAndUploadImages,
@@ -49,8 +50,8 @@ import { rightSlide, sidebarSlide } from "../ui/panel-slide";
 import { GlassFill } from "../ui/glass-fill";
 import { GlassCircleButton, glassCapsuleStyle, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
-import { TopBar } from "../ui/top-bar";
+import { glassOverPage, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { PhoneBack, TopBar } from "../ui/top-bar";
 import { hostWindow } from "../ui/host-window";
 import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
@@ -380,8 +381,18 @@ function TaskStateButton(props: { todo: CairnTodo }) {
 
 export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState; onCopyConversation: () => void }) {
   if (isPhone) {
+    const back = PhoneBack();
     return (
       <TopBar>
+        <If when={!back}>
+          <GlassCircleButton
+            testID="phone-drawer-btn"
+            icon="menu-lines"
+            accessibilityLabel={t("phone.drawer")}
+            size={44}
+            onPress={() => openPhoneDrawer()}
+          />
+        </If>
         <View class="min-w-0 flex-1 flex-row items-center justify-center px-2">
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
         </View>
@@ -393,7 +404,7 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
         </If>
         <View
           testID="phone-top-actions-capsule"
-          style={{ ...SURFACE_PRESETS.capsule, height: 44 }}
+          style={{ ...SURFACE_PRESETS.capsule, ...glassOverPage(), height: 44 }}
           class={`shrink-0 flex-row items-center ${surfaceShellClass("capsule")}`}
         >
           <GlassFill corner={999} />

@@ -6,6 +6,7 @@ import {
   createMotion,
   Easing,
   effect,
+  keyboardFrame,
   reduceMotion,
   type ScrollEvent,
   type ScrollRef,
@@ -176,7 +177,7 @@ export function toggleVoiceInput() {
   else composerVoice?.toggle();
 }
 
-export function ConversationPane() {
+export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const paneWidth = signal(640);
   const paneHeight = signal(0);
   const composerHeight = signal(68);
@@ -899,7 +900,7 @@ export function ConversationPane() {
         </LatestButton>
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
-          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
+          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: isPhone && keyboardFrame().height === 0 && props.bottomInset ? props.bottomInset() + 10 : dockFoot(), pointerEvents: "box-none" }}
           class={`pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
           <View

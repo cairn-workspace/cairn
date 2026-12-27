@@ -7,12 +7,13 @@ import { UpdatedNotice } from "../components/UpdatedNotice";
 import { t } from "../i18n";
 import { footRoom } from "../lib/phone";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
-import { bootstrapData, openSettings, searchOpen, selectView, tasksBySection } from "../store/app-store";
-import { AccountFace } from "../ui/account-face";
+import { bootstrapData, openPhoneDrawer, searchOpen, selectView, tasksBySection } from "../store/app-store";
+import { GlassFill } from "../ui/glass-fill";
 import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { TaskSkeletonRows } from "../ui/loading";
-import { StatusDot } from "../ui/primitives";
+import { GlassCircleButton, StatusDot } from "../ui/primitives";
 import { StateSign } from "../ui/state-sign";
+import { glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
@@ -66,8 +67,6 @@ export function PhoneSectionHeading(props: { label: string; children?: JSX.Eleme
 
 export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }) {
   const dark = () => colorScheme() === "dark";
-  const user = () => bootstrapData()?.user;
-  const userName = () => user()?.displayName ?? user()?.name ?? user()?.email ?? "Cairn";
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
   const sections = () => tasksBySection().filter((section) => TASK_SECTIONS.has(section.id));
   const startNewTask = () => {
@@ -84,21 +83,13 @@ export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }
     >
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between px-1">
-          <Button
-            testID="open-settings-btn"
-            accessibilityLabel={t("phone.settings")}
-            onPress={() => openSettings()}
-            class="items-center justify-center rounded-full"
-            style={{
-              width: BUTTON_PX,
-              height: BUTTON_PX,
-              backgroundColor: dark() ? "#1C1C1E" : undefined,
-              borderWidth: dark() ? 0.5 : 0,
-              borderColor: dark() ? "rgba(255,255,255,0.10)" : undefined,
-            }}
-          >
-            <AccountFace name={userName()} picture={user()?.avatarUrl} size={34} />
-          </Button>
+          <GlassCircleButton
+            testID="phone-drawer-btn"
+            icon="menu-lines"
+            accessibilityLabel={t("phone.drawer")}
+            size={BUTTON_PX}
+            onPress={() => openPhoneDrawer()}
+          />
           <View class="min-w-0 flex-1 items-center px-2">
             <Text testID="phone-tasks-title" class="text-[17px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
               {t("phoneTasks.title")}
@@ -106,32 +97,32 @@ export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }
           </View>
           <View
             testID="phone-tasks-actions"
-            class="flex-row items-center rounded-full"
+            class={`shrink-0 flex-row items-center ${surfaceShellClass("capsule")}`}
             style={{
+              ...SURFACE_PRESETS.capsule,
+              ...glassOverPage(),
               height: BUTTON_PX,
-              backgroundColor: dark() ? "#1C1C1E" : "rgba(0,0,0,0.06)",
-              borderWidth: 0.5,
-              borderColor: dark() ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)",
             }}
           >
+            <GlassFill corner={999} />
             <Button
               testID="phone-search"
               accessibilityLabel={t("phoneTasks.sessions")}
               onPress={() => searchOpen.set("all")}
-              class="items-center justify-center rounded-l-full active:bg-foreground/[0.08]"
+              class="items-center justify-center rounded-l-full active:bg-foreground/[0.12]"
               style={{ width: BUTTON_PX, height: BUTTON_PX }}
             >
-              <Icon name="search" size={18} />
+              <Icon name="search" size={18} tone="fg" />
             </Button>
-            <View style={{ width: 0.5, height: 20, backgroundColor: dark() ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.10)" }} />
+            <View class="h-5 w-[0.5px] bg-foreground/[0.14]" />
             <Button
               testID="phone-tasks-new"
               accessibilityLabel={t("phoneTasks.newTask")}
               onPress={startNewTask}
-              class="items-center justify-center rounded-r-full active:bg-foreground/[0.08]"
+              class="items-center justify-center rounded-r-full active:bg-foreground/[0.12]"
               style={{ width: BUTTON_PX, height: BUTTON_PX }}
             >
-              <Icon name="plus" size={18} />
+              <Icon name="plus" size={18} tone="fg" />
             </Button>
           </View>
         </View>

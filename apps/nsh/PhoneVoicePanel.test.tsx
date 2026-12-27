@@ -16,8 +16,6 @@ test("iOS dark-mode Voice dictation panel renders live transcript card, #18a5ff 
     },
     network: NETWORK,
   });
-  await app.waitFor("worker-row-t-merge");
-  await app.press("nav-coordinator");
   await app.waitFor("conversation-pane");
   await app.waitFor("phone-voice-panel");
   await app.waitFor("phone-voice-transcript-card");
