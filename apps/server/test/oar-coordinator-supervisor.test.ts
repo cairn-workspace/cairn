@@ -2164,6 +2164,17 @@ describe('OAR Coordinator Supervisor', () => {
     ).toBeNull();
     if (secondNextRunAt === null) throw new Error('recurring schedule did not advance');
 
+    s.db
+      .insert(machineTable)
+      .values({
+        id: newRecordId(),
+        teamId: s.team.id,
+        name: 'recurring-wake-runner',
+        online: true,
+        kind: 'remote',
+      })
+      .run();
+
     await scheduler.tick(secondNextRunAt + 1);
     coordinator.tick();
     await coordinator.idle();
