@@ -164,6 +164,9 @@ describe('CodeBuddy x0.00 credits free model metadata (#7721)', () => {
     };
     expect(isFreeModelMetadata(freeFixture)).toBe(true);
     expect(isFreeModelMetadata({ description: '0 credits' })).toBe(true);
+    expect(isFreeModelMetadata({ description: 'Hy4.1 flash (x0.00 credits)' })).toBe(true);
+    expect(isFreeModelMetadata({ description: 'x 0.00 credits' })).toBe(true);
+    expect(isFreeModelMetadata({ description: '\t'.repeat(50_000) })).toBe(false);
     expect(isFreeModelMetadata({ _meta: { credits: 0 } })).toBe(true);
     expect(isFreeModelMetadata(paidFixture)).toBe(false);
     expect(isFreeModelMetadata({ _meta: { credits: 0.03 } })).toBe(false);

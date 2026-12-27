@@ -42,7 +42,7 @@ const DEEPSEEK_V_RE = /^deepseek-v(\d+(?:\.\d+)?)(?:-(flash|chat|reasoner))?$/i;
 const HY_MODEL_RE = /^hy(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
 const HUNYUAN_MODEL_RE = /^hunyuan[-_]?(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
 const FREE_MODEL_ID_SUFFIX_RE = /[-_:]free$/i;
-const CREDITS_COST_RE = /(?:^|[\s(])x?\s*(\d+(?:\.\d+)?)\s*credits?(?:$|[\s),.;])/i;
+const CREDITS_COST_RE = /(?:^|[\s(])(?:x[ \t]*)?(\d+(?:\.\d+)?)[ \t]*credits?(?:$|[\s),.;])/i;
 const HAS_FREE_LABEL_RE = /(?:^|[\s\-_:(/[（])free(?:$|[\s\-_:)/\]）])|免费/i;
 
 function titleWord(word: string): string {
