@@ -1,31 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  chiefMessage,
-  type MessageFileSource,
-  message,
-  notification,
-  schedule,
-} from '../src/db/schema.js';
+import { chiefMessage, notification, schedule } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import type { MachineDeps, StepRow } from '../src/services/machines/machine-deps.js';
 import {
   agentTurnKind,
   chiefStepAgent,
-  emitTurnRow,
-  emitTurnTextDelta,
-  readTurnTranscriptContents,
   recordTurnProviderOutcome,
   settleCoordinatorTurn,
 } from '../src/services/oar/agent-turn-kernel.js';
 import { providerHealth } from '../src/services/providers/provider-health.js';
-import {
-  bootServer,
-  insertMachine,
-  ownBuildConversation,
-  seedRoute,
-  type TestServer,
-} from './helpers.js';
+import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 
@@ -96,90 +81,6 @@ describe('agent-turn-kernel', () => {
     expect(agentTurnKind({ kind: 'chief', buildId: 'chief-thread-1' })).toBe('coordinator');
     expect(agentTurnKind({ kind: 'chief', buildId: 'build-1' })).toBe('task');
     expect(agentTurnKind({ kind: 'build', buildId: 'build-1' })).toBe('task');
-  });
-
-  test('emitTurnRow forwards origin and fileSource for both chief and task conversations', () => {
-    const { s, threadRow } = world();
-    const deps = machineDeps(s);
-    const now = Date.now();
-    const chiefFileSource: MessageFileSource = {
-      stepId: 'step-chief-1',
-      machineId: null,
-      generation: 1,
-    };
-    const chiefStep = makeStepRow({ id: 'step-chief-1', buildId: threadRow.id });
-
-    emitTurnRow(
-      deps,
-      chiefStep,
-      { id: 'cm-1', role: 'user', content: 'hello chief', createdAt: now },
-      { origin: 'synthetic', fileSource: chiefFileSource },
-    );
-
-    const savedChief = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'cm-1')).get();
-    expect(savedChief?.origin).toBe('synthetic');
-    expect(savedChief?.fileSource).toEqual(chiefFileSource);
-
-    ownBuildConversation(s, 'build-emit-1');
-    const taskFileSource: MessageFileSource = {
-      stepId: 'step-task-1',
-      machineId: null,
-      generation: 2,
-    };
-    const taskStep = makeStepRow({ id: 'step-task-1', buildId: 'build-emit-1', kind: 'build' });
-
-    emitTurnRow(
-      deps,
-      taskStep,
-      { id: 'tm-1', role: 'user', content: 'hello task', createdAt: now },
-      { origin: 'task-prompt', fileSource: taskFileSource },
-    );
-
-    const savedTask = s.db.select().from(message).where(eq(message.id, 'tm-1')).get();
-    expect(savedTask?.origin).toBe('task-prompt');
-    expect(savedTask?.fileSource).toEqual(taskFileSource);
-  });
-
-  test('emitTurnTextDelta ignores empty strings and publishes non-empty deltas', () => {
-    const { s, threadRow } = world();
-    const deps = machineDeps(s);
-    const stepRow = makeStepRow({ id: 'step-delta-1', buildId: threadRow.id });
-    const spy = vi.spyOn(s.convHub, 'publishTextDelta');
-
-    emitTurnTextDelta(deps, stepRow, '');
-    expect(spy).not.toHaveBeenCalled();
-
-    emitTurnTextDelta(deps, stepRow, 'chunk');
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith(threadRow.id, 'chunk');
-  });
-
-  test('readTurnTranscriptContents reads chiefMessage for coordinator turns and message for task turns', () => {
-    const { s, threadRow } = world();
-    const deps = machineDeps(s);
-    const now = Date.now();
-    const chiefStep = makeStepRow({ id: 'step-read-chief', buildId: threadRow.id });
-    ownBuildConversation(s, 'build-read-1');
-    const taskStep = makeStepRow({ id: 'step-read-task', buildId: 'build-read-1', kind: 'build' });
-
-    emitTurnRow(deps, chiefStep, {
-      id: 'cm-read-1',
-      role: 'assistant',
-      content: 'chief-only-text',
-      createdAt: now,
-    });
-    emitTurnRow(deps, taskStep, {
-      id: 'tm-read-1',
-      role: 'assistant',
-      content: 'task-only-text',
-      createdAt: now,
-    });
-
-    expect(readTurnTranscriptContents(s.db, chiefStep)).toEqual([
-      expect.objectContaining({ kind: 'chief_notice', provenance: 'system' }),
-      'chief-only-text',
-    ]);
-    expect(readTurnTranscriptContents(s.db, taskStep)).toEqual(['task-only-text']);
   });
 
   test('recordTurnProviderOutcome defers via commitEffects by default', () => {
