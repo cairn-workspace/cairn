@@ -58,6 +58,7 @@ test('the app trusts one updater source with the release public key and an icon 
   assert.match(config.updater.url, /\/releases\/download\/nsh-[a-z0-9-]+\/latest\.json$/);
   assert.equal(config.icon.macos, 'assets/icon.png');
   assert.equal(config.icon.windows, 'assets/icon.png');
+  assert.equal(config.icon.linux, 'assets/icon.png');
 });
 
 test('the retired desktop-host updater chain is gone', () => {
