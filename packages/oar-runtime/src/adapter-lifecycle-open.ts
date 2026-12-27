@@ -101,7 +101,7 @@ export async function openAndBindAdapterLifecycle(params: {
     (useBuiltInRuntime &&
       resolvedInput.disallowedTools === undefined &&
       effectiveDisallowed !== undefined);
-  const effectiveAppendSystemPrompt = ownedPromptGuidanceForRuntime(
+  const ownedPromptGuidance = ownedPromptGuidanceForRuntime(
     runtime,
     resolvedInput.appendSystemPrompt,
     useBuiltInRuntime,
@@ -110,9 +110,7 @@ export async function openAndBindAdapterLifecycle(params: {
   const sessionOptions = oarWorkerSessionOptions(
     {
       ...resolvedWithoutDisallowed,
-      ...(effectiveAppendSystemPrompt !== undefined
-        ? { appendSystemPrompt: effectiveAppendSystemPrompt }
-        : {}),
+      ...(ownedPromptGuidance !== undefined ? { ownedPromptGuidance } : {}),
       ...(effectiveDisallowed !== undefined ? { disallowedTools: effectiveDisallowed } : {}),
       runtime,
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),

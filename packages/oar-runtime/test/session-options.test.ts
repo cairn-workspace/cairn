@@ -113,4 +113,16 @@ describe('oarWorkerSessionOptions', () => {
     expect(opts.retainedBytes).toBe(4096);
     expect(opts.telemetry).toEqual({ onOpenStep });
   });
+
+  test('prefers ownedPromptGuidance over appendSystemPrompt when provided', () => {
+    const opts = oarWorkerSessionOptions(
+      {
+        cwd: '/tmp/ws',
+        appendSystemPrompt: 'base context',
+        ownedPromptGuidance: 'base context\n\nUse Cairn outputs.',
+      },
+      undefined,
+    );
+    expect(opts.appendSystemPrompt).toBe('base context\n\nUse Cairn outputs.');
+  });
 });
