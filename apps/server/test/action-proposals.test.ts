@@ -129,9 +129,8 @@ describe('action proposals', () => {
     const names = testCoordinatorMcpTools(s, { threadId: 'thread-a', projectId: 'project-a' }).map(
       (tool) => tool.name,
     );
-    expect(names).toEqual(
-      expect.arrayContaining(['archive_project', 'unarchive_project', 'delete_project']),
-    );
+    expect(names).toEqual(expect.arrayContaining(['archive_project', 'delete_project']));
+    expect(names).not.toContain('unarchive_project');
     const proposed = (await testCoordinatorMcpTool(s, 'delete_project', {
       threadId: 'thread-a',
       projectId: 'project-a',

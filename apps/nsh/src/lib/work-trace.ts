@@ -242,14 +242,16 @@ function tool(
     a.path = str(obj(diff.value ?? diff).path);
   }
   const serverLabel = server ? formatMcpServer(server) : undefined;
-  const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name);
-  let s = existing ?? (ref ? calls.get(ref) : undefined);
+  const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name, a);
+  const prev = existing ?? (ref ? calls.get(ref) : undefined);
+  let s = prev;
   if (!s) {
     s = { key: ref || key, kind: "tool", ...called, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "" };
     steps.push(s);
     if (ref) calls.set(ref, s);
   }
-  if (name) {
+  const hasInput = Object.keys(a).length > 0;
+  if (name && (!prev || hasInput || !s.tool || s.tool === "unnamed")) {
     s.tool = called.tool;
     s.title = called.title;
     s.icon = called.icon;

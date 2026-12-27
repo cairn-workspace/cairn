@@ -148,10 +148,16 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
     {
       name: TOOL_NAMES.watchUrl,
       description:
-        'Create a one-shot webhook inbox URL backed by Cairn webhook schedules. Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this Coordinator thread (or targetThreadId/todoId) wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
+        'Create a one-shot webhook inbox URL backed by Cairn webhook schedules, or pass cancel with an active watch id to cancel it so future POSTs are rejected with 401 and never wake. When creating, returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this Coordinator thread (or targetThreadId/todoId) wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
       inputSchema: {
         type: 'object',
         properties: {
+          cancel: {
+            type: 'string',
+            minLength: 1,
+            description:
+              'Active watch id returned by watch_url to cancel so future POSTs are rejected with 401 and never wake.',
+          },
           note: {
             type: 'string',
             description: 'Optional follow-up note delivered when the webhook fires or times out.',
@@ -174,6 +180,22 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
         additionalProperties: false,
       },
       invoke: async (args) => {
+        if (args.cancel !== undefined) {
+          const watchId = str(args, 'cancel') ?? '';
+          const todoId = str(args, 'todoId');
+          const targetThreadId = str(args, 'targetThreadId');
+          return cancelWatchUrl(
+            { ...scheduleDeps(), user: resolveCoordinatorUser(deps) },
+            {
+              teamId: deps.teamId,
+              watchId,
+              ...(todoId !== undefined ? { todoId } : {}),
+              ...(todoId === undefined && targetThreadId !== undefined
+                ? { chiefThreadId: targetThreadId }
+                : {}),
+            },
+          );
+        }
         const note = str(args, 'note');
         const timeoutSeconds = num(args, 'timeoutSeconds');
         const filter =
@@ -186,41 +208,6 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
           ...(filter !== undefined ? { filter } : {}),
           ...targetFor(args),
         });
-      },
-    },
-    {
-      name: TOOL_NAMES.unwatchUrl,
-      description:
-        'Cancel an active watch_url webhook inbox by watchId so future POSTs are rejected with 401 and never wake.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          watchId: {
-            type: 'string',
-            minLength: 1,
-            description: 'The id returned by watch_url.',
-          },
-          targetThreadId: { type: 'string' },
-          todoId: { type: 'string' },
-        },
-        required: ['watchId'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const watchId = str(args, 'watchId') ?? '';
-        const todoId = str(args, 'todoId');
-        const targetThreadId = str(args, 'targetThreadId');
-        return cancelWatchUrl(
-          { ...scheduleDeps(), user: resolveCoordinatorUser(deps) },
-          {
-            teamId: deps.teamId,
-            watchId,
-            ...(todoId !== undefined ? { todoId } : {}),
-            ...(todoId === undefined && targetThreadId !== undefined
-              ? { chiefThreadId: targetThreadId }
-              : {}),
-          },
-        );
       },
     },
   ];

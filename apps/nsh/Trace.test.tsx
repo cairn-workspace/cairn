@@ -520,3 +520,91 @@ test("every tool Cairn has reads as words in both languages", () => {
   expect(activityLabel({ phase: "tool", tool: "open_thread" }, "zh")).toBe("新建对话");
   expect(activityLabel({ phase: "tool", tool: "ask_user" }, "zh")).toBe("");
 });
+
+test("consolidated archive_tasks restore and watch_url cancel keep undo wording and legacy names (#7476)", () => {
+  expect(describeTool("archive_tasks", { todoIds: ["t1"] })).toEqual({
+    tool: "archiveTasks",
+    title: "Archive Tasks",
+    icon: "git-branch",
+  });
+  expect(describeTool("archive_tasks", { todoIds: ["t1"], restore: true })).toEqual({
+    tool: "restoreTasks",
+    title: "Restore Tasks",
+    icon: "git-branch",
+  });
+  expect(toolTitle(describeTool("archive_tasks", { todoIds: ["t1"], restore: true }), "zh")).toBe("恢复任务");
+  expect(describeTool("unarchive_tasks")).toEqual({
+    tool: "restoreTasks",
+    title: "Restore Tasks",
+    icon: "git-branch",
+  });
+
+  expect(describeTool("watch_url", { note: "ping" })).toEqual({
+    tool: "watchPage",
+    title: "Watch Web Page",
+    icon: "globe",
+  });
+  expect(describeTool("watch_url", { cancel: "watch-1" })).toEqual({
+    tool: "unwatchPage",
+    title: "Stop Watching Web Page",
+    icon: "globe",
+  });
+  expect(toolTitle(describeTool("watch_url", { cancel: "watch-1" }), "zh")).toBe("取消关注网页");
+  expect(describeTool("unwatch_url")).toEqual({
+    tool: "unwatchPage",
+    title: "Stop Watching Web Page",
+    icon: "globe",
+  });
+
+  const trace = groupOarRecords([
+    {
+      globalSeq: 1,
+      kind: "tool",
+      createdAt: 1000,
+      payload: {
+        type: "tool_call",
+        callId: "c-restore",
+        name: "mcp__cairn__archive_tasks",
+        input: { todoIds: ["t1"], restore: true },
+      },
+    },
+    {
+      globalSeq: 2,
+      kind: "tool",
+      createdAt: 1100,
+      payload: {
+        type: "tool_result",
+        callId: "c-restore",
+        name: "mcp__cairn__archive_tasks",
+        output: { ok: true, unarchived: [{ id: "t1" }], missing: [] },
+      },
+    },
+    {
+      globalSeq: 3,
+      kind: "tool",
+      createdAt: 1200,
+      payload: {
+        type: "tool_call",
+        callId: "c-unwatch",
+        name: "mcp__cairn__watch_url",
+        input: { cancel: "watch-1" },
+      },
+    },
+    {
+      globalSeq: 4,
+      kind: "tool",
+      createdAt: 1300,
+      payload: {
+        type: "tool_result",
+        callId: "c-unwatch",
+        name: "mcp__cairn__watch_url",
+        output: { id: "watch-1", cancelled: true },
+      },
+    },
+  ]);
+  const steps = trace.find((item) => item.kind === "work")?.steps ?? [];
+  expect(steps.map((step) => ({ tool: step.tool, title: step.title }))).toEqual([
+    { tool: "restoreTasks", title: "Restore Tasks" },
+    { tool: "unwatchPage", title: "Stop Watching Web Page" },
+  ]);
+});

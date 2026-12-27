@@ -80,13 +80,15 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
     });
-    expect(COORDINATOR_CORE_TOOL_NAMES).toEqual(
-      expect.arrayContaining(['archive_tasks', 'unarchive_tasks']),
-    );
+    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('archive_tasks');
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('unarchive_tasks');
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('unwatch_url');
+    expect(tools).toHaveLength(30);
+    expect(tools.find((t) => t.name === 'unarchive_tasks')).toBeUndefined();
+    expect(tools.find((t) => t.name === 'unarchive_project')).toBeUndefined();
+    expect(tools.find((t) => t.name === 'unwatch_url')).toBeUndefined();
     const archiveTool = tools.find((t) => t.name === 'archive_tasks');
-    const unarchiveTool = tools.find((t) => t.name === 'unarchive_tasks');
     expect(archiveTool).toBeDefined();
-    expect(unarchiveTool).toBeDefined();
 
     const archRes = (await archiveTool?.invoke({
       todoIds: [t1.id, 'non-existent-id'],
@@ -107,7 +109,7 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       .get();
     expect(stoppedSession?.status).not.toBe('active');
 
-    const unarchRes = (await unarchiveTool?.invoke({ todoIds: [t1.id] })) as {
+    const unarchRes = (await archiveTool?.invoke({ todoIds: [t1.id], restore: true })) as {
       ok: boolean;
       unarchived: Array<{ id: string }>;
       missing: string[];

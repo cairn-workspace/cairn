@@ -252,8 +252,8 @@ function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
 }
 
 const COORDINATOR_ACTION_COPY: Record<string, string> = {
-  archive_project: 'Archive a project. It stays readable and can be unarchived.',
-  unarchive_project: 'Unarchive a project so it can be changed again.',
+  archive_project:
+    'Archive a project (it stays readable), or pass restore: true to unarchive it so it can be changed again.',
   delete_project:
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
   delete_tasks:
@@ -276,6 +276,20 @@ function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSc
       additionalProperties: false,
     };
   }
+  if (name === 'archive_project') {
+    return {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string', description: 'Project id' },
+        restore: {
+          type: 'boolean',
+          description: 'When true, unarchive the project so it can be changed again.',
+        },
+      },
+      required: ['projectId'],
+      additionalProperties: false,
+    };
+  }
   return {
     type: 'object',
     properties: {
@@ -289,7 +303,12 @@ function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSc
 export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   return SLICE1_ACTIONS.flatMap((entry) => {
     const name = entry.toolName;
-    if (name === undefined || !entry.surfaces.includes('coordinator')) return [];
+    if (
+      name === undefined ||
+      name === 'unarchive_project' ||
+      !entry.surfaces.includes('coordinator')
+    )
+      return [];
     const description = COORDINATOR_ACTION_COPY[name];
     if (description === undefined) throw new Error(`no Coordinator MCP copy for ${name}`);
     return [
@@ -314,8 +333,14 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
               ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
             },
             {
-              id: entry.id,
-              input: args,
+              id:
+                name === 'archive_project' && args.restore === true
+                  ? 'project.unarchive'
+                  : entry.id,
+              input:
+                name === 'archive_project'
+                  ? Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'restore'))
+                  : args,
               actor: 'coordinator',
               surface: 'coordinator',
               teamId: deps.teamId,
@@ -586,7 +611,7 @@ export async function handleUnarchiveTodos(
   deps: CoordinatorMcpDeps,
   args: Record<string, unknown>,
 ) {
-  const uniqueIds = normalizeTodoRefs(args, 'unarchive_tasks');
+  const uniqueIds = normalizeTodoRefs(args, 'archive_tasks');
   const archiveDeps = {
     db: deps.db,
     hub: deps.hub ?? new TeamStreamHub(),

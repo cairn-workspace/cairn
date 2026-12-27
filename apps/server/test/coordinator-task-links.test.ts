@@ -161,10 +161,10 @@ describe('Coordinator task reference contract', () => {
     };
     expect(archived.archived[0]?.link).toBe(taskLink(parked.todoId, '稍后再做'));
 
-    const unarchived = (await testCoordinatorMcpTool(s, 'unarchive_tasks', {
+    const unarchived = (await testCoordinatorMcpTool(s, 'archive_tasks', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
-    }).invoke({ todoIds: [parked.todoId] })) as {
+    }).invoke({ todoIds: [parked.todoId], restore: true })) as {
       unarchived: Array<{ id: string; title: string; link?: string }>;
     };
     expect(unarchived.unarchived[0]?.link).toBe(taskLink(parked.todoId, '稍后再做'));

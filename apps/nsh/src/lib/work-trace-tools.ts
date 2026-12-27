@@ -73,11 +73,20 @@ export function describeMcpTool(server: string, toolName: string): DescribedTool
   return { title: `${formatMcpServer(server)} · ${toolName}`, icon: "plug" };
 }
 
-export function describeTool(name: string): DescribedTool {
+function toolIdForCall(trimmed: string, input?: Record<string, unknown>): ToolId | undefined {
+  const base = toolIdOf(trimmed);
+  if (base === "archiveTasks" && input?.restore === true) return "restoreTasks";
+  if (base === "watchPage" && typeof input?.cancel === "string" && input.cancel.trim().length > 0) {
+    return "unwatchPage";
+  }
+  return base;
+}
+
+export function describeTool(name: string, input?: Record<string, unknown>): DescribedTool {
   const trimmed = name.trim().replace(/^mcp__cairn__/i, "");
   const external = parseExternalMcpName(trimmed);
   if (external) return describeMcpTool(external.server, external.tool);
-  const tool = trimmed ? toolIdOf(trimmed) : "unnamed";
+  const tool = trimmed ? toolIdForCall(trimmed, input) : "unnamed";
   if (tool) return { tool, title: toolEntry(tool).en, icon: toolEntry(tool).icon };
   return { title: trimmed, icon: trimmed.startsWith("git") ? "git-branch" : "plug" };
 }

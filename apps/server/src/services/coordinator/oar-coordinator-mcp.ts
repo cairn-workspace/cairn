@@ -103,7 +103,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.inspectTask,
   TOOL_NAMES.listTasks,
   TOOL_NAMES.archiveTodos,
-  TOOL_NAMES.unarchiveTodos,
   TOOL_NAMES.listModels,
   TOOL_NAMES.listMachines,
   TOOL_NAMES.getRuntimeInfo,
@@ -115,7 +114,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.sendLater,
   TOOL_NAMES.subscribePr,
   TOOL_NAMES.watchUrl,
-  TOOL_NAMES.unwatchUrl,
   TOOL_NAMES.attachment,
 ] as const;
 
@@ -327,7 +325,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.archiveTodos,
       description:
-        'Archive todos: stop their active OAR worker sessions, pause their schedules, and move them out of active task lists. Reversible with unarchive_tasks.',
+        'Archive todos (stop their active OAR worker sessions, pause their schedules, and move them out of active task lists), or pass restore: true to bring previously archived todos back into active task lists.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -342,29 +340,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'boolean',
             description: 'Also transition the task phase to closed while archiving.',
           },
-        },
-        required: ['todoIds'],
-        additionalProperties: false,
-      },
-      invoke: (args) => handleArchiveTodos(deps, queryRuntime, args),
-    },
-    {
-      name: TOOL_NAMES.unarchiveTodos,
-      description: 'Restore previously archived todos back into active task lists.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          todoIds: {
-            type: 'array',
-            items: { type: 'string' },
-            minItems: 1,
-            maxItems: 50,
+          restore: {
+            type: 'boolean',
+            description:
+              'When true, restore previously archived todos back into active task lists instead of archiving them.',
           },
         },
         required: ['todoIds'],
         additionalProperties: false,
       },
-      invoke: (args) => handleUnarchiveTodos(deps, args),
+      invoke: (args) =>
+        args.restore === true
+          ? handleUnarchiveTodos(deps, args)
+          : handleArchiveTodos(deps, queryRuntime, args),
     },
     {
       name: TOOL_NAMES.listModels,

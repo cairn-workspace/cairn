@@ -47,11 +47,16 @@ function journals(s: ReturnType<typeof world>) {
   return s.db.select().from(actionJournal).all();
 }
 
-async function chiefAction(s: ReturnType<typeof world>, name: string, projectId: string) {
+async function chiefAction(
+  s: ReturnType<typeof world>,
+  name: string,
+  projectId: string,
+  extra: Record<string, unknown> = {},
+) {
   return (await testCoordinatorMcpTool(s, name, {
     projectId,
     sessionId: 'coord-session-action-registry',
-  }).invoke({ projectId })) as { status: string; journalId?: string; output?: unknown };
+  }).invoke({ projectId, ...extra })) as { status: string; journalId?: string; output?: unknown };
 }
 
 function expectStatus(run: () => void, status: number): void {
@@ -256,7 +261,7 @@ describe('action registry execute', () => {
       output: { projectId: 'project-a' },
     });
     expect(s.db.select().from(projectTable).get()?.archivedAt).toEqual(expect.any(Number));
-    const unarchived = await chiefAction(s, 'unarchive_project', 'project-a');
+    const unarchived = await chiefAction(s, 'archive_project', 'project-a', { restore: true });
     expect(unarchived).toMatchObject({
       status: 'executed',
       output: { projectId: 'project-a', archivedAt: null },

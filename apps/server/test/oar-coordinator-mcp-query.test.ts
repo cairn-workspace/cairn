@@ -30,12 +30,10 @@ describe('oar-coordinator-mcp-query renamed task tools', () => {
     disposables.push(() => s.dispose());
     const tools = testCoordinatorMcpTools(s);
     const archiveTool = tools.find((tool) => tool.name === 'archive_tasks');
-    const unarchiveTool = tools.find((tool) => tool.name === 'unarchive_tasks');
-
     expect(tools.find((tool) => tool.name === 'archive_todos')).toBeUndefined();
     expect(tools.find((tool) => tool.name === 'unarchive_todos')).toBeUndefined();
+    expect(tools.find((tool) => tool.name === 'unarchive_tasks')).toBeUndefined();
     expect(archiveTool).toBeDefined();
-    expect(unarchiveTool).toBeDefined();
 
     const project = seedResearchProject(s.db, s.team.id);
     const todo = createTodo(
@@ -51,14 +49,14 @@ describe('oar-coordinator-mcp-query renamed task tools', () => {
     );
 
     await expect(archiveTool?.invoke({})).rejects.toThrow(/archive_tasks/);
-    await expect(unarchiveTool?.invoke({})).rejects.toThrow(/unarchive_tasks/);
+    await expect(archiveTool?.invoke({ restore: true })).rejects.toThrow(/archive_tasks/);
 
     const archived = (await archiveTool?.invoke({ todoIds: [todo.id] })) as {
       archived: Array<{ id: string }>;
     };
     expect(archived.archived.map((item) => item.id)).toEqual([todo.id]);
 
-    const unarchived = (await unarchiveTool?.invoke({ todoIds: [todo.id] })) as {
+    const unarchived = (await archiveTool?.invoke({ todoIds: [todo.id], restore: true })) as {
       unarchived: Array<{ id: string }>;
     };
     expect(unarchived.unarchived.map((item) => item.id)).toEqual([todo.id]);

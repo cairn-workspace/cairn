@@ -65,9 +65,8 @@ describe('archived project blocks MCP archive_tasks/unarchive_tasks and setTodoA
       attachmentsDir: s.dataDir,
     });
     const archiveTool = tools.find((tool) => tool.name === 'archive_tasks');
-    const unarchiveTool = tools.find((tool) => tool.name === 'unarchive_tasks');
     expect(archiveTool).toBeDefined();
-    expect(unarchiveTool).toBeDefined();
+    expect(tools.find((tool) => tool.name === 'unarchive_tasks')).toBeUndefined();
 
     const expectedMsg = `project ${projectId} is archived; unarchive it before changing it`;
 
@@ -81,7 +80,9 @@ describe('archived project blocks MCP archive_tasks/unarchive_tasks and setTodoA
       status: 409,
       message: expectedMsg,
     });
-    await expect(unarchiveTool!.invoke({ todoIds: [closedTodoId] })).rejects.toMatchObject({
+    await expect(
+      archiveTool!.invoke({ todoIds: [closedTodoId], restore: true }),
+    ).rejects.toMatchObject({
       status: 409,
       message: expectedMsg,
     });
