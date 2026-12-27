@@ -1,6 +1,7 @@
 ---
-import { MONITOR, renderAgents, renderCommunity } from '../lib/agents.mjs';
+import { CAIRN_SCREEN, renderAgents, renderCommunity } from '../lib/agents.mjs';
 import { renderPartials, renderProduct } from '../lib/product.mjs';
+import { inkCss } from '../lib/ink.mjs';
 import { manual } from '../lib/manual.mjs';
 import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
@@ -47,7 +48,7 @@ const slots = {
     ]),
   ),
   '<div class="agent-directory"></div>': renderAgents(),
-  '<span class="agent-monitor"></span>': MONITOR,
+  '<span class="agent-monitor"></span>': CAIRN_SCREEN,
   '<span class="agent-community"></span>': renderCommunity(zh),
 };
 const filledTemplate = Object.entries(slots).reduce((page, [slot, html]) => {
@@ -103,6 +104,7 @@ const jsonLd = JSON.stringify({
     <meta name="twitter:image" content={`${site}/img/share-card-en.png`} />
     <CloudflareBeacon />
     <style is:inline set:html={tokens}></style>
+    <style is:inline set:html={inkCss}></style>
     <style is:inline set:html={homeCss}></style>
     <script type="application/ld+json" set:html={jsonLd}></script>
     <script is:inline define:vars={{ lang }}>

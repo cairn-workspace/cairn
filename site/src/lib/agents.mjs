@@ -1,3 +1,5 @@
+import { computer, tick } from './pen.mjs';
+
 export const AGENTS = [
   { id: 'claude', name: 'Claude Code', icon: 'claude-acp', site: 'https://claude.com/product/claude-code' },
   { id: 'codex', name: 'Codex', icon: 'codex-acp', site: 'https://openai.com/codex/' },
@@ -28,15 +30,12 @@ export const COMMUNITY_AGENTS = [
   { id: 'oi', name: 'oi', site: 'https://github.com/egoist/oi' },
 ];
 
-export const MONITOR =
-  '<svg class="case" viewBox="0 0 26 21" shape-rendering="crispEdges" aria-hidden="true"><path class="shell" d="M1 0h24v1h1v15h-1v1H1v-1H0V1h1zM10 17h6v2h-6z"/><path class="glass" d="M2 2h22v12H2z"/><path class="led" d="M22 15h2v1h-2z"/><path class="foot" d="M6 19h14v2H6z"/><path class="typing" d="M4 10h7v1H4zM12 10h4v1h-4zM4 12h4v1H4z"/></svg>';
-const TICK =
-  '<svg class="tick" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true"><path class="tile" d="M1 0h7v1h1v7H8v1H1V8H0V1h1z"/><path class="stroke" d="M2 4h1v1h1v1h1V5h1V4h1V3h1v1H7v1H6v1H5v1H4V6H3V5H2z"/></svg>';
+export const CAIRN_SCREEN = computer(AGENTS.length + 1);
 
 export function renderAgents() {
   const seats = AGENTS.map(
-    ({ name, icon, site }) =>
-      `<li data-name="${name}"><a href="${site}" target="_blank" rel="noopener"><span class="monitor">${MONITOR}<svg aria-hidden="true" class="agent" viewBox="0 0 24 24"><use href="#a-${icon}"/></svg>${TICK}</span>${name}</a></li>`,
+    ({ name, icon, site }, i) =>
+      `<li data-name="${name}"><a href="${site}" target="_blank" rel="noopener"><span class="monitor">${computer(i + 1)}<svg aria-hidden="true" class="agent" viewBox="0 0 24 24"><use href="#a-${icon}"/></svg>${tick(i + 1)}</span>${name}</a></li>`,
   ).join('');
   return `<ul id="catalog">${seats}</ul>`;
 }

@@ -765,7 +765,7 @@ test('both locales share one handwritten agents mark and keep the license in the
   );
 });
 
-test('each feature is one card with one drawing and no nested panels, in light and dark, and none is about the phone', async () => {
+test('each feature is one card with one hand-drawn picture and no nested panels, and none is about the phone', async () => {
   const { renderPartials } = await import('../../site/src/lib/product.mjs');
   const scenes = renderPartials();
   const template = readHome();
@@ -784,21 +784,18 @@ test('each feature is one card with one drawing and no nested panels, in light a
     }
     assert.ok(story.includes(`data-scene="${id}"`), id);
     assert.equal(scenes[id].match(/<div/g).length, 1, id);
-    assert.equal(scenes[id].match(/<img /g).length, 2, id);
-    for (const theme of ['light', 'dark']) {
-      assert.ok(scenes[id].includes(`<img class="for-${theme}" src="/img/${id}-${theme}.webp"`));
-      const file = new URL(`../../site/public/img/${id}-${theme}.webp`, import.meta.url);
-      assert.ok(readFileSync(file).length < 160_000, `${id}-${theme}`);
-    }
+    assert.equal(scenes[id].match(/<svg class="drawing"/g).length, 1, id);
+    assert.doesNotMatch(scenes[id], /<img /, id);
   }
   assert.doesNotMatch(template, /#setup|id="setup"|<iframe|data-config/);
 });
 
-test('the download finale has a canvas and keeps actions outside the decoration', () => {
+test('the download finale is a signed invitation with its actions', () => {
   const html = readHome();
   const at = html.indexOf('wrap start"');
   const finale = html.slice(at, html.indexOf('</section>', at));
-  assert.match(finale, /<canvas [^>]*aria-hidden="true"><\/canvas>/);
+  assert.match(finale, /class="letters signature"/);
+  assert.doesNotMatch(finale, /<canvas/);
   assert.match(finale, /class="downloadPair"/);
   assert.match(finale, /data-install="source"/);
   assert.doesNotMatch(finale, /从自己的电脑开始|Start on your own machine/);
