@@ -7,7 +7,7 @@ import { scrubGitEnv } from '../testing/scrub-git-env.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
 import * as gate from './public-content-gate.mjs';
 
-const { fileViolations, titleViolations } = gate;
+const { fileViolations, pullRequestViolations } = gate;
 
 const uuid = ['12345678', '1234', '4567', '89ab', '123456789abc'].join('-');
 const nanoid = 'AbCdEfGhIjKlMnOpQrSt1';
@@ -566,9 +566,27 @@ test('gate files and legacy eval fixtures contain zero raw or concatenated perso
   }
 });
 
-test('a pull request title is held to the same rules before the queue turns it into a commit', () => {
-  const [hit] = titleViolations(`feat: summarize at ${90 + 10}% ${'quo' + 'ta'} exhaustion`);
+test('a pull request title and description are held to the same rules before the queue turns them into a commit', () => {
+  const [hit] = pullRequestViolations({
+    title: `feat: summarize at ${90 + 10}% ${'quo' + 'ta'} exhaustion`,
+  });
   assert.equal(hit.kind, 'quota/usage');
-  assert.deepEqual(titleViolations('feat: summarize when an account runs out'), []);
-  assert.deepEqual(titleViolations(undefined), []);
+  const body = 'Checked on the phone.\n\nReport: http://192.0.2.7:8080/report/';
+  const piiDigests = [gate.hashPiiCandidate('ip', '192.0.2.7')];
+  const [inBody] = pullRequestViolations({ title: 'fix: phone layout', body }, { piiDigests });
+  assert.equal(inBody.kind, 'personal-pii');
+  assert.equal(inBody.line, 3);
+  assert.match(inBody.path, /description/);
+  assert.deepEqual(
+    pullRequestViolations({ title: 'feat: summarize when an account runs out', body: 'Fixes #1' }),
+    [],
+  );
+  assert.deepEqual(pullRequestViolations(), []);
+});
+
+test('CI hands the scan the description of the pull request, not only its title', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const step = workflow.split('- name: Public content leak scan')[1].split('- name:')[0];
+  assert.match(step, /PR_TITLE: \$\{\{ github\.event\.pull_request\.title \}\}/);
+  assert.match(step, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/);
 });
