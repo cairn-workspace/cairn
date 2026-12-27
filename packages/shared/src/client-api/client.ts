@@ -200,6 +200,10 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
       repos: <T = unknown>(opts?: { teamId?: string; q?: string }) =>
         call<T>('github.repos', opts ?? {}),
     },
+    user: {
+      patchMe: <T = unknown>(body: { locale?: 'zh' | 'en' | null }) =>
+        call<T>('user.patch-me', { body }),
+    },
   };
 }
 
