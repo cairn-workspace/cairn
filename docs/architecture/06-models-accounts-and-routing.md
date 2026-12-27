@@ -39,9 +39,12 @@ flowchart TD
    - Otherwise, eligible runners are ranked by live active worker count.
    - **Warm Project Affinity**: runners whose `capabilities.cachedProjectIds` includes the task's `projectId` are preferred while `warmLoad < WARM_RUNNER_SPILL_LOAD` (`4`) and `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA` (`2`). Beyond either threshold, new tasks spill to the globally least-busy eligible runner.
    - Equal-load ties break in favor of `defaultMachineId`.
-4. **Stage 4 — Account Selection on the Chosen Runner** (`apps/server/src/services/machines/runner-account-eligibility.ts`, `apps/server/src/services/coordinator/coordinator-account.ts`):
-   - Prefers `activeAccountId` whenever `isRunnerVendorAccountUsable` passes for the model's quota group.
-   - On confirmed exhaustion with automatic switching enabled, `resolveNextRunnerVendorAccount` advances circularly through the runner's configured priority order (`(fromIdx + 1) % list.length`), skipping paused or blocked entries.
+4. **Stage 4 — Account Selection on the Chosen Runner** (`apps/server/src/services/machines/runner-account-eligibility.ts`, `apps/server/src/services/coordinator/coordinator-account.ts`, governed by [`docs/ops/account-routing-playbook.md`](../ops/account-routing-playbook.md)):
+   - **Strict non-subscription fence**: automatic rotation applies only to subscription accounts and never spills into metered/PAYG API keys.
+   - **Stickiness (`StaysWhileUsable`) vs opening selection**: bound sessions keep their current account while usable to preserve Prompt Cache. Opening selection (`order` sequential drain or SWRR `weight` with live in-flight session penalty) runs at cold start and on cache-cleared Coordinator `handoff` compaction reopens unless manually pinned.
+   - **Coordinator headroom reserve (`85%`)**: workers soft-yield when an account reaches the reserve threshold and another non-reserved usable spare exists, preserving headroom for interactive Coordinator turns.
+   - **Anti-thrashing & failover**: on confirmed exhaustion with `automaticAccountSwitching` enabled (default-on), failover tracks `triedAccountIds`, caps switches at `MAX_ACCOUNT_SWITCHES_PER_TURN = 2`, enforces a 30-second vendor circuit breaker, isolates holds strictly to `(vendor, quotaGroup)`, and re-validates via CAS so paused or removed accounts are never selected. Post-429 summaries run only on `nextAccount` or a lightweight `compaction` model; Worker 429 rotation unifies onto `handoffOarSession` (with `git diff --stat`), and `warm_idle` sibling sessions switch lazily on the next owner message rather than restarting eagerly.
+   - **Cross-machine shared external identity cooldown**: holds are keyed by `(vendor, normalizedIdentity, quotaGroup)` so exhaustion propagates across runners sharing the same external identity and renewal clears the hold globally.
    - `apps/server/src/services/providers/automatic-account-switch.ts` persists the switch and rolls eligible in-flight sessions over. If every account on that runner is blocked, `apps/server/src/services/providers/quota-wait.ts` parks affected tasks in `building` until the earliest reset timestamp.
 
 ## Exhaustion Usage Recap Architecture
@@ -88,11 +91,12 @@ flowchart LR
 | Routing rules & defaults | `apps/server/src/services/providers/routing-rules.ts`, `routing-defaults.ts`, `model-routing.ts`, `model-fallback.ts`, `model-pick.ts` | Replaces retired legacy Agent routing; binds project/task roles to machines and models |
 | Token usage accounting | `apps/server/src/services/providers/token-usage-cost.ts`, `usage-daily.ts`, `outside-usage.ts` | Records token totals and account attribution for daily usage charts and outside CLI tracking |
 
-## Multi-Account Precedence
+## Multi-Account Precedence & Quota Refresh
 
 1. **Per-runner capability accounts** reported directly by the Runner (preserved by `mergeReportedCapabilities`) take precedence over fallback per-machine `provider_credential_state`.
-2. **Live healing**: Fresh presence heartbeats and probes clear stale limit state so tasks resume without manual database edits.
-3. **Shared dispatch ports**: Coordinator `dispatch_task` shares `quotaWaitDispatchPorts` with `oarWorkerDispatchOf` so both paths make identical routing and waiting decisions.
+2. **Live healing & global cooldown clear**: Fresh presence heartbeats and probes clear stale limit state and shared `(vendor, normalizedIdentity, quotaGroup)` holds globally so tasks resume without manual database edits.
+3. **Refresh modes**: Claude and Codex use passive OAR stream observation plus TTL/backoff refresh; Antigravity uses Paseo-aligned `refresh: "manual"` (no blind 60-minute background polling) with per-account single-flight force refresh and retained-cache error reporting (`docs/tla/runtime/PassiveQuotaRefresh.tla`).
+4. **Shared dispatch ports**: Coordinator `dispatch_task` shares `quotaWaitDispatchPorts` with `oarWorkerDispatchOf` so both paths make identical routing and waiting decisions.
 
 ## Industry Comparison & Best Practices for Cairn
 
@@ -115,8 +119,9 @@ Following the repository reference order (Amp, then Paseo, then Orca; subscripti
 
 ## Known Boundaries & Roadmap
 
-1. **Runner ranking ignores remaining allowance**: `isRunnerEligibleForDispatch` treats account availability as a binary gate (usable vs. blocked), and `pickLeastBusyRunner` ranks eligible runners by warm project affinity, live worker count, and `defaultMachineId`. Accounts drain sequentially in priority order.
+1. **Runner ranking ignores remaining allowance**: `isRunnerEligibleForDispatch` treats account availability as a binary gate (usable vs. blocked), and `pickLeastBusyRunner` ranks eligible runners by warm project affinity, live worker count, and `defaultMachineId`. Weighted SWRR + runner-account co-scoring are tracked in `#7676` and `#7677`.
 2. **Cross-machine hot failover when one runner's accounts exhaust (`#6144`)**: Active worker sessions remain pinned to their workspace runner (`sessionWorkspaceOnRunner`). If Runner A exhausts every local account while Runner B still holds usable accounts, the task parks in `building` rather than migrating mid-flight. Backlog issue `#6144` tracks remote hidden draft relay (`refs/cairn/wip/<sessionId>`) so an exiting or throttled runner can push uncommitted work, a second runner can hydrate it and finish the task, and delivery automatically removes the hidden ref.
+3. **Cross-vendor logical model pools (Phase 2, deferred)**: Routing a logical model across different vendor pools (for example, failing a `sonnet` request from an exhausted `antigravity` pool to `claude`, or `gpt` to `codex`) is explicitly deferred to Phase 2 (`#7674`).
 
 ## Server-Host Accounts
 
@@ -124,6 +129,7 @@ When the server machine also runs local harnesses or signs in through OAuth/devi
 
 ## Related Decisions
 
+- [Account Routing & Quota Playbook](../ops/account-routing-playbook.md)
 - [02. Coordinator, Tasks & Helper Orchestration](./02-coordinator-and-tasks.md)
 - [04. Daemon Runners & Worktree Workspaces](./04-daemon-runners-and-workspaces.md)
 - [11. Agent ADE Architecture Comparison](./11-agent-ade-comparison.md)
