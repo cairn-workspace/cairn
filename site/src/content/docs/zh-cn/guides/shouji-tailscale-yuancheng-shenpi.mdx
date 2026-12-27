@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"用手机通过 Tailscale 访问 Mac 上的 Cairn","step":[{"@type":"HowToStep","name":"开启 MagicDNS 与 HTTPS 证书","text":"在 Tailscale 控制台开启 MagicDNS 和 HTTPS certificates，并确保 Mac 与手机加入同一 tailnet。"},{"@type":"HowToStep","name":"启动 Tailscale Serve","text":"查看 Mac 桌面端菜单栏端口（独立 npx 服务端默认为 8787），执行 tailscale serve --bg http://127.0.0.1:<端口>，勿开 Funnel。"},{"@type":"HowToStep","name":"手机端一次性配对登录","text":"在 Cairn 设置 -> 远程访问生成一次性配对码，在手机浏览器打开 HTTPS 地址完成配对。"}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"用手机通过 Tailscale 访问 Mac 上的 Cairn","step":[{"@type":"HowToStep","name":"开启 MagicDNS 与 HTTPS 证书","text":"在 Tailscale 控制台开启 MagicDNS 和 HTTPS certificates，并确保 Mac 与手机加入同一 tailnet。"},{"@type":"HowToStep","name":"启动 Tailscale Serve","text":"查看 Mac 桌面端菜单栏端口（独立 npx 服务端默认为 8787），执行 tailscale serve --bg http://127.0.0.1:<端口>，勿开 Funnel。"},{"@type":"HowToStep","name":"手机端一次性配对登录","text":"在 Cairn 设置 -> 远程访问生成一次性配对码，在 iPhone 上打开原生 Cairn 客户端并填入 HTTPS 地址完成配对。"}]}'
 ---
 
 出门在外想用手机查看 Mac 上正在跑的编码任务并审批合并，只需在服务端前挂一层 **Tailscale Serve**。全程不暴露任何公网端口、不用配置路由器端口映射，Tailscale 负责私网 HTTPS 加密传输，Cairn 仍会校验一次性设备配对码与 `HttpOnly` 会话 Cookie。
@@ -38,10 +38,10 @@ tailscale serve status
 
 不要直接写死 `:8787` 而忽略菜单栏端口。切勿使用 `tailscale funnel`（它会把地址公开到公网）。
 
-## 第三步：在手机配对并开启 Web 推送
+## 第三步：在手机配对原生客户端
 
 1. 在电脑的 Cairn owner 会话中进入 **设置 → 远程访问** 生成一次性配对码。
-2. 手机打开 Serve 打印的 `https://<机器名>.<tailnet>.ts.net/app`，输入配对码并命名设备。
+2. 在 iPhone 上打开原生 Cairn 客户端，填入 Serve 打印的 `https://<机器名>.<tailnet>.ts.net`，输入配对码并命名设备。
 3. iPhone 用户可通过 [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) 侧载原生 Cairn 客户端（首次用 `iloader` 插线安装并开启 **开发者模式** 重启一次，后续用 `LocalDevVPN` 无线续签）；实时推送提醒建议走微信或 Slack。若手机丢失，务必在电脑端 **设置 → 远程访问** 立即吊销该设备（详见 [安装文档](/zh-cn/docs/install/)）。
 
 由 AI 基于 Cairn 源码撰写，2026-11-27 对照 desktop-v0.1.790 核对。

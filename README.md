@@ -4,7 +4,7 @@
     <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
   </picture>
 
-  <p>The open-source personal workspace for coding agents.</p>
+  <p>One assistant. All your agents.</p>
 
   <p>
     <a href="https://cairne.org"><b>Website</b></a> ·
@@ -17,14 +17,14 @@
   <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
-    <img alt="Cairn native macOS desktop app showing Coordinator chat, active tasks, and the right-hand details panel" src="docs/assets/readme/hero-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-en-dark.webp">
+    <img alt="Cairn native macOS desktop app in English showing Coordinator chat with inline charts and cards, parallel tasks, and the right-hand Tasks panel" src="docs/assets/readme/hero-en-light.webp" width="100%">
   </picture>
 </div>
 
 <br>
 
-Cairn coordinates your coding agents across the hardware and AI subscriptions you already own. You talk to one **Coordinator**; it delegates work into isolated task threads, runs on your **Mac, Windows PC, or Linux server**, remembers what you correct, and stops to ask before anything irreversible.
+Talk to one assistant instead of switching between coding agents and accounts. Cairn is open source, and that assistant is the **Coordinator**: describe the outcome, and it splits the work into isolated tasks for the agents you already use. They run on your own **Mac, Windows PC, or Linux server**, with the AI subscriptions you already pay for. It stops to ask only when you need to decide, or before anything irreversible.
 
 ## Install
 
@@ -95,25 +95,19 @@ See [docs/getting-started.md](./docs/getting-started.md) for Linux service setup
 
 | Capability | What it means day to day |
 |---|---|
-| **Compounding memory** | A correction worth keeping becomes memory the Coordinator brings back when it matters, and a failed run writes its lessons into the next attempt. <!-- claim: memory --> |
-| **Repeat mistakes become checks** | The second time you correct the same thing, the Coordinator points at the saved rule and offers to add a repository check as a task. It never installs one unasked. <!-- claim: repeat-check --> |
-| **Research, then build** | Before it changes anything, a thread reads how strong open-source projects solved the problem, then decides the implementation details itself. <!-- claim: research-first --> |
-| **Your machines, your subscriptions** | One Runner per machine executes threads in isolated git worktrees using your existing ChatGPT / Codex, Claude Code, OpenCode, Devin, Antigravity, Pi, or API key. Cairn resells no compute, and code and credentials stay on your hardware. <!-- claim: own-machines --> |
+| **One assistant to talk to** | Say what you want once. The Coordinator splits it into tasks and picks the agent for each. Routine choices stay with it, and only real decisions come back to you. <!-- claim: one-assistant --> |
 | **Approval gates** | Merges, external sends, deletions, and credential changes wait for your explicit yes. <!-- claim: irreversible-approval --> |
+| **Your machines, your subscriptions** | One Runner per machine executes threads in isolated git worktrees using your existing ChatGPT / Codex, Claude Code, OpenCode, Devin, Antigravity, Pi, or API key. Cairn resells no compute, and code and credentials stay on your hardware. <!-- claim: own-machines --> |
+| **Research, then build** | Before it changes anything, a thread reads how strong open-source projects solved the problem, then decides the implementation details itself. <!-- claim: research-first --> |
 
-> **What ships today vs. planned:** Memory, repeat-mistake check proposals, retry lessons, multi-machine runners, and approval gates ship today. Non-repository personal projects such as mail, calendar, and job search are planned and not available yet.
+> **What ships today vs. planned:** Delegating to multiple agents, multi-machine runners, and approval gates ship today. Non-repository personal projects such as mail, calendar, and job search are planned and not available yet.
 
 ## How Cairn Works
 
 1. **Describe the outcome.** Ask the Coordinator in plain language from your desktop, WeChat, or Slack.
 2. **Isolated execution.** Each task runs in its own git worktree on an online Runner — never colliding with the branch you are editing.
 3. **Only real decisions reach you.** Routine choices stay with the agent. Anything irreversible comes back as one clear question.
-
-| Signal | What Cairn does |
-|---|---|
-| **Correct once** | Saves the lesson to memory and recalls it in relevant future work |
-| **Correct twice** | Points to the saved rule and proposes adding a repository check |
-| **Run fails** | Injects the failure lesson into the retry context |
+4. **Correct it once.** You won't have to say it again.
 
 ## Architecture
 

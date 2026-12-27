@@ -110,15 +110,9 @@ test('a long output keeps its beginning and its end', () => {
 test('what users receive comes first, and a workflow red for three days moves up one level', () => {
   const first = { created_at: '2026-12-20T00:00:00Z' };
   const after = (days) => Date.parse(first.created_at) + days * 24 * 60 * 60 * 1000;
-  assert.equal(priorityOf('site-deploy', first, after(0)), 'p0');
-  assert.equal(priorityOf('OAR drift', first, after(2.9)), 'p2');
-  assert.equal(priorityOf('OAR drift', first, after(3)), 'p1');
-  assert.equal(priorityOf('site-deploy', first, after(30)), 'p0');
-  assert.deepEqual(labelsOf('p1', ['p2', 'main-red', 'by:codex']).sort(), [
-    'bug',
-    'by:codex',
-    'main-red',
-    'p1',
-    'ready-for-agent',
-  ]);
+  assert.equal(priorityOf('site-deploy', first, after(0)), 'P0');
+  assert.equal(priorityOf('OAR drift', first, after(2.9)), 'P2');
+  assert.equal(priorityOf('OAR drift', first, after(3)), 'P1');
+  assert.equal(priorityOf('site-deploy', first, after(30)), 'P0');
+  assert.deepEqual(labelsOf(['main-red', 'by:codex']), ['main-red', 'by:codex', 'ready-for-agent']);
 });

@@ -32,7 +32,7 @@ import {
   connectionError,
   getAppVersionInfo,
   hostConfig,
-  hostTrayState,
+  localRunnerState,
   leaveOccupiedServer,
   loadUnlockStatus,
   localHostBridgeActive,
@@ -296,7 +296,7 @@ export function GeneralSection() {
     return t("settings.unlock.unsaved");
   };
   const localRunnerChecked = () => {
-    const state = hostTrayState()?.runner;
+    const state = localRunnerState();
     return state === "on" || state === "starting";
   };
   const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
@@ -508,7 +508,7 @@ export function GeneralSection() {
             <If when={localRunnerManaged()}>
               <SettingsRow
                 label={t("settings.local.runnerLabel")}
-                description={t("settings.local.runnerDesc", { state: runnerStateLabel(hostTrayState()?.runner) })}
+                description={t("settings.local.runnerDesc", { state: runnerStateLabel(localRunnerState()) })}
               >
                 <ToggleSwitch
                   testID="local-runner-toggle"

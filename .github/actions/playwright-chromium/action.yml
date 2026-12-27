@@ -19,14 +19,28 @@ runs:
         echo "browser-key=playwright-chromium-${ImageOS:-unknown}-${ImageVersion:-unknown}-${pw_ver}" >> "$GITHUB_OUTPUT"
 
     - name: Restore system packages
-      if: ${{ inputs.use-cache == 'true' }}
+      if: ${{ inputs.use-cache == 'true' && github.ref != 'refs/heads/main' }}
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cache/playwright-debs
+        key: ${{ steps.key.outputs.key }}
+
+    - name: Restore and save system packages
+      if: ${{ inputs.use-cache == 'true' && github.ref == 'refs/heads/main' }}
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ~/.cache/playwright-debs
         key: ${{ steps.key.outputs.key }}
 
     - name: Restore Playwright chromium cache
-      if: ${{ inputs.use-cache == 'true' }}
+      if: ${{ inputs.use-cache == 'true' && github.ref != 'refs/heads/main' }}
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.key.outputs.browser-key }}
+
+    - name: Restore and save Playwright chromium cache
+      if: ${{ inputs.use-cache == 'true' && github.ref == 'refs/heads/main' }}
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: ~/.cache/ms-playwright

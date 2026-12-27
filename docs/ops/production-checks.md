@@ -1,51 +1,30 @@
-# Production checks
+# Checks on a running product
 
-The hosted server auto-deployment on `tw-dev` (`cairn-self-deploy.timer` / `deploy-watch.sh` / `deploy-self.sh`) is retired; the owner runs Cairn in Docker instead. Do not wait for automatic host deployments after merging to `main`.
+CI proves the code. These checks prove that the product works once it runs, with a real server, Runner and model. There is no shared production server: people run Cairn from the app or from the Docker image, so every check here starts its own stack.
 
-Run verification commands from an up-to-date worktree (`git fetch origin main && git worktree add --detach <dir> origin/main`), never from a long-lived checkout: `agent-passage.mjs` exits 2 without a verdict when `scripts/ops` is behind `origin/main`.
+## After a change lands
 
-Commands that write run on an isolated stack in a worktree at the landed SHA:
+Use a worktree at the landed commit (`git fetch origin main && git worktree add --detach <dir> origin/main`). `agent-passage.mjs` exits 2 without a verdict when `scripts/ops` is behind `origin/main`.
 
 ```sh
 node scripts/ops/verify/agent-passage.mjs top-journeys --target local --own-stack --live --out <dir>
 ```
 
-## Nightly real-model smoke
+For a change in the app, use the state you changed once in a build that contains the commit (`docs/ops/verify-stack.md`).
 
-The Linux daemon host can run one real Claude Code smoke check each night through `cairn-real-smoke.timer`. Configure `CAIRN_REPO` in `~/.config/cairn/real-smoke.env`, install the units from `infra/systemd/`, then inspect the result with:
+## Real-model smoke check every night
+
+A Linux computer with a Runner can run one real Claude Code check each night through `cairn-real-smoke.timer`. Set `CAIRN_REPO` in `~/.config/cairn/real-smoke.env`, install the units from `infra/systemd/`, then read the result:
 
 ```sh
-node "$CAIRN_REPO/scripts/ops/check-real-smoke.mjs"
+node "$CAIRN_REPO/scripts/ops/verify/check-real-smoke.mjs"
 ```
 
-A fresh successful smoke writes `$CAIRN_HOME/smoke.json`; missing, stale, malformed or failed records make the checker exit nonzero.
+A successful run writes `$CAIRN_HOME/smoke.json`. A missing, old, malformed or failed record makes the command exit nonzero.
 
-## What each production command does
+## Access tokens of a server
 
-| Command | What the agent gets | What stays on the server host |
-|---|---|---|
-| `health --target prod [--expect-sha <sha> [--wait-deploy]]` | Deployed SHA, runner SHA, Coordinator tools and runner connectivity as `PASS/FAIL` checks ending in `RESULT PASS/FAIL`; `--wait-deploy` re-checks every 60s until the SHA is deployed and its deploy record is written, and the exit code is the verdict | Everything; it only reads |
-| `api --target prod GET <path>` | `{status, data}` as redacted JSON; exit 1 on HTTP 4xx/5xx | The owner token, read per request and sent as `Authorization` to `127.0.0.1:8787` |
-
-Both run through `ssh -o BatchMode=yes tw-dev` (or locally when `AGENT_PASSAGE_PROD_LOCAL=1` or the short hostname is `tw-dev`). `AGENT_PASSAGE_SSH_HOST` and `AGENT_PASSAGE_PROD_PORT` override the defaults.
-
-## Never read the token file
-
-Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `grep`, `head`, `tail`, `cut`, `scp`, `cp`, `rsync` or `readFileSync` against it, and do not paste a `Bearer` value or a `cairn_auth` cookie into a script, a log or a report. The only supported reader is `scripts/ops/verify/agent-passage.mjs` itself.
-
-## Failures the agent sees
-
-| Situation | Output | What to do |
-|---|---|---|
-| A write or journey command aimed at prod | `--target prod is read-only: ...` | Run it with `--target local --own-stack` in a worktree at the landed SHA |
-| Token file missing or empty on the server host | `owner token file is missing or empty on the server host` | Check `~/.cairn-server/token` on the server host as the owner; do not copy it |
-| Remote command fails | Redacted stderr; `Authorization`, `Cookie` and `Bearer` values are masked | Fix the remote condition; do not re-run with the token in the command |
-| A `GET` returns 4xx/5xx | `{status, data}` with exit 1 | Report the API problem, not the credential |
-| A runner is behind the latest release for under 45 minutes | `PENDING runner-current:<name>` / `PENDING runner-sha-match`, `RESULT PENDING`, exit 0 | Runners self-update within the window (measured p95 31 min); `--wait-deploy` re-checks until it clears, and past 45 minutes the check FAILs and names the lag |
-| A runner is offline and behind the latest release | `PASS runner-current:<name>` with `(offline)` | An offline machine cannot update; it updates on its next connection, and the check applies again from then |
-| The deployed SHA lacks the landed commit | `health` fails `prod-deploy-sha` | Wait for `desktop-release` / the deploy, then check again |
-
-Keep verification output in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
+`~/.cairn-server/token` opens the owner's server. Only `scripts/ops/verify/agent-passage.mjs` reads it. Keep it, `Bearer` values and `cairn_auth` cookies out of commands, scripts, logs and reports.
 
 ## Gate 2 resilience real-run check (isolated stack only)
 
@@ -56,8 +35,10 @@ node scripts/ops/verify/gate2-real-run.mjs --out /tmp/gate2-logs
 node scripts/ops/verify/gate2-real-run.mjs --audit-only --home /tmp/cairn-isolated-home
 ```
 
+Keep the output of every check in the gitignored evidence directory, never in the repository.
+
 ## Related
 
-- Agent-passage commands: `scripts/testing/verify-cairn/features/agent-passages.md`.
-- Verification as part of landing: `docs/ops/landing.md`.
-- Local isolated stacks: `docs/ops/verify-stack.md`.
+- Commands of `agent-passage.mjs`: `scripts/testing/verify-cairn/features/agent-passages.md`.
+- How code lands: `docs/ops/landing.md`.
+- The isolated stack: `docs/ops/verify-stack.md`.

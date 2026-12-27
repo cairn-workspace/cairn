@@ -37,7 +37,7 @@ flowchart LR
 
 ## Operator Incident Triage
 
-1. **Check live health first**: Run `node scripts/ops/verify/agent-passage.mjs health --target prod` (see `docs/ops/production-checks.md`) to compare deployed SHA, runner versions, disk free space, and coordinator tools.
+1. **Check live health first**: Run `cairn status` against the affected server, and look at its computers in the app: which are online, and which version each one runs.
 2. **Isolate control-plane vs runner**: Verify whether failures affect all projects (control plane / SQLite / provider outage) or one machine (`machine_presence`, `runner_disk_low`, `runner_memory_low`).
 3. **Never bypass fencing invariants**: Do not force-merge around `head-moved`, do not delete active worktrees while a step holds a live `runEpoch`, and do not edit production SQLite directly outside backup/restore procedures (`docs/ops/database-backup.md`).
 4. **Verify after recovery**: Confirm stranded tasks exit `parked_offline` / `rate_limited`, confirm no negative-control regressions in `docs/tla/`, and record permanent guardrails as tests or CI gates.

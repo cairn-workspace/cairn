@@ -515,4 +515,23 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
         ['q', input.q === undefined ? undefined : String(input.q)],
       ]),
   },
+  {
+    id: 'search.query',
+    domain: 'search',
+    action: 'query',
+    method: 'GET',
+    routeTemplate: '/api/search',
+    summary: 'Search tasks, projects, and message text across the workspace.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
+    params: {
+      q: {
+        in: 'query',
+        type: 'string',
+        required: true,
+        cliFlag: 'query',
+        description: 'Search query text',
+      },
+    },
+    buildPath: (input) => appendQuery('/api/search', [['q', String(input.q ?? '')]]),
+  },
 ];

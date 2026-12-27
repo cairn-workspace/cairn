@@ -9,6 +9,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   type FollowupState,
+  message,
   oarSessionFollowup,
   PENDING_FOLLOWUP_STATES,
 } from '../../db/schema.js';
@@ -730,44 +731,64 @@ function followupUserRecordExists(
     );
 }
 
-function followupUserRecordBatch(followup: FollowupRow) {
+function isCoordinatorFollowup(
+  db: Db | undefined,
+  sessionId: string,
+  followup: FollowupRow,
+): boolean {
+  if (followup.clientMessageId?.startsWith('steer-followup-')) return true;
+  if (!db || !followup.clientMessageId) return false;
+  const row = db
+    .select({ origin: message.origin })
+    .from(message)
+    .where(
+      and(
+        eq(message.conversationId, sessionId),
+        eq(message.clientMessageId, followup.clientMessageId),
+      ),
+    )
+    .get();
+  return row?.origin === 'synthetic' || row?.origin === 'task-prompt';
+}
+
+function followupUserRecordBatch(followup: FollowupRow, coordinatorOrigin: boolean) {
   return [
     {
       kind: 'user' as const,
       payload: {
         text: followup.text,
         ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
-        ...(followup.clientMessageId?.startsWith('steer-followup-')
-          ? { origin: 'coordinator' as const }
-          : {}),
+        ...(coordinatorOrigin ? { origin: 'coordinator' as const } : {}),
       },
     },
   ];
 }
 
 export async function appendFollowupUserRecord(
-  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  deps: Pick<OarWorkerDispatchDeps, 'store'> & Partial<Pick<OarWorkerDispatchDeps, 'db'>>,
   row: SessionRow,
   followup: FollowupRow,
 ): Promise<void> {
   if (followupUserRecordExists(deps.store, row.id, followup.clientMessageId)) return;
+  const coordinatorOrigin = isCoordinatorFollowup(deps.db, row.id, followup);
   await appendServerOarRecords(deps.store, {
     sessionId: row.id,
     runEpoch: row.runEpoch,
-    records: followupUserRecordBatch(followup),
+    records: followupUserRecordBatch(followup, coordinatorOrigin),
   });
 }
 
 function appendFollowupUserRecordToSupersededEpochSync(
-  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  deps: Pick<OarWorkerDispatchDeps, 'store'> & Partial<Pick<OarWorkerDispatchDeps, 'db'>>,
   input: { sessionId: string; runEpoch: number },
   followup: FollowupRow,
 ): void {
   if (followupUserRecordExists(deps.store, input.sessionId, followup.clientMessageId)) return;
+  const coordinatorOrigin = isCoordinatorFollowup(deps.db, input.sessionId, followup);
   appendServerOarRecordsToSupersededEpochSync(deps.store, {
     sessionId: input.sessionId,
     runEpoch: input.runEpoch,
-    records: followupUserRecordBatch(followup),
+    records: followupUserRecordBatch(followup, coordinatorOrigin),
   });
 }
 

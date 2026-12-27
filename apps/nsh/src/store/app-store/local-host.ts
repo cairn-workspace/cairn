@@ -1,5 +1,6 @@
 import { computed, signal } from "nsh";
 import {
+  type BootState,
   canUseThisComputer,
   clearMacosUnlock,
   type DesktopPresenceState,
@@ -7,6 +8,7 @@ import {
   type DiscoverLanQueryOptions,
   discoverLanHosts,
   fetchHostAwake,
+  fetchHostBootState,
   fetchHostTrayState,
   fetchMacosUnlockStatus,
   type HostTrayState,
@@ -15,6 +17,7 @@ import {
   type MacosUnlockStatus,
   pushHostPresence,
   saveMacosUnlock,
+  setBootStateListener,
   setHostAwake,
   setHostRunnerEnabled,
   subscribeHostEvents,
@@ -37,7 +40,9 @@ import {
   notificationPermission,
 } from "./state";
 
+export const hostBootState = signal<BootState | null>(null);
 export const hostTrayState = signal<HostTrayState | null>(null);
+setBootStateListener((boot) => hostBootState.set(boot));
 export const togglingLocalRunner = signal(false);
 export const localRunnerError = signal<string | null>(null);
 
@@ -87,7 +92,25 @@ export const selfMachineId = computed(() => {
   return bootstrapData()?.machines?.some((m) => m.id === id) ? (id ?? null) : null;
 });
 
-export const localRunnerManaged = computed(() => localHostBridgeActive() && hostTrayState() !== null);
+export const localRunnerState = computed<LocalRunnerState | undefined>(() => {
+  const tray = hostTrayState()?.runner;
+  const boot = hostBootState();
+  if (tray) {
+    if (boot?.runnerStarting && tray !== "on" && tray !== "served" && tray !== "failed") return "starting";
+    return tray;
+  }
+  if (boot?.runnerStarting) return "starting";
+  if (boot?.runnerRunning) return "on";
+  if (boot?.runnerDisabledByUser) return "off";
+  if (boot?.lastBootError) return "failed";
+  return undefined;
+});
+
+export const localRunnerStarting = computed(() => localRunnerState() === "starting");
+
+export const localRunnerManaged = computed(
+  () => localHostBridgeActive() && (hostTrayState() !== null || hostBootState() !== null),
+);
 
 export function runnerStateLabel(state: LocalRunnerState | undefined): string {
   switch (state) {
@@ -124,6 +147,17 @@ configureKeepAwakeBridge({
     return { mode: next.mode, active: next.active };
   },
 });
+
+export async function refreshHostBootState(): Promise<BootState | null> {
+  if (!localHostBridgeActive()) return null;
+  try {
+    const next = await fetchHostBootState();
+    hostBootState.set(next);
+    return next;
+  } catch {
+    return null;
+  }
+}
 
 export async function refreshHostTrayState(): Promise<HostTrayState | null> {
   if (!localHostBridgeActive()) return null;
@@ -357,10 +391,13 @@ export function startHostEventStream() {
   eventStreamRunning = true;
   const controller = new AbortController();
   eventStreamAbort = controller;
+  void refreshHostBootState();
   void refreshHostTrayState();
   void syncKeepAwakeStatus();
   void subscribeHostEvents((event, data) => {
-    if (event === "tray" && data && typeof data === "object") {
+    if (event === "boot" && data && typeof data === "object") {
+      hostBootState.set(data as BootState);
+    } else if (event === "tray" && data && typeof data === "object") {
       hostTrayState.set(data as HostTrayState);
     } else if (event === "awake" && data && typeof data === "object") {
       const payload = data as { mode?: LocalAwakeMode; active?: boolean };
@@ -396,6 +433,7 @@ export async function scanLanHosts(options?: DiscoverLanQueryOptions): Promise<D
 
 export function resetLocalHostState() {
   stopHostEventStream();
+  hostBootState.set(null);
   hostTrayState.set(null);
   localRunnerError.set(null);
   togglingLocalRunner.set(false);

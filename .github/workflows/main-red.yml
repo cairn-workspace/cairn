@@ -4,6 +4,7 @@ on:
   workflow_run:
     workflows:
       - daily-eval
+      - main-safety-net
       - nsh-build
       - nsh-cache
       - nsh-canary
@@ -13,6 +14,7 @@ on:
       - site-deploy
       - Weekly Clock-Skew Test
       - windows-test
+      - cross-os-ci
     types: [completed]
     branches: [main]
 

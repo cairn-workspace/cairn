@@ -1,15 +1,16 @@
 ---
 title: What Cairn is
-description: An open-source agent harness that gets better at your work, and how its three pieces fit together.
+description: One open-source assistant for all your agents, running on your own computers with your own subscriptions.
 ---
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Cairn is an open-source agent harness for your own machines: a desktop app for macOS (Apple silicon) and Windows x64, with a self-hosted server path that also runs on Linux. You tell one Coordinator what you want, in one conversation. It opens a thread for each piece of work, the thread runs on your own machine with your own model subscription, and it comes back to you only when a decision is yours. Over time it gets better at your work.
+Cairn is one open-source assistant for all your agents. You talk to one assistant in one place, and it runs the coding agents, model subscriptions, and computers you already have—via a desktop app for macOS (Apple silicon and Intel) and Windows x64, or a self-hosted server on Linux.
 
-- **It remembers what you correct.** A correction worth keeping becomes memory, brought back when it matters; a failed run writes its lessons into the next attempt.
-- **A repeated mistake becomes a check.** When the same mistake comes back, the agent points at the rule and offers to add a repository check as a task; it never installs one unasked.
-- **Nothing irreversible without your yes.** Merging, sending, deleting and credential changes wait for you.
+- **One assistant for all your agents.** Tell one assistant what you want in a single conversation, and it dispatches work across Claude Code, Codex, and other agents in separate worktrees so parallel tasks stay out of each other's way.
+- **Your own subscriptions and computers.** Agents run on your own machines with the subscriptions or API keys you already pay for—code and credentials stay on your hardware.
+- **Nothing irreversible without your yes.** Merging, sending, deleting, and credential changes wait for your approval.
+- **Learns as you go.** Corrections worth keeping can be saved as memory and brought back on future work.
 
 Cairn is for one person. You run your own copy; someone else who wants it runs theirs.
 
@@ -17,8 +18,8 @@ Cairn is for one person. You run your own copy; someone else who wants it runs t
 
 | Piece | What it is | Where it runs |
 |---|---|---|
-| **Server** | The control plane, the Coordinator, and the SQLite database. One per person. | Bundled inside the desktop app, or self-hosted on an always-on machine. See [where your data lives](/docs/install/#where-your-data-lives). |
-| **Runner** | The program that takes tasks and runs each one in its own copy of the repository. | Every machine where agents should work. The server's machine can be a Runner too. |
+| **Server** | The control plane, the **Coordinator** (the assistant you talk to), and the SQLite database. One per person. | Bundled inside the desktop app, or self-hosted on an always-on machine. See [where your data lives](/docs/install/#where-your-data-lives). |
+| **Runner** | The program that takes each task **thread** and runs it in its own copy of the repository. | Every machine where agents should work. The server's machine can be a Runner too. |
 | **Model source** | Your own subscription or API key, such as ChatGPT, Claude, or a key from a provider. Cairn sells no model use. | At the provider. You connect it under **Settings → Model**. |
 
 You need all three before the Coordinator can answer. The desktop app brings the first two; you add the model.

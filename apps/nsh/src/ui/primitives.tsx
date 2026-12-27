@@ -13,7 +13,7 @@ import {
 import { NativePopover } from "./anchored-popover";
 import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
-import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
+import { EngineMark, hasEngineMark, Icon, Mark, SourceMark } from "./icons";
 import { Spinner } from "./loading";
 import { TaskSign } from "./state-sign";
 import { SegmentedControl } from "./option-row";
@@ -477,21 +477,33 @@ function treeConnectorUri(isLast: boolean, height: number): string {
 export function BranchLineRow(props: {
   isLast: boolean; todo: CairnTodo; title: string; subtitle?: string;
   active?: boolean; unread?: boolean; unreadTestID?: string;
-  onPress: () => void; onContextMenu?: (e: ContextMenuEvent) => void; testID?: string;
+  onPress: () => void; onLongPress?: () => void; onContextMenu?: (e: ContextMenuEvent) => void; testID?: string;
 }) {
   const height = () => (props.subtitle ? 52 : 32);
   const runtime = () => props.todo.execution?.runtime;
   return (
     <View class="flex-row items-center pl-1">
       <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
-      <Button
-        testID={props.testID} onPressDown={props.onPress} onPress={props.onPress} onContextMenu={props.onContextMenu}
+      <View
+        role="button"
+        testID={props.testID}
+        accessibilityLabel={props.title}
+        onPressDown={props.onLongPress ? undefined : props.onPress}
+        onPress={props.onPress}
+        onLongPress={props.onLongPress}
+        onContextMenu={props.onContextMenu}
         style={{ height: height() - 2, borderCurve: "continuous" }}
         class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${props.active ? FILL.selected : FILL.idle}`}
       >
         <View class="h-4 w-4 shrink-0 items-center justify-center">
-          <If when={hasEngineMark(runtime())} else={<Icon name="message" size={15} tone="muted" />}>
+          <If when={hasEngineMark(runtime())}>
             <EngineMark runtime={runtime()} size={15} />
+          </If>
+          <If when={!hasEngineMark(runtime()) && Boolean(props.todo.execution?.provider)}>
+            <SourceMark provider={props.todo.execution?.provider} size={15} />
+          </If>
+          <If when={!hasEngineMark(runtime()) && !props.todo.execution?.provider}>
+            <Icon name="message" size={15} tone="muted" />
           </If>
         </View>
         <View class="flex-1 min-w-0 gap-0.5">
@@ -500,7 +512,7 @@ export function BranchLineRow(props: {
         </View>
         <If when={props.unread}><View testID={props.unreadTestID} style={{ width: 6, height: 6 }} class="shrink-0 rounded-full bg-accent" /></If>
         <TaskSign todo={props.todo} />
-      </Button>
+      </View>
     </View>
   );
 }

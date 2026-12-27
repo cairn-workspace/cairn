@@ -18,11 +18,11 @@ head:
     content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How can I monitor coding agents and approve merges from my iPhone?","acceptedAnswer":{"@type":"Answer","text":"Install the native Cairn iOS app via SideStore over Tailscale Serve, or connect Slack or WeChat under Settings -> Chat apps to receive decision cards and instant approval notifications remotely."}}]}'
 ---
 
-You can monitor running tasks and approve merges from your iPhone either by opening the Cairn web app privately over **Tailscale Serve** or by receiving approval cards in **Slack** or **WeChat**. In both cases, your Mac or home server stays behind NAT with zero public ports exposed, and your phone interacts with the exact same Coordinator conversation.
+You can monitor running tasks and approve merges from your iPhone either with the native Cairn iOS app connected privately over **Tailscale Serve** or by receiving approval cards in **Slack** or **WeChat**. In both cases, your Mac or home server stays behind NAT with zero public ports exposed, and your phone interacts with the exact same Coordinator conversation.
 
-## Option 1: Full mobile web app over Tailscale Serve (recommended)
+## Option 1: Native Cairn iOS app over Tailscale Serve (recommended)
 
-Tailscale Serve gives your iPhone encrypted HTTPS access to `https://<machine>.<tailnet>.ts.net/app` without opening firewall ports:
+Tailscale Serve gives your iPhone encrypted HTTPS access to `https://<machine>.<tailnet>.ts.net` without opening firewall ports:
 
 1. Check the local loopback port shown in the Cairn Mac desktop menu bar menu (the Mac app picks a free loopback port dynamically, while a standalone `pnpm start` server defaults to `8787`), enable MagicDNS and HTTPS certificates in the Tailscale admin console, and run `tailscale serve --bg http://127.0.0.1:<port>` on your Mac or server host (never use Funnel, which exposes the service publicly).
 2. Generate a single-use pairing code in Cairn under **Settings -> Remote access**.
@@ -32,11 +32,11 @@ Follow the full checklist in [Setup Tailscale mobile access](/guides/setup-tails
 
 ## Option 2: Chat notifications via Slack or WeChat
 
-If you prefer not to open a browser on the go, Cairn supports outbound-only chat adapters under **Settings -> Chat apps** ([IM notification guide](/guides/connect-telegram-slack-im-notifications/)):
+If you prefer staying inside chat apps on the go, Cairn supports outbound-only chat adapters under **Settings -> Chat apps** ([IM notification guide](/guides/connect-telegram-slack-im-notifications/)):
 
 - **Slack:** Outbound Socket Mode with DM-only inbound messages and Block Kit action buttons.
 - **WeChat (iLink):** QR-paired personal bot supporting text and numbered replies (~1,800-character chunks).
 
-Note that approval-sensitive actions never default to "approved", and a lost paired browser or phone can be revoked immediately from the owner session under **Settings -> Remote access**.
+Note that approval-sensitive actions never default to "approved", and a lost paired device or phone can be revoked immediately from the owner session under **Settings -> Remote access**.
 
 Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.

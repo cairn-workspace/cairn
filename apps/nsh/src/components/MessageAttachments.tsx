@@ -6,6 +6,7 @@ import type { PendingAttachment } from "../api/types"; import { t } from "../i18
 import type { OutboxItemStatus } from "../lib/offline-outbox";
 import { formatMessageTime } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
+import { notifyTranscriptMediaLoaded } from "../lib/transcript-follow";
 import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
 import { mentionsAsText } from "../lib/mentions";
 import { type Output } from "../lib/outputs";
@@ -36,7 +37,7 @@ export function AttachmentImage(props: {
       onPress={() => void openAttachment(props.image)}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90`}
     >
-      <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} />
+      <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
     </Button>
   );
 }

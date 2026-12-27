@@ -47,7 +47,7 @@ test('changing the system motion preference restarts the visible homepage animat
   assert.match(script, /reduced\.addEventListener\('change', syncMotion\)/);
 });
 
-test('the website pairs one shared agents mark with a bilingual signed canvas invitation', () => {
+test('the website pairs one handwritten agents mark with a bilingual signed invitation', () => {
   const template = readFileSync(join(SITE_ROOT, 'src/components/home-template.html'), 'utf8');
   const hero = template.split('<h1>')[1].split('</h1>')[0];
   const invitation = template.split('class="invitation"')[1].split('</h2>')[0];
@@ -59,68 +59,11 @@ test('the website pairs one shared agents mark with a bilingual signed canvas in
   }
 });
 
-test('the agent wall and canvas accents adapt together without recoloring the hero', () => {
-  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
-  const wall = readFileSync(join(SITE_ROOT, 'src/home/desks.js'), 'utf8');
-  const sky = readFileSync(join(SITE_ROOT, 'src/home/constellation.js'), 'utf8');
-  for (const color of ['--sea', '--sunset', '--sky', '--marigold']) {
-    assert.ok(wall.includes(`'${color}'`), color);
-    assert.ok(sky.includes(`'${color}'`), color);
-    assert.ok(styles.includes(`${color}:`), color);
-  }
-});
-
-test('only nearby pixels respond to a mouse, while touch and paused scenes stay still', async (t) => {
-  const { constellation } = await import('./constellation.js');
-  const section = new EventTarget();
-  const canvas = {
-    clientWidth: 1088,
-    clientHeight: 520,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1088, height: 520 }),
-    closest: () => section,
-    getContext: () => ({
-      clearRect: (left, top, width, height) => {
-        pixels = pixels.filter(
-          ([x, y]) => x < left || x >= left + width || y < top || y >= top + height,
-        );
-      },
-      fillRect: (x, y) => pixels.push([x, y]),
-    }),
-  };
-  let paused = false;
-  let pixels = [];
-  const globals = {
-    document: { documentElement: { classList: { contains: () => paused } } },
-    ResizeObserver: class { observe() {} },
-    getComputedStyle: () => ({ getPropertyValue: () => '#111' }),
-  };
-  for (const [key, value] of Object.entries(globals)) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
-    Object.defineProperty(globalThis, key, { value, configurable: true });
-    t.after(() => {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    });
-  }
-  function frame(pointerType, leave = false) {
-    const draw = constellation(canvas);
-    if (pointerType) {
-      section.dispatchEvent(Object.assign(new Event('pointermove'), {
-        pointerType, clientX: 1010, clientY: 224,
-      }));
-    }
-    if (leave) section.dispatchEvent(new Event('pointerleave'));
-    draw(125);
-    return pixels;
-  }
-  const idle = frame();
-  const hover = frame('mouse');
-  assert.ok(hover.some(([x, y], i) => x !== idle[i]?.[0] || y !== idle[i]?.[1]));
-  assert.deepEqual(hover.filter(([x]) => x < 110), idle.filter(([x]) => x < 110));
-  assert.deepEqual(frame('mouse', true), idle);
-  assert.deepEqual(frame('touch'), idle);
-  paused = true;
-  assert.deepEqual(frame('mouse'), idle);
+test('the example request is plain text, labelled as an example, with nothing to press', () => {
+  const template = readFileSync(join(SITE_ROOT, 'src/components/home-template.html'), 'utf8');
+  const example = template.split('<p class="example">')[1].split('</p>')[0];
+  assert.match(example, /<small><span lang="en">For example<\/span><span lang="zh-CN">比如<\/span><\/small>/);
+  assert.doesNotMatch(example, /<(?:button|input|textarea|a) |tabindex|role=/);
 });
 
 const homeTemplate = () =>
@@ -181,7 +124,7 @@ test('a clicked agent takes one task at once and its message shows immediately',
   assert.equal(queue.send(3), false);
   assert.equal(queue.news().at(-1).desk, 3);
   assert.equal(queue.jobs()[0].phase, 'sent');
-  queue.step(1000);
+  queue.step(1350);
   assert.equal(queue.jobs()[0].phase, 'busy');
 });
 
@@ -189,7 +132,7 @@ test('a finished agent can take the next task right away', async () => {
   const { dispatch } = await import('./dispatch.js');
   const queue = dispatch(6);
   queue.send(3);
-  queue.step(1000);
+  queue.step(1350);
   queue.step(4300);
   assert.equal(queue.jobs().find(({ desk }) => desk === 3).phase, 'done');
   assert.ok(queue.send(3));
@@ -206,76 +149,65 @@ test('with motion off a clicked agent takes the task without a flight', async ()
   );
 });
 
-test('pages offer only the desktop packages the release ships', () => {
+test('pages offer only the desktop packages the release ships', async () => {
+  const { FALLBACK_PACKAGES } = await import('../lib/desktop-releases.mjs');
+  const shipped = new Set(FALLBACK_PACKAGES.map((pkg) => pkg.system));
+  assert.deepEqual([...shipped], ['mac-arm64', 'mac-x64', 'win-x64']);
+  const disallowed = [
+    /mac-arm64\.dmg/,
+    /mac-x64\.dmg/,
+    ...(shipped.has('mac-x64') ? [] : [/darwin-x64\.dmg/]),
+    ...(shipped.has('linux-x64')
+      ? []
+      : [/desktop apps? for macOS, Windows(?: x64)? and Linux/, /macOS、Windows(?: x64)? ?[和、] ?Linux(?: x64)?(?: 都有桌面应用|）)/]),
+  ];
   const offenders = [];
   const visit = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = join(dir, entry.name);
       if (entry.isDirectory()) visit(file);
-      else if (
-        /mac-arm64\.dmg|x64\.dmg|desktop apps? for macOS, Windows(?: x64)? and Linux|macOS、Windows(?: x64)? ?[和、] ?Linux(?: x64)?(?: 都有桌面应用|）)/.test(
-          readFileSync(file, 'utf8'),
-        )
-      )
-        offenders.push(relative(SITE_ROOT, file));
+      else {
+        const text = readFileSync(file, 'utf8');
+        if (disallowed.some((pattern) => pattern.test(text))) offenders.push(relative(SITE_ROOT, file));
+      }
     }
   };
   visit(join(SITE_ROOT, 'src/content/docs'));
   assert.deepEqual(offenders, []);
+
+  const introEn = readFileSync(join(SITE_ROOT, 'src/content/docs/docs/intro.mdx'), 'utf8');
+  const introZh = readFileSync(join(SITE_ROOT, 'src/content/docs/zh-cn/docs/intro.mdx'), 'utf8');
+  assert.match(introEn, /Apple silicon and Intel/);
+  assert.match(introZh, /Apple 芯片和 Intel/);
+
+  const homeJs = readFileSync(join(SITE_ROOT, 'src/home/home.js'), 'utf8');
+  assert.match(homeJs, /Apple silicon or Intel/);
+  assert.match(homeJs, /if \(!chosen\) \{\s*e\.preventDefault\(\);\s*versions\(\);/);
 });
 
-test('the pixel computer, clock and plane act out their job and gather toward the download button', async (t) => {
-  const { constellation } = await import('./constellation.js');
-  const section = new EventTarget();
-  let pixels = [];
-  const canvas = {
-    clientWidth: 1088,
-    clientHeight: 520,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1088, height: 520 }),
-    closest: () => section,
-    getContext: () => ({
-      clearRect: (left, top, width, height) => {
-        pixels = pixels.filter(
-          ([x, y]) => x < left || x >= left + width || y < top || y >= top + height,
-        );
-      },
-      fillRect: (x, y) => pixels.push([x, y]),
-    }),
-  };
-  const globals = {
-    document: { documentElement: { classList: { contains: () => false } } },
-    ResizeObserver: class {
-      observe() {}
-    },
-    getComputedStyle: () => ({ getPropertyValue: () => '#111' }),
-  };
-  for (const [key, value] of Object.entries(globals)) {
-    Object.defineProperty(globalThis, key, { value, configurable: true });
-    t.after(() => Reflect.deleteProperty(globalThis, key));
-  }
-  const spread = (points) =>
-    points.reduce((sum, [x, y]) => sum + Math.hypot(x - 109, y - 52), 0) / points.length;
-  const run = (hovering) => {
-    const draw = constellation(canvas);
-    const sizes = [];
-    for (let i = 0; i < 110; i++) {
-      if (hovering) {
-        const move = Object.assign(new Event('pointermove'), {
-          pointerType: 'mouse',
-          clientX: 544,
-          clientY: 300,
-        });
-        Object.defineProperty(move, 'target', { value: { closest: () => ({}) } });
-        section.dispatchEvent(move);
-      }
-      draw(125);
-      sizes.push(pixels.length);
+test('every drawing is made of traceable strokes in the shared inks', async () => {
+  const { scenes, computer, tick } = await import('../lib/pen.mjs');
+  const drawings = [...Object.values(scenes()), computer(1), tick(1)];
+  for (const drawing of drawings) {
+    assert.doesNotMatch(drawing, /#[\da-f]{3,8}\b(?!")|NaN|undefined|<img|<text/i);
+    for (const [stroke] of drawing.matchAll(/<path [^>]*>/g)) {
+      assert.match(stroke, /class="(?:ink|ink body|pen|wash|gap)"/);
+      assert.match(stroke, /pathLength="1"/);
     }
-    return { sizes, spread: spread(pixels) };
-  };
-  const idle = run(false);
-  assert.ok(Math.max(...idle.sizes) - Math.min(...idle.sizes) > 25);
-  assert.ok(run(true).spread < idle.spread - 2);
+  }
+  assert.equal(computer(4), computer(4));
+  assert.notEqual(computer(4), computer(5));
+});
+
+test('a task that goes out draws a line to its agent, then the screen is scribbled and ticked', async () => {
+  const { errand } = await import('./errand.js');
+  const { line, head } = errand({ x: 600, y: 300 }, { x: 120, y: 420 }, 4);
+  assert.match(line, /^M600\.0 300\.0C.* 120\.0 420\.0$/);
+  assert.match(head, /L120\.0 420\.0L/);
+  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  assert.match(styles, /:is\(\.boss,\.busy,\.done\) \.wash\{opacity:1;stroke-dashoffset:0\}/);
+  assert.match(styles, /\.done \.tick path\{stroke-dashoffset:0\}/);
+  assert.match(styles, /html:not\(\.paused\) \.blank path\{/);
 });
 
 test('the guides and project links close the page as one footer without unwritten entries', () => {
@@ -286,10 +218,10 @@ test('the guides and project links close the page as one footer without unwritte
   assert.doesNotMatch(page, /编写中|Coming soon/);
 });
 
-test('links stay in the text colour so green only signs the brand and finished work', () => {
+test('links stay in the text colour so pink only draws', () => {
   const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
-  const green = [...styles.matchAll(/([^{}\n]+)\{[^{}]*[{;]?\bcolor:var\(--sea\)/g)].map(([, name]) => name.trim());
-  assert.deepEqual(green, ['.hero .letters,.signature', '.notes .done em']);
+  const pink = [...styles.matchAll(/([^{}\n]+)\{[^{}]*[{;]?\bcolor:var\(--pen\)/g)].map(([, name]) => name.trim());
+  assert.deepEqual(pink, ['.mark,.letters', '.boss .monitor>svg:not(.case)']);
 });
 
 test('the hero is one line of type over the handwritten agents, with a single set of rules', () => {
@@ -408,4 +340,40 @@ test('EditLink override points English architecture pages to docs/ source files'
     ),
     `${repo}/site/src/content/docs/docs/architecture/index.mdx`,
   );
+});
+
+test('the marker keeps the shape it has in the app', async () => {
+  const site = await import('./marker.js');
+  const app = await import('../../../apps/nsh/src/lib/marker-stroke.ts');
+  assert.equal(site.BLEED, app.STROKE_BLEED);
+  for (const [width, height, seed] of [[108, 21, 1], [240, 28, 2], [40, 22, 3]])
+    assert.deepEqual(site.strokeShape(width, height, seed), app.strokeShape(width, height, seed));
+});
+
+test('a marked phrase gets one stroke per line, centred on the text', async () => {
+  const { strokeBoxes, strokePath } = await import('./marker.js');
+  const lines = [
+    { left: 130, top: 205, width: 90, height: 18 },
+    { left: 30, top: 231, width: 60, height: 18 },
+    { left: 90, top: 231, width: 0, height: 18 },
+  ];
+  const boxes = strokeBoxes(lines, { left: 30, top: 200 }, 15);
+  assert.deepEqual(
+    boxes.map(({ x, y, width }) => [x, y, width]),
+    [[100, 3.5, 90], [0, 29.5, 60]],
+  );
+  assert.match(strokePath(90, 21, 1), /^M[\d. ]+(C[\d. -]+)+(L[\d. -]+)+(C[\d. -]+)+(L[\d. -]+)+Z$/);
+});
+
+test('only two phrases are marked, the same two in each language', () => {
+  const marked = (lang) =>
+    [...homeTemplate().matchAll(/<span lang="([^"]+)">((?:(?!<\/span>)[\s\S])*)<\/span>/g)]
+      .filter(([, l]) => l === lang)
+      .flatMap(([, , text]) => [...text.matchAll(/<mark>([^<]+)<\/mark>/g)].map(([, words]) => words));
+  assert.deepEqual(marked('zh-CN'), ['只跟它说话', '要你拿主意才来找你']);
+  assert.deepEqual(marked('en'), ['One chat', 'asks only when you need to decide']);
+});
+
+test('the Chinese homepage says 助手 for Cairn alone', () => {
+  assert.equal(homeTemplate().match(/助手/g).length, 1);
 });
