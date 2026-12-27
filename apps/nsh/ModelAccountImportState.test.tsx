@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
-const SHOT_PREFIX = "pr-7684-account-import";
+const SHOT_PREFIX = "pr-7728-account-import";
 
 function makeBootstrap() {
   return {
@@ -101,7 +101,7 @@ async function capture(
   }
 }
 
-test("Settings -> Models account import button shows pending disabled state and inline error with retry", async () => {
+test("Settings -> Models account import button keeps stable layout across idle, pending, error, and retry", async () => {
   let loginCalls = 0;
   let allowFail = false;
 
@@ -143,14 +143,21 @@ test("Settings -> Models account import button shows pending disabled state and 
   await app.waitFor("account-import-m1-codex");
   await app.wait(250);
 
-  await capture(app.window("settings"), "01-idle.png");
+  const settings = app.window("settings");
+  const idleBtn = app.layout("account-import-m1-codex")!;
+  const idleSibling = app.layout("text:MacBook Pro")!;
+  expect(idleBtn.width).toBeGreaterThan(0);
+
+  await capture(settings, "01-idle.png");
 
   await app.press("account-import-m1-codex");
   await app.waitUntil(() => loginCalls === 1);
-  await app.waitUntil(() => {
-    const joined = app.texts().join(" ");
-    return joined.includes("正在导入…") || joined.includes("Importing…");
-  });
+  await app.wait(100);
+
+  const pendingBtn = app.layout("account-import-m1-codex")!;
+  const pendingSibling = app.layout("text:MacBook Pro")!;
+  expect(Math.abs(pendingBtn.width - idleBtn.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(pendingSibling.y - idleSibling.y)).toBeLessThanOrEqual(1);
   expect(loginCalls).toBe(1);
 
   allowFail = true;
@@ -166,10 +173,20 @@ test("Settings -> Models account import button shows pending disabled state and 
   expect(errorTexts).toContain("Runner unreachable");
   expect(errorTexts.includes("重试") || errorTexts.includes("Retry")).toBe(true);
 
-  await capture(app.window("settings"), "02-error.png");
+  const errorBtn = app.layout("account-import-m1-codex")!;
+  const errorSibling = app.layout("text:MacBook Pro")!;
+  expect(Math.abs(errorBtn.width - idleBtn.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(errorSibling.y - idleSibling.y)).toBeLessThanOrEqual(1);
+
+  await capture(settings, "02-error.png");
 
   await app.press("account-import-m1-codex");
   await app.waitUntil(() => loginCalls === 2);
   await app.waitUntil(() => !app.shows("account-import-error-m1-codex"));
   expect(app.shows("account-import-error-m1-codex")).toBe(false);
+
+  const retryBtn = app.layout("account-import-m1-codex")!;
+  const retrySibling = app.layout("text:MacBook Pro")!;
+  expect(Math.abs(retryBtn.width - idleBtn.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(retrySibling.y - idleSibling.y)).toBeLessThanOrEqual(1);
 });

@@ -6,6 +6,7 @@ import { t, type I18nKey } from "../i18n";
 import type { DiskNotice } from "../lib/disk-notice";
 import { deviceName, nbUnit } from "../lib/format";
 import { bootstrapData, hostConfig, openMachineSettings, refreshBootstrapQuiet, showToast } from "../store/app-store";
+import { useFallibleAction } from "../ui/fallible-action";
 import { DiskGauge, Icon } from "../ui/icons";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 
@@ -19,38 +20,35 @@ export const formatReclaimed = (mb: number): string => (mb >= 1024 ? nbUnit((mb 
 
 export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onClose: () => void }) {
   const choice = signal<Partial<Record<CleanupGroup["id"], boolean>>>({});
-  const busy = signal(false);
-  const failure = signal<string | null>(null);
+  const action = useFallibleAction();
   const groups = () => (props.notice.machine.capabilities?.cleanup ?? []).filter((group) => GROUPS[group.id]);
   const picked = (id: CleanupGroup["id"]) => choice()[id] ?? GROUPS[id].picked;
   const chosen = () => groups().filter((group) => picked(group.id));
   const totalMb = () => chosen().reduce((sum, group) => sum + group.sizeMb, 0);
   const toggle = (id: CleanupGroup["id"]) => {
-    failure.set(null);
+    action.clearError();
     choice.update((all) => ({ ...all, [id]: !picked(id) }));
   };
   const close = () => {
-    failure.set(null);
+    action.clearError();
     props.onClose();
   };
 
-  const clean = async () => {
+  const clean = () => {
     const host = hostConfig();
     const teamId = bootstrapData()?.teamId;
     const { machine } = props.notice;
-    if (busy() || totalMb() <= 0 || !host || !teamId) return;
-    failure.set(null);
-    busy.set(true);
-    try {
-      const { freedMb } = await cleanMachineDisk(host, teamId, machine.id, chosen().map((group) => group.id));
-      showToast(t("diskCleanup.toastFreed", { machine: deviceName(machine), amount: formatReclaimed(freedMb) }), { tone: "ok" });
-      close();
-      await refreshBootstrapQuiet();
-    } catch (err) {
-      failure.set(t("diskCleanup.toastFailed", { message: err instanceof Error ? err.message : String(err) }));
-    } finally {
-      busy.set(false);
-    }
+    if (totalMb() <= 0 || !host || !teamId) return;
+    void action.run(
+      async () => {
+        const { freedMb } = await cleanMachineDisk(host, teamId, machine.id, chosen().map((group) => group.id));
+        showToast(t("diskCleanup.toastFreed", { machine: deviceName(machine), amount: formatReclaimed(freedMb) }), { tone: "ok" });
+        close();
+        await refreshBootstrapQuiet();
+        return { ok: true };
+      },
+      { formatError: (err) => t("diskCleanup.toastFailed", { message: err instanceof Error ? err.message : String(err) }) },
+    );
   };
 
   return (
@@ -74,18 +72,18 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
           {totalMb() > 0 ? t("diskCleanup.estimate", { amount: formatReclaimed(totalMb()) }) : t("diskCleanup.selectPrompt")}
         </Text>
       }
-      confirm={busy() ? t("diskCleanup.confirmBusy") : t("diskCleanup.confirm")}
-      busy={busy()}
+      confirm={t("diskCleanup.confirm")}
+      busy={action.pending()}
       disabled={totalMb() <= 0}
-      error={failure()}
-      onDismissError={() => failure.set(null)}
-      onConfirm={() => void clean()}
+      error={action.error()}
+      onDismissError={action.clearError}
+      onConfirm={clean}
     >
       <View class="gap-3.5">
         <Button
           testID="disk-cleanup-machine"
           accessibilityLabel={t("diskCleanup.viewMachine", { machine: deviceName(props.notice.machine) })}
-          disabled={busy()}
+          disabled={action.pending()}
           onPress={() => {
             props.onClose();
             openMachineSettings(props.notice.machine.id);
