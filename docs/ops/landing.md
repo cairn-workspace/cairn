@@ -10,7 +10,9 @@ Every change reaches `main` through GitHub's native merge queue. The `green-main
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`), or that conflicts with `main` before it gets there, makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
 
-Put the `coordinator-hold` label on a pull request that waits for an answer (owner review, a real-model test), turn auto-merge off (`gh pr merge <n> --disable-auto`), and say in its body what it waits for. The merge queue refuses it while the label is on (`scripts/gates/hold-label-gate.mjs`); only its author takes the label off.
+Keep a pull request that waits for an answer (owner review, a real-model test) as a draft, and say in its body what it waits for: GitHub refuses to merge a draft. If it is already open for review, run `gh pr merge <n> --disable-auto`, then `gh pr ready <n> --undo`, and check both with `gh pr view <n> --json state,isDraft,autoMergeRequest`. Only its author marks it ready, once the answer is there.
+
+Ask the owner before you add any label by hand to an issue or a pull request, or create one. `approved` is the owner's own.
 
 ## Splitting a large issue
 
