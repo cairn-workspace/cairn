@@ -14,7 +14,7 @@ import { connectTeamStream, fetchBootstrapIfChanged, followStreamConversations, 
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode } from "./state";
+import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -26,8 +26,6 @@ import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } 
 import { showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { advanceLatestAssistantMessage, onSessionSwitch } from "../../lib/reply-ui/memory";
-import { connect, signInTo } from "./host-connection";
-import { loadCurrentMessages } from "./session-messages";
 import { FOLLOW_RETRY_MS, activeFetchBuffers, lastLiveWriteByConv, bootstrapEtagByHost, tombstonesByConv, sessionSyncState, noteLiveWrite, tombstonesFor } from "./session-sync-state";
 
 let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
@@ -73,14 +71,14 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
     const session = currentTodo()?.oarSessionId;
     if (session && session !== getWorkerSessionId()) {
       closeHelper();
-      void loadCurrentMessages();
+      void sessionBridge.loadCurrentMessages();
     }
   } else if (opts?.syncConversation !== false && prior && data) {
     const nextConvId = currentConversationId();
     if (nextConvId && nextConvId !== prevConvId) {
       void syncFollowedConversation(nextConvId);
       if (nextConvId !== sessionSyncState.shownConversation && nextConvId !== sessionSyncState.loadingConversation) {
-        void loadCurrentMessages();
+        void sessionBridge.loadCurrentMessages();
       }
     }
   }
@@ -146,7 +144,7 @@ export async function syncFollowedConversation(preferredConvId?: string | null, 
     return;
   }
   if (opts?.catchUp && convId && activeView().kind !== "worker") {
-    void loadCurrentMessages();
+    void sessionBridge.loadCurrentMessages();
   }
 }
 
@@ -228,7 +226,7 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
     return;
   }
   if (route.kind === "pair") {
-    await signInTo({ way: "code", url: route.url, secret: route.code, deviceName: "Cairn" });
+    await sessionBridge.signInTo({ way: "code", url: route.url, secret: route.code, deviceName: "Cairn" });
     return;
   }
   await applyAuthOutcomeRoute(route);
@@ -304,7 +302,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
     return;
   }
   stopLiveStream();
-  const link = createLiveLink(() => void connect(hostConfig() ?? undefined));
+  const link = createLiveLink(() => void sessionBridge.connect(hostConfig() ?? undefined));
   const handle = connectTeamStream(host, teamId, {
     onStatus: (connected) => {
       if (activeStream?.link !== link) return;
@@ -316,7 +314,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       void syncFollowedConversation(undefined, { catchUp: true });
       void flushOfflineOutboxForHost(host);
       void flushMutationOutboxForHost(host);
-      if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
+      if (activeView().kind === "worker" && oarError()) void sessionBridge.loadCurrentMessages();
       reloadErroredTaskThreads(openTaskTabIds());
     },
     onConversationEvent: (conversationId, ev) => {
@@ -357,7 +355,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
           liveStreamText.set("");
           liveStreamThinking.set(false);
           liveActivity.set("");
-          void loadCurrentMessages();
+          void sessionBridge.loadCurrentMessages();
           scheduleBootstrapRefresh();
         }
       }
@@ -450,56 +448,11 @@ function showView(view: ActiveView) {
     selectionQuote.set(null);
   });
   void syncFollowedConversation();
-  void loadCurrentMessages();
+  void sessionBridge.loadCurrentMessages();
   if (rightTabs().some((t) => t.kind === "outputs" || t.kind === "output-preview")) {
     void loadArtifactsForActiveView();
   }
 }
 
-export {
-  connectAndBootstrap,
-  leaveOccupiedServer,
-  loadSavedHosts,
-  moveToServer,
-  reconnect,
-  removeSavedHost,
-  replaceOccupiedServer,
-  type SignIn,
-  setRunsTasksHere,
-  signInAgain,
-  signInTo,
-  signOutHost,
-  switchToSavedHost,
-  upsertSavedHost,
-  useOccupiedServer,
-  useThisComputer,
-} from "./host-connection";
-export {
-  answerQuestion,
-  approveCreateProject,
-  declineCode,
-  declineCreateProject,
-  declineSecret,
-  dismissQuestion,
-  linkCode,
-  retryActiveChief,
-  runTodoAction,
-  saveSecret,
-  stopActiveRun,
-} from "./session-actions";
-export {
-  pickAndUploadFiles,
-  pickAndUploadImages,
-  removePendingAttachment,
-  retryPendingAttachment,
-  uploadDroppedUris,
-  uploadPastedFiles,
-} from "./session-attachments";
-export {
-  loadCurrentMessages,
-  retryLastTurn,
-  sendQueuedChiefMessage,
-  startCoordinatorDraft,
-  submitMessage,
-  withdrawQueuedChiefMessage,
-} from "./session-messages";
+
+sessionBridge.refreshBootstrapQuiet = refreshBootstrapQuiet;

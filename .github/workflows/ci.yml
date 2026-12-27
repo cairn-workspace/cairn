@@ -193,6 +193,10 @@ jobs:
         run: node scripts/gates/backend-layer3-evidence-gate.mjs
       - name: OAR boundary gate
         run: pnpm check:oar-boundary
+      - name: Import cycle gate
+        run: node scripts/gates/import-cycle-gate.mjs
+      - name: Type escape ratchet
+        run: node scripts/gates/type-escape-ratchet.mjs
       - name: Install gitleaks for secret scan (sha256-verified)
         run: |
           node scripts/ops/security/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
