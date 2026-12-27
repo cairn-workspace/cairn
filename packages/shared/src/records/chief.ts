@@ -47,8 +47,27 @@ export function chiefBackgroundThreadId(chiefId: string, scope: string): string 
   return `${CHIEF_BACKGROUND_THREAD_ID_PREFIX}${chiefId}-${scope}`;
 }
 
+export const CHIEF_AUTOMATION_THREAD_ID_PREFIX = `${CHIEF_BACKGROUND_THREAD_ID_PREFIX}automation-`;
+
+export function isChiefAutomationThreadId(id: string): boolean {
+  return id.startsWith(CHIEF_AUTOMATION_THREAD_ID_PREFIX);
+}
+
+export function chiefAutomationThreadId(scheduleId: string): string {
+  return `${CHIEF_AUTOMATION_THREAD_ID_PREFIX}${scheduleId}`;
+}
+
+export function scheduleIdFromAutomationThreadId(id: string): string | null {
+  return isChiefAutomationThreadId(id) ? id.slice(CHIEF_AUTOMATION_THREAD_ID_PREFIX.length) : null;
+}
+
 export function isChiefSideThreadId(id: string): boolean {
-  return isChiefDigestThreadId(id) || isChiefMemoryThreadId(id) || isChiefBackgroundThreadId(id);
+  return (
+    isChiefDigestThreadId(id) ||
+    isChiefMemoryThreadId(id) ||
+    isChiefBackgroundThreadId(id) ||
+    isChiefAutomationThreadId(id)
+  );
 }
 
 export function newChiefThreadId(uuidv7: string): string {

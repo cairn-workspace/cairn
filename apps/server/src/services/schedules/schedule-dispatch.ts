@@ -1,3 +1,4 @@
+import { scheduleIdFromAutomationThreadId } from '@cairn/shared';
 import { and, eq, isNotNull, isNull, like, lte, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
@@ -53,12 +54,15 @@ export function clearScheduleDueEvent(db: Db, id: string): void {
 
 export function wakeDeferredChiefSchedules(db: Db, threadId: string): void {
   const now = nowMs();
+  const autoScheduleId = scheduleIdFromAutomationThreadId(threadId);
   const waiting = db
     .select({ id: schedule.id })
     .from(schedule)
     .where(
       and(
-        eq(schedule.chiefThreadId, threadId),
+        autoScheduleId !== null
+          ? eq(schedule.id, autoScheduleId)
+          : eq(schedule.chiefThreadId, threadId),
         eq(schedule.enabled, true),
         isNull(schedule.pausedReason),
         isNotNull(schedule.nextRunAt),
