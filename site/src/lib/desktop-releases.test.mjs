@@ -31,6 +31,18 @@ test('selectPreviewPackages picks highest semver .dmg and -setup.exe and ignores
       browser_download_url: `${BASE}/Cairn-0.1.7982-darwin-arm64.dmg`,
     },
     {
+      name: 'Cairn-0.1.9802-darwin-x64.dmg',
+      size: 96_000_000,
+      updated_at: '2026-12-26T09:00:00Z',
+      browser_download_url: `${BASE}/Cairn-0.1.9802-darwin-x64.dmg`,
+    },
+    {
+      name: 'Cairn-0.1.9803-darwin-x64.dmg',
+      size: 97_190_581,
+      updated_at: '2026-12-27T09:00:00Z',
+      browser_download_url: `${BASE}/Cairn-0.1.9803-darwin-x64.dmg`,
+    },
+    {
       name: 'Cairn-0.1.9426-windows-x86_64-setup.exe',
       size: 142_000_000,
       updated_at: '2026-12-20T10:00:00Z',
@@ -75,7 +87,7 @@ test('selectPreviewPackages picks highest semver .dmg and -setup.exe and ignores
   ];
 
   const picked = selectPreviewPackages(assets);
-  assert.equal(picked.length, 2);
+  assert.equal(picked.length, 3);
   assert.deepEqual(picked[0], {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
@@ -85,6 +97,14 @@ test('selectPreviewPackages picks highest semver .dmg and -setup.exe and ignores
     url: `${BASE}/Cairn-0.1.7982-darwin-arm64.dmg`,
   });
   assert.deepEqual(picked[1], {
+    system: 'mac-x64',
+    label: 'macOS · Intel',
+    file: 'Cairn-0.1.9803-darwin-x64.dmg',
+    version: 'v0.1.9803',
+    sizeMb: 93,
+    url: `${BASE}/Cairn-0.1.9803-darwin-x64.dmg`,
+  });
+  assert.deepEqual(picked[2], {
     system: 'win-x64',
     label: 'Windows · x64',
     file: 'Cairn-0.1.9507-windows-x86_64-setup.exe',
@@ -108,9 +128,10 @@ test('selectPreviewPackages falls back to Windows .zip when no -setup.exe asset 
     },
   ]);
   assert.deepEqual(picked[0], FALLBACK_PACKAGES[0]);
-  assert.equal(picked[1].file, 'Cairn-0.1.8100-windows-x86_64.zip');
-  assert.equal(picked[1].version, 'v0.1.8100');
-  assert.equal(picked[1].sizeMb, 150);
+  assert.deepEqual(picked[1], FALLBACK_PACKAGES[1]);
+  assert.equal(picked[2].file, 'Cairn-0.1.8100-windows-x86_64.zip');
+  assert.equal(picked[2].version, 'v0.1.8100');
+  assert.equal(picked[2].sizeMb, 150);
 });
 
 test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or network error', async () => {
@@ -124,6 +145,11 @@ test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or networ
             name: 'Cairn-0.1.8001-darwin-arm64.dmg',
             size: 140 * 1024 * 1024,
             browser_download_url: `${BASE}/Cairn-0.1.8001-darwin-arm64.dmg`,
+          },
+          {
+            name: 'Cairn-0.1.8001-darwin-x64.dmg',
+            size: 142 * 1024 * 1024,
+            browser_download_url: `${BASE}/Cairn-0.1.8001-darwin-x64.dmg`,
           },
           {
             name: 'Cairn-0.1.8002-windows-x86_64-setup.exe',
@@ -140,7 +166,8 @@ test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or networ
     }),
   });
   assert.equal(ok[0].file, 'Cairn-0.1.8001-darwin-arm64.dmg');
-  assert.equal(ok[1].file, 'Cairn-0.1.8002-windows-x86_64-setup.exe');
+  assert.equal(ok[1].file, 'Cairn-0.1.8001-darwin-x64.dmg');
+  assert.equal(ok[2].file, 'Cairn-0.1.8002-windows-x86_64-setup.exe');
 
   const http500 = await fetchDesktopPackages({
     useCache: false,
@@ -161,11 +188,11 @@ test('renderPackagesHtml emits fallback links without download attr or linux lin
   const html = renderPackagesHtml(FALLBACK_PACKAGES);
   assert.match(html, /^<div id="packages">.*<\/div>$/s);
   assert.ok(html.includes('data-system="mac-arm64"'));
+  assert.ok(html.includes('data-system="mac-x64"'));
   assert.ok(html.includes('data-system="win-x64"'));
   assert.ok(html.includes('releases/tag/nsh-stable'));
   assert.ok(!html.includes('download='));
   assert.ok(html.includes('<small>stable</small>'));
   assert.ok(!html.includes('linux-x64'));
-  assert.ok(!html.includes('mac-x64'));
   assert.ok(!html.includes('.exe'));
 });

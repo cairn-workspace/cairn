@@ -182,8 +182,8 @@ function versions() {
       )
     : os === 'mac'
       ? L(
-          'Apple silicon (M-series) desktop installer.',
-          'Apple 芯片（M 系列）桌面安装包。',
+          'Choose the installer for your Mac (Apple silicon or Intel).',
+          '选择适合你 Mac 芯片的安装包（Apple 芯片或 Intel）。',
         )
       : os === 'win'
         ? L(
@@ -191,8 +191,9 @@ function versions() {
             'Windows x64 安装程序（.exe），安装时可自选目录。',
           )
         : L('Choose your operating system.', '请选择你的操作系统。');
+  const osPackages = os ? packages.filter((n) => n.dataset.system.startsWith(os + '-')) : [];
   packages.forEach((n) =>
-    n.classList.toggle('suggested', !!os && n.dataset.system.startsWith(os + '-')),
+    n.classList.toggle('suggested', chosen ? n === chosen : osPackages.length === 1 && n === osPackages[0]),
   );
   display('versions');
 }

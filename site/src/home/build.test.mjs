@@ -206,22 +206,40 @@ test('with motion off a clicked agent takes the task without a flight', async ()
   );
 });
 
-test('pages offer only the desktop packages the release ships', () => {
+test('pages offer only the desktop packages the release ships', async () => {
+  const { FALLBACK_PACKAGES } = await import('../lib/desktop-releases.mjs');
+  const shipped = new Set(FALLBACK_PACKAGES.map((pkg) => pkg.system));
+  assert.deepEqual([...shipped], ['mac-arm64', 'mac-x64', 'win-x64']);
+  const disallowed = [
+    /mac-arm64\.dmg/,
+    /mac-x64\.dmg/,
+    ...(shipped.has('mac-x64') ? [] : [/darwin-x64\.dmg/]),
+    ...(shipped.has('linux-x64')
+      ? []
+      : [/desktop apps? for macOS, Windows(?: x64)? and Linux/, /macOS、Windows(?: x64)? ?[和、] ?Linux(?: x64)?(?: 都有桌面应用|）)/]),
+  ];
   const offenders = [];
   const visit = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = join(dir, entry.name);
       if (entry.isDirectory()) visit(file);
-      else if (
-        /mac-arm64\.dmg|x64\.dmg|desktop apps? for macOS, Windows(?: x64)? and Linux|macOS、Windows(?: x64)? ?[和、] ?Linux(?: x64)?(?: 都有桌面应用|）)/.test(
-          readFileSync(file, 'utf8'),
-        )
-      )
-        offenders.push(relative(SITE_ROOT, file));
+      else {
+        const text = readFileSync(file, 'utf8');
+        if (disallowed.some((pattern) => pattern.test(text))) offenders.push(relative(SITE_ROOT, file));
+      }
     }
   };
   visit(join(SITE_ROOT, 'src/content/docs'));
   assert.deepEqual(offenders, []);
+
+  const introEn = readFileSync(join(SITE_ROOT, 'src/content/docs/docs/intro.mdx'), 'utf8');
+  const introZh = readFileSync(join(SITE_ROOT, 'src/content/docs/zh-cn/docs/intro.mdx'), 'utf8');
+  assert.match(introEn, /Apple silicon and Intel/);
+  assert.match(introZh, /Apple 芯片和 Intel/);
+
+  const homeJs = readFileSync(join(SITE_ROOT, 'src/home/home.js'), 'utf8');
+  assert.match(homeJs, /Apple silicon or Intel/);
+  assert.match(homeJs, /if \(!chosen\) \{\s*e\.preventDefault\(\);\s*versions\(\);/);
 });
 
 test('the pixel computer, clock and plane act out their job and gather toward the download button', async (t) => {
