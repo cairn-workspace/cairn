@@ -7,6 +7,7 @@ import { nowMs } from '../../lib/ids.js';
 import { upsertChiefMessage } from '../coordinator/coordinator-store.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { deliverReplyDiagrams } from '../tasks/reply-diagrams.js';
+import { deliverReplyExternalOutputs } from '../tasks/reply-external-outputs.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { setTodoPhase } from '../tasks/todos.js';
 import type { OarStreamStore } from './oar-stream-store.js';
@@ -141,6 +142,13 @@ export function deliverWorkerReplyDiagrams(
   try {
     runAfterCommit(deps, 'deliverReplyDiagrams', () =>
       deliverReplyDiagrams(
+        { db: deps.db, attachmentsDir },
+        { teamId: reply.record.teamId, todoId: reply.record.id, threadId: null },
+        { text: reply.text, createdBy: `session:${reply.sessionId}` },
+      ),
+    );
+    runAfterCommit(deps, 'deliverExternalOutputs', () =>
+      deliverReplyExternalOutputs(
         { db: deps.db, attachmentsDir },
         { teamId: reply.record.teamId, todoId: reply.record.id, threadId: null },
         { text: reply.text, createdBy: `session:${reply.sessionId}` },
