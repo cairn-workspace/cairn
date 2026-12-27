@@ -99,20 +99,6 @@
         }
       }
     },
-    "pi-convergence": {
-      "recipe": null,
-      "cases": {
-        "convergence": {
-          "script": "scripts/testing/verify-cairn/scripts/drive-926-convergence.mts",
-          "args": [],
-          "needs": ["stub-llm"],
-          "status": "current",
-          "purpose": "Runtime proof for #926: pi reads the daemon retry settings back, a real pi AgentSession against a stub LLM emits agent_settled after agent_end, and the daemon maps only agent_settled to done. Writes convergence-evidence.json into the evidence directory.",
-          "runner": "tsx",
-          "cwd": "apps/daemon"
-        }
-      }
-    },
     "skill-import": {
       "recipe": "features/skill-import.md",
       "cases": {

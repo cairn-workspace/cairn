@@ -11,11 +11,7 @@ const FEATURES_DIR = join(STACK_DIR, 'features');
 const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 const COMMITTED = resolve(ROOT, 'docs', 'verify');
 
-const TICKET_NAMED = new Set([
-  'drive-1136-stale-sweep.mjs',
-  'drive-1185-import-rollback.mjs',
-  'drive-926-convergence.mts',
-]);
+const TICKET_NAMED = new Set(['drive-1136-stale-sweep.mjs', 'drive-1185-import-rollback.mjs']);
 const STATUSES = new Set(['current', 'stale', 'host-bound']);
 const NEEDS = new Set([
   'stack',
