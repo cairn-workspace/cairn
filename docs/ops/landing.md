@@ -19,7 +19,7 @@ Decide the split before the first edit, from the issue and the code it touches.
 1. Give each PR one purpose that leaves `main` working when it lands alone. A change through several layers usually splits as runner, then server, then client; the client lands last, so users never see half a feature.
 2. Split when the hand-written change (without tests, snapshots, migration metadata and generated files) will pass about 400 lines or cross two of `apps/daemon`, `apps/server` and `apps/nsh`. Keep it whole when a part cannot work or be checked alone, and say why in the PR.
 3. Keep one issue. List its PRs there as a checklist in landing order and tick each when it lands. Every PR says `Refs #<n>` and lands with `--refs-only`; the last one says `Closes #<n>`. Open a sub-issue only for a part that another agent takes over.
-4. Land each PR through the queue, then start the next from the new `origin/main`.
+4. Serialize PRs that touch overlapping files or routes with explicit `dependsOn` ordering in the issue checklist and dispatch queue so each dependent PR starts from `origin/main` after its prerequisite lands; file-disjoint PRs may run in parallel.
 5. Use a stack only when the next PR needs one that is still waiting for the owner. Base its branch and its draft PR on the lower branch, and move it to `main` once the lower PR has landed.
 
 Example, the checklist in an issue that adds "try the web app a task made":
