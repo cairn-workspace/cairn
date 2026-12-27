@@ -1,42 +1,41 @@
 # Eval Playbook
 
-Cairn runs every evaluation through one entrypoint (`pnpm cairn eval`) against the real server, real CLI, and real daemon.
+Single runbook for running, diagnosing, and evolving Cairn evaluations through `pnpm cairn eval` against the real server, CLI, and daemon.
 
 ## Layout
 
-| Path | Role |
-|---|---|
-| `eval/checks/` | Deterministic, non-LLM checks (for example `html-gate`). Run on every relevant change. |
-| `eval/suites/<name>/` | Live LLM benchmark suites (`coordinator`, `memory`, `worker-tools`, `self-evolution`, `reply-drawing`, `suggest-replies`, `connectors-mcp`, `delivery-and-channels`). Each exposes `runner.ts` and runs through `startCairnCliDriver` or `runBehaviorCase`. |
-| `eval/baselines/<suite>.json` | Saved reference run (`cairn-eval-run/1`) used by `compare`. |
-| `eval/harness/` | Shared isolated server/CLI driver (`cairn-cli-driver.ts`), model runners (`cli-model.ts`), and runtime trace/isolation assertions (`trace-invariants.ts`). |
-| `eval/cli/` | Unified CLI (`pnpm cairn eval`) and HTML report renderer. |
+- `eval/checks/` — deterministic checks (run on relevant changes).
+- `eval/suites/<name>/` — live LLM suites routed through `startCairnCliDriver` or `runBehaviorCase` (and `connectOarMachineRunner` for worker sandboxes).
+- `eval/baselines/<suite>.json` — saved `cairn-eval-run/1` reference runs for `compare`.
+- `eval/harness/`, `eval/cli/` — isolated server/CLI driver, model runners, trace/isolation assertions, and CLI/HTML reporting.
 
-Check live suite counts, chains, and flags directly from `pnpm cairn eval list` and `pnpm cairn eval audit`.
+Inspect live suites, case counts, and chains with `pnpm cairn eval list` and `pnpm cairn eval audit`.
 
-## 4-Step Eval Loop
+## 4-Step Loop
 
-1. **Audit and select**: run `pnpm cairn eval audit` and `pnpm cairn eval cases --suite <name> --split dev` to confirm the target split and case IDs.
-2. **Run through Cairn CLI**: execute `pnpm cairn eval run --suite <name> [--split dev|holdout|all] [--model <spec>] [--out <report.json>]`. The default model is `doubao/person-deepseek-v4-1-flash-261017`. Keep at most one Doubao live suite running at a time on a single machine.
-3. **Compare and intake**: run `pnpm cairn eval compare --baseline eval/baselines/<suite>.json --run <report.json>` and `pnpm cairn eval intake --run <report.json>` to extract `FAIL` candidates (skipping `INFRA_ERROR`). Capture a new baseline with `pnpm cairn eval baseline capture --run <report.json>` after an intentional capability jump.
-4. **Fix the root cause and re-verify**: fix the underlying production bug (leaving `eval/` unchanged while iterating), add a deterministic regression test that fails on parent, and re-run the affected suite.
+1. **Select**: run `pnpm cairn eval audit` and `pnpm cairn eval cases --suite <name> --split dev` to confirm targets.
+2. **Run**: execute `pnpm cairn eval run --suite <name> [--split dev|holdout|all] [--model <spec>] [--out <report.json>]`. Keep at most one Doubao live suite running per machine.
+3. **Compare**: run `pnpm cairn eval compare --baseline eval/baselines/<suite>.json --run <report.json>` and `pnpm cairn eval intake --run <report.json>`. Report `dev`, `holdout`, and `INFRA_ERROR` separately. Update baselines via `baseline capture` only after an intentional general capability improvement.
+4. **Fix the general class**: fix the production root cause, add a regression test that goes red on parent, and re-verify.
 
-## `dev` vs `holdout` Discipline
+## Anti-Overfitting Rules (4 Defenses)
 
-- Treat `dev` failures as debugging input: inspect trajectories, diagnose root causes, and iterate against `dev`.
-- Reserve `holdout` for measuring generalization after a change is complete. Fix the general class of bug rather than tailoring prompts or heuristics to a single `holdout` case.
-- Report `dev`, `holdout`, and `INFRA_ERROR` counts separately so infrastructure timeouts never mask or inflate capability scores.
+1. **Separate production fixes from exam edits**: land production fixes without modifying `eval/` in the same PR. Changing protected exam files (`cases.json`, `haystack.ts`, `grader.ts`, `runner.ts`, `real-coordinator.ts`, `real-cli-driver.ts`, `schema.ts`) or mixing production code with `eval/` requires the owner's `approved` label (enforced by `scripts/gates/eval-overfit-gate.mjs` on `eval/` and key server paths).
+2. **Keep benchmark decoy vocabulary out of production**: fix ranking, tool routing, and contracts generically; never hardcode benchmark decoy words or prompt phrases into `apps/server/src/services/{memory,coordinator}/` or prompt files (enforced by `scripts/gates/eval-overfit-gate.mjs`).
+3. **Verify generalization with paraphrases**: pair keyword-sensitive retrieval or behavior checks with paraphrased variants so hard-coded string patches fail immediately.
+4. **Keep a private holdout outside the repo**: store sealed holdout cases at `~/.cairn/private-eval/` so only the scoring runner reads them and coding agents see aggregate scores only. Rotate in real production bad cases on milestones.
 
-## Trace and Isolation Invariants
+## Single-Track Runtime
 
-Every live driver runs inside an isolated temporary `homeDir` and checks `assertEvalTraceAndIsolationInvariants` (`eval/harness/trace-invariants.ts`):
+Route model execution through `packages/oar-runtime/` (ACP/OAR) so eval and production share one transport and native tool calling. Track new CLI adapters in `packages/shared/src/oar-harnesses.ts` and `packages/oar-runtime/` rather than adding parallel `eval/` shims (retiring the legacy Doubao `-p` text JSON shim is tracked in `#7207`).
 
-- Trace sequence numbers stay strictly increasing with zero duplicates.
-- Eval runs write state only inside their temporary `workDir`, keeping host `~/.gemini`, `~/.claude`, `~/.agents`, and `~/.cairn` untouched.
+## Trace and Isolation
 
-## Adding a New Suite
+Every live driver runs inside a temporary `homeDir` checked by `assertEvalTraceAndIsolationInvariants` (`eval/harness/trace-invariants.ts`): strictly increasing trace sequences and zero writes to host `~/.gemini`, `~/.claude`, `~/.agents`, or `~/.cairn`.
 
-1. Place deterministic checks under `eval/checks/<name>/` and live LLM suites under `eval/suites/<name>/runner.ts`.
-2. Route user actions through `startCairnCliDriver` (or `runBehaviorCase`); for worker sandboxes, execute tasks through `connectOarMachineRunner`.
-3. Register the suite in `eval/cli/index.ts` (`listSuites`, `buildAuditReport`, `VALID_CASE_SUITES`, `SUITE_CHAINS`, `buildSimpleSuiteInvocation`, and `main`) and add a display label in `eval/cli/html-report.ts`.
-4. Pass `node scripts/gates/eval-cli-only-gate.mjs` and its negative-control tests (`node --test scripts/gates/eval-cli-only-gate.test.mjs`). The gate enforces directory placement, CLI registration, real CLI routing, and real daemon execution automatically.
+## Adding a Suite
+
+1. Place deterministic checks under `eval/checks/<name>/` and live suites under `eval/suites/<name>/runner.ts`.
+2. Route actions through `startCairnCliDriver` (or `runBehaviorCase`) and worker sandboxes through `connectOarMachineRunner`.
+3. Register the suite in `eval/cli/index.ts` and add a label in `eval/cli/html-report.ts`.
+4. Pass `node scripts/gates/eval-cli-only-gate.mjs` and its tests (`node --test scripts/gates/eval-cli-only-gate.test.mjs`).
