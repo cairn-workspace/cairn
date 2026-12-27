@@ -259,4 +259,55 @@ describe('Doubao MCP HELPER_UNAVAILABLE diagnostics and recovery', () => {
     expect(diag.logDir).toBe(nativeLogDir);
     expect(diag.logLines).toEqual(['ERROR MCP_HELPER handshake timeout']);
   });
+
+  test('checks companion mcp_helper.dll presence on Windows and includes it in summary', () => {
+    const nativeExe = 'C:\\Users\\hui\\Programs\\doubao\\doubao.exe';
+    const helperExe = 'C:\\Users\\hui\\Programs\\doubao\\doubao_mcp_helper.exe';
+    const helperDll = 'C:\\Users\\hui\\Programs\\doubao\\mcp_helper.dll';
+
+    const quarantinedDll = collectDoubaoMcpHelperDiagnostics({
+      command: nativeExe,
+      platform: 'win32',
+      exists: (p) => p === nativeExe || p === helperExe,
+    });
+    expect(quarantinedDll.helperExists).toBe(true);
+    expect(quarantinedDll.helperDllPath).toBe(helperDll);
+    expect(quarantinedDll.helperDllExists).toBe(false);
+    expect(quarantinedDll.summary).toContain(`dll=${helperDll} (missing)`);
+
+    const bothPresent = collectDoubaoMcpHelperDiagnostics({
+      command: nativeExe,
+      platform: 'win32',
+      exists: (p) => p === nativeExe || p === helperExe || p === helperDll,
+    });
+    expect(bothPresent.helperDllExists).toBe(true);
+    expect(bothPresent.summary).toContain(`dll=${helperDll} (present)`);
+
+    const nonWindows = collectDoubaoMcpHelperDiagnostics({
+      command: '/usr/local/bin/doubao',
+      platform: 'darwin',
+      exists: () => true,
+    });
+    expect(nonWindows.helperDllPath).toBeUndefined();
+    expect(nonWindows.helperDllExists).toBeUndefined();
+  });
+
+  test('scans recent rotated native logs when the newest log has no helper error lines', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-doubao-rotated-log-'));
+    tempDirs.push(dir);
+    const nativeLogDir = join(dir, 'doubao_cli', 'logs', 'native');
+    mkdirSync(nativeLogDir, { recursive: true });
+    const olderLog = join(nativeLogDir, 'doubao-20261227-01.log');
+    const newerLog = join(nativeLogDir, 'doubao-20261227-02.log');
+    writeFileSync(olderLog, 'ERROR MCP_HELPER pipe failed (err=5)\n');
+    writeFileSync(newerLog, 'INFO rotated session startup ok\n');
+
+    const diag = collectDoubaoMcpHelperDiagnostics({
+      command: join(dir, 'doubao.exe'),
+      platform: 'win32',
+      env: { LOCALAPPDATA: dir },
+    });
+    expect(diag.logFile).toBe(olderLog);
+    expect(diag.logLines).toEqual(['ERROR MCP_HELPER pipe failed (err=5)']);
+  });
 });

@@ -11,11 +11,14 @@ const WIN_EXECUTABLE_RE = /\.(?:exe|cmd|bat)$/i;
 const WIN_SHIM_RE = /\.(?:cmd|bat)$/i;
 const NODE_BIN_RE = /(?:^|[\\/])node(?:\.exe)?$/i;
 const DEFAULT_MAX_LOG_LINES = 8;
+const MAX_SCANNED_LOG_FILES = 5;
 const MAX_SUMMARY_EXCERPT_CHARS = 400;
 
 export interface DoubaoMcpHelperDiagnostics {
   readonly helperPath: string;
   readonly helperExists: boolean;
+  readonly helperDllPath?: string;
+  readonly helperDllExists?: boolean;
   readonly logDir?: string;
   readonly logFile?: string;
   readonly logLines: readonly string[];
@@ -138,9 +141,9 @@ function resolveNativeLogDir(
   return undefined;
 }
 
-function findLatestNativeLog(logDir: string): string | undefined {
+function listRecentNativeLogs(logDir: string): readonly string[] {
   try {
-    const candidates = readdirSync(logDir)
+    return readdirSync(logDir)
       .filter((name) => NATIVE_LOG_FILE_RE.test(name))
       .map((name) => {
         const fullPath = pathApiFor(logDir).join(logDir, name);
@@ -150,11 +153,24 @@ function findLatestNativeLog(logDir: string): string | undefined {
           return { fullPath, mtimeMs: 0 };
         }
       })
-      .sort((a, b) => b.mtimeMs - a.mtimeMs || b.fullPath.localeCompare(a.fullPath));
-    return candidates[0]?.fullPath;
+      .sort((a, b) => b.mtimeMs - a.mtimeMs || b.fullPath.localeCompare(a.fullPath))
+      .slice(0, MAX_SCANNED_LOG_FILES)
+      .map((entry) => entry.fullPath);
   } catch {
-    return undefined;
+    return [];
   }
+}
+
+function selectNativeLogAndLines(
+  logDir: string,
+  maxLines: number,
+): { readonly logFile?: string; readonly logLines: readonly string[] } {
+  const candidates = listRecentNativeLogs(logDir);
+  for (const candidate of candidates) {
+    const lines = extractHelperLogLines(candidate, maxLines);
+    if (lines.length > 0) return { logFile: candidate, logLines: lines };
+  }
+  return candidates[0] !== undefined ? { logFile: candidates[0], logLines: [] } : { logLines: [] };
 }
 
 function extractHelperLogLines(logFile: string, maxLines: number): readonly string[] {
@@ -194,13 +210,20 @@ export function collectDoubaoMcpHelperDiagnostics(
   const helperName = isWindows ? 'doubao_mcp_helper.exe' : 'doubao_mcp_helper';
   const effectiveCommand = resolveEffectiveCommand(opts, platform, isWindows);
   const api = pathApiFor(effectiveCommand);
-  const helperPath = api.join(api.dirname(effectiveCommand), helperName);
-  const helperExists = (opts.exists ?? existsSync)(helperPath);
+  const exists = opts.exists ?? existsSync;
+  const baseDir = api.dirname(effectiveCommand);
+  const helperPath = api.join(baseDir, helperName);
+  const helperExists = exists(helperPath);
+  const helperDllPath = isWindows ? api.join(baseDir, 'mcp_helper.dll') : undefined;
+  const helperDllExists = helperDllPath !== undefined ? exists(helperDllPath) : undefined;
   const logDir = resolveNativeLogDir(opts, isWindows);
-  const logFile = logDir !== undefined ? findLatestNativeLog(logDir) : undefined;
   const maxLines = opts.maxLogLines ?? DEFAULT_MAX_LOG_LINES;
-  const logLines = logFile !== undefined ? extractHelperLogLines(logFile, maxLines) : [];
+  const { logFile, logLines } =
+    logDir !== undefined ? selectNativeLogAndLines(logDir, maxLines) : { logLines: [] };
   const parts = [`helper=${helperPath} (${helperExists ? 'present' : 'missing'})`];
+  if (helperDllPath !== undefined && helperDllExists !== undefined) {
+    parts.push(`dll=${helperDllPath} (${helperDllExists ? 'present' : 'missing'})`);
+  }
   if (logFile !== undefined) parts.push(`log=${logFile}`);
   if (logLines.length > 0) {
     parts.push(`excerpt=${logLines.join(' | ').slice(0, MAX_SUMMARY_EXCERPT_CHARS)}`);
@@ -208,6 +231,8 @@ export function collectDoubaoMcpHelperDiagnostics(
   return {
     helperPath,
     helperExists,
+    ...(helperDllPath !== undefined ? { helperDllPath } : {}),
+    ...(helperDllExists !== undefined ? { helperDllExists } : {}),
     ...(logDir !== undefined ? { logDir } : {}),
     ...(logFile !== undefined ? { logFile } : {}),
     logLines,
