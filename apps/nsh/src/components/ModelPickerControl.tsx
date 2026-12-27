@@ -1,5 +1,5 @@
 import { isPhone } from "../lib/phone";
-import { effect, signal, Text, untracked, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import type { OptionDetail as Described } from "../api/types";
 import { t } from "../i18n";
 import { defaultEffortFor, effortDisplayLabel } from "../lib/format";
@@ -78,6 +78,14 @@ function EffortRail(props: {
   let lastWheelAt = 0;
   const stops = () => props.levels;
   const activeStop = () => (props.active && props.levels.includes(props.active) ? props.active : (props.byDefault ?? ""));
+  const segmentOptions = computed(() =>
+    props.levels.map((stop) => ({
+      id: stop,
+      label: effortDisplayLabel(stop),
+      testID: `effort-option-${stop}`,
+      about: props.details?.find((one) => one.id === stop)?.description,
+    })),
+  );
 
   const selectStop = (stop: string) => {
     if (stop !== props.active) props.onSelect(stop);
@@ -119,12 +127,7 @@ function EffortRail(props: {
         <If when={stops().length > 0}>
           <SegmentedControl
             value={activeStop()}
-            options={stops().map((stop) => ({
-              id: stop,
-              label: effortDisplayLabel(stop),
-              testID: `effort-option-${stop}`,
-              about: props.details?.find((one) => one.id === stop)?.description,
-            }))}
+            options={segmentOptions()}
             testIDPrefix="effort-option"
             size="sm"
             shape="pill"

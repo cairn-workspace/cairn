@@ -432,7 +432,11 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
   return { provider, modelId, label, thinkingLevel, serviceTier: thread?.choice?.serviceTier ?? null };
 }
 
+const coordinatorModelOverride = signal<ModelChoiceView | null>(null);
+
 export const coordinatorModelChoice = computed(() => {
+  const override = coordinatorModelOverride();
+  if (override) return override;
   const data = bootstrapData();
   return data ? modelChoiceOf(data, data.coordinatorChief?.chief?.conversationModel) : null;
 });
@@ -454,6 +458,7 @@ function showModelChoice(choice: ModelChoiceView | null) {
 }
 
 export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: ActiveView) {
+  coordinatorModelOverride.set(null);
   if (!data) {
     showModelChoice(null);
     return;
@@ -554,20 +559,7 @@ function markModelSwitch(
 function rememberChoice(v: ActiveView, model: ModelChoiceView) {
   if (sameView(activeView(), v)) showModelChoice(model);
   if (v.kind === "coordinator") {
-    const data = bootstrapData();
-    if (!data?.coordinatorChief?.chief) return;
-    const { provider, modelId, thinkingLevel, serviceTier } = model;
-    const chief = data.coordinatorChief.chief;
-    bootstrapData.set({
-      ...data,
-      coordinatorChief: {
-        ...data.coordinatorChief,
-        chief: {
-          ...chief,
-          conversationModel: { ...chief.conversationModel, choice: { provider, modelId, thinkingLevel, serviceTier }, next: { provider, modelId } },
-        },
-      },
-    });
+    coordinatorModelOverride.set(model);
     return;
   }
   const key = viewKeyOf(v);
@@ -742,8 +734,10 @@ export function chooseConversationModel(
 
 export async function chooseThinkingLevel(level: string | null) {
   const sel = selectedModelChoice();
-  selectedThinkingLevel.set(level);
-  if (!sel) return;
+  if (!sel) {
+    selectedThinkingLevel.set(level);
+    return;
+  }
   await chooseConversationModel(sel.provider, sel.modelId, sel.label, level, sel.serviceTier ?? null);
 }
 

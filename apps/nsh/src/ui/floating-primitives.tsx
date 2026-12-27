@@ -1,5 +1,5 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { cleanup, context, effect, keymap, signal, View } from "nsh";
+import { cleanup, context, effect, keymap, signal, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import { hostWindow } from "./host-window";
@@ -381,6 +381,8 @@ export function PopoverWindow(props: PopoverProps) {
   let triggerBox: ViewRef | undefined;
   let popup: WindowRef | undefined;
   let lastAppliedOrigin: { x: number; y: number } | undefined;
+  let lastEffectOpen = false;
+  let lastEffectFixedH: number | undefined;
   const contentHeight = signal(
     props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0,
   );
@@ -420,7 +422,7 @@ export function PopoverWindow(props: PopoverProps) {
       if (!m) return;
       const next = computeOrigin(m, content, height);
       lastPopoverOrigins.set(heightKey, next);
-      cachedOrigin.set(next);
+      if (shouldMovePopup(untracked(cachedOrigin), next)) cachedOrigin.set(next);
     })();
   };
 
@@ -453,7 +455,7 @@ export function PopoverWindow(props: PopoverProps) {
     if (!m || !popup || height === 0) return;
     const next = computeOrigin(m, content, height);
     lastPopoverOrigins.set(heightKey, next);
-    cachedOrigin.set(next);
+    if (shouldMovePopup(untracked(cachedOrigin), next)) cachedOrigin.set(next);
     if (shouldMovePopup(lastAppliedOrigin, next)) {
       lastAppliedOrigin = next;
       popup.setBounds({ origin: next });
@@ -462,14 +464,26 @@ export function PopoverWindow(props: PopoverProps) {
   };
 
   effect(() => {
-    if (!props.open) {
-      placed.set(false);
+    const isOpen = props.open;
+    const fixedH = props.fixedHeight;
+    if (isOpen === lastEffectOpen && fixedH === lastEffectFixedH) return;
+    lastEffectOpen = isOpen;
+    lastEffectFixedH = fixedH;
+    if (!isOpen) {
       lastAppliedOrigin = undefined;
+      if (untracked(placed)) queueMicrotask(() => { if (!props.open) placed.set(false); });
     } else {
-      const knownH = props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;
-      if (knownH > 0 && contentHeight() === 0) contentHeight.set(knownH);
-      const knownOrigin = cachedOrigin() ?? lastPopoverOrigins.get(heightKey);
-      if (knownOrigin && knownH > 0) placed.set(true);
+      const knownH = fixedH ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;
+      const needHeight = knownH > 0 && untracked(contentHeight) === 0;
+      const knownOrigin = untracked(cachedOrigin) ?? lastPopoverOrigins.get(heightKey);
+      const needPlaced = Boolean(knownOrigin && knownH > 0 && !untracked(placed));
+      if (needHeight || needPlaced) {
+        queueMicrotask(() => {
+          if (!props.open) return;
+          if (needHeight && untracked(contentHeight) === 0) contentHeight.set(knownH);
+          if (needPlaced) placed.set(true);
+        });
+      }
       void place();
     }
   });
@@ -480,7 +494,7 @@ export function PopoverWindow(props: PopoverProps) {
         triggerBox = r;
         warmAnchor();
       }}
-      onLayout={() => warmAnchor()}
+      onLayout={() => { if (!props.open || !lastAppliedOrigin) warmAnchor(); }}
       style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
     />
   );
