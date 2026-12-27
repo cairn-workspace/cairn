@@ -471,9 +471,9 @@ export function PendingAttachments(props: { files: readonly PendingAttachment[] 
 
 export function QuoteBlock(props: { text: string; lines?: number }) {
   return (
-    <View testID="quote-block" class="flex-row gap-2.5">
+    <View testID="quote-block" class="flex-row min-w-0 max-w-full gap-2.5">
       <View class="w-[2px] shrink-0 rounded-full bg-foreground/[0.18]" />
-      <Text class="shrink text-[13px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
+      <Text class="min-w-0 shrink text-[13px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
         {props.text}
       </Text>
     </View>
@@ -627,7 +627,7 @@ export function UserBubble(props: {
       <If when={parts().text.length > 0 || notes().length > 0 || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
-          class={`gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
+          class={`max-w-full min-w-0 gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>

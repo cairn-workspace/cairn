@@ -285,6 +285,7 @@ export interface CairnModelSourceModel {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
 }
@@ -325,6 +326,13 @@ export interface CairnContextUsage {
 
 export type CairnSkill = Partial<SkillRecord>;
 
+export interface CairnArchivedSkill {
+  id: string;
+  name: string;
+  description?: string | null;
+  archivedAt: number;
+}
+
 export interface CairnProvider {
   id?: string;
   providerId?: string;
@@ -334,7 +342,7 @@ export interface CairnProvider {
   baseUrl?: string;
   api?: string;
   enabled?: boolean;
-  models?: { id: string; name?: string }[];
+  models?: { id: string; name?: string; free?: boolean }[];
 }
 
 export interface CairnTeam {
@@ -596,6 +604,7 @@ export interface ModelCatalogItem {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
   runnable?: boolean;

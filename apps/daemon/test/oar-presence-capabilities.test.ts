@@ -645,7 +645,7 @@ describe('OAR presence capabilities collector', () => {
 
     const result = await collector();
     expect(result.antigravity?.models).toEqual([
-      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash-free', name: 'Hy4 flash Free', free: true },
       { id: 'hy4flash', name: 'Hy4 flash' },
     ]);
   });

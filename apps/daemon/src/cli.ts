@@ -765,23 +765,31 @@ export function buildProgram(): Command {
     .option('--no-boot', 'Do not auto-boot the active host on startup')
     .option('--local', "Run this computer's own server and runner, whichever host is active")
     .action(async (opts: { boot?: boolean; local?: boolean }) => {
+      const parentPid = parentPidFromEnv(process.env);
+      let shutdownPromise: Promise<void> | null = null;
+      let handleRef: Awaited<ReturnType<typeof startDesktopHostServer>> | null = null;
+      const shutdown = (): Promise<void> => {
+        if (shutdownPromise !== null) return shutdownPromise;
+        shutdownPromise = (async () => {
+          await handleRef?.close();
+          process.exit(0);
+        })();
+        return shutdownPromise;
+      };
       const handle = await startDesktopHostServer({
         autoBoot: opts.boot !== false,
         localOnly: opts.local === true,
+        parentPid,
+        runtimeVersion: DAEMON_VERSION,
+        entryPath: process.argv[1] ?? '',
+        onLifecycleShutdown: () => void shutdown(),
       });
+      handleRef = handle;
       process.stdout.write(
         `${JSON.stringify({ event: 'ready', url: handle.url, port: handle.port, token: handle.token })}\n`,
       );
-      const shutdown = async () => {
-        await handle.close();
-        process.exit(0);
-      };
       process.once('SIGINT', () => void shutdown());
       process.once('SIGTERM', () => void shutdown());
-      const parentPid = parentPidFromEnv(process.env);
-      if (parentPid !== null) {
-        watchParentProcess({ pid: parentPid, onDead: () => void shutdown() });
-      }
     });
 
   return program;

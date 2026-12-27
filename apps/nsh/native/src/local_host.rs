@@ -154,6 +154,21 @@ fn start() -> Result<LocalHostAddress, String> {
     Ok(address)
 }
 
+#[cfg(windows)]
+fn stop_orphaned_windows_hosts() {
+    let Some(dir) = folder() else {
+        return;
+    };
+    if !dir.join(WINDOWS_HOST_EXE).is_file() {
+        return;
+    }
+    let mut command = Command::new("taskkill");
+    command.args(["/T", "/F", "/IM", WINDOWS_HOST_EXE]);
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    without_console(&mut command);
+    let _ = command.status();
+}
+
 fn stop() {
     if let Some(mut host) = running().take() {
         #[cfg(windows)]
@@ -161,6 +176,8 @@ fn stop() {
         let _ = host.child.kill();
         let _ = host.child.wait();
     }
+    #[cfg(windows)]
+    stop_orphaned_windows_hosts();
 }
 
 #[module]

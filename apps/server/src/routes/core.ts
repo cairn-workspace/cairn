@@ -105,6 +105,7 @@ import {
   hostMigrationStatus as readHostMigrationStatus,
 } from '../services/system/host-migration.js';
 import { createPasswordAttempts } from '../services/system/owner-password.js';
+import { readServerDrainStatus } from '../services/system/server-drain-status.js';
 import {
   buildServerVersionResponse,
   requestHostUpdate,
@@ -456,6 +457,10 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(ctx.localApi.status());
     })
     .get('/api/server/deploy', (c) => c.json(readDeployStatus(ctx.deployRecordPath)))
+    .get('/api/server/drain-status', (c) => {
+      c.header('cache-control', 'no-store');
+      return c.json(readServerDrainStatus(ctx.db));
+    })
     .get('/api/server/version', conditionalGet(), (c) => {
       const schemaVersion = c.req.query('schema') === '2' ? 2 : 1;
       return c.json(

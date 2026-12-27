@@ -21,7 +21,6 @@ import {
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
 import {
-  cleanBrokenSymlinks,
   computeLocalSkillsMcpFingerprint,
   convergeSkillsAndMcp,
   discoverLocalSkillsAndMcp,
@@ -46,7 +45,6 @@ import {
   type OarRunnerSelfUpdateWiring,
   type PendingSyncHealth,
   type PresenceController,
-  type SyncHealthSummary,
 } from './types.js';
 
 export type { PresenceController } from './types.js';
@@ -92,12 +90,6 @@ export function createPresenceController(options: {
   let lastSyncedRevision: string | null = null;
   let lastLocalFingerprint: string | null = null;
   let desiredMcpCount = 0;
-  let lastSyncHealthSummary: SyncHealthSummary = {
-    syncedSkillsCount: 0,
-    syncedMcpCount: 0,
-    globalInstructionsStatus: 'none',
-    warnings: [],
-  };
   let lastReportedSyncHealthKey: string | null = null;
   let pendingSyncHealth: PendingSyncHealth | undefined;
   let cachedCleanup: MachineCapabilities['cleanup'] | undefined;
@@ -404,12 +396,6 @@ export function createPresenceController(options: {
             warnings: converged.warnings,
             brokenSymlinks: converged.brokenSymlinks,
           };
-          lastSyncHealthSummary = {
-            syncedSkillsCount: converged.syncedSkillsCount,
-            syncedMcpCount: desiredMcpCount,
-            globalInstructionsStatus: converged.globalInstructionsStatus,
-            warnings: converged.warnings,
-          };
           const needsImmediateFollowup = bundle.globalInstructions?.forceApply === true;
           if (needsImmediateFollowup) {
             const postConverge =
@@ -542,29 +528,6 @@ export function createPresenceController(options: {
     triggerPresenceIfConnected();
   };
 
-  const handleCleanBrokenSymlinks = async (): Promise<void> => {
-    const fingerprintOpts =
-      options.skillsSyncHomeDir !== undefined ? { homeDir: options.skillsSyncHomeDir } : {};
-    try {
-      const cleaned = cleanBrokenSymlinks(fingerprintOpts);
-      options.logger.machine(
-        `cleaned ${cleaned.removed.length} broken symlinks (remaining: ${cleaned.remaining.length})`,
-      );
-      const cleanedHealth: PendingSyncHealth = {
-        ...lastSyncHealthSummary,
-        syncedAt: Date.now(),
-        brokenSymlinks: cleaned.remaining,
-      };
-      pendingSyncHealth = cleanedHealth;
-      pendingSyncHealthKey = JSON.stringify(cleanedHealth);
-      lastLocalFingerprint = null;
-    } catch (error: unknown) {
-      options.logger.machine(`clean broken symlinks failed: ${messageOf(error)}`);
-    } finally {
-      triggerPresenceIfConnected();
-    }
-  };
-
   return {
     sendPresence,
     triggerPresenceIfConnected,
@@ -575,7 +538,6 @@ export function createPresenceController(options: {
     handleDisconnected,
     handleShutdown,
     handleRuntimeReconcile,
-    handleCleanBrokenSymlinks,
     recordRuntimeInstallProgress,
     getActiveConnectionId: () => activeConnectionId,
     clearActiveConnectionId: () => {

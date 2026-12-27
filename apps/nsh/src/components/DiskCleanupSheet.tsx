@@ -20,25 +20,34 @@ export const formatReclaimed = (mb: number): string => (mb >= 1024 ? nbUnit((mb 
 export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onClose: () => void }) {
   const choice = signal<Partial<Record<CleanupGroup["id"], boolean>>>({});
   const busy = signal(false);
+  const failure = signal<string | null>(null);
   const groups = () => (props.notice.machine.capabilities?.cleanup ?? []).filter((group) => GROUPS[group.id]);
   const picked = (id: CleanupGroup["id"]) => choice()[id] ?? GROUPS[id].picked;
   const chosen = () => groups().filter((group) => picked(group.id));
   const totalMb = () => chosen().reduce((sum, group) => sum + group.sizeMb, 0);
-  const toggle = (id: CleanupGroup["id"]) => choice.update((all) => ({ ...all, [id]: !picked(id) }));
+  const toggle = (id: CleanupGroup["id"]) => {
+    failure.set(null);
+    choice.update((all) => ({ ...all, [id]: !picked(id) }));
+  };
+  const close = () => {
+    failure.set(null);
+    props.onClose();
+  };
 
   const clean = async () => {
     const host = hostConfig();
     const teamId = bootstrapData()?.teamId;
     const { machine } = props.notice;
     if (busy() || totalMb() <= 0 || !host || !teamId) return;
+    failure.set(null);
     busy.set(true);
     try {
       const { freedMb } = await cleanMachineDisk(host, teamId, machine.id, chosen().map((group) => group.id));
       showToast(t("diskCleanup.toastFreed", { machine: deviceName(machine), amount: formatReclaimed(freedMb) }), { tone: "ok" });
-      props.onClose();
+      close();
       await refreshBootstrapQuiet();
     } catch (err) {
-      showToast(t("diskCleanup.toastFailed", { message: err instanceof Error ? err.message : String(err) }), { tone: "error" });
+      failure.set(t("diskCleanup.toastFailed", { message: err instanceof Error ? err.message : String(err) }));
     } finally {
       busy.set(false);
     }
@@ -59,7 +68,7 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
           <Text class="font-mono text-[10px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{`${props.notice.usedPercent}%`}</Text>
         </View>
       }
-      onClose={props.onClose}
+      onClose={close}
       footer={
         <Text testID="disk-cleanup-total" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {totalMb() > 0 ? t("diskCleanup.estimate", { amount: formatReclaimed(totalMb()) }) : t("diskCleanup.selectPrompt")}
@@ -68,6 +77,8 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
       confirm={busy() ? t("diskCleanup.confirmBusy") : t("diskCleanup.confirm")}
       busy={busy()}
       disabled={totalMb() <= 0}
+      error={failure()}
+      onDismissError={() => failure.set(null)}
       onConfirm={() => void clean()}
     >
       <View class="gap-3.5">

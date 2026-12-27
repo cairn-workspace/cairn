@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatModelDisplayName, normalizeModelDisplayName } from '../src/records/model-display.js';
+import {
+  formatModelDisplayName,
+  isFreeModel,
+  isFreeModelMetadata,
+  normalizeModelDisplayName,
+  stripFreeModelLabel,
+} from '../src/records/model-display.js';
 
 describe('formatModelDisplayName for Devin SWE variants', () => {
   it.each([
@@ -21,20 +27,47 @@ describe('formatModelDisplayName for Hunyuan variants and free suffixes', () => 
     ['codebuddy/hy4flash-free', 'Hy4 flash Free'],
     ['opencode/hy4-flash-free', 'Hy4 flash Free'],
     ['opencode/opencode/hy4-flash-free', 'Hy4 flash Free'],
+    ['hy4.4-flash-free', 'Hy4.4 flash Free'],
+    ['hy4.4-flash:free', 'Hy4.4 flash Free'],
+    ['hy4.4flash-free', 'Hy4.4 flash Free'],
+    ['codebuddy/hy4.4-flash-free', 'Hy4.4 flash Free'],
+    ['hy4.4-flash', 'Hy4.4 flash'],
     ['hy4flash', 'Hy4 flash'],
     ['codebuddy/hy4flash', 'Hy4 flash'],
     ['hy4-flash', 'Hy4 flash'],
     ['hy4std', 'Hy4'],
     ['hy4-free', 'Hy4 Free'],
+    ['hunyuan-4-flash-free', 'Hunyuan 4 Flash Free'],
+    ['hunyuan-4.4-flash-free', 'Hunyuan 4.4 Flash Free'],
+    ['hunyuan-4.4-flash:free', 'Hunyuan 4.4 Flash Free'],
+    ['hunyuan-4-flash', 'Hunyuan 4 Flash'],
     ['opencode-go/hungerg-free', 'hungerg-free'],
   ])('formats %s as %s', (id, label) => {
     expect(formatModelDisplayName(id)).toBe(label);
+  });
+
+  it('appends Free when explicit free or pricing metadata is provided', () => {
+    expect(formatModelDisplayName('codebuddy/hy4.4-flash', { free: true })).toBe(
+      'Hy4.4 flash Free',
+    );
+    expect(formatModelDisplayName('hy4flash', { pricing: { free: true } })).toBe('Hy4 flash Free');
+    expect(formatModelDisplayName('hunyuan-4-flash', { pricing: { tier: 'free' } })).toBe(
+      'Hunyuan 4 Flash Free',
+    );
+    expect(formatModelDisplayName('hy4.4-flash', { pricing: { input: 0, output: 0 } })).toBe(
+      'Hy4.4 flash Free',
+    );
+    expect(formatModelDisplayName('hy4.4-flash-free', { free: true })).toBe('Hy4.4 flash Free');
+    expect(formatModelDisplayName('hy4.4-flash', { free: false })).toBe('Hy4.4 flash');
   });
 });
 
 describe('normalizeModelDisplayName preserves Free identity for free-tier models', () => {
   it.each([
     ['hy4flash-free', 'Hy4 flash', 'Hy4 flash Free'],
+    ['hy4.4-flash-free', 'HY4.4 Flash', 'HY4.4 Flash Free'],
+    ['hy4.4-flash:free', 'HY4.4 Flash', 'HY4.4 Flash Free'],
+    ['hunyuan-4-flash-free', 'Hunyuan 4 Flash', 'Hunyuan 4 Flash Free'],
     ['hy4flash', 'Hy4 flash', 'Hy4 flash'],
     ['hy4std', 'Hy4', 'Hy4'],
     ['hy4flash-free', 'Hy4 flash Free', 'Hy4 flash Free'],
@@ -48,5 +81,63 @@ describe('normalizeModelDisplayName preserves Free identity for free-tier models
     ['hy4flash-free', 'Freedom', 'Freedom Free'],
   ])('normalizes (%s, %s) -> %s', (id, rawName, expected) => {
     expect(normalizeModelDisplayName(id, rawName)).toBe(expected);
+  });
+
+  it('appends Free when explicit free or pricing metadata flags the model', () => {
+    expect(normalizeModelDisplayName('hy4.4-flash', 'HY4.4 Flash', { free: true })).toBe(
+      'HY4.4 Flash Free',
+    );
+    expect(normalizeModelDisplayName('codebuddy/hy4flash', 'Hy4 flash', { isFree: true })).toBe(
+      'Hy4 flash Free',
+    );
+    expect(
+      normalizeModelDisplayName('hunyuan-4-flash', 'Hunyuan 4 Flash', { pricing: { free: true } }),
+    ).toBe('Hunyuan 4 Flash Free');
+    expect(
+      normalizeModelDisplayName('hy4.4-flash', 'HY4.4 Flash', { pricing: { tier: 'free' } }),
+    ).toBe('HY4.4 Flash Free');
+    expect(
+      normalizeModelDisplayName('hy4.4-flash', 'HY4.4 Flash', {
+        pricing: { input: 0, output: 0 },
+      }),
+    ).toBe('HY4.4 Flash Free');
+    expect(normalizeModelDisplayName('hy4.4-flash', 'HY4.4 Flash Free', { free: true })).toBe(
+      'HY4.4 Flash Free',
+    );
+    expect(normalizeModelDisplayName('hy4.4-flash-free', 'HY4.4 Flash', { free: false })).toBe(
+      'HY4.4 Flash',
+    );
+  });
+});
+
+describe('isFreeModelMetadata, isFreeModel, and stripFreeModelLabel', () => {
+  it('detects free-tier metadata accurately', () => {
+    expect(isFreeModelMetadata({ free: true })).toBe(true);
+    expect(isFreeModelMetadata({ isFree: true })).toBe(true);
+    expect(isFreeModelMetadata({ pricing: { free: true } })).toBe(true);
+    expect(isFreeModelMetadata({ pricing: { tier: 'Free' } })).toBe(true);
+    expect(isFreeModelMetadata({ tier: 'free' })).toBe(true);
+    expect(isFreeModelMetadata({ pricing: { input: 0, output: 0 } })).toBe(true);
+    expect(isFreeModelMetadata({ pricing: { input: 0, output: 0.5 } })).toBe(false);
+    expect(isFreeModelMetadata({ free: false, pricing: { free: true } })).toBe(false);
+    expect(isFreeModelMetadata(undefined)).toBe(false);
+  });
+
+  it('detects free models from id suffix, label, or metadata', () => {
+    expect(isFreeModel('codebuddy/hy4.4-flash-free', 'HY4.4 Flash')).toBe(true);
+    expect(isFreeModel('codebuddy/hy4.4-flash:free', 'HY4.4 Flash')).toBe(true);
+    expect(isFreeModel('codebuddy/hy4.4-flash', 'HY4.4 Flash', { free: true })).toBe(true);
+    expect(isFreeModel('codebuddy/hy4.4-flash', 'HY4.4 Flash Free')).toBe(true);
+    expect(isFreeModel('codebuddy/hy4.4-flash', 'HY4.4 Flash')).toBe(false);
+    expect(isFreeModel('codebuddy/hy4.4-flash-free', 'HY4.4 Flash', { free: false })).toBe(false);
+  });
+
+  it('strips trailing free markers for badge rendering without emptying labels', () => {
+    expect(stripFreeModelLabel('Hy4.4 flash Free')).toBe('Hy4.4 flash');
+    expect(stripFreeModelLabel('HY4.4 Flash (free)')).toBe('HY4.4 Flash');
+    expect(stripFreeModelLabel('Hy4 flash 免费')).toBe('Hy4 flash');
+    expect(stripFreeModelLabel('hy4.4-flash-free')).toBe('hy4.4-flash');
+    expect(stripFreeModelLabel('Carefree')).toBe('Carefree');
+    expect(stripFreeModelLabel('Free')).toBe('Free');
   });
 });

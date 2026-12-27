@@ -4,12 +4,10 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
@@ -357,43 +355,4 @@ export function scanBrokenSymlinks(
   harnesses: readonly HarnessRuntime[],
 ): string[] {
   return brokenSymlinkEntries(homeDir, harnesses).map((entry) => entry.displayPath);
-}
-
-export function removeBrokenSymlinkPath(absPath: string): boolean {
-  try {
-    const st = lstatSync(absPath);
-    if (!st.isSymbolicLink() || existsSync(absPath)) return false;
-  } catch {
-    return false;
-  }
-  try {
-    unlinkSync(absPath);
-    return true;
-  } catch {
-    try {
-      rmSync(absPath, { force: true, recursive: true });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-}
-
-export function cleanBrokenSymlinks(
-  opts: { homeDir?: string; harnesses?: readonly HarnessRuntime[] } = {},
-): { removed: string[]; remaining: string[] } {
-  const homeDir = opts.homeDir ?? homedir();
-  const harnesses =
-    opts.harnesses ?? (Object.keys(OAR_HARNESS_CONFIG_LOCATIONS) as HarnessRuntime[]);
-  const entries = brokenSymlinkEntries(homeDir, harnesses);
-  const removed: string[] = [];
-  for (const entry of entries) {
-    if (removeBrokenSymlinkPath(entry.absPath)) {
-      removed.push(entry.displayPath);
-    }
-  }
-  return {
-    removed: removed.sort(),
-    remaining: scanBrokenSymlinks(homeDir, harnesses),
-  };
 }
