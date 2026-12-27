@@ -10,7 +10,7 @@ function rec(
   sessionId = "s-cb",
   runEpoch = 1,
 ): OarStreamRecord {
-  return { sessionId, runEpoch, globalSeq, kind, payload, at };
+  return { sessionId, runEpoch, globalSeq, oarSeq: globalSeq, kind, payload, at };
 }
 
 test("placeCoordinatorWork hides settled CodeBuddy post-reply thinking rows even after user sends follow-up", () => {
@@ -74,7 +74,7 @@ test("placeCoordinatorWork coalesces non-adjacent thinking steps when last step 
   const records: OarStreamRecord[] = [
     rec(1, "user", { text: "analyze" }, 1_000),
     rec(2, "thinking", { text: "first chunk" }, 1_100),
-    rec(3, "status", { text: "working" } as Record<string, unknown>, 1_150),
+    rec(3, "checkpoint", { text: "working" }, 1_150),
     rec(4, "thinking", { text: "second chunk" }, 1_200),
     rec(5, "lifecycle", { event: "turn_ended" }, 1_300),
   ];
