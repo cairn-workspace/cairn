@@ -43,4 +43,14 @@ describe('REPLY_UI_VS_HTML_PROMPT', () => {
     );
     expect(widgetCalls).toEqual(['bars', 'lines']);
   });
+
+  it('stays concise, teaches raw tags without ui fences, avoids nonexistent names, and documents chart functions and SVG scaling', () => {
+    expect(REPLY_UI_VS_HTML_PROMPT.length).toBeLessThan(4200);
+    expect(REPLY_UI_VS_HTML_PROMPT).not.toContain('ValueSlider');
+    expect(REPLY_UI_VS_HTML_PROMPT).not.toContain('Canvas 2D');
+    expect(REPLY_UI_VS_HTML_PROMPT).not.toMatch(/`ui`\s+(?:component\s+)?blocks?/i);
+    expect(REPLY_UI_VS_HTML_PROMPT).toMatch(/without a (?:code )?fence|directly in the reply/i);
+    expect(REPLY_UI_VS_HTML_PROMPT).toMatch(/axis.+format.+function|format.+axis.+function/i);
+    expect(REPLY_UI_VS_HTML_PROMPT).toMatch(/svg.+text.+(?:shrink|scale)/i);
+  });
 });

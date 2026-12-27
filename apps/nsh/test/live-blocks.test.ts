@@ -5,6 +5,7 @@ import { drawnPagesOf, onlyPage, pagesNotIn, readReply, splitReply } from "../sr
 import { measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
 import { widgetDocument } from "../src/lib/widget";
 import { REPLY_UI_VS_HTML_PROMPT } from "../../../packages/shared/src/prompts/reply-ui";
+import { UI_COMPONENTS } from "../src/lib/reply-ui/parse";
 
 const page = (id: string) => `![${id}.html](attachment:t/${id}.html)`;
 
@@ -110,4 +111,26 @@ test("every part and icon the model is told about exists", () => {
   const icons = told.match(/#i-file\\?"\/><\/svg>` with ([a-z -]+);/)![1]!.split(" ");
   expect(icons.length > 30).toBe(true);
   for (const icon of icons) expect(widgetDocument(`<i class="k-icon"></i>#i-${icon}`, KIT_COLORS, false)).toContain(`id="i-${icon}"`);
+});
+
+test("every ReplyUi component named in the prompt exists in UI_COMPONENTS and all real names are listed", () => {
+  const told = REPLY_UI_VS_HTML_PROMPT;
+  const known = new Set<string>(UI_COMPONENTS);
+  expect(told).not.toContain("ValueSlider");
+  expect(told).not.toContain("Canvas 2D");
+  for (const name of UI_COMPONENTS) {
+    expect(told).toContain(name);
+  }
+  const tagNames = [...told.matchAll(/<([A-Z][A-Za-z0-9]*)\b/g)].map((m) => m[1]!);
+  expect(tagNames.length).toBeGreaterThan(0);
+  for (const name of tagNames) {
+    expect(known.has(name)).toBe(true);
+  }
+  const listMatch = told.match(/Components:\s*([^\n.]+)/);
+  expect(listMatch).not.toBeNull();
+  const listed = listMatch![1]!.split(/[\s,]+/).filter(Boolean);
+  expect(listed.length).toBe(UI_COMPONENTS.length);
+  for (const name of listed) {
+    expect(known.has(name)).toBe(true);
+  }
 });
