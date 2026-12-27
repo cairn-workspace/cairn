@@ -587,7 +587,7 @@ function fireChiefWake(
   teamId: string,
   wake: (typeof chief.$inferSelect)['wakes'][number],
 ): void {
-  const note = typeof wake.note === 'string' ? wake.note : '约定时间已到';
+  const note = typeof wake.note === 'string' ? wake.note : 'The agreed time has come.';
   deps.db.transaction(() => {
     const current = deps.db.select().from(chief).where(eq(chief.id, chiefId)).get();
     if (!current?.wakes.some((w) => w.id === wake.id)) return;
@@ -597,7 +597,7 @@ function fireChiefWake(
       .where(eq(chief.id, chiefId))
       .run();
     enqueueChiefStep(deps, String(wake.threadId), {
-      prompt: `${note}。请回头核实相关任务状态；这一轮你写的文字用户看不到。`,
+      prompt: `${note}\nCheck where the related tasks stand. The user does not see what you write in this turn.`,
       trigger: 'wake',
       provenance: wakeProvenance(String(wake.id)),
       ownerMessageIds: [],

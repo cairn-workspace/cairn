@@ -233,8 +233,8 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       );
       expect(held?.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
       const turn = chiefSteps().find((s) => s.prompt?.includes('meanwhile, check the deploy'));
-      expect(turn?.prompt).toContain('「Which pages?」');
-      expect(turn?.prompt).toContain('问题卡已关闭');
+      expect(turn?.prompt).toContain('"Which pages?"');
+      expect(turn?.prompt).toContain('the card is closed');
       const late = await req(
         H.s.app,
         'POST',

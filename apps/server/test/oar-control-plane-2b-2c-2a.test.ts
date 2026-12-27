@@ -624,7 +624,7 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
     const content = rows[0]?.content ?? '';
     expect(content.startsWith('[wake:failed] provenance=watch:todo-b')).toBe(true);
     expect(content.indexOf('Task B failed')).toBeLessThan(content.indexOf('Task A completed'));
-    expect(content.match(/【你上一轮之后/g)?.length ?? 0).toBe(1);
+    expect(content.match(/\[Since your last turn/g)?.length ?? 0).toBe(1);
   });
 
   test('optimistic claim guard falls back to INSERT when pending row was just claimed', () => {

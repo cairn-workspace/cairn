@@ -36,7 +36,7 @@ import { insertMachine, req } from './helpers.js';
 
 registerChiefHarness();
 
-const TASK_ENDED_REASON = '任务已结束';
+const TASK_ENDED_REASON = 'The task ended.';
 
 const WORKER_QUESTION = [
   {

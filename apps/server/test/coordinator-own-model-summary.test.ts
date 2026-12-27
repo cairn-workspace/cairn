@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 const THREAD = 'thread-own';
-const isSummary = (text: string) => text.includes('严格 JSON');
+const isSummary = (text: string) => text.includes('Answer with one JSON object');
 const isFlush = (text: string) => text.includes('[memory_flush]');
 const SUMMARY = JSON.stringify({ lead: 'They chose a peacock blue button.' });
 

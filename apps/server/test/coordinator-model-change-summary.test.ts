@@ -17,7 +17,7 @@ afterEach(async () => {
 
 const THREAD = 'thread-change';
 type Agent = 'one' | 'two';
-const isSummary = (text: string) => text.includes('严格 JSON');
+const isSummary = (text: string) => text.includes('Answer with one JSON object');
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function boot(opts: { answers: boolean } = { answers: true }) {

@@ -54,7 +54,7 @@ const MEMORY_WRITE_BASE_DESCRIPTION = [
 
 const COORDINATOR_MEMORY_WRITE_DESCRIPTION = [
   MEMORY_WRITE_BASE_DESCRIPTION,
-  `团队偏好总长不能超过 ${TEAM_MEMORY_MAX_CHARS.toLocaleString('en-US')} 字；超了会写入失败，先合并或删掉旧条目。修改已有文件前先用 ${TOOL_NAMES.memorySearch} 读出最新 baseVersion；过期返回 409。`,
+  `Team memory holds at most ${TEAM_MEMORY_MAX_CHARS.toLocaleString('en-US')} characters and a write past that fails, so merge or delete old entries first. Before you change an existing file, read its latest baseVersion with ${TOOL_NAMES.memorySearch}; an old one returns 409.`,
 ].join('\n');
 
 export const MEMORY_TOOL_CATALOG = Object.freeze({
