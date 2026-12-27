@@ -7,6 +7,7 @@ import type { HostContent } from "../api/auth-and-machines";
 import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { openCairnDocs } from "../lib/docs-links";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
+import { closeBehavior, setCloseBehavior, type CloseBehavior } from "../lib/close-behavior";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
@@ -590,6 +591,28 @@ export function GeneralSection() {
           </SettingsRow>
         </If>
         <If when={!isPhone}><GeneralUpdateRow /></If>
+        <If when={!isPhone}>
+          <SettingsRow
+            label={t("settings.app.closeBehavior")}
+            description={t("settings.app.closeBehaviorDesc")}
+          >
+            <PopUpButton
+              testID="close-behavior-picker"
+              accessibilityLabel={t("settings.app.closeBehaviorA11y")}
+              value={closeBehaviorLabel(closeBehavior())}
+              items={() => {
+                const options: CloseBehavior[] = ["tray", "quit"];
+                return options.map((option) => ({
+                  label: closeBehaviorLabel(option),
+                  checked: closeBehavior() === option,
+                  onSelect: () => {
+                    setCloseBehavior(option);
+                  },
+                }));
+              }}
+            />
+          </SettingsRow>
+        </If>
         <If when={isDevelopmentBuild()}>
           <SettingsRow label={t("settings.app.onboarding")} description={t("settings.app.onboardingDesc")}>
             <MacButton testID="reopen-onboarding-btn" label={t("settings.app.reopen")} onPress={() => openOnboarding()} />
@@ -606,6 +629,10 @@ export function GeneralSection() {
       </SettingsGroup>
     </View>
   );
+}
+
+function closeBehaviorLabel(mode: CloseBehavior): string {
+  return mode === "quit" ? t("settings.app.closeToQuit") : t("settings.app.closeToTray");
 }
 
 function GeneralUpdateRow() {
