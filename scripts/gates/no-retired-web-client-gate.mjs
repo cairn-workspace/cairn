@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 
 const TARGET_DIRS = ['apps/nsh/src/i18n', 'site/src/content'];
-const TARGET_FILES = ['docs/deploy/tailscale-mobile.md', 'README.md'];
+const TARGET_FILES = [
+  'docs/deploy/tailscale-mobile.md',
+  'docs/deploy/self-hosted-vps.md',
+  'README.md',
+  'README.zh.md',
+];
 const SCANNED_EXTENSIONS = new Set(['.ts', '.md', '.mdx']);
 const RETIRED_NOTE_RE = /\b(?:retired|removed|deprecated|legacy)\b|已下线|已移除/i;
 const TASK_WEB_APP_RE = /\b(?:task\s+built|task\s+made|a\s+task\s+created)\b|taskApp\.kind/i;
@@ -36,7 +41,7 @@ const RULES = [
   {
     id: 'cairn-browser-client',
     pattern:
-      /\b(?:open(?:ing)?\s+cairn\s+in\s+a\s+browser|not\s+a\s+safari\s+tab)\b|不是\s*Safari\s*标签页/i,
+      /\b(?:open(?:ing)?\s+cairn\s+in\s+a\s+browser|open\s+cairn\s+\*{0,2}at\s+that\s+https\s+address|not\s+a\s+safari\s+tab)\b|不是\s*Safari\s*标签页|在手机浏览器打开/i,
     message: 'instructs opening Cairn in a browser',
   },
   {
