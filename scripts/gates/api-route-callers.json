@@ -57,7 +57,6 @@
     "POST /api/actions/journal/:id/undo",
     "POST /api/actions/proposals/:id/answer",
     "POST /api/conversations/:id/stop",
-    "POST /api/machines/:id/desktop/install",
     "POST /api/machines/:id/desktop/permission-settings",
     "POST /api/machines/:id/desktop/start-driver",
     "POST /api/machines/:id/revoke",

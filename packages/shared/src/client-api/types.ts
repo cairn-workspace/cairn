@@ -179,3 +179,7 @@ export function oarApprovalPath(sessionId: string, requestId: string): string {
 export function oarRecordPath(sessionId: string, globalSeq: number): string {
   return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/records/${enc(String(globalSeq), 'globalSeq')}`;
 }
+
+export function machineDesktopInstallPath(machineId: string): string {
+  return `/api/machines/${enc(machineId, 'machineId')}/desktop/install`;
+}
