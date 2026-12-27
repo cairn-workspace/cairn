@@ -1,6 +1,6 @@
 # The verify stack
 
-Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner) and writes evidence under the main checkout `.claude/verify-evidence/`. UI probes and screenshots target the real native `apps/nsh` client (`vp.mjs drive nsh-native live` against the isolated stack, or `node scripts/testing/nsh-feature-map.mjs list` for catalog walks) — never deprecated `apps/web` or Vite.
+Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner) and writes evidence under the main checkout `.claude/verify-evidence/`. UI probes and screenshots target the real native `apps/nsh` client (`vp.mjs drive nsh-native live` against the isolated stack, or `node scripts/testing/nsh-feature-map.mjs list` for catalog walks).
 
 - Feature entry points and states live in `features/` recipes and `vp-registry.json`.
 
@@ -35,7 +35,7 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 ## Evidence limits & mechanism artifacts
 
 - Never commit evidence (`main` has no `docs/verify/`). Keep artifacts in `.claude/verify-evidence/`.
-- Require real native runtime artifacts only: capture real macOS AppKit Light-mode screenshots from `apps/nsh` (never deprecated `apps/web`, and never synthetic HTML or JSON summary cards rendered as fake UI screenshots).
+- Require real native runtime artifacts only: capture real macOS AppKit Light-mode screenshots from `apps/nsh` (never synthetic HTML or JSON summary cards rendered as fake UI screenshots).
 - State command, tested commit, provider mode (`stub` vs `real`), artifact paths, and limits. Stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification.
 - **Mechanism claims** require compiled or runtime artifacts, never source reads alone:
   - Zero consumers: grep current tree including dynamic concatenations.
@@ -53,10 +53,6 @@ Mark each category `PASS` or `N/A` (with brief reason) before landing a feature 
 - **权限拒** (Auth / permission denied): 401/403, missing token, or cross-team access fails closed.
 - **并发连点** (Concurrency / double-click): duplicate submits and overlapping transitions remain idempotent.
 - **脏输入迁移** (Malformed input / migration): invalid payloads and legacy stored state degrade safely.
-
-## Production checks
-
-The hosted server auto-deployment on `tw-dev` is retired (the owner runs Cairn in Docker instead); verify changes on an isolated local stack via `--target local --own-stack` (`docs/ops/production-checks.md`; never read tokens).
 
 ## Helpers
 

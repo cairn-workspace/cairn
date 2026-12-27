@@ -60,7 +60,7 @@ Layer 3 always runs directly from the current **source build** in the isolated w
 
 After landing on `main`, these existing flows close the full-site loop:
 
-- **Deployed SHA and live health**: `docs/ops/production-checks.md` (`scripts/ops/verify/agent-passage.mjs`).
+- **Checks on a running product**: `docs/ops/production-checks.md` (`scripts/ops/verify/agent-passage.mjs`).
 - **Upgrade and dirty-state migration**: `apps/nsh/test/journey-fixtures.ts` and `scripts/gates/drizzle-drift-gate.mjs`.
 - **Real-model behavioral regression**: `eval/README.md` (required when changing prompts, tools, memory, or drawings).
 
