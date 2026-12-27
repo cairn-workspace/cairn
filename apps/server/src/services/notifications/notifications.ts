@@ -5,7 +5,6 @@ import {
   renderServerNotice,
   type ServerNotice,
   SILENT_NOTIFICATION_TYPES,
-  serverNotice,
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -450,32 +449,6 @@ export function sweepIdleChiefUnread(deps: { db: Db; hub?: TeamStreamHub }, now:
       }
     }
   }
-}
-
-export function notifyQuotaWait(
-  deps: NotificationDeps,
-  todoRow: {
-    id: string;
-    teamId: string;
-    title: string;
-    projectId: string;
-    seqNum: number;
-  },
-  block: { kind: 'quota' | 'capacity'; providerId: string; label: string | null },
-): NotificationRecord {
-  const lane = block.label ?? block.providerId;
-  const notice = serverNotice(block.kind === 'quota' ? 'quota_wait_quota' : 'quota_wait_capacity', {
-    provider: lane,
-  });
-  return upsertAndPublish(deps, {
-    teamId: todoRow.teamId,
-    type: 'quota_wait',
-    entityId: todoRow.id,
-    entityRef: { title: todoRow.title, projectId: todoRow.projectId, seqNum: todoRow.seqNum },
-    agent: todoNoticeAgent(deps),
-    snippet: noticeText(deps, notice, null),
-    notice,
-  });
 }
 
 export function notifyNoMachine(

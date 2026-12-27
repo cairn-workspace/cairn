@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { attachment } from '../src/db/schema.js';
 import {
   imagePreviewKeyOf,
-  sweepAttachments,
+  sweepAttachmentBatches,
 } from '../src/services/conversations/attachment-gc.js';
 import {
   ensurePhoton,
@@ -15,6 +15,13 @@ import {
   readOrCreateImagePreview,
 } from '../src/services/conversations/image-preview.js';
 import { bootServer, req } from './helpers.js';
+
+function sweepAttachments(deps: Parameters<typeof sweepAttachmentBatches>[0], now?: number) {
+  const batches = sweepAttachmentBatches(deps, now);
+  let result = batches.next();
+  while (!result.done) result = batches.next();
+  return result.value;
+}
 
 vi.mock('node:fs', async (original) => {
   const actual = await original<typeof import('node:fs')>();

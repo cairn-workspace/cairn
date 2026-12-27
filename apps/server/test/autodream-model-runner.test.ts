@@ -10,13 +10,15 @@ import {
   parseAutoDreamRunnerResponse,
 } from '../src/services/coordinator/autodream-model-runner.js';
 import {
-  AUTODREAM_MIN_INTERVAL_MS,
-  AUTODREAM_MIN_NEW_SESSIONS,
   createAutoDreamBackgroundTick,
   listAutoDreamSnapshots,
   maybeRunAutoDreamForTeamAsync,
   undoAutoDreamSnapshot,
 } from '../src/services/memory/memory-autodream.js';
+import {
+  AUTODREAM_MIN_INTERVAL_MS,
+  AUTODREAM_MIN_NEW_SESSIONS,
+} from '../src/services/memory/memory-autodream-state.js';
 import {
   readMemoryDocument,
   writeMemoryDocumentAtomic,
