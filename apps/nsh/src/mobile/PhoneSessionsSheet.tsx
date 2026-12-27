@@ -14,7 +14,7 @@ import {
   sessionsSheetOpen,
   updateProjectGitSettings,
 } from "../store/app-store";
-import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { EngineMark, hasEngineMark, Icon, MachineMark } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { Spinner } from "../ui/loading";
 import { PhoneSheet } from "../ui/phone-sheet";
@@ -285,7 +285,7 @@ export function PhoneSessionsSheet() {
                   {(todo, idx) => (
                     <SessionRow
                       testID={`phone-session-active-${todo().id}`}
-                      icon={hasEngineMark(todo().execution?.runtime) ? <EngineMark runtime={todo().execution?.runtime} size={18} /> : <Icon name="laptop" size={16} tone="fg" />}
+                      icon={hasEngineMark(todo().execution?.runtime) ? <EngineMark runtime={todo().execution?.runtime} size={18} /> : <MachineMark machine={machineById(todo().execution?.machineId)} size={18} />}
                       title={withLatinSpaces(todo().title)}
                       subtitle={withLatinSpaces(sessionSubtitle(todo()))}
                       divider={idx() > 0}
@@ -324,7 +324,14 @@ export function PhoneSessionsSheet() {
                   {(machine, idx) => (
                     <SessionRow
                       testID={`phone-session-machine-${machine().id}`}
-                      icon={<StatusDot tone={machine().online ? "running" : "neutral"} size={9} />}
+                      icon={
+                        <View testID={`phone-session-machine-mark-${machine().id}`} class="relative items-center justify-center">
+                          <MachineMark machine={machine()} size={20} />
+                          <View style={{ position: "absolute", right: -3, bottom: -2 }}>
+                            <StatusDot tone={machine().online ? "running" : "neutral"} size={7} />
+                          </View>
+                        </View>
+                      }
                       title={deviceName(machine())}
                       subtitle={machineSubtitle(machine())}
                       divider={idx() > 0}
@@ -347,7 +354,8 @@ export function PhoneSessionsSheet() {
                     const selected = () => (pickedMachineId() || onlineMachines()[0]?.id) === machine().id;
                     return (
                       <Button testID={`phone-sessions-machine-${machine().id}`} onPress={() => pickedMachineId.set(machine().id)} class={`min-h-[44px] flex-row items-center gap-2 rounded-full px-3.5 ${selected() ? "bg-primary" : dark() ? "bg-[#2C2C2E] active:bg-[#3A3A3C]" : "bg-foreground/[0.08]"}`}>
-                        <StatusDot tone="running" size={7} />
+                        <MachineMark machine={machine()} size={16} />
+                        <StatusDot tone="running" size={6} />
                         <Text class={`text-[14px] font-medium ${selected() ? "text-primary-foreground" : "text-foreground"}`}>{deviceName(machine())}</Text>
                       </Button>
                     );

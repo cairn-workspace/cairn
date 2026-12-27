@@ -37,7 +37,10 @@ test("iOS V2 native Liquid Glass dock, L1 Coordinator Chat tab, Tasks absorbs Ho
   expect(makeBox.height).toBeGreaterThanOrEqual(44);
   expect(sessionsBox.width).toBeGreaterThanOrEqual(50);
   expect(sessionsBox.height).toBeGreaterThanOrEqual(50);
-  expect(composerBox.y + composerBox.height).toBeLessThanOrEqual(dockBox.y + 1);
+  expect(app.count("phone-sessions-machine-mark")).toBe(1);
+  expect(Math.abs(sessionsBox.height - dockBox.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(composerBox.x - dockBox.x)).toBeLessThanOrEqual(2);
+  expect(composerBox.y + composerBox.height).toBeLessThanOrEqual(dockBox.y - 6);
   await app.screenshot(`${SHOT_DIR}/01-ios-v2-l1-chat-dark.png`).catch(() => undefined);
 
   await app.press("phone-tab-tasks");
