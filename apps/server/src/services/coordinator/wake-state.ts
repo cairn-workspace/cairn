@@ -69,7 +69,7 @@ function closingInstruction(
   mergeRequest: string | null,
 ): string {
   const warnPrefix = artifactWarn
-    ? '⚠️ 上方产物自检已检出产物类型不符或误附风险：严禁当作正常完工一笔带过；若错误产物已展示在对话中，请先用自然人话明确提醒用户（实际附了什么、与任务要什么不符、是否已补交或需重出，不要暴露 DEBUGTRACE 或内部编号），并视需要调用 steer_task 补交正确产物。'
+    ? '⚠️ 上方产物自检已检出产物类型不符或误附风险：严禁当作正常完工一笔带过；若错误产物已展示在对话中，请先用自然人话明确提醒用户（实际附了什么、与任务要什么不符、是否已补交或需重出，不要暴露自检标签或内部编号），并视需要调用 steer_task 补交正确产物。'
     : '';
   if (phase === 'done' && landed) {
     if (artifactWarn) {

@@ -183,7 +183,7 @@ function makeFakeEchoRuntime(capturedPrompts: string[]): Runtime {
   };
 }
 
-describe('worker artifact DEBUGTRACE self-check', () => {
+describe('worker artifact self-check', () => {
   test('classifies deliverable categories accurately', () => {
     expect(classifyDeliverableCategory('desktop-1440-light.png', 'image/png')).toBe('screenshot');
     expect(classifyDeliverableCategory('mobile-390-dark.png', 'image/png')).toBe('screenshot');
@@ -326,7 +326,7 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     ).toBe('warn');
   });
 
-  test('syncOarWorkerTodoStatus emits DEBUGTRACE before truncated output and retains prior wrong attachments on turn 2', async () => {
+  test('syncOarWorkerTodoStatus emits the self-check before truncated output and retains prior wrong attachments on turn 2', async () => {
     const s = bootServer({ authToken: 'owner-token-artifact-check' });
     disposables.push(() => s.dispose());
     seedThread(s);
@@ -549,7 +549,7 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     expect(renderedClosing).toContain('严禁当作正常完工一笔带过');
   });
 
-  test('formatTurnPrompt appends fallback DEBUGTRACE reminder only when missing from worker_completion', async () => {
+  test('formatTurnPrompt appends fallback self-check reminder only when missing from worker_completion', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     seedThread(s, 'thread-fallback-check');
