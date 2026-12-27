@@ -43,7 +43,6 @@ import {
   dropMachineAccount,
   hostConfig,
   loadSettingsSection,
-  openNativeMenu,
   openSettings,
   removeApp,
   removeMachine,
@@ -425,17 +424,15 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <RowMenuButton
                       testID={`machine-menu-${m().id}`}
                       accessibilityLabel={t("machinesSec.moreActions", { name: deviceName(m()) })}
-                      onPress={() =>
-                        openNativeMenu([
-                          { label: t("machinesSec.viewDetails"), onSelect: () => settingsMachineId.set(m().id) },
-                          { type: "separator" },
-                          {
-                            label: t("machinesSec.removeDeviceEllipsis"),
-                            destructive: true,
-                            onSelect: () => void confirmRemoveMachine(m(), () => {}),
-                          },
-                        ])
-                      }
+                      menu={() => [
+                        { label: t("machinesSec.viewDetails"), onSelect: () => settingsMachineId.set(m().id) },
+                        { type: "separator" },
+                        {
+                          label: t("machinesSec.removeDeviceEllipsis"),
+                          destructive: true,
+                          onSelect: () => void confirmRemoveMachine(m(), () => {}),
+                        },
+                      ]}
                     />
                     <Icon name="chevron-right" size={16} tone="muted" />
                   </SettingsPressRow>
@@ -516,20 +513,18 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           <RowMenuButton
                             testID={`local-mcp-menu-${preset().id}`}
                             accessibilityLabel={t("machinesSec.actionsFor", { name: preset().name })}
-                            onPress={() =>
-                              openNativeMenu([
-                                {
-                                  label: t("machinesSec.viewGithubDocs"),
-                                  onSelect: () => void openUrl(preset().docsUrl),
-                                },
-                                { type: "separator" },
-                                {
-                                  label: t("machinesSec.removeEllipsis"),
-                                  destructive: true,
-                                  onSelect: () => void confirmRemoveLocalMcp(conn().id, conn().label),
-                                },
-                              ])
-                            }
+                            menu={() => [
+                              {
+                                label: t("machinesSec.viewGithubDocs"),
+                                onSelect: () => void openUrl(preset().docsUrl),
+                              },
+                              { type: "separator" },
+                              {
+                                label: t("machinesSec.removeEllipsis"),
+                                destructive: true,
+                                onSelect: () => void confirmRemoveLocalMcp(conn().id, conn().label),
+                              },
+                            ]}
                           />
                         </View>
                       )}
@@ -688,42 +683,40 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           </View>
                           <RowMenuButton
                             accessibilityLabel={t("machinesSec.actionsFor", { name: info().primary })}
-                            onPress={() =>
-                              openNativeMenu([
-                                {
-                                  label: t("machinesSec.renameEllipsis"),
-                                  disabled: !machine().online,
-                                  onSelect: () => {
-                                    renameValue.set(info().primary);
-                                    renameAcc.set({
-                                      hostId: machine().id,
-                                      vendor: a().vendor,
-                                      accountId: a().account.id,
-                                      initial: info().primary,
-                                    });
-                                  },
+                            menu={() => [
+                              {
+                                label: t("machinesSec.renameEllipsis"),
+                                disabled: !machine().online,
+                                onSelect: () => {
+                                  renameValue.set(info().primary);
+                                  renameAcc.set({
+                                    hostId: machine().id,
+                                    vendor: a().vendor,
+                                    accountId: a().account.id,
+                                    initial: info().primary,
+                                  });
                                 },
-                                { type: "separator" },
-                                {
-                                  label: t("machinesSec.removeEllipsis"),
-                                  destructive: true,
-                                  disabled: !machine().online,
-                                  onSelect: () =>
-                                    void AlertDialog.show({
-                                      title: t("machinesSec.removeAccountTitle", { name: info().primary }),
-                                      description: t("machinesSec.removeAccountDesc"),
-                                      actions: [
-                                        { id: "cancel", label: t("machinesSec.cancel"), role: "cancel" },
-                                        { id: "remove", label: t("machinesSec.remove"), role: "destructive" },
-                                      ],
-                                    }).then((ans) => {
-                                      if (ans.action === "remove") {
-                                        void dropMachineAccount(machine().id, a().vendor, a().account.id, info().primary);
-                                      }
-                                    }),
-                                },
-                              ])
-                            }
+                              },
+                              { type: "separator" },
+                              {
+                                label: t("machinesSec.removeEllipsis"),
+                                destructive: true,
+                                disabled: !machine().online,
+                                onSelect: () =>
+                                  void AlertDialog.show({
+                                    title: t("machinesSec.removeAccountTitle", { name: info().primary }),
+                                    description: t("machinesSec.removeAccountDesc"),
+                                    actions: [
+                                      { id: "cancel", label: t("machinesSec.cancel"), role: "cancel" },
+                                      { id: "remove", label: t("machinesSec.remove"), role: "destructive" },
+                                    ],
+                                  }).then((ans) => {
+                                    if (ans.action === "remove") {
+                                      void dropMachineAccount(machine().id, a().vendor, a().account.id, info().primary);
+                                    }
+                                  }),
+                              },
+                            ]}
                           />
                         </View>
                       );

@@ -31,7 +31,6 @@ import {
   hostConfig,
   loadAutomationActivity,
   loadSchedules,
-  openNativeMenu,
   removeAutomation,
   runAutomation,
   saveAutomation,
@@ -184,28 +183,26 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
       <RowMenuButton
         testID={`automation-menu-${s().id}`}
         accessibilityLabel={t("automations.moreActions")}
-        onPress={() =>
-          openNativeMenu([
-            { label: t("automations.runNow"), symbol: "play", onSelect: () => void runAutomation(s().id) },
-            { label: t("automations.edit"), symbol: "pencil", disabled: !editable(), onSelect: () => editAutomation(s()) },
-            ...(rawError()
-              ? [
-                  {
-                    label: t("automations.viewError"),
-                    symbol: "exclamationmark.triangle",
-                    onSelect: () =>
-                      void AlertDialog.show({
-                        title: state().text.split("：")[0]!,
-                        description: rawError()!,
-                        actions: [{ id: "ok", label: t("automations.ok"), role: "cancel" }],
-                      }),
-                  } as const,
-                ]
-              : []),
-            { type: "separator" },
-            { label: t("automations.delete"), symbol: "trash", destructive: true, onSelect: () => void confirmDelete() },
-          ])
-        }
+        menu={() => [
+          { label: t("automations.runNow"), symbol: "play", onSelect: () => void runAutomation(s().id) },
+          { label: t("automations.edit"), symbol: "pencil", disabled: !editable(), onSelect: () => editAutomation(s()) },
+          ...(rawError()
+            ? [
+                {
+                  label: t("automations.viewError"),
+                  symbol: "exclamationmark.triangle",
+                  onSelect: () =>
+                    void AlertDialog.show({
+                      title: state().text.split("：")[0]!,
+                      description: rawError()!,
+                      actions: [{ id: "ok", label: t("automations.ok"), role: "cancel" }],
+                    }),
+                } as const,
+              ]
+            : []),
+          { type: "separator" },
+          { label: t("automations.delete"), symbol: "trash", destructive: true, onSelect: () => void confirmDelete() },
+        ]}
       />
     </View>
   );
@@ -412,16 +409,9 @@ export function AutomationsSection() {
     activeTab.set(tab);
     if (tab === "ledger") void loadAutomationActivity();
   };
-  const onSyncRepo = () => {
-    const projects = activeProjects();
-    if (projects.length === 1) {
-      void syncRepoTriggersForProject(projects[0]!.id);
-      return;
-    }
-    if (projects.length > 1) {
-      openNativeMenu(projects.map((p) => ({ label: p.name, symbol: "folder", onSelect: () => void syncRepoTriggersForProject(p.id) })));
-    }
-  };
+  const syncMenu = () =>
+    activeProjects().map((p) => ({ label: p.name, symbol: "folder" as const, onSelect: () => void syncRepoTriggersForProject(p.id) }));
+  const onlyProject = () => (activeProjects().length === 1 ? activeProjects()[0] : undefined);
   return (
     <View testID="settings-automations-section" class="gap-5">
       <View class="flex-row items-center justify-between gap-2">
@@ -439,7 +429,11 @@ export function AutomationsSection() {
             testID="automations-sync-repo-btn"
             label={syncingTriggers() ? t("automations.syncing") : t("automations.syncRepo")}
             disabled={syncingTriggers()}
-            onPress={onSyncRepo}
+            menu={onlyProject() ? undefined : syncMenu}
+            onPress={() => {
+              const project = onlyProject();
+              if (project) void syncRepoTriggersForProject(project.id);
+            }}
           />
         </If>
       </View>

@@ -16,6 +16,14 @@ export const FALLBACK_PACKAGES = [
     url: RELEASE_PAGE_URL,
   },
   {
+    system: 'mac-x64',
+    label: 'macOS · Intel',
+    file: null,
+    version: 'stable',
+    sizeMb: null,
+    url: RELEASE_PAGE_URL,
+  },
+  {
     system: 'win-x64',
     label: 'Windows · x64',
     file: null,
@@ -30,6 +38,11 @@ const PACKAGE_MATCHERS = [
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
     patterns: [/^Cairn-(\d+)\.(\d+)\.(\d+)-darwin-arm64\.dmg$/],
+  },
+  {
+    system: 'mac-x64',
+    label: 'macOS · Intel',
+    patterns: [/^Cairn-(\d+)\.(\d+)\.(\d+)-darwin-x64\.dmg$/],
   },
   {
     system: 'win-x64',

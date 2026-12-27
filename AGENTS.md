@@ -17,7 +17,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | Verifying changes (TLA+, red-first gates, CLI-only backend, native `apps/nsh`) | `docs/ops/verification-3-layer.md` |
-| `scripts/ops/landing/{land,github-ci-evidence}.mjs` or `.github/workflows/ci.yml` | Pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs` |
+| `scripts/ops/landing/{land,github-ci-evidence}.mjs` or `.github/workflows/ci.yml` | `docs/ops/ci-playbook.md`; pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs` |
 | The composer of `apps/nsh` (main box, selected text, annotations) | One component, look fixed by the owner: `scripts/gates/nsh-composer-lock.test.mjs`; a PR touching its files needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | Running evals, diagnosing eval failures, or touching `eval/` | `docs/ops/eval-playbook.md` (anti-overfitting and CLI-only rules enforced by `scripts/gates/eval-overfit-gate.mjs` and `scripts/gates/eval-cli-only-gate.mjs`) |
 | `infra/`, `docs/` | `docs/deploy/self-hosted-vps.md`, `docs/README.md` |
@@ -25,7 +25,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 ## Invariants
 
 - **Single path**: retire replaced code in the same change. Put user-visible state in the server API and machine capabilities behind the runner interface.
-- **Issues**: track every non-trivial task, bug, or follow-up as a GitHub issue before implementing, and reference the issue number in commits and PRs. Set GitHub's own fields: the type (Bug, Feature or Task) and Priority (P0 now, P1 next, P2 later, P3 someday).
+- **Issues**: track every non-trivial task, bug, or follow-up as a GitHub issue before implementing, and reference the issue number in commits and PRs. Set GitHub's own fields: the type (Bug, Feature or Task) and Priority (P0 now, P1 next, P2 later, P3 someday). Start a Feature or Task on your own only when it has the label `ready-for-agent`, which only the owner's yes puts there (`docs/ops/landing.md`, "Which issues an agent may start by itself").
 - **Split before starting**: when an issue needs more than one PR, make each part that ships by itself a sub-issue, or list the PRs of one piece of work as a checklist first, serialize overlapping files/routes via `dependsOn` while running disjoint PRs in parallel, and land them in order (`docs/ops/landing.md`, "Splitting a large issue").
 - **Git and landing**: work in an isolated worktree, stage explicit paths, commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>`, skip postinstall unless authorized, keep history non-destructive (`git worktree remove --force <path>`), and leave other lanes' processes alone. Land via `node scripts/ops/landing/land.mjs` (merge queue; direct pushes to `main` are refused).
 - **Claim manual work**: open a Draft PR referencing `Refs #<issue>` up front so automated workers skip it.

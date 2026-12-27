@@ -23,7 +23,7 @@ Inspect live suites, case counts, and chains with `pnpm cairn eval list` and `pn
 1. **Separate production fixes from exam edits**: land production fixes without modifying `eval/` in the same PR. Changing protected exam files (`cases.json`, `haystack.ts`, `grader.ts`, `runner.ts`, `real-coordinator.ts`, `real-cli-driver.ts`, `schema.ts`) or mixing production code with `eval/` requires the owner's `approved` label (enforced by `scripts/gates/eval-overfit-gate.mjs` on `eval/` and key server paths).
 2. **Keep benchmark decoy vocabulary out of production**: fix ranking, tool routing, and contracts generically; never hardcode benchmark decoy words or prompt phrases into `apps/server/src/services/{memory,coordinator}/` or prompt files (enforced by `scripts/gates/eval-overfit-gate.mjs`).
 3. **Verify generalization with paraphrases**: pair keyword-sensitive retrieval or behavior checks with paraphrased variants so hard-coded string patches fail immediately.
-4. **Keep a private holdout outside the repo**: store sealed holdout cases at `~/.cairn/private-eval/` so only the scoring runner reads them and coding agents see aggregate scores only. Rotate in real production bad cases on milestones.
+4. **Keep splits simple**: use in-repo `dev` (iterate/debug) and `holdout` (verify generalization after fixes). Never add single-machine local-only eval folders; if a blind set is ever needed across machines, host it in a separate private repository read only by CI.
 
 ## Single-Track Runtime
 

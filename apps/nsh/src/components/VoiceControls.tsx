@@ -1,3 +1,4 @@
+import type { ContextMenuEvent } from "nsh";
 import { cleanup, computed, createMotion, effect, type JSX, keymap, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
@@ -32,12 +33,12 @@ export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
 
   cleanup(clearHold);
 
-  const openEngineMenu = () => {
+  const openEngineMenu = (e: ContextMenuEvent) => {
     openNativeMenu([
       ...voiceEngineItems(bootstrapData()?.machines ?? []),
       null,
       { label: t("voiceControls.settings"), onSelect: () => openSettings("voice") },
-    ]);
+    ], e.pagePosition);
   };
 
   const handleMouseDown = () => {
@@ -160,12 +161,12 @@ export function DictateButton(props: { testID: string; voice: VoiceInput }) {
       tooltip={props.voice.active() ? undefined : `${t("voiceControls.tipHold")} · ${t("voiceControls.tipSwitch")}`}
       onPressDown={pressDown}
       onPressUp={pressUp}
-      onContextMenu={() =>
+      onContextMenu={(e) =>
         openNativeMenu([
           ...voiceEngineItems(bootstrapData()?.machines ?? []),
           null,
           { label: t("voiceControls.settings"), onSelect: () => openSettings("voice") },
-        ])
+        ], e.pagePosition)
       }
     />
   );

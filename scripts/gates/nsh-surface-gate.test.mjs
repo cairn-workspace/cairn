@@ -88,7 +88,7 @@ test('a glass shell draws the shared glass pane, which macOS leaves to the syste
     assert.equal(
       count(/<GlassFill\b/g),
       count(
-        /<(?:View|Button)\b(?:(?!\n\s*<)[\s\S])*?(?:surfaceShellClass\("capsule"\)|\bglassCapsuleStyle\})/g,
+        /<(?:View|Button|MenuButton)\b(?:(?!\n\s*<)[\s\S])*?(?:surfaceShellClass\("capsule"\)|\bglassCapsuleStyle\})/g,
       ),
       relative(APP, path),
     );

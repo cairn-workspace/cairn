@@ -1,3 +1,4 @@
+import { phoneMenu } from "../lib/popup-menu";
 import { colorScheme, type JSX, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { focusComposer } from "../components/ConversationComposer";
@@ -13,7 +14,7 @@ import { TaskSkeletonRows } from "../ui/loading";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
 import { StateSign } from "../ui/state-sign";
 import { glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
-import { openTask, openTaskMenu } from "../ui/task-menu";
+import { openTask, taskMenuItems } from "../ui/task-menu";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
 const TASK_SECTIONS = new Set(["failed", "needs_input", "working", "up_next", "resolved"]);
@@ -163,7 +164,7 @@ export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }
                         detail={withLatinSpaces(rowDetail(task(), projectName(task().projectId)))}
                         trailing={<StateSign state={signOf(task()).state} tone={signOf(task()).tone} />}
                         onPress={() => openTask(task())}
-                        onHold={() => openTaskMenu(task())}
+                        onHold={() => phoneMenu.set(taskMenuItems(task()))}
                       />
                     </View>
                   )}
