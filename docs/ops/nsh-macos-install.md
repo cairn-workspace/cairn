@@ -4,7 +4,7 @@ The native macOS client (`apps/nsh`) is distributed as a `.dmg` installer signed
 
 ## 1. Install
 
-1. Download the `.dmg` for your Mac architecture (`darwin-arm64` for Apple Silicon or `darwin-x64` for Intel) from the `nsh-preview` GitHub Release.
+1. Download the `.dmg` for your Mac architecture (`darwin-arm64` for Apple Silicon or `darwin-x64` for Intel) from the `nsh-stable` GitHub Release.
 2. Open the `.dmg` and drag **Cairn.app** into **Applications**.
 
 ## 2. First Launch (macOS Gatekeeper Bypass)

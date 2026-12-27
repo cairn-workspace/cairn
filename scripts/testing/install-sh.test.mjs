@@ -10,11 +10,11 @@ const SAMPLE_MANIFEST = JSON.stringify({
   version: '0.1.9268',
   platforms: {
     'macos-aarch64': {
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9268-macos-aarch64.tar.gz',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9268-macos-aarch64.tar.gz',
       sha256: '8efd34543ef1d6cb0432204b5245771594d7653c3260b0b039be8e7e7dc532fb',
     },
     'macos-x86_64': {
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9268-macos-x86_64.tar.gz',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9268-macos-x86_64.tar.gz',
       sha256: '2db5494d250e151acc5bbf50a0508f190e16f01d90684a62fc3bea2336d40332',
     },
   },

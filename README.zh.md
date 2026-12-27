@@ -8,7 +8,7 @@
 
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>下载</b></a> ·
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable"><b>下载</b></a> ·
     <a href="https://cairne.org/zh-cn/changelog/"><b>更新日志</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
     <a href="./README.md">English</a> | <b>简体中文</b>
@@ -60,7 +60,7 @@ irm https://cairne.org/install.ps1 | iex
 
 ### 直接下载
 
-从 [GitHub Releases](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) 下载安装包：
+从 [GitHub Releases](https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable) 下载安装包：
 
 | 平台 | 安装包 |
 |---|---|

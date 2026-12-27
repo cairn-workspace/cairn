@@ -32,16 +32,16 @@ test('buildR2UploadPlan uploads archives and patches before signed latest.json a
 
     const plan = buildR2UploadPlan({
       bucket: 'cairn-releases',
-      tag: 'nsh-preview',
+      tag: 'nsh-stable',
       releaseDir,
       manifestDir,
     });
 
     const keys = plan.map((entry) => entry.key);
-    assert.equal(keys[keys.length - 2], 'nsh-preview/latest.json.sig');
-    assert.equal(keys[keys.length - 1], 'nsh-preview/latest.json');
-    assert.ok(keys.includes('nsh-preview/Cairn-0.1.9-macos-aarch64.tar.gz'));
-    assert.ok(keys.includes('nsh-preview/delta.patch'));
+    assert.equal(keys[keys.length - 2], 'nsh-stable/latest.json.sig');
+    assert.equal(keys[keys.length - 1], 'nsh-stable/latest.json');
+    assert.ok(keys.includes('nsh-stable/Cairn-0.1.9-macos-aarch64.tar.gz'));
+    assert.ok(keys.includes('nsh-stable/delta.patch'));
     const latestEntry = plan[plan.length - 1];
     assert.match(latestEntry.cacheControl, /no-cache/);
     const archiveEntry = plan.find((e) => e.key.endsWith('.tar.gz'));
@@ -64,7 +64,7 @@ test('buildR2UploadPlan refuses mirroring when Ed25519 signature file latest.jso
       () =>
         buildR2UploadPlan({
           bucket: 'cairn-releases',
-          tag: 'nsh-preview',
+          tag: 'nsh-stable',
           releaseDir,
           manifestDir,
         }),
@@ -91,7 +91,7 @@ test('mirrorNshReleaseToR2 invokes uploader in planned order with endpoint and c
       {
         bucket: 'cairn-releases',
         endpoint: 'https://account.r2.cloudflarestorage.com',
-        tag: 'nsh-preview',
+        tag: 'nsh-stable',
         releaseDir,
         manifestDir,
       },
@@ -102,9 +102,9 @@ test('mirrorNshReleaseToR2 invokes uploader in planned order with endpoint and c
 
     assert.equal(result.uploadedCount, 3);
     assert.deepEqual(calls, [
-      'nsh-preview/Cairn-0.1.9-macos-aarch64.tar.gz',
-      'nsh-preview/latest.json.sig',
-      'nsh-preview/latest.json',
+      'nsh-stable/Cairn-0.1.9-macos-aarch64.tar.gz',
+      'nsh-stable/latest.json.sig',
+      'nsh-stable/latest.json',
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });

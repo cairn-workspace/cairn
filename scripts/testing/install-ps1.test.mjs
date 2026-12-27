@@ -6,22 +6,22 @@ import { describe, it } from 'node:test';
 const SCRIPT_PATH = resolve(import.meta.dirname, '../../site/public/install.ps1');
 const SCRIPT = readFileSync(SCRIPT_PATH, 'utf8');
 const EXPECTED_MANIFEST_URL =
-  'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json';
+  'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json';
 
 const SAMPLE_LIVE_MANIFEST = {
   id: 'dev.cairn.nsh',
   version: '0.1.9268',
   platforms: {
     'macos-aarch64': {
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9268-macos-aarch64.tar.gz',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9268-macos-aarch64.tar.gz',
       sha256: '8efd34543ef1d6cb0432204b5245771594d7653c3260b0b039be8e7e7dc532fb',
     },
     'macos-x86_64': {
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9268-macos-x86_64.tar.gz',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9268-macos-x86_64.tar.gz',
       sha256: '2db5494d250e151acc5bbf50a0508f190e16f01d90684a62fc3bea2336d40332',
     },
     'windows-x86_64': {
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9268-windows-x86_64.zip',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9268-windows-x86_64.zip',
       sha256: 'ae3e0ade687d4bb45f9f710b29c01b51a8c762d91bf0c8d6e229abee798b687d',
       size: 86550968,
     },
@@ -80,7 +80,7 @@ describe('site/public/install.ps1', () => {
     assert.equal(hasBalancedDelimiters(SCRIPT), true);
   });
 
-  it('defaults to the nsh-preview latest.json manifest URL and allows overriding', () => {
+  it('defaults to the nsh-stable latest.json manifest URL and allows overriding', () => {
     assert.match(SCRIPT, /\[string\]\$ManifestUrl\s*=\s*'[^']+'/);
     assert.ok(SCRIPT.includes(EXPECTED_MANIFEST_URL));
     assert.match(SCRIPT, /Invoke-RestMethod\s+-Uri\s+\$ManifestUrl/);
@@ -123,7 +123,7 @@ describe('site/public/install.ps1', () => {
     assert.equal(typeof SAMPLE_LIVE_MANIFEST.version, 'string');
     assert.match(
       entry.url,
-      /^https:\/\/github\.com\/cairn-workspace\/cairn\/releases\/download\/nsh-preview\/Cairn-.*-windows-x86_64\.zip$/,
+      /^https:\/\/github\.com\/cairn-workspace\/cairn\/releases\/download\/nsh-stable\/Cairn-.*-windows-x86_64\.zip$/,
     );
     assert.match(entry.sha256, /^[0-9a-f]{64}$/);
   });

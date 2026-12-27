@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ManifestUrl = 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+    [string]$ManifestUrl = 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
     [string]$InstallDir = '',
     [switch]$CreateDesktopShortcut,
     [switch]$DryRun

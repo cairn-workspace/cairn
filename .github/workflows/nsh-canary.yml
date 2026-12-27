@@ -532,9 +532,7 @@ jobs:
           trap 'rm -f "$KEY_FILE"' EXIT
           printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
-          RELEASE_NOTES_API_KEY="${{ secrets.RELEASE_NOTES_API_KEY }}" \
-          RELEASE_NOTES_AI_URL="${{ vars.RELEASE_NOTES_AI_URL }}" \
-          RELEASE_NOTES_AI_MODEL="${{ vars.RELEASE_NOTES_AI_MODEL }}" \
+          RELEASE_NOTES_API_KEY="${{ secrets.GOOGLE_API_KEY }}" \
           node scripts/ops/release/generate-release-notes.mjs \
             --channel "$NSH_CHANNEL" \
             --version "$BUILD_VERSION" \
