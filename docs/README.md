@@ -21,6 +21,7 @@ This tree is intentionally small. It documents the current system for users and 
 - `ops/verification-3-layer.md` — 3-layer verification loop (TLA+, red-first gates, CLI-only backend & native `apps/nsh` acceptance)
 - `ops/prompts.md` — how to write, measure and grow the text a model reads
 - `ops/eval-playbook.md` — evaluation playbook (`checks/` vs `suites/`, `pnpm cairn eval` loop, `dev`/`holdout` discipline)
+- `ops/verify-stack.md` — an isolated server, runner and native client to try a change in
 - `ops/production-checks.md` — production verification after landing
 - `ops/database-backup.md` — backup and restore
 - `ops/desktop-signing.md` — desktop signing key recovery

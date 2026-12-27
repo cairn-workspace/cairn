@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { requireStack } from '../../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
+import { requireStack } from '../../testing/verify-cairn/scripts/stack-record.mjs';
 import {
   compareSemver,
   isValidSemver,
@@ -1098,7 +1098,14 @@ async function launchOwnLocalStack(repoRoot, runDir, env = process.env) {
   if (existsSync(portsFile)) {
     throw new Error(`A stack already exists in ${runDir}; run vp.mjs cleanup first`);
   }
-  const launchScript = join(repoRoot, '.claude', 'skills', 'verify-cairn', 'scripts', 'launch.mjs');
+  const launchScript = join(
+    repoRoot,
+    'scripts',
+    'testing',
+    'verify-cairn',
+    'scripts',
+    'launch.mjs',
+  );
   const child = spawn(process.execPath, [launchScript], {
     cwd: repoRoot,
     env: { ...env, VERIFY_REPO_ROOT: repoRoot, VERIFY_RUN_DIR: runDir },

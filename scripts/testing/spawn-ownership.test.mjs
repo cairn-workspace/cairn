@@ -43,8 +43,8 @@ test('the scanner catches every way a child is cut loose from its owner', () => 
   );
 });
 
-test('only the owned-process helper detaches or unrefs a child in scripts and skills', () => {
-  const offenders = tracked('scripts', '.agents/skills', '.cursor/skills')
+test('only the owned-process helper detaches or unrefs a child in scripts', () => {
+  const offenders = tracked('scripts')
     .filter((path) => CODE.test(path) && !/\.test\.(c|m)?(j|t)s$/.test(path))
     .filter((path) => path !== HELPER && !(path in SANDBOXED))
     .map((path) => [path, escapes(readFileSync(join(ROOT, path), 'utf8'))])
@@ -65,8 +65,8 @@ test('the sandboxed exception still needs its exception', () => {
     );
 });
 
-test('skill recipes never background a process with nohup, setsid, disown or a trailing &', () => {
-  const offenders = tracked('.agents/skills', '.cursor/skills')
+test('verify stack recipes never background a process with nohup, setsid, disown or a trailing &', () => {
+  const offenders = tracked('scripts/testing/verify-cairn', 'docs/ops/verify-stack.md')
     .filter((path) => path.endsWith('.md') && !path.includes('/changelog/'))
     .filter((path) => LAUNCH_DOCS.test(readFileSync(join(ROOT, path), 'utf8')));
   assert.deepEqual(

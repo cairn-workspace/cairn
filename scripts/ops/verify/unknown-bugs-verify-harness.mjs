@@ -12,7 +12,7 @@ import {
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { enrollVerifyMachine } from '../../../.agents/skills/verify-cairn/scripts/enroll-machine.mjs';
+import { enrollVerifyMachine } from '../../testing/verify-cairn/scripts/enroll-machine.mjs';
 import { probeHostDiskFree } from './agent-passage.mjs';
 import {
   buildPairwiseAssumptionMatrix,

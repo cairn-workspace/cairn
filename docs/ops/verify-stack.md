@@ -1,9 +1,4 @@
----
-name: verify-cairn
-description: Spin up an isolated scratch server stack (free port in ports.json, fresh CAIRN_HOME) to prove server, runner, and native apps/nsh behavior with real API, SQLite, and AppKit screenshot evidence.
----
-
-# verify-cairn
+# The verify stack
 
 Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner) and writes evidence under the main checkout `.claude/verify-evidence/`. UI probes and screenshots target the real native `apps/nsh` client (`vp.mjs drive nsh-native live` against the isolated stack, or `node scripts/testing/nsh-feature-map.mjs list` for catalog walks) — never deprecated `apps/web` or Vite.
 
@@ -12,7 +7,7 @@ Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/
 ## Stack & worktree discipline
 
 - Never kill existing stacks (`8787` or another lane's port). A `VERIFY_PORT` pin is refused; scripts validate worktree ownership via `ports.json`.
-- Always run scripts from the worktree being tested (`node <worktree>/.claude/skills/verify-cairn/scripts/...` with `VERIFY_REPO_ROOT=<worktree>`).
+- Always run scripts from the worktree being tested (`node <worktree>/scripts/testing/verify-cairn/scripts/...` with `VERIFY_REPO_ROOT=<worktree>`).
 - After server or runner edits, run `cleanup.mjs`, then `launch.mjs`.
 - Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min, 60 min with `--real-agent` (`VERIFY_MAX_AGE_MS`).
 - `--real-agent` uses one home for server and runner, like the app, and links `~/.cairn-verify/accounts` (`VERIFY_ACCOUNTS_DIR`): accounts added there stay signed in for later runs. Sign-in is done once by the owner; an account change is verified on two accounts from it. Run one such stack at a time.
@@ -20,17 +15,17 @@ Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/
 
 ## Commands
 
-Run `node .claude/skills/verify-cairn/scripts/vp.mjs --help` for full option details.
+Run `node scripts/testing/verify-cairn/scripts/vp.mjs --help` for full option details.
 
 ```sh
-node .claude/skills/verify-cairn/scripts/launch.mjs                       # start isolated stack (fresh DB; run in background)
-node .claude/skills/verify-cairn/scripts/launch.mjs --real-agent          # start isolated source-build stack with runner + this computer's host login
-node .claude/skills/verify-cairn/scripts/doctor.mjs                       # read-only health check (/api/user/me, /api/teams, /api/projects)
-node .claude/skills/verify-cairn/scripts/vp.mjs list [feature]            # list registered cases and preconditions
-node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live     # drive native apps/nsh against isolated stack (Light-mode AppKit shots on macOS)
-node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk --force -- --send="..." # send a message in the real window and walk reply, tools, and tasks
-node .claude/skills/verify-cairn/scripts/vp.mjs drive <feature> [case]    # run registered case (adds --force / --dry-run / -- <args>)
-node .claude/skills/verify-cairn/scripts/cleanup.mjs                      # stop owned stack & residual daemons, keep evidence
+node scripts/testing/verify-cairn/scripts/launch.mjs                       # start isolated stack (fresh DB; run in background)
+node scripts/testing/verify-cairn/scripts/launch.mjs --real-agent          # start isolated source-build stack with runner + this computer's host login
+node scripts/testing/verify-cairn/scripts/doctor.mjs                       # read-only health check (/api/user/me, /api/teams, /api/projects)
+node scripts/testing/verify-cairn/scripts/vp.mjs list [feature]            # list registered cases and preconditions
+node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native live     # drive native apps/nsh against isolated stack (Light-mode AppKit shots on macOS)
+node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk --force -- --send="..." # send a message in the real window and walk reply, tools, and tasks
+node scripts/testing/verify-cairn/scripts/vp.mjs drive <feature> [case]    # run registered case (adds --force / --dry-run / -- <args>)
+node scripts/testing/verify-cairn/scripts/cleanup.mjs                      # stop owned stack & residual daemons, keep evidence
 ```
 
 Native `apps/nsh` live probes run `nsh test --target macos` without `--foreground` (so verification windows never steal focus) using `testID` selectors and default to Light-mode AppKit screenshots.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { createRequire } from 'node:module';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,13 +27,20 @@ const SKILL = 'orphan-1185';
 
 const EVIDENCE =
   process.env.VERIFY_EVIDENCE_DIR ??
-  join(SCRIPT_ROOT, '.claude', 'verify-evidence', `1185-import-rollback-${expectOld ? 'old' : 'new'}`);
+  join(
+    SCRIPT_ROOT,
+    '.claude',
+    'verify-evidence',
+    `1185-import-rollback-${expectOld ? 'old' : 'new'}`,
+  );
 mkdirSync(EVIDENCE, { recursive: true });
 
 const checks = [];
 const check = (ok, label, detail) => {
   if (typeof ok !== 'boolean') {
-    throw new TypeError(`check ok must be boolean, got ${ok === null ? 'null' : typeof ok} (${label})`);
+    throw new TypeError(
+      `check ok must be boolean, got ${ok === null ? 'null' : typeof ok} (${label})`,
+    );
   }
   checks.push({ ok, label, detail: detail ?? null });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail != null ? `  — ${detail}` : ''}`);
@@ -91,7 +98,9 @@ const teamId = teams[0].id;
 const imported = await j(`/api/teams/${teamId}/skills/import`, { localPath: src });
 const dirAfterFail = readdirSync(SKILLS).includes(SKILL);
 const createsAfterFail = auditCreates();
-const listedAfterFail = (await j(`/api/skills?teamId=${teamId}`, undefined, 'GET')).body.map((row) => row.id);
+const listedAfterFail = (await j(`/api/skills?teamId=${teamId}`, undefined, 'GET')).body.map(
+  (row) => row.id,
+);
 
 clearSources();
 const refreshed = await j(`/api/teams/${teamId}/skills/${SKILL}/refresh`, {});
@@ -122,19 +131,43 @@ const snapshot = {
 writeFileSync(join(EVIDENCE, 'snapshot.json'), `${JSON.stringify(snapshot, null, 2)}\n`);
 
 if (expectOld) {
-  check(imported.status === 500, 'import returns 500 when source registration cannot land', `${imported.status}`);
+  check(
+    imported.status === 500,
+    'import returns 500 when source registration cannot land',
+    `${imported.status}`,
+  );
   check(dirAfterFail, 'skill directory remains after the failed registration');
   check(createsAfterFail === 1, 'create audit row remains', `creates=${createsAfterFail}`);
   check(listedAfterFail.includes(SKILL), 'skill is still listed');
-  check(refreshed.status === 200, 'same process refresh still sees the unpersisted source', `${refreshed.status} ${refreshed.body?.error ?? ''}`);
-  check(reimported.status === 409, 'same-name import is rejected', `${reimported.status} ${reimported.body?.error ?? ''}`);
+  check(
+    refreshed.status === 200,
+    'same process refresh still sees the unpersisted source',
+    `${refreshed.status} ${refreshed.body?.error ?? ''}`,
+  );
+  check(
+    reimported.status === 409,
+    'same-name import is rejected',
+    `${reimported.status} ${reimported.body?.error ?? ''}`,
+  );
 } else {
-  check(imported.status === 500, 'import returns 500 when source registration cannot land', `${imported.status}`);
+  check(
+    imported.status === 500,
+    'import returns 500 when source registration cannot land',
+    `${imported.status}`,
+  );
   check(!dirAfterFail, 'skill directory is removed after the failed registration');
   check(createsAfterFail === 0, 'create audit row is removed', `creates=${createsAfterFail}`);
   check(!listedAfterFail.includes(SKILL), 'skill is not listed');
-  check(refreshed.status === 404, 'refresh does not see a source for the rolled-back skill', `${refreshed.status} ${refreshed.body?.error ?? ''}`);
-  check(reimported.status === 201, 'same-name import succeeds once registration can land', `${reimported.status} ${reimported.body?.error ?? ''}`);
+  check(
+    refreshed.status === 404,
+    'refresh does not see a source for the rolled-back skill',
+    `${refreshed.status} ${refreshed.body?.error ?? ''}`,
+  );
+  check(
+    reimported.status === 201,
+    'same-name import succeeds once registration can land',
+    `${reimported.status} ${reimported.body?.error ?? ''}`,
+  );
   check(sourcesHasSkill, 'the successful retry wrote a source record');
 }
 

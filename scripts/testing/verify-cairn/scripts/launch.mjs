@@ -4,12 +4,12 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   acquireSlot,
-  leaseEnv,
   LIVE_STACK_POOL,
+  leaseEnv,
 } from '../../../../scripts/testing/heavy-slots.mjs';
 import { spawnOwned } from '../../../../scripts/testing/owned-process.mjs';
 import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
@@ -133,15 +133,15 @@ async function main() {
         );
         process.exit(1);
       }
-      const live = [prev.supervisorPid, prev.serverPid].find((pid) => pid != null && groupAlive(pid));
+      const live = [prev.supervisorPid, prev.serverPid].find(
+        (pid) => pid != null && groupAlive(pid),
+      );
       if (live !== undefined) {
         console.error(`a stack is already running (pid ${live}, ports.json in ${RUN_DIR})`);
         console.error('先 node scripts/cleanup.mjs 回收,或 doctor.mjs 体检');
         process.exit(1);
       }
-    } catch {
-
-    }
+    } catch {}
   }
 
   const lease = await acquireSlot({ pool: LIVE_STACK_POOL });
@@ -241,9 +241,7 @@ async function main() {
       try {
         const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
         if (res.ok) return;
-      } catch {
-
-      }
+      } catch {}
       if (earlyExit !== null) await bail(`${earlyExit} exited before ready`);
       if (Date.now() > deadline) await bail(`${label} 未就绪:${url}`);
       await sleep(300);
@@ -261,9 +259,7 @@ async function main() {
           const id = Array.isArray(teams) ? teams[0]?.id : undefined;
           if (typeof id === 'string' && id !== '') return id;
         }
-      } catch {
-
-      }
+      } catch {}
       if (earlyExit !== null) await bail(`${earlyExit} exited before ready`);
       if (Date.now() > deadline) await bail(`server 未返回 team id:${apiBase}/api/teams`);
       await sleep(300);
@@ -358,7 +354,8 @@ async function main() {
       } catch {}
       await sleep(300);
     }
-    if (!connected) await bail(`runner ${machineName} did not reach online+hubConnected within 75s`);
+    if (!connected)
+      await bail(`runner ${machineName} did not reach online+hubConnected within 75s`);
     if (REAL_AGENT) {
       const send = async (method, path, body) => {
         const res = await fetch(`${apiBase}/api/teams/${teamId}${path}`, {
@@ -431,7 +428,9 @@ async function main() {
   console.log(`  CAIRN_HOME     ${HOME_DIR}(全新库,seed 用户 Owner)`);
   console.log(`  技能目录        ${SKILLS_DIR}(scratch,空集起步;放技能见 features/skills-page.md)`);
   console.log(`  运行态          ${RUN_DIR}`);
-  console.log(`  supervisor     pid ${process.pid}: the stack lives exactly as long as this process and its parent chain`);
+  console.log(
+    `  supervisor     pid ${process.pid}: the stack lives exactly as long as this process and its parent chain`,
+  );
   console.log('next: vp.mjs doctor, then vp.mjs drive <feature> [case]; stop with vp.mjs cleanup');
   console.log(
     `  lifetime       idle ${IDLE_TIMEOUT_MS / 60_000} min, max ${MAX_AGE_MS / 60_000} min (VERIFY_IDLE_TIMEOUT_MS, VERIFY_MAX_AGE_MS; 0 disables)`,
@@ -459,7 +458,9 @@ async function main() {
         return;
       }
       if (Date.now() - lastActive < IDLE_TIMEOUT_MS) return;
-      console.error(`${Math.round(IDLE_TIMEOUT_MS / 60_000)} 分钟无连接,自动停栈(VERIFY_IDLE_TIMEOUT_MS)`);
+      console.error(
+        `${Math.round(IDLE_TIMEOUT_MS / 60_000)} 分钟无连接,自动停栈(VERIFY_IDLE_TIMEOUT_MS)`,
+      );
       void shutdown();
     }, 15_000);
     watcher.unref();

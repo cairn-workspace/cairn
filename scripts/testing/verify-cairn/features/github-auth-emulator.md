@@ -19,7 +19,7 @@ Backend evidence only; run the registered case below. The fake serves its own de
 Preconditions: Node 24, installed workspace dependencies and Playwright Chromium. No running verify stack is needed; the case owns its fake server and in-memory SQLite database. The fake has no external dependency.
 
 ```sh
-cairn-heavy node .claude/skills/verify-cairn/scripts/vp.mjs drive github-auth-emulator device-sign-in
+cairn-heavy node scripts/testing/verify-cairn/scripts/vp.mjs drive github-auth-emulator device-sign-in
 cairn-heavy pnpm exec vitest run integration/test/github-auth-emulator.test.ts
 ```
 

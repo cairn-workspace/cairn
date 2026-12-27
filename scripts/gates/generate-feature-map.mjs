@@ -565,7 +565,7 @@ function classifyByPatterns(value, field, fallbackId) {
 
 function loadCoverageSources(cwd) {
   const vpRegistry = readJsonIfExists(
-    path.join(cwd, '.claude/skills/verify-cairn/vp-registry.json'),
+    path.join(cwd, 'scripts/testing/verify-cairn/vp-registry.json'),
   );
   const evalFiles = walkFiles(path.join(cwd, 'eval'), cwd, (rel) =>
     /^eval\/behavior\/cases\.json$/.test(rel),

@@ -16,7 +16,7 @@ Security face (ticket-face hard requirement): the URL branch's user input is onl
 
 - API: `POST /api/teams/{id}/skills/import`, `POST /api/teams/{id}/skills/{sid}/refresh`.
 - Driving (`vp.mjs list skill-import` lists all cases and usage):
-  - `node .claude/skills/verify-cairn/scripts/vp.mjs drive skill-import import-rollback`: import-failure rollback, retry success writes the source record (default carries the post-fix switch `--expect=new`).
+  - `node scripts/testing/verify-cairn/scripts/vp.mjs drive skill-import import-rollback`: import-failure rollback, retry success writes the source record (default carries the post-fix switch `--expect=new`).
 
 ## Gotchas
 

@@ -1,28 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { installStackScripts } from './fake-stack-scripts.mjs';
+import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 import {
   allocateStackPort,
   assertLiveStack,
   callerRoot,
   refusePortPin,
   STACK_ID_ENV,
-} from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
-import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
+} from './verify-cairn/scripts/stack-record.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const SCRIPTS = join(REPO, '.claude', 'skills', 'verify-cairn', 'scripts');
 
 const roots = [];
 const children = [];
@@ -40,9 +32,7 @@ after(() => {
 
 function fakeWorktree(name) {
   const root = join(sandbox(), name);
-  const skillScripts = join(root, '.claude', 'skills', 'verify-cairn', 'scripts');
   const fakeBin = join(root, 'bin');
-  mkdirSync(skillScripts, { recursive: true });
   mkdirSync(fakeBin, { recursive: true });
   mkdirSync(join(root, 'apps', 'server'), { recursive: true });
   writeFileSync(join(root, 'README.md'), '# fake worktree\n');
@@ -66,8 +56,7 @@ function fakeWorktree(name) {
     ],
     { cwd: root },
   );
-  symlinkSync(join(REPO, 'scripts'), join(root, 'scripts'));
-  cpSync(SCRIPTS, skillScripts, { recursive: true });
+  installStackScripts(REPO, root);
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
 
   writeFileSync(
@@ -118,7 +107,7 @@ function physical(path) {
 function startStack(worktree, slots) {
   const child = spawn(
     process.execPath,
-    [join(worktree.root, '.claude', 'skills', 'verify-cairn', 'scripts', 'launch.mjs')],
+    [join(worktree.root, 'scripts', 'testing', 'verify-cairn', 'scripts', 'launch.mjs')],
     {
       cwd: worktree.root,
       env: launchEnv(worktree, slots),
@@ -163,7 +152,7 @@ function runDoctor(worktree, env) {
   delete clean.VERIFY_REPO_ROOT;
   return spawnSync(
     process.execPath,
-    [join(worktree.root, '.claude', 'skills', 'verify-cairn', 'scripts', 'doctor.mjs')],
+    [join(worktree.root, 'scripts', 'testing', 'verify-cairn', 'scripts', 'doctor.mjs')],
     {
       cwd: worktree.root,
       encoding: 'utf8',

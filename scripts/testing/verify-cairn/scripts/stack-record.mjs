@@ -46,7 +46,7 @@ export function callerRoot(scriptRoot, env = process.env) {
   if (declared !== script) {
     throw new Error(
       `VERIFY_REPO_ROOT=${declared} points at another checkout, but this script lives in ${script}. ` +
-        `A verify stack belongs to the worktree whose scripts drive it: run ${join(script, '.claude/skills/verify-cairn/scripts/vp.mjs')} from ${script}, or point VERIFY_REPO_ROOT at that same worktree.`,
+        `A verify stack belongs to the worktree whose scripts drive it: run ${join(script, 'scripts/testing/verify-cairn/scripts/vp.mjs')} from ${script}, or point VERIFY_REPO_ROOT at that same worktree.`,
     );
   }
   return { root: declared, worktree: worktreeRoot(declared) };

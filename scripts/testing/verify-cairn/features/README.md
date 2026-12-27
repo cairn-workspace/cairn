@@ -6,7 +6,7 @@ For the native client (`apps/nsh`) the map is `node scripts/testing/nsh-feature-
 
 ## Driving conventions
 
-- Single entry: `node .claude/skills/verify-cairn/scripts/vp.mjs drive <feature> [case]` (`vp.mjs list [feature]` lists cases and preconditions).
+- Single entry: `node scripts/testing/verify-cairn/scripts/vp.mjs drive <feature> [case]` (`vp.mjs list [feature]` lists cases and preconditions).
 - `launch.mjs` allocates a free server port in `<worktree>/.claude/verify-run/ports.json` and creates a fresh DB. After server edits run `vp.mjs cleanup`, then `vp.mjs launch`.
 - Register new probes in `../vp-registry.json` by feature name (never by ticket); `scripts/vp-registry-gate.mjs` enforces that every recipe lists a registered `vp.mjs drive` command when it has active cases.
 - Keep evidence under the main checkout's gitignored `.claude/verify-evidence/`; never commit evidence.

@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { allocateStackPort } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
+import { installStackScripts } from './fake-stack-scripts.mjs';
 import * as heavySlots from './heavy-slots.mjs';
 import {
   acquireSlot,
@@ -40,6 +40,7 @@ import {
 import { scrubGateEnv } from './scrub-git-env.mjs';
 import { lightTestRun, selectedTestFiles } from './test-admission.mjs';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
+import { allocateStackPort } from './verify-cairn/scripts/stack-record.mjs';
 
 const moduleUrl = pathToFileURL(resolve('scripts/testing/heavy-slots.mjs')).href;
 const cli = resolve('scripts/testing/heavy-slots.mjs');
@@ -1124,7 +1125,7 @@ second.release();
   }
 });
 
-const launchScript = resolve('.agents/skills/verify-cairn/scripts/launch.mjs');
+const launchScript = resolve('scripts/testing/verify-cairn/scripts/launch.mjs');
 
 const startLiveStackHolder = (env) =>
   watch(
@@ -1145,24 +1146,10 @@ setInterval(() => {}, 1000);
 function fakeStackRepo(dir, name) {
   const root = join(dir, name);
   const bin = join(root, 'bin');
-  const skill = join(root, '.claude', 'skills', 'verify-cairn', 'scripts');
-  mkdirSync(skill, { recursive: true });
+  const skill = join(root, 'scripts', 'testing', 'verify-cairn', 'scripts');
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(root, 'apps', 'server'), { recursive: true });
-  symlinkSync(resolve('scripts'), join(root, 'scripts'));
-  copyFileSync(launchScript, join(skill, 'launch.mjs'));
-  copyFileSync(
-    resolve('.agents/skills/verify-cairn/scripts/stack-record.mjs'),
-    join(skill, 'stack-record.mjs'),
-  );
-  copyFileSync(
-    resolve('.agents/skills/verify-cairn/scripts/hc-terminal-reaper.mjs'),
-    join(skill, 'hc-terminal-reaper.mjs'),
-  );
-  copyFileSync(
-    resolve('.agents/skills/verify-cairn/scripts/launch-options.mjs'),
-    join(skill, 'launch-options.mjs'),
-  );
+  installStackScripts(resolve('.'), root);
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
   writeFileSync(
     join(bin, 'pnpm'),
@@ -1356,7 +1343,7 @@ test('launch bounds default idle and max lifetimes, waitReady timeout, and clear
   assert.match(source, /allocateStackPort/);
   assert.match(source, /rmSync\(portsFile, \{ force: true \}\)/);
   const sweepSource = readFileSync(
-    resolve('.agents/skills/verify-cairn/scripts/drive-1136-stale-sweep.mjs'),
+    resolve('scripts/testing/verify-cairn/scripts/drive-1136-stale-sweep.mjs'),
     'utf8',
   );
   assert.match(sweepSource, /requireStack/);

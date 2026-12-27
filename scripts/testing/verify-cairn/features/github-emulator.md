@@ -19,14 +19,14 @@ printf '%s\n' '{"github":{"users":[{"login":"octo"}],"repos":[{"owner":"octo","n
 npx --yes --ignore-scripts emulate@0.13.0 start --service github --host 127.0.0.1 --port 4001 --seed /tmp/cairn-github-seed.json
 ```
 
-Check the port is free first; choose another if occupied. Start an isolated stack with `CAIRN_GITHUB_API_BASE_URL=http://127.0.0.1:4001 node .claude/skills/verify-cairn/scripts/vp.mjs launch`. Use only a disposable GitHub connection containing `emulate-local-token` in that scratch DB. Never reuse a real token. Use the GitHub REST endpoints to inspect state; the built-in GitHub service in 0.13.0 has no inspector route. Stop this foreground emulator with Ctrl-C after stack cleanup.
+Check the port is free first; choose another if occupied. Start an isolated stack with `CAIRN_GITHUB_API_BASE_URL=http://127.0.0.1:4001 node scripts/testing/verify-cairn/scripts/vp.mjs launch`. Use only a disposable GitHub connection containing `emulate-local-token` in that scratch DB. Never reuse a real token. Use the GitHub REST endpoints to inspect state; the built-in GitHub service in 0.13.0 has no inspector route. Stop this foreground emulator with Ctrl-C after stack cleanup.
 
 ## Driving it with verify-cairn
 
 Preconditions: Node 24, npx and installed workspace dependencies. No running verify stack is needed; the case owns its emulator process and in-memory SQLite database. The first npx run downloads a pinned package outside the repository with scripts disabled; subsequent offline runs need a warm npm cache. No manifest or lockfile changes.
 
 ```sh
-cairn-heavy node .claude/skills/verify-cairn/scripts/vp.mjs drive github-emulator pr-watch
+cairn-heavy node scripts/testing/verify-cairn/scripts/vp.mjs drive github-emulator pr-watch
 cairn-heavy pnpm exec vitest run integration/test/github-emulator.test.ts
 ```
 

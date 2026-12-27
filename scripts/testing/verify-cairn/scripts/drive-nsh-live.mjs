@@ -60,7 +60,9 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
 
   for (const arg of argv) {
     if (arg === '--foreground' || arg.startsWith('--foreground=')) {
-      throw new Error('--foreground is forbidden; run nsh test in the background so it never steals focus');
+      throw new Error(
+        '--foreground is forbidden; run nsh test in the background so it never steals focus',
+      );
     }
     if (arg === '--dry-run') {
       dryRun = true;

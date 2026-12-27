@@ -1,15 +1,8 @@
-import { createServer, type Server } from 'node:http';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  buildPiSessionSettings,
-  mapPiSessionEvent,
-  materializeProvider,
-  newMapState,
-} from '../../../../apps/daemon/src/backend/pi.ts';
-import { PI_RETRY_SETTINGS, RETRY_STORM_MAX } from '../../../../apps/daemon/src/backend/pi-retry.ts';
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -17,6 +10,16 @@ import {
   SessionManager,
   SettingsManager,
 } from '../../../../apps/daemon/node_modules/@earendil-works/pi-coding-agent/dist/index.js';
+import {
+  buildPiSessionSettings,
+  mapPiSessionEvent,
+  materializeProvider,
+  newMapState,
+} from '../../../../apps/daemon/src/backend/pi.ts';
+import {
+  PI_RETRY_SETTINGS,
+  RETRY_STORM_MAX,
+} from '../../../../apps/daemon/src/backend/pi-retry.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../../..');
@@ -24,7 +27,9 @@ const root = resolve(here, '../../../..');
 let failures = 0;
 function check(name: string, ok: boolean, detail?: unknown): void {
   if (!ok) failures += 1;
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== undefined ? `  ${JSON.stringify(detail)}` : ''}`);
+  console.log(
+    `${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== undefined ? `  ${JSON.stringify(detail)}` : ''}`,
+  );
 }
 
 interface StubLlm {
@@ -48,7 +53,12 @@ async function startStubLlm(): Promise<StubLlm> {
         model: 'stub-model',
       };
       const chunk = (payload: object) => `data: ${JSON.stringify(payload)}\n\n`;
-      res.write(chunk({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] }));
+      res.write(
+        chunk({
+          ...base,
+          choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }],
+        }),
+      );
       for (const word of ['Hello', ' world', '.']) {
         res.write(chunk({ ...base, choices: [{ index: 0, delta: { content: word } }] }));
       }
@@ -57,7 +67,12 @@ async function startStubLlm(): Promise<StubLlm> {
         chunk({
           ...base,
           choices: [],
-          usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20, prompt_tokens_details: { cached_tokens: 0 } },
+          usage: {
+            prompt_tokens: 12,
+            completion_tokens: 8,
+            total_tokens: 20,
+            prompt_tokens_details: { cached_tokens: 0 },
+          },
         }),
       );
       res.write('data: [DONE]\n\n');
@@ -88,24 +103,39 @@ const evidence: Record<string, unknown> = { ticket: 926, generatedAt: new Date()
     buildPiSessionSettings: settings,
     piGetRetrySettings: readback,
     piGetProviderRetrySettings: providerReadback,
-    drivenProbe: { injectedMaxRetries: probeMaxRetries, readbackMaxRetries: drivenReadback.maxRetries },
+    drivenProbe: {
+      injectedMaxRetries: probeMaxRetries,
+      readbackMaxRetries: drivenReadback.maxRetries,
+    },
     RETRY_STORM_MAX,
   };
   console.log('\n[Phase A] pi SettingsManager 读回显式 retry 配置 + 设置驱动读回对照');
   check('retry.enabled 显式 = true', readback.enabled === true, readback.enabled);
   check('retry.maxRetries 显式 = 3', readback.maxRetries === 3, readback.maxRetries);
   check('retry.baseDelayMs 显式 = 2000', readback.baseDelayMs === 2000, readback.baseDelayMs);
-  check('retry.maxAgentDelayMs 显式 = 60000', readback.maxAgentDelayMs === 60000, readback.maxAgentDelayMs);
-  check('retry.provider.maxRetries 显式 = 0', providerReadback.maxRetries === 0, providerReadback.maxRetries);
+  check(
+    'retry.maxAgentDelayMs 显式 = 60000',
+    readback.maxAgentDelayMs === 60000,
+    readback.maxAgentDelayMs,
+  );
+  check(
+    'retry.provider.maxRetries 显式 = 0',
+    providerReadback.maxRetries === 0,
+    providerReadback.maxRetries,
+  );
   check(
     `设置驱动读回：注入 maxRetries=${probeMaxRetries}（≠默认 3）→ pi 读回随之 = ${probeMaxRetries}（证非默认巧合）`,
     drivenReadback.maxRetries === probeMaxRetries,
     drivenReadback.maxRetries,
   );
-  check('RETRY_STORM_MAX === pi getRetrySettings().maxRetries（护栏与设置不脱钩）', RETRY_STORM_MAX === readback.maxRetries, {
-    RETRY_STORM_MAX,
-    maxRetries: readback.maxRetries,
-  });
+  check(
+    'RETRY_STORM_MAX === pi getRetrySettings().maxRetries（护栏与设置不脱钩）',
+    RETRY_STORM_MAX === readback.maxRetries,
+    {
+      RETRY_STORM_MAX,
+      maxRetries: readback.maxRetries,
+    },
+  );
 }
 
 {
@@ -172,28 +202,41 @@ const evidence: Record<string, unknown> = { ticket: 926, generatedAt: new Date()
 
   const agentEndIdx = rawTypes.indexOf('agent_end');
   const settledIdx = rawTypes.indexOf('agent_settled');
-  evidence.phaseB = { rawEventOrder: rawTypes, mappedEventOrder: mappedTypes, agentEndIdx, settledIdx, doneAtRawIndex };
+  evidence.phaseB = {
+    rawEventOrder: rawTypes,
+    mappedEventOrder: mappedTypes,
+    agentEndIdx,
+    settledIdx,
+    doneAtRawIndex,
+  };
 
   console.log('\n[Phase B] 真 pi AgentSession × stub LLM：原始事件序 + 映射 done 时机');
   console.log(`  raw pi events: ${rawTypes.join(' → ')}`);
   console.log(`  mapped StepEvents: ${mappedTypes.join(' → ')}`);
   check('真 pi 发出 agent_end', agentEndIdx >= 0, agentEndIdx);
   check('真 pi 发出 agent_settled', settledIdx >= 0, settledIdx);
-  check('agent_settled 在 agent_end 之后（settled 是收敛权威信号）', settledIdx > agentEndIdx && agentEndIdx >= 0, {
-    agentEndIdx,
-    settledIdx,
-  });
-  check('映射产出恰好一个 done', mappedTypes.filter((t) => t === 'done').length === 1, mappedTypes.filter((t) => t === 'done').length);
+  check(
+    'agent_settled 在 agent_end 之后（settled 是收敛权威信号）',
+    settledIdx > agentEndIdx && agentEndIdx >= 0,
+    {
+      agentEndIdx,
+      settledIdx,
+    },
+  );
+  check(
+    '映射产出恰好一个 done',
+    mappedTypes.filter((t) => t === 'done').length === 1,
+    mappedTypes.filter((t) => t === 'done').length,
+  );
   check(
     'done 由 agent_settled 触发（done 对应的原始事件索引 == agent_settled 索引）',
     doneAtRawIndex.length === 1 && doneAtRawIndex[0] === settledIdx,
     { doneAtRawIndex, settledIdx },
   );
-  check(
-    'agent_end 未触发 done（旧路径会在此提前发 done）',
-    !doneAtRawIndex.includes(agentEndIdx),
-    { agentEndIdx, doneAtRawIndex },
-  );
+  check('agent_end 未触发 done（旧路径会在此提前发 done）', !doneAtRawIndex.includes(agentEndIdx), {
+    agentEndIdx,
+    doneAtRawIndex,
+  });
 }
 
 {
@@ -203,7 +246,11 @@ const evidence: Record<string, unknown> = { ticket: 926, generatedAt: new Date()
   evidence.phaseC = { agentEndWillRetryFalse: endOut, agentSettled: settledOut };
   console.log('\n[Phase C] mapPiSessionEvent 确定性对照');
   check('agent_end(willRetry=false) → 不发 done（空）', endOut.length === 0, endOut);
-  check('agent_settled → 发 done', settledOut.length === 1 && settledOut[0].type === 'done', settledOut);
+  check(
+    'agent_settled → 发 done',
+    settledOut.length === 1 && settledOut[0].type === 'done',
+    settledOut,
+  );
 }
 
 const outDir =

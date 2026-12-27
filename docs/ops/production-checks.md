@@ -58,6 +58,6 @@ node scripts/ops/verify/gate2-real-run.mjs --audit-only --home /tmp/cairn-isolat
 
 ## Related
 
-- Agent-passage commands: `.agents/skills/verify-cairn/features/agent-passages.md`.
+- Agent-passage commands: `scripts/testing/verify-cairn/features/agent-passages.md`.
 - Verification as part of landing: `docs/ops/landing.md`.
-- Local isolated stacks: `.agents/skills/verify-cairn/SKILL.md`.
+- Local isolated stacks: `docs/ops/verify-stack.md`.

@@ -11,10 +11,10 @@ Live-stack verification for the native `apps/nsh` client against the isolated `v
 ## How to get to it (user POV)
 
 - Driving (`vp.mjs list nsh-native` lists the case):
-  - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live`: run the default Coordinator Light-mode live check against the isolated stack.
-  - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live -- --screens=coordinator,settings`: drive both Coordinator and Settings windows.
-  - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk -- --send="Check git status and report"`: send a real message in the native window on a `--real-agent` source-build stack and walk the reply, tool calls, and dispatched tasks (pass `--force` because the case spends real-LLM tokens).
-  - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native first-run`: no launch needed; one picture per step in real windows.
+  - `node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native live`: run the default Coordinator Light-mode live check against the isolated stack.
+  - `node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native live -- --screens=coordinator,settings`: drive both Coordinator and Settings windows.
+  - `node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk -- --send="Check git status and report"`: send a real message in the native window on a `--real-agent` source-build stack and walk the reply, tool calls, and dispatched tasks (pass `--force` because the case spends real-LLM tokens).
+  - `node scripts/testing/verify-cairn/scripts/vp.mjs drive nsh-native first-run`: no launch needed; one picture per step in real windows.
 - Static/mocked page catalog: `node scripts/testing/nsh-feature-map.mjs list|show <id>|shots <id> --light`.
 - Windows: the `nsh-windows-look` check of a pull request shows the pages it changes on a real desktop, before and after, with a film. `gh run download <run> -n windows-look`, look at them, put them in the report. Other pages: `gh workflow run nsh-windows-look.yml --ref <branch> -f pages="<id> <id>"`.
 

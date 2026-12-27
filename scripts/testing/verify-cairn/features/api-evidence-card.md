@@ -9,7 +9,7 @@ An optional evidence card for a backend change to `apps/server/src/routes*.ts`: 
 ## How to get to it (user POV)
 
 - Driving (`vp.mjs list api-evidence-card` lists the case):
-  - `node .claude/skills/verify-cairn/scripts/vp.mjs drive api-evidence-card card -- <spec.json>`: run the spec and write the card files into the drive's evidence directory.
+  - `node scripts/testing/verify-cairn/scripts/vp.mjs drive api-evidence-card card -- <spec.json>`: run the spec and write the card files into the drive's evidence directory.
 
 ## Driving it with verify-cairn
 
@@ -21,9 +21,28 @@ Preconditions:
 ```json
 {
   "steps": [
-    { "clause": "Before", "on": "before", "method": "GET", "path": "/api/teams/{team}/drafts/todo:x", "expectStatus": 404 },
-    { "clause": "survives close", "method": "PUT", "path": "/api/teams/{team}/drafts/todo:x", "body": { "content": "a" }, "expectStatus": 200, "sql": "select scope, content from composer_draft" },
-    { "clause": "any device", "method": "GET", "path": "/api/teams/{team}/drafts/todo:x", "expectStatus": 200, "shot": true }
+    {
+      "clause": "Before",
+      "on": "before",
+      "method": "GET",
+      "path": "/api/teams/{team}/drafts/todo:x",
+      "expectStatus": 404
+    },
+    {
+      "clause": "survives close",
+      "method": "PUT",
+      "path": "/api/teams/{team}/drafts/todo:x",
+      "body": { "content": "a" },
+      "expectStatus": 200,
+      "sql": "select scope, content from composer_draft"
+    },
+    {
+      "clause": "any device",
+      "method": "GET",
+      "path": "/api/teams/{team}/drafts/todo:x",
+      "expectStatus": 200,
+      "shot": true
+    }
   ]
 }
 ```
