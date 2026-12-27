@@ -5,7 +5,7 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 const SAMPLE_TRANSCRIPT = "See we got a problem with the transcription";
 
-test("iOS dark-mode Voice dictation panel renders live transcript card, #18a5ff pill, >=44pt controls, and dismisses on Cancel", async () => {
+test("iOS dark-mode Voice dictation panel renders native Liquid Glass surface, >=44pt controls inside panel bounds, and dismisses on Cancel", async () => {
   const app = await open("./App.tsx", {
     platform: "ios",
     colorScheme: "dark",
@@ -25,6 +25,7 @@ test("iOS dark-mode Voice dictation panel renders live transcript card, #18a5ff 
 
   const pane = app.layout("conversation-pane")!;
   const panel = app.layout("phone-voice-panel")!;
+  const actions = app.layout("phone-voice-actions")!;
   const plus = app.layout("phone-voice-plus")!;
   const primary = app.layout("phone-voice-primary")!;
   const send = app.layout("phone-voice-send")!;
@@ -36,8 +37,12 @@ test("iOS dark-mode Voice dictation panel renders live transcript card, #18a5ff 
   expect(primary.width).toBeGreaterThan(100);
   expect(send.width).toBeGreaterThanOrEqual(44);
   expect(send.height).toBeGreaterThanOrEqual(44);
+  expect(cancel.width).toBeGreaterThanOrEqual(44);
   expect(cancel.height).toBeGreaterThanOrEqual(44);
   expect(panel.x + panel.width).toBeLessThanOrEqual(pane.x + pane.width + 1);
+  expect(cancel.y + cancel.height).toBeLessThanOrEqual(actions.y + 1);
+  expect(plus.x + plus.width).toBeLessThanOrEqual(primary.x + 1);
+  expect(primary.x + primary.width).toBeLessThanOrEqual(send.x + 1);
 
   await app.screenshot(`${SHOT_DIR}/01-voice-dark-dictation-panel.png`).catch(() => undefined);
 
