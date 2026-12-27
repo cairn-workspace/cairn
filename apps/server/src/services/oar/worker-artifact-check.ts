@@ -12,7 +12,7 @@ import { attachment } from '../../db/schema.js';
 
 export { WORKER_ARTIFACT_CHECK_HEADER };
 
-export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required (this receipt carries no automatic comparison. Before you reply, check that the attached files are the kind of thing the task asked for. If a file is wrong, of the wrong kind, or the Worker apologised and sent it again, do not report a normal finish: tell the user in plain words, and use steer_task if the right file is still missing.)`;
+export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required (this receipt carries no automatic comparison. Before you reply, check that the attached files are the kind of thing the task asked for. If a file is wrong, of the wrong kind, or the Worker apologised and sent it again, tell the user in plain words, and use steer_task if the right file is still missing.)`;
 
 export type ArtifactCategory =
   | 'screenshot'
@@ -432,6 +432,6 @@ export function formatWorkerArtifactCheckLines(result: ArtifactCheckResult): str
     `Attached files (${result.classified.length}): ${list}`,
     'Problems found:',
     ...result.findings.map((line) => `- ${line}`),
-    "What to do: do not report this as a normal finish. If a wrong or unrelated file is already shown in the conversation, tell the user in plain words and in the user's language: what was attached, how it differs from what the task asked for, and whether the right file has been sent or has to be made again. Never show the user this check's label or internal IDs. If the right file is still missing, ask for it with steer_task.",
+    "What to do: if a wrong or unrelated file is already shown in the conversation, tell the user in plain words, in the user's language, what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. If the right file is still missing, ask for it with steer_task.",
   ];
 }

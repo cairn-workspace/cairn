@@ -270,9 +270,9 @@ describe('wake text is rendered from the todo as it is when the turn is claimed'
     await coordinator.idle();
 
     const wake = prompts.find((p) => p.includes(`watch:${todoId}`)) ?? '';
-    expect(wake).toContain('当前状态是 stopped，不是 done，不能说完成');
-    expect(wake).not.toContain('已完成（done）');
-    expect(wake).toContain('正在合并到 main，尚未完成');
+    expect(wake).toContain('in state stopped, which is not done');
+    expect(wake).not.toContain('is done.');
+    expect(wake).toContain('merging into main, not finished yet');
     expect(wake).not.toContain('⟦wake:');
     expect(s.db.select().from(coordinatorInput).all().length).toBeGreaterThan(0);
   });
@@ -328,38 +328,38 @@ describe('renderWakeState resolves each token from the current todo', () => {
       'headline-chief',
       'headline-worker',
     ]);
-    expect(done).toBe('已完成（done）\nWorker 已结束，任务已标为 done。');
+    expect(done).toBe('is done\nThe Worker finished and the task is done.');
     const waiting = render({ phase: 'waiting_merge', hasChanges: true }, null, ['headline-worker']);
-    expect(waiting).toContain('任务当前处于 waiting_merge（待合并）');
+    expect(waiting).toContain('the task is in waiting_merge');
     const stopped = render({ phase: 'stopped', hasChanges: true }, null, [
       'headline-chief',
       'headline-worker',
     ]);
-    expect(stopped).toContain('当前状态是 stopped，不是 done，不能说完成');
-    expect(stopped).toContain('任务当前状态是 stopped，不是 done');
+    expect(stopped).toContain('in state stopped, which is not done');
+    expect(stopped).toContain('the task is in state stopped, which is not done');
   });
 
   test('closing instruction follows phase and landed state', () => {
     const landed: TaskShip = { state: 'shipped', target: 'main', headSha: SHA, at: 1 };
     expect(render({ phase: 'done', hasChanges: true }, landed, ['closing'])).toContain(
-      '只用 1 句干脆简短',
+      'Confirm it in one short sentence',
     );
     expect(render({ phase: 'done', hasChanges: true }, null, ['closing'])).toContain(
-      '交付状态不确定就说不确定',
+      'where it is unknown, say so',
     );
     const waitingClosing = render({ phase: 'waiting_merge', hasChanges: true }, null, ['closing']);
     expect(waitingClosing).toContain('ask_user');
     expect(waitingClosing).toContain('mergeSessionId=sess-r');
-    expect(waitingClosing).toContain('不用你再调用 ship_task');
+    expect(waitingClosing).toContain('starts the merge itself when the user agrees');
     expect(render({ phase: 'stopped', hasChanges: true }, landed, ['closing'])).toContain(
-      '该任务没有完成，当前状态是 stopped',
+      'The task is unfinished, in state stopped',
     );
   });
 
   test('delivery after a landed ship plus new work is unmerged; no change carries the buildId guard', () => {
     const landed: TaskShip = { state: 'shipped', target: 'main', headSha: SHA, at: 1 };
     expect(render({ phase: 'waiting_merge', hasChanges: true }, landed, ['delivery'])).toContain(
-      '之后又有新改动',
+      'newer changes came after that',
     );
     const nonBaseShip: TaskShip = {
       state: 'shipped',
@@ -370,10 +370,12 @@ describe('renderWakeState resolves each token from the current todo', () => {
     const nonBaseDelivery = render({ phase: 'waiting_merge', hasChanges: true }, nonBaseShip, [
       'delivery',
     ]);
-    expect(nonBaseDelivery).toContain('未合并到 main，改动只推送到分支 shipped/custom');
-    expect(nonBaseDelivery).not.toContain('之后又有新改动');
+    expect(nonBaseDelivery).toContain(
+      'not merged into main; the changes are only on branch shipped/custom',
+    );
+    expect(nonBaseDelivery).not.toContain('newer changes came after that');
     expect(render({ phase: 'done', hasChanges: false }, null, ['delivery'])).toBe(
-      '无代码分支改动，未生成提交或 PR（buildId=sess-r；不要声称已修改代码、已提交或已合并）',
+      'no code changes, no commit and no PR (buildId=sess-r)',
     );
   });
 
@@ -381,7 +383,7 @@ describe('renderWakeState resolves each token from the current todo', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     expect(renderWakeState(s.db, wakeStateToken('headline-chief', 'gone'))).toBe(
-      '（任务记录已不存在）',
+      '(this task no longer exists)',
     );
   });
 });

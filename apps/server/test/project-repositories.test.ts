@@ -511,7 +511,7 @@ describe('multi-repo dispatch, briefs and partial ship reporting (#6369)', () =>
     expect(fact.landed).toBe(false);
     expect(fact.text).toContain('example/server');
     expect(fact.text).toContain('example/website');
-    expect(fact.text).toContain('合并失败');
+    expect(fact.text).toContain('merge failed');
     expect(
       s.db.select({ ship: session.ship }).from(session).where(eq(session.id, 'sess-ship-1')).get()
         ?.ship?.state,

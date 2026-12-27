@@ -1060,7 +1060,7 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
     expect(pending).toHaveLength(1);
     const content = renderWakeState(server.db, pending[0]?.content ?? '');
     expect(content.startsWith(`[wake:failed] provenance=watch:${third!.todoId}`)).toBe(true);
-    expect(content.indexOf('运行失败')).toBeLessThan(content.indexOf('已完成（done）'));
+    expect(content.indexOf('failed')).toBeLessThan(content.indexOf('is done.'));
     expect(server.db.select().from(notification).all()).toHaveLength(0);
   });
 });
