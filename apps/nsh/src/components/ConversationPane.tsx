@@ -32,6 +32,7 @@ import { handleTypeToFocus } from "../lib/type-to-focus";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
+import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
@@ -192,6 +193,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     () => {
       if (!untracked(voice.active) && !untracked(talk.active)) void sendDraft("queue");
     },
+    () =>
+      isOarView()
+        ? lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs())
+        : lastSentConversationText(messages(), offlineConversationMessages()),
   );
   const voice = createVoiceInput({
     editor: composer.editor,

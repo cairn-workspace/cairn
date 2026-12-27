@@ -72,12 +72,15 @@ export function createComposerEditor(
   onSubmit: () => void,
   onUserChange?: (text: string) => void,
   onQueue?: () => void,
+  onRecallLast?: () => void,
 ): ComposerEditorSession {
   const text = signal("");
   const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter", "Mod-Enter"], (key) =>
     key === "Mod-Enter" ? (onQueue ?? onSubmit)() : onSubmit(),
   );
   submit.capturing = true;
+  const recall = new RichEditorPlugin("composer-recall").captureKeys(["ArrowUp"], () => onRecallLast?.());
+  recall.capturing = Boolean(onRecallLast);
   const keys = defineExtension({
     name: "composerKeys",
     priority: 10_000,
@@ -88,6 +91,7 @@ export function createComposerEditor(
       suggestion({ key: "mention", char: "@", anyPrefix: true, captureKeys: LIST_KEYS }),
       suggestion({ key: "command", char: "/", startOfLine: true, captureKeys: LIST_KEYS }),
       submit,
+      recall,
     ],
   });
   const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode] });
@@ -95,6 +99,7 @@ export function createComposerEditor(
   const syncDoc = () => {
     const next = composerDocText(editor.doc);
     text.set(next);
+    recall.capturing = Boolean(onRecallLast) && next === "";
     return next;
   };
   return {

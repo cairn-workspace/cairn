@@ -18,6 +18,7 @@ import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
+import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
@@ -248,6 +249,16 @@ export function TaskThreadTab(props: { todoId: string }) {
     },
     () => {
       if (!untracked(voice.active)) void sendDraft("queue");
+    },
+    () => {
+      const last = untracked(() =>
+        isOar()
+          ? lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs())
+          : lastSentConversationText(visibleMessages(), offlineWorkerMessages()),
+      );
+      if (!last) return;
+      composer.setText(last);
+      draftManager.edit(scope, last);
     },
   );
 
