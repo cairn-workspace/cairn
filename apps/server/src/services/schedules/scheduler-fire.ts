@@ -45,6 +45,7 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+import { injectCoordinatorWakeSnapshot } from './wake-state-snapshot.js';
 import { shouldDisableScheduleAfterFire } from './wake-tools.js';
 
 export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
@@ -312,6 +313,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       ...(typeof dataDirValue === 'string' ? { dataDir: dataDirValue } : {}),
       ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
       ...(wsDir !== undefined ? { workspacesDir: wsDir } : {}),
+      ...(deps.machineHub !== undefined ? { machineHub: deps.machineHub } : {}),
       now,
     });
     clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
@@ -337,11 +339,15 @@ export function createScheduleRunner(deps: SchedulerDeps): {
     }
     if (row.chiefThreadId !== null) {
       const formattedChief = formatScheduleWakePrompt(row, triggerKind, row.prompt);
+      const chiefPrompt = injectCoordinatorWakeSnapshot(
+        formattedChief.prompt,
+        admission.wakeSnapshot,
+      );
       const outcome = scheduleChiefThreadTurn(deps, {
         scheduleId: row.id,
         teamId: row.teamId,
         threadId: row.chiefThreadId,
-        prompt: formattedChief.prompt,
+        prompt: chiefPrompt,
         createdBy: row.createdBy,
         now,
         expectedNextRunAt: row.nextRunAt,
