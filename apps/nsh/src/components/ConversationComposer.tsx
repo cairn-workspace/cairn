@@ -137,9 +137,10 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
   return { composer, draftManager, currentDraftScope, sendAndEmpty };
 }
 
-export function ModelPickerPopover(props: { notice: () => PickerNotice | null }) {
+export function ModelPickerPopover(props: { notice: () => PickerNotice | null; iconOnly?: boolean }) {
   return (
     <ModelPickerControl
+      iconOnly={props.iconOnly}
       notice={props.notice()}
       open={modelPickerOpen()}
       onOpenChange={(open) => modelPickerOpen.set(open)}
