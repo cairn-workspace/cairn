@@ -11,6 +11,7 @@ import {
   appNeedsLogin,
   appsCategory,
   appTrouble,
+  cancelGithubAuth,
   composioKeyFor,
   composioToolkits,
   type ConnectedApp,
@@ -96,14 +97,23 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
           transitionDuration: "120ms",
         }}
       >
-        <MacButton
-          testID={`catalog-add-${props.app.id}`}
-          accessibilityLabel={t("apps.addNamed", { name: props.app.name })}
-          label={t("apps.add")}
-          busy={busy()}
-          disabled={connectingAppId().length > 0 && !busy()}
-          onPress={() => void addApp(props.app)}
-        />
+        <View class="flex-row items-center gap-1.5">
+          <If when={busy() && props.app.id === "github"}>
+            <MacButton
+              testID={`catalog-cancel-${props.app.id}`}
+              label={t("githubRepo.cancel")}
+              onPress={cancelGithubAuth}
+            />
+          </If>
+          <MacButton
+            testID={`catalog-add-${props.app.id}`}
+            accessibilityLabel={t("apps.addNamed", { name: props.app.name })}
+            label={t("apps.add")}
+            busy={busy()}
+            disabled={connectingAppId().length > 0 && !busy()}
+            onPress={() => void addApp(props.app)}
+          />
+        </View>
       </View>
     </View>
   );
@@ -269,7 +279,7 @@ export function GithubCodeSheet() {
         void Clipboard.writeText(code.code);
         void openUrl(code.url);
       }}
-      onClose={() => githubCode.set(null)}
+      onClose={cancelGithubAuth}
     >
       <SheetCard>
         <SheetRow label={t("apps.githubCodeLabel")} hint={t("apps.githubCodeHint")}>

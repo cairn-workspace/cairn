@@ -45,9 +45,14 @@ test('modifying protected exam files requires the approved label on pull_request
     'eval/suites/coordinator/cases.json',
     'eval/suites/coordinator/grader.ts',
     'eval/suites/memory/haystack.ts',
+    'eval/suites/memory/datasets/holdout.json',
     'eval/suites/suggest-replies/runner.ts',
     'eval/suites/memory/real-coordinator.ts',
     'eval/suites/worker-tools/real-cli-driver.ts',
+    'eval/suites/reply-drawing/cases.ts',
+    'eval/suites/reply-drawing/grade.ts',
+    'eval/suites/reply-drawing/model.ts',
+    'eval/harness/acp-coordinator.ts',
   ]) {
     assert.equal(isProtectedExamPath(examFile), true, examFile);
     const denied = evaluateEvalOverfit({ changedFiles: [examFile], labels: [] });
@@ -57,6 +62,8 @@ test('modifying protected exam files requires the approved label on pull_request
     const allowed = evaluateEvalOverfit({ changedFiles: [examFile], labels: [APPROVAL_LABEL] });
     assert.equal(allowed.ok, true, examFile);
   }
+  assert.equal(isProtectedExamPath('eval/suites/coordinator/shim-prompt.test.ts'), false);
+  assert.equal(isProtectedExamPath('eval/README.md'), false);
   assert.equal(isEvalCodePath('eval/README.md'), false);
   assert.equal(isEvalCodePath('eval/cli/index.ts'), true);
 });

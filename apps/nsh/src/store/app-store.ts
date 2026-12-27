@@ -135,6 +135,7 @@ export {
   pairingCode,
   slackFormOpen,
   wechatLogin,
+  archivedSkills,
   globalInstructions,
 } from "./app-store/state";
 export {
@@ -306,6 +307,7 @@ export {
   removeAutomation,
   runAutomation,
   addApp,
+  cancelGithubAuth,
   connectGithubAccount,
   connectLocalMcp,
   submitComposioKey,
@@ -315,6 +317,8 @@ export {
   removeSkill,
   addSkill,
   readSkill,
+  loadArchivedSkills,
+  restoreSkill,
   addSecret,
   changeSecretValue,
   removeSecret,
@@ -356,6 +360,7 @@ export {
   groupedProjects,
   todosForProject,
   createNewProject,
+  createNewProjectResult,
   browseProjectFolder,
 } from "./app-store/projects";
 export {
@@ -511,14 +516,18 @@ export {
 } from "./app-store/session-messages";
 export { answerTaskApproval } from "./app-store/task-approvals";
 export {
+  hostBootState,
   hostTrayState,
   selfMachineId,
   togglingLocalRunner,
   localRunnerError,
   localHostBridgeActive,
+  localRunnerState,
+  localRunnerStarting,
   localRunnerManaged,
   runnerStateLabel,
   awakeModeLabel,
+  refreshHostBootState,
   refreshHostTrayState,
   syncKeepAwakeStatus,
   toggleLocalRunner,

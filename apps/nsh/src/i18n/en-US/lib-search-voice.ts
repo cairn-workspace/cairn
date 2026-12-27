@@ -17,6 +17,7 @@ export const enUSLibSearchVoice: Record<keyof typeof zhCNLibSearchVoice, string>
   "search.tasksGroup": "Tasks",
   "search.recentGroup": "Recent",
   "search.projectsGroup": "Projects",
+  "search.messagesGroup": "Messages",
   "search.mainSession": "Main thread",
   "search.act.copyReply": "Copy latest reply",
   "search.act.copyConversation": "Copy conversation",

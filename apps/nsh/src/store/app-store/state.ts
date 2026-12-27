@@ -13,6 +13,7 @@ import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
+import type { CairnArchivedSkill } from "../../api/types";
 import type { SignInWay } from "../../lib/sign-in";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
@@ -396,6 +397,8 @@ export const slackFormOpen = signal(false);
 export const wechatLogin = signal<{ loginId: string; qr: string; expired: boolean } | null>(null);
 
 export const globalInstructions = signal<{ text: string; conflicts: number } | null>(null);
+
+export const archivedSkills = signal<CairnArchivedSkill[]>([]);
 
 export interface SignIn {
   way: SignInWay;

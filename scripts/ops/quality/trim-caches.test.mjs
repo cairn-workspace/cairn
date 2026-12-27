@@ -45,6 +45,94 @@ test('never drops the build and package caches of main', () => {
   );
 });
 
+test('deduplicates older nsh-screenshots, nsh-release, and playwright caches', () => {
+  const caches = [
+    {
+      key: 'nsh-screenshots-Windows-X64-old',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 1e9,
+    },
+    {
+      key: 'nsh-screenshots-Windows-X64-new',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 1e9,
+    },
+    {
+      key: 'nsh-release-macOS-ARM64-old',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 8e8,
+    },
+    {
+      key: 'nsh-release-macOS-ARM64-new',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 8e8,
+    },
+    {
+      key: 'playwright-chromium-ubuntu26-old',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 3e8,
+    },
+    {
+      key: 'playwright-chromium-ubuntu26-new',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 3e8,
+    },
+  ];
+  assert.deepEqual(keys(caches), [
+    'nsh-screenshots-Windows-X64-old',
+    'nsh-release-macOS-ARM64-old',
+    'playwright-chromium-ubuntu26-old',
+  ]);
+});
+
+test('trims oldest non-protected caches when total exceeds 6.5 GB while protecting newest main nsh-build and node-cache', () => {
+  const caches = [
+    {
+      key: 'nsh-build-ubuntu24-latest',
+      ref: MAIN,
+      created_at: '2026-12-26T00:01:00Z',
+      size_in_bytes: 1.4e9,
+    },
+    {
+      key: 'node-cache-Linux-x64-pnpm-latest',
+      ref: MAIN,
+      created_at: '2026-12-26T00:02:00Z',
+      size_in_bytes: 0.3e9,
+    },
+    {
+      key: 'nsh-screenshots-Windows-X64-abc',
+      ref: MAIN,
+      created_at: '2026-12-26T01:00:00Z',
+      size_in_bytes: 1.8e9,
+    },
+    {
+      key: 'nsh-screenshots-macOS-ARM64-def',
+      ref: MAIN,
+      created_at: '2026-12-26T02:00:00Z',
+      size_in_bytes: 1.8e9,
+    },
+    {
+      key: 'nsh-release-Windows-X64-ghi',
+      ref: MAIN,
+      created_at: '2026-12-26T03:00:00Z',
+      size_in_bytes: 1.8e9,
+    },
+    {
+      key: 'nsh-release-macOS-ARM64-jkl',
+      ref: MAIN,
+      created_at: '2026-12-26T04:00:00Z',
+      size_in_bytes: 1.0e9,
+    },
+  ];
+  assert.deepEqual(keys(caches), ['nsh-screenshots-Windows-X64-abc']);
+});
+
 test('the native build cache is checked every hour, after the trim', () => {
   const workflow = readFileSync(
     new URL('../../../.github/workflows/nsh-cache.yml', import.meta.url),

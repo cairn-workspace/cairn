@@ -122,6 +122,7 @@ export interface OarCoordinatorSupervisorDeps {
     'memorySearch' | 'memoryWrite' | 'automations' | 'externalMcpServers'
   >;
   readonly connectorBroker?: CoordinatorMcpDeps['connectorBroker'];
+  readonly onMcpToolCall?: CoordinatorMcpDeps['onMcpToolCall'];
 }
 
 export interface QueuedTurn {

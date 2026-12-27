@@ -27,6 +27,7 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
   const open = signal(false);
   const undoing = signal(false);
   const undone = signal(false);
+  const error = signal<string | null>(null);
   const s = () => props.step;
   const text = () => TRACE_TEXT[traceLocale()];
   const meta = () => rememberedMetaOf(s());
@@ -36,10 +37,18 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
   const handleUndo = () => {
     const current = meta();
     if (!current || undoing() || undone()) return;
+    error.set(null);
     undoing.set(true);
     void undoRememberedMemory(current)
       .then((ok) => {
-        if (ok) undone.set(true);
+        if (ok) {
+          undone.set(true);
+        } else {
+          error.set(text().rememberedUndoFailed);
+        }
+      })
+      .catch(() => {
+        error.set(text().rememberedUndoFailed);
       })
       .finally(() => {
         undoing.set(false);
@@ -99,6 +108,20 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
           >
             {text().rememberedUndone}
           </Text>
+        </If>
+        <If when={error()}>
+          {(message) => (
+            <View testID="work-remembered-error" role="alert" class="flex-row items-center gap-1.5">
+              <Text class="text-[12px] text-status-error">{message()}</Text>
+              <Button
+                testID="work-remembered-error-dismiss"
+                onPress={() => error.set(null)}
+                class="px-1 py-0.5"
+              >
+                <Text class="text-[12px] text-muted-foreground">×</Text>
+              </Button>
+            </View>
+          )}
         </If>
       </View>
       <Collapsible

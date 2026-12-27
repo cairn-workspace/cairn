@@ -3,7 +3,13 @@ import { projectColorValue } from "../lib/project-colors";
 import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
 import deviceAndroidIcon from "../../assets/device-android.svg";
 import deviceIpadIcon from "../../assets/device-ipad.svg";
+import deviceImacIcon from "../../assets/device-imac.svg";
 import deviceIphoneIcon from "../../assets/device-iphone.svg";
+import deviceMacMiniIcon from "../../assets/device-mac-mini.svg";
+import deviceMacProIcon from "../../assets/device-mac-pro.svg";
+import deviceMacStudioIcon from "../../assets/device-mac-studio.svg";
+import deviceMacbookAirIcon from "../../assets/device-macbook-air.svg";
+import deviceMacbookProIcon from "../../assets/device-macbook-pro.svg";
 import doubaoMark from "../../assets/doubao.png";
 import type { ToastTone } from "../lib/toast";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
@@ -131,14 +137,15 @@ export interface MarkGate {
 
 export const MarksShown = context<MarkGate | null>(null);
 
-export function Mark(props: { src: string | ImageAsset; style: ImageStyle }) {
+export function Mark(props: { src: string | ImageAsset; style: ImageStyle; testID?: string }) {
   const gate = MarksShown();
-  if (!gate) return <Image src={props.src} style={props.style} />;
+  if (!gate) return <Image testID={props.testID} src={props.src} style={props.style} />;
   let done: (() => void) | undefined;
   const end = () => done?.();
   cleanup(end);
   return (
     <Image
+      testID={props.testID}
       src={props.src}
       style={props.style}
       onLoadStart={() => {
@@ -436,12 +443,24 @@ const DEVICE_GLYPH: Partial<Record<DeviceKind, string>> = {
   linux: "server",
 };
 
+const FALLBACK_MAC_ICONS: Partial<Record<SystemIconName, ImageAsset>> = {
+  "mac-mini": deviceMacMiniIcon,
+  "mac-studio": deviceMacStudioIcon,
+  "mac-pro": deviceMacProIcon,
+  "macbook-air": deviceMacbookAirIcon,
+  "macbook-pro": deviceMacbookProIcon,
+  imac: deviceImacIcon,
+  mac: deviceMacbookProIcon,
+};
+
 export function SystemIcon(props: { name: SystemIconName; size: number; fallback: string }) {
   const src = () => systemIcons()[props.name];
+  const bundled = () => FALLBACK_MAC_ICONS[props.name] ?? null;
   return (
     <>
-      <If when={src()}>{(uri) => <Mark src={uri()} style={{ width: props.size, height: props.size }} />}</If>
-      <If when={!src()}>
+      <If when={src()}>{(uri) => <Mark testID={`device-mark-asset-${props.name}`} src={uri()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={!src() ? bundled() : null}>{(asset) => <Mark testID={`device-mark-asset-${props.name}`} src={asset()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={!src() && !bundled()}>
         <View class="items-center justify-center" style={{ width: props.size, height: props.size }}>
           <Icon name={props.fallback} size={iconSizeWithin(props.size * 0.8)} tone="muted" />
         </View>

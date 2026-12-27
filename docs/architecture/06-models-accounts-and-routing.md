@@ -97,6 +97,7 @@ flowchart LR
 2. **Live healing & global cooldown clear**: Fresh presence heartbeats and probes clear stale limit state and shared `(vendor, normalizedIdentity, quotaGroup)` holds globally so tasks resume without manual database edits.
 3. **Refresh modes**: Claude and Codex use passive OAR stream observation plus TTL/backoff refresh; Antigravity uses Paseo-aligned `refresh: "manual"` (no blind 60-minute background polling) with per-account single-flight force refresh and retained-cache error reporting (`docs/tla/runtime/PassiveQuotaRefresh.tla`).
 4. **Shared dispatch ports**: Coordinator `dispatch_task` shares `quotaWaitDispatchPorts` with `oarWorkerDispatchOf` so both paths make identical routing and waiting decisions.
+5. **Zero-subprocess discovery and publication safety**: Runner capability reporting hydrates unchanged binaries from `ProviderCatalogCache`, keeps non-core and logged-out runtime catalogs `on_demand` (`catalogPolicy: 'core_when_logged_in'`), derives `antigravity`/`codexLogin`/`devin` from the single unified `runtimes` inventory, and retries only genuinely incomplete active runtimes via `probeOneRuntime` without ever calling global `startProbe(true)` or overwriting healthy cached entries on background probe failure (`05-oar-runtime-and-harnesses.md`).
 
 ## Industry Comparison & Best Practices for Cairn
 
