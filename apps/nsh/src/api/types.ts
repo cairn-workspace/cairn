@@ -222,7 +222,14 @@ export interface CairnMachine {
     hostname?: string;
     osPlatform?: string;
     osDistribution?: string;
-    desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
+    desktop?: {
+      ready: boolean;
+      reason?: string;
+      detail?: string;
+      nextStep?: string | null;
+      install?: { auto: boolean; command?: string };
+      screenLocked?: boolean;
+    };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
     cleanup?: CleanupGroup[];
