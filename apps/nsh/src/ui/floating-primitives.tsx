@@ -381,6 +381,8 @@ export function PopoverWindow(props: PopoverProps) {
   let triggerBox: ViewRef | undefined;
   let popup: WindowRef | undefined;
   let lastAppliedOrigin: { x: number; y: number } | undefined;
+  let lastEffectOpen = false;
+  let lastEffectFixedH: number | undefined;
   const contentHeight = signal(
     props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0,
   );
@@ -464,6 +466,9 @@ export function PopoverWindow(props: PopoverProps) {
   effect(() => {
     const isOpen = props.open;
     const fixedH = props.fixedHeight;
+    if (isOpen === lastEffectOpen && fixedH === lastEffectFixedH) return;
+    lastEffectOpen = isOpen;
+    lastEffectFixedH = fixedH;
     if (!isOpen) {
       lastAppliedOrigin = undefined;
       if (untracked(placed)) queueMicrotask(() => { if (!props.open) placed.set(false); });
@@ -489,7 +494,7 @@ export function PopoverWindow(props: PopoverProps) {
         triggerBox = r;
         warmAnchor();
       }}
-      onLayout={() => warmAnchor()}
+      onLayout={() => { if (!props.open || !lastAppliedOrigin) warmAnchor(); }}
       style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
     />
   );

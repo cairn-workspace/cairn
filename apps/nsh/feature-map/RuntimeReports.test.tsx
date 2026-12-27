@@ -20,6 +20,7 @@ test("Fast is kept with the conversation's model, and turning it off sends that 
   const app = await at("model-fast", MODEL);
   await app.press("model-picker-fast-toggle");
   await app.waitFor("model-fast-indicator");
+  await app.waitUntil(() => sent(app, "PUT", /\/model$/).length === 1);
   await app.press("model-picker-fast-toggle");
   await app.waitUntil(() => sent(app, "PUT", /\/model$/).length === 2);
   expect(sent(app, "PUT", /\/model$/).map((body) => body.model.serviceTier)).toEqual(["fast", null]);
