@@ -4,7 +4,7 @@ import { t } from "../i18n";
 import { footRoom } from "../lib/phone";
 import { bootstrapData, type PhoneRootTab, phoneRootTab, sessionsSheetOpen } from "../store/app-store";
 import { GlassFill } from "../ui/glass-fill";
-import { Icon, machineIconName } from "../ui/icons";
+import { Icon, MachineMark, machineIconName } from "../ui/icons";
 import { FILL, glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { selectPhoneRootTab } from "./phone-nav";
 
@@ -28,7 +28,7 @@ export function PhoneTabDock() {
           right: 16,
           bottom: Math.max(PHONE_DOCK_GAP_PX, footRoom()),
         }}
-        class="flex-row items-center gap-3"
+        class="flex-row items-center gap-2.5"
       >
         <View
           testID="phone-tab-dock"
@@ -66,13 +66,17 @@ export function PhoneTabDock() {
           style={{
             ...SURFACE_PRESETS.capsule,
             ...glassOverPage(),
-            width: 52,
-            height: 52,
+            width: PHONE_DOCK_PX,
+            height: PHONE_DOCK_PX,
           }}
           class={`group shrink-0 items-center justify-center ${surfaceShellClass("capsule")}`}
         >
           <GlassFill corner={999} pressable />
-          <Icon name={machineIconName(primaryMachine())} size={20} tone="fg" />
+          <View testID="phone-sessions-machine-mark" class="items-center justify-center">
+            <If when={primaryMachine() !== null} else={<Icon name={machineIconName(null)} size={20} tone="fg" />}>
+              <MachineMark machine={primaryMachine()} size={22} />
+            </If>
+          </View>
         </Button>
       </View>
     </If>

@@ -897,7 +897,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
           style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: isPhone && keyboardFrame().height === 0 && props.bottomInset ? props.bottomInset() + 10 : dockFoot(), pointerEvents: "box-none" }}
-          class={`pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
+          class={`pt-1.5 gap-2 ${!isPhone && narrow() ? "px-2.5" : "px-4"}`}
         >
           <View
             class={`w-full self-center ${boxWidth()}`}
@@ -986,7 +986,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
             </If>
             <If when={isPhone && visibleMessages().length > 0 && !starting()}>
-              <Text testID="phone-ai-disclaimer" class="px-4 pt-1 text-center text-[11px] text-muted-foreground/75">
+              <Text testID="phone-ai-disclaimer" class="px-4 pt-1.5 pb-0.5 text-center text-[11px] leading-[14px] text-muted-foreground/70">
                 {t("convPane.aiDisclaimer")}
               </Text>
             </If>
