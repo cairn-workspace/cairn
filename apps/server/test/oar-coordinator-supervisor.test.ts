@@ -12,7 +12,7 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
+import { chiefAutomationThreadId, RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -2109,7 +2109,7 @@ describe('OAR Coordinator Supervisor', () => {
       s.db
         .select()
         .from(chiefMessage)
-        .where(eq(chiefMessage.threadId, threadId))
+        .where(eq(chiefMessage.threadId, chiefAutomationThreadId(created.id)))
         .all()
         .some((row) => row.role === 'user' && extractText(row.content) === prompt),
     ).toBe(true);

@@ -1,4 +1,4 @@
-import { MACHINE_API_ROUTES, TOOL_NAMES } from '@cairn/shared';
+import { chiefAutomationThreadId, MACHINE_API_ROUTES, TOOL_NAMES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -481,7 +481,7 @@ describe('watch_url and unwatch_url tools', () => {
     const messages = s.db
       .select()
       .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, threadId))
+      .where(eq(chiefMessage.threadId, chiefAutomationThreadId(created.id)))
       .all();
     expect(messages).toHaveLength(1);
     expect(messages[0]?.content).toContain('Deploy webhook callback');

@@ -1,5 +1,6 @@
 import {
   ACTIVE_WORKER_SLOT_STATUSES,
+  chiefAutomationThreadId,
   INPUT_ACCEPTING_OAR_WORKER_STATUSES,
   machineOarWorkerInputEventSchema,
   WAITING_PHASES,
@@ -227,10 +228,11 @@ export function createScheduleRunner(deps: SchedulerDeps): {
 
   function targetIsBusy(row: DueScheduleRow): boolean {
     if (row.chiefThreadId !== null) {
+      const runThreadId = chiefAutomationThreadId(row.id);
       const thread = deps.db
         .select({ activeRun: chiefThread.activeRun })
         .from(chiefThread)
-        .where(eq(chiefThread.id, row.chiefThreadId))
+        .where(eq(chiefThread.id, runThreadId))
         .get();
       return thread?.activeRun != null;
     }
@@ -295,7 +297,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
     }
     if (
       row.chiefThreadId !== null &&
-      liveCoordinatorInputs(deps.db, row.chiefThreadId).length > 0
+      liveCoordinatorInputs(deps.db, chiefAutomationThreadId(row.id)).length > 0
     ) {
       updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, now);
       return;

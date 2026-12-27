@@ -1,3 +1,4 @@
+import { chiefAutomationThreadId } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -170,11 +171,12 @@ describe('deterministic automation_wake pre-check and live snapshot injection (#
     });
     const runner = createScheduleRunner(s.svc);
 
+    const runThreadId = chiefAutomationThreadId(sched.id);
     await runner.runSchedule(sched, Date.now());
     const inputs1 = s.db
       .select()
       .from(coordinatorInput)
-      .where(eq(coordinatorInput.threadId, 'thread-inject-1'))
+      .where(eq(coordinatorInput.threadId, runThreadId))
       .all();
     expect(inputs1).toHaveLength(1);
     expect(inputs1[0]?.content ?? '').toContain('<live_state_snapshot digest="');
@@ -183,16 +185,12 @@ describe('deterministic automation_wake pre-check and live snapshot injection (#
 
     if (inputs1[0] === undefined) throw new Error('missing coordinator input');
     consumeCoordinatorInput(s.db, inputs1[0].id);
-    settleChiefActiveRun(s.db, 'thread-inject-1');
+    settleChiefActiveRun(s.db, runThreadId);
     const refreshed = s.db.select().from(schedule).where(eq(schedule.id, sched.id)).get();
     if (refreshed === undefined) throw new Error('missing schedule');
     await runner.runSchedule(refreshed, refreshed.nextRunAt ?? Date.now() + 86_400_000);
     expect(
-      s.db
-        .select()
-        .from(coordinatorInput)
-        .where(eq(coordinatorInput.threadId, 'thread-inject-1'))
-        .all(),
+      s.db.select().from(coordinatorInput).where(eq(coordinatorInput.threadId, runThreadId)).all(),
     ).toHaveLength(1);
     const runs = s.db
       .select()

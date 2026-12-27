@@ -23,6 +23,7 @@ import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { OarStreamStore } from '../oar/oar-stream-store.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
+import { relayAutomationResultToTarget } from '../schedules/automation-conversation.js';
 import { readDeployLease } from '../system/deploy-lease.js';
 import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
 import {
@@ -311,6 +312,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           const tokenUsage = chiefTurnTokenUsageByStep(txDeps.db, row.buildId, [replyId]).get(
             row.id,
           );
+          const replyCreatedAt = Math.max(nowMs(), result.minReplyCreatedAt ?? 0);
           upsertChiefRow(
             txDeps,
             {
@@ -318,13 +320,22 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               threadId: row.buildId,
               role: 'assistant',
               content: [{ type: 'text', text: answerText }],
-              createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
+              createdAt: replyCreatedAt,
               projectId: scopeProjectId,
               ...(fileSource !== null ? { fileSource } : {}),
               ...(tokenUsage !== undefined ? { tokenUsage } : {}),
             },
             !hasQueuedChiefInput(txDeps.db, row.buildId),
           );
+          relayAutomationResultToTarget(txDeps, {
+            runThreadId: row.buildId,
+            stepId: row.id,
+            answerText,
+            suppressed: false,
+            createdAt: replyCreatedAt,
+            scopeProjectId,
+            fileSource,
+          });
           if (
             result.suggestedReplies !== undefined &&
             kind !== 'automation_wake' &&

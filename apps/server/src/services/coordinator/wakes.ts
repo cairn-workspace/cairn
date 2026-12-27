@@ -1,5 +1,6 @@
 import type { Phase, ThreadReportContent, TodoRecord } from '@cairn/shared';
 import {
+  chiefAutomationThreadId,
   isChiefSideThreadId,
   parseOrchestrationSourceRef,
   redactPostText,
@@ -8,21 +9,13 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import {
-  build,
-  chief,
-  chiefMessage,
-  chiefThread,
-  message,
-  project,
-  schedule,
-  todo,
-} from '../../db/schema.js';
+import { build, chief, chiefMessage, message, project, schedule, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import { enqueueCoalescedWorkerWake } from '../oar/oar-worker-wake-coalesce.js';
 import { handBackProvenance } from '../oar/turn-provenance.js';
 import { researchProjectId } from '../projects/projects.js';
+import { ensureAutomationChiefThread } from '../schedules/automation-conversation.js';
 import { scheduleFireStatePatch } from '../schedules/wake-tools.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { wakeCoordinator } from './coordinator-context.js';
@@ -452,7 +445,8 @@ export function scheduleChiefThreadTurn(
           return { kind: 'skip' as const };
         }
       }
-      if (liveCoordinatorInputs(tx, threadRow.id).length > 0) {
+      const runThreadId = chiefAutomationThreadId(schedRow.id);
+      if (liveCoordinatorInputs(tx, runThreadId).length > 0) {
         tx.update(schedule)
           .set({ nextRunAt: input.now })
           .where(
@@ -485,38 +479,35 @@ export function scheduleChiefThreadTurn(
         )
         .run();
       if (updated.changes === 0) return { kind: 'skip' as const };
+      ensureAutomationChiefThread(tx, schedRow, threadRow, input.now);
       tx.insert(chiefMessage)
         .values({
           id: messageId,
-          threadId: threadRow.id,
+          threadId: runThreadId,
           role: 'user',
           content: redactPostText(input.prompt),
-          projectId: threadRow.projectId,
+          projectId: scopedProjectId,
           origin: 'user',
           sentByAgent: null,
           createdAt: input.now,
         })
         .run();
-      tx.update(chiefThread)
-        .set({ updatedAt: input.now })
-        .where(eq(chiefThread.id, threadRow.id))
-        .run();
-      enqueueChiefStep(txDeps, threadRow.id, {
+      enqueueChiefStep(txDeps, runThreadId, {
         id: stepId,
         prompt: promptWithPickedProject(
-          pickedProjectOf(tx, input.teamId, threadRow.projectId),
+          pickedProjectOf(tx, input.teamId, scopedProjectId),
           input.turnPrompt ?? input.prompt,
         ),
         trigger: 'wake',
         provenance: `schedule:${input.scheduleId}`,
         ownerMessageIds: [],
         turnOrigin: 'woken',
-        scopeProjectId: threadRow.projectId,
+        scopeProjectId: scopedProjectId,
         deferWake: true,
       });
       return {
         kind: 'fired' as const,
-        threadId: threadRow.id,
+        threadId: runThreadId,
         teamId: input.teamId,
         message: {
           id: messageId,

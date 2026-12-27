@@ -1,3 +1,4 @@
+import { chiefAutomationThreadId } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -113,7 +114,9 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
     });
     s.db.update(schedule).set({ nextRunAt: baseAt }).where(eq(schedule.id, busySched.id)).run();
     s.db.update(schedule).set({ nextRunAt: baseAt }).where(eq(schedule.id, freeSched.id)).run();
-    makeThreadBusy(s, busyThread, 'step-busy-initial', baseAt - 10_000);
+    const busyRunThread = seedChiefThread(s, chiefAutomationThreadId(busySched.id));
+    const freeRunThread = chiefAutomationThreadId(freeSched.id);
+    makeThreadBusy(s, busyRunThread, 'step-busy-initial', baseAt - 10_000);
 
     const runner = createScheduleRunner(s.svc);
     const getRow = (id: string) => {
@@ -126,12 +129,12 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
     await runner.runSchedule(getRow(freeSched.id), baseAt);
 
     expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, freeThreadId)).all(),
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, freeRunThread)).all(),
     ).toHaveLength(1);
     expect(getRow(freeSched.id).nextRunAt).toBe(baseAt + fiveMin);
 
     expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, busyThread)).all(),
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, busyRunThread)).all(),
     ).toHaveLength(0);
     expect(getRow(busySched.id).nextRunAt).toBe(baseAt);
     expect(
@@ -141,18 +144,18 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
     await runner.runSchedule(getRow(busySched.id), baseAt + fiveMin);
     await runner.runSchedule(getRow(busySched.id), baseAt + 2 * fiveMin);
     expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, busyThread)).all(),
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, busyRunThread)).all(),
     ).toHaveLength(0);
     expect(getRow(busySched.id).nextRunAt).toBe(baseAt + 2 * fiveMin);
     expect(
       s.db.select().from(automationRun).where(eq(automationRun.scheduleId, busySched.id)).all(),
     ).toHaveLength(0);
 
-    settleChiefActiveRun(s.db, busyThread);
+    settleChiefActiveRun(s.db, busyRunThread);
     await runner.runSchedule(getRow(busySched.id), baseAt + 2 * fiveMin + 30_000);
 
     expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, busyThread)).all(),
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, busyRunThread)).all(),
     ).toHaveLength(1);
     expect(getRow(busySched.id).nextRunAt).toBe(baseAt + 3 * fiveMin);
     const runs = s.db
@@ -198,8 +201,10 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
       .set({ nextRunAt: now - 5_000 })
       .where(eq(schedule.id, schedB.id))
       .run();
-    makeThreadBusy(s, threadA, 'step-a', now - 10_000);
-    makeThreadBusy(s, threadB, 'step-b', now - 10_000);
+    const runThreadA = seedChiefThread(s, chiefAutomationThreadId(schedA.id));
+    const runThreadB = seedChiefThread(s, chiefAutomationThreadId(schedB.id));
+    makeThreadBusy(s, runThreadA, 'step-a', now - 10_000);
+    makeThreadBusy(s, runThreadB, 'step-b', now - 10_000);
 
     const deferredAt = now + 60_000;
     s.db
@@ -228,7 +233,7 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
       notified += 1;
     });
     try {
-      settleChiefActiveRun(s.db, threadA);
+      settleChiefActiveRun(s.db, runThreadA);
       expect(notified).toBeGreaterThanOrEqual(1);
       expect(
         s.db
@@ -264,7 +269,8 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
       createdBy: s.user.id,
     });
     s.db.update(schedule).set({ nextRunAt: baseAt }).where(eq(schedule.id, created.id)).run();
-    makeThreadBusy(s, threadId, 'step-skip-1', baseAt - 5_000);
+    const skipRunThread = seedChiefThread(s, chiefAutomationThreadId(created.id));
+    makeThreadBusy(s, skipRunThread, 'step-skip-1', baseAt - 5_000);
 
     const runner = createScheduleRunner(s.svc);
     const row = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get();
@@ -294,6 +300,7 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
       });
       s.db.update(schedule).set({ nextRunAt: baseAt }).where(eq(schedule.id, created.id)).run();
 
+      const runThreadId = seedChiefThread(s, chiefAutomationThreadId(created.id));
       let rng = seed;
       const nextRand = () => {
         rng = (rng * 1664525 + 1013904223) >>> 0;
@@ -309,10 +316,10 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
         clockNow += Math.floor(nextRand() * 90_000) + 10_000;
         if (r < 0.3 && !busy) {
           seq += 1;
-          makeThreadBusy(s, threadId, `fuzz-${seed}-${seq}`, clockNow);
+          makeThreadBusy(s, runThreadId, `fuzz-${seed}-${seq}`, clockNow);
           busy = true;
         } else if (r < 0.6 && busy) {
-          settleChiefActiveRun(s.db, threadId);
+          settleChiefActiveRun(s.db, runThreadId);
           busy = false;
         }
 
@@ -323,7 +330,7 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
           const msgsBefore = s.db
             .select()
             .from(chiefMessage)
-            .where(eq(chiefMessage.threadId, threadId))
+            .where(eq(chiefMessage.threadId, runThreadId))
             .all().length;
           const outcome = scheduleChiefThreadTurn(s.svc, {
             scheduleId: created.id,
@@ -340,7 +347,7 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
           const msgsAfter = s.db
             .select()
             .from(chiefMessage)
-            .where(eq(chiefMessage.threadId, threadId))
+            .where(eq(chiefMessage.threadId, runThreadId))
             .all().length;
           if (busy) {
             expect(outcome).toBe('busy-wait');
@@ -359,14 +366,14 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
                 .set({
                   activeRun: { phase: 'chief', stepId: after.lastRunStepId, claimedAt: clockNow },
                 })
-                .where(eq(chiefThread.id, threadId))
+                .where(eq(chiefThread.id, runThreadId))
                 .run();
               busy = true;
             }
           }
         }
       }
-      if (busy) settleChiefActiveRun(s.db, threadId);
+      if (busy) settleChiefActiveRun(s.db, runThreadId);
       if (pendingDue) {
         const cur = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get();
         if (!cur || cur.nextRunAt === null) throw new Error('missing final fuzz schedule');

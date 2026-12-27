@@ -12,6 +12,7 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { ensureAutomationChiefThread } from '../src/services/schedules/automation-conversation.js';
 import { admitAutomationTrigger } from '../src/services/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import {
@@ -158,10 +159,17 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       .set({ nextRunAt: now - 1_000 })
       .where(eq(schedule.id, created.id))
       .run();
+    const schedRow = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()!;
+    const targetThread = s.db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.id, thread.id))
+      .get()!;
+    const runThread = ensureAutomationChiefThread(s.db, schedRow, targetThread, now);
     s.db
       .update(chiefThread)
       .set({ activeRun: { stepId: 'running-step', phase: 'thinking', startedAt: now - 5_000 } })
-      .where(eq(chiefThread.id, thread.id))
+      .where(eq(chiefThread.id, runThread))
       .run();
 
     const scheduler = createScheduler(

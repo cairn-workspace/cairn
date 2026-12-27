@@ -9,6 +9,7 @@ import {
   chiefStopBodySchema,
   conversationModelBodySchema,
   decisionOfAnswer,
+  isChiefAutomationThreadId,
   isChiefSideThreadId,
   nonBlankText,
   pickModelBodySchema,
@@ -222,7 +223,11 @@ export function createChiefRoutes(ctx: AppContext) {
     .get('/api/teams/:id/chief/threads/:tid', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const row = getChiefThread(svc, c.req.param('tid'));
-      if (row === undefined || row.teamId !== teamId || isChiefSideThreadId(row.id))
+      if (
+        row === undefined ||
+        row.teamId !== teamId ||
+        (isChiefSideThreadId(row.id) && !isChiefAutomationThreadId(row.id))
+      )
         throw notFound(`chief thread ${c.req.param('tid')}`);
       const chiefRow = chiefRowOf(svc, teamId);
       if (chiefRow === undefined || row.chiefId !== chiefRow.id)
