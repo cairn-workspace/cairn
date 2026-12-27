@@ -82,16 +82,6 @@ export function projectRunningWork(db: ProjectReader, projectId: string): string
           'rate_limited',
           'parked_offline'
         )
-      union all
-      select 'oar-session ' || session.id || ' live-runner' as line,
-        4 as kind, session.id as sortKey
-      from session
-      left join todo on todo.latestBuildId = session.id
-      inner join machine on machine.id = session.machineId
-      where (todo.projectId = ${projectId} or session.projectId = ${projectId})
-        and session.kind = 'worker'
-        and session.status = 'disposed'
-        and machine.online = 1
     )
     order by kind, sortKey
   `);
