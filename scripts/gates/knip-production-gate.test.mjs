@@ -44,8 +44,7 @@ test('production dead-code and zero-stale gates are wired into scripts and pull 
   assert.match(ci, /pnpm check:dead-code/);
   assert.match(ci, /pnpm check:oar-zero-stale/);
 
-  const stepBlock = (name) =>
-    ci.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
+  const stepBlock = (name) => ci.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
   const deadCodeStep = stepBlock('Dead production files (knip)');
   const zeroStaleStep = stepBlock('OAR zero-stale scan (strict)');
   assert.match(deadCodeStep, /run: pnpm check:dead-code/);
