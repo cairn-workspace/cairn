@@ -1,3 +1,4 @@
+import { InlineError } from "./feedback";
 import type { PopupItems } from "../lib/popup-menu";
 import { MenuButton } from "./menu-button";
 import { LITERAL_TEXT } from "./literal-text";
@@ -201,9 +202,16 @@ export function SheetButton(props: {
       </Text>
       <If when={chip()}>
         {(shown) => (
-          <If when={!props.busy} else={<View class="h-5 w-5 items-center justify-center"><Spinner size={12} tone="primary-foreground" /></View>}>
-            <KeyCaps keys={shown()} tone={live() ? "primary-fg" : "muted"} />
-          </If>
+          <View class="relative items-center justify-center">
+            <View style={{ opacity: props.busy ? 0 : 1 }}>
+              <KeyCaps keys={shown()} tone={live() ? "primary-fg" : "muted"} />
+            </View>
+            <If when={props.busy}>
+              <View class="absolute inset-0 items-center justify-center">
+                <Spinner size={12} tone="primary-foreground" />
+              </View>
+            </If>
+          </View>
         )}
       </If>
     </Button>
@@ -326,28 +334,19 @@ export function FormSheet(props: {
           </ListUnderActions>
         )}
       </If>
-      <If when={props.error}>
-        {(message) => (
-          <View
-            testID={`${props.testID}-error`}
-            role="alert"
-            class="mt-3 flex-row items-center gap-2 rounded-[8px] bg-status-error/10 px-3 py-2"
-          >
-            <Text class="min-w-0 flex-1 text-[12px] leading-[17px] text-status-error">
-              {message()}
-            </Text>
-            <If when={props.onDismissError}>
-              <Button
-                testID={`${props.testID}-error-dismiss`}
-                accessibilityLabel={t("phoneSessions.dismissError")}
-                onPress={() => props.onDismissError?.()}
-                class={`h-6 w-6 shrink-0 items-center justify-center rounded-md ${FILL.idle}`}
-              >
-                <Icon name="close" size={12} tone="muted" />
-              </Button>
-            </If>
-          </View>
-        )}
+      <If when={props.error !== undefined}>
+        <View class="mt-3 h-[40px] justify-center">
+          <If when={props.error}>
+            {(message) => (
+              <InlineError
+                compact
+                testID={`${props.testID}-error`}
+                message={message()}
+                onDismiss={props.onDismissError}
+              />
+            )}
+          </If>
+        </View>
       </If>
       <If when={props.actions && !props.listHeight}>
         <View class="flex-row items-center justify-end gap-2 pt-5">{props.actions}</View>

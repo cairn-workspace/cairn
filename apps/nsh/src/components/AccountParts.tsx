@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
@@ -7,6 +7,8 @@ import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
 import { ClippedText } from "../ui/clipped-text";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { MacButton } from "../ui/primitives";
 import { Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
@@ -160,37 +162,33 @@ export function DetectedAccountImportRow(props: {
   window?: LoginSheetWindow;
   onImport?: (host: CairnMachine, vendor: string, window: LoginSheetWindow) => Promise<void>;
 }) {
-  const pending = signal(false);
-  const error = signal<string | null>(null);
+  const importAction = useFallibleAction();
 
-  const runImport = async () => {
-    if (pending() || !props.host.online) return;
-    pending.set(true);
-    error.set(null);
-    try {
-      const action = props.onImport ?? addAccount;
-      await action(props.host, props.vendor, props.window ?? "settings");
-      const current = accountLogin();
-      if (
-        current &&
-        current.hostId === props.host.id &&
-        current.vendor === props.vendor &&
-        current.status.state === "failed"
-      ) {
-        error.set(current.status.error || t("models.importFailed"));
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      error.set(msg || t("models.importFailed"));
-    } finally {
-      pending.set(false);
-    }
+  const runImport = () => {
+    if (!props.host.online) return;
+    void importAction.run(
+      async () => {
+        const action = props.onImport ?? addAccount;
+        await action(props.host, props.vendor, props.window ?? "settings");
+        const current = accountLogin();
+        if (
+          current &&
+          current.hostId === props.host.id &&
+          current.vendor === props.vendor &&
+          current.status.state === "failed"
+        ) {
+          return { ok: false, error: current.status.error || t("models.importFailed") };
+        }
+        return { ok: true };
+      },
+      { fallbackError: t("models.importFailed") },
+    );
   };
 
   const label = () =>
-    pending()
+    importAction.pending()
       ? t("models.importing")
-      : error() !== null
+      : importAction.error() !== null
         ? t("accountLogin.confirmRetry")
         : t("models.import");
 
@@ -205,20 +203,24 @@ export function DetectedAccountImportRow(props: {
         <MacButton
           testID={`account-import-${props.host.id}-${props.vendor}`}
           label={label()}
-          busy={pending()}
-          disabled={!props.host.online || pending()}
-          onPress={() => void runImport()}
+          busy={importAction.pending()}
+          disabled={!props.host.online || importAction.pending()}
+          class="w-[96px] shrink-0 justify-center"
+          onPress={runImport}
         />
       </View>
-      <If when={error() !== null}>
-        <Text
-          testID={`account-import-error-${props.host.id}-${props.vendor}`}
-          role="alert"
-          class="pb-1.5 text-[11px] text-destructive"
-        >
-          {error()}
-        </Text>
-      </If>
+      <View class="h-[36px] justify-center">
+        <If when={importAction.error()}>
+          {(message) => (
+            <InlineError
+              compact
+              testID={`account-import-error-${props.host.id}-${props.vendor}`}
+              message={message()}
+              onDismiss={importAction.clearError}
+            />
+          )}
+        </If>
+      </View>
     </View>
   );
 }
