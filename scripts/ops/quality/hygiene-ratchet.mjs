@@ -124,6 +124,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         .filter(([, names]) => names.length),
     );
     writeFileSync(join(repoRoot, DEBT_FILE), `${JSON.stringify(debt, null, 2)}\n`);
+    spawnSync('pnpm', ['exec', 'biome', 'format', '--write', DEBT_FILE], { cwd: repoRoot });
   }
   const errors = [
     ...compareClones(clones, debt.clones),
