@@ -85,3 +85,35 @@ for (const [os, zoom, help] of [
     expect(app.shows(help)).toBe(true);
   });
 }
+
+test("windows main window and SettingsWindow adapt cleanly at narrow size and 1.2x zoom", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 720,
+    height: 520,
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.ZOOM]: "1.2",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }),
+    },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+  await app.waitFor("workspace-root");
+  const root = app.layout("workspace-root")!;
+  expect(root.width).toBeGreaterThan(0);
+  expect(root.height).toBeGreaterThan(0);
+
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-window");
+  const zoomSurface = app.layout("settings-zoom-surface")!;
+  const settingsWindow = app.layout("settings-window")!;
+  const settingsPage = app.layout("settings-page")!;
+  expect(zoomSurface.width).toBeGreaterThan(0);
+  expect(settingsWindow.width).toBeGreaterThan(0);
+  expect(settingsPage.width).toBeGreaterThan(120);
+  expect(settingsPage.x + settingsPage.width).toBeLessThanOrEqual(settingsWindow.x + settingsWindow.width + 2);
+});
