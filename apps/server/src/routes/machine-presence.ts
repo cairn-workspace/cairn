@@ -461,7 +461,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
         async (row, decoded) => {
           const body = parseWith(machineOfflineBodySchema, decoded ?? {}, 'body');
           const applied = ctx.machineHub.endConnection(row.id, body.connectionId);
-          if (applied) markOffline(deps, row.id);
+          if (applied) markOffline(deps, row.id, body.reason ?? 'closed');
           return c.json({ applied });
         },
       );

@@ -321,8 +321,8 @@ describe('coordinator list_tasks', () => {
     const h = await harness();
     const listed = (await h.invoke('list_tasks', {})) as Listed;
     expect(listed.machines).toEqual([
-      { name: 'laptop', online: true },
-      { name: 'desktop', online: false },
+      { name: 'laptop', online: true, offlineReason: null },
+      { name: 'desktop', online: false, offlineReason: null },
     ]);
     expect(listed.summary).toBe('No matching tasks. Computers: laptop online, desktop offline.');
   });

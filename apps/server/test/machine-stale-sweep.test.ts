@@ -89,7 +89,13 @@ describe('sweepStaleMachines (#1136 machine row staleness judgment)', () => {
 
     expect(machineRowOf(w).online).toBe(false);
     expect(events).toEqual([
-      { type: 'machine_presence', machineId: w.machineId, online: false, facets: ['online'] },
+      {
+        type: 'machine_presence',
+        machineId: w.machineId,
+        online: false,
+        offlineReason: 'connection_lost',
+        facets: ['online'],
+      },
     ]);
   });
 

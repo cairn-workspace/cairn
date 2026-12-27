@@ -2556,6 +2556,13 @@
       "when": 1798310245566,
       "tag": "0372_merge_request",
       "breakpoints": true
+    },
+    {
+      "idx": 373,
+      "version": "6",
+      "when": 1798360864177,
+      "tag": "0373_machine_offline_reason",
+      "breakpoints": true
     }
   ]
 }

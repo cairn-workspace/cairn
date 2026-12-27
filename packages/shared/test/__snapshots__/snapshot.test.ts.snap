@@ -12339,6 +12339,21 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
         "machineId": {
           "type": "string",
         },
+        "offlineReason": {
+          "anyOf": [
+            {
+              "enum": [
+                "closed",
+                "asleep",
+                "connection_lost",
+              ],
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "online": {
           "type": "boolean",
         },
@@ -25890,6 +25905,21 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
     },
     "name": {
       "type": "string",
+    },
+    "offlineReason": {
+      "anyOf": [
+        {
+          "enum": [
+            "closed",
+            "asleep",
+            "connection_lost",
+          ],
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "online": {
       "type": "boolean",

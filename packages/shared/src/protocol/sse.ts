@@ -3,6 +3,7 @@ import { agentTodoSchema } from '../agent-todo.js';
 import { addVendorLoginUrlIssue } from '../external-url.js';
 import { buildRecordSchema } from '../records/build.js';
 import { recordId } from '../records/common.js';
+import { machineOfflineReasonSchema } from '../records/machine.js';
 import { accountVendorSchema } from '../records/machine-capabilities.js';
 import { transcriptRowSchema } from '../records/message.js';
 import { notificationRecordSchema } from '../records/notification.js';
@@ -56,6 +57,7 @@ export const machinePresenceEventSchema = z.object({
   type: z.literal(SSE_EVENT_TYPES.machinePresence),
   machineId: recordId,
   online: z.boolean(),
+  offlineReason: machineOfflineReasonSchema.nullable().optional(),
 });
 
 export const machineEnrollmentsEventSchema = z.object({
