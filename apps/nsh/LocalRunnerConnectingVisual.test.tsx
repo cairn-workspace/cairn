@@ -42,7 +42,7 @@ test("cold boot shows Connecting then transitions cleanly to Online in the nativ
   await app.waitFor("composer-input");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-machines");
-  await app.waitFor("machine-row-m-local");
+  await app.waitFor("Mac mini");
   await app.screenshot(`${SHOT_DIR}/01-connecting-machines.png`).catch(() => undefined);
 
   await app.keyboard.press("mod+shift+s");
@@ -54,7 +54,7 @@ test("cold boot shows Connecting then transitions cleanly to Online in the nativ
   await app.keyboard.press("mod+shift+s");
   await app.press("settings-nav-general");
   await app.press("settings-nav-machines");
-  await app.waitFor("machine-row-m-local");
+  await app.waitFor("Mac mini");
   await app.screenshot(`${SHOT_DIR}/02-online-machines.png`).catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 1500));
 });
