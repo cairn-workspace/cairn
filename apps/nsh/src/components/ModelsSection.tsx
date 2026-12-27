@@ -500,7 +500,7 @@ function VendorAccounts(props: { vendor: string }) {
                   <DetectedAccountImportRow
                     host={h().host}
                     vendor={props.vendor}
-                    identity={found().identity}
+                    identity={found().identity ?? undefined}
                   />
                 )}
               </If>
