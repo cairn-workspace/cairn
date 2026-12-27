@@ -86,6 +86,7 @@ export const zhCNProviders = {
   "renameTask.title": "重命名任务",
   "renameTask.save": "保存",
   "renameTask.nameLabel": "任务名称",
+  "renameTask.failed": "重命名任务失败，请重试",
 
   "replyCharts.lineLabel": "折线图，{summary}",
   "replyCharts.barLabel": "柱状图，{summary}",

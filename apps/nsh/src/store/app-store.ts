@@ -357,6 +357,7 @@ export {
   groupedProjects,
   todosForProject,
   createNewProject,
+  createNewProjectResult,
   browseProjectFolder,
 } from "./app-store/projects";
 export {
