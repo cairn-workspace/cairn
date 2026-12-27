@@ -197,6 +197,43 @@ jobs:
         run: node scripts/gates/import-cycle-gate.mjs
       - name: Type escape ratchet
         run: node scripts/gates/type-escape-ratchet.mjs
+      - name: Dead production files (knip)
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm check:dead-code
+      - name: Repo hygiene ratchet (unused exports and duplicated code)
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/ops/quality/hygiene-ratchet.mjs
+          node --test scripts/ops/quality/hygiene-ratchet.test.mjs
+      - name: Test habits ratchet
+        if: needs.changes.outputs.has-code != 'false'
+        run: node scripts/gates/test-habits-ratchet.mjs
+      - name: Hotspot file size ratchet
+        if: needs.changes.outputs.has-code != 'false'
+        run: node scripts/gates/file-lines-ratchet.mjs
+      - name: Native client reachability gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/gates/nsh-reachable-gate.mjs
+          node --test scripts/gates/nsh-reachable-gate.test.mjs
+      - name: Verify cairn nsh harness
+        if: needs.changes.outputs.has-code != 'false'
+        run: node --test scripts/testing/verify-cairn-nsh.test.mjs
+      - name: Feature inventory, simulation & mutation gates (s175)
+        if: needs.changes.outputs.has-code != 'false'
+        run: node scripts/ops/quality/run-s175-gates.mjs
+      - name: Security isolation red-team suite (s215)
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/security/redteam-verify.mjs --json
+          node scripts/security/redteam-verify.mjs --plant-and-catch --json
+          node --test scripts/security/redteam-verify.test.mjs
+      - name: OAR zero-stale scan (strict)
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm check:oar-zero-stale
+      - name: OAR exhaustive coverage & drift gate (s248)
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm check:oar-drift
       - name: Install gitleaks for secret scan (sha256-verified)
         run: |
           node scripts/ops/security/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"

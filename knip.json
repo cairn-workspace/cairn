@@ -58,17 +58,11 @@
     "apps/daemon/src/agent-reach.ts": [
       "files"
     ],
-    "apps/daemon/src/backend/agent-browser-managed.ts": [
-      "exports"
-    ],
     "apps/daemon/src/backend/memory-hold.ts": [
       "files"
     ],
     "apps/daemon/src/backend/repo-cache-backfill.ts": [
       "files"
-    ],
-    "apps/daemon/src/git.ts": [
-      "exports"
     ],
     "apps/daemon/src/github-probe.ts": [
       "files"
@@ -76,197 +70,14 @@
     "apps/daemon/src/github-push-probe.ts": [
       "files"
     ],
-    "apps/daemon/src/oar-git-receipt.ts": [
-      "exports"
-    ],
     "apps/daemon/src/process-tree.ts": [
       "files"
-    ],
-    "apps/daemon/src/state.ts": [
-      "exports"
-    ],
-    "apps/server/src/db/client.ts": [
-      "exports"
-    ],
-    "apps/server/src/db/identity.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/errors.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/git.ts": [
-      "exports"
     ],
     "apps/server/src/lib/github-feedback.ts": [
       "files"
     ],
-    "apps/server/src/lib/github-token.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/github.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/github/gate-raw.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/github/pulls.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/github/repos-and-lists.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/keys.ts": [
-      "exports"
-    ],
-    "apps/server/src/lib/ui.ts": [
-      "exports"
-    ],
-    "apps/server/src/routes/helpers.ts": [
-      "exports"
-    ],
-    "apps/server/src/routes/oar-streams.ts": [
-      "exports"
-    ],
-    "apps/server/src/routes/index.ts": [
-      "exports"
-    ],
-    "apps/server/src/runtime-otel.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/active-records.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/oar/agent-turn-kernel.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/answer-delivery.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/build-delivery.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/build-lookups.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/build-stop.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/builds.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/coordinator-store.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/coordinator-turns.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/service.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/steps.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/wakes.ts": [
-      "exports"
-    ],
     "apps/server/src/services/integrations/connector-broker.ts": [
       "files"
-    ],
-    "apps/server/src/services/coordinator/coordinator-context.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/coordinator-inputs.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/coordinator-relay-responsiveness.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/coordinator-steps.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/coordinator-turn-capture.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/coordinator/coordinator-workspace.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/dispatch-timeouts.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/actions/external-effects.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/im/errors.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/machines/machine-deps.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/machines/machines.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/memory/memory-files.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/providers/model-fallback.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/providers/model-pick.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/needs-you.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/system/owner-state.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/system/owner.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/phase.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/providers/providers.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/providers/quota-wait.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/retry-parking.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/retry-policy.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/schedules/schedules.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/integrations/skill-lifecycle.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-groups/quota.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/step-groups/skill-injection.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/task-message-queue.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/tasks/todos.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/oar/turn-provenance.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/schedules/schedule-cadence.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/schedules/schedule-dispatch.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/schedules/schedule-history.ts": [
-      "exports"
     ]
   }
 }

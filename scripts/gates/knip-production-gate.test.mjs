@@ -36,17 +36,15 @@ function runKnip() {
   }
 }
 
-test('production dead-code and zero-stale gates are wired into scripts and nightly-hygiene', () => {
-  // Production export ratcheting is out of scope for this slice.
+test('production dead-code and zero-stale gates are wired into scripts and pull requests', () => {
   const packageJson = readJson('package.json');
   assert.match(packageJson.scripts['check:dead-code'], /(?:^|\s)--production(?:\s|$)/);
 
-  const nightly = readFileSync(join(root, '.github/workflows/nightly-hygiene.yml'), 'utf8');
-  assert.match(nightly, /pnpm check:dead-code/);
-  assert.match(nightly, /pnpm check:oar-zero-stale/);
+  const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
+  assert.match(ci, /pnpm check:dead-code/);
+  assert.match(ci, /pnpm check:oar-zero-stale/);
 
-  const stepBlock = (name) =>
-    nightly.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
+  const stepBlock = (name) => ci.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
   const deadCodeStep = stepBlock('Dead production files (knip)');
   const zeroStaleStep = stepBlock('OAR zero-stale scan (strict)');
   assert.match(deadCodeStep, /run: pnpm check:dead-code/);
