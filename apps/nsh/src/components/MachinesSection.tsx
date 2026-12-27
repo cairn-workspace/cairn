@@ -64,6 +64,7 @@ import { SegmentedControl } from "../ui/option-row";
 import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusBadge, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
+import { useFallibleAction } from "../ui/fallible-action";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
 import { TABULAR_STYLE } from "../ui/typography-tokens";
@@ -189,7 +190,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const mcpLabel = signal("");
   const mcpCommand = signal("");
   const mcpArgs = signal("");
-  const mcpSaving = signal(false);
+  const mcpAction = useFallibleAction({ resetOn: () => [mcpPreset()?.slug, mcpLabel(), mcpCommand(), mcpArgs()] });
 
   const connectors = () => parseConnectedLocalMcps(settingsCache().apps?.data);
   const visiblePresets = () => localMcpPresetsForOs();
@@ -221,22 +222,24 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     mcpLabel.set("");
     mcpCommand.set("");
     mcpArgs.set("");
-    mcpSaving.set(false);
+    mcpAction.clearError();
   };
 
   const submitLocalMcp = async () => {
     const preset = mcpPreset();
-    if (!preset || !mcpLabel().trim() || !mcpCommand().trim() || mcpSaving()) return;
-    mcpSaving.set(true);
-    const ok = await connectLocalMcp(
-      buildStdioConnectorBody({
-        slug: preset.slug,
-        label: mcpLabel(),
-        command: mcpCommand(),
-        argsText: mcpArgs(),
-      }),
+    if (!preset || !mcpLabel().trim() || !mcpCommand().trim()) return;
+    const ok = await mcpAction.run(
+      () =>
+        connectLocalMcp(
+          buildStdioConnectorBody({
+            slug: preset.slug,
+            label: mcpLabel(),
+            command: mcpCommand(),
+            argsText: mcpArgs(),
+          }),
+        ),
+      { fallbackError: t("storeSettings.connectMcpFailed", { label: mcpLabel() }) },
     );
-    mcpSaving.set(false);
     if (ok) closeLocalMcp();
   };
 
@@ -1028,9 +1031,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         width={580}
         icon={mcpPreset() ? <LocalMcpIcon id={mcpPreset()!.id} size={24} /> : undefined}
         title={t("machinesSec.mcpConnectTitle", { name: mcpPreset()?.name ?? "" })}
-        confirm={mcpSaving() ? t("machinesSec.mcpConnecting") : t("machinesSec.mcpConnect")}
-        busy={mcpSaving()}
+        confirm={t("machinesSec.mcpConnect")}
+        busy={mcpAction.pending()}
         disabled={!mcpLabel().trim() || !mcpCommand().trim()}
+        error={mcpAction.error()}
+        onDismissError={mcpAction.clearError}
         footer={
           mcpPreset() ? (
             <GithubLinkButton

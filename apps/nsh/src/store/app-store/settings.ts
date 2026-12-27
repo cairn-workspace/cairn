@@ -437,15 +437,15 @@ export async function removeApp(connectorId: string) {
   if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
 }
 
-export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<boolean> {
-  const ok = await withHost(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
+export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
     createStdioMcpConnector(host, teamId, input),
   );
-  if (ok) {
+  if (res.ok) {
     showToast(t("storeSettings.connectedMcp", { label: input.label }));
     await loadSettingsSection("apps", { force: true });
   }
-  return ok;
+  return res;
 }
 
 export async function toggleSkill(skillId: string, enabled: boolean) {
@@ -468,27 +468,34 @@ export async function removeSkill(skillId: string, name: string) {
   if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) {
     showToast(t("storeProjSet.archived", { name }), {
       tone: "ok",
-      action: { label: t("storeProjSet.undo"), testID: "skill-archive-undo", onPress: () => void restoreSkill(skillId) },
+      action: {
+        label: t("storeProjSet.undo"),
+        testID: "skill-archive-undo",
+        onPress: () =>
+          void restoreSkill(skillId).then((res) => {
+            if (!res.ok) showToast(res.error);
+          }),
+      },
     });
     await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
   }
 }
 
-export async function restoreSkill(skillId: string): Promise<boolean> {
-  const restored = await withHost(t("storeSettings.restoreSkillFailed"), (host, teamId) =>
+export async function restoreSkill(skillId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.restoreSkillFailed"), (host, teamId) =>
     restoreArchivedSkill(host, teamId, skillId),
   );
-  if (restored) {
+  if (res.ok) {
     showToast(t("storeSettings.skillRestored"), { tone: "ok" });
     await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
   }
-  return restored;
+  return res;
 }
 
-export async function addSkill(source: { url: string } | { localPath: string }): Promise<boolean> {
-  const added = await withHost(t("storeSettings.importFailed"), (host, teamId) => importSkill(host, teamId, source));
-  if (added) await sessionBridge.refreshBootstrapQuiet();
-  return added;
+export async function addSkill(source: { url: string } | { localPath: string }): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.importFailed"), (host, teamId) => importSkill(host, teamId, source));
+  if (res.ok) await sessionBridge.refreshBootstrapQuiet();
+  return res;
 }
 
 export async function readSkill(skillId: string): Promise<string | null> {

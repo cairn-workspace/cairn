@@ -23,6 +23,8 @@ import {
 } from "../store/app-store";
 import { SkeletonRows } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
 import { AppScroll } from "../ui/app-scroll";
@@ -81,19 +83,9 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
   );
 }
 
-function ArchivedSkillRow(props: { skill: CairnArchivedSkill }) {
-  const restoring = signal(false);
+function ArchivedSkillRow(props: { skill: CairnArchivedSkill; busy: boolean; disabled: boolean; onRestore: () => void }) {
   const name = () => props.skill.name;
   const description = () => (props.skill.description ?? "").trim();
-  const handleRestore = async () => {
-    if (restoring()) return;
-    restoring.set(true);
-    try {
-      await restoreSkill(props.skill.id);
-    } finally {
-      restoring.set(false);
-    }
-  };
   return (
     <View
       testID={`archived-skill-row-${props.skill.id}`}
@@ -109,9 +101,11 @@ function ArchivedSkillRow(props: { skill: CairnArchivedSkill }) {
       </View>
       <MacButton
         testID={`skill-restore-${props.skill.id}`}
-        label={restoring() ? t("skills.restoring") : t("skills.restore")}
-        disabled={restoring()}
-        onPress={() => void handleRestore()}
+        class="w-[84px]"
+        label={t("skills.restore")}
+        busy={props.busy}
+        disabled={props.disabled}
+        onPress={props.onRestore}
       />
     </View>
   );
@@ -119,17 +113,20 @@ function ArchivedSkillRow(props: { skill: CairnArchivedSkill }) {
 
 function ImportSkillSheet() {
   const source = signal("");
-  const busy = signal(false);
+  const importAction = useFallibleAction({ resetOn: () => [importSkillOpen(), source()] });
   const close = () => {
     source.set("");
+    importAction.clearError();
     importSkillOpen.set(false);
   };
   const submit = async () => {
     const raw = source().trim();
-    busy.set(true);
-    const added = await addSkill(/^https?:\/\//.test(raw) ? { url: raw } : { localPath: raw });
-    busy.set(false);
-    if (added) close();
+    if (!raw) return;
+    const ok = await importAction.run(
+      () => addSkill(/^https?:\/\//.test(raw) ? { url: raw } : { localPath: raw }),
+      { fallbackError: t("storeSettings.importFailed") },
+    );
+    if (ok) close();
   };
   return (
     <FormSheet
@@ -137,9 +134,11 @@ function ImportSkillSheet() {
       open={importSkillOpen()}
       icon={<SettingsIconBadge icon="layers" size={24} />}
       title={t("skills.importTitle")}
-      confirm={busy() ? t("skills.importing") : t("skills.import")}
-      busy={busy()}
+      confirm={t("skills.import")}
+      busy={importAction.pending()}
       disabled={source().trim().length === 0}
+      error={importAction.error()}
+      onDismissError={importAction.clearError}
       onConfirm={() => void submit()}
       onClose={close}
     >
@@ -173,6 +172,7 @@ function ImportSkillSheet() {
 
 export function SkillsSection() {
   const reading = signal<{ name: string; text: string } | null>(null);
+  const restoreAction = useFallibleAction<string>();
   const shown = () => {
     const q = settingsQuery().trim().toLowerCase();
     return (bootstrapData()?.skills ?? []).filter(
@@ -236,9 +236,33 @@ export function SkillsSection() {
           <SectionHeader title={t("skills.archivedGroup")} detail={t("skills.countSuffix", { count: archived().length })} />
           <SettingsGroup>
             <Each of={archived()} key={(s) => s.id}>
-              {(s) => <ArchivedSkillRow skill={s()} />}
+              {(s) => (
+                <ArchivedSkillRow
+                  skill={s()}
+                  busy={restoreAction.pendingKey() === s().id}
+                  disabled={restoreAction.pending()}
+                  onRestore={() =>
+                    void restoreAction.run(() => restoreSkill(s().id), {
+                      key: s().id,
+                      fallbackError: t("storeSettings.restoreSkillFailed"),
+                    })
+                  }
+                />
+              )}
             </Each>
           </SettingsGroup>
+          <View class="h-[40px] justify-center">
+            <If when={restoreAction.error()}>
+              {(message) => (
+                <InlineError
+                  compact
+                  testID="skills-restore-error"
+                  message={message()}
+                  onDismiss={restoreAction.clearError}
+                />
+              )}
+            </If>
+          </View>
         </View>
       </If>
       <ImportSkillSheet />
