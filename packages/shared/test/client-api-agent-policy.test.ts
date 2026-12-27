@@ -156,4 +156,15 @@ describe('CAIRN_API_OPS agentPolicy full-enumeration contract', () => {
     };
     expect(listAgentVisibleOps(undefined, [realForbidFixture])).toEqual([]);
   });
+
+  test('projects.delete requires projectId path param and confirm agentPolicy', () => {
+    const op = CAIRN_API_OPS.find((entry) => entry.id === 'projects.delete');
+    expect(op).toBeDefined();
+    if (!op) return;
+    expect(op.method).toBe('DELETE');
+    expect(op.routeTemplate).toBe('/api/projects/:id');
+    expect(op.agentPolicy).toEqual({ group: 'workspace-ops', risk: 'confirm' });
+    expect(op.params.projectId?.required).toBe(true);
+    expect(op.buildPath({ projectId: 'p 9' })).toBe('/api/projects/p%209');
+  });
 });

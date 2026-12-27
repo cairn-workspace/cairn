@@ -85,6 +85,10 @@ export const zhCNProjectsDetail = {
   "projectsSection.emptyMatchDetail": "试试其他关键词",
   "projectsSection.archivedGroup": "已归档",
   "projectsSection.restore": "恢复",
+  "projectsSection.deletePermanently": "永久删除",
+  "projectsSection.deleteConfirmTitle": "永久删除「{name}」？",
+  "projectsSection.deleteConfirmDesc": "此操作将永久删除该已归档项目及其记录，且无法撤销。",
+  "projectsSection.cancel": "取消",
   "projectsSection.backLabel": "项目",
 
   "worktrees.prefixLabel": "分支前缀",

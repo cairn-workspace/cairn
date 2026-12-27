@@ -212,6 +212,10 @@ export function setProjectArchived(host: HostConfig, projectId: string, archived
     : nshApiClient(host).projects.unarchive(projectId);
 }
 
+export function deleteProject(host: HostConfig, projectId: string): Promise<unknown> {
+  return nshApiClient(host).projects.delete(projectId);
+}
+
 export function patchProject(
   host: HostConfig,
   projectId: string,

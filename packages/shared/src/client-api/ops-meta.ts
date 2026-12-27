@@ -302,6 +302,25 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     buildPath: (input) => `/api/projects/${enc(input.projectId, 'projectId')}/unarchive`,
   },
   {
+    id: 'projects.delete',
+    domain: 'projects',
+    action: 'delete',
+    method: 'DELETE',
+    routeTemplate: '/api/projects/:id',
+    summary: 'Permanently delete a project.',
+    agentPolicy: { group: 'workspace-ops', risk: 'confirm' },
+    params: {
+      projectId: {
+        in: 'path',
+        type: 'string',
+        required: true,
+        cliFlag: 'id',
+        description: 'Project ID',
+      },
+    },
+    buildPath: (input) => `/api/projects/${enc(input.projectId, 'projectId')}`,
+  },
+  {
     id: 'projects.branches',
     domain: 'projects',
     action: 'branches',

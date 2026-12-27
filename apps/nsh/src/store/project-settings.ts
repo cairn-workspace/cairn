@@ -1,5 +1,5 @@
 import { batch, signal } from "nsh";
-import { fetchAllProjects, patchProject, setProjectArchived } from "../api/projects-and-conversations";
+import { deleteProject, fetchAllProjects, patchProject, setProjectArchived } from "../api/projects-and-conversations";
 import type { CairnProject, PatchProjectInput, ProjectRepository } from "../api/types";
 import { t } from "../i18n";
 import { showToast } from "../lib/toast";
@@ -78,4 +78,19 @@ export async function restoreProject(project: Pick<CairnProject, "id" | "name">)
   }
   showToast(t("storeProjSet.restored", { name: project.name }), { tone: "ok" });
   await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
+}
+
+export async function deleteProjectPermanently(project: Pick<CairnProject, "id" | "name">): Promise<boolean> {
+  const host = hostConfig();
+  if (!host) return false;
+  try {
+    await deleteProject(host, project.id);
+  } catch (err) {
+    showToast(t("storeProjSet.deleteFailed", { name: project.name, message: reason(err) }), { tone: "error" });
+    return false;
+  }
+  archivedProjects.update((list) => list.filter((p) => p.id !== project.id));
+  showToast(t("storeProjSet.deleted", { name: project.name }), { tone: "ok" });
+  await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
+  return true;
 }
