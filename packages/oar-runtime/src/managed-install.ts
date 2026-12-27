@@ -13,11 +13,13 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  isFreeModel,
   isManagedCliRuntime,
   MANAGED_CLI_DESCRIPTORS,
   MANAGED_INSTALL_RUNTIME_IDS,
   type ManagedCliRuntime,
   type ManagedInstallRuntime,
+  type ModelFreeMetadata,
   modelSupportsFastMode,
   normalizeModelDisplayName,
   OAR_HARNESS_CATALOG,
@@ -504,7 +506,9 @@ export async function probeManagedRuntime(
         if (mapped.length >= MAX_MODELS) break;
         const id = m.id?.trim().slice(0, 256);
         if (!id) continue;
-        const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
+        const freeMeta = m as ModelFreeMetadata;
+        const free = isFreeModel(id, m.displayName, freeMeta);
+        const name = normalizeModelDisplayName(id, m.displayName, freeMeta).slice(0, 256) || id;
         const thinkingDetails = mapThinkingDetails(m.effortDetails);
         const serviceTierDetails = mapServiceTierDetails(m.serviceTierDetails, m.serviceTiers);
         const supportsFastMode = modelSupportsFastMode(id, {
@@ -517,6 +521,7 @@ export async function probeManagedRuntime(
           ...reportedThinking(m),
           ...(thinkingDetails !== undefined ? { thinkingDetails } : {}),
           ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+          ...(free ? { free: true as const } : {}),
           ...(serviceTierDetails !== undefined ? { serviceTierDetails } : {}),
         });
       }

@@ -21,7 +21,8 @@ import { LoadingLine, Skeleton, SkeletonRows } from "../ui/loading";
 import { modelMentionId } from "../ui/mention-icon";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton, SegmentedControl } from "../ui/option-row";
-import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
+import { MacButton, NativePopover, NativePressButton, Tag } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { FavoriteStar } from "./FavoriteStar";
@@ -35,21 +36,27 @@ function ModelRow(props: {
   provider: string;
   modelId: string;
   label: string;
+  free?: boolean;
   checked: boolean;
   onPress: () => void;
   onStar: () => void;
 }) {
+  const isFree = () => props.free === true || isFreeModel(props.modelId, props.label);
+  const displayLabel = () => (isFree() ? stripFreeModelLabel(props.label) : props.label);
   return (
     <View class="group relative">
       <EntityHover entity={{ kind: "model", id: modelMentionId(props), label: props.label }} placement="right">
         <OptionRow
           testID={props.testID}
           icon={<ModelMark provider={props.provider} modelId={props.modelId} size={OPTION_ROW.iconPx} />}
-          label={props.label}
+          label={displayLabel()}
           selected={props.checked}
           onPress={props.onPress}
           trailing={
-            <View class="shrink-0 flex-row items-center pr-7">
+            <View class="shrink-0 flex-row items-center gap-1.5 pr-7">
+              <If when={isFree()}>
+                <Tag testID={`model-free-badge-${props.modelId}`} label="Free" />
+              </If>
               <If when={props.checked}>
                 <Icon name="check" size={16} tone="fg" />
               </If>
@@ -490,6 +497,7 @@ export function ModelPickerControl(props: {
                       provider={m().provider}
                       modelId={m().modelId}
                       label={m().label}
+                      free={m().free}
                       checked={isCurrent(m().provider, m().modelId, m().label)}
                       onPress={() => choose(m())}
                       onStar={keepRows}

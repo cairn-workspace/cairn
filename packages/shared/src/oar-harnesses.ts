@@ -374,6 +374,7 @@ export const oarRuntimeModelSchema = z.object({
   thinkingDetails: z.array(modelOptionDetailSchema).max(12).optional(),
   thinkingUnknown: z.literal(true).optional(),
   supportsFastMode: z.literal(true).optional(),
+  free: z.boolean().optional(),
   serviceTierDetails: z.array(modelOptionDetailSchema).max(12).optional(),
 });
 export type OarRuntimeModel = z.infer<typeof oarRuntimeModelSchema>;

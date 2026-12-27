@@ -28,7 +28,12 @@ import {
   checkSuggestedVersion,
   type SuggestedVersionAdvice,
 } from '@botiverse/oar/suggested-versions';
-import { MACHINE_API_ROUTES, redactText } from '@cairn/shared';
+import {
+  isFreeModelMetadata,
+  MACHINE_API_ROUTES,
+  type ModelFreeMetadata,
+  redactText,
+} from '@cairn/shared';
 
 /**
  * The subset of an OAR {@link Runtime} that AGY sessionless operations need.
@@ -99,6 +104,7 @@ export interface ModelSummary {
   readonly defaultEffort?: string;
   readonly effortUnavailableReason?: string;
   readonly serviceTiers?: readonly string[];
+  readonly free?: true;
   readonly provider?: string;
 }
 
@@ -344,6 +350,7 @@ function summarizeModel(model: ModelEntry): ModelSummary {
       ? { effortUnavailableReason: scrub(model.effortUnavailableReason) }
       : {}),
     ...(model.serviceTiers !== undefined ? { serviceTiers: [...model.serviceTiers] } : {}),
+    ...(isFreeModelMetadata(model as ModelFreeMetadata) ? { free: true as const } : {}),
     ...(model.provider !== undefined
       ? { provider: scrub(model.provider.displayName ?? model.provider.id) }
       : {}),

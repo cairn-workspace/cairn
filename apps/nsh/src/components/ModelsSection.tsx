@@ -1,6 +1,7 @@
 import { fieldWidth, isPhone } from "../lib/phone";
 import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { t } from "../i18n";
@@ -56,7 +57,7 @@ import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
 import { LoadingLine } from "../ui/loading";
-import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
@@ -563,13 +564,18 @@ function ModelLine(props: {
   subscriptionVendor?: string | null;
 }) {
   const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
+  const isFree = () => props.model.free === true || isFreeModel(props.model.modelId, props.model.label);
+  const displayLabel = () => (isFree() ? stripFreeModelLabel(props.model.label) : props.model.label);
 
   return (
     <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
       <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
-        {props.model.label}
+        {displayLabel()}
       </Text>
+      <If when={isFree()}>
+        <Tag testID={`model-free-badge-${props.model.modelId}`} label="Free" />
+      </If>
       <If when={props.model.runnable === false}>
         <Text class="shrink-0 text-[11px] text-muted-foreground">{t("models.unavailable")}</Text>
       </If>
