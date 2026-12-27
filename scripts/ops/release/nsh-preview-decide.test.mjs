@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DEFAULT_NSH_CHANNEL,
   fetchNshPublishedSha,
+  filterCandidatesByAge,
+  isCandidateBehindPublished,
   NSH_BUNDLE_PATHS,
   nshBundleChanged,
   nshChannelReleaseTag,
@@ -115,5 +118,72 @@ test('fetchNshPublishedSha prefers body /commits/<sha> over a stale 40-char targ
         }),
     }),
     freshSha,
+  );
+});
+
+test('stable is the default channel and 24h soak filters recent commits while manual minAgeHours=0 keeps tip', () => {
+  assert.equal(DEFAULT_NSH_CHANNEL, 'stable');
+  assert.equal(nshChannelReleaseTag(), 'nsh-stable');
+  const nowSec = 1_760_000_000;
+  const fresh = '1'.repeat(40);
+  const soaked = '2'.repeat(40);
+  const older = '3'.repeat(40);
+  const entries = [
+    { sha: fresh, commitTimeSec: nowSec - 3600 },
+    { sha: soaked, commitTimeSec: nowSec - 24 * 3600 },
+    { sha: older, commitTimeSec: nowSec - 48 * 3600 },
+  ];
+  assert.deepEqual(filterCandidatesByAge({ entries, minAgeHours: 24, nowSec }), [soaked, older]);
+  assert.deepEqual(filterCandidatesByAge({ entries, minAgeHours: 0, nowSec }), [
+    fresh,
+    soaked,
+    older,
+  ]);
+});
+
+test('isCandidateBehindPublished prevents daily stable run from regressing behind a manually published tip', () => {
+  const published = 'a'.repeat(40);
+  const older = 'b'.repeat(40);
+  const newer = 'c'.repeat(40);
+  assert.equal(
+    isCandidateBehindPublished({
+      candidateSha: older,
+      currentPublishedSha: published,
+      git: (args) => {
+        assert.deepEqual(args, ['merge-base', '--is-ancestor', older, published]);
+        return '';
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    isCandidateBehindPublished({
+      candidateSha: newer,
+      currentPublishedSha: published,
+      git: () => {
+        throw new Error('exit status 1');
+      },
+    }),
+    false,
+  );
+  assert.equal(
+    isCandidateBehindPublished({
+      candidateSha: published,
+      currentPublishedSha: published,
+      git: () => {
+        throw new Error('should not invoke git for identical sha');
+      },
+    }),
+    false,
+  );
+  assert.equal(
+    isCandidateBehindPublished({
+      candidateSha: older,
+      currentPublishedSha: null,
+      git: () => {
+        throw new Error('should not invoke git without published sha');
+      },
+    }),
+    false,
   );
 });

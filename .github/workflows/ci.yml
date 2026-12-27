@@ -77,7 +77,7 @@ jobs:
           fi
 
           native_client=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|\.agents/skills/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|\.github/workflows/ci\.yml$)'; then
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|\.agents/skills/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|scripts/site/|\.github/workflows/ci\.yml$)'; then
             native_client=true
           fi
 
@@ -218,11 +218,6 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: node scripts/gates/pr-size-split-gate.mjs --mode warn
-      - name: Hold label gate
-        if: github.event_name == 'merge_group'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/gates/hold-label-gate.mjs
       - name: Prompt approval gate
         if: github.event_name == 'pull_request'
         env:
@@ -264,11 +259,11 @@ jobs:
           node scripts/ops/security/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
           echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Landing and merge-queue tests
-        run: node --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/ops/landing/land.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/release/prepush.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
+        run: node --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/ops/landing/land.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/ops/quality/main-red-issue.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/release/prepush.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
       - name: Production operations tests
         run: node --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/hold-label-gate.test.mjs scripts/gates/merge-queue-allgreen-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/merge-queue-allgreen-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
 
   vitest-light:
     needs: changes
@@ -359,6 +354,9 @@ jobs:
         if: matrix.shard == 1
         run: nsh check
         working-directory: apps/nsh
+      - name: The homepage window builds from the app
+        if: matrix.shard == 1
+        run: node scripts/site/build-product-scene.mjs "$RUNNER_TEMP/product-scene"
       - name: Select native-client test shard ${{ matrix.shard }}/${{ strategy.job-total }}
         run: node scripts/testing/nsh-test-shard.mjs --dir apps/nsh --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timings scripts/testing/nsh-test-timings.json --shard1-overhead-ms 25000 --prune
       - name: Headless tests

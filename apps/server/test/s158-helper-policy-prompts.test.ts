@@ -62,6 +62,34 @@ describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {
     expect(disabledPrompt).toContain('without invoking `call_helper`');
   });
 
+  it('makes T1 review helper optional while keeping T0, T2, and none text unchanged', () => {
+    const enabledLines = buildWorkerHelperInstructions('inherit').split('\n');
+    const t0Line = enabledLines.find((line) => line.startsWith('- **T0'));
+    const t1Line = enabledLines.find((line) => line.startsWith('- **T1'));
+    const t2Line = enabledLines.find((line) => line.startsWith('- **T2'));
+
+    expect(t0Line).toBe(
+      '- **T0 (Trivial / Localized)**: single-spot or `< ~40`-line straightforward change with zero schema/protocol/UI-layout risk -> DO NOT invoke `call_helper`; implement and verify directly.',
+    );
+    expect(t2Line).toBe(
+      '- **T2 (Cross-Cutting / Multi-Module)**: spans 2+ independent areas -> split cleanly into parallel isolated helpers using `workspaceMode: "worktree"` (for each helper\'s own git worktree), wait with `wait_helpers`, integrate via `merge_helper`, run combined verification, then do a final check.',
+    );
+    expect(t1Line).toBeDefined();
+    expect(t1Line).not.toContain('then spawn **1 read-only review helper**');
+    expect(t1Line).toContain('prove the change by its behaviour first');
+    expect(t1Line).toContain('optional');
+    expect(t1Line).toContain('migration');
+    expect(t1Line).toContain('permissions');
+    expect(t1Line).toContain('concurrency');
+
+    expect(buildWorkerHelperInstructions('none')).toBe(
+      [
+        '## Helper Policy',
+        'Helpers are disabled for this task (`helperPolicy: none`). Complete the implementation directly without invoking `call_helper`.',
+      ].join('\n'),
+    );
+  });
+
   it('wires helperPolicy into buildOarAppendSystemPrompt without replacing base system prompt', () => {
     const s = bootServer();
     try {
