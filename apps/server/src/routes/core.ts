@@ -66,7 +66,6 @@ import {
   revokeBrowserSession,
   setAuthCookie,
 } from '../services/machines/browser-session.js';
-import { createDesktopReleaseReader } from '../services/machines/desktop-release.js';
 import {
   listTeamWorktrees,
   requestRemoveMachineWorktree,
@@ -130,7 +129,6 @@ const CLERK_REFUSALS = {
 export function createCoreRoutes(ctx: AppContext) {
   const streamSessions = streamSessionsOf(ctx);
   const passwordAttempts = createPasswordAttempts();
-  const readDesktopRelease = createDesktopReleaseReader();
 
   const authRoutes = new Hono()
     .get('/api/auth/session', (c) => c.body(null, 204))
@@ -562,7 +560,6 @@ export function createCoreRoutes(ctx: AppContext) {
         singleUser: true,
       });
     })
-    .get('/api/release/desktop', conditionalGet(), async (c) => c.json(await readDesktopRelease()))
     .get('/api/teams', conditionalGet(), (c) => {
       const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
       return c.json(row === undefined ? [] : [toTeamRecord(row)]);

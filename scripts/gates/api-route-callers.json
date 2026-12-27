@@ -27,7 +27,6 @@
     "GET /api/projects/:id/files",
     "GET /api/projects/:id/preview-token",
     "GET /api/projects/:id/repo-instructions",
-    "GET /api/release/desktop",
     "GET /api/schedules/:id/runs",
     "GET /api/teams/:id/acp/registry",
     "GET /api/teams/:id/chief/memory-corrections",
