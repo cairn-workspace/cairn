@@ -17,4 +17,5 @@ test("PopoverWindow reopens immediately when closed programmatically within the 
   await app.press("reopen-trigger");
   await app.waitFor("reopen-item", { timeout: 1500 });
   expect(app.shows("reopen-item")).toBe(true);
+  await app.screenshot("dist/nsh-screenshots/01-popover-reopen-open.png").catch(() => undefined);
 });
