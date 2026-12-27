@@ -1,4 +1,9 @@
-import { cacheTtlMsFor, resolveCacheRetentionTier } from '@cairn/shared';
+import {
+  accountVendorOfHarnessRuntime,
+  cacheTtlMsFor,
+  parseStoredCapabilities,
+  resolveCacheRetentionTier,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../db/schema.js';
 import { HttpError, notFound } from '../../../lib/errors.js';
@@ -10,11 +15,14 @@ import {
   summarizeUpToNow,
 } from '../../conversations/compaction-summary.js';
 import { evaluatePreTtlIdleCompaction } from '../../conversations/compaction-window.js';
+import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import {
   clearSessionMemoryPrefix,
   promoteSessionMemoryPrefix,
   resetSessionMemoryDelivered,
 } from '../../memory/memory-prefix-cache.js';
+import { localMachineRow } from '../coordinator-account.js';
+import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compaction-routing.js';
 import { carryHarnessSessions } from '../left-harness-sessions.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import type { ShadowCompactionSlot, WrittenSummary } from '../shadow-compaction.js';
@@ -373,13 +381,44 @@ async function flushMemory(
   return 'done';
 }
 
+function compactionRerouteDecision(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+): { readonly forceHandoff: boolean; readonly currentExhausted: boolean } {
+  const vendor = accountVendorOfHarnessRuntime(managed.runtime);
+  if (vendor === null) return { forceHandoff: false, currentExhausted: false };
+  const row = localMachineRow(state.deps.db, managed.teamId, vendor);
+  const pool = parseStoredCapabilities(row?.capabilities)?.accounts?.[vendor];
+  const now = nowMs();
+  const scope = { vendor, model: managed.model };
+  const current =
+    managed.accountId === undefined
+      ? undefined
+      : pool?.accounts.find((entry) => entry.id === managed.accountId);
+  const currentExhausted =
+    current !== undefined && !isRunnerVendorAccountUsable(current, now, scope);
+  const decision = shouldForceCoordinatorCompactionHandoff({
+    pool,
+    currentAccountId: managed.accountId,
+    now,
+    scope,
+    manualPinnedAccountId: managed.manualPinnedAccountId,
+  });
+  return { forceHandoff: decision.forceHandoff, currentExhausted };
+}
+
 export async function compactAfterOverflow(
   state: SupervisorState,
   managed: ManagedThreadSession,
 ): Promise<CoordinatorCompactionRecord['route']> {
   abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
   managed.shadowCompaction = null;
-  if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
+  const reroute = compactionRerouteDecision(state, managed);
+  if (
+    !reroute.forceHandoff &&
+    managed.live.harness.compaction.route === 'native' &&
+    managed.live.compact
+  ) {
     const outcome = await managed.live.compact().catch((error: unknown) => ({
       kind: 'failed',
       reason: String(error),
@@ -401,7 +440,7 @@ export async function compactAfterOverflow(
       return 'native';
     }
   }
-  await reopenFreshSession(state, managed);
+  await reopenFreshSession(state, managed, { dropStickiness: reroute.forceHandoff });
   recordCompactionAndSchedule(state, managed, 'context_overflow');
   noteCompaction(state, managed, {
     route: 'handoff',
@@ -525,11 +564,20 @@ export async function compactIdleThread(
 ): Promise<CoordinatorCompactionRecord> {
   clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
+  const reroute = compactionRerouteDecision(state, managed);
+  if (reroute.currentExhausted) {
+    await reopenFreshSession(state, managed, { dropStickiness: true });
+  }
   const flush = await runPreCompactionMemoryFlush(state, managed);
   if (state.threads.get(managed.threadId) !== managed) {
     return { route: 'handoff', trigger, flush };
   }
-  if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
+  if (
+    !reroute.forceHandoff &&
+    !reroute.currentExhausted &&
+    managed.live.harness.compaction.route === 'native' &&
+    managed.live.compact
+  ) {
     const outcome = await managed.live.compact();
     if (state.threads.get(managed.threadId) !== managed) {
       return { route: 'native', trigger, flush };
@@ -545,7 +593,9 @@ export async function compactIdleThread(
       return { route: 'native', trigger, flush };
     }
   }
-  await reopenFreshSession(state, managed);
+  if (!reroute.currentExhausted) {
+    await reopenFreshSession(state, managed, { dropStickiness: reroute.forceHandoff });
+  }
   managed.lastContextTokens = undefined;
   managed.lastTurnCacheRead = 0;
   managed.lastTurnCacheWrite = 0;

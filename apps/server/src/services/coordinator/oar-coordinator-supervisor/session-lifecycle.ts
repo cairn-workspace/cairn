@@ -182,6 +182,7 @@ export function selectAccount(
   thread: { readonly teamId: string; readonly threadId: string },
   runtime: CoordinatorHarnessRuntime,
   model: string | undefined,
+  options?: { readonly dropStickiness?: boolean | undefined },
 ) {
   return selectCoordinatorAccount(
     {
@@ -192,11 +193,9 @@ export function selectAccount(
       teamId: thread.teamId,
       runtime,
       model,
-      boundAccountId: threadAccountId(
-        state.deps.store,
-        thread,
-        coordinatorHarnessKey(runtime, model),
-      ),
+      boundAccountId: options?.dropStickiness
+        ? undefined
+        : threadAccountId(state.deps.store, thread, coordinatorHarnessKey(runtime, model)),
     },
   );
 }
@@ -664,6 +663,7 @@ export async function openManagedSession(
 export function resolveFreshSessionCredentials(
   state: SupervisorState,
   managed: ManagedThreadSession,
+  options?: { readonly dropStickiness?: boolean | undefined },
 ): {
   readonly env: Record<string, string> | undefined;
   readonly accountId: string | undefined;
@@ -694,7 +694,7 @@ export function resolveFreshSessionCredentials(
   let accountId = managed.accountId;
   let accountEnv = managed.accountEnv;
   if (managed.runtime !== 'pi') {
-    account = selectAccount(state, managed, managed.runtime, managed.model);
+    account = selectAccount(state, managed, managed.runtime, managed.model, options);
     if (account.kind === 'selected') {
       accountId = account.account.id;
       accountEnv = assertCoordinatorAccountLaunchEnv(account);
@@ -762,6 +762,7 @@ export function oweHandoff(state: SupervisorState, managed: ManagedThreadSession
 export async function reopenFreshSession(
   state: SupervisorState,
   managed: ManagedThreadSession,
+  options?: { readonly dropStickiness?: boolean | undefined },
 ): Promise<void> {
   clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
@@ -780,7 +781,7 @@ export async function reopenFreshSession(
     runtime: managed.runtime,
     cwd: managed.cwd,
   });
-  const fresh = resolveFreshSessionCredentials(state, managed);
+  const fresh = resolveFreshSessionCredentials(state, managed, options);
   managed.env = fresh.env;
   managed.accountId = fresh.accountId;
   managed.accountEnv = fresh.accountEnv;
