@@ -297,11 +297,10 @@ export const DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX = [
 ].join('\n');
 
 const TOOL_CONFUSION_PATTERNS: readonly RegExp[] = [
-  /(?:任务|派发|调度|查询|巡检|停止|列表|状态|运行|记录|系统|记忆).{0,14}(?:工具|命令|列表|状态|记录).{0,12}(?:未|没|没有|不能|无法).{0,8}(?:加载|读取|获取|连接|使用|可用)/,
-  /(?:未能|没能|没有成功|无法)(?:加载|读取|获取|连接|调用).{0,16}(?:任务|状态|记录|列表|工具|记忆|连接器)/,
-  /(?:工具|命令|连接器).{0,14}(?:当前|暂时|这一轮|目前|这会儿)?(?:不可用|未加载|没能加载|无法加载|未连接|连不上)/,
-  /无法连接.{0,10}(?:任何)?(?:巡检|任务|调度|执行|记忆)?工具/,
-  /\b(?:tools?|memory_search|list_tasks|dispatch_task|steer_task)\b.{0,28}\b(?:unavailable|not loaded|unloaded|missing|disconnected|failed to load)\b/i,
+  /(?:任务|派发|查询|巡检|停止|列表|系统).{0,10}(?:工具|命令|列表).{0,12}(?:未|没|没有|不能|无法).{0,6}(?:加载|读取|获取|连接|使用|可用)/,
+  /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|没能加载|无法加载|未连接)/,
+  /无法连接.{0,8}(?:任何)?(?:巡检|任务|执行)?工具/,
+  /\btools?\b.{0,24}\b(?:unavailable|not loaded|unloaded|missing|disconnected)\b/i,
 ];
 
 const QUESTION_REPLY_PATTERN =
@@ -332,12 +331,6 @@ export function isShimToolConfusionHallucination(
     .slice(lastUserIdx + 1)
     .some((m) => m.role === 'tool');
   if (hasToolResultSinceLastUser) return false;
-  const lastUserText = lastUserIdx >= 0 ? msgText(request.messages[lastUserIdx]?.content) : '';
-  const offersMemorySearch = (request.tools ?? []).some((t) => {
-    const n = t.function?.name ?? '';
-    return n === 'memory_search' || n.endsWith('__memory_search');
-  });
-  if (offersMemorySearch && /\busing\s+memory_search\b/i.test(lastUserText)) return true;
   if (TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content))) return true;
   if (QUESTION_REPLY_PATTERN.test(content)) return false;
   return PHANTOM_ACTION_PATTERNS.some((pattern) => pattern.test(content));
@@ -454,30 +447,34 @@ async function runDoubaoWithModel(
 }> {
   const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
   try {
-    let lastParsed: ParsedModelTurn | null = null;
-    const totalUsage = { prompt: 0, completion: 0, cached: 0 };
-    for (let attempt = 0; attempt <= 2; attempt += 1) {
-      const attemptPrompt =
-        attempt === 0 || lastParsed === null
-          ? prompt
-          : `${prompt}${doubaoShimRetrySuffix(lastParsed)}`;
-      const res = await runDoubaoPrompt({
-        modelSpec,
-        prompt: attemptPrompt,
-        systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
-        cwd: shimDir,
-        timeoutMs: MODEL_CALL_TIMEOUT_MS,
-        ...(abandoned !== undefined ? { signal: abandoned } : {}),
-      });
-      totalUsage.prompt += res.usage.prompt;
-      totalUsage.completion += res.usage.completion;
-      totalUsage.cached += res.usage.cached;
-      lastParsed = extractFirstJson(res.text);
-      if (!shouldRetryDoubaoShimTurn(lastParsed, request)) {
-        return { parsed: lastParsed, usage: totalUsage };
-      }
+    const first = await runDoubaoPrompt({
+      modelSpec,
+      prompt,
+      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
+      cwd: shimDir,
+      timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      ...(abandoned !== undefined ? { signal: abandoned } : {}),
+    });
+    const firstParsed = extractFirstJson(first.text);
+    if (!shouldRetryDoubaoShimTurn(firstParsed, request)) {
+      return { parsed: firstParsed, usage: first.usage };
     }
-    return { parsed: lastParsed ?? { content: null, tool_calls: [] }, usage: totalUsage };
+    const retry = await runDoubaoPrompt({
+      modelSpec,
+      prompt: `${prompt}${doubaoShimRetrySuffix(firstParsed)}`,
+      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
+      cwd: shimDir,
+      timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      ...(abandoned !== undefined ? { signal: abandoned } : {}),
+    });
+    return {
+      parsed: extractFirstJson(retry.text),
+      usage: {
+        prompt: first.usage.prompt + retry.usage.prompt,
+        completion: first.usage.completion + retry.usage.completion,
+        cached: first.usage.cached + retry.usage.cached,
+      },
+    };
   } finally {
     slotLease.release();
   }

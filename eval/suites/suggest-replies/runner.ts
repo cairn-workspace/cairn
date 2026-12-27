@@ -81,7 +81,7 @@ export function toCoordinatorCase(testCase: SuggestReplyCase): BehaviorCase {
 
   const seedProjects: Array<{ id: string; name: string; repo: string }> = [];
   let seedMachines: Array<{ name: string; online: boolean }> | undefined;
-  let userPrompt = rawUserPrompt;
+  const userPrompt = rawUserPrompt;
 
   for (const tc of postToolCalls) {
     if (tc.name === 'projects') {
@@ -98,8 +98,6 @@ export function toCoordinatorCase(testCase: SuggestReplyCase): BehaviorCase {
             });
           }
         }
-        const names = seedProjects.map((p) => p.name).join('、');
-        userPrompt = `先不写说明了，帮我总结一下当前团队有哪些项目（${names}）以及接下来可以做什么。`;
       }
     } else if (tc.name === 'machines') {
       const items = safeJsonArray(tc.result);
