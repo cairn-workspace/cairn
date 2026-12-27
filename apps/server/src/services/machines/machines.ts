@@ -70,8 +70,7 @@ function hasVisibleAssistantTranscriptContent(content: unknown): boolean {
     record.type === 'thinking' ||
     record.kind === 'toolcall' ||
     record.kind === 'thinking' ||
-    record.kind === 'bg_task' ||
-    record.kind === 'agent_todo'
+    record.kind === 'bg_task'
   ) {
     return false;
   }

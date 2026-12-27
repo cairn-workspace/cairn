@@ -13,7 +13,7 @@ import { notFound, parseWith } from '../lib/errors.js';
 import { openSseStream } from '../lib/sse-headers.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { compactionMarkerOf } from '../services/conversations/compaction-state.js';
-import { latestAgentTodo, newestMessagePage } from '../services/conversations/message-page.js';
+import { newestMessagePage } from '../services/conversations/message-page.js';
 import {
   chiefTurnStepIdOfMessage,
   chiefTurnTokenUsageByStep,
@@ -111,7 +111,6 @@ export function createConversationRoutes(ctx: AppContext) {
             createdAt: r.createdAt,
             ...(r.clientMessageId != null ? { clientMessageId: r.clientMessageId } : {}),
           })),
-          agentTodo: query.before === undefined ? latestAgentTodo(ctx.db, conversationId) : null,
           activeActivity:
             query.before === undefined ? activeStepActivityOf(ctx, conversationId) : null,
           activeRun: null,
