@@ -61,9 +61,6 @@
     "apps/daemon/src/backend/memory-hold.ts": [
       "files"
     ],
-    "apps/daemon/src/backend/repo-cache-backfill.ts": [
-      "files"
-    ],
     "apps/daemon/src/github-probe.ts": [
       "files"
     ],

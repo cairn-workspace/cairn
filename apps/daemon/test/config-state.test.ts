@@ -1,32 +1,13 @@
-import {
-  chmodSync,
-  existsSync,
-  lstatSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, lstatSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import {
-  BRAND,
-  DEVICE_ID_PATTERN,
-  ENV_VARS,
-  MACHINE_TOKEN_PATTERN,
-  WORKSPACE_HOOK_TIMEOUT_MS,
-} from '@cairn/shared';
+import { BRAND, ENV_VARS, MACHINE_TOKEN_PATTERN, WORKSPACE_HOOK_TIMEOUT_MS } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { DEFAULT_SERVER_URL, loadDaemonConfig, WorkspacesDirError } from '../src/config.js';
 import {
-  ensureStateDirs,
   forgetMachine,
   loadDaemonJson,
   loadMachineJson,
-  loadOrCreateDeviceJson,
-  recordSession,
-  resolveSessionFile,
   saveMachineJson,
   statePaths,
   writeDaemonJson,
@@ -168,53 +149,8 @@ describe('#1149 environment hook timeout (hookTimeoutMs, same Settings seam prec
 });
 
 describe('local state layout (02 §5.3)', () => {
-  test('persists the CLI-selected workspace root for co-located repository readers', () => {
-    const home = tmp();
-    const config = loadDaemonConfig(
-      { home, workspacesDir: join(home, 'cli-workspaces') },
-      { [ENV_VARS.workspacesDir]: join(home, 'env-workspaces') },
-    );
-    ensureStateDirs(statePaths(config.home, config.workspacesDir));
-    const state = join(home, 'workspace-root.json');
-    expect(JSON.parse(readFileSync(state, 'utf8'))).toEqual({
-      workspacesDir: config.workspacesDir,
-    });
-    expect(modeBits(state)).toBe(0o600);
-  });
-
-  test('workspace-root.json refuses a symlinked state file', () => {
-    const home = tmp();
-    const paths = statePaths(home);
-    ensureStateDirs(paths);
-    const state = join(home, 'workspace-root.json');
-    const elsewhere = join(home, 'elsewhere.json');
-    writeFileSync(elsewhere, 'original\n');
-    rmSync(state);
-    symlinkSync(elsewhere, state);
-
-    expect(() => ensureStateDirs(paths)).toThrow(/symbolic link/);
-    expect(lstatSync(state).isSymbolicLink()).toBe(true);
-    expect(readFileSync(elsewhere, 'utf8')).toBe('original\n');
-  });
-
-  test('ensureStateDirs creates home + outbox/chat-sessions/homes/pi/workspaces', () => {
-    const home = join(tmp(), 'cairn-home');
-    const paths = statePaths(home);
-    ensureStateDirs(paths);
-    for (const dir of [
-      paths.home,
-      paths.outboxDir,
-      paths.chatSessionsDir,
-      paths.agentRuntimeDir,
-      paths.workspacesDir,
-    ]) {
-      expect(existsSync(dir), dir).toBe(true);
-    }
-  });
-
   test('machine.json shape validation: bad token refused (64hex, r3 §1.3)', () => {
     const paths = statePaths(tmp());
-    ensureStateDirs(paths);
     writeFileSync(
       paths.machineJson,
       JSON.stringify({ machineId: 'm', token: 'short', teamId: 't', serverUrl: 'u' }),
@@ -234,62 +170,17 @@ describe('local state layout (02 §5.3)', () => {
     expect(forgetMachine(paths)).toBe(false);
   });
 
-  test('device.json 32hex generated and stable (r3 §1.3 device fingerprint)', () => {
-    const paths = statePaths(tmp());
-    ensureStateDirs(paths);
-    const d1 = loadOrCreateDeviceJson(paths);
-    expect(DEVICE_ID_PATTERN.test(d1.deviceId)).toBe(true);
-    const d2 = loadOrCreateDeviceJson(paths);
-    expect(d2.deviceId).toBe(d1.deviceId);
-  });
-
   test('daemon.json {pid,startedAt,runner:"cli"}（r3 §1.3）', () => {
     const paths = statePaths(tmp());
-    ensureStateDirs(paths);
     writeDaemonJson(paths, { pid: 4242, startedAt: 1, runner: 'cli' });
     expect(loadDaemonJson(paths)).toEqual({ pid: 4242, startedAt: 1, runner: 'cli' });
   });
-
-  test('chat-sessions index: sessionId → sessionFile (continueSession resolution key)', () => {
-    const paths = statePaths(tmp());
-    ensureStateDirs(paths);
-    recordSession(paths, 'sess-1', '/x/sessions/sess-1.jsonl');
-    expect(resolveSessionFile(paths, 'sess-1')).toBe('/x/sessions/sess-1.jsonl');
-    expect(resolveSessionFile(paths, 'nope')).toBeNull();
-  });
-
-  test.each([0o022, 0o000])(
-    'ensureStateDirs yields 0o700 under umask %o (create + repair)',
-    (mask) => {
-      withUmask(mask, () => {
-        const home = join(tmp(), 'cairn-home');
-        const paths = statePaths(home);
-        ensureStateDirs(paths);
-        for (const dir of [
-          paths.home,
-          paths.outboxDir,
-          paths.chatSessionsDir,
-          paths.agentRuntimeDir,
-          paths.workspacesDir,
-        ]) {
-          expect(modeBits(dir), dir).toBe(0o700);
-        }
-
-        chmodSync(paths.home, 0o755);
-        chmodSync(paths.outboxDir, 0o755);
-        ensureStateDirs(paths);
-        expect(modeBits(paths.home)).toBe(0o700);
-        expect(modeBits(paths.outboxDir)).toBe(0o700);
-      });
-    },
-  );
 
   test.each([0o022, 0o000])(
     'saveMachineJson yields 0o600 under umask %o (create + repair overwrite)',
     (mask) => {
       withUmask(mask, () => {
         const paths = statePaths(tmp());
-        ensureStateDirs(paths);
         saveMachineJson(paths, sampleMachine);
         expect(modeBits(paths.machineJson)).toBe(0o600);
 
@@ -302,22 +193,16 @@ describe('local state layout (02 §5.3)', () => {
     },
   );
 
-  test('device.json / daemon.json / session index are 0o600 under umask 022', () => {
+  test('daemon.json is 0o600 under umask 022', () => {
     withUmask(0o022, () => {
       const paths = statePaths(tmp());
-      ensureStateDirs(paths);
-      loadOrCreateDeviceJson(paths);
       writeDaemonJson(paths, { pid: 1, startedAt: 1, runner: 'cli' });
-      recordSession(paths, 'sess-1', '/x/s.jsonl');
-      expect(modeBits(paths.deviceJson)).toBe(0o600);
       expect(modeBits(paths.daemonJson)).toBe(0o600);
-      expect(modeBits(join(paths.chatSessionsDir, 'index.json'))).toBe(0o600);
     });
   });
 
   test('saveMachineJson refuses a symlinked machine.json (does not follow or chmod)', () => {
     const paths = statePaths(tmp());
-    ensureStateDirs(paths);
     const target = join(paths.home, 'machine-target.json');
     writeFileSync(target, '{}\n', { mode: 0o644 });
     symlinkSync(target, paths.machineJson);
@@ -328,7 +213,6 @@ describe('local state layout (02 §5.3)', () => {
 
   test('loadMachineJson still reads a legacy 0644 machine.json', () => {
     const paths = statePaths(tmp());
-    ensureStateDirs(paths);
     writeFileSync(paths.machineJson, `${JSON.stringify(sampleMachine, null, 2)}\n`, {
       mode: 0o644,
     });

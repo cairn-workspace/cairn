@@ -83,11 +83,6 @@ export const CHROME_TARGETS: Readonly<Record<string, ChromeTarget>> = {
   },
 };
 
-export function agentBrowserSupported(platform: string, arch: string): boolean {
-  const key = `${platform}-${arch}`;
-  return AGENT_BROWSER_TARGETS[key] !== undefined && CHROME_TARGETS[key] !== undefined;
-}
-
 export function agentBrowserInstallRoot(cairnHome: string, name: string): string {
   return join(cairnHome, 'tools', name);
 }

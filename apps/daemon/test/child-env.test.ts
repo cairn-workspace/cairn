@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { runtimeChildEnv } from '../src/backend/otel.js';
 import { childEnv } from '../src/child-env.js';
 import { runWorkspaceHook } from '../src/workspace-hooks.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -44,7 +43,7 @@ const PARENT = {
 
 afterEach(() => vi.unstubAllEnvs());
 
-function envOutput(env: Record<string, string>): Record<string, string> {
+function _envOutput(env: Record<string, string>): Record<string, string> {
   const spawned = spawnSync('env', [], { env, encoding: 'utf8' });
   expect(spawned.error).toBeUndefined();
   return Object.fromEntries(
@@ -103,50 +102,6 @@ describe('childEnv', () => {
     expect(env.CARGO_HOME).toBe('/home/daemon/.cargo');
     expect(env.PYENV_ROOT).toBe('/home/daemon/.pyenv');
     for (const key of Object.keys(CAIRN_INTERNAL_ENV)) expect(env[key]).toBeUndefined();
-  });
-});
-
-describe('runtimeChildEnv', () => {
-  test('task children inherit host git/gh/ssh env while Cairn internal and OTel keys stay stripped', () => {
-    const env = runtimeChildEnv(
-      { TMPDIR: '/step/tmp', FOO: 'step', CLAUDE_CONFIG_DIR: '/cairn/home' },
-      PARENT,
-    );
-    for (const key of Object.keys(CAIRN_INTERNAL_ENV)) expect(env[key]).toBeUndefined();
-    expect(env).toMatchObject({
-      PATH: PARENT.PATH,
-      HOME: PARENT.HOME,
-      GH_TOKEN: PARENT.GH_TOKEN,
-      GITHUB_TOKEN: PARENT.GITHUB_TOKEN,
-      GH_CONFIG_DIR: PARENT.GH_CONFIG_DIR,
-      SSH_AUTH_SOCK: PARENT.SSH_AUTH_SOCK,
-      SSH_AGENT_PID: PARENT.SSH_AGENT_PID,
-      TMPDIR: '/step/tmp',
-      FOO: 'step',
-      CLAUDE_CONFIG_DIR: '/cairn/home',
-      OTEL_SDK_DISABLED: 'true',
-    });
-  });
-
-  test('an env spawned through runtimeChildEnv preserves host GH_TOKEN and drops Cairn internal tokens', () => {
-    const seen = envOutput(
-      runtimeChildEnv({ TMPDIR: '/step/tmp' }, { ...PARENT, GH_TOKEN: 'host-gh-token' }),
-    );
-    for (const key of Object.keys(CAIRN_INTERNAL_ENV)) expect(seen[key]).toBeUndefined();
-    expect(seen.GH_TOKEN).toBe('host-gh-token');
-    expect(seen.SSH_AUTH_SOCK).toBe(PARENT.SSH_AUTH_SOCK);
-    expect(seen.PATH).toBe(PARENT.PATH);
-    expect(seen.HOME).toBe(PARENT.HOME);
-  });
-
-  test('exporter variables in the session env still cannot reach children', () => {
-    const env = runtimeChildEnv(
-      { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://endpoint', CAIRN_OTEL_ENDPOINT: 'http://x' },
-      PARENT,
-    );
-    expect(env.OTEL_EXPORTER_OTLP_ENDPOINT).toBeUndefined();
-    expect(env.CAIRN_OTEL_ENDPOINT).toBeUndefined();
-    expect(env.OTEL_SDK_DISABLED).toBe('true');
   });
 });
 

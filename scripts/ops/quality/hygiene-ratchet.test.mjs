@@ -60,3 +60,13 @@ test('services/machines and agent-turn-kernel carry no remaining unused exports 
   );
   assert.deepEqual(remaining, []);
 });
+
+test('apps/daemon carries no remaining unused exports in hygiene debt', () => {
+  const debt = JSON.parse(
+    readFileSync(join(process.cwd(), 'scripts/ops/quality/hygiene-debt.json'), 'utf8'),
+  );
+  const daemonFiles = Object.keys(debt.unusedExports ?? {}).filter((file) =>
+    file.startsWith('apps/daemon/'),
+  );
+  assert.deepEqual(daemonFiles, []);
+});

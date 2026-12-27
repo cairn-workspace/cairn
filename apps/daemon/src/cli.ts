@@ -21,7 +21,6 @@ import {
 } from '@cairn/shared/runner-lock';
 import { runTokenCommand } from '@cairn/shared/token-command';
 import { Command } from 'commander';
-import { shutdownDaemonOtel } from './backend/otel.js';
 import {
   type ForegroundRunnerOptionsInput,
   foregroundRunnerOptions,
@@ -340,7 +339,6 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
       process.off('SIGTERM', onTerm);
       process.off('SIGINT', onInt);
       stopParentWatch();
-      await shutdownDaemonOtel();
     }
     if (swapExitCode !== null) {
       releaseRunnerLock(config.home);

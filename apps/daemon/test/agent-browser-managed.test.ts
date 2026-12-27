@@ -6,7 +6,6 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import {
   AGENT_BROWSER_TARGETS,
   AGENT_BROWSER_VERSION,
-  agentBrowserSupported,
   CHROME_FOR_TESTING_VERSION,
   CHROME_TARGETS,
   createAgentBrowserManaged,
@@ -65,8 +64,6 @@ describe('built-in agent browser install', () => {
       expect(target.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(AGENT_BROWSER_VERSION).toBe('0.41.2');
     expect(CHROME_FOR_TESTING_VERSION).toBe('158.0.8127.88');
-    expect(agentBrowserSupported('darwin', 'arm64')).toBe(true);
-    expect(agentBrowserSupported('linux', 'arm64')).toBe(false);
   });
 
   test('a platform without a pinned build installs nothing and reports no browser', async () => {
