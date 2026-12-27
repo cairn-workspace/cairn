@@ -49,14 +49,14 @@ test("ios: mobile settings exposes Archived projects with Restore and confirmed 
   await app.waitFor("project-restore-p9");
   await app.waitFor("project-delete-permanent-p9");
 
-  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || process.env.CAIRN_CAPTURE_DIR;
-  if (captureDir) await app.screenshot(`${captureDir}/04-ios-archived-list.png`);
+  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.screenshot(`${captureDir}/04-ios-archived-list.png`).catch(() => undefined);
 
   await app.press("project-delete-permanent-p9");
   await app.waitFor("project-delete-sheet");
-  if (captureDir) await app.screenshot(`${captureDir}/05-ios-delete-confirm.png`);
+  await app.screenshot(`${captureDir}/05-ios-delete-confirm.png`).catch(() => undefined);
   await app.press("project-delete-sheet-confirm");
   await app.waitUntil(() => app.count("project-delete-permanent-p9") === 0);
   expect(deleteCalls).toEqual(["p9"]);
-  if (captureDir) await app.screenshot(`${captureDir}/06-ios-after-delete.png`);
+  await app.screenshot(`${captureDir}/06-ios-after-delete.png`).catch(() => undefined);
 });

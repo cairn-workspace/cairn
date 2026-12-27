@@ -50,14 +50,14 @@ async function openDesktopProjectsSettings(deleteFail = false) {
 
 test("desktop: archived project permanent delete requires confirmation and removes project", async () => {
   const { app, deleteCalls } = await openDesktopProjectsSettings();
-  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || process.env.CAIRN_CAPTURE_DIR;
+  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.waitFor("project-restore-p9");
   await app.waitFor("project-delete-permanent-p9");
-  if (captureDir) await app.screenshot(`${captureDir}/01-desktop-archived-list.png`);
+  await app.screenshot(`${captureDir}/01-desktop-archived-list.png`).catch(() => undefined);
 
   await app.press("project-delete-permanent-p9");
   await app.waitFor("project-delete-sheet");
-  if (captureDir) await app.screenshot(`${captureDir}/02-desktop-delete-confirm.png`);
+  await app.screenshot(`${captureDir}/02-desktop-delete-confirm.png`).catch(() => undefined);
   await app.press("project-delete-sheet-cancel");
   await app.waitUntil(() => app.count("project-delete-sheet") === 0);
   expect(deleteCalls.length).toBe(0);
@@ -68,7 +68,7 @@ test("desktop: archived project permanent delete requires confirmation and remov
   await app.press("project-delete-sheet-confirm");
   await app.waitUntil(() => app.count("project-delete-permanent-p9") === 0);
   expect(deleteCalls).toEqual(["p9"]);
-  if (captureDir) await app.screenshot(`${captureDir}/03-desktop-after-delete.png`);
+  await app.screenshot(`${captureDir}/03-desktop-after-delete.png`).catch(() => undefined);
 });
 
 test("desktop: permanent delete surfaces server error and keeps archived project on failure", async () => {
