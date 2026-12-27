@@ -652,7 +652,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
       const sender =
         rec.kind === "user" &&
-        (str(p.origin) === "coordinator" || str(p.clientMessageId).startsWith("steer-followup-"))
+        (str(p.origin) === "coordinator" ||
+          str(p.origin) === "synthetic" ||
+          str(p.clientMessageId).startsWith("steer-followup-"))
           ? ("coordinator" as const)
           : undefined;
       out.push({

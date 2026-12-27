@@ -87,7 +87,12 @@ import {
   TaskThreadHelperTrace,
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
-import { TaskBranchAndPending, TaskFirstRequestMeta, taskOriginProps } from "./TaskOriginLink";
+import {
+  coordinatorOriginProps,
+  TaskBranchAndPending,
+  TaskFirstRequestMeta,
+  taskOriginProps,
+} from "./TaskOriginLink";
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
@@ -488,6 +493,16 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <Each of={visibleMessages()} key={(m) => m.id}>
                   {(msg, idx) => {
                     const isUser = () => msg().role === "user";
+                    const firstUserIdx = () => visibleMessages().findIndex((m) => m.role === "user");
+                    const isCoordMsg = () => {
+                      if (!isUser()) return false;
+                      const origin = msg().origin;
+                      if (origin === "synthetic" || origin === "task-prompt" || origin === "coordinator") {
+                        return true;
+                      }
+                      if (origin === "user") return false;
+                      return idx() === firstUserIdx() && taskOrigin() !== null;
+                    };
                     const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
                     const workSteps = () => extractMessageWorkSteps(msg());
                     const prevMsg = () => visibleMessages()[idx() - 1];
@@ -513,9 +528,16 @@ export function TaskThreadTab(props: { todoId: string }) {
                             text={text()}
                             at={msg().createdAt}
                             findKey={msg().id}
+                            origin={
+                              isCoordMsg()
+                                ? coordinatorOriginProps(taskOrigin(), {
+                                    isFirst: idx() === firstUserIdx(),
+                                  })
+                                : null
+                            }
                             groupedPrev={groupedPrev()}
                             groupedNext={groupedNext()}
-                            hideFooter={groupedNext()}
+                            hideFooter={groupedNext() && !isCoordMsg()}
                           />
                         </If>
                         <If when={!isUser() && workSteps().length > 0}>
