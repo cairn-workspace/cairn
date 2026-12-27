@@ -67,8 +67,7 @@ test("Windows CUA Driver card hides macOS TCC rows and supports 3-state install 
   expect(app.shows("cua-grant-screen")).toBe(false);
   expect(app.shows("cua-install-cua")).toBe(true);
 
-  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR;
-  if (shotDir) await app.screenshot(`${shotDir}/windows-cua-missing.png`);
+  await app.screenshot("dist/nsh-screenshots/01-windows-cua-missing.png").catch(() => undefined);
 
   await app.press("cua-install-cua");
   await app.waitFor("cua-install-error");
@@ -80,7 +79,7 @@ test("Windows CUA Driver card hides macOS TCC rows and supports 3-state install 
   await app.waitUntil(() => !app.shows("cua-install-cua"));
   expect(app.texts().join(" ")).toMatch(/Ready|可以使用/);
 
-  if (shotDir) await app.screenshot(`${shotDir}/windows-cua-ready.png`);
+  await app.screenshot("dist/nsh-screenshots/02-windows-cua-ready.png").catch(() => undefined);
 });
 
 test("Linux CUA Driver card hides macOS TCC rows and reflects ready desktop-stream-probe status", async () => {
