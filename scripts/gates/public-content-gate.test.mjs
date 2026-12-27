@@ -596,3 +596,14 @@ test('a rerun of CI checks the title and description as they are now', () => {
   assert.doesNotMatch(workflow, /github\.event\.pull_request\.(?:title|body)/);
   assert.match(workflow, /id: pr-text\n[\s\S]*?gh api "\$PULL"/);
 });
+
+test('an edited title or description is scanned, and a leak leaves the merge queue', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/pull-request-text.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(workflow, /types: \[edited\]/);
+  assert.match(workflow, /node scripts\/gates\/public-content-gate\.mjs/);
+  assert.match(workflow, /dequeuePullRequest/);
+  assert.match(workflow, /--disable-auto/);
+});
