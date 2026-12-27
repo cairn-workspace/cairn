@@ -104,13 +104,14 @@ test('a popup window brings its own ground, since the system may draw nothing be
   }
 });
 
-test('the glass pane is beside a surface that clips, never inside it, and frosted from its first frame', () => {
+test('the glass pane is beside a surface that clips, never inside it, and falls back to frosted when no GPU', () => {
   const surface = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
-  assert.match(
-    surface,
-    /<If when=\{clips && [^}]+\}>\s*<GlassFill frosted [^/]*\/>\s*<\/If>\s*<View\b/,
-  );
+  assert.match(surface, /<If when=\{clips && [^}]+\}>\s*<GlassFill [^/]*\/>\s*<\/If>\s*<View\b/);
   assert.match(surface, /<If when=\{!clips && [^}]+\}>\s*<GlassFill/);
+  const fill = readFileSync(join(APP, 'src/ui/glass-fill.tsx'), 'utf8');
+  assert.match(fill, /Graphics\?\.hasCard/);
+  assert.match(fill, /shadersAvailable\(\)/);
+  assert.match(fill, /GLASS_PANE\.frosted/);
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
