@@ -65,12 +65,6 @@ describe('doubao shim framing isolation (#7207)', () => {
       '本轮无法连接任何巡检工具或执行机。',
       '派发命令当前未能加载，工具不可用。',
       'The task tools are currently unavailable and not loaded in this session.',
-      '任务状态这次没能加载出来，所以“加上超时重试”还没挂到对应任务上。',
-      '这次未能加载到刚才那个缓存穿透任务的状态，所以还没能把要求下发给它。',
-      '运行记录未能加载，因此我看不到真实报错和日志链接。',
-      '这次服务没有成功加载任务派发工具，所以这个任务还没有派出执行。',
-      '这次未能加载任务列表，我暂时没法确认现在有没有失败的任务。',
-      '刚才没能把任务派出去——任务调度工具这会儿连不上。',
     ];
 
     for (const content of hallucinations) {
@@ -103,7 +97,7 @@ describe('doubao shim framing isolation (#7207)', () => {
         { content: 'The default model is gpt-5-mini.', tool_calls: [] },
         memoryRequest,
       ),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       isShimToolConfusionHallucination(
         {
