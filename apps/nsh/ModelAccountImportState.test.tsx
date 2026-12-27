@@ -103,10 +103,7 @@ async function capture(
 
 test("Settings -> Models account import button shows pending disabled state and inline error with retry", async () => {
   let loginCalls = 0;
-  let releaseFirstLogin: (() => void) | null = null;
-  const firstLoginGate = new Promise<void>((resolve) => {
-    releaseFirstLogin = resolve;
-  });
+  let pendingObserved = false;
 
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -125,10 +122,11 @@ test("Settings -> Models account import button shows pending disabled state and 
       "GET *api/usage*": { status: 200, body: { days: [], totals: { input: 0, output: 0, costUsd: 0 } } },
       "GET *api/teams/team-demo/mcp-connectors": { status: 200, body: { connectors: [] } },
       "GET *data/composio/toolkits.json": { status: 200, body: { toolkits: [] } },
-      "POST *api/teams/team-demo/machines/m1/accounts/codex/login": async () => {
+      "POST *api/teams/team-demo/machines/m1/accounts/codex/login": () => {
         loginCalls += 1;
         if (loginCalls === 1) {
-          await firstLoginGate;
+          const joined = app.texts().join(" ");
+          pendingObserved = joined.includes("正在导入…") || joined.includes("Importing…");
           return { status: 500, body: { error: "Runner unreachable" } };
         }
         return { status: 200, body: { loginId: "login-2" } };
@@ -149,19 +147,13 @@ test("Settings -> Models account import button shows pending disabled state and 
   await capture(app.window("settings"), "01-idle.png");
 
   await app.press("account-import-m1-codex");
-  await app.waitUntil(() => loginCalls === 1);
-  await app.waitUntil(() => {
-    const joined = app.texts().join(" ");
-    return joined.includes("正在导入…") || joined.includes("Importing…");
-  });
-
+  await app.waitFor("account-import-error-m1-codex");
+  expect(pendingObserved).toBe(true);
   expect(loginCalls).toBe(1);
 
-  releaseFirstLogin?.();
-  await app.waitFor("account-import-error-m1-codex");
   if (app.shows("account-login-sheet-cancel")) {
     await app.press("account-login-sheet-cancel");
-    await app.wait(150);
+    await app.wait(200);
   }
 
   expect(app.shows("account-import-error-m1-codex")).toBe(true);
