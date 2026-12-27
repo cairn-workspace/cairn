@@ -37,6 +37,19 @@ Example, the checklist in an issue that adds "try the web app a task made":
 - [ ] PR 3 (client): the card and the tab; closes this issue
 ```
 
+## Which issues an agent may start by itself
+
+The label `ready-for-agent` means the owner has agreed to the work and the issue says what to build. Priority only says how soon.
+
+| Issue | Who may start it |
+|---|---|
+| Type Bug: something that worked is broken, CI included | Any agent, at once |
+| Type Feature or Task: a new feature, a change in behaviour, look or prompt text | An agent only when it carries `ready-for-agent`; otherwise it waits for the owner |
+
+- An agent may open an issue with an idea. It adds the label only after the owner said yes to that issue, and says so in a comment.
+- A change people see needs its design agreed first: put the picture or the preview on the issue, then ask.
+- A bug whose fix changes what the product does on purpose is a Feature.
+
 ## Closing issues
 
 - **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body, or pass `node scripts/ops/landing/land.mjs --closes <n>`; `land.mjs` copies commit messages (and any `--closes` lines) into the pull request body so GitHub closes the issue on merge to `main`.
