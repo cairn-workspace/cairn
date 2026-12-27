@@ -12,7 +12,7 @@ test('assertReleaseNotesMatch fails when latest.json notes are missing or empty'
       assertReleaseNotesMatch({
         manifestNotes: '',
         releaseBody: '# Cairn Preview 0.1.9300\n\n- Fix A',
-        tag: 'nsh-preview',
+        tag: 'nsh-stable',
       }),
     /empty|missing/i,
   );
@@ -21,7 +21,7 @@ test('assertReleaseNotesMatch fails when latest.json notes are missing or empty'
       assertReleaseNotesMatch({
         manifestNotes: '   \n\t  ',
         releaseBody: '# Cairn Preview 0.1.9300\n\n- Fix A',
-        tag: 'nsh-preview',
+        tag: 'nsh-stable',
       }),
     /empty|missing/i,
   );
@@ -33,7 +33,7 @@ test('assertReleaseNotesMatch fails when latest.json notes diverge from GitHub R
       assertReleaseNotesMatch({
         manifestNotes: 'Cairn Preview 0.1.9300: 0 updates',
         releaseBody: '# Cairn Preview 0.1.9300\n\n- Real change (#6692)',
-        tag: 'nsh-preview',
+        tag: 'nsh-stable',
       }),
     /mismatch|match/i,
   );
@@ -44,9 +44,9 @@ test('assertReleaseNotesMatch passes when non-empty latest.json notes match GitH
   const result = assertReleaseNotesMatch({
     manifestNotes: `${body.replaceAll('\n', '\r\n')}  `,
     releaseBody: body,
-    tag: 'nsh-preview',
+    tag: 'nsh-stable',
   });
   assert.equal(result.ok, true);
-  assert.equal(result.tag, 'nsh-preview');
+  assert.equal(result.tag, 'nsh-stable');
   assert.ok(result.notesLength > 0);
 });

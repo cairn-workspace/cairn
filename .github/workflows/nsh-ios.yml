@@ -14,7 +14,7 @@ on:
         default: ''
         type: string
       publish_release:
-        description: Attach unsigned IPA to the nsh-preview GitHub Release
+        description: Attach unsigned IPA to the nsh-stable GitHub Release
         required: false
         default: false
         type: boolean

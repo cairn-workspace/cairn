@@ -87,7 +87,7 @@ export function buildAltStoreSource(input, existing = null) {
     ),
   ].slice(0, MAX_SOURCE_VERSIONS);
 
-  const channelTitle = input.channel === 'canary' ? 'Canary' : 'Preview';
+  const channelTitle = input.channel === 'canary' ? 'Canary' : 'Stable';
   return {
     name: `Cairn (${channelTitle})`,
     identifier: `${bundleIdentifier}.${input.channel}`,

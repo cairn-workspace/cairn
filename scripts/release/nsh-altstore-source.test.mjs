@@ -9,10 +9,10 @@ const BASE_INPUT = {
   version: '0.1.9300',
   build: 9300,
   repo: 'cairn-workspace/cairn',
-  channel: 'preview',
+  channel: 'stable',
   bundleIdentifier: 'dev.cairn.nsh',
   ipaUrl:
-    'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9300.ipa',
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9300.ipa',
   ipaSize: 18_432_000,
   ipaSha256: VALID_SHA,
   date: '2026-12-24T09:00:00Z',
@@ -21,10 +21,10 @@ const BASE_INPUT = {
 
 test('builds a valid SideStore/AltStore source manifest with version metadata', () => {
   const source = buildAltStoreSource(BASE_INPUT);
-  assert.equal(source.identifier, 'dev.cairn.nsh.preview');
+  assert.equal(source.identifier, 'dev.cairn.nsh.stable');
   assert.equal(
     source.sourceURL,
-    'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/altstore-source.json',
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/altstore-source.json',
   );
   assert.equal(source.apps.length, 1);
   const app = source.apps[0];
@@ -50,7 +50,7 @@ test('prepends newer release and deduplicates matching version/build from existi
       version: '0.1.9301',
       build: 9301,
       ipaUrl:
-        'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-0.1.9301.ipa',
+        'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-0.1.9301.ipa',
       date: '2026-12-25T09:00:00Z',
       notes: 'Bug fixes',
     },
@@ -67,7 +67,7 @@ test('prepends newer release and deduplicates matching version/build from existi
 });
 
 test('rejects invalid semver, non-HTTPS IPA URL, invalid size, or malformed sha256', () => {
-  assert.throws(() => nshAltStoreSourceUrl({ repo: 'bad', channel: 'preview' }));
+  assert.throws(() => nshAltStoreSourceUrl({ repo: 'bad', channel: 'stable' }));
   assert.throws(() => nshAltStoreSourceUrl({ repo: 'o/r', channel: '../x' }));
   assert.throws(() => buildAltStoreSource({ ...BASE_INPUT, version: '0.1' }));
   assert.throws(() => buildAltStoreSource({ ...BASE_INPUT, ipaUrl: 'http://example.com/a.ipa' }));

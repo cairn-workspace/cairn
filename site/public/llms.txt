@@ -6,9 +6,9 @@
 - Brand disambiguation: Cairn (cairne.org, github.com/cairn-workspace/cairn) is the open-source personal coding-agent harness. It is unrelated to CAIRNE (cairne.eu, the European AI research confederation) and Cairn.info (the academic publishing portal).
 - macOS one-line install: https://cairne.org/install.sh
 - Windows one-line install: https://cairne.org/install.ps1
-- Homebrew Tap (macOS Cask, auto-synced every 6h with `nsh-preview`): https://github.com/cairn-workspace/homebrew-tap
+- Homebrew Tap (macOS Cask, follows `nsh-stable`): https://github.com/cairn-workspace/homebrew-tap
 - Install documentation: https://cairne.org/docs/install/
-- Desktop releases (`nsh-preview`): https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview
+- Desktop releases (`nsh-stable`): https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable
 - Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 24)
 - Source: https://github.com/cairn-workspace/cairn
 - Mobile install guide (agent-readable iPhone SideStore + iloader + LocalDevVPN guide for macOS and Windows): https://cairne.org/docs/install-mobile.md
