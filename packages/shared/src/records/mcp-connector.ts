@@ -216,7 +216,7 @@ export function isPrivateOrLocalHost(hostname: string): boolean {
     hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
   )
     .toLowerCase()
-    .replace(/\.+$/, '');
+    .replace(/(?<!\.)\.+$/, '');
   if (
     isLoopbackHost(bare) ||
     bare.endsWith('.ts.net') ||
