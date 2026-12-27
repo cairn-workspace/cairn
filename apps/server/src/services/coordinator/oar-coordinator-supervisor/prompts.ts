@@ -15,7 +15,6 @@ import {
   COORDINATOR_HELPER_BOUNDARY_NOTE,
   COORDINATOR_PROTOCOL_PROMPT,
   MARKED_SENTENCE_PROMPT,
-  REMINDERS_PROMPT,
   SUGGESTED_REPLIES_PROMPT,
 } from '../../../prompts/coordinator.js';
 import {
@@ -475,7 +474,7 @@ export function defaultAppendSystemPromptLoader(
     if (machinesSection !== '') {
       sections.push(machinesSection);
     }
-    sections.push(REMINDERS_PROMPT, REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
+    sections.push(REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
     sections.push(MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
     if (voiceOverlay !== null) {
       sections.push(voiceOverlay);
