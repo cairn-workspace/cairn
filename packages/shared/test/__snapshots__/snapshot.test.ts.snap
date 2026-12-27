@@ -16275,6 +16275,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
   },
   {
+    "method": "POST",
+    "note": "owner-only per-account manual quota refresh on a specific runner",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh",
+  },
+  {
     "method": "GET",
     "note": "owner-only unified runner account login relay state snapshot",
     "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}",
