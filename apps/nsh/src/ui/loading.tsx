@@ -1,4 +1,4 @@
-import { cleanup, colorScheme, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, untracked, View } from "nsh";
+import { cleanup, colorScheme, createMotion, Easing, effect, Image, platform, reduceMotion, signal, Text, type TextStyle, token, untracked, View } from "nsh";
 import { hasNativeControls, NativeSpinner } from "./native-controls";
 import { SHIMMER_MASK } from "./surface-tokens";
 
@@ -38,10 +38,11 @@ const GLINT_MS = 1500;
 
 export function ShimmerText(props: { children: string; class: string; style?: TextStyle; testID?: string }) {
   const width = signal(0);
+  const staticText = () => reduceMotion() || platform.os === "windows";
   const glint = createMotion({ initial: { translateX: -GLINT } });
   const words = createMotion({ initial: { translateX: GLINT } });
   effect(() => {
-    if (width() === 0 || reduceMotion()) return;
+    if (width() === 0 || staticText()) return;
     const across = GLINT_TRAVEL - GLINT;
     const timing = { duration: GLINT_MS, easing: Easing.linear, iterations: "infinite", frameRate: 30 } as const;
     void glint.play({ ...timing, keyframes: { translateX: [-GLINT, across] } });
@@ -56,7 +57,7 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
       <Text testID={props.testID} class={`${props.class} text-foreground/45`} style={props.style}>
         {props.children}
       </Text>
-      <If when={width() > 0 && !reduceMotion()}>
+      <If when={width() > 0 && !staticText()}>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
