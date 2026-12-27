@@ -1,5 +1,5 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { cleanup, context, effect, keymap, signal, View } from "nsh";
+import { cleanup, context, effect, keymap, signal, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import { hostWindow } from "./host-window";
@@ -420,7 +420,7 @@ export function PopoverWindow(props: PopoverProps) {
       if (!m) return;
       const next = computeOrigin(m, content, height);
       lastPopoverOrigins.set(heightKey, next);
-      cachedOrigin.set(next);
+      if (shouldMovePopup(untracked(cachedOrigin), next)) cachedOrigin.set(next);
     })();
   };
 
@@ -453,7 +453,7 @@ export function PopoverWindow(props: PopoverProps) {
     if (!m || !popup || height === 0) return;
     const next = computeOrigin(m, content, height);
     lastPopoverOrigins.set(heightKey, next);
-    cachedOrigin.set(next);
+    if (shouldMovePopup(untracked(cachedOrigin), next)) cachedOrigin.set(next);
     if (shouldMovePopup(lastAppliedOrigin, next)) {
       lastAppliedOrigin = next;
       popup.setBounds({ origin: next });
@@ -462,14 +462,23 @@ export function PopoverWindow(props: PopoverProps) {
   };
 
   effect(() => {
-    if (!props.open) {
-      placed.set(false);
+    const isOpen = props.open;
+    const fixedH = props.fixedHeight;
+    if (!isOpen) {
       lastAppliedOrigin = undefined;
+      if (untracked(placed)) queueMicrotask(() => { if (!props.open) placed.set(false); });
     } else {
-      const knownH = props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;
-      if (knownH > 0 && contentHeight() === 0) contentHeight.set(knownH);
-      const knownOrigin = cachedOrigin() ?? lastPopoverOrigins.get(heightKey);
-      if (knownOrigin && knownH > 0) placed.set(true);
+      const knownH = fixedH ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;
+      const needHeight = knownH > 0 && untracked(contentHeight) === 0;
+      const knownOrigin = untracked(cachedOrigin) ?? lastPopoverOrigins.get(heightKey);
+      const needPlaced = Boolean(knownOrigin && knownH > 0 && !untracked(placed));
+      if (needHeight || needPlaced) {
+        queueMicrotask(() => {
+          if (!props.open) return;
+          if (needHeight && untracked(contentHeight) === 0) contentHeight.set(knownH);
+          if (needPlaced) placed.set(true);
+        });
+      }
       void place();
     }
   });

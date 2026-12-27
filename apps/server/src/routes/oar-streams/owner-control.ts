@@ -198,33 +198,9 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
           applied: 'next_turn' as const,
         });
       }
-      let applied: 'now' | 'next_turn' = 'next_turn';
-      if (body.model !== null) {
-        const row = sessionRow(ctx, sessionId);
-        if (
-          (row?.status === 'active' || row?.status === 'warm_idle') &&
-          row.machineId &&
-          ctx.machineHub.isConnected(row.machineId)
-        ) {
-          const live = await dispatchOarWorkerControlWithResult(
-            ctx,
-            sessionId,
-            {
-              action: 'configure',
-              model: body.model.modelId,
-              ...(body.model.thinkingLevel !== undefined
-                ? { effort: body.model.thinkingLevel }
-                : {}),
-            },
-            5_000,
-          ).catch(() => null);
-          if (live?.ok) applied = 'now';
-        }
-      }
       return c.json({
         ...switched.model,
-        ...(applied === 'now' ? { fromNextTurn: false } : {}),
-        applied,
+        applied: 'next_turn' as const,
       });
     })
 
