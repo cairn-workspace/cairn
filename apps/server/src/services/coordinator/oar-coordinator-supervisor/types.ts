@@ -113,6 +113,8 @@ export interface OarCoordinatorSupervisorDeps {
   readonly shadowCompactionTimeoutMs?: number;
   readonly askUserParkMs?: number;
   readonly spuriousInterruptAbortRetryDelayMs?: number;
+  readonly busyPromptRetryBudgetMs?: number;
+  readonly busyPromptRetryDelayMs?: number;
   readonly logger?: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'info'>>;
   readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
   readonly mcpPorts?: Pick<
