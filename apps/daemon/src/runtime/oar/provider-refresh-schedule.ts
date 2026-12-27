@@ -1,6 +1,28 @@
 import type { OarRuntimeInventoryEntry } from '@cairn/shared';
 import type { ProviderCatalogCache } from './provider-catalog-cache.js';
 
+export const DEFAULT_PROBE_CONCURRENCY = 2;
+
+export async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const limit = Math.max(1, Math.floor(concurrency));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index] as T);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export function formatProbeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -241,6 +263,24 @@ export interface ProviderDiscoveryState {
     ) => Promise<T | undefined>;
     readonly formatError: (error: unknown) => string;
   }): Promise<void> | undefined;
+  retryRuntimes(
+    runtimeIds: readonly string[],
+    input: {
+      readonly probeOneRuntime: (
+        runtimeId: string,
+      ) => Promise<OarRuntimeInventoryEntry | undefined>;
+      readonly timeoutMs: number;
+      readonly signal?: AbortSignal;
+      readonly recordSpawn: () => void;
+      readonly withTimeout: <T>(
+        run: (signal: AbortSignal) => Promise<T>,
+        timeoutMs: number,
+        parentSignal?: AbortSignal,
+        onError?: (error: unknown) => void,
+      ) => Promise<T | undefined>;
+      readonly formatError: (error: unknown) => string;
+    },
+  ): Promise<void>;
   stop(): void;
 }
 
@@ -317,19 +357,17 @@ export function createProviderDiscoveryState(
       if (!input.forceRefresh && invalidated.length > 0 && input.probeOneRuntime !== undefined) {
         const probeOne = input.probeOneRuntime;
         input.recordSpawn();
-        return Promise.all(
-          invalidated.map((id) =>
-            input
-              .withTimeout(
-                () => probeOne(id),
-                input.timeoutMs,
-                input.signal,
-                (error) => options.log(`presence ${id} probe failed: ${input.formatError(error)}`),
-              )
-              .then((entry) => {
-                if (entry !== undefined) applySingle(entry);
-              }),
-          ),
+        return runWithConcurrency(invalidated, DEFAULT_PROBE_CONCURRENCY, (id) =>
+          input
+            .withTimeout(
+              () => probeOne(id),
+              input.timeoutMs,
+              input.signal,
+              (error) => options.log(`presence ${id} probe failed: ${input.formatError(error)}`),
+            )
+            .then((entry) => {
+              if (entry !== undefined) applySingle(entry);
+            }),
         ).then(() => {});
       }
       if (!input.forceRefresh && skipInitial) return undefined;
@@ -345,6 +383,23 @@ export function createProviderDiscoveryState(
         .then((next) => {
           if (next !== undefined && next.length > 0) applyInventory(next);
         });
+    },
+    retryRuntimes(runtimeIds, input) {
+      if (runtimeIds.length === 0 || input.signal?.aborted) return Promise.resolve();
+      const uniqueIds = [...new Set(runtimeIds)];
+      return runWithConcurrency(uniqueIds, DEFAULT_PROBE_CONCURRENCY, (id) => {
+        input.recordSpawn();
+        return input
+          .withTimeout(
+            () => input.probeOneRuntime(id),
+            input.timeoutMs,
+            input.signal,
+            (error) => options.log(`presence ${id} retry failed: ${input.formatError(error)}`),
+          )
+          .then((entry) => {
+            if (entry !== undefined) applySingle(entry);
+          });
+      }).then(() => {});
     },
     stop: () => schedule?.stop(),
   };

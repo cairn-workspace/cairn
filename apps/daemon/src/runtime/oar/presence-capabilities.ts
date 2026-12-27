@@ -33,7 +33,9 @@ import {
 import { computeBinaryFingerprint, type ProviderCatalogCache } from './provider-catalog-cache.js';
 import {
   createProviderDiscoveryState,
+  DEFAULT_PROBE_CONCURRENCY,
   formatProbeError as formatError,
+  runWithConcurrency,
   withAbortableProbeTimeout as withAbortableTimeout,
 } from './provider-refresh-schedule.js';
 import {
@@ -92,19 +94,38 @@ export interface OarPresenceCapabilitiesOptions {
   readonly log?: (line: string) => void;
 }
 
+function isUnsupportedAuthReason(reason: string | undefined): boolean {
+  return reason !== undefined && /\bunsupported\b/i.test(reason);
+}
+
+function isRuntimeEntryIncomplete(e: OarRuntimeInventoryEntry): boolean {
+  return (
+    e.installState === 'failed' ||
+    (e.installState === 'available' &&
+      ((e.authState === 'unknown' && !isUnsupportedAuthReason(e.reason)) ||
+        (e.authState === 'logged_in' &&
+          e.models === undefined &&
+          !(isAccountVendor(e.runtime) && isRunnerOnlyAccountVendor(e.runtime)))))
+  );
+}
+
+function isDevinIncomplete(value: OarPresenceCapabilities): boolean {
+  if (value.devin?.installed !== true || value.devin.models !== undefined) return false;
+  const devinEntry = value.runtimes?.find((e) => e.runtime === 'devin');
+  if (
+    devinEntry !== undefined &&
+    (devinEntry.authState === 'logged_out' || devinEntry.installState !== 'available')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
   const agy = value.antigravity;
   if (agy?.installed === true && agy.authenticated === undefined) return true;
-  if (value.devin?.installed === true && value.devin.models === undefined) return true;
-  return (value.runtimes ?? []).some(
-    (e) =>
-      e.installState === 'failed' ||
-      (e.installState === 'available' &&
-        (e.authState === 'unknown' ||
-          (e.authState === 'logged_in' &&
-            e.models === undefined &&
-            !(isAccountVendor(e.runtime) && isRunnerOnlyAccountVendor(e.runtime))))),
-  );
+  if (isDevinIncomplete(value)) return true;
+  return (value.runtimes ?? []).some(isRuntimeEntryIncomplete);
 }
 
 export type OarPresenceCapabilitiesCollector = (() => Promise<OarPresenceCapabilities>) & {
@@ -533,20 +554,18 @@ async function probeInstalledSkills(
     readonly runtime: Pick<Runtime, 'id' | 'skills'>;
     readonly installation: AvailableInstallation;
   }> = [];
-  await Promise.all(
-    runtimes.map(async (runtime) => {
-      const getInstall = runtime.installation;
-      if (typeof runtime.skills !== 'function' || typeof getInstall !== 'function') return;
-      const inst = await withAbortableTimeout(
-        async () => await getInstall(),
-        ctx.timeoutMs,
-        ctx.signal,
-      );
-      if (inst && typeof inst === 'object' && 'kind' in inst && inst.kind === 'available') {
-        targets.push({ runtime, installation: inst as AvailableInstallation });
-      }
-    }),
-  );
+  await runWithConcurrency(runtimes, DEFAULT_PROBE_CONCURRENCY, async (runtime) => {
+    const getInstall = runtime.installation;
+    if (typeof runtime.skills !== 'function' || typeof getInstall !== 'function') return;
+    const inst = await withAbortableTimeout(
+      async () => await getInstall(),
+      ctx.timeoutMs,
+      ctx.signal,
+    );
+    if (inst && typeof inst === 'object' && 'kind' in inst && inst.kind === 'available') {
+      targets.push({ runtime, installation: inst as AvailableInstallation });
+    }
+  });
   if (targets.length === 0) return [];
   const discovered = await withAbortableTimeout(
     async () => await discoverRuntimeSkills(targets, { timeoutMs: ctx.timeoutMs }),
@@ -724,6 +743,81 @@ export function createOarPresenceCapabilitiesCollector(
     refreshTimer.unref?.();
   };
 
+  const retryIncompleteTargets = async (latest: OarPresenceCapabilities): Promise<void> => {
+    if (signal?.aborted || cached === undefined) return;
+    const retryAgy =
+      latest.antigravity?.installed === true && latest.antigravity.authenticated === undefined;
+    const retryDevin = isDevinIncomplete(latest);
+    const incompleteIds = (latest.runtimes ?? [])
+      .filter(isRuntimeEntryIncomplete)
+      .map((e) => e.runtime);
+    if (!retryAgy && !retryDevin && incompleteIds.length === 0) return;
+
+    const retryCtx: ProbeCtx = {
+      timeoutMs: probeTimeoutMs,
+      recordSpawn,
+      log,
+      ...(signal !== undefined ? { signal } : {}),
+      forceRefresh: true,
+      ...(options.envForRuntime !== undefined ? { envForRuntime: options.envForRuntime } : {}),
+      ...(options.catalogCache !== undefined ? { catalogCache: options.catalogCache } : {}),
+    };
+
+    const tasks: Promise<void>[] = [];
+    let nextAgy: AntigravityReport | undefined;
+    let nextDevin: DevinReport | undefined;
+
+    if (retryAgy) {
+      tasks.push(
+        probeAntigravity(antigravityRt, retryCtx).then((report) => {
+          nextAgy = report;
+        }),
+      );
+    }
+    if (retryDevin) {
+      tasks.push(
+        probeDevin(devinRt, retryCtx).then((report) => {
+          nextDevin = report;
+        }),
+      );
+    }
+    if (incompleteIds.length > 0) {
+      if (options.probeOneRuntime !== undefined) {
+        const task = discovery.retryRuntimes(incompleteIds, {
+          probeOneRuntime: options.probeOneRuntime,
+          timeoutMs: probeTimeoutMs,
+          ...(signal ? { signal } : {}),
+          recordSpawn,
+          withTimeout: withAbortableTimeout,
+          formatError,
+        });
+        runtimesInFlight = task.finally(() => {
+          runtimesInFlight = undefined;
+        });
+        tasks.push(runtimesInFlight);
+      } else {
+        startRuntimesProbe(true);
+        if (runtimesInFlight !== undefined) tasks.push(runtimesInFlight);
+      }
+    }
+
+    await Promise.all(tasks);
+    if (signal?.aborted || cached === undefined) return;
+    cached = {
+      value: {
+        ...cached.value,
+        ...(nextAgy !== undefined ? { antigravity: nextAgy } : {}),
+        ...(nextDevin !== undefined ? { devin: nextDevin } : {}),
+        ...(cachedRuntimes !== undefined && cachedRuntimes.length > 0
+          ? { runtimes: cachedRuntimes }
+          : {}),
+        probeSpawnsLastHour: countProbeSpawnsLastHour(),
+      },
+      expiresAt: nextExpiresAt(),
+    };
+    void scheduleIncompleteRetry();
+  };
+
   const scheduleIncompleteRetry = async (): Promise<void> => {
     await runtimesInFlight;
     if (signal?.aborted || cached === undefined) return;
@@ -741,7 +835,7 @@ export function createOarPresenceCapabilitiesCollector(
     if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
     incompleteRetryTimer = setTimeout(() => {
       incompleteRetryTimer = undefined;
-      if (!signal?.aborted) void startProbe(true);
+      if (!signal?.aborted) void retryIncompleteTargets(latest);
     }, delayMs);
     incompleteRetryTimer.unref?.();
   };

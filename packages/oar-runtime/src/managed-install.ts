@@ -242,6 +242,7 @@ export interface ManagedRuntimeRegistryOverrides {
 
 export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
   readonly timeoutMs?: number;
+  readonly concurrency?: number;
   readonly now?: () => number;
   readonly includeModels?: boolean;
   readonly forceRefresh?: boolean;
@@ -537,11 +538,35 @@ export async function probeManagedRuntime(
   };
 }
 
+const DEFAULT_RUNTIME_PROBE_CONCURRENCY = 2;
+
+async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const limit = Math.max(1, Math.floor(concurrency));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index] as T);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export async function probeAllManagedRuntimes(
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry[]> {
-  return Promise.all(
-    MANAGED_INSTALL_RUNTIME_IDS.map((runtime) => probeManagedRuntime(runtime, opts)),
+  return runWithConcurrency(
+    MANAGED_INSTALL_RUNTIME_IDS,
+    opts?.concurrency ?? DEFAULT_RUNTIME_PROBE_CONCURRENCY,
+    (runtime) => probeManagedRuntime(runtime, opts),
   );
 }
 
