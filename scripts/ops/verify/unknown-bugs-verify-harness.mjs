@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -12,6 +12,7 @@ import {
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnOwned } from '../../testing/owned-process.mjs';
 import { enrollVerifyMachine } from '../../testing/verify-cairn/scripts/enroll-machine.mjs';
 import { probeHostDiskFree } from './agent-passage.mjs';
 import {
@@ -120,9 +121,9 @@ export async function startEphemeralVerifyStack({
 
   const spawnServer = async (extraEnv = {}) => {
     const serverFd = openSync(serverLogPath, 'a');
-    serverChild = spawn('pnpm', ['exec', 'tsx', 'src/index.ts'], {
+    serverChild = spawnOwned('pnpm', ['exec', 'tsx', 'src/index.ts'], {
       cwd: join(repoRoot, 'apps', 'server'),
-      detached: true,
+      name: 'unknown-bugs-verify-server',
       stdio: ['ignore', serverFd, serverFd],
       env: {
         ...cleanProxyEnv(process.env),
@@ -135,7 +136,7 @@ export async function startEphemeralVerifyStack({
         ...envOverrides,
         ...extraEnv,
       },
-    });
+    }).child;
     await waitForHttp(`${apiBase}/api/user/me`, timeoutMs, () => serverChild.exitCode !== null);
   };
 

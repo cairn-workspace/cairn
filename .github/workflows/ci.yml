@@ -173,7 +173,15 @@ jobs:
       - name: API route single-source ratchet gate
         run: node --test scripts/gates/api-route-ssot-ratchet.test.mjs
       - name: Every API route has a caller
-        run: node --test scripts/gates/api-route-caller-gate.test.mjs
+        run: |
+          node scripts/gates/api-route-caller-gate.mjs
+          node --test scripts/gates/api-route-caller-gate.test.mjs
+      - name: Architecture doc sync gate
+        run: |
+          node scripts/gates/arch-doc-sync-gate.mjs
+          node --test scripts/gates/arch-doc-sync-gate.test.mjs
+      - name: README hero locale gate
+        run: node --test scripts/gates/readme-hero-locale.test.mjs
       - name: Eval Cairn-CLI-only gate
         if: needs.changes.outputs.eval-overfit == 'true'
         run: node --test scripts/gates/eval-cli-only-gate.test.mjs
@@ -210,6 +218,20 @@ jobs:
             jq -r '.body // ""' "$RUNNER_TEMP/pull.json"
             echo "$end"
           } >> "$GITHUB_OUTPUT"
+      - name: Unicode text matching gate
+        run: node scripts/gates/unicode-text-matching-gate.mjs
+      - name: Spawn ownership gate
+        run: node --test scripts/testing/spawn-ownership.test.mjs
+      - name: Migration main gate
+        run: node scripts/gates/migration-main-gate.mjs
+      - name: Feature map gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: node scripts/gates/feature-map-gate.mjs
+      - name: Integration spec parse gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm spec:parse
+      - name: Site, workflow, and native client metadata gates
+        run: node --test scripts/gates/mobile-install-guide.test.mjs scripts/gates/nsh-feature-map.test.mjs scripts/gates/nsh-ssot-drift.test.mjs scripts/gates/nsh-window-title-bar-gate.test.mjs scripts/gates/site-config-gate.test.mjs scripts/gates/workflow-concurrency.test.mjs scripts/gates/workflow-scalars.test.mjs
       - name: Native client visual evidence gate
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.native-client == 'true'
         env:
@@ -346,8 +368,7 @@ jobs:
         if: needs.changes.outputs.has-code != 'false'
         run: |
           pnpm --filter @xiechimon/cairn db:generate
-          git add -N apps/server/drizzle
-          git diff --exit-code apps/server/drizzle
+          node scripts/gates/drizzle-drift-gate.mjs
 
   ops-tests:
     needs: changes
@@ -374,7 +395,9 @@ jobs:
       - name: Production operations tests
         run: node --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/issue-fields-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/tla-state-machine-gate.test.mjs scripts/gates/red-on-parent-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/eval-overfit-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-retired-web-client-gate.test.mjs scripts/gates/nsh-ui-ssot-gate.test.mjs scripts/gates/workflow-silent-skip-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/issue-fields-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/tla-state-machine-gate.test.mjs scripts/gates/red-on-parent-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/eval-overfit-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-retired-web-client-gate.test.mjs scripts/gates/nsh-ui-ssot-gate.test.mjs scripts/gates/workflow-silent-skip-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/gates/feature-map-gate.test.mjs scripts/gates/migration-main-gate.test.mjs scripts/gates/unicode-text-matching-gate.test.mjs scripts/testing/clock-skew.test.mjs scripts/testing/install-nsh.test.mjs scripts/testing/install-ps1.test.mjs scripts/testing/install-sh.test.mjs scripts/testing/nsh-automation-ledger.test.mjs scripts/testing/nsh-first-ten-minutes.test.mjs scripts/testing/nsh-window-title-bar.test.mjs scripts/testing/scrub-git-env.test.mjs scripts/testing/temp-environment.test.mjs scripts/testing/test-temp-run-runners.test.mjs scripts/testing/test-temp-run.test.mjs scripts/testing/test-tmpdir.test.mjs scripts/testing/verify-stack-isolation.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+      - name: Native client updater mirror tests
+        run: pnpm exec tsx --test scripts/testing/nsh-update-mirror.test.mjs
 
   vitest-light:
     needs: changes

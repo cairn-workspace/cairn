@@ -6,7 +6,8 @@ const SPAN_LIMIT = 10 * SECOND;
 const CUT_SEARCH = 5 * SECOND;
 const WINDOW = Math.round(SECOND * 0.2);
 const SILENCE_RMS = 0.0025;
-const WORD = /[A-Za-z0-9]/;
+const WORD = /[\p{Script=Latin}\p{Nd}]/u;
+const LATIN_END = /[\p{Script=Latin}\p{Nd}.,!?;:]/u;
 
 export type DecodeSpeech = (samples: Float32Array<ArrayBuffer>) => Promise<string>;
 
@@ -40,7 +41,7 @@ export function quietestCut(samples: Float32Array): number {
 export function joinSpeech(head: string, tail: string): string {
   if (head === '' || tail === '') return head + tail;
   const last = head.at(-1) ?? '';
-  const latin = /[A-Za-z0-9.,!?;:]/.test(last) && WORD.test(tail[0] ?? '');
+  const latin = LATIN_END.test(last) && WORD.test(tail[0] ?? '');
   return latin ? `${head} ${tail}` : head + tail;
 }
 

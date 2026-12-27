@@ -48,5 +48,6 @@ describe('rolling transcript', () => {
     expect(cut).toBeLessThanOrEqual(8);
     expect(joinSpeech('Run it.', 'Then stop')).toBe('Run it. Then stop');
     expect(joinSpeech('先跑测试。', '再合并')).toBe('先跑测试。再合并');
+    expect(joinSpeech('café', 'über')).toBe('café über');
   });
 });
