@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import {
   CANARY_UPDATE_CHECK_INTERVAL_MS,
+  channelRunsHere,
   compareUpdateVersions,
   createAppUpdateController,
   DEFAULT_UPDATE_CHECK_INTERVAL_MS,
@@ -13,14 +14,12 @@ import {
   parseReleaseNotesLines,
   parseStructuredReleaseNotes,
   RELEASE_CANARY_URL,
-  RELEASE_PREVIEW_URL,
   RELEASE_STABLE_URL,
   RELEASES_API_URL,
+  releaseChannelOf,
   releasePageUrlForChannel,
   resolveAppUpdateCheckIntervalMs,
   resolveLocalizedReleaseNotes,
-  resolveReleaseChannelLabel,
-  resolveReleasePageUrl,
   type AppUpdateApi,
   type AppUpdateState,
 } from "../src/lib/app-update";
@@ -190,13 +189,59 @@ test("a second check while one is running does nothing", async () => {
   expect(checks).toBe(1);
 });
 
-test("release channel label and URL follow updater manifest URL", () => {
-  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe("Canary");
-  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe(RELEASE_CANARY_URL);
-  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe("Preview");
-  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe(RELEASE_PREVIEW_URL);
-  expect(resolveReleaseChannelLabel(null)).toBe("Preview");
-  expect(resolveReleasePageUrl(undefined)).toBe(RELEASE_PREVIEW_URL);
+test("a build belongs to the channel its feed names, and to Stable without one", () => {
+  expect(releaseChannelOf("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe("canary");
+  expect(releaseChannelOf("https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json")).toBe("stable");
+  expect(releaseChannelOf(null)).toBe("stable");
+});
+
+test("Canary is not offered on an Intel Mac, which it is not built for", () => {
+  expect(channelRunsHere("canary", "macos", "x86_64")).toBe(false);
+  expect(channelRunsHere("stable", "macos", "x86_64")).toBe(true);
+  expect(channelRunsHere("canary", "macos", "aarch64")).toBe(true);
+  expect(channelRunsHere("canary", "windows", "x86_64")).toBe(true);
+});
+
+test("changing channel during a download drops it and checks the new channel", async () => {
+  let channel = "canary";
+  let downloading = false;
+  const { controller, calls } = harness({
+    check: async () => (channel === "canary" ? { version: "1.3.0", canInstall: true } : null),
+    download: (_onProgress, signal) =>
+      new Promise<void>((_resolve, reject) => {
+        downloading = true;
+        signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+      }),
+  });
+  const running = controller.check();
+  while (!downloading) await new Promise((resolve) => setTimeout(resolve, 0));
+  channel = "stable";
+  await controller.checkNewSource();
+  await running;
+  expect(controller.state()).toEqual(IDLE_APP_UPDATE);
+  expect(calls.quit).toBe(0);
+});
+
+test("changing channel while the old one is being asked never downloads its answer", async () => {
+  let channel = "canary";
+  let answer = () => {};
+  const asked: string[] = [];
+  const { controller, calls } = harness({
+    check: async () => {
+      const from = channel;
+      asked.push(from);
+      if (from === "canary") await new Promise<void>((resolve) => { answer = resolve; });
+      return from === "canary" ? { version: "1.3.0", canInstall: true } : null;
+    },
+  });
+  const running = controller.check();
+  channel = "stable";
+  await controller.checkNewSource();
+  answer();
+  await running;
+  expect(asked).toEqual(["canary", "stable"]);
+  expect(calls.download).toBe(0);
+  expect(controller.state()).toEqual(IDLE_APP_UPDATE);
 });
 
 test("parseReleaseNotesLines strips bullet prefixes and blank lines", () => {
@@ -269,18 +314,18 @@ test("parseStructuredReleaseNotes parses topic prefixes, Improvements/Fixes, and
   expect(formatReleaseNoteItemMarkdown(sections[1]!.items[0]!)).toBe("**Updater:** Show download progress in toast #6572");
 });
 
-test("fetchAllChannelReleases classifies preview, canary, and stable releases and ignores drafts/artifacts", async () => {
+test("fetchAllChannelReleases keeps Stable and Canary and ignores drafts and everything else", async () => {
   const fetcher = async () =>
     new Response(
       JSON.stringify([
         {
-          tag_name: "nsh-preview",
-          name: "Cairn Native preview (0.1.9410)",
+          tag_name: "nsh-stable",
+          name: "Cairn Native stable (0.1.9410)",
           prerelease: true,
           draft: false,
           published_at: "2026-12-22T18:18:30Z",
-          body: "# Cairn Preview 0.1.9410\n\n### New\n- preview feature (#10)",
-          html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview",
+          body: "# Cairn Stable 0.1.9410\n\n### New\n- stable feature (#10)",
+          html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable",
         },
         {
           tag_name: "nsh-canary",
@@ -290,15 +335,6 @@ test("fetchAllChannelReleases classifies preview, canary, and stable releases an
           published_at: "2026-12-23T12:46:41Z",
           body: "# Cairn Canary 0.1.9414\n\n### Fixed\n- canary fix (#11)",
           html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary",
-        },
-        {
-          tag_name: "v1.0.0",
-          name: "Cairn 1.0.0",
-          prerelease: false,
-          draft: false,
-          published_at: "2026-12-25T00:00:00Z",
-          body: "### Highlights\n- first stable release",
-          html_url: "https://github.com/cairn-workspace/cairn/releases/tag/v1.0.0",
         },
         {
           tag_name: "v1.1.0",
@@ -320,10 +356,8 @@ test("fetchAllChannelReleases classifies preview, canary, and stable releases an
 
   const res = await fetchAllChannelReleases(fetcher as typeof fetch);
   expect(res.usedFallback).toBe(false);
-  expect(res.releases.preview.map((r) => r.version)).toEqual(["0.1.9410"]);
   expect(res.releases.canary.map((r) => r.version)).toEqual(["0.1.9414"]);
-  expect(res.releases.stable.map((r) => r.version)).toEqual(["1.0.0"]);
-  expect(releasePageUrlForChannel("preview")).toBe(RELEASE_PREVIEW_URL);
+  expect(res.releases.stable.map((r) => r.version)).toEqual(["0.1.9410"]);
   expect(releasePageUrlForChannel("canary")).toBe(RELEASE_CANARY_URL);
   expect(releasePageUrlForChannel("stable")).toBe(RELEASE_STABLE_URL);
 });
@@ -331,14 +365,14 @@ test("fetchAllChannelReleases classifies preview, canary, and stable releases an
 test("fetchAllChannelReleases falls back to local updatedMeta or latest.json when GitHub API fails", async () => {
   const failingLocal = async () => new Response("rate limited", { status: 403 });
   const localRes = await fetchAllChannelReleases(failingLocal as typeof fetch, {
-    channel: "preview",
+    channel: "stable",
     version: "0.1.9400",
     notes: "### Fixed\n- offline note",
   });
   expect(localRes.usedFallback).toBe(true);
-  expect(localRes.releases.preview[0]?.version).toBe("0.1.9400");
-  expect(localRes.releases.preview[0]?.notes).toContain("offline note");
-  expect(localRes.releases.stable).toEqual([]);
+  expect(localRes.releases.stable[0]?.version).toBe("0.1.9400");
+  expect(localRes.releases.stable[0]?.notes).toContain("offline note");
+  expect(localRes.releases.canary).toEqual([]);
 
   const manifestFetcher = async (input: string | URL) => {
     const url = String(input);
@@ -366,20 +400,20 @@ test("resolveLocalizedReleaseNotes selects notesZh for zh-CN, falls back to note
 });
 
 test("fetchReleaseNotesBundleForVersion and fetchAllChannelReleases hydrate optional notesZh from latest.json", async () => {
-  const manifestUrl = "https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json";
+  const manifestUrl = "https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json";
   const fetcher = async (input: string | URL) => {
     const url = String(input);
     if (url === RELEASES_API_URL) {
       return new Response(
         JSON.stringify([
           {
-            tag_name: "nsh-preview",
-            name: "Cairn Native preview (0.1.9430)",
+            tag_name: "nsh-stable",
+            name: "Cairn Native stable (0.1.9430)",
             prerelease: true,
             draft: false,
             published_at: "2026-12-25T00:00:00Z",
-            body: "# Cairn Preview 0.1.9430\n\n### New\n- Bilingual release notes (#6886)",
-            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview",
+            body: "# Cairn Stable 0.1.9430\n\n### New\n- Bilingual release notes (#6886)",
+            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable",
           },
         ]),
         { status: 200 },
@@ -389,8 +423,8 @@ test("fetchReleaseNotesBundleForVersion and fetchAllChannelReleases hydrate opti
       return new Response(
         JSON.stringify({
           version: "0.1.9430",
-          notes: "# Cairn Preview 0.1.9430\n\n### New\n- Bilingual release notes (#6886)",
-          notesZh: "# Cairn Preview 0.1.9430\n\n### New\n- 双语更新日志 (#6886)",
+          notes: "# Cairn Stable 0.1.9430\n\n### New\n- Bilingual release notes (#6886)",
+          notesZh: "# Cairn Stable 0.1.9430\n\n### New\n- 双语更新日志 (#6886)",
         }),
         { status: 200 },
       );
@@ -403,12 +437,12 @@ test("fetchReleaseNotesBundleForVersion and fetchAllChannelReleases hydrate opti
   expect(bundle?.notesZh).toContain("双语更新日志");
 
   const releases = await fetchAllChannelReleases(fetcher as typeof fetch, {
-    channel: "preview",
+    channel: "stable",
     manifestUrls: [manifestUrl],
   });
   expect(releases.usedFallback).toBe(false);
-  expect(releases.releases.preview[0]?.notes).toContain("Bilingual release notes");
-  expect(releases.releases.preview[0]?.notesZh).toContain("双语更新日志");
+  expect(releases.releases.stable[0]?.notes).toContain("Bilingual release notes");
+  expect(releases.releases.stable[0]?.notesZh).toContain("双语更新日志");
 });
 
 test("relaunch peeks latest manifest and upgrades to newer release in a single click", async () => {
@@ -619,14 +653,13 @@ test("check while ready ignores older versions from a stale mirror", async () =>
   expect(calls.download).toBe(1);
 });
 
-test("resolveAppUpdateCheckIntervalMs polls Canary every 15m and Preview/Stable every 60m", () => {
-  expect(resolveAppUpdateCheckIntervalMs("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe(
+test("resolveAppUpdateCheckIntervalMs polls Canary every 15m and Stable every 60m", () => {
+  expect(resolveAppUpdateCheckIntervalMs("canary")).toBe(
     CANARY_UPDATE_CHECK_INTERVAL_MS,
   );
-  expect(resolveAppUpdateCheckIntervalMs("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe(
+  expect(resolveAppUpdateCheckIntervalMs("stable")).toBe(
     DEFAULT_UPDATE_CHECK_INTERVAL_MS,
   );
-  expect(resolveAppUpdateCheckIntervalMs(null)).toBe(DEFAULT_UPDATE_CHECK_INTERVAL_MS);
   expect(CANARY_UPDATE_CHECK_INTERVAL_MS).toBe(15 * 60 * 1000);
   expect(DEFAULT_UPDATE_CHECK_INTERVAL_MS).toBe(60 * 60 * 1000);
 });

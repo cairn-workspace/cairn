@@ -58,14 +58,15 @@ export {
   fetchAllChannelReleases,
   nonEmptyNotes,
   RELEASE_CANARY_URL,
-  RELEASE_PREVIEW_URL,
+  RELEASE_CHANNELS,
+  RELEASE_CHANNEL_LABELS,
   RELEASE_STABLE_URL,
   RELEASES_API_URL,
   type ReleaseChannelId,
   releasePageUrlForChannel,
   resolveLocalizedReleaseNotes,
 } from "./changelog-releases";
-import { nonEmptyNotes, RELEASE_CANARY_URL, RELEASE_PREVIEW_URL } from "./changelog-releases";
+import { manifestChannelFromUrl, nonEmptyNotes, type ReleaseChannelId } from "./changelog-releases";
 import { compareSemverVersions } from "./onboarding-update-policy";
 import { t } from "../i18n";
 
@@ -73,24 +74,22 @@ export const DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS = 3_000;
 export const CANARY_UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
-export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Preview" {
-  return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Preview";
+export function releaseChannelOf(updaterUrl?: string | null): ReleaseChannelId {
+  return (updaterUrl && manifestChannelFromUrl(updaterUrl)) || "stable";
 }
 
-export function resolveAppUpdateCheckIntervalMs(updaterUrl?: string | null): number {
-  return resolveReleaseChannelLabel(updaterUrl) === "Canary"
-    ? CANARY_UPDATE_CHECK_INTERVAL_MS
-    : DEFAULT_UPDATE_CHECK_INTERVAL_MS;
+export function resolveAppUpdateCheckIntervalMs(channel: ReleaseChannelId): number {
+  return channel === "canary" ? CANARY_UPDATE_CHECK_INTERVAL_MS : DEFAULT_UPDATE_CHECK_INTERVAL_MS;
+}
+
+export function channelRunsHere(channel: ReleaseChannelId, os: string, arch: string): boolean {
+  return channel === "stable" || !(os === "macos" && arch === "x86_64");
 }
 
 export function compareUpdateVersions(a: string, b: string): number {
   const cmp = compareSemverVersions(a, b);
   if (cmp !== null) return cmp;
   return a === b ? 0 : 1;
-}
-
-export function resolveReleasePageUrl(updaterUrl?: string | null): string {
-  return resolveReleaseChannelLabel(updaterUrl) === "Canary" ? RELEASE_CANARY_URL : RELEASE_PREVIEW_URL;
 }
 
 export type ReleaseNoteKind = "highlights" | "new" | "improved" | "fixed" | "other";
@@ -376,6 +375,7 @@ export function createAppUpdateController(
   let state = IDLE_APP_UPDATE;
   let busy = false;
   let download: AbortController | null = null;
+  let sourceChanged = false;
 
   const set = (patch: Partial<AppUpdateState>) => {
     state = { ...state, ...patch };
@@ -438,14 +438,12 @@ export function createAppUpdateController(
     }
   }
 
-  async function check(): Promise<void> {
-    if (busy) return;
-    busy = true;
+  async function checkOnce(): Promise<void> {
     const waiting = state.phase === "ready" ? state.version : null;
     if (!waiting) set({ phase: "checking", error: null, progress: null });
     try {
       const found = await api.check();
-      if (!found || !found.canInstall) {
+      if (sourceChanged || !found || !found.canInstall) {
         clear();
         return;
       }
@@ -453,9 +451,23 @@ export function createAppUpdateController(
       await downloadAndStage(found);
     } catch (err) {
       if (!waiting || state.phase !== "ready") set({ phase: "failed", error: errorText(err) });
-    } finally {
-      busy = false;
     }
+  }
+
+  async function check(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    do {
+      sourceChanged = false;
+      await checkOnce();
+    } while (sourceChanged);
+    busy = false;
+  }
+
+  async function checkNewSource(): Promise<void> {
+    if (!busy) return check();
+    sourceChanged = true;
+    download?.abort();
   }
 
   async function relaunch(): Promise<void> {
@@ -507,7 +519,7 @@ export function createAppUpdateController(
     download?.abort();
   }
 
-  return { state: () => state, check, relaunch, cancel };
+  return { state: () => state, check, checkNewSource, relaunch, cancel };
 }
 
 export interface UpdaterSourceSpec {
@@ -537,26 +549,11 @@ function labelForUpdaterUrl(url: string): string {
   }
 }
 
-export function resolveOrderedUpdaterSources(config?: UpdaterConfigLike | null): UpdaterSourceSpec[] {
-  const sources: UpdaterSourceSpec[] = [];
-  const mirrorUrl = typeof config?.channels?.mirror === "string" ? config.channels.mirror.trim() : "";
-  if (mirrorUrl) {
-    sources.push({
-      id: "mirror",
-      channel: "mirror",
-      label: labelForUpdaterUrl(mirrorUrl),
-      url: mirrorUrl,
-    });
-  }
-  const primaryUrl = typeof config?.url === "string" ? config.url.trim() : "";
-  if (primaryUrl) {
-    sources.push({
-      id: "github",
-      label: labelForUpdaterUrl(primaryUrl),
-      url: primaryUrl,
-    });
-  }
-  return sources;
+export function updaterSourcesOf(channel: ReleaseChannelId, config?: UpdaterConfigLike | null): UpdaterSourceSpec[] {
+  return [`${channel}-mirror`, channel].flatMap((name) => {
+    const url = config?.channels?.[name]?.trim();
+    return url ? [{ id: name, channel: name, label: labelForUpdaterUrl(url), url }] : [];
+  });
 }
 
 export function isSignatureVerificationError(err: unknown): boolean {

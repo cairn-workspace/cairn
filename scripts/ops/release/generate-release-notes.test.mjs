@@ -37,7 +37,7 @@ describe('generate-release-notes', () => {
 
   it('produces English-only Raycast-style fallback notes with collapsed internal PRs', () => {
     const out = renderFallbackNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9268',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',
@@ -73,7 +73,7 @@ describe('generate-release-notes', () => {
     assert.doesNotMatch(inApp, /Full history:/);
   });
 
-  it('distinguishes canary, preview, and stable channel intros', () => {
+  it('distinguishes Canary and Stable channel intros', () => {
     const canary = renderFallbackNotes({
       channel: 'canary',
       version: '0.1.1',
@@ -112,7 +112,7 @@ describe('generate-release-notes', () => {
       };
     };
     const res = await generateReleaseNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9268',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',
@@ -130,7 +130,7 @@ describe('generate-release-notes', () => {
   it('falls back cleanly when AI API fails or returns invalid output', async () => {
     const failingFetch = async () => ({ ok: false, status: 503 });
     const res = await generateReleaseNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9268',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',
@@ -167,7 +167,7 @@ describe('generate-release-notes', () => {
       };
     };
     const res = await generateReleaseNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9430',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',

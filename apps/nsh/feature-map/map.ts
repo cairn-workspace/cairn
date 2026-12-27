@@ -306,6 +306,10 @@ export const FEATURES: readonly Feature[] = [
     use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/components/SettingsWindow.tsx", "src/lib/app-update.ts"],
   },
   {
+    id: "update-channel", title: "更新渠道", after: "settings-general", window: "settings", enter: [{ press: "update-channel-select" }], shows: "update-channel-select",
+    use: "Stable (once a day) or Canary (every change). Versions only go up: from Canary, Stable takes over once it catches up. `updateChannel` is what is followed, `installedChannel` what this build came from.", code: ["src/components/GeneralSection.tsx", "src/store/app-store/ui-state.ts", "src/lib/changelog-releases.ts"],
+  },
+  {
     id: "switch-server", title: "切换服务器", after: "settings-general", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/components/SettingsWindow.tsx", "src/components/SignInForm.tsx"],
   },

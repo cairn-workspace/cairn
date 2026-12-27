@@ -148,6 +148,10 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.update.check": "Check for updates",
   "settings.update.devVersion": "Development build",
   "settings.update.currentVersion": "Current version",
+  "settings.channel.label": "Update channel",
+  "settings.channel.stableDesc": "Updated once a day, after every change has spent a day on Canary",
+  "settings.channel.canaryDesc": "Updated with every change: the newest features, and the first to hit problems",
+  "settings.channel.waitForStable": "This version is newer than Stable. Cairn moves over once Stable catches up; it never goes back to an older version",
 
   "settings.cancel": "Cancel",
   "settings.im.ready": "Connected",

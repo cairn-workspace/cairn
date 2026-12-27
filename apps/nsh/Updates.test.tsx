@@ -37,7 +37,7 @@ test("opening release notes shows the in-app changelog sheet with persisted note
   expect(joined).toContain("修复下载进度环闪烁");
   expect(joined).toContain("优化冷启动秒开");
   await app.press("changelog-open-github");
-  expect(app.openedUrls()).toEqual(["https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"]);
+  expect(app.openedUrls()).toEqual(["https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable"]);
   await app.press("changelog-sheet-confirm");
   await app.waitUntil(() => !app.shows("changelog-sheet") && !app.shows("updated-notice"));
 });
@@ -80,7 +80,7 @@ test("placeholder latest.json notes fall back to GitHub Release body", async () 
         status: 200,
         body: {
           version: "0.2.0",
-          notes: "Cairn Preview (预览版) 0.2.0: 0 user-facing update(s), 0 internal change(s).\n",
+          notes: "Cairn Stable (预览版) 0.2.0: 0 user-facing update(s), 0 internal change(s).\n",
         },
       },
       "GET *api.github.com/repos/*/releases/tags/*": {
@@ -126,7 +126,7 @@ test("checking for updates by hand always answers", async () => {
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
-  expect(app.texts().join(" ")).toContain("Preview");
+  expect(app.texts().join(" ")).toContain("Stable");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
   await app.press("settings-update-action");
@@ -227,7 +227,7 @@ test("downloading, ready, and installing update states stay visible in sidebar a
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
-  expect(app.texts().join(" ")).toContain("Preview");
+  expect(app.texts().join(" ")).toContain("Stable");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
   await app.press("settings-update-action");
@@ -275,7 +275,7 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
-  expect(app.texts().join(" ")).toContain("Preview");
+  expect(app.texts().join(" ")).toContain("Stable");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
   await app.press("settings-update-action");
@@ -345,13 +345,13 @@ test("AccountMenu replaces refresh with Changelog and opens the scrollable multi
         status: 200,
         body: [
           {
-            tag_name: "nsh-preview",
-            name: "Cairn Native preview (0.1.9410)",
+            tag_name: "nsh-stable",
+            name: "Cairn Native stable (0.1.9410)",
             prerelease: true,
             draft: false,
             published_at: "2026-12-22T18:18:30Z",
-            body: "# Cairn Preview 0.1.9410\n\n### New\n- 预览版独立更新日志窗口 (#6792)\n### Fixed\n- 修复滚动裁切 (#6793)",
-            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview",
+            body: "# Cairn Stable 0.1.9410\n\n### New\n- 正式版独立更新日志窗口 (#6792)\n### Fixed\n- 修复滚动裁切 (#6793)",
+            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable",
           },
           {
             tag_name: "nsh-canary",
@@ -377,15 +377,15 @@ test("AccountMenu replaces refresh with Changelog and opens the scrollable multi
   await app.chooseMenuItem("更新日志");
   await app.waitFor("changelog-window");
   await app.waitFor("changelog-window-scroll");
-  await app.waitUntil(() => app.texts().join(" ").includes("预览版独立更新日志窗口"), { timeout: 5000 });
-  expect(app.texts()).toContain("Preview");
-  expect(app.texts()).toContain("Canary");
+  await app.waitUntil(() => app.texts().join(" ").includes("正式版独立更新日志窗口"), { timeout: 5000 });
   expect(app.texts()).toContain("Stable");
+  expect(app.texts()).toContain("Canary");
+  expect(app.texts()).not.toContain("Preview");
   expect(app.texts().join(" ")).toContain("0.1.9410");
   expect(app.texts().join(" ")).toContain("2026-12-22");
 
   await app.press("changelog-window-github");
-  expect(app.openedUrls()).toContain("https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview");
+  expect(app.openedUrls()).toContain("https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable");
 
   await app.press("changelog-tab-canary");
   await app.waitUntil(() => app.texts().join(" ").includes("金丝雀渠道构建提速"), { timeout: 5000 });
@@ -394,15 +394,41 @@ test("AccountMenu replaces refresh with Changelog and opens the scrollable multi
   expect(app.openedUrls()).toContain("https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary");
 
   await app.press("changelog-tab-stable");
-  await app.waitFor("changelog-window-stable-empty");
-  expect(app.texts().join(" ")).toContain("正式版尚未发布，当前更新请查看预览版或金丝雀版");
+  await app.waitUntil(() => app.texts().join(" ").includes("正式版独立更新日志窗口"), { timeout: 5000 });
+});
 
-  await app.press("changelog-goto-preview");
-  await app.waitUntil(() => app.texts().join(" ").includes("预览版独立更新日志窗口"), { timeout: 5000 });
+const openGeneral = async (storage: Record<string, string> = {}) => {
+  const app = await openApp("./App.tsx", {
+    platform: "windows",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", ...storage },
+    network: UPDATE_NETWORK,
+  });
+  await app.waitFor("sidebar");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-general");
+  await app.press("settings-nav-general");
+  await app.waitFor("update-channel-select");
+  return app;
+};
+
+test("the update channel is picked in Settings and kept for the next launch", async () => {
+  const app = await openGeneral();
+  expect(app.shows("每天更新一次，每个改动都先在 Canary 上用过一天")).toBe(true);
+  await app.press("update-channel-select");
+  await app.waitUntil(() => app.menu() !== null);
+  expect(app.menu()?.map((item) => item.label)).toEqual(["Stable", "Canary"]);
+  await app.chooseMenuItem("Canary");
+  await app.waitUntil(() => app.shows("每次有改动就更新，功能最新，也最容易遇到问题"));
+  expect(app.storage()[STORAGE_KEYS.UPDATE_CHANNEL]).toBe("canary");
+
+  const again = await openGeneral({ [STORAGE_KEYS.UPDATE_CHANNEL]: "canary" });
+  await again.waitUntil(() => again.shows("每次有改动就更新，功能最新，也最容易遇到问题"));
 });
 
 const BILINGUAL_EN_NOTES = [
-  "# Cairn Preview 0.2.0",
+  "# Cairn Stable 0.2.0",
   "2026-12-25",
   "",
   "## What's New",
@@ -413,7 +439,7 @@ const BILINGUAL_EN_NOTES = [
 ].join("\n");
 
 const BILINGUAL_ZH_NOTES = [
-  "# Cairn Preview 0.2.0",
+  "# Cairn Stable 0.2.0",
   "2026-12-25",
   "",
   "## What's New",

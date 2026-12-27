@@ -146,6 +146,10 @@ export const zhCNSettings = {
   "settings.update.check": "检查更新",
   "settings.update.devVersion": "开发版本",
   "settings.update.currentVersion": "当前版本",
+  "settings.channel.label": "更新渠道",
+  "settings.channel.stableDesc": "每天更新一次，每个改动都先在 Canary 上用过一天",
+  "settings.channel.canaryDesc": "每次有改动就更新，功能最新，也最容易遇到问题",
+  "settings.channel.waitForStable": "当前版本比 Stable 新，等 Stable 追上后自动换过去，不会退回旧版本",
 
   "settings.cancel": "取消",
   "settings.im.ready": "已连接",

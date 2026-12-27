@@ -16,23 +16,17 @@ const CHANNEL_CONFIG = {
     maxHighlights: 3,
     maxPerCategory: 5,
   },
-  preview: {
-    label: 'Preview',
-    cadence: 'Built every 6 hours from main',
-    maxHighlights: 4,
-    maxPerCategory: 10,
-  },
   stable: {
     label: 'Stable',
-    cadence: 'Curated milestone release',
-    maxHighlights: 6,
+    cadence: 'Built once a day from main, after a day on Canary',
+    maxHighlights: 4,
     maxPerCategory: 20,
   },
 };
 
 function parseArgs(argv) {
   const args = {
-    channel: 'preview',
+    channel: 'stable',
     version: '',
     sha: '',
     baseSha: '',
@@ -72,7 +66,7 @@ function parseArgs(argv) {
     i++;
   }
   if (!CHANNEL_CONFIG[args.channel]) {
-    throw new Error(`Invalid --channel "${args.channel}". Expected canary, preview, or stable.`);
+    throw new Error(`Invalid --channel "${args.channel}". Expected canary or stable.`);
   }
   return args;
 }
@@ -254,9 +248,7 @@ export async function generateWithAi({
     '- Omit empty sections. Do NOT list internal chore/ci/test/refactor PRs (the caller appends them collapsed).',
     channel === 'canary'
       ? '- Canary channel: keep it tight and scannable (rolling delta, 1 short sentence per bullet).'
-      : channel === 'preview'
-        ? '- Preview channel: write a crisp 6-hour rolling summary highlighting what users can try right now.'
-        : '- Stable channel: include a 2-sentence overview paragraph at the top.',
+      : '- Stable channel: summarize the day for people who use the app, with a 2-sentence overview paragraph at the top.',
   ].join('\n');
 
   const userPrompt = [

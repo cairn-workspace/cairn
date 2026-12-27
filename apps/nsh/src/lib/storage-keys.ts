@@ -5,6 +5,7 @@ export const STORAGE_KEYS = {
   LEGACY_ONBOARDED: "cairn.onboarded.v1",
   APPEARANCE: "cairn.appearance",
   APP_VERSION: "cairn.app-version",
+  UPDATE_CHANNEL: "cairn.update-channel.v1",
   COLOR_SCHEME: "cairn.color-scheme",
   NOTIFICATIONS: "cairn.notifications.v1",
   UPDATED_META: "cairn.updated-meta.v1",

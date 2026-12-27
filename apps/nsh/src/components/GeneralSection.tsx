@@ -11,9 +11,12 @@ import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
 import { TABULAR_STYLE } from "../ui/typography-tokens";
-import { appUpdateSettingsSummary } from "../lib/app-update";
+import { appUpdateSettingsSummary, RELEASE_CHANNEL_LABELS } from "../lib/app-update";
 import {
-  appReleaseChannel,
+  installedChannel,
+  offeredUpdateChannels,
+  pickUpdateChannel,
+  updateChannel,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSnapshot,
@@ -589,7 +592,10 @@ export function GeneralSection() {
             <Text testID="phone-app-version" class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "dev"}</Text>
           </SettingsRow>
         </If>
-        <If when={!isPhone}><GeneralUpdateRow /></If>
+        <If when={!isPhone}>
+          <GeneralUpdateRow />
+          <UpdateChannelRow />
+        </If>
         <If when={isDevelopmentBuild()}>
           <SettingsRow label={t("settings.app.onboarding")} description={t("settings.app.onboardingDesc")}>
             <MacButton testID="reopen-onboarding-btn" label={t("settings.app.reopen")} onPress={() => openOnboarding()} />
@@ -641,7 +647,7 @@ function GeneralUpdateRow() {
     <SettingsRow label={t("settings.update.currentVersion")}>
       <View class="flex-row items-center gap-2">
         <Text testID="settings-current-version" class="text-[13px] text-muted-foreground">
-          {`${currentVersion()} · ${appReleaseChannel()}`}
+          {`${currentVersion()} · ${RELEASE_CHANNEL_LABELS[installedChannel()]}`}
         </Text>
         <NativePopover
           testID="settings-update-popover"
@@ -682,7 +688,7 @@ function GeneralUpdateRow() {
               <Text class="text-[13px] font-semibold text-foreground">
                 {state().version ? `Cairn ${state().version}` : `Cairn ${currentVersion()}`}
               </Text>
-              <Text class="text-[11px] font-medium text-muted-foreground">{appReleaseChannel()}</Text>
+              <Text class="text-[11px] font-medium text-muted-foreground">{RELEASE_CHANNEL_LABELS[installedChannel()]}</Text>
             </View>
             <View class="gap-2">
               <Text class={`text-[12px] leading-4 ${phase() === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
@@ -706,6 +712,29 @@ function GeneralUpdateRow() {
           </View>
         </NativePopover>
       </View>
+    </SettingsRow>
+  );
+}
+
+function UpdateChannelRow() {
+  const description = () => {
+    if (updateChannel() === "canary") return t("settings.channel.canaryDesc");
+    return installedChannel() === "canary" ? t("settings.channel.waitForStable") : t("settings.channel.stableDesc");
+  };
+  return (
+    <SettingsRow label={t("settings.channel.label")} description={description()}>
+      <PopUpButton
+        testID="update-channel-select"
+        accessibilityLabel={t("settings.channel.label")}
+        value={RELEASE_CHANNEL_LABELS[updateChannel()]}
+        items={() =>
+          offeredUpdateChannels().map((id) => ({
+            label: RELEASE_CHANNEL_LABELS[id],
+            checked: updateChannel() === id,
+            onSelect: () => pickUpdateChannel(id),
+          }))
+        }
+      />
     </SettingsRow>
   );
 }

@@ -72,6 +72,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 
 ## App Updates
 - `nsh/updater` (`app-update.ts`, `src/store/app-store/ui-state.ts`), `appUpdateSettingsSummary`, `appUpdateTooltip`, `UpdateProgressRing`, `NoticePill`; downloads in background, installs at quit; `relaunch()` peeks the remote release manifest via abortable fetch before restarting (upgrading in one click when a newer release exists without touching `nsh-core`'s lock/archive on timeout) and Canary polls every 15m (`docs/tla/runtime/AppUpdateRelaunchFreshness.tla`); manifest/key in `nsh.json` `updater`.
+- Channels are Stable (daily, commits a day old) and Canary (`RELEASE_CHANNELS`, `src/lib/changelog-releases.ts`); every build knows both feeds, and `updateChannel` (Settings → General) decides which one is read. Never offer an older version: its server cannot read a newer database.
 
 ## Typography & Gates
 - Typography (`scripts/gates/nsh-typography-gate.test.mjs`): `src/ui/typography-tokens.ts` and `src/ui/reply-markdown-styles.ts`. Integer scale only; `>=20px` titles/metrics pair tight leading with negative tracking; 680px reading column, 15/24 prose vs 13/18 traces, 13px inline code, tabular nums, non-breaking units, optical CJK centering, proximity spacing outside `SheetCard`.

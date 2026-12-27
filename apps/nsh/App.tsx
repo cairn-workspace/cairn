@@ -166,7 +166,7 @@ function Workspace() {
   void widgetHeights.load();
   void loadServerAccounts();
   void noteAppVersion();
-  startAppUpdateChecks();
+  void startAppUpdateChecks();
   startHostEventStream();
   effect(() => {
     if (connectionState() === "connected") {

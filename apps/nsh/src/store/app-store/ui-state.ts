@@ -7,7 +7,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, updaterSourcesOf, channelRunsHere, RELEASE_CHANNELS, releaseChannelOf, releasePageUrlForChannel, type ReleaseChannelId, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -243,10 +243,34 @@ const configuredUpdaterUrl = () => {
 };
 
 export const configuredUpdaterManifestUrls = (): string[] =>
-  resolveOrderedUpdaterSources(configuredUpdaterConfig()).map((source) => source.url);
+  updaterSourcesOf(updateChannel(), configuredUpdaterConfig()).map((source) => source.url);
 
-export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
-export const appReleasePageUrl = (): string => resolveReleasePageUrl(configuredUpdaterUrl());
+const pickedUpdateChannel = signal<ReleaseChannelId | null>(null);
+
+export const installedChannel = (): ReleaseChannelId => releaseChannelOf(configuredUpdaterUrl());
+export const installedReleasePageUrl = (): string => releasePageUrlForChannel(installedChannel());
+export const updateChannel = (): ReleaseChannelId => pickedUpdateChannel() ?? installedChannel();
+
+export function offeredUpdateChannels(): ReleaseChannelId[] {
+  return RELEASE_CHANNELS.filter((id) => id === updateChannel() || channelRunsHere(id, platform.os, process.arch));
+}
+
+async function loadUpdateChannel() {
+  const stored = await Storage.getItem(STORAGE_KEYS.UPDATE_CHANNEL).catch(() => null);
+  const known = RELEASE_CHANNELS.find((id) => id === stored);
+  if (known) pickedUpdateChannel.set(known);
+}
+
+export function pickUpdateChannel(channel: ReleaseChannelId) {
+  if (channel === updateChannel()) return;
+  pickedUpdateChannel.set(channel);
+  preferredCheckSourceId = null;
+  lastFailedDownloadSourceId = null;
+  void Storage.setItem(STORAGE_KEYS.UPDATE_CHANNEL, channel).catch(() => {});
+  if (!appUpdateTimer) return;
+  scheduleAppUpdateChecks();
+  void appUpdate.checkNewSource();
+}
 
 function saveUpdatedMeta(meta: UpdatedReleaseMeta) {
   void Storage.setItem(UPDATED_META_KEY, JSON.stringify(meta)).catch(() => {});
@@ -309,7 +333,7 @@ let preferredCheckSourceId: string | null = null;
 const appUpdate = createAppUpdateController(
   {
     peekLatestVersion: async (signal) => {
-      const latest = await fetchLatestManifestVersion(resolveOrderedUpdaterSources(configuredUpdaterConfig()), signal);
+      const latest = await fetchLatestManifestVersion(updaterSourcesOf(updateChannel(), configuredUpdaterConfig()), signal);
       if (latest) {
         preferredCheckSourceId = latest.sourceId;
         return latest.version;
@@ -317,7 +341,7 @@ const appUpdate = createAppUpdateController(
       return null;
     },
     check: async () => {
-      const configured = resolveOrderedUpdaterSources(configuredUpdaterConfig());
+      const configured = updaterSourcesOf(updateChannel(), configuredUpdaterConfig());
       const preferred = preferredCheckSourceId;
       preferredCheckSourceId = null;
       const sources =
@@ -445,9 +469,14 @@ export function cancelAppUpdate() {
 const APP_UPDATE_FIRST_CHECK_MS = 5000;
 let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
 
-export function startAppUpdateChecks() {
+function scheduleAppUpdateChecks() {
+  if (appUpdateTimer) clearInterval(appUpdateTimer);
+  appUpdateTimer = setInterval(() => void checkAppUpdate(false), resolveAppUpdateCheckIntervalMs(updateChannel()));
+}
+
+export async function startAppUpdateChecks() {
   if (appUpdateTimer) return;
-  const intervalMs = resolveAppUpdateCheckIntervalMs(configuredUpdaterUrl());
+  await loadUpdateChannel();
   setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
-  appUpdateTimer = setInterval(() => void checkAppUpdate(false), intervalMs);
+  scheduleAppUpdateChecks();
 }
