@@ -162,9 +162,9 @@ test('renderPackagesHtml emits fallback links without download attr or linux lin
   assert.match(html, /^<div id="packages">.*<\/div>$/s);
   assert.ok(html.includes('data-system="mac-arm64"'));
   assert.ok(html.includes('data-system="win-x64"'));
-  assert.ok(html.includes('releases/tag/nsh-preview'));
+  assert.ok(html.includes('releases/tag/nsh-stable'));
   assert.ok(!html.includes('download='));
-  assert.ok(html.includes('<small>preview</small>'));
+  assert.ok(html.includes('<small>stable</small>'));
   assert.ok(!html.includes('linux-x64'));
   assert.ok(!html.includes('mac-x64'));
   assert.ok(!html.includes('.exe'));

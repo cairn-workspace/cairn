@@ -64,6 +64,22 @@ test('stamps the Cloudflare R2 mirror channel URL alongside GitHub Releases whil
     mirrorBaseUrl: 'https://dl.cairne.org/',
   });
   assert.equal(next.updater.channels.mirror, 'https://dl.cairne.org/nsh-canary/latest.json');
+  assert.equal(
+    next.updater.channels.stable,
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+  );
+  assert.equal(
+    next.updater.channels['stable-mirror'],
+    'https://dl.cairne.org/nsh-stable/latest.json',
+  );
+  assert.equal(
+    next.updater.channels.canary,
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json',
+  );
+  assert.equal(
+    next.updater.channels['canary-mirror'],
+    'https://dl.cairne.org/nsh-canary/latest.json',
+  );
   assert.equal(next.updater.publicKey, 'PUB');
   assert.throws(() =>
     nshUpdaterMirrorManifestUrl({ mirrorBaseUrl: 'http://dl.cairne.org', channel: 'preview' }),

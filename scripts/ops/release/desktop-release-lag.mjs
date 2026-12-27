@@ -5,9 +5,9 @@ import { extractReleasePublishedSha, NSH_BUNDLE_PATHS } from './nsh-preview-deci
 export const DESKTOP_PLATFORMS = ['macos-aarch64', 'windows-x86_64'];
 export const DESKTOP_RELEASE_LAG_LIMIT_MS = 24 * 60 * 60 * 1000;
 const MANIFEST_URL =
-  'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json';
+  'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json';
 const RELEASE_API_URL =
-  'https://api.github.com/repos/cairn-workspace/cairn/releases/tags/nsh-preview';
+  'https://api.github.com/repos/cairn-workspace/cairn/releases/tags/nsh-stable';
 
 export function evaluateDesktopReleaseLag({
   platform,

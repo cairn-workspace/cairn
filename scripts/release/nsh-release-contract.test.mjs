@@ -131,8 +131,8 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
     ],
     [
       '.github/workflows/nsh-build.yml',
-      /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'preview'\s*\}\}-darwin-arm64/,
-      /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'preview'\s*\}\}-windows-x86_64/,
+      /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'stable'\s*\}\}-darwin-arm64/,
+      /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'stable'\s*\}\}-windows-x86_64/,
     ],
   ]) {
     const workflow = read(path);
@@ -244,4 +244,37 @@ test('rolling nsh release workflows omit --target on gh release edit to avoid 40
       `${path} must not pass --target to gh release edit`,
     );
   }
+});
+
+test('the stable release workflow runs daily with a 24h soak and nsh.json declares both stable and canary feeds (#7492)', () => {
+  const workflow = read('.github/workflows/nsh-build.yml');
+  assert.match(workflow, /cron:\s*'0 4 \* \* \*'/);
+  assert.match(workflow, /default:\s*stable/);
+  assert.match(
+    workflow,
+    /MIN_AGE_HOURS:\s*\$\{\{\s*github\.event_name == 'schedule' && '24' \|\| '0'\s*\}\}/,
+  );
+  assert.doesNotMatch(workflow, /'nsh-preview'/);
+
+  const config = JSON.parse(read('apps/nsh/nsh.json'));
+  assert.equal(
+    config.updater.url,
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+  );
+  assert.equal(
+    config.updater.channels.stable,
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+  );
+  assert.equal(
+    config.updater.channels['stable-mirror'],
+    'https://dl.cairne.org/nsh-stable/latest.json',
+  );
+  assert.equal(
+    config.updater.channels.canary,
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json',
+  );
+  assert.equal(
+    config.updater.channels['canary-mirror'],
+    'https://dl.cairne.org/nsh-canary/latest.json',
+  );
 });
