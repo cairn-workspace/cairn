@@ -1,31 +1,21 @@
 import {
   buildPlanFirstRoundInstruction,
-  CAIRN_PUSHES_NOTE,
   CONFIRMED_PLAN_NOTE_HEAD,
   CONFIRMED_PLAN_NOTE_TAIL,
   DECISIONS_BLOCK_CLOSE,
   DECISIONS_BLOCK_OPEN,
-  DRAFT_WORK_BRANCH_NOTE_TAIL,
   HISTORY_FENCE_NOTE,
-  HOSTED_WORK_BRANCH_NOTE_TAIL,
   ISSUE_TEXT_OMITTED,
-  LEGACY_WORK_BRANCH_NOTE_HEAD,
-  LEGACY_WORK_BRANCH_NOTE_TAIL,
   MACHINE_TOOL_FENCE_NOTE,
   MAIL_FENCE_NOTE,
-  NEUTRAL_WORK_BRANCH_NOTE_TAIL,
   PLAN_NOTE_HEAD,
   PLAN_NOTE_TAIL,
-  PRE_REVIEW_WORK_BRANCH_NOTE_TAIL,
-  PREVIOUS_WORK_BRANCH_NOTE_TAIL,
   REPLAN_PROMPT_SHAPE,
   REPORT_FENCE_NOTE,
   RESTART_PROMPT_SHAPE,
   RETRY_LESSON_TRUNCATED,
   RETRY_LESSONS_SHAPE,
   REVIEW_REJECT_PROMPT_SHAPE,
-  WORK_BRANCH_NOTE_HEAD,
-  WORK_BRANCH_NOTE_TAIL,
 } from '../prompts/task.js';
 import { MAIL_WAKE_PROVENANCE_RE } from '../protocol/prompt-protocol-markers.js';
 import { findHistoryMarker } from './history-marker.js';
@@ -279,59 +269,6 @@ export function buildPlanLocationNote(planFile: string): string {
 
 export function appendPlanLocationNote(prompt: string, planFile: string): string {
   return prompt.includes(PLAN_NOTE_HEAD) ? prompt : `${prompt}\n${buildPlanLocationNote(planFile)}`;
-}
-
-const WORK_BRANCH_NOTE_SHAPES: readonly { head: string; tails: readonly string[] }[] = [
-  {
-    head: WORK_BRANCH_NOTE_HEAD,
-    tails: [
-      NEUTRAL_WORK_BRANCH_NOTE_TAIL,
-      HOSTED_WORK_BRANCH_NOTE_TAIL,
-      WORK_BRANCH_NOTE_TAIL,
-      PREVIOUS_WORK_BRANCH_NOTE_TAIL,
-    ],
-  },
-  {
-    head: LEGACY_WORK_BRANCH_NOTE_HEAD,
-    tails: [
-      DRAFT_WORK_BRANCH_NOTE_TAIL,
-      PRE_REVIEW_WORK_BRANCH_NOTE_TAIL,
-      LEGACY_WORK_BRANCH_NOTE_TAIL,
-    ],
-  },
-];
-
-export function buildWorkBranchNote(
-  branch: string,
-  baseBranch?: string | null,
-  cairnPushes = false,
-): string {
-  const base = baseBranch == null ? '' : `\nTarget base branch: ${baseBranch}.`;
-  if (cairnPushes) {
-    return `${WORK_BRANCH_NOTE_HEAD}${branch}${base}${CAIRN_PUSHES_NOTE}${HOSTED_WORK_BRANCH_NOTE_TAIL}`;
-  }
-  return `${WORK_BRANCH_NOTE_HEAD}${branch}${base}${NEUTRAL_WORK_BRANCH_NOTE_TAIL}`;
-}
-
-export function appendWorkBranchNote(
-  prompt: string,
-  branch: string,
-  baseBranch?: string | null,
-  cairnPushes = false,
-): string {
-  const note = buildWorkBranchNote(branch, baseBranch, cairnPushes);
-  for (const shape of WORK_BRANCH_NOTE_SHAPES) {
-    const start = prompt.indexOf(shape.head);
-    if (start === -1) continue;
-    for (const tail of shape.tails) {
-      const end = prompt.indexOf(tail, start);
-      if (end !== -1) {
-        return `${prompt.slice(0, start)}${note}${prompt.slice(end + tail.length)}`;
-      }
-    }
-    return prompt;
-  }
-  return prompt === '' ? note : `${prompt}\n${note}`;
 }
 
 export function buildConfirmedPlanNote(planFile: string): string {

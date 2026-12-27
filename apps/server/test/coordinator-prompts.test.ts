@@ -101,9 +101,9 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
 
   test('forbids raw machine and runner names in the dispatch reply', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Omit machine names on dispatch');
-    for (const leak of ['IDs', 'verify-mac-*', '*.local', 'tw-dev'])
+    for (const leak of ['IDs', 'raw hostnames', '*.local'])
       expect(COORDINATOR_PROTOCOL_PROMPT).toContain(leak);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Mac mini only if asked');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('a display name only if asked');
   });
 
   test('settleWakePrompt warns explicitly when hasChanges is false so Coordinator never claims a PR or commit', () => {
