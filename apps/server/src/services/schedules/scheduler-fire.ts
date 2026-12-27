@@ -8,6 +8,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, chiefThread, schedule, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { liveCoordinatorInputs } from '../coordinator/coordinator-inputs.js';
 import { scheduleChiefThreadTurn } from '../coordinator/service.js';
 import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
 import { projectOfTodo } from '../projects/git.js';
@@ -290,6 +291,13 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         { disable: !isRecurring(row.kind) && triggerKind === 'timeout' },
       );
       notifyScheduleClock(deps.db);
+      return;
+    }
+    if (
+      row.chiefThreadId !== null &&
+      liveCoordinatorInputs(deps.db, row.chiefThreadId).length > 0
+    ) {
+      updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, now);
       return;
     }
     const wsDir =

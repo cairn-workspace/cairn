@@ -4,7 +4,7 @@ The native client (`apps/nsh`) ships for Windows as an unsigned per-user Inno Se
 
 ## 1. Install
 
-1. Download `Cairn-<version>-windows-x86_64-setup.exe` from the `nsh-preview` GitHub Release.
+1. Download `Cairn-<version>-windows-x86_64-setup.exe` from the `nsh-stable` GitHub Release.
 2. Run the installer, choose your install folder if desired (it installs per-user by default without administrator privileges), and launch Cairn.
 
 Alternatively, download `Cairn-<version>-windows-x86_64.zip`, extract it into a directory you can write to (for example `%LOCALAPPDATA%\Cairn`), and open `Cairn.exe`.

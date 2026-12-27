@@ -98,6 +98,7 @@ export function createRuntimeEnvResolver(
         }
         const noProxy = mergeNoProxy(
           readEnvValue(dispatched, 'NO_PROXY', platform) ??
+            process.env.no_proxy ??
             readEnvValue(process.env, 'NO_PROXY', platform),
         );
         env.NO_PROXY = noProxy;
@@ -149,7 +150,8 @@ export function createRuntimeEnvResolver(
       OAR_PI_AGENT_DIR: sessionDir,
     };
     if (hasLoopbackProvider(providers)) {
-      env.NO_PROXY = mergeNoProxy(process.env.NO_PROXY);
+      env.NO_PROXY = mergeNoProxy(process.env.no_proxy ?? process.env.NO_PROXY);
+      env.no_proxy = env.NO_PROXY;
     }
     return env;
   };

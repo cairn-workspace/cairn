@@ -133,8 +133,6 @@ export const MACHINE_CUSTOM_TOOLS = ['push_branch'] as const;
 
 export const RELAY_TOOLS = ['push_credential', 'open_repo'] as const;
 
-export const PROXY_ENV_VARS = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'] as const;
-
 export const PROXY_PROBE_LOG_CANON = `[${BRAND.runnerCommandName}] Proxy: <url>`;
 
 export const STEP_LIFECYCLE_LOG_LINES = [

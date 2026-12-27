@@ -211,12 +211,12 @@ const PRIVATE_IPV4_OR_CGNAT =
   /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/;
 const PRIVATE_IPV6 = /^(fc|fd|fe[89ab])[0-9a-f]{0,2}:/i;
 
-function isPrivateOrLocalMcpHost(hostname: string): boolean {
+export function isPrivateOrLocalHost(hostname: string): boolean {
   const bare = (
     hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
   )
     .toLowerCase()
-    .replace(/\.+$/, '');
+    .replace(/(?<!\.)\.+$/, '');
   if (
     isLoopbackHost(bare) ||
     bare.endsWith('.ts.net') ||
@@ -243,7 +243,7 @@ export function validateMcpConnectorUrl(
     return { ok: false, issue: 'credentials_or_fragment' };
   }
   if (url.protocol === 'https:') return { ok: true, url };
-  if (isPrivateOrLocalMcpHost(url.hostname)) return { ok: true, url };
+  if (isPrivateOrLocalHost(url.hostname)) return { ok: true, url };
   return { ok: false, issue: 'http_public_host' };
 }
 

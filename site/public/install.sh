@@ -2,7 +2,7 @@
 set -eu
 
 REPO="cairn-workspace/cairn"
-RELEASE_TAG="nsh-preview"
+RELEASE_TAG="nsh-stable"
 LATEST_JSON_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/latest.json"
 INSTALL_DIR="${CAIRN_INSTALL_DIR:-/Applications}"
 APP_NAME="Cairn.app"

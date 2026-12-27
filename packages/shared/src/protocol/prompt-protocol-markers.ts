@@ -22,4 +22,4 @@ export const RUNNER_OFFLINE_NOTICE_PREFIX = 'runner-offline-';
 
 export const ACTION_PROPOSAL_CARD_MARKER = 'action-proposal:';
 
-export const WORKER_ARTIFACT_CHECK_HEADER = '[产物自检]';
+export const WORKER_ARTIFACT_CHECK_HEADER = '[artifact check]';

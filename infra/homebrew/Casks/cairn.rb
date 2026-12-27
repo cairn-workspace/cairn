@@ -5,7 +5,7 @@ cask "cairn" do
   sha256 arm:   "8efd34543ef1d6cb0432204b5245771594d7653c3260b0b039be8e7e7dc532fb",
          intel: "2db5494d250e151acc5bbf50a0508f190e16f01d90684a62fc3bea2336d40332"
 
-  url "https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/Cairn-#{version}-macos-#{arch}.tar.gz"
+  url "https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/Cairn-#{version}-macos-#{arch}.tar.gz"
   name "Cairn"
   desc "Open-source desktop workspace for coding agents with compounding memory"
   homepage "https://cairne.org"

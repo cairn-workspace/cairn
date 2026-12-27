@@ -16269,11 +16269,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > pi stream events 
     "wake",
     "shutdown",
   ],
-  "PROXY_ENV_VARS": [
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "NO_PROXY",
-  ],
   "PROXY_PROBE_LOG_CANON": "[cairn-runner] Proxy: <url>",
   "RELAY_TOOLS": [
     "push_credential",

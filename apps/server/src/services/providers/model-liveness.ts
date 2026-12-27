@@ -1,4 +1,4 @@
-import { HTTP_PROBE_TIMEOUT_MS, type SecretBox } from '@cairn/shared';
+import { classifyRetryFailure, HTTP_PROBE_TIMEOUT_MS, type SecretBox } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { provider } from '../../db/schema.js';
@@ -165,6 +165,21 @@ export function markModelDead(teamId: string, providerId: string, modelId: strin
     cached.models.set(modelId, { at: now, liveness: 'dead' });
   }
   minProbeCache.set(`${teamId}/${providerId}/${modelId}`, { at: now, liveness: 'dead' });
+}
+
+export function noteModelFailure(
+  model: { teamId: string; provider: string; modelId: string | null | undefined },
+  evidence: { failure: string; reason?: string | null | undefined },
+): void {
+  const { teamId, provider: providerId } = model;
+  const named = model.modelId?.trim() ?? '';
+  const modelId = named.startsWith(`${providerId}/`) ? named.slice(providerId.length + 1) : named;
+  if (modelId === '') return;
+  const gone =
+    evidence.failure === 'model_unavailable' ||
+    classifyRetryFailure(evidence.reason ?? '').reasonCode === 'model_unavailable';
+  if (!gone) return;
+  markModelDead(teamId, providerId, modelId);
 }
 
 export function getModelLiveness(

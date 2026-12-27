@@ -18,6 +18,7 @@ import {
 } from '../../../runtime-otel.js';
 import { markSessionMemoryDelivered } from '../../memory/memory-prefix-cache.js';
 import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
+import { noteModelFailure } from '../../providers/model-liveness.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../providers/quota-classifier.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
 import {
@@ -76,6 +77,16 @@ export async function executeTurn(
   const promptText = formatTurnPrompt(input);
   const provider = input.provider ?? managed.runtime;
   const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
+  const recordFailure = (evidence: ExtractedProviderFailure): void => {
+    noteModelFailure({ teamId: input.teamId, provider, modelId: managed.model }, evidence);
+    if (state.deps.stateMachine === undefined) return;
+    recordCoordinatorProviderFailure({
+      stateMachine: state.deps.stateMachine,
+      provider,
+      credentialFingerprint,
+      evidence,
+    });
+  };
   let assistantText = '';
   const repliesTail = createRepliesTailReader();
   const sealedSegments: string[] = [];
@@ -471,14 +482,7 @@ export async function executeTurn(
     ) {
       return;
     }
-    if (state.deps.stateMachine) {
-      recordCoordinatorProviderFailure({
-        stateMachine: state.deps.stateMachine,
-        provider,
-        credentialFingerprint,
-        evidence,
-      });
-    }
+    recordFailure(evidence);
   };
 
   managed.rawEventListeners.add(onRaw);
@@ -662,14 +666,7 @@ export async function executeTurn(
           (isThinkingSignatureMismatchError(terminalError) || isContextOverflowError(terminalError))
         ) {
           // Fall through to self-healing below.
-        } else if (state.deps.stateMachine) {
-          recordCoordinatorProviderFailure({
-            stateMachine: state.deps.stateMachine,
-            provider,
-            credentialFingerprint,
-            evidence: { failure: outcome.code, reason: outcome.reason },
-          });
-        }
+        } else recordFailure({ failure: outcome.code, reason: outcome.reason });
         resolveDone();
       }
       await done;
@@ -988,14 +985,7 @@ export async function executeTurn(
       ...(terminalError !== undefined ? { error: terminalError } : {}),
     };
   } catch (error) {
-    if (state.deps.stateMachine) {
-      recordCoordinatorProviderFailure({
-        stateMachine: state.deps.stateMachine,
-        provider,
-        credentialFingerprint,
-        evidence: extractProviderFailureFromError(error),
-      });
-    }
+    recordFailure(extractProviderFailureFromError(error));
     throw error;
   } finally {
     // Keep turnPromptRef.current latched until the next turn starts so late post-abort MCP calls still fail closed.

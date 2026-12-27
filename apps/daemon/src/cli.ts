@@ -58,6 +58,7 @@ import { runStdioMcpProxyCli } from './mcp-proxy-cli.js';
 import { browseLanCairnHosts } from './mdns-discovery.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
+import { followTerminalProxy } from './proxy.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
 import {
@@ -259,6 +260,8 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
     logFile: paths.daemonLog,
     stdout: process.env[DAEMON_LOG_REDIRECTED_ENV] !== '1',
   });
+  const proxyLine = followTerminalProxy(config.serverUrl);
+  if (proxyLine !== null) logger.raw(proxyLine);
   ensurePrivateDir(paths.home);
   const lock = await acquireRunnerLockWaiting(config.home, {
     timeoutMs: deps?.lockWaitMs ?? RUNNER_LOCK_WAIT_MS,
@@ -390,6 +393,7 @@ export function buildProgram(): Command {
         }
         throw err;
       }
+      followTerminalProxy(config.serverUrl);
       const paths = statePaths(config.home, config.workspacesDir);
       const skipEnrollWait = config.apiKey !== undefined || loadMachineJson(paths) !== null;
       const started = await startRunner({
@@ -469,6 +473,7 @@ export function buildProgram(): Command {
       await ensureDaemonShellEnv();
       const config = loadDaemonConfig(configInput(cmd.opts<StartOptions>()));
       const startOpts = cmd.opts<StartOptions>();
+      followTerminalProxy(config.serverUrl);
       const paths = statePaths(config.home, config.workspacesDir);
       const skipEnrollWait = config.apiKey !== undefined || loadMachineJson(paths) !== null;
       const started = await startRunner({
@@ -797,6 +802,7 @@ async function runBootstrapSupervisor(argv: readonly string[]): Promise<number> 
   const baseEntryPath = process.env[BOOTSTRAP_ENV.baseEntry] ?? '';
   const baseVersion = process.env[BOOTSTRAP_ENV.baseVersion] ?? '';
   const config = loadDaemonConfig({});
+  followTerminalProxy(config.serverUrl);
   let confirmed = false;
   try {
     return await runSelfUpdateBootstrap({
@@ -838,6 +844,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     await ensureDaemonShellEnv();
     ensureStandardCliPathsInEnv();
     const config = loadDaemonConfig({});
+    followTerminalProxy(config.serverUrl);
     const install = classifyRunnerInstall({
       cairnHome: config.home,
       scriptPath: process.argv[1],

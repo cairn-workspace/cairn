@@ -51,6 +51,6 @@ describe('prompt-protocol-markers', () => {
     expect(NEEDS_OWNER_LABEL).toBe('NEEDS_OWNER');
     expect(RUNNER_OFFLINE_NOTICE_PREFIX).toBe('runner-offline-');
     expect(ACTION_PROPOSAL_CARD_MARKER).toBe('action-proposal:');
-    expect(WORKER_ARTIFACT_CHECK_HEADER).toBe('[产物自检]');
+    expect(WORKER_ARTIFACT_CHECK_HEADER).toBe('[artifact check]');
   });
 });
