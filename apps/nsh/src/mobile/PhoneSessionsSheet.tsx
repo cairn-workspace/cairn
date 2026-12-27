@@ -2,7 +2,8 @@ import { colorScheme, type JSX, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { CairnMachine, CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { deviceName } from "../lib/format";
+import { deviceName, machineActivity } from "../lib/format";
+import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { normalizeGithubRepoInput } from "../lib/git-settings";
 import { withLatinSpaces } from "../lib/task-standing";
 import {
@@ -243,7 +244,10 @@ export function PhoneSessionsSheet() {
   const machineSubtitle = (machine: CairnMachine) => {
     const count = machine.running?.length ?? 0;
     if (count > 0) return t("phoneSessions.runningCount", { count });
-    return machine.online ? t("phoneSessions.machineOnline") : t("phoneSessions.machineOffline");
+    if (machine.online) return t("phoneSessions.machineOnline");
+    const status = machineActivity(machine);
+    const hint = machineOfflineCheckHint(machine.offlineReason);
+    return hint ? `${status} · ${hint}` : status;
   };
 
   const header = (

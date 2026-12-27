@@ -195,6 +195,8 @@ export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn
   detected?: { identity?: string | null } | null;
 };
 
+export type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
+import type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
 export type CleanupGroup = MachineCleanupGroup;
 
 export interface CairnMachine {
@@ -203,6 +205,7 @@ export interface CairnMachine {
   hostname?: string | null;
   kind?: string | null;
   online?: boolean;
+  offlineReason?: MachineOfflineReason | null;
   running?: { threadId: string; title: string }[];
   queued?: unknown[];
   starting?: boolean;
