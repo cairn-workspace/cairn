@@ -325,7 +325,6 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{id}/harness-versions',
   'PUT /api/teams/{id}/harness-versions',
   'POST /api/teams/{id}/machines/{machineId}/align',
-  'GET /api/release/desktop',
   'POST /api/oar/sessions/{id}/approvals/{requestId}',
   'GET /api/diagnostics/errors',
   'GET /api/teams/{id}/settings/agent-snapshot',
