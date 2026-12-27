@@ -37,7 +37,7 @@ const TODOS = [
     section: "working",
     phase: "building",
     seqNum: 12,
-    buildConversationId: "conv-t1",
+    latestBuildId: "conv-t1",
     execution: { runtime: "claude", modelId: "claude-sonnet-4-6", machineId: "m1" },
   },
 ];
@@ -124,9 +124,11 @@ test("after: task thread with agentTodo shows done, doing, and todo states and t
   expect(app.shows("task-thread-agent-todo-item-0")).toBe(true);
   expect(app.shows("task-thread-agent-todo-item-1")).toBe(true);
   expect(app.shows("task-thread-agent-todo-item-2")).toBe(true);
-  expect(app.shows("Done")).toBe(true);
-  expect(app.shows("In progress")).toBe(true);
-  expect(app.shows("Pending")).toBe(true);
+  expect(app.shows("task-thread-agent-todo-item-state-0")).toBe(true);
+  expect(app.shows("task-thread-agent-todo-item-state-1")).toBe(true);
+  expect(app.shows("task-thread-agent-todo-item-state-2")).toBe(true);
+  expect(app.shows("Trace callback parameter loss")).toBe(true);
+  expect(app.shows("Add regression test for redirect flow")).toBe(true);
   expect(app.shows("1/3")).toBe(true);
 
   await app.screenshot(`${SHOT_DIR}/after-checklist-expanded.png`);

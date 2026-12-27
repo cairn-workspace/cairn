@@ -334,6 +334,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       recordsLoading: false,
       recordsError: null,
       messages: [],
+      agentTodo: [],
       messagesLoading: false,
       messagesError: null,
     }));
