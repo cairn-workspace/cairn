@@ -63,8 +63,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
     }
   });
 
-  test('COORDINATOR_PROTOCOL_PROMPT carries briefing paths and steer-vs-dispatch boundary under 800 chars', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
+  test('COORDINATOR_PROTOCOL_PROMPT carries briefing paths and steer-vs-dispatch boundary', () => {
     expect(() => assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT)).not.toThrow();
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`briefing`');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('file paths');

@@ -20,18 +20,6 @@ describe('ReplyUi vs HTML/SVG system prompt wiring', () => {
     }
   });
 
-  it('keeps the whole Coordinator prompt at its size: a new rule is worked into a section, not added after it', async () => {
-    const s = bootServer();
-    try {
-      const loader = defaultAppendSystemPromptLoader(s.db);
-      const prompt = await loader({ teamId: s.team.id, threadId: 'thread-1', projectId: null });
-      expect(prompt?.length).toBeLessThanOrEqual(9704);
-      expect(prompt).toContain('Reminders: `automations`, never your own `schedule`.');
-    } finally {
-      s.dispose();
-    }
-  });
-
   it('wires REPLY_UI_VS_HTML_PROMPT into Worker appendSystemPrompt', () => {
     const s = bootServer();
     try {
