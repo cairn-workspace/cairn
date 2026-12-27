@@ -210,7 +210,7 @@ async function deliverMessage(
           } catch (err) {
             patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
             if (isOfflineRetryableError(err)) {
-              enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds });
+              enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
               pendingAttachments.set([]);
               return true;
             }
@@ -226,7 +226,7 @@ async function deliverMessage(
         } catch (err) {
           pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
           if (isOfflineRetryableError(err)) {
-            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds });
+            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
             pendingAttachments.set([]);
             return true;
           }
@@ -240,7 +240,7 @@ async function deliverMessage(
         await sendTodoMessage(host, v.todoId, content, fallbackCid);
       } catch (err) {
         if (isOfflineRetryableError(err)) {
-          enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: null }, content, arrival, noteIds });
+          enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: null }, content, arrival, noteIds, error: errorText(err) });
           pendingAttachments.set([]);
           return true;
         }
@@ -325,6 +325,7 @@ async function deliverMessage(
           arrival,
           replyUiContext: cleanReplyUiContext,
           noteIds,
+          error: errorText(err),
         });
         pendingAttachments.set([]);
         return true;
