@@ -45,7 +45,7 @@ export function buildEvalBugIssues(failureMap, options = {}) {
       fingerprint,
       title,
       body,
-      labels: ['eval-bug', 'bug'],
+      labels: ['eval-bug'],
       suite: bucket.suite,
       where: bucket.where,
       why: bucket.why,
@@ -120,6 +120,8 @@ export function createGhIssueAdapter(repo) {
         payload.title,
         '--body',
         payload.body,
+        '--type',
+        'Bug',
       ];
       for (const label of payload.labels) args.push('--label', label);
       const { stdout } = await execFileAsync('gh', args);
