@@ -186,10 +186,18 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.doesNotMatch(onPullRequest, /for result in "\$OPS_TESTS_RESULT"/);
   assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
+  const nshBuildBlock = ci.split('\n  nsh-build:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nshBuildBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
+  assert.match(nshBuildBlock, /run: nsh check\n/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nativeBlock, /needs: \[changes, nsh-build\]/);
   assert.match(nativeBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
-  assert.match(nativeBlock, /run: nsh check\n[\s\S]*run: nsh test /);
-  assert.match(checkBlock, /needs: \[[^\]]*native-client\]/);
+  assert.match(nativeBlock, /run: nsh test /);
+  assert.match(checkBlock, /needs: \[[^\]]*nsh-build, native-client\]/);
+  assert.match(
+    checkBlock,
+    /case "\$NSH_BUILD_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
   assert.match(
     checkBlock,
     /case "\$NATIVE_CLIENT_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
@@ -202,12 +210,12 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
 });
 
-test('efficiency invariant: native-client restores the directory nsh builds in, and only main-scoped runs save it', () => {
-  const nativeBlock =
+test('efficiency invariant: nsh-build restores the directory nsh builds in, and only main-scoped runs save it', () => {
+  const nshBuildBlock =
     read('.github/workflows/ci.yml')
-      .split('\n  native-client:')[1]
+      .split('\n  nsh-build:')[1]
       ?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(nativeBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
+  assert.match(nshBuildBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
   const action = read('.github/actions/nsh-rust-cache/action.yml');
   assert.equal(action.match(/^ {10}apps\/nsh\/target$/gm)?.length, 2);
   const warm = read('.github/workflows/nsh-cache.yml');
