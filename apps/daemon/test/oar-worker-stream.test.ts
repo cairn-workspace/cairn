@@ -1071,7 +1071,7 @@ describe('foreground OAR machine presence heartbeat', () => {
     expect(offlineCalls).toEqual([
       {
         authorization: `Bearer ${mintedToken}`,
-        body: { connectionId: 'connection-live' },
+        body: { connectionId: 'connection-live', reason: 'closed' },
       },
     ]);
   });
