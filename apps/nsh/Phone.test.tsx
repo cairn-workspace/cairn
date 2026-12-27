@@ -121,12 +121,14 @@ test("settings open as a sheet and each section as its own page", async () => {
   await app.press("open-settings-btn");
   await app.waitFor("phone-settings");
   for (const id of ["general", "projects", "usage", "models", "machines", "skills", "apps"]) {
+    await app.waitFor("phone-settings");
     await app.press(`settings-nav-${id}`);
     await app.waitFor(`phone-settings-${id}`);
     await app.waitUntil(() => app.count("phone-settings") === 0);
     await app.press("phone-back");
     await app.waitUntil(() => app.count(`phone-settings-${id}`) === 0);
   }
+  await app.waitFor("phone-settings");
   await app.press("settings-nav-advanced");
   await app.waitFor("phone-settings-advanced");
   await app.waitUntil(() => app.count("phone-settings") === 0);
