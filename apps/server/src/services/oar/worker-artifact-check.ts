@@ -12,7 +12,7 @@ import { attachment } from '../../db/schema.js';
 
 export { WORKER_ARTIFACT_CHECK_HEADER };
 
-export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required（本回执未附带自动产物比对结果；回复用户前请核对已附产物类型是否匹配任务性质，若出现误附、类型不符或 Worker 致歉补交，请勿当作正常完工带过，直接用自然人话提醒用户并视需要 steer_task 补交。）`;
+export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required (this receipt carries no automatic comparison. Before you reply, check that the attached files are the kind of thing the task asked for. If a file is wrong, of the wrong kind, or the Worker apologised and sent it again, do not report a normal finish: tell the user in plain words, and use steer_task if the right file is still missing.)`;
 
 export type ArtifactCategory =
   | 'screenshot'
@@ -65,15 +65,15 @@ export interface ArtifactCheckResult {
 }
 
 const CATEGORY_LABEL: Record<ArtifactCategory, string> = {
-  screenshot: '界面截图',
-  diagram: '结构图',
-  image: '图片',
-  html: 'HTML 页面',
-  slides: '幻灯片/PDF',
-  spreadsheet: '表格',
-  document: '文档',
-  data: '数据文件',
-  other: '其他文件',
+  screenshot: 'UI screenshot',
+  diagram: 'diagram',
+  image: 'image',
+  html: 'HTML page',
+  slides: 'slides/PDF',
+  spreadsheet: 'spreadsheet',
+  document: 'document',
+  data: 'data file',
+  other: 'other file',
 };
 
 const DIAGRAM_EXTS = new Set(['svg', 'mermaid', 'mmd', 'excalidraw']);
@@ -186,7 +186,7 @@ export function deliverableCategoryLabel(category: ArtifactCategory): string {
 
 export function formatDeliverableWithCategory(fileName: string, mimeType?: string | null): string {
   const label = deliverableCategoryLabel(classifyDeliverableCategory(fileName, mimeType));
-  return `${sanitizeInline(fileName, 120)}（${label}）`;
+  return `${sanitizeInline(fileName, 120)} (${label})`;
 }
 
 export function requestTextOfTodo(record: Pick<TodoRecord, 'request' | 'spec'>): string {
@@ -261,14 +261,14 @@ function detectWorkerDeliverableApology(workerReply: string | null | undefined):
 function summarizeCategories(
   classified: readonly { readonly category: ArtifactCategory }[],
 ): string {
-  if (classified.length === 0) return '无附件';
+  if (classified.length === 0) return 'no files';
   const counts = new Map<ArtifactCategory, number>();
   for (const item of classified) {
     counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
   }
   return [...counts.entries()]
-    .map(([category, count]) => `${count} 个${CATEGORY_LABEL[category]}`)
-    .join('、');
+    .map(([category, count]) => `${count} x ${CATEGORY_LABEL[category]}`)
+    .join(', ');
 }
 
 function joinNames(
@@ -276,9 +276,11 @@ function joinNames(
 ): string {
   const shown = items.slice(0, 6).map((item) => {
     const name = sanitizeInline(item.fileName, 80);
-    return item.prior ? `${name}（前轮已附）` : name;
+    return item.prior ? `${name} (attached in an earlier turn)` : name;
   });
-  return items.length > 6 ? `${shown.join('、')} 等 ${items.length} 个` : shown.join('、');
+  return items.length > 6
+    ? `${shown.join(', ')} and ${items.length - shown.length} more`
+    : shown.join(', ');
 }
 
 export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): ArtifactCheckResult {
@@ -341,11 +343,11 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
   if (expectsStructureOrTree && !expectsUiOrVisual) {
     if (screenshots.length > 0) {
       findings.push(
-        `产物类型与任务性质不符：任务偏向目录重组/目录树/结构图（非界面任务），却附带了 ${screenshots.length} 张界面截图（${joinNames(screenshots)}）${gitTouchesUi ? '' : '，且代码改动未涉及前端界面文件'}。`,
+        `Wrong kind of file: the task is about reorganising folders, a file tree or a diagram, not the UI, but ${screenshots.length} UI screenshot(s) are attached (${joinNames(screenshots)})${gitTouchesUi ? '' : ', and the change touches no UI file'}.`,
       );
     } else if (plainImages.length > 0 && !hasDiagramOrDoc) {
       findings.push(
-        `产物类型可能与任务性质不符：任务要求目录重组/目录树/结构图，当前附件只有 ${plainImages.length} 张普通图片（${joinNames(plainImages)}），未见结构图或文档文件。`,
+        `Possibly the wrong kind of file: the task asks for a folder layout, a file tree or a diagram, but only ${plainImages.length} plain image(s) are attached (${joinNames(plainImages)}), and no diagram or document.`,
       );
     }
   } else if (
@@ -355,7 +357,7 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
     !hasDiagramOrDoc
   ) {
     findings.push(
-      `产物类型与任务性质不符：任务要求文档/报告/清单，却附带了 ${screenshots.length} 张界面截图（${joinNames(screenshots)}），未见文档或结构图文件。`,
+      `Wrong kind of file: the task asks for a document, a report or a list, but ${screenshots.length} UI screenshot(s) are attached (${joinNames(screenshots)}), and no document or diagram.`,
     );
   } else if (
     !expectsStructureOrTree &&
@@ -366,36 +368,36 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
     !gitTouchesUi
   ) {
     findings.push(
-      `产物类型可能与任务性质不符：任务未要求界面改动或截图，且${hasGitFiles ? '本次代码改动未涉及前端界面文件' : '无前端界面改动记录'}，却附带了 ${screenshots.length} 张界面截图（${joinNames(screenshots)}）。`,
+      `Possibly the wrong kind of file: the task asks for no UI change and no screenshot, and ${hasGitFiles ? 'the change touches no UI file' : 'no UI change is on record'}, but ${screenshots.length} UI screenshot(s) are attached (${joinNames(screenshots)}).`,
     );
   }
 
   if (classified.length > 0) {
     if (expectsSlides && !hasSlides) {
       findings.push(
-        `任务要求幻灯片/PPT，但已附产物中未见 .pptx/.pdf 文件（当前：${summaryText}）。`,
+        `The task asks for slides, but no .pptx or .pdf file is attached (attached: ${summaryText}).`,
       );
     }
     if (expectsSpreadsheet && !hasSpreadsheet) {
       findings.push(
-        `任务要求表格/CSV/Excel，但已附产物中未见 .xlsx/.xls/.csv/.tsv 文件（当前：${summaryText}）。`,
+        `The task asks for a spreadsheet, but no .xlsx, .xls, .csv or .tsv file is attached (attached: ${summaryText}).`,
       );
     }
     if (expectsHtmlPrototype && !hasHtml) {
       findings.push(
-        `任务要求 HTML/原型文件，但已附产物中未见 .html 文件（当前：${summaryText}）。`,
+        `The task asks for an HTML page or a prototype, but no .html file is attached (attached: ${summaryText}).`,
       );
     }
   }
 
   if (expectsExplicitScreenshots && !hasAnyImageOrHtml) {
-    findings.push('任务明确要求截图，但当前未附带任何图片或 HTML 产物。');
+    findings.push('The task asks for a screenshot, but no image or HTML file is attached.');
   }
 
   const apologySnippets = detectWorkerDeliverableApology(input.workerReply);
   if (apologySnippets.length > 0) {
     findings.push(
-      `Worker 回复中出现产物误附/致歉/补交表述（命中：「${apologySnippets.join('」/「')}」），请核对已展示在对话中的附件是否需要澄清或替换。`,
+      `The Worker's reply says a file was wrong, or apologises for one (${apologySnippets.map((s) => JSON.stringify(s)).join(', ')}). Check whether a file already shown in the conversation needs an explanation or a replacement.`,
     );
   }
 
@@ -412,24 +414,24 @@ export function formatWorkerArtifactCheckLines(result: ArtifactCheckResult): str
   if (result.status === 'ok') {
     const detail =
       result.classified.length === 0
-        ? '无附件；未发现产物类型不符或误附迹象'
-        : `已附：${result.summaryText}；未发现产物类型不符或误附迹象`;
-    return [`${WORKER_ARTIFACT_CHECK_HEADER} status=ok（${detail}）`];
+        ? 'no files; nothing looks wrong'
+        : `attached: ${result.summaryText}; nothing looks wrong`;
+    return [`${WORKER_ARTIFACT_CHECK_HEADER} status=ok (${detail})`];
   }
   const list =
     result.classified.length === 0
-      ? '无附件'
+      ? 'none'
       : result.classified
           .map((item) => {
             const name = sanitizeInline(item.fileName, 120);
-            return `${name}（${item.label}${item.prior ? '，前轮已附' : ''}）`;
+            return `${name} (${item.label}${item.prior ? ', attached in an earlier turn' : ''})`;
           })
-          .join('、');
+          .join(', ');
   return [
     `${WORKER_ARTIFACT_CHECK_HEADER} status=warn`,
-    `已附产物（${result.classified.length}）：${list}`,
-    '发现异常：',
+    `Attached files (${result.classified.length}): ${list}`,
+    'Problems found:',
     ...result.findings.map((line) => `- ${line}`),
-    '处理要求：不要把本次回执当作正常完工带过；若错误/无关产物已展示在对话里，必须用自然人话主动提醒用户（说明实际附了什么、与任务要什么不符、是否已补交或需要重出；不要向用户暴露自检标签或内部编号），需要补交正确产物时用 steer_task。',
+    "What to do: do not report this as a normal finish. If a wrong or unrelated file is already shown in the conversation, tell the user in plain words and in the user's language: what was attached, how it differs from what the task asked for, and whether the right file has been sent or has to be made again. Never show the user this check's label or internal IDs. If the right file is still missing, ask for it with steer_task.",
   ];
 }

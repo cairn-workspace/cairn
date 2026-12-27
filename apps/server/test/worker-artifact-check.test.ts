@@ -214,14 +214,14 @@ describe('worker artifact self-check', () => {
     });
 
     expect(result.status).toBe('warn');
-    expect(result.findings.some((f) => f.includes('目录重组'))).toBe(true);
-    expect(result.findings.some((f) => f.includes('4 张界面截图'))).toBe(true);
-    expect(result.findings.some((f) => f.includes('误附'))).toBe(true);
+    expect(result.findings.some((f) => f.includes('reorganising folders'))).toBe(true);
+    expect(result.findings.some((f) => f.includes('4 UI screenshot(s)'))).toBe(true);
+    expect(result.findings.some((f) => f.includes('says a file was wrong'))).toBe(true);
 
     const lines = formatWorkerArtifactCheckLines(result).join('\n');
     expect(lines).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    expect(lines).toContain('desktop-light.png（界面截图）');
-    expect(lines).toContain('用自然人话主动提醒用户');
+    expect(lines).toContain('desktop-light.png (UI screenshot)');
+    expect(lines).toContain('tell the user in plain words');
   });
 
   test('catches non-UI tasks with screenshots, explicit format mismatches, and missing screenshots without false positives', () => {
@@ -416,9 +416,9 @@ describe('worker artifact self-check', () => {
     const replyIdx = turn1Rendered.indexOf('Worker 最终回复');
     expect(debugIdx).toBeGreaterThan(-1);
     expect(replyIdx).toBeGreaterThan(debugIdx);
-    expect(turn1Rendered).toContain('desktop-light.png（界面截图）');
-    expect(turn1Rendered).toContain('4 张界面截图');
-    expect(turn1Rendered).toContain('严禁当作正常完工一笔带过');
+    expect(turn1Rendered).toContain('desktop-light.png (UI screenshot)');
+    expect(turn1Rendered).toContain('4 UI screenshot(s)');
+    expect(turn1Rendered).toContain('Do not report this as a normal finish');
 
     s.db
       .update(sessionTable)
@@ -462,8 +462,8 @@ describe('worker artifact self-check', () => {
       .at(-1)?.content;
     const turn2Rendered = renderWakeState(s.db, turn2Raw ?? '');
     expect(turn2Rendered).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    expect(turn2Rendered).toContain('前轮已附');
-    expect(turn2Rendered).toContain('4 张界面截图');
+    expect(turn2Rendered).toContain('attached in an earlier turn');
+    expect(turn2Rendered).toContain('4 UI screenshot(s)');
     expect(turn2Rendered).toContain('截图发错了');
   });
 
@@ -539,14 +539,14 @@ describe('worker artifact self-check', () => {
     if (record === null) throw new Error('todo missing');
     const renderedSettle = renderWakeState(s.db, settleWakePrompt(s.db, record));
     expect(renderedSettle).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    expect(renderedSettle).toContain('mobile-dark.png（界面截图）');
+    expect(renderedSettle).toContain('mobile-dark.png (UI screenshot)');
 
     const renderedClosing = renderWakeState(
       s.db,
       wakeStateToken('closing', 'todo-art-1', { sessionId: 'sess-art-1' }),
     );
-    expect(renderedClosing).toContain('产物自检已检出产物类型不符或误附风险');
-    expect(renderedClosing).toContain('严禁当作正常完工一笔带过');
+    expect(renderedClosing).toContain('[artifact check] above found a wrong or mismatched file');
+    expect(renderedClosing).toContain('Do not report this as a normal finish');
   });
 
   test('formatTurnPrompt appends fallback self-check reminder only when missing from worker_completion', async () => {
@@ -582,10 +582,12 @@ describe('worker artifact self-check', () => {
       teamId: s.team.id,
       threadId: 'thread-fallback-check',
       kind: 'worker_completion',
-      prompt: `${WORKER_ARTIFACT_CHECK_HEADER} status=ok（无附件）\nWorker finished`,
+      prompt: `${WORKER_ARTIFACT_CHECK_HEADER} status=ok (no files)\nWorker finished`,
     });
     expect(capturedPrompts.at(-1)).not.toContain('status=check_required');
-    expect(capturedPrompts.at(-1)).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=ok（无附件）`);
+    expect(capturedPrompts.at(-1)).toContain(
+      `${WORKER_ARTIFACT_CHECK_HEADER} status=ok (no files)`,
+    );
   });
 
   test('redacts secrets and strips brackets/newlines in artifact names and reply snippets', () => {

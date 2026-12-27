@@ -6,6 +6,7 @@ import {
   evaluateWorkerArtifactCheck,
   listSessionDeliverables,
   requestTextOfTodo,
+  WORKER_ARTIFACT_CHECK_HEADER,
 } from '../oar/worker-artifact-check.js';
 import {
   baseBranchOf,
@@ -69,7 +70,7 @@ function closingInstruction(
   mergeRequest: string | null,
 ): string {
   const warnPrefix = artifactWarn
-    ? '⚠️ 上方产物自检已检出产物类型不符或误附风险：严禁当作正常完工一笔带过；若错误产物已展示在对话中，请先用自然人话明确提醒用户（实际附了什么、与任务要什么不符、是否已补交或需重出，不要暴露自检标签或内部编号），并视需要调用 steer_task 补交正确产物。'
+    ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file. Do not report this as a normal finish. If the wrong file is already shown in the conversation, first tell the user in plain words and in the user's language: what was attached, how it differs from what the task asked for, and whether the right file has been sent or has to be made again. Never show the check's label or internal IDs. Use steer_task if the right file is still missing. `
     : '';
   if (phase === 'done' && landed) {
     if (artifactWarn) {
@@ -78,14 +79,14 @@ function closingInstruction(
     return '本次合并/发货已成功完成：只用 1 句干脆简短的确认回复用户（例如：「已合并到 main（d11074f）。」或附上 PR 链接；Worker 报了 CI 或上线检查的结果就一并说出来，没通过或没查到也照实说），严禁把功能改动摘要再重复写一遍。';
   }
   if (phase === 'waiting_merge') {
-    const report = `${warnPrefix}请先替用户把关（核对上方产物自检、产物类型是否匹配任务性质、实测凭证与工作区）：若产物类型不符/Worker 承认误附且已展示在对话里，必须用自然人话提醒用户并视需要 steer_task 补交；若只是缺实测凭证或遗留临时测试文件（如 summary.json），直接静默调用 steer_task 让该会话补验或清理，暂不向用户报完工；确认靠谱后，用 1–2 句简练人话向用户汇总改动内容与关键验证结果（有 Worker 附上的报告就请用户看报告；几行的小改动没有报告是正常的，不要为此让 Worker 补；涉及数据迁移、登录权限或删除数据的改动要点明风险；第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话），`;
+    const report = `${warnPrefix}请先替用户把关（核对上方 ${WORKER_ARTIFACT_CHECK_HEADER} 的结果、产物类型是否匹配任务性质、实测凭证与工作区）：若产物类型不符/Worker 承认误附且已展示在对话里，必须用自然人话提醒用户并视需要 steer_task 补交；若只是缺实测凭证或遗留临时测试文件（如 summary.json），直接静默调用 steer_task 让该会话补验或清理，暂不向用户报完工；确认靠谱后，用 1–2 句简练人话向用户汇总改动内容与关键验证结果（有 Worker 附上的报告就请用户看报告；几行的小改动没有报告是正常的，不要为此让 Worker 补；涉及数据迁移、登录权限或删除数据的改动要点明风险；第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话），`;
     if (mergeRequest !== null) {
       return `${report}并调用 ship_task（sessionId=${sessionId}）直接合并：用户已经要求过（原话：${JSON.stringify(mergeRequest.slice(0, MERGE_REQUEST_EXCERPT))}），不要再用 ask_user 问一遍，也不要声称已合并或已上线。只有把关时发现问题，或用户后来改口说先不合并，才不要调用 ship_task，把情况告诉用户。`;
     }
     return `${report}随后必须调用 ask_user 问要不要合并：传 mergeSessionId=${sessionId}，只写一个问题（简明纯文本、严禁内嵌图片/HTML/attachment: 标记），options 传空数组。选项、目标分支和版本由 Cairn 写进卡片；用户点了合并，Cairn 会直接开始合并，不用你再调用 ship_task，不要用纯文本尾部问句代替 ask_user，也不要声称已合并或已上线。`;
   }
   if (phase === 'done') {
-    return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}请先替用户把关（核对上方产物自检、产物类型是否匹配任务性质、实测凭证与工作区）：若产物类型不符/Worker 承认误附且已展示在对话里，必须用自然人话提醒用户并视需要 steer_task 补交；若该任务理应有交付文件或实测凭证（如做幻灯片/表格/文档、改界面、跑代码），但 Worker 空口交差、预览明显有误或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验、修正或清理，暂不向用户报完工，也不要在用户聊天里暴露内部清理细节；确认靠谱后，在当前聊天框用 1–3 句精炼人话向用户汇总结果与关键取舍（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话；交付状态不确定就说不确定，不要声称已合并或已上线）。`;
+    return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}请先替用户把关（核对上方 ${WORKER_ARTIFACT_CHECK_HEADER} 的结果、产物类型是否匹配任务性质、实测凭证与工作区）：若产物类型不符/Worker 承认误附且已展示在对话里，必须用自然人话提醒用户并视需要 steer_task 补交；若该任务理应有交付文件或实测凭证（如做幻灯片/表格/文档、改界面、跑代码），但 Worker 空口交差、预览明显有误或遗留临时测试文件（如 summary.json），请直接静默调用 steer_task 让该会话补验、修正或清理，暂不向用户报完工，也不要在用户聊天里暴露内部清理细节；确认靠谱后，在当前聊天框用 1–3 句精炼人话向用户汇总结果与关键取舍（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名，不要只写纯文字标题，用户点击即可进入该 Worker 对话；交付状态不确定就说不确定，不要声称已合并或已上线）。`;
   }
   if (phase === 'needs_input') {
     return `${warnPrefix}该 Worker 在等用户回答或拍板。不要替用户做决定、不要说任务已完成；用 1–2 句人话把它要用户确认的选项或问题原样说清（第一句必须用上面这个 [标题](todo:<id>) 任务链接点名），引导用户拍板或到任务里回答。`;
