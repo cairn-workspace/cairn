@@ -1,7 +1,17 @@
 import type { HarnessRuntime } from '@cairn/shared';
-import { ACP_ADAPTER_CAPABILITIES } from './acp/oar-client.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import type { RefusedSessionOptions, Runtime } from './runtimes.js';
+
+export const ACP_REFUSED_SESSION_OPTIONS = {
+  appendSystemPrompt: 'ACP v1 has no native appendSystemPrompt channel',
+  disallowedTools: 'ACP adapter does not enforce tool denylists',
+  systemPrompt: 'ACP v1 has no native systemPrompt channel',
+} as const;
+
+export const ACP_ADAPTER_CAPABILITIES = {
+  refusedSessionOptions: ACP_REFUSED_SESSION_OPTIONS,
+  supportsPermissionIntercept: true,
+} as const;
 
 export type CairnOwnedCapabilityId = 'publish_page' | 'schedule' | 'hand_over_file' | 'ask_user';
 
