@@ -9,7 +9,7 @@ const out = resolve(process.argv[2] ?? join(app, '.nsh/product-scene'));
 
 const STAND_INS = {
   'cairn/native':
-    'export const LocalHost: any = { available: () => false };\nexport const Microphone: any = { present: () => false, allowed: () => false };\n',
+    'export const LocalHost: any = { available: () => false };\nexport const Microphone: any = { present: () => false, allowed: () => false };\nexport const SystemVoice: any = { voices: () => [], record: async () => {} };\n',
   'nsh-extra':
     'export const Speech: any = { available: async () => true };\nexport const Share: any = { share: async () => {} };\n',
 };
