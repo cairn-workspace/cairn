@@ -480,12 +480,12 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneTabs.tsx", "src/components/RightPanel.tsx", "src/mobile/PhoneTabDock.tsx"],
   },
   {
-    id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-tabs", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],
+    id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-tabs", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-filters", "phone-make-list"],
     use: "Cross-session artifact and output center with dismissible warm Hero card, category pills, featured card, and action sheet.",
     code: ["src/mobile/PhoneMake.tsx", "src/lib/outputs.ts", "src/mobile/phone-nav.ts"],
   },
   {
-    id: "phone-sessions", title: "手机 → Sessions", on: "phone", after: "phone-home", enter: [{ press: "phone-sessions" }], shows: "phone-sessions-sheet", also: ["phone-sessions-close", "phone-sessions-refresh", "phone-sessions-new-folder", "phone-sessions-add-repo"],
+    id: "phone-sessions", title: "手机 → 执行机与任务", on: "phone", after: "phone-home", enter: [{ press: "phone-sessions" }], shows: "phone-sessions-sheet", also: ["phone-sessions-close", "phone-sessions-refresh", "phone-sessions-new-folder", "phone-sessions-add-repo"],
     use: "Full-height dark modal listing cross-machine coding sessions, folder session creation, and repository binding.",
     code: ["src/mobile/PhoneSessionsSheet.tsx", "src/ui/phone-sheet.tsx", "src/mobile/PhoneHome.tsx"],
   },

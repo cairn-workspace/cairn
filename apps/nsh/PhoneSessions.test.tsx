@@ -32,6 +32,9 @@ test("sessions modal lists cross-machine coding sessions, creates folder session
   await app.waitFor("phone-sessions-add-repo");
   await app.waitFor("phone-session-active-t-run");
   await app.waitFor("phone-session-recent-t-merge");
+  expect(app.shows("text:Sessions")).toBe(false);
+  expect(app.shows("text:执行机与任务") || app.shows("text:Workers & Computers")).toBe(true);
+  expect(app.shows("text:运行中的 Worker") || app.shows("text:Active workers")).toBe(true);
 
   const closeBox = app.layout("phone-sessions-close")!;
   const refreshBox = app.layout("phone-sessions-refresh")!;

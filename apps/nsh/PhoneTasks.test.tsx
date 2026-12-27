@@ -64,6 +64,7 @@ test("Tasks page renders grouped tasks and topbar plus opens a new task conversa
   await app.waitFor("phone-tasks");
   await app.waitFor("worker-row-t-merge");
   expect(app.count("task-skeleton-rows")).toBe(0);
+  expect(app.count("disk-card")).toBe(0);
   await app.wait(250);
   await capture(app, "tasks-stream-dark");
   await app.press("phone-tasks-new");
