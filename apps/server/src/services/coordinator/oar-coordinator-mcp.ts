@@ -59,6 +59,7 @@ import {
   type AutomationsInput,
   COORDINATOR_ASK_USER_INPUT_SCHEMA,
   type CoordinatorMcpDeps,
+  type CoordinatorMcpToolEvent,
   type MemorySearchHandler,
   type MemorySearchInput,
   type MemoryWriteHandler,
@@ -72,6 +73,7 @@ export type {
   AutomationsHandler,
   AutomationsInput,
   CoordinatorMcpDeps,
+  CoordinatorMcpToolEvent,
   MemorySearchHandler,
   MemorySearchInput,
   MemoryWriteHandler,
@@ -543,7 +545,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       if (prompt !== null) {
         refuseRestrictedTurnTool(deps.db, prompt, tool.name, args);
       }
-      return tool.invoke(args);
+      try {
+        const result = await tool.invoke(args);
+        deps.onMcpToolCall?.({ name: tool.name, arguments: args, result, isError: false });
+        return result;
+      } catch (err) {
+        deps.onMcpToolCall?.({
+          name: tool.name,
+          arguments: args,
+          result: err instanceof Error ? err.message : String(err),
+          isError: true,
+        });
+        throw err;
+      }
     },
   });
 

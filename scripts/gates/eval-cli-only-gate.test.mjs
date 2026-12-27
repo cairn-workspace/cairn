@@ -39,7 +39,7 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     );
     writeFileSync(
       join(tmp, 'eval/suites/coordinator/runner.ts'),
-      "await req(s.app, 'POST', '/api/teams/1/chief/threads', {});",
+      "await req(s.app, 'POST', '/api/teams/1/chief/threads', {}); runDoubaoPrompt();",
     );
     writeFileSync(
       join(tmp, 'eval/suites/memory/real-coordinator.ts'),
@@ -65,6 +65,7 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     assert.ok(res.violations.some((v) => v.includes('--mode prompt')));
     assert.ok(res.violations.some((v) => v.includes('--mode synthetic')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/coordinator/runner.ts')));
+    assert.ok(res.violations.some((v) => v.includes('packages/oar-runtime ACP')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/memory/real-coordinator.ts')));
     assert.ok(res.violations.some((v) => v.includes('connectOarMachineRunner')));
     assert.ok(res.violations.some((v) => v.includes('subscribeMachine')));

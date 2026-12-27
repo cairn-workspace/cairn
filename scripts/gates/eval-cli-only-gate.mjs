@@ -141,6 +141,21 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
     }
   }
 
+  for (const rel of [
+    'eval/suites/coordinator/runner.ts',
+    'eval/suites/connectors-mcp/runner.ts',
+    'eval/suites/memory/real-coordinator.ts',
+  ]) {
+    const abs = join(rootDir, rel);
+    if (!existsSync(abs)) continue;
+    const text = readFileSync(abs, 'utf8');
+    if (/\brunDoubaoPrompt\b|\bDOUBAO_SHIM_SYSTEM_PROMPT\b/.test(text)) {
+      violations.push(
+        `${rel} must route Doubao through packages/oar-runtime ACP instead of a parallel text JSON shim (#7207).`,
+      );
+    }
+  }
+
   return { ok: violations.length === 0, violations };
 }
 
