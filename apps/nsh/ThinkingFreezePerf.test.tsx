@@ -70,28 +70,66 @@ function makeOarRecords(count: number): OarStreamRecord[] {
   return out;
 }
 
-test("placeCoordinatorWork handles 400 messages and 300 records without O(M^2) slowdown", () => {
-  const msgs = makeMessages(400);
-  const recs = makeCoordinatorRecords(300);
+function measurePlaceCoordinatorWork(
+  msgs: CairnMessage[],
+  recs: OarStreamRecord[],
+  deltas: number,
+  baseAtOffset: number,
+): number {
   const t0 = Date.now();
-  for (let delta = 0; delta < 25; delta += 1) {
+  for (let delta = 0; delta < deltas; delta += 1) {
     const updated = [
       ...recs,
       {
         sessionId: "coord-s1",
         runEpoch: 1,
-        globalSeq: 301 + delta,
-        oarSeq: 301 + delta,
-        at: BASE_AT + 300 * 15_000 + delta * 500,
+        globalSeq: recs.length + 1 + delta,
+        oarSeq: recs.length + 1 + delta,
+        at: baseAtOffset + delta * 500,
         kind: "thinking" as const,
         payload: { text: `Streaming thought delta ${delta} `.repeat(4) },
       } as OarStreamRecord,
     ];
     placeCoordinatorWork(msgs, updated, true);
   }
-  const elapsedMs = Date.now() - t0;
-  console.log(JSON.stringify({ bench: "placeCoordinatorWork", messages: 400, records: 300, deltas: 25, elapsedMs }));
-  expect(elapsedMs).toBeLessThan(200);
+  return Date.now() - t0;
+}
+
+test("placeCoordinatorWork handles 400 messages and 300 records without O(M^2) slowdown", () => {
+  const smallMsgs = makeMessages(100);
+  const smallRecs = makeCoordinatorRecords(75);
+  const largeMsgs = makeMessages(600);
+  const largeRecs = makeCoordinatorRecords(450);
+  const deltas = 24;
+
+  // Warm up both sizes so JIT/allocator overhead does not skew the first trial.
+  measurePlaceCoordinatorWork(smallMsgs, smallRecs, 1, BASE_AT + smallRecs.length * 15_000);
+  measurePlaceCoordinatorWork(largeMsgs, largeRecs, 1, BASE_AT + largeRecs.length * 15_000);
+
+  const trials: { smallMs: number; largeMs: number }[] = [];
+  for (let t = 0; t < 3; t += 1) {
+    const smallMs = measurePlaceCoordinatorWork(smallMsgs, smallRecs, deltas, BASE_AT + smallRecs.length * 15_000);
+    const largeMs = measurePlaceCoordinatorWork(largeMsgs, largeRecs, deltas, BASE_AT + largeRecs.length * 15_000);
+    trials.push({ smallMs, largeMs });
+  }
+
+  const ratios = trials.map((trial) => trial.largeMs / Math.max(1, trial.smallMs)).sort((a, b) => a - b);
+  const largeTimes = trials.map((trial) => trial.largeMs).sort((a, b) => a - b);
+  const medianRatio = ratios[1];
+  const medianLargeMs = largeTimes[1];
+  console.log(
+    JSON.stringify({
+      bench: "placeCoordinatorWork",
+      scale: 6,
+      deltas,
+      trials,
+      medianRatio: Number(medianRatio.toFixed(2)),
+      medianLargeMs,
+    }),
+  );
+  // 6x input growth: O(M log M) scales ~6-7x while O(M^2) scales ~20-30x.
+  expect(medianRatio).toBeLessThan(12);
+  expect(medianLargeMs).toBeLessThan(1500);
 });
 
 test("groupOarRecords + coordinator thinking burst stays responsive with 160 messages and 240 worker records", async () => {
