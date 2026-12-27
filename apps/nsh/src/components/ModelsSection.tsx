@@ -19,7 +19,6 @@ import {
   sourceOfVendor,
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
-import { formatAccountIdentity } from "../lib/format-account-identity";
 import {
   isFavoriteModel,
   isModelUnavailable,
@@ -60,7 +59,7 @@ import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountDisplayHosts, addAccount, hostTitle, QuotaPending, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { accountDisplayHosts, DetectedAccountImportRow, hostTitle, QuotaPending, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -498,15 +497,11 @@ function VendorAccounts(props: { vendor: string }) {
               </Each>
               <If when={h().slot.accounts.length === 0 ? h().slot.detected : null}>
                 {(found) => (
-                  <View class="min-h-[38px] flex-row items-center gap-2">
-                    <ClippedText class="text-[13px] text-foreground" boxClass="flex-1" text={formatAccountIdentity(found().identity) ?? t("models.detectedLogin")} />
-                    <MacButton
-                      testID={`account-import-${h().host.id}-${props.vendor}`}
-                      label={t("models.import")}
-                      disabled={!h().host.online}
-                      onPress={() => void addAccount(h().host, props.vendor, "settings")}
-                    />
-                  </View>
+                  <DetectedAccountImportRow
+                    host={h().host}
+                    vendor={props.vendor}
+                    identity={found().identity}
+                  />
                 )}
               </If>
             </View>
