@@ -12,7 +12,6 @@ import {
   browseProjectFolder,
   connectionState,
   openGlobalInstructions,
-  openNativeMenu,
   readSkill,
   removeSkill,
   settingsQuery,
@@ -74,19 +73,17 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
       <RowMenuButton
         testID={`skill-menu-${skillKey(props.skill)}`}
         accessibilityLabel={t("skills.actionsFor", { name: name() })}
-        onPress={() =>
-          openNativeMenu([
-            { label: t("skills.viewMd"), symbol: "doc.text", onSelect: props.onRead },
-            { label: t("skills.copyName"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(name()) },
-            {
-              label: off() ? t("skills.enable") : t("skills.disable"),
-              symbol: off() ? "checkmark.circle" : "pause.circle",
-              onSelect: () => void toggleSkill(skillKey(props.skill), off()),
-            },
-            { type: "separator" },
-            { label: t("skills.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
-          ])
-        }
+        menu={() => [
+          { label: t("skills.viewMd"), symbol: "doc.text", onSelect: props.onRead },
+          { label: t("skills.copyName"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(name()) },
+          {
+            label: off() ? t("skills.enable") : t("skills.disable"),
+            symbol: off() ? "checkmark.circle" : "pause.circle",
+            onSelect: () => void toggleSkill(skillKey(props.skill), off()),
+          },
+          { type: "separator" },
+          { label: t("skills.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
+        ]}
       />
     </View>
   );

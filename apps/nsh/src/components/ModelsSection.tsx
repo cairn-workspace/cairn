@@ -33,7 +33,6 @@ import {
   catalogLabel,
   modelCatalog,
   modelMetaOf,
-  openNativeMenu,
   pendingAddProvider,
   pickableModelGroups,
   providerOrderOverride,
@@ -353,40 +352,38 @@ function AccountRow(props: {
         <RowMenuButton
           testID={`account-menu-${props.account.id}`}
           accessibilityLabel={t("models.moreActions", { name: info().primary })}
-          onPress={() =>
-            openNativeMenu([
-              {
-                label: t("models.actionRename"),
-                disabled: !props.host.online,
-                onSelect: () =>
-                  renameTarget.set({
-                    hostId: props.host.id,
-                    vendor: props.vendor,
-                    accountId: props.account.id,
-                    initial: info().primary,
-                  }),
-              },
-              {
-                label: t("models.actionRelogin"),
-                disabled: !props.host.online,
-                onSelect: () =>
-                  void beginAccountLogin({
-                    hostId: props.host.id,
-                    hostName: hostTitle(props.host),
-                    vendor: props.vendor,
-                    window: "settings",
-                    accountId: props.account.id,
-                  }),
-              },
-              { type: "separator" },
-              {
-                label: t("models.actionRemove"),
-                destructive: true,
-                disabled: !props.host.online,
-                onSelect: () => void removeAccount(props.host, props.vendor, props.account),
-              },
-            ])
-          }
+          menu={() => [
+            {
+              label: t("models.actionRename"),
+              disabled: !props.host.online,
+              onSelect: () =>
+                renameTarget.set({
+                  hostId: props.host.id,
+                  vendor: props.vendor,
+                  accountId: props.account.id,
+                  initial: info().primary,
+                }),
+            },
+            {
+              label: t("models.actionRelogin"),
+              disabled: !props.host.online,
+              onSelect: () =>
+                void beginAccountLogin({
+                  hostId: props.host.id,
+                  hostName: hostTitle(props.host),
+                  vendor: props.vendor,
+                  window: "settings",
+                  accountId: props.account.id,
+                }),
+            },
+            { type: "separator" },
+            {
+              label: t("models.actionRemove"),
+              destructive: true,
+              disabled: !props.host.online,
+              onSelect: () => void removeAccount(props.host, props.vendor, props.account),
+            },
+          ]}
         />
       </View>
       <If when={quotas().length === 0}>

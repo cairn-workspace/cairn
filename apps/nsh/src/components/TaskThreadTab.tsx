@@ -1,3 +1,4 @@
+import { MenuButton } from "../ui/menu-button";
 import { dockFoot } from "../lib/phone";
 import {
   cleanup,
@@ -68,7 +69,7 @@ import { NoticeCard } from "../ui/notice-card";
 import { NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
 import { Reveal } from "../ui/reveal";
-import { openTaskMenu } from "../ui/task-menu";
+import { taskMenuItems } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
 import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { TimeDivider } from "../ui/time-divider";
@@ -603,14 +604,15 @@ export function TaskThreadTab(props: { todoId: string }) {
                   }
                   leading={
                     <NativeTooltip text={tr("taskThread.actionsLabel")} testID="tooltip-task-thread-menu">
-                      <NativePressButton
+                      <MenuButton
                         testID="task-thread-menu-btn"
+                        above
                         accessibilityLabel={tr("taskThread.actionsLabel")}
-                        onPressDown={() => openTaskMenu(t(), undefined, { inTaskTab: true })}
+                        items={() => taskMenuItems(t(), { inTaskTab: true })}
                         class="h-7 w-7 rounded-full items-center justify-center shrink-0"
                       >
                         <Icon name="plus-20" size={18} tone="fg" />
-                      </NativePressButton>
+                      </MenuButton>
                     </NativeTooltip>
                   }
                 />

@@ -1,3 +1,4 @@
+import { MenuButton } from "../ui/menu-button";
 import { isPhone } from "../lib/phone";
 import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
@@ -21,7 +22,6 @@ import {
   inspectHelper,
   loadCurrentMessages,
   nativeAgents,
-  openNativeMenu,
   openPhoneDrawer,
   openSettings,
   pickAndUploadFiles,
@@ -228,19 +228,17 @@ export function WorkerHelpersMenu() {
   const sessions = () => childrenOf(currentTodo()?.oarSessionId ?? "", helperSessions());
   return (
     <If when={sessions().length > 0 || nativeAgents().length > 0}>
-      <Button
+      <MenuButton
         testID="show-helpers"
         style={glassCapsuleStyle}
         class="group h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
-        onPress={() =>
-          openNativeMenu([
-            ...sessions().map((h) => ({
-              label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-              onSelect: () => void inspectHelper(h),
-            })),
-            ...nativeAgents().map((path) => ({ label: t("convMenu.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
-          ])
-        }
+        items={() => [
+          ...sessions().map((h) => ({
+            label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
+            onSelect: () => void inspectHelper(h),
+          })),
+          ...nativeAgents().map((path) => ({ label: t("convMenu.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
+        ]}
       >
         <GlassFill corner={999} pressable />
         <Text class="text-[12px] font-medium text-muted-foreground">
@@ -249,7 +247,7 @@ export function WorkerHelpersMenu() {
             ...(nativeAgents().length ? [t("convMenu.builtinCount", { count: nativeAgents().length })] : []),
           ].join(" · ")}
         </Text>
-      </Button>
+      </MenuButton>
     </If>
   );
 }
@@ -297,14 +295,14 @@ export function HelperTrace(props?: {
 
 export function ThreadTitleMenu(props: { title: string; onCopyConversation: () => void }) {
   return (
-    <Button
+    <MenuButton
       testID="thread-title-trigger"
-      onPress={() => {
+      items={() => {
         const v = activeView();
         const convId = currentConversationId();
         const project = currentProject();
         const todo = currentTodo();
-        openNativeMenu([
+        return [
           {
             label: t("convMenu.refresh"),
             symbol: "arrow.clockwise",
@@ -345,7 +343,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
                 onSelect: () => selectView({ kind: "project", projectId: project.id }),
               }
             : false,
-        ]);
+        ];
       }}
       style={isPhone ? { ...SURFACE_PRESETS.capsule, minHeight: 44 } : undefined}
       class={
@@ -362,7 +360,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
         {props.title}
       </Text>
       <Icon name="chevron-down" size={16} tone="muted" />
-    </Button>
+    </MenuButton>
   );
 }
 
@@ -421,15 +419,15 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
             <Icon name="search" size={18} tone="fg" />
           </Button>
           <View class="h-5 w-[0.5px] bg-foreground/[0.14]" />
-          <Button
+          <MenuButton
             testID="phone-panels"
             accessibilityLabel={t("phone.panelsLabel")}
-            onPress={() => openNativeMenu(PHONE_PANELS.map((id) => ({ label: RIGHT_TAB_LABELS[id], onSelect: () => setRightTab(id) })))}
+            items={() => PHONE_PANELS.map((id) => ({ label: RIGHT_TAB_LABELS[id], onSelect: () => setRightTab(id) }))}
             style={{ width: 44, height: 44 }}
             class="items-center justify-center rounded-r-full active:bg-foreground/[0.12]"
           >
             <Icon name="ellipsis-vertical" size={18} tone="fg" />
-          </Button>
+          </MenuButton>
         </View>
       </TopBar>
     );

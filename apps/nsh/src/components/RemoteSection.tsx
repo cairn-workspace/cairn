@@ -8,7 +8,6 @@ import {
   hostConfig,
   loadSettingsSection,
   settingsCache,
-  openNativeMenu,
   removeDevice,
 } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -118,22 +117,20 @@ export function RemoteSection() {
                 <RowMenuButton
                   testID={`device-menu-${d().ids[0]}`}
                   accessibilityLabel={t("settings.remote.moreActions", { name: d().name })}
-                  onPress={() =>
-                    openNativeMenu([
-                      {
-                        label: t("settings.remote.removeDevice"),
-                        onSelect: () =>
-                          void confirmThen(
-                            t("settings.remote.removeDeviceTitle", { name: d().name }),
-                            d().pairings > 1
-                              ? t("settings.remote.removeDeviceMulti", { count: d().pairings })
-                              : t("settings.remote.removeDeviceSingle"),
-                            t("settings.remote.remove"),
-                            () => removeDevice(d().ids),
-                          ),
-                      },
-                    ])
-                  }
+                  menu={() => [
+                    {
+                      label: t("settings.remote.removeDevice"),
+                      onSelect: () =>
+                        void confirmThen(
+                          t("settings.remote.removeDeviceTitle", { name: d().name }),
+                          d().pairings > 1
+                            ? t("settings.remote.removeDeviceMulti", { count: d().pairings })
+                            : t("settings.remote.removeDeviceSingle"),
+                          t("settings.remote.remove"),
+                          () => removeDevice(d().ids),
+                        ),
+                    },
+                  ]}
                 />
               </If>
             </View>

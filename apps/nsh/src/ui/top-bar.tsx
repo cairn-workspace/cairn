@@ -1,4 +1,6 @@
 export { desktopWindowTitleBar } from "./window-title-bar";
+import type { PopupItems } from "../lib/popup-menu";
+import { menuOpener } from "./menu-button";
 import { context, type JSX, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { inFront } from "./app-focus";
@@ -135,11 +137,13 @@ export function BackButton(props: { testID: string; label: string; onPress: () =
   );
 }
 
-export function MenuActionRow(props: { testID: string; icon: string; label: string; class?: string; onPress: () => void }) {
+export function MenuActionRow(props: { testID: string; icon: string; label: string; class?: string; onPress?: () => void; menu?: () => PopupItems }) {
+  const menu = menuOpener();
   return (
     <Button
       testID={props.testID}
-      onPress={props.onPress}
+      ref={menu.ref}
+      onPress={() => (props.menu ? void menu.open(props.menu()) : props.onPress?.())}
       style={{ borderCurve: "continuous" }}
       class={`h-8 flex-row items-center gap-2 rounded-[9px] first:rounded-t-[12px] last:rounded-b-[12px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle} ${props.class ?? ""}`}
     >

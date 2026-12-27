@@ -7,7 +7,7 @@ import { t, type I18nKey } from "../i18n";
 import { deviceName } from "../lib/format";
 import { normalizeGithubRepoInput } from "../lib/git-settings";
 import { repositoryKey, repositoryName, repositoryTitle, withDefault, withoutRepository } from "../lib/project-repositories";
-import { bootstrapData, browseProjectFolder, openNativeMenu } from "../store/app-store";
+import { bootstrapData, browseProjectFolder } from "../store/app-store";
 import { saveRepositories } from "../store/project-settings";
 import { SHEET_INPUT } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
@@ -66,13 +66,11 @@ function RepositoryRow(props: {
         <RowMenuButton
           testID={`project-repo-menu-${repositoryName(props.repo)}`}
           accessibilityLabel={t("projectRepos.actionsFor", { name: repositoryName(props.repo) })}
-          onPress={() =>
-            openNativeMenu([
-              { label: t("projectRepos.setDefault"), symbol: "checkmark.circle", disabled: props.first, onSelect: props.onDefault },
-              { type: "separator" },
-              { label: t("projectRepos.removeFromProject"), symbol: "trash", destructive: true, onSelect: props.onRemove },
-            ])
-          }
+          menu={() => [
+            { label: t("projectRepos.setDefault"), symbol: "checkmark.circle", disabled: props.first, onSelect: props.onDefault },
+            { type: "separator" },
+            { label: t("projectRepos.removeFromProject"), symbol: "trash", destructive: true, onSelect: props.onRemove },
+          ]}
         />
       </If>
     </View>

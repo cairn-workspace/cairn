@@ -1,3 +1,4 @@
+import { MenuButton } from "../ui/menu-button";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
@@ -22,7 +23,6 @@ import {
   currentMachine,
   isTodoManualUnread,
   openChangelogWindow,
-  openNativeMenu,
   openOnboarding,
   isDevelopmentBuild,
   openSettings,
@@ -508,16 +508,12 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                     testID="account-add"
                     icon="plus"
                     label={t("sidebar.addAccount")}
-                    onPress={() =>
-                      openNativeMenu(
-                        signInOptions(m()).map(({ vendor, slot }) => ({
-                          label: slot.detected?.identity
-                            ? t("sidebar.importLabel", { provider: providerName(vendor), identity: slot.detected.identity })
-                            : providerName(vendor),
-                          onSelect: () => signIn(m(), vendor),
-                        })),
-                      )
-                    }
+                    menu={() => signInOptions(m()).map(({ vendor, slot }) => ({
+                      label: slot.detected?.identity
+                        ? t("sidebar.importLabel", { provider: providerName(vendor), identity: slot.detected.identity })
+                        : providerName(vendor),
+                      onSelect: () => signIn(m(), vendor),
+                    }))}
                   />
                 </If>
                 <MenuActionRow
@@ -558,24 +554,23 @@ function AccountMenu() {
   };
 
   return (
-    <Button
+    <MenuButton
       testID="open-settings-btn"
+      above
       accessibilityLabel={t("sidebar.accountMenuLabel")}
-      onPress={() =>
-        openNativeMenu([
-          { label: t("sidebar.settings"), symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings() },
-          { label: t("sidebar.docs"), symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
-          ...(isDevelopmentBuild() ? [{ label: t("sidebar.onboarding"), symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
-          { label: t("sidebar.changelog"), symbol: "doc.text", onSelect: () => openChangelogWindow() },
-        ])
-      }
+      items={() => [
+        { label: t("sidebar.settings"), symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings() },
+        { label: t("sidebar.docs"), symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
+        ...(isDevelopmentBuild() ? [{ label: t("sidebar.onboarding"), symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
+        { label: t("sidebar.changelog"), symbol: "doc.text", onSelect: () => openChangelogWindow() },
+      ]}
       class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
     >
       <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
       <Text class="shrink min-w-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
         {userName()}
       </Text>
-    </Button>
+    </MenuButton>
   );
 }
 

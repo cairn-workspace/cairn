@@ -6,7 +6,7 @@ import { openOutput } from "../components/MessageAttachments";
 import { t } from "../i18n";
 import { buildMakeItems, filterMakeItems, type MakeArtifactItem, type MakeCategory, type Output } from "../lib/outputs";
 import { footRoom } from "../lib/phone";
-import { popupMenu } from "../lib/popup-menu";
+import { phoneMenu } from "../lib/popup-menu";
 import { withLatinSpaces } from "../lib/task-standing";
 import { showToast } from "../lib/toast";
 import {
@@ -77,7 +77,7 @@ async function shareOutputItem(output: Output) {
 }
 
 function openMoreMenu(item: MakeArtifactItem) {
-  popupMenu([
+  phoneMenu.set([
     { label: t("phoneMake.action.preview"), onSelect: () => openOutputItem(item.output) },
     {
       label: t("phoneMake.action.copyLink"),
