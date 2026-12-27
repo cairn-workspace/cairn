@@ -30,6 +30,7 @@ import {
 } from "../lib/format";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { animateLayout } from "../lib/animate-layout";
+import { resolveAgentTodo } from "../lib/agent-todo";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
 import { mentionsAsText } from "../lib/mentions";
@@ -63,6 +64,7 @@ import {
 } from "../lib/work-trace";
 import {
   activeRun,
+  agentTodo,
   activeTodos,
   activeView,
   bootstrapData,
@@ -147,6 +149,7 @@ import { PendingAttachments } from "./MessageAttachments";
 import { limitSignIn } from "./TaskLimitNotice";
 import { PhoneComposer } from "../mobile/PhoneComposer";
 import { PhoneVoicePanel } from "./PhoneVoicePanel";
+import { AgentTodoChecklist } from "./AgentTodoChecklist";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";
 
@@ -929,6 +932,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                   </View>
                 </Reveal>
               )}
+            </If>
+            <If when={resolveAgentTodo(activeView().kind === "worker" ? oarRecords() : [], agentTodo()).length > 0}>
+              <View class="pb-2">
+                <AgentTodoChecklist
+                  testID="conversation-agent-todo"
+                  items={resolveAgentTodo(activeView().kind === "worker" ? oarRecords() : [], agentTodo())}
+                />
+              </View>
             </If>
             <If
               when={isPhone && voice.active() && !talk.active()}

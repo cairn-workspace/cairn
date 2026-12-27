@@ -215,4 +215,11 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "attachments.next": "Next",
   "attachments.openDefault": "Open with default app",
   "attachments.close": "Close",
+  "agentTodo.title": "Checklist",
+  "agentTodo.progress": "{done}/{total}",
+  "agentTodo.state.done": "Done",
+  "agentTodo.state.doing": "In progress",
+  "agentTodo.state.todo": "Pending",
+  "agentTodo.expand": "Expand checklist",
+  "agentTodo.collapse": "Collapse checklist",
 };

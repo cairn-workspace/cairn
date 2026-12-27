@@ -16,6 +16,7 @@ import {
   withdrawOarInput,
 } from "../../api/cairn-client";
 import type {
+  AgentTodoItem,
   CairnArtifact,
   CairnMessage,
   CairnOarSession,
@@ -51,6 +52,7 @@ export interface TaskThreadState {
   earlierLoading: boolean;
   session: CairnOarSession | null;
   messages: CairnMessage[];
+  agentTodo: AgentTodoItem[];
   messagesLoading: boolean;
   messagesError: string | null;
   artifacts: CairnArtifact[];
@@ -97,6 +99,7 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
     earlierLoading: false,
     session: null,
     messages: [],
+    agentTodo: [],
     messagesLoading: false,
     messagesError: null,
     artifacts: [],
@@ -115,6 +118,18 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
 
 export function taskThreadOf(todoId: string): TaskThreadState {
   return taskThreads()[todoId] ?? emptyTaskThread(todoId);
+}
+
+export function applyTaskThreadAgentTodo(conversationId: string, items: AgentTodoItem[]): void {
+  const current = taskThreads();
+  let changed = false;
+  const next: Record<string, TaskThreadState> = { ...current };
+  for (const [todoId, thread] of Object.entries(current)) {
+    if (thread.buildId !== conversationId) continue;
+    next[todoId] = { ...thread, agentTodo: items };
+    changed = true;
+  }
+  if (changed) taskThreads.set(next);
 }
 
 function patchThread(todoId: string, updater: (prev: TaskThreadState) => TaskThreadState) {
@@ -337,6 +352,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
     records: [],
     recordsLoading: false,
     recordsError: null,
+    agentTodo: prev.buildId !== buildId ? [] : prev.agentTodo,
     messagesLoading: prev.buildId !== buildId || prev.messages.length === 0,
     messagesError: null,
   }));
@@ -346,6 +362,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
     patchThread(todoId, (prev) => ({
       ...prev,
       messages: res.messages,
+      agentTodo: res.agentTodo,
       messagesLoading: false,
       messagesError: null,
     }));

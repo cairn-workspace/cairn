@@ -15,6 +15,7 @@ import { Button } from "nsh/base";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
+import { resolveAgentTodo } from "../lib/agent-todo";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
@@ -76,6 +77,7 @@ import { AssistantReply, OarRecordRow } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
+import { AgentTodoChecklist } from "./AgentTodoChecklist";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { TaskAppCards } from "./TaskApp";
 import { TaskPages } from "./TaskPages";
@@ -573,6 +575,14 @@ export function TaskThreadTab(props: { todoId: string }) {
                       </View>
                     </Reveal>
                   )}
+                </If>
+                <If when={resolveAgentTodo(thread().records, thread().agentTodo).length > 0}>
+                  <View class="pb-2">
+                    <AgentTodoChecklist
+                      testID="task-thread-agent-todo"
+                      items={resolveAgentTodo(thread().records, thread().agentTodo)}
+                    />
+                  </View>
                 </If>
                 <SharedComposerShell
                   testID="task-thread-composer-bar"

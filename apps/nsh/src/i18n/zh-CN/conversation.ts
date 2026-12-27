@@ -213,4 +213,11 @@ export const zhCNConversation = {
   "attachments.next": "下一个",
   "attachments.openDefault": "用默认应用打开",
   "attachments.close": "关闭",
+  "agentTodo.title": "任务清单",
+  "agentTodo.progress": "{done}/{total}",
+  "agentTodo.state.done": "已完成",
+  "agentTodo.state.doing": "进行中",
+  "agentTodo.state.todo": "待处理",
+  "agentTodo.expand": "展开任务清单",
+  "agentTodo.collapse": "收起任务清单",
 } as const;

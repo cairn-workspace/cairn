@@ -22,6 +22,7 @@ export {
   sendingMessage,
   activeRun,
   holdingUpdates,
+  agentTodo,
   flushingHoldingUpdates,
   traceLocale,
   helperSessions,

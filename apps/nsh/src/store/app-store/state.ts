@@ -14,7 +14,7 @@ import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
 import type { SignInWay } from "../../lib/sign-in";
-import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
+import type { AgentTodoItem, PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
 
 export const hostConfig = signal<HostConfig | null>(null);
@@ -60,6 +60,7 @@ export const sendingMessage = signal(false);
 export const activeRun = signal<unknown>(null);
 
 export const holdingUpdates = signal<HoldingUpdatesState | null>(null);
+export const agentTodo = signal<AgentTodoItem[]>([]);
 export const flushingHoldingUpdates = signal(false);
 
 export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale ?? getLocale());

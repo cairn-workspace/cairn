@@ -8,7 +8,7 @@ import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
 import type { CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, agentTodo, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
 import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -72,6 +72,7 @@ export async function loadCurrentMessages() {
     messages.set([]);
     activeRun.set(null);
     holdingUpdates.set(null);
+    agentTodo.set([]);
     messagesLoading.set(false);
     return;
   }
@@ -95,6 +96,7 @@ export async function loadCurrentMessages() {
     }
     messagesLoading.set(!cached);
     messages.set(cached ?? []);
+    agentTodo.set([]);
     if (cached) sessionSyncState.shownConversation = convId;
   }
   messagesError.set(null);
@@ -114,11 +116,13 @@ export async function loadCurrentMessages() {
     sessionSyncState.shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     holdingUpdates.set(res.holdingUpdates ?? null);
+    agentTodo.set(res.agentTodo);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
     void writeCachedMessages(convId, res.messages, hostCacheKey(host));
   } catch (err) {
     activeRun.set(null);
     holdingUpdates.set(null);
+    agentTodo.set([]);
     messagesKept.set(sessionSyncState.shownConversation === convId);
     messagesError.set(errorText(err));
   } finally {

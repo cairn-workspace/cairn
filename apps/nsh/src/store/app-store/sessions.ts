@@ -13,14 +13,15 @@ import { isAvailable, Window } from "nsh/desktop";
 import { connectTeamStream, fetchBootstrapIfChanged, followStreamConversations, reportNotificationDeliveryFailed } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
+import { normalizeAgentTodo } from "../../lib/agent-todo";
 import { applyIncomingStreamMessage } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, agentTodo, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs } from "./panels";
-import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { applyTaskThreadAgentTodo, disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 import { showWorkspace } from "./workspace-moves";
@@ -318,6 +319,13 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       reloadErroredTaskThreads(openTaskTabIds());
     },
     onConversationEvent: (conversationId, ev) => {
+      if (ev.type === "agent_todo") {
+        const todo = ev.todo as { items?: unknown } | undefined;
+        const items = normalizeAgentTodo(todo?.items ?? todo);
+        applyTaskThreadAgentTodo(conversationId, items);
+        if (conversationId === currentConversationId()) agentTodo.set(items);
+        return;
+      }
       if (conversationId !== currentConversationId()) return;
       const type = ev.type;
       if (type === "activity") {

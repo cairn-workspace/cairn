@@ -659,6 +659,13 @@ export interface CairnOarSessionAccount {
   accountId: string;
 }
 
+export type AgentTodoState = "todo" | "doing" | "done";
+
+export interface AgentTodoItem {
+  text: string;
+  state: AgentTodoState;
+}
+
 export interface CairnOarSession {
   id: string;
   kind?: string;

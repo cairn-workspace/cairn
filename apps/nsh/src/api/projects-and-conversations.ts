@@ -7,6 +7,7 @@ import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../pac
 import type { QuestionAnswer } from "../lib/pending-question";
 import { type ComposerDraftSnapshot, parseComposerDraftSnapshot } from "../lib/composer-drafts";
 import type {
+  AgentTodoItem,
   CairnArtifact,
   CairnMemory,
   CairnMessage,
@@ -22,6 +23,7 @@ import type {
   ProjectBranchesResponse,
 } from "./types";
 import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
+import { normalizeAgentTodo } from "../lib/agent-todo";
 import { requestError } from "../lib/request-error";
 import { nshApiClient } from "./http";
 
@@ -33,16 +35,19 @@ export async function fetchMessages(
   messages: CairnMessage[];
   activeRun?: unknown;
   holdingUpdates?: HoldingUpdatesState | null;
+  agentTodo: AgentTodoItem[];
 }> {
   const data = await nshApiClient(host).conversations.messages<{
     messages?: CairnMessage[];
     activeRun?: unknown;
     holdingUpdates?: HoldingUpdatesState | null;
+    agentTodo?: unknown;
   }>(conversationId, limit);
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun,
     holdingUpdates: data.holdingUpdates ?? null,
+    agentTodo: normalizeAgentTodo(data.agentTodo),
   };
 }
 
