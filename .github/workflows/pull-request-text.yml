@@ -1,0 +1,46 @@
+name: pull-request-text
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pull-request-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  leak-scan:
+    if: github.event.changes.title || github.event.changes.body
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Public content leak scan of the edited text
+        id: scan
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/gates/public-content-gate.mjs
+      - name: Take the pull request out of the merge queue
+        if: failure() && steps.scan.outcome == 'failure' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PULL_ID: ${{ github.event.pull_request.node_id }}
+          PULL_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          set -euo pipefail
+          queued="$(gh api graphql -f id="$PULL_ID" -f query='query($id: ID!) { node(id: $id) { ... on PullRequest { isInMergeQueue } } }' --jq .data.node.isInMergeQueue)"
+          if [ "$queued" = true ]; then
+            gh api graphql -f id="$PULL_ID" -f query='mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }'
+          fi
+          gh pr merge "$PULL_URL" --disable-auto
+          gh pr comment "$PULL_URL" --body "The edited title or description did not pass the leak scan, so this pull request left the merge queue. Correct the text, then turn auto-merge on again."

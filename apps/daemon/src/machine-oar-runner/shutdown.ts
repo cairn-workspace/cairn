@@ -1,3 +1,4 @@
+import type { MachineGoodbyeReason } from '@cairn/shared';
 import type { DesktopController } from '../desktop/desktop-stream.js';
 import type { MachineClient } from '../machine-client.js';
 import type { MachineToolService } from '../machine-tools/service.js';
@@ -65,7 +66,7 @@ export function createRunnerLifecycle(options: {
     get selfUpdateExitCode() {
       return selfUpdateExitCode;
     },
-    dispose() {
+    dispose(reason: MachineGoodbyeReason = 'closed') {
       disposing ??= (async () => {
         options.onDisposeStart();
         options.provisionAbort.abort();
@@ -75,7 +76,7 @@ export function createRunnerLifecycle(options: {
         if (selfUpdateExitCode === null) options.selfUpdate?.updater.stop();
         if (connectionId !== undefined) {
           await options.client
-            .offline({ connectionId }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
+            .offline({ connectionId, reason }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
             .catch(() => {});
         }
         await options.stream.dispose();

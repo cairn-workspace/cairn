@@ -7,7 +7,7 @@ import {
   TOOL_NAMES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { chiefThread } from '../../db/schema.js';
+import { chiefThread, machine } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -473,9 +473,19 @@ async function dispatchTask(
     explicitMachineId === undefined
       ? null
       : sanitizeDisplayMachineName(machineNameOf(dispatched.machineId ?? machineId));
+  const targetMachineId = dispatched.machineId ?? machineId;
+  const targetOfflineReason =
+    targetMachineId !== undefined
+      ? (deps.db
+          .select({ offlineReason: machine.offlineReason })
+          .from(machine)
+          .where(eq(machine.id, targetMachineId))
+          .get()?.offlineReason ?? null)
+      : null;
   const plain = describeDispatchOutcome({
     status: dispatched.status,
     machineName: resolvedMachineName,
+    offlineReason: targetOfflineReason,
     ...(dispatched.modelFallback !== undefined ? { modelFallback: dispatched.modelFallback } : {}),
   });
   return {

@@ -525,6 +525,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       type: 'machine_presence',
       machineId,
       online: false,
+      offlineReason: 'connection_lost',
       facets: ['online'],
     });
 

@@ -1,3 +1,4 @@
+import type { MachineOfflineReason } from '@cairn/shared';
 import { and, asc, desc, eq, isNull, like, notInArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { automationRun, machine, todo } from '../../db/schema.js';
@@ -30,6 +31,7 @@ export interface CoordinatorWakeMachineSummary {
   readonly id: string;
   readonly name: string;
   readonly online: boolean;
+  readonly offlineReason: MachineOfflineReason | null;
   readonly acceptsAutoDispatch: boolean;
 }
 
@@ -88,19 +90,24 @@ export function captureCoordinatorWakeSnapshot(
       id: machine.id,
       name: machine.name,
       online: machine.online,
+      offlineReason: machine.offlineReason,
       acceptsAutoDispatch: machine.acceptsAutoDispatch,
     })
     .from(machine)
     .where(and(eq(machine.teamId, input.teamId), isNull(machine.retiredAt)))
     .orderBy(asc(machine.id))
     .all()
-    .map((row) => ({
-      id: row.id,
-      name: row.name,
-      online:
-        input.machineHub !== undefined ? input.machineHub.isConnected(row.id) : Boolean(row.online),
-      acceptsAutoDispatch: Boolean(row.acceptsAutoDispatch),
-    }));
+    .map((row) => {
+      const online =
+        input.machineHub !== undefined ? input.machineHub.isConnected(row.id) : Boolean(row.online);
+      return {
+        id: row.id,
+        name: row.name,
+        online,
+        offlineReason: online ? null : (row.offlineReason ?? null),
+        acceptsAutoDispatch: Boolean(row.acceptsAutoDispatch),
+      };
+    });
 
   const digest = sha256Hex(JSON.stringify({ tasks, machines }));
   return { digest, tasks, machines };
@@ -146,9 +153,10 @@ export function formatCoordinatorWakeSnapshot(snapshot: CoordinatorWakeSnapshot)
     return `- [${task.phase}] ${task.id} ${task.title}${suffix}`;
   });
   const onlineCount = snapshot.machines.filter((m) => m.online).length;
-  const machineLines = snapshot.machines
-    .slice(0, MAX_SNAPSHOT_MACHINES)
-    .map((m) => `- [${m.online ? 'online' : 'offline'}] ${m.id} ${m.name}`);
+  const machineLines = snapshot.machines.slice(0, MAX_SNAPSHOT_MACHINES).map((m) => {
+    const status = m.online ? 'online' : m.offlineReason ? `offline:${m.offlineReason}` : 'offline';
+    return `- [${status}] ${m.id} ${m.name}`;
+  });
 
   return [
     `Live read-only workspace state snapshot (digest: ${snapshot.digest.slice(0, 12)}):`,

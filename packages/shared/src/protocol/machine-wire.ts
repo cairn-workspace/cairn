@@ -8,7 +8,12 @@ import { addVendorLoginUrlIssue, httpsUrlSchema, vendorLoginUrlSchema } from '..
 import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
-import { hostKeySchema, machineRecordSchema, machineSyncHealthSchema } from '../records/machine.js';
+import {
+  hostKeySchema,
+  machineGoodbyeReasonSchema,
+  machineRecordSchema,
+  machineSyncHealthSchema,
+} from '../records/machine.js';
 import {
   antigravityModelSchema,
   GITHUB_PUSH_MAX_REPOS,
@@ -299,7 +304,10 @@ export const machineWorkspaceReclaimResponseSchema = z.object({
 });
 export type MachineWorkspaceReclaimResponse = z.infer<typeof machineWorkspaceReclaimResponseSchema>;
 
-export const machineOfflineBodySchema = z.object({ connectionId: z.string().min(1).max(64) });
+export const machineOfflineBodySchema = z.object({
+  connectionId: z.string().min(1).max(64),
+  reason: machineGoodbyeReasonSchema.optional(),
+});
 export type MachineOfflineBody = z.infer<typeof machineOfflineBodySchema>;
 export const machineOfflineResponseSchema = z.object({ applied: z.boolean() });
 export type MachineOfflineResponse = z.infer<typeof machineOfflineResponseSchema>;
