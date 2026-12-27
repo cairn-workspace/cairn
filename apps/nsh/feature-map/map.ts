@@ -465,8 +465,8 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
   },
   {
-    id: "phone-drawer", title: "手机 → 左侧抽屉", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }], shows: "phone-drawer", also: ["phone-drawer-active-card", "phone-drawer-all-threads", "phone-drawer-new-folder", "open-settings-btn"],
-    use: "Slide-over workspace drawer with brand header, active session card, collapsible folder/project tree, and settings entry.",
+    id: "phone-drawer", title: "手机 → 左侧抽屉", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }], shows: "phone-drawer", also: ["phone-drawer-runners-btn", "phone-drawer-coordinator", "phone-drawer-all-threads", "phone-drawer-new-folder", "open-settings-btn"],
+    use: "Slide-over workspace drawer matching desktop Sidebar with runner/search actions, Coordinator, collapsible folder/project tree, and account footer.",
     code: ["src/mobile/PhoneDrawer.tsx", "src/mobile/PhoneShell.tsx"],
   },
   {

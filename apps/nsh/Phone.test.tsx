@@ -20,7 +20,7 @@ test("a phone starts on one full-width list, not the desktop's columns", async (
   expect(app.count("conversation-pane")).toBe(0);
 });
 
-test("left workspace drawer slides over in dark mode with brand header, active card, folder tree, and HIG touch targets", async () => {
+test("left workspace drawer slides over in dark mode with Sidebar parity, canonical icons, and HIG touch targets", async () => {
   const app = await phone({ dark: true });
   const triggerLayout = app.layout("phone-drawer-btn")!;
   expect(triggerLayout.width).toBeGreaterThanOrEqual(44);
@@ -29,7 +29,9 @@ test("left workspace drawer slides over in dark mode with brand header, active c
 
   await app.press("phone-drawer-btn");
   await app.waitFor("phone-drawer");
-  await app.waitFor("phone-drawer-active-card");
+  expect(app.count("phone-drawer-brand")).toBe(0);
+  expect(app.count("phone-drawer-active-card")).toBe(0);
+  await app.waitFor("phone-drawer-coordinator");
   await app.waitFor("phone-drawer-all-threads");
   await app.waitFor("phone-drawer-new-folder");
   await app.waitFor("phone-drawer-backdrop");
@@ -44,7 +46,7 @@ test("left workspace drawer slides over in dark mode with brand header, active c
   expect(backdropLayout.width).toBeGreaterThan(40);
 
   for (const id of [
-    "phone-drawer-active-card",
+    "phone-drawer-coordinator",
     "phone-drawer-all-threads",
     "phone-drawer-new-folder",
     "open-settings-btn",
