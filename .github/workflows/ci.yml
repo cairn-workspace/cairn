@@ -104,7 +104,7 @@ jobs:
           fi
 
           eval_overfit=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(eval/|apps/server/src/services/memory/|apps/server/src/services/coordinator/|packages/shared/src/prompts/|apps/server/src/prompts/|scripts/gates/eval-overfit-gate\.)'; then
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(eval/|apps/server/src/services/memory/|apps/server/src/services/coordinator/|packages/shared/src/prompts/|apps/server/src/prompts/|scripts/gates/eval-overfit-gate\.|scripts/gates/eval-cli-only-gate\.)'; then
             eval_overfit=true
           fi
 
@@ -171,6 +171,7 @@ jobs:
       - name: API route single-source ratchet gate
         run: node --test scripts/gates/api-route-ssot-ratchet.test.mjs
       - name: Eval Cairn-CLI-only gate
+        if: needs.changes.outputs.eval-overfit == 'true'
         run: node --test scripts/gates/eval-cli-only-gate.test.mjs
       - name: Eval anti-overfitting gate
         if: needs.changes.outputs.eval-overfit == 'true'
