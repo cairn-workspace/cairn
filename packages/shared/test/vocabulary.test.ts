@@ -160,7 +160,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
       ['GET', '/api/projects/{id}/todos'],
       ['GET', '/api/projects/{id}/branches'],
       ['GET', '/api/projects/{id}/builds'],
-      ['GET', '/api/projects/{id}/preview-token'],
       ['GET', '/api/todos'],
       ['GET', '/api/todos/{id}'],
       ['GET', '/api/conversations/{id}/messages'],
@@ -205,7 +204,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
   it('carries query vocabularies for the parameterized GETs', () => {
     const q = (path: string) => WEB_REST_ENDPOINTS.find((e) => e.path === path)?.query ?? [];
     expect(q('/api/projects')).toEqual(['teamId']);
-    expect(q('/api/projects/{id}/preview-token')).toEqual(['ref']);
     expect(q('/api/todos')).toEqual(['teamId']);
     expect(q('/api/schedules')).toEqual(['team']);
     expect(q('/api/skills')).toEqual(['teamId']);

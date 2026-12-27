@@ -327,17 +327,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/projects/{id}/todos' },
   { method: 'GET', path: '/api/projects/{id}/branches' },
   { method: 'GET', path: '/api/projects/{id}/builds' },
-  {
-    method: 'GET',
-    path: '/api/projects/{id}/preview-token',
-    query: ['ref'],
-    note: 'mints a short-lived preview token and strict-CSP preview URL (/preview/projects/{projectId}[/versions/{versionId}])',
-  },
-  {
-    method: 'POST',
-    path: '/api/projects/{id}/preview-token',
-    note: 'mints a short-lived preview token and strict-CSP preview URL (body: optional versionId, ref, ttlMs)',
-  },
   { method: 'GET', path: '/api/todos', query: ['teamId'] },
   { method: 'GET', path: '/api/tasks', query: ['teamId', 'sectioned'] },
   { method: 'GET', path: '/api/todos/{id}' },

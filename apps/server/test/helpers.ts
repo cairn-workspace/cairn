@@ -38,7 +38,6 @@ import {
   type CapturePage,
   createPageThumbnails,
 } from '../src/services/conversations/page-thumbnails.js';
-import { createPreviewTokenBook } from '../src/services/conversations/preview-tokens.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
@@ -275,7 +274,6 @@ export function bootServer(
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,
       claimHoldMs: opts.claimHoldMs ?? 250,
       streamTickets: createStreamTicketBook(),
-      previewTokens: createPreviewTokenBook(),
       manualShells: manualShellsOf({
         db,
         machineHub,
