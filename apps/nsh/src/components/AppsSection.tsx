@@ -19,7 +19,6 @@ import {
   githubCode,
   loadSettingsSection,
   loginApp,
-  openNativeMenu,
   removeApp,
   settingsCache,
   settingsQuery,
@@ -152,11 +151,9 @@ function ConnectedRow(props: { app: ConnectedApp }) {
       <RowMenuButton
         testID={`app-menu-${props.app.id}`}
         accessibilityLabel={t("apps.actionsFor", { title: props.app.title })}
-        onPress={() =>
-          openNativeMenu([
-            { label: t("apps.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
-          ])
-        }
+        menu={() => [
+          { label: t("apps.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
+        ]}
       />
     </View>
   );

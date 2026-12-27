@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { deviceName, formatBytes, formatRelativeAge } from "../lib/format";
 import { matchesGitQuery } from "../lib/git-settings";
 import { branchPrefixProblem, finishedWorktrees, splitBranch, whyKept, worktreeKey } from "../lib/worktrees";
-import { bootstrapData, openNativeMenu, settingsOpen, settingsQuery } from "../store/app-store";
+import { bootstrapData, settingsOpen, settingsQuery } from "../store/app-store";
 import { loadWorktrees, removeWorktrees, removingWorktrees, saveGitSettings, worktrees, worktreesError, worktreesOpen } from "../store/git-settings";
 import { FieldFrame } from "../ui/fields";
 import { Icon, MachineMark } from "../ui/icons";
@@ -108,7 +108,7 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
       .join(" · ");
   const menu = () => {
     const task = taskOf(props.tree);
-    openNativeMenu([
+    return [
       task && {
         label: t("worktrees.openTask"),
         symbol: "bubble.left" as const,
@@ -126,7 +126,7 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
         disabled: Boolean(kept()),
         onSelect: () => void confirmRemove([props.tree]),
       },
-    ]);
+    ];
   };
   return (
     <View testID={`worktree-${props.tree.id}`} class={`min-h-[52px] flex-row items-center gap-3 py-2 ${props.last ? "" : "border-b-[0.5px] border-hairline"}`}>
@@ -151,7 +151,7 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
         </View>
       </If>
       <If when={!removing()}>
-        <RowMenuButton testID={`worktree-menu-${props.tree.id}`} accessibilityLabel={t("worktrees.actionsFor", { branch: props.tree.branch })} onPress={menu} />
+        <RowMenuButton testID={`worktree-menu-${props.tree.id}`} accessibilityLabel={t("worktrees.actionsFor", { branch: props.tree.branch })} menu={menu} />
       </If>
     </View>
   );

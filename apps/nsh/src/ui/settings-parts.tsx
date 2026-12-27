@@ -1,3 +1,5 @@
+import type { PopupItems } from "../lib/popup-menu";
+import { MenuButton } from "./menu-button";
 import { LITERAL_TEXT } from "./literal-text";
 import { isPhone } from "../lib/phone";
 import { cleanup, type InputRef, type JSX, keymap, openUrl, reduceMotion, signal, Text, View } from "nsh";
@@ -156,16 +158,16 @@ export function ToggleSwitch(props: ToggleProps) {
   );
 }
 
-export function RowMenuButton(props: { testID?: string; accessibilityLabel: string; onPress: () => void }) {
+export function RowMenuButton(props: { testID?: string; accessibilityLabel: string; menu: () => PopupItems }) {
   return (
-    <Button
+    <MenuButton
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      onPress={props.onPress}
+      items={props.menu}
       class={`h-6 w-6 shrink-0 items-center justify-center rounded-[7px] ${FILL.idle} active:bg-foreground/[0.14]`}
     >
       <Icon name="ellipsis-vertical" size={16} tone="muted" />
-    </Button>
+    </MenuButton>
   );
 }
 

@@ -11,6 +11,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Menu-like rows use `OptionRow` / `OptionContent` / `OptionHeading`, and segmented choices use `SegmentButton`. Selection is one translucent fill (`FILL`), never `bg-background`, a hole in dark mode.
 - Type size, icon size, row pitch and selection follow Raycast Agents; layout stays Cairn's own (the model picker keeps its two columns).
 - Buttons are `MacButton` and choices from a list are `PopUpButton` (`src/ui/primitives.tsx`): flat grey fill, no border, no shadow. A setting keeps its place while it changes; its choices open in a native menu.
+- A menu opens at its button, never where the mouse was: `MenuButton` (`src/ui/menu-button.tsx`) or the `menu` prop of the shared buttons, left edges in line, below the button, and `above` it when the button sits at the bottom of the window. Only a right click opens one at the pointer (`openNativeMenu(items, e.pagePosition)`); `popupMenu` does not compile without a place.
 - Buttons that open popovers or act at once use `NativePressButton` (`onPressDown`).
 - Copy buttons turn into a checkmark without a toast (`CopyButton`, `src/ui/copy-button.tsx`); only menu items confirm a copy with one.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.

@@ -1,3 +1,4 @@
+import { MenuButton } from "../ui/menu-button";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
@@ -956,22 +957,18 @@ export function RightToolbar(props: { width: number }) {
             </Each>
           </View>
           <If when={overflow()}>
-            <NativePressButton
+            <MenuButton
               testID="right-tab-list"
               accessibilityLabel={t("rightPanel.allTabs")}
-              onPress={() =>
-                openNativeMenu(
-                  rightTabs().map((t) => ({
-                    label: t.title,
-                    checked: t.id === activeRightTabId(),
-                    onSelect: () => activateRightTab(t.id),
-                  })),
-                )
-              }
+              items={() => rightTabs().map((t) => ({
+                label: t.title,
+                checked: t.id === activeRightTabId(),
+                onSelect: () => activateRightTab(t.id),
+              }))}
               class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
             >
               <Icon name="chevron-down" size={16} tone="fg" />
-            </NativePressButton>
+            </MenuButton>
           </If>
           <View class={dimmedBehind()}>
             <NewTabMenu />
