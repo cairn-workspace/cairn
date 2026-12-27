@@ -218,9 +218,13 @@ export function fileViolations(path, content, additions, options = {}) {
   return [...hits.values()].sort((a, b) => a.line - b.line);
 }
 
-export function titleViolations(title = '', options = {}) {
-  const path = '<pull request title, the squash commit subject>';
-  return fileViolations(path, title, undefined, options).map((hit) => ({ path, ...hit }));
+export function pullRequestViolations({ title = '', body = '' } = {}, options = {}) {
+  return [
+    ['<pull request title, the squash commit subject>', title],
+    ['<pull request description, the squash commit message>', body],
+  ].flatMap(([path, text]) =>
+    fileViolations(path, text, undefined, options).map((hit) => ({ path, ...hit })),
+  );
 }
 
 const git = (...args) =>
@@ -346,7 +350,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       process.exit(scope.code);
     }
     const hits = [
-      ...titleViolations(process.env.PR_TITLE),
+      ...pullRequestViolations({ title: process.env.PR_TITLE, body: process.env.PR_BODY }),
       ...scanDiff({
         staged: args[0] === '--staged',
         base: args[0] === '--base' ? args[1] : process.env.PREPUSH_BASE_SHA,

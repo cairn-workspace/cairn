@@ -206,6 +206,7 @@ jobs:
       - name: Public content leak scan
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: node scripts/gates/public-content-gate.mjs
       - name: Issue reference gate (warn-only)
         if: github.event_name == 'pull_request'
