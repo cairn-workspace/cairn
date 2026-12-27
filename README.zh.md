@@ -17,8 +17,8 @@
   <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
-    <img alt="Cairn 原生 macOS 桌面端：Coordinator 对话、并行任务与右侧面板" src="docs/assets/readme/hero-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-zh-dark.webp">
+    <img alt="Cairn 原生 macOS 桌面端中文界面：Coordinator 对话、并行任务拆分与右侧任务面板" src="docs/assets/readme/hero-zh-light.webp" width="100%">
   </picture>
 </div>
 
