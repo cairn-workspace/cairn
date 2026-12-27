@@ -312,7 +312,7 @@ export async function checkMacbookHealthReadOnly({
   timeoutMs = 20_000,
 } = {}) {
   const checkedAt = new Date().toISOString();
-  const args = [agentPassageScript, 'health', '--target', 'prod', '--json'];
+  const args = [agentPassageScript, 'health', '--target', 'local', '--json'];
 
   try {
     const { stdout } = await execFileFn(process.execPath, args, {
