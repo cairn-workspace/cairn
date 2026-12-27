@@ -6,10 +6,10 @@ import {
   createLocalSkill,
   listLocalSkillVersions,
   rollbackLocalSkill,
-  SKILL_HISTORY_DIR,
   scanLocalSkills,
   updateLocalSkill,
 } from '../src/services/integrations/skills.js';
+import { SKILL_HISTORY_DIR } from '../src/services/integrations/skills-crud.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const skillMd = (name: string, description: string, body = 'steps') =>

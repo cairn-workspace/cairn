@@ -16,6 +16,10 @@ import {
   isHardNegativeId,
 } from './haystack.js';
 import {
+  extractMemorySearchIdsFromMessages,
+  mergeRankedMemoryCallHits,
+} from './real-coordinator.js';
+import {
   askHttpTargetsWithFallback,
   askModelWithFallback,
   askOpenAiCompatible,
@@ -590,5 +594,69 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(parsed.concurrency).toBe(6);
     expect(parseMemoryRunnerArgs(['--concurrency', '0'], {}).concurrency).toBe(1);
     expect(parseMemoryRunnerArgs([], {}).concurrency).toBe(1);
+  });
+
+  test('mergeRankedMemoryCallHits interleaves multi-call memory_search hits by rank and deduplicates', () => {
+    expect(
+      mergeRankedMemoryCallHits([
+        ['distractor-1', 'distractor-2', 'distractor-3'],
+        ['followup-top1', 'distractor-2', 'followup-3'],
+        ['third-top1'],
+      ]),
+    ).toEqual([
+      'distractor-1',
+      'followup-top1',
+      'third-top1',
+      'distractor-2',
+      'distractor-3',
+      'followup-3',
+    ]);
+
+    const relMap = new Map([
+      ['memory/a.md', 'a'],
+      ['memory/b.md', 'b'],
+      ['memory/c.md', 'c'],
+      ['memory/target.md', 'target'],
+    ]);
+    const extracted = extractMemorySearchIdsFromMessages(
+      [
+        {
+          role: 'assistant',
+          content: JSON.stringify({
+            kind: 'toolcall',
+            call: {
+              id: 'c1',
+              name: 'memory_search',
+              status: 'done',
+              arguments: { query: 'first' },
+              result: JSON.stringify({
+                results: [
+                  { path: 'memory/a.md' },
+                  { path: 'memory/b.md' },
+                  { path: 'memory/c.md' },
+                ],
+              }),
+            },
+          }),
+        },
+        {
+          role: 'assistant',
+          content: JSON.stringify({
+            kind: 'toolcall',
+            call: {
+              id: 'c2',
+              name: 'memory_search',
+              status: 'done',
+              arguments: { query: 'second' },
+              result: JSON.stringify({
+                results: [{ path: 'memory/target.md' }, { path: 'memory/b.md' }],
+              }),
+            },
+          }),
+        },
+      ],
+      relMap,
+    );
+    expect(extracted.retrievedIds).toEqual(['a', 'target', 'b', 'c']);
   });
 });

@@ -33,7 +33,6 @@ import type { VapidKeys } from '../notifications/push.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import {
-  assertBrokerUrlSafe,
   type BrokerUrlSafetyOptions,
   createBrokerFetch,
   type DnsLookupFn,
@@ -48,12 +47,7 @@ import {
 } from './mcp-servers.js';
 import { openGrantedSecretValue } from './secrets.js';
 
-export {
-  assertBrokerUrlSafe,
-  type BrokerUrlSafetyOptions,
-  type DnsLookupFn,
-  OFFICIAL_SAAS_MCP_HOSTS,
-};
+export { type BrokerUrlSafetyOptions, type DnsLookupFn, OFFICIAL_SAAS_MCP_HOSTS };
 
 export interface ConnectorBrokerDeps {
   db: Db;

@@ -63,7 +63,7 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
             class={`${TYPE.trace} shrink-0 ${undone() ? "text-muted-foreground/55 line-through" : "text-muted-foreground group-hover:text-foreground"}`}
             style={{ numberOfLines: 1 }}
           >
-            {toolTitle(s().title, traceLocale())}
+            {toolTitle(s(), traceLocale())}
           </Text>
           <If when={Boolean(preview())}>
             <Text

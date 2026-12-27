@@ -5,7 +5,8 @@ import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, longStepDuration, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { stepImagePath, stepMark, type TraceItem, type WorkStep } from "../lib/work-trace";
-import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
+import { cachedFullStep, loadFullStepRecords, stepInputText, stepTruncationSummary } from "../lib/step-full-text";
+import { currentTodo, hostConfig, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -169,13 +170,56 @@ function StepFailure(props: { exitCode?: number }) {
 
 function StepCard(props: { step: WorkStep; running: boolean }) {
   const expanded = signal(false);
-  const s = () => props.step;
-  const shell = () => s().title === "Run Command";
-  const input = () => (shell() ? s().command : s().input || s().command) ?? "";
+  const loadedEntry = signal<{ key: string; step: WorkStep } | null>(null);
+  const loadingFull = signal(false);
+  const loadErrorKey = signal<string | null>(null);
+  const s = () => {
+    const entry = loadedEntry();
+    if (entry && entry.key === props.step.key) return entry.step;
+    return cachedFullStep(props.step) ?? props.step;
+  };
+  const loadError = () => loadErrorKey() === props.step.key;
+  const shell = () => s().tool === "run";
+  const input = () => stepInputText(s());
   const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
   const long = () => [output(), input()].some((text) => preview(text) !== text);
   const shown = (text: string) => (expanded() ? text : preview(text));
+  const truncation = () => stepTruncationSummary(s(), shown(input()), shown(output()));
   const failed = () => s().status === "failed";
+  const ensureFullStep = async (expandAfter: boolean): Promise<WorkStep> => {
+    const current = s();
+    if (!current.truncatedRecords?.length) return current;
+    const host = hostConfig();
+    if (!host) {
+      loadErrorKey.set(props.step.key);
+      return current;
+    }
+    loadingFull.set(true);
+    loadErrorKey.set(null);
+    try {
+      const full = await loadFullStepRecords(host, current);
+      loadedEntry.set({ key: props.step.key, step: full });
+      if (expandAfter) {
+        holdTraceScroll();
+        animateLayout("ease");
+        expanded.set(true);
+      }
+      return full;
+    } catch {
+      loadErrorKey.set(props.step.key);
+      return current;
+    } finally {
+      loadingFull.set(false);
+    }
+  };
+  const copyInputText = async () => {
+    const full = await ensureFullStep(false);
+    return full.copyInput ?? stepInputText(full);
+  };
+  const copyOutputText = async () => {
+    const full = await ensureFullStep(false);
+    return full.detail;
+  };
   return (
     <StepExpandCard testID="work-tool-card">
       <If when={Boolean(input())}>
@@ -185,14 +229,14 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
               <ShellCommand command={shown(input())} cwd={s().cwd} />
             </If>
             <If when={!shell()}>
-              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" || s().title === "Dispatch Worker" ? "" : "font-mono"}`}>
+              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" || s().tool === "dispatchTask" ? "" : "font-mono"}`}>
                 {shown(input())}
               </Text>
             </If>
           </View>
           <CopyButton
             testID="copy-step-input"
-            text={() => s().copyInput ?? input()}
+            text={copyInputText}
             label={traceText().copyInput}
             copiedLabel={traceText().copied}
             revealOnHover
@@ -205,9 +249,43 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
         </View>
       </If>
       <If when={Boolean(output()) || (!input() && !failed())}>
-        <Text class="px-2 py-1 text-[13px] font-mono text-muted-foreground leading-[20px]">
-          {shown(output()) || traceText().noOutput}
-        </Text>
+        <View class="group flex-row items-start gap-2 px-2 py-1">
+          <Text testID="work-step-output" class="flex-1 min-w-0 text-[13px] font-mono text-muted-foreground leading-[20px]">
+            {shown(output()) || traceText().noOutput}
+          </Text>
+          <If when={Boolean(s().detail)}>
+            <CopyButton
+              testID="copy-step-output"
+              text={copyOutputText}
+              label={traceText().copyOutput}
+              copiedLabel={traceText().copied}
+              revealOnHover
+            />
+          </If>
+        </View>
+      </If>
+      <If when={truncation()}>
+        {(info) => (
+          <View testID="work-step-truncation" class="flex-row items-center justify-between gap-2 rounded-md bg-background/55 px-2.5 py-1.5">
+            <Text testID="work-step-truncation-label" class="flex-1 text-[12px] text-muted-foreground">
+              {loadError()
+                ? traceText().loadFullFailed
+                : info().originalChars > 0
+                  ? traceText().truncatedChars(info().shownChars, info().originalChars)
+                  : traceText().truncatedUnknown}
+            </Text>
+            <Button
+              testID="load-full-step"
+              disabled={loadingFull()}
+              onPress={() => void ensureFullStep(true)}
+              class="shrink-0 rounded-md px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+            >
+              <Text class="text-[12px] font-medium text-foreground">
+                {loadingFull() ? traceText().loadingFull : traceText().loadFull}
+              </Text>
+            </Button>
+          </View>
+        )}
       </If>
       <If when={!props.running && Boolean(stepDuration(s().durationMs, traceLocale()))}>
         <Text testID="work-tool-exact-duration" class="px-2 pb-1 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>
@@ -259,11 +337,11 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       </If>
       <If when={!s().description}>
         <Text class={`shrink-0 ${ROW_LABEL}`}>
-          {running() && s().title === "Run Command"
+          {running() && s().tool === "run"
             ? traceText().runningOne
             : s().status === "stopped"
               ? traceText().stopped
-              : toolTitle(s().title, traceLocale())}
+              : toolTitle(s(), traceLocale())}
         </Text>
         <If when={Boolean(s().command)}>
           <Text class="font-mono text-[13px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>

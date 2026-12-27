@@ -5,10 +5,8 @@ import {
   MEMORY_INDEX_TITLE,
   type MemoryCorrectionsResponse,
   memoryToolParamsSchemas,
-  replyQuoteText,
   type StepKind,
   type StepPromptOrigin,
-  stripTurnContext,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -22,7 +20,7 @@ import {
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { askQuestionContentOf } from '../coordinator/coordinator-question-store.js';
-import { ownerTextOf } from '../coordinator/coordinator-steps.js';
+import { ownerSaidText } from '../coordinator/owner-messages.js';
 import { memoryIndexText } from './memory.js';
 import {
   currentMemoryDocument,
@@ -177,10 +175,6 @@ function threadStarter(tx: Tx, turn: StepRow): StepRow | undefined {
   return undefined;
 }
 
-function textOf(content: unknown): string {
-  return replyQuoteText(stripTurnContext(ownerTextOf(content))).trim();
-}
-
 function typedAnswerTexts(question: AskUserQuestionContent): string[] {
   if (question.status !== 'answered' || question.answeredBy === 'coordinator') return [];
   return (question.answers ?? []).flatMap((answer, index) => {
@@ -271,7 +265,7 @@ function chiefTurnIsUnclear(tx: Tx, turn: StepRow, said: readonly Said[]): boole
         each.insertedAt !== null &&
         answeredAt >= each.insertedAt &&
         answeredAt <= started &&
-        typed.includes(textOf(each.content)),
+        typed.includes(ownerSaidText(each.content)),
     );
   });
 }
@@ -337,7 +331,7 @@ function userWords(tx: Tx, turn: StepRow): UserWords | null {
     return null;
   const text = [...said]
     .reverse()
-    .map((each) => textOf(each.content))
+    .map((each) => ownerSaidText(each.content))
     .join('\n');
   return {
     messageId: identity.messageId,

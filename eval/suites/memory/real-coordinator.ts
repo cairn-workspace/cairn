@@ -206,12 +206,30 @@ function parseMessageObject(content: unknown): Record<string, unknown> | null {
   return null;
 }
 
+export function mergeRankedMemoryCallHits(callHitLists: readonly (readonly string[])[]): string[] {
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  let maxLen = 0;
+  for (const list of callHitLists) {
+    if (list.length > maxLen) maxLen = list.length;
+  }
+  for (let rank = 0; rank < maxLen; rank += 1) {
+    for (const list of callHitLists) {
+      const id = list[rank];
+      if (id !== undefined && !seen.has(id)) {
+        seen.add(id);
+        merged.push(id);
+      }
+    }
+  }
+  return merged;
+}
+
 export function extractMemorySearchIdsFromStreamRecords(
   records: readonly { kind: string; payload: unknown }[],
   relPathToEntryId: ReadonlyMap<string, string>,
 ): { retrievedIds: string[]; toolCalls: ObservedMemoryToolCall[] } {
-  const retrievedIds: string[] = [];
-  const seenIds = new Set<string>();
+  const callHitLists: string[][] = [];
   const toolCalls: ObservedMemoryToolCall[] = [];
   const openTools = new Map<string, { name: string; args: Record<string, unknown> }>();
 
@@ -254,23 +272,21 @@ export function extractMemorySearchIdsFromStreamRecords(
     const looksLikeMemorySearch =
       resolvedName === 'memory_search' || (resolvedName === 'tool' && paths.length > 0);
     if (!looksLikeMemorySearch || isError) continue;
+    const callIds: string[] = [];
     for (const relPath of paths) {
       const entryId = relPathToEntryId.get(relPath);
-      if (entryId !== undefined && !seenIds.has(entryId)) {
-        seenIds.add(entryId);
-        retrievedIds.push(entryId);
-      }
+      if (entryId !== undefined) callIds.push(entryId);
     }
+    if (callIds.length > 0) callHitLists.push(callIds);
   }
-  return { retrievedIds, toolCalls };
+  return { retrievedIds: mergeRankedMemoryCallHits(callHitLists), toolCalls };
 }
 
 export function extractMemorySearchIdsFromMessages(
   messages: readonly { role: string; content: unknown }[],
   relPathToEntryId: ReadonlyMap<string, string>,
 ): { retrievedIds: string[]; toolCalls: ObservedMemoryToolCall[] } {
-  const retrievedIds: string[] = [];
-  const seenIds = new Set<string>();
+  const callHitLists: string[][] = [];
   const toolCalls: ObservedMemoryToolCall[] = [];
 
   for (const row of messages) {
@@ -293,15 +309,14 @@ export function extractMemorySearchIdsFromMessages(
       ...(call.isError === true ? { isError: true } : {}),
     });
     if (name !== 'memory_search' || call.isError === true) continue;
+    const callIds: string[] = [];
     for (const relPath of extractPathsFromToolResult(call.result)) {
       const entryId = relPathToEntryId.get(relPath);
-      if (entryId !== undefined && !seenIds.has(entryId)) {
-        seenIds.add(entryId);
-        retrievedIds.push(entryId);
-      }
+      if (entryId !== undefined) callIds.push(entryId);
     }
+    if (callIds.length > 0) callHitLists.push(callIds);
   }
-  return { retrievedIds, toolCalls };
+  return { retrievedIds: mergeRankedMemoryCallHits(callHitLists), toolCalls };
 }
 
 export function extractCoordinatorReplyText(

@@ -4,6 +4,7 @@ import {
   oarWorkerDispatchResponseSchema,
   REPLY_UI_VS_HTML_PROMPT,
   RUNNER_PROTOCOL_VERSION,
+  STEP_DESCRIPTION_PROMPT,
   streamReadResponseSchema,
   streamServerEventSchema,
 } from '@cairn/shared';
@@ -479,7 +480,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(fakeRuntime.openedOptions).toHaveLength(1);
     expect(fakeRuntime.openedOptions[0]).toMatchObject({
       cwd: WORKER_CWD,
-      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
+      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}\n\n${STEP_DESCRIPTION_PROMPT}`,
       endTurnProcessesOnAbort: true,
       nativeMemoryDefault: 'off',
     });

@@ -25,8 +25,17 @@ const MOVES = {
     create: { type: "easeOut", property: "opacity", duration: 160 },
     delete: { type: "easeIn", property: "opacity", duration: 100 },
   },
+  keyboard: {
+    duration: 250,
+    update: { type: "spring", springDamping: 0.96 },
+    create: { type: "easeOut", property: "opacity", duration: 180 },
+    delete: { type: "easeIn", property: "opacity", duration: 140 },
+  },
 } satisfies Record<string, LayoutAnimationConfig>;
 
-export function animateLayout(move: keyof typeof MOVES = "spring") {
-  if (!reduceMotion()) LayoutAnimation.configureNext(MOVES[move]);
+export function animateLayout(move: keyof typeof MOVES = "spring", durationMs?: number) {
+  if (!reduceMotion()) {
+    const config = durationMs && durationMs > 0 ? { ...MOVES[move], duration: durationMs } : MOVES[move];
+    LayoutAnimation.configureNext(config);
+  }
 }

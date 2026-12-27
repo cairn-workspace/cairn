@@ -211,7 +211,7 @@ function insertSkillAudit(
 
 export const SKILL_ARCHIVE_DIR = '.archive';
 export const SKILL_HISTORY_DIR = '.history';
-export const MAX_SKILL_HISTORY_VERSIONS = 10;
+const MAX_SKILL_HISTORY_VERSIONS = 10;
 
 export interface SkillVersionSummary {
   versionId: string;

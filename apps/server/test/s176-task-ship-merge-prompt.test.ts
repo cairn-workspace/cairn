@@ -121,7 +121,7 @@ describe('s176-merge-is-a-prompt', () => {
     expect(appendPrompt).toContain('- cairn (');
     expect(appendPrompt).not.toContain('ship-cairn-task.mjs');
     expect(appendPrompt).toContain('- local-app (id: proj-local, base: main');
-    expect(appendPrompt).toContain('完成后按本项目的合并说明合并');
+    expect(appendPrompt).toContain('mergeRequestQuote');
     expect(appendPrompt).toContain(
       'NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked',
     );

@@ -9,6 +9,7 @@ import {
   OAR_TASK_ENDED_REASON,
   REPLY_UI_VS_HTML_PROMPT,
   redactSecrets,
+  STEP_DESCRIPTION_PROMPT,
   sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
   type UserRecord,
@@ -704,6 +705,7 @@ export function buildOarAppendSystemPrompt(
     hasPolicy ? workerPrompts.buildWorkerHelperInstructions(helperPolicy) : '',
     hasPolicy ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
     hasPolicy ? REPLY_UI_VS_HTML_PROMPT : '',
+    hasPolicy ? STEP_DESCRIPTION_PROMPT : '',
     hasPolicy && helperPolicy !== 'none' ? formatTopModelsPromptSection(db, input.teamId) : '',
   ]
     .filter((part) => part !== '')

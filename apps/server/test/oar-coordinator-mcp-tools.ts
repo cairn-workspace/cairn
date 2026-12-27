@@ -9,6 +9,7 @@ export function testCoordinatorMcpTools(
     projectId?: string | null;
     sessionId?: string;
     turnPrompt?: string | null;
+    turnOwnerMessageIds?: () => readonly string[];
     askUserParkMs?: number;
   } = {},
 ) {
@@ -29,6 +30,9 @@ export function testCoordinatorMcpTools(
     reposDir: s.reposDir,
     ...(opts.askUserParkMs !== undefined ? { askUserParkMs: opts.askUserParkMs } : {}),
     ...(opts.turnPrompt !== undefined ? { turnPrompt: () => opts.turnPrompt ?? null } : {}),
+    ...(opts.turnOwnerMessageIds !== undefined
+      ? { turnOwnerMessageIds: opts.turnOwnerMessageIds }
+      : {}),
   });
 }
 
