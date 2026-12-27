@@ -298,6 +298,7 @@ export {
   loadMemories,
   saveMemoryEdit,
   removeMemory,
+  removeMemoryResult,
   loadDailyUsage,
   loadArtifactsForActiveView,
   loadSettingsSection,
