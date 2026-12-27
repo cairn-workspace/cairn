@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { connect as createNetConnection, createServer as createNetServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { spawnOwned } from '../../testing/owned-process.mjs';
 import {
   enrollVerifyMachine,
   writeDaemonMachineJson,
@@ -556,9 +557,9 @@ export async function startIsolatedSoakStack({
   const spawnServer = async () => {
     expectedServerStop = false;
     const serverFd = openSync(serverLogPath, 'a');
-    const child = spawn(process.execPath, [serverTsxCli, 'src/index.ts'], {
+    const owned = spawnOwned(process.execPath, [serverTsxCli, 'src/index.ts'], {
       cwd: join(repoRoot, 'apps', 'server'),
-      detached: true,
+      name: 'soak-verify-server',
       stdio: ['ignore', serverFd, serverFd],
       env: {
         ...cleanProxyEnv(process.env),
@@ -571,6 +572,7 @@ export async function startIsolatedSoakStack({
         CAIRN_VERIFY_STACK_ID: stackId,
       },
     });
+    const child = owned.child;
     serverChild = child;
     child.once('exit', (code, signal) => {
       if (!expectedServerStop) {
@@ -607,7 +609,7 @@ export async function startIsolatedSoakStack({
     if (!machineInfo) throw new Error('Cannot spawn daemon before enrollment');
     expectedDaemonStop = false;
     const daemonFd = openSync(daemonLogPath, 'a');
-    const child = spawn(
+    const owned = spawnOwned(
       process.execPath,
       [
         daemonTsxCli,
@@ -623,7 +625,7 @@ export async function startIsolatedSoakStack({
       ],
       {
         cwd: join(repoRoot, 'apps', 'daemon'),
-        detached: true,
+        name: 'soak-verify-daemon',
         stdio: ['ignore', daemonFd, daemonFd],
         env: {
           ...cleanProxyEnv(process.env),
@@ -634,6 +636,7 @@ export async function startIsolatedSoakStack({
         },
       },
     );
+    const child = owned.child;
     daemonChild = child;
     child.once('exit', (code, signal) => {
       if (!expectedDaemonStop) {

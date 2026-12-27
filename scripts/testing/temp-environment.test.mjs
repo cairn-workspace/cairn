@@ -13,7 +13,7 @@ for (const runner of ['test-temp-run.mjs', 'temp-env-run.mjs']) {
     const result = spawnSync(
       process.execPath,
       [
-        resolve('scripts', runner),
+        resolve('scripts', 'testing', runner),
         '--',
         process.execPath,
         '-e',
@@ -50,7 +50,7 @@ process.exitCode = 17;
     const result = spawnSync(
       process.execPath,
       [
-        resolve('scripts', runner),
+        resolve('scripts', 'testing', runner),
         '--',
         process.execPath,
         '-e',
@@ -65,7 +65,7 @@ process.exitCode = 17;
     const refused = spawnSync(
       process.execPath,
       [
-        resolve('scripts', runner),
+        resolve('scripts', 'testing', runner),
         '--',
         process.execPath,
         '-e',

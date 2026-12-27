@@ -17,7 +17,10 @@ test('vitest config scrubs the git hook environment before workers spawn', () =>
   const run = spawnSync(
     process.execPath,
     ['-e', "await import('./vitest.config.ts'); console.log(process.env.GIT_DIR ?? 'unset')"],
-    { encoding: 'utf8', env: { ...process.env, GIT_DIR: '/nonexistent/.git' } },
+    {
+      encoding: 'utf8',
+      env: { ...process.env, CAIRN_HEAVY_GATE_BYPASS: '1', GIT_DIR: '/nonexistent/.git' },
+    },
   );
   assert.equal(run.stdout.trim(), 'unset', run.stderr);
 });
