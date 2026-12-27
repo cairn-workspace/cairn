@@ -1,4 +1,4 @@
-import { cleanup, effect, signal, Text, token, View } from "nsh";
+import { cleanup, effect, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { parseArtifactNoteLabel } from "../../../../packages/shared/src/records/artifact-note";
 import { attachmentSource } from "../api/cairn-client";
@@ -6,13 +6,80 @@ import type { PendingAttachment } from "../api/types";
 import { t } from "../i18n";
 import { fitImage } from "../lib/image-layout";
 import { picturePage } from "../lib/annotate-page";
-import type { Attachment, MessageImage } from "../lib/message-attachments";
+import { type Attachment, LOCAL_IMAGE, localImageSrc, type MessageImage } from "../lib/message-attachments";
 import { annotating, findNoteTarget, hostConfig, noteTargetOf, openNote, readySurfaces } from "../store/app-store";
 import { Icon } from "../ui/icons";
-import { Spinner } from "../ui/loading";
+import { Skeleton, Spinner } from "../ui/loading";
 import { READING, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { AnnotatedPage } from "./AnnotatedPage";
-import { LoadedImage } from "./MessageAttachments";
+
+type Pixels = { width: number; height: number };
+
+export function LoadedImage(props: {
+  outlined?: boolean;
+  image: MessageImage;
+  box: (natural: Pixels | null) => Pixels;
+  radius: number;
+  onNatural?: (size: Pixels) => void;
+}) {
+  const src = signal<string | null>(null);
+  const natural = signal<Pixels | null>(null);
+  const failed = signal(false);
+  effect(() => {
+    const host = hostConfig();
+    const image = props.image;
+    if (!host) return;
+    let live = true;
+    if (image.attachmentId.startsWith(LOCAL_IMAGE)) {
+      src.set(localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length)));
+      return;
+    }
+    attachmentSource(host, image.attachmentId, image.mime)
+      .then((uri) => live && src.set(uri))
+      .catch(() => live && failed.set(true));
+    cleanup(() => {
+      live = false;
+    });
+  });
+  const box = () => props.box(natural());
+  return (
+    <View style={{ width: box().width, height: box().height }}>
+      <If when={!natural() && !failed()}>
+        <View testID={`image-loading-${props.image.attachmentId}`} style={{ position: "absolute", top: 0, left: 0 }}>
+          <Skeleton width={box().width} height={box().height} radius={props.radius} />
+        </View>
+      </If>
+      <If when={src() && !failed()}>
+        <Image
+          src={src()!}
+          accessibilityLabel={props.image.label}
+          onLoad={(e) => {
+            natural.set(e.size);
+            props.onNatural?.(e.size);
+          }}
+          onError={() => failed.set(true)}
+          style={{ width: box().width, height: box().height, borderRadius: props.radius, objectFit: "cover", opacity: natural() ? 1 : 0 }}
+        />
+      </If>
+      <If when={props.outlined && natural() && !failed()}>
+        <View
+          class="border-[0.5px] border-hairline"
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: props.radius, pointerEvents: "none" }}
+        />
+      </If>
+      <If when={failed()}>
+        <View class="flex-1 items-center justify-center gap-1.5 bg-foreground/[0.05] px-3" style={{ borderRadius: props.radius }}>
+          <Icon name="image" size={18} tone="muted" />
+          <If when={box().width > 80}>
+            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {t("attachments.loadFailed", { label: props.image.label })}
+            </Text>
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
 
 export type SentNote = Extract<Attachment, { kind: "image" }> & { n: number; body: string };
 

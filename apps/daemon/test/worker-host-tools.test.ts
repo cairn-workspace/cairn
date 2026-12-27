@@ -276,8 +276,8 @@ describe('worker HostTools', () => {
 
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'ask_user');
     let settled = false;
-    const pending = (tool as any)
-      .invoke({
+    const pending = Promise.resolve(
+      tool.invoke({
         requestId: 'req-1',
         sessionId: 'other-session',
         runEpoch: 99,
@@ -288,11 +288,11 @@ describe('worker HostTools', () => {
             options: [{ label: 'A' }, { label: 'B' }],
           },
         ],
-      })
-      .then((value: unknown) => {
-        settled = true;
-        return value;
-      });
+      }),
+    ).then((value: unknown) => {
+      settled = true;
+      return value;
+    });
 
     await new Promise((r) => setTimeout(r, 30));
     expect(settled).toBe(false);
@@ -348,17 +348,17 @@ describe('worker HostTools', () => {
 
     const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'request_approval');
     let settled = false;
-    const pending = (tool as any)
-      .invoke({
+    const pending = Promise.resolve(
+      tool.invoke({
         requestId: 'req-2',
         text: 'Deploy to production?',
         sessionId: 'other-session',
         runEpoch: 99,
-      })
-      .then((value: unknown) => {
-        settled = true;
-        return value;
-      });
+      }),
+    ).then((value: unknown) => {
+      settled = true;
+      return value;
+    });
 
     await new Promise((r) => setTimeout(r, 30));
     expect(settled).toBe(false);

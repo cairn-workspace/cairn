@@ -15,9 +15,25 @@ import type {
   LiveCoordinatorSession,
 } from '../oar-coordinator-runtime.js';
 import type { PromptReanchorTracker } from '../prompt-split.js';
-import type { ShadowCompactionSlot, ShadowIncrementalTurn } from '../shadow-compaction.js';
+import type {
+  ShadowCompactionSlot,
+  ShadowIncrementalTurn,
+  WrittenSummary,
+} from '../shadow-compaction.js';
 import type { createTtftMetricsTracker } from '../ttft-metrics.js';
-import type { ModelChange } from './model-change-summary.js';
+
+export interface ScratchSession {
+  ask(prompt: string): Promise<string | null>;
+  close(): Promise<void>;
+}
+
+export interface ModelChange {
+  readonly from: CoordinatorSessionInput;
+  to: CoordinatorSessionInput;
+  timer: ReturnType<typeof setTimeout> | null;
+  scratch: ScratchSession | null;
+  written: WrittenSummary | null;
+}
 
 export type CoordinatorTurnKind =
   'user' | 'worker_completion' | 'ask_user_followup' | 'automation_wake';
