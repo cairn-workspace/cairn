@@ -37,7 +37,7 @@ flowchart LR
 
 ## 故障排查标准动作
 
-1. **先看线上真实健康**：执行 `node scripts/ops/verify/agent-passage.mjs health --target prod`（详见 `docs/ops/production-checks.md`），核对部署 SHA、Runner 版本、磁盘余量与核心工具数。
+1. **先看线上真实健康**：对出问题的服务端执行 `cairn status`，再在 App 里看各台电脑：哪些在线、各是什么版本。
 2. **区分控制面与执行机**：判断是全项目共性故障（控制面 / SQLite / 上游模型商），还是单台机器故障（`machine_presence`、`runner_disk_low`、`runner_memory_low`）。
 3. **严禁绕过围栏不变量**：不要强行跳过 `head-moved` 合并，不要在任务仍持有活跃 `runEpoch` 时删其 Worktree，不要跳过备份流程直接手改线上 SQLite（`docs/ops/database-backup.md`）。
 4. **恢复后固化护栏**：确认滞留任务已退出 `parked_offline` / `rate_limited`，校验 `docs/tla/` 负对照无回退，并把根因沉淀为自动化测试或 CI 门禁。

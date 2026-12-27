@@ -1,7 +1,7 @@
-const SENT = 950;
+const SENT = 1300;
 const DONE = 1500;
 const ORDER = [1, 6, 11, 4, 9, 15, 2, 12, 7, 0, 13, 5, 10, 3, 8, 14];
-const EVERY = 260;
+const EVERY = 340;
 const NEWS = 2600;
 const TIDE = 3600;
 export const CROWD = [4, 9, 6, 13, 8, 11, 5, 14, 10, 7];

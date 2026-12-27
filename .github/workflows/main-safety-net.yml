@@ -1,0 +1,52 @@
+name: main-safety-net
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-safety-net
+  cancel-in-progress: true
+
+jobs:
+  verify-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Conflict markers
+        run: |
+          if git grep -nE '^(<<<<<<< |>>>>>>> )' -- . ; then
+            echo "::error::committed conflict markers"
+            exit 1
+          fi
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Build
+        run: pnpm build
+      - name: Core static gates
+        run: |
+          node scripts/gates/large-blob-gate.mjs
+          node --test scripts/gates/nsh-surface-gate.test.mjs
+          node --test scripts/gates/pink-gate.test.mjs
+          node --test scripts/gates/nsh-composer-lock.test.mjs
+          node --test scripts/gates/nsh-storage-keys-gate.test.mjs
+          node --test scripts/gates/nsh-file-card-gate.test.mjs
+          node --test scripts/gates/nsh-i18n-gate.test.mjs
+          node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
+          node --test scripts/gates/nsh-typography-gate.test.mjs
+          node --test scripts/gates/api-route-ssot-ratchet.test.mjs

@@ -108,7 +108,7 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "secretCard.save": "Save",
 
   "skills.removeTitle": "Remove skill \"{name}\"?",
-  "skills.removeDesc": "New chats will no longer use it. You can restore it from the web archive.",
+  "skills.removeDesc": "New chats will no longer use it. You can restore it later from archived skills.",
   "skills.cancel": "Cancel",
   "skills.remove": "Remove",
   "skills.disabledSuffix": "{name} (disabled)",

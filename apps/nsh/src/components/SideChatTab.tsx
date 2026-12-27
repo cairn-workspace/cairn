@@ -43,10 +43,18 @@ export function SideChatTab(props: { scope?: string }) {
     }
   };
 
-  const composer = createComposerEditor(() => {
-    if (untracked(voice.active)) voice.finish();
-    else void sendDraft();
-  });
+  const composer = createComposerEditor(
+    () => {
+      if (untracked(voice.active)) voice.finish();
+      else void sendDraft();
+    },
+    undefined,
+    undefined,
+    () => {
+      const last = untracked(turns).findLast((turn) => turn.question.trim().length > 0)?.question;
+      if (last) composer.setText(last);
+    },
+  );
 
   const voice = createVoiceInput({
     editor: composer.editor,
