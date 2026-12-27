@@ -51,22 +51,15 @@ const flip = (app: App, checked: boolean) => app.nativeEvent("auto-switch-toggle
 const patches = (app: App) =>
   app.requests().filter((r) => r.method === "PATCH" && r.url.endsWith("/api/teams/team-demo")).map((r) => JSON.parse(r.body ?? "{}"));
 
-test("turning it on asks first, cancelling saves nothing, confirming saves the team setting", async () => {
+test("turning it on saves straight away without a confirm modal", async () => {
   const app = await openModels(false, {
     "PATCH *api/teams/team-demo": { status: 200, body: { id: "team-demo", automaticAccountSwitching: true } },
   });
   await app.waitFor("auto-switch-toggle");
   await flip(app, true);
-  await app.waitFor("auto-switch-confirm-sheet");
-  await app.press("auto-switch-cancel");
-  await app.waitUntil(() => !app.shows("auto-switch-confirm-sheet"));
-  expect(patches(app)).toEqual([]);
-
-  await flip(app, true);
-  await app.waitFor("auto-switch-confirm");
-  await app.press("auto-switch-confirm");
   await app.waitUntil(() => patches(app).length === 1);
   expect(patches(app)).toEqual([{ automaticAccountSwitching: true }]);
+  expect(app.shows("auto-switch-confirm-sheet")).toBe(false);
 });
 
 test("turning it off saves straight away", async () => {
@@ -92,7 +85,7 @@ test("a failed save puts the setting back and says so", async () => {
 test("a server without the setting shows no switch, and there is only one for all vendors", async () => {
   const old = await openModels(undefined);
   expect(old.shows("auto-switch-toggle")).toBe(false);
-  const app = await openModels(false);
+  const app = await openModels(true);
   await app.waitFor("auto-switch-toggle");
   expect(app.shows("autoswitch-toggle-claude")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("立即切换");
