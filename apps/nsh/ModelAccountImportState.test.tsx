@@ -103,7 +103,7 @@ async function capture(
 
 test("Settings -> Models account import button shows pending disabled state and inline error with retry", async () => {
   let loginCalls = 0;
-  let pendingObserved = false;
+  let allowFail = false;
 
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -122,16 +122,15 @@ test("Settings -> Models account import button shows pending disabled state and 
       "GET *api/usage*": { status: 200, body: { days: [], totals: { input: 0, output: 0, costUsd: 0 } } },
       "GET *api/teams/team-demo/mcp-connectors": { status: 200, body: { connectors: [] } },
       "GET *data/composio/toolkits.json": { status: 200, body: { toolkits: [] } },
-      "POST *api/teams/team-demo/machines/m1/accounts/codex/login": () => {
+      "POST *machines/m1/accounts/codex/login": () => {
         loginCalls += 1;
-        if (loginCalls === 1) {
-          const joined = app.texts().join(" ");
-          pendingObserved = joined.includes("正在导入…") || joined.includes("Importing…");
-          return { status: 500, body: { error: "Runner unreachable" } };
-        }
-        return { status: 200, body: { loginId: "login-2" } };
+        return { status: 202, body: { loginId: `login-${loginCalls}` } };
       },
-      "GET *api/teams/team-demo/machines/m1/accounts/login/login-2": {
+      "GET *machines/m1/accounts/logins/login-1": () =>
+        allowFail
+          ? { status: 200, body: { state: "failed", error: "Runner unreachable" } }
+          : { status: 200, body: { state: "starting" } },
+      "GET *machines/m1/accounts/logins/login-2": {
         status: 200,
         body: { state: "completed", accountId: "acct-2", identity: "alex@example.com" },
       },
@@ -147,9 +146,15 @@ test("Settings -> Models account import button shows pending disabled state and 
   await capture(app.window("settings"), "01-idle.png");
 
   await app.press("account-import-m1-codex");
-  await app.waitFor("account-import-error-m1-codex");
-  expect(pendingObserved).toBe(true);
+  await app.waitUntil(() => loginCalls === 1);
+  await app.waitUntil(() => {
+    const joined = app.texts().join(" ");
+    return joined.includes("正在导入…") || joined.includes("Importing…");
+  });
   expect(loginCalls).toBe(1);
+
+  allowFail = true;
+  await app.waitFor("account-import-error-m1-codex");
 
   if (app.shows("account-login-sheet-cancel")) {
     await app.press("account-login-sheet-cancel");
