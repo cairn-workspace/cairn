@@ -26,10 +26,10 @@ function createPanelSlide(open: () => boolean) {
       const mine = ++turn;
       if (reduceMotion()) {
         shown.set(next ? 1 : 0);
-        settled.set(next);
+        if (untracked(settled) !== next) queueMicrotask(() => { if (mine === turn) settled.set(next); });
         return;
       }
-      if (untracked(settled) === next) settled.set(!next);
+      if (untracked(settled) === next) queueMicrotask(() => { if (mine === turn) settled.set(!next); });
       elapsed.set(0);
       void elapsed.timing(1, { duration: PANEL_SLIDE_MS, easing: Easing.linear });
       void shown.timing(next ? 1 : 0, { duration: PANEL_SLIDE_MS, easing: next ? COMING_IN : GOING_OUT }).then(() => {

@@ -34,12 +34,18 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
   const settled = signal(isRing(untracked(() => props.state)) ? 0 : 1);
   effect(() => {
     if (isRing(props.state)) {
-      settled.set(0);
+      if (untracked(settled) !== 0) {
+        queueMicrotask(() => {
+          if (isRing(untracked(() => props.state))) settled.set(0);
+        });
+      }
       return;
     }
     if (untracked(settled) === 1) return;
     if (reduceMotion()) {
-      settled.set(1);
+      queueMicrotask(() => {
+        if (!isRing(untracked(() => props.state))) settled.set(1);
+      });
       return;
     }
     const began = Date.now();
