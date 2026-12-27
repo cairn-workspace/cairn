@@ -1,4 +1,5 @@
 import { enqueueOptimisticMutation } from "./mutation-outbox";
+import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/records/model-display";
 import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
@@ -291,16 +292,18 @@ export function modelCatalog(): ProviderModelGroup[] {
     else if (!serverSourceRunnable.has(key)) serverSourceRunnable.set(key, false);
     ensureGroup(key, label, vendor, src.runnable);
     for (const m of src.models ?? []) {
+      const free = isFreeModel(m.id, m.name, m.free !== undefined ? { free: m.free } : undefined);
       pushModel(
         key,
         {
           id: `${key}:${m.id}`,
           modelId: m.id,
           provider: src.provider || src.runtime || key,
-          label: m.name || m.id,
+          label: normalizeModelDisplayName(m.id, m.name, free ? { free: true } : undefined) || m.id,
           thinkingLevels: m.thinkingUnsettable ? [] : m.thinkingLevels,
           thinkingDefault: m.thinkingDefault,
           supportsFastMode: m.supportsFastMode,
+          ...(free ? { free: true } : {}),
           thinkingDetails: m.thinkingDetails,
           serviceTierDetails: m.serviceTierDetails,
           runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
@@ -316,11 +319,13 @@ export function modelCatalog(): ProviderModelGroup[] {
     const label = prov.label || prov.name || prov.providerId || t("storeModels.customProvider");
     ensureGroup(key, label, key, prov.enabled !== false);
     for (const m of prov.models ?? []) {
+      const free = isFreeModel(m.id, m.name, m.free !== undefined ? { free: m.free } : undefined);
       pushModel(key, {
         id: `${key}:${m.id}`,
         modelId: m.id,
         provider: key,
-        label: m.name || m.id,
+        label: normalizeModelDisplayName(m.id, m.name, free ? { free: true } : undefined) || m.id,
+        ...(free ? { free: true } : {}),
         runnable: prov.enabled !== false,
         source: prov.baseUrl,
       });
@@ -366,6 +371,7 @@ export function modelCatalog(): ProviderModelGroup[] {
         thinkingDefault: real.thinkingDefault,
         thinkingDetails: real.thinkingDetails,
         supportsFastMode: real.supportsFastMode,
+        free: fav.free || real.free || undefined,
         serviceTierDetails: real.serviceTierDetails,
       };
     });
