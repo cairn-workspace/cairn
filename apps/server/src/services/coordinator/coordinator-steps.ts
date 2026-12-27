@@ -50,6 +50,7 @@ import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { finishScheduledStep } from '../schedules/schedules.js';
 import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
 import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
+import { deliverThreadExternalOutputs } from '../tasks/reply-external-outputs.js';
 import { getTodo } from '../tasks/todos.js';
 import { formatCoalescedUserMessages } from './coordinator-inputs.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
@@ -385,6 +386,13 @@ export function finishCoordinatorTurn(
       );
     runAfterCommit(deps, 'deliverReplyDiagrams', () =>
       deliverThreadReplyDiagrams(deps, {
+        threadId: stepRow.buildId,
+        since: stepRow.createdAt,
+        createdBy: `step:${stepRow.id}`,
+      }),
+    );
+    runAfterCommit(deps, 'deliverExternalOutputs', () =>
+      deliverThreadExternalOutputs(deps, {
         threadId: stepRow.buildId,
         since: stepRow.createdAt,
         createdBy: `step:${stepRow.id}`,

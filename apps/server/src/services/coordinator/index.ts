@@ -24,6 +24,7 @@ import { OarStreamStore } from '../oar/oar-stream-store.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
 import { readDeployLease } from '../system/deploy-lease.js';
+import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
 import {
   consumeCoordinatorInput,
   promoteOrphanedPendingSteers,
@@ -291,11 +292,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           result.assistantText.trim() !== ''
         ) {
           const scopeProjectId = stepScopeProjectId(settledRow);
-          const answerText = normalizeTeamCoordinatorTaskLinks(
-            txDeps.db,
-            teamId,
-            result.assistantText.trim(),
-            scopeProjectId ?? projectId,
+          const answerText = markEscapedOutputsInReply(
+            normalizeTeamCoordinatorTaskLinks(
+              txDeps.db,
+              teamId,
+              result.assistantText.trim(),
+              scopeProjectId ?? projectId,
+            ),
           );
           combinedAssistantText = buildCombinedAssistantText(answerText);
           const fileSource = resolveCoordinatorReplyFileSource(
