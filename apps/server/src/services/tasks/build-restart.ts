@@ -202,14 +202,12 @@ export async function restartFailedBuild(
         sessionId: reworkTarget.id,
         teamId: todoRecord.teamId,
         projectId: todoRecord.projectId,
-        prompt:
-          withRetryLessons(
-            [todoRecord.spec, restartPrompt]
-              .filter((part) => part != null && part !== '')
-              .join('\n\n'),
-            'build',
-            reuseLessons,
-          ) ?? todoRecord.spec,
+        prompt: withRetryLessons(
+          [todoRecord.spec, restartPrompt]
+            .filter((part) => part != null && part !== '')
+            .join('\n\n'),
+          reuseLessons,
+        ),
         clientMessageId: body.clientMessageId,
       });
       setTodoPhase(deps, todoRecord.id, 'queued', {

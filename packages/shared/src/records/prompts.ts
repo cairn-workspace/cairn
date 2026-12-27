@@ -1,21 +1,13 @@
 import {
-  buildPlanFirstRoundInstruction,
-  CONFIRMED_PLAN_NOTE_HEAD,
-  CONFIRMED_PLAN_NOTE_TAIL,
   DECISIONS_BLOCK_CLOSE,
   DECISIONS_BLOCK_OPEN,
-  HISTORY_FENCE_NOTE,
   ISSUE_TEXT_OMITTED,
   MACHINE_TOOL_FENCE_NOTE,
-  MAIL_FENCE_NOTE,
-  PLAN_NOTE_HEAD,
-  PLAN_NOTE_TAIL,
-  REPLAN_PROMPT_SHAPE,
-  REPORT_FENCE_NOTE,
+  ORCHESTRATE_INTENT,
+  RESTART_FEEDBACK_TRUNCATED,
   RESTART_PROMPT_SHAPE,
   RETRY_LESSON_TRUNCATED,
   RETRY_LESSONS_SHAPE,
-  REVIEW_REJECT_PROMPT_SHAPE,
 } from '../prompts/task.js';
 import { MAIL_WAKE_PROVENANCE_RE } from '../protocol/prompt-protocol-markers.js';
 import { findHistoryMarker } from './history-marker.js';
@@ -24,13 +16,20 @@ import {
   ISSUE_FENCE_CLOSE,
   ISSUE_FENCE_OPEN,
   ISSUE_FENCE_QUOTE,
+  ISSUE_FENCE_UNKNOWN_SOURCE,
   LINE_BREAKS,
   neutralizeIssueAttachmentTokens,
   quoteIssueLines,
 } from './issue-fence.js';
 import { TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './prompt-markers.js';
 
-export { fenceIssueText, ISSUE_FENCE_OPEN, neutralizeIssueAttachmentTokens, quoteIssueLines };
+export {
+  fenceIssueText,
+  ISSUE_FENCE_OPEN,
+  ISSUE_FENCE_UNKNOWN_SOURCE,
+  neutralizeIssueAttachmentTokens,
+  quoteIssueLines,
+};
 
 import {
   renderTaskText,
@@ -53,32 +52,12 @@ export const MAIL_FENCE_OPEN = '【邮件原文';
 export const MAIL_EVENT_LINE_PREFIX = '邮件事件 ';
 const MAIL_FENCE_CLOSE = `${MAIL_FENCE_OPEN}结束`;
 
-export function fenceMailText(label: string, text: string): string {
-  const safe = label.replace(/[^\p{L}\p{N}._@+:-]/gu, '') || 'unknown';
-  return `${MAIL_FENCE_OPEN} · ${safe}】${MAIL_FENCE_NOTE}\n${quoteIssueLines(neutralizeIssueAttachmentTokens(text))}\n${MAIL_FENCE_CLOSE} · ${safe}】`;
-}
-
-export const REPORT_FENCE_OPEN = '【调研报告原文';
-const REPORT_FENCE_CLOSE = `${REPORT_FENCE_OPEN}结束`;
-
-export function fenceReportText(label: string, text: string): string {
-  const safe = label.replace(/[^\p{L}\p{N}._#-]/gu, '') || 'unknown';
-  return `${REPORT_FENCE_OPEN} · ${safe}】${REPORT_FENCE_NOTE}\n${quoteIssueLines(neutralizeIssueAttachmentTokens(text))}\n${REPORT_FENCE_CLOSE} · ${safe}】`;
-}
-
-export const MACHINE_TOOL_FENCE_OPEN = '【电脑与页面内容原文';
-const MACHINE_TOOL_FENCE_CLOSE = `${MACHINE_TOOL_FENCE_OPEN}结束`;
+const MACHINE_TOOL_FENCE_OPEN = '[text from this computer';
+const MACHINE_TOOL_FENCE_CLOSE = '[end of text from this computer';
 
 export function fenceMachineToolText(tool: string, text: string): string {
   const safe = tool.replace(/[^\p{L}\p{N}._-]/gu, '') || 'unknown';
-  return `${MACHINE_TOOL_FENCE_OPEN} · ${safe}】${MACHINE_TOOL_FENCE_NOTE}\n${quoteIssueLines(neutralizeIssueAttachmentTokens(text))}\n${MACHINE_TOOL_FENCE_CLOSE} · ${safe}】`;
-}
-
-export const HISTORY_FENCE_OPEN = '【此前的对话';
-const HISTORY_FENCE_CLOSE = `${HISTORY_FENCE_OPEN}结束`;
-
-export function fenceHistoryText(text: string): string {
-  return `${HISTORY_FENCE_OPEN}】${HISTORY_FENCE_NOTE}\n${quoteIssueLines(neutralizeIssueAttachmentTokens(text))}\n${HISTORY_FENCE_CLOSE}】`;
+  return `${MACHINE_TOOL_FENCE_OPEN} · ${safe}] ${MACHINE_TOOL_FENCE_NOTE}\n${quoteIssueLines(neutralizeIssueAttachmentTokens(text))}\n${MACHINE_TOOL_FENCE_CLOSE} · ${safe}]`;
 }
 
 export function isMailWakeText(text: string): boolean {
@@ -193,14 +172,6 @@ export function transcriptPromptRowId(stepId: string): string {
   return `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}${stepId}`;
 }
 
-export function buildReplanPrompt(feedback: string): string {
-  return `${REPLAN_PROMPT_SHAPE.head}${feedback}${REPLAN_PROMPT_SHAPE.tail}`;
-}
-
-export function buildReviewRejectPrompt(feedback: string): string {
-  return `${REVIEW_REJECT_PROMPT_SHAPE.head}${feedback}${REVIEW_REJECT_PROMPT_SHAPE.tail}`;
-}
-
 export const RESTART_FEEDBACK_MAX_CHARS = 4_000;
 
 export function buildRestartPrompt(feedback: string): string {
@@ -208,7 +179,7 @@ export function buildRestartPrompt(feedback: string): string {
   if (feedback.length > RESTART_FEEDBACK_MAX_CHARS) {
     embedded = feedback.slice(0, RESTART_FEEDBACK_MAX_CHARS);
     if (/[\uD800-\uDBFF]$/.test(embedded)) embedded = embedded.slice(0, -1);
-    embedded = `${embedded}……（反馈过长，已截断）`;
+    embedded = `${embedded}${RESTART_FEEDBACK_TRUNCATED}`;
   }
   return `${RESTART_PROMPT_SHAPE.head}${embedded}${RESTART_PROMPT_SHAPE.tail}`;
 }
@@ -249,41 +220,9 @@ export function buildRetryLessonsSection(lessonsNewestFirst: readonly string[]):
   return `${RETRY_LESSONS_SHAPE.head}\n${items.join('\n')}\n${RETRY_LESSONS_SHAPE.tail}`;
 }
 
-export function withRetryLessons(
-  instruction: string | undefined,
-  kind: 'plan' | 'build',
-  lessons: string | null,
-): string | undefined {
-  if (lessons === null) return instruction;
-  const base = instruction ?? (kind === 'plan' ? buildPlanFirstRoundInstruction() : undefined);
-  return base === undefined ? lessons : `${base}\n\n${lessons}`;
+export function withRetryLessons(instruction: string, lessons: string | null): string {
+  return lessons === null ? instruction : `${instruction}\n\n${lessons}`;
 }
-
-export function composeTaskPromptWithInstruction(taskText: string, instruction: string): string {
-  return `${taskText}\n\n${instruction}`;
-}
-
-export function buildPlanLocationNote(planFile: string): string {
-  return `${PLAN_NOTE_HEAD}${planFile}${PLAN_NOTE_TAIL}`;
-}
-
-export function appendPlanLocationNote(prompt: string, planFile: string): string {
-  return prompt.includes(PLAN_NOTE_HEAD) ? prompt : `${prompt}\n${buildPlanLocationNote(planFile)}`;
-}
-
-export function buildConfirmedPlanNote(planFile: string): string {
-  return `${CONFIRMED_PLAN_NOTE_HEAD}${planFile}${CONFIRMED_PLAN_NOTE_TAIL}`;
-}
-
-export function appendConfirmedPlanNote(prompt: string, planFile: string): string {
-  if (prompt.includes(CONFIRMED_PLAN_NOTE_HEAD)) return prompt;
-  const note = buildConfirmedPlanNote(planFile);
-  return prompt === '' ? note : `${prompt}\n${note}`;
-}
-
-export const BLOCKER_HANDOFF_OPEN = '【前置卡交付';
-const BLOCKER_HANDOFF_CLOSE_PREFIX = `${BLOCKER_HANDOFF_OPEN}结束`;
-export const BLOCKER_HANDOFF_CLOSE = `${BLOCKER_HANDOFF_CLOSE_PREFIX}】`;
 
 export function buildOrchestratePrompt(
   todo: {
@@ -295,26 +234,23 @@ export function buildOrchestratePrompt(
     pinnedModel?: string;
   } & TaskSource,
 ): string {
-  const intent =
-    todo.failed === true
-      ? '上一轮执行失败，重新编排。'
-      : '核对上下文与依赖后直接派发任务线程（仅在包含多个独立交付结果时拆分）。';
+  const intent = todo.failed === true ? ORCHESTRATE_INTENT.failed : ORCHESTRATE_INTENT.first;
   const source =
     todo.request != null
-      ? `任务原文：\n${renderTaskText(todo.request)}`
+      ? `Task text:\n${renderTaskText(todo.request)}`
       : isIssueSourcedTask(todo)
         ? fenceIssueText(todo.sourceRef, todo.spec)
-        : `任务原文：\n${todo.spec
+        : `Task text:\n${todo.spec
             .split('\n')
             .map((line) => `> ${line}`.trimEnd())
             .join('\n')}`;
   const machine =
     todo.pinnedMachineName !== undefined
-      ? `\n\n机器：${todo.pinnedMachineName}（用户指定本任务在该机器执行，派发时保持钉选）`
+      ? `\n\nMachine: ${todo.pinnedMachineName} (the user chose it for this task; keep it when you dispatch)`
       : '';
   const model =
     todo.pinnedModel !== undefined
-      ? `\n\n模型：${todo.pinnedModel}（用户指定本任务使用该模型执行，派发时保持钉选）`
+      ? `\n\nModel: ${todo.pinnedModel} (the user chose it for this task; keep it when you dispatch)`
       : '';
   return `开始任务 #${todo.seqNum}\n\n编排请求：[#${todo.seqNum}](todo:${todo.id}) —— ${intent}\n\n${source}${machine}${model}`;
 }

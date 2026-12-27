@@ -1,10 +1,6 @@
 import { z } from 'zod';
 import { phaseSchema } from './records/common.js';
 
-export const BLOCKER_HANDOFF_SUMMARY_MAX_CHARS = 1500;
-export const BLOCKER_HANDOFF_MAX_FILES = 30;
-const TRUNCATED_MARK = '（已截断）';
-
 export const blockerDeliverySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('pr'),
@@ -36,20 +32,3 @@ export const blockerHandoffSchema = z.object({
   blockers: z.array(blockerHandoffEntrySchema),
 });
 export type BlockerHandoffRecord = z.infer<typeof blockerHandoffSchema>;
-
-export function clipHandoffSummary(text: string): string {
-  const chars = Array.from(text.trim());
-  return chars.length > BLOCKER_HANDOFF_SUMMARY_MAX_CHARS
-    ? `${chars.slice(0, BLOCKER_HANDOFF_SUMMARY_MAX_CHARS).join('')}${TRUNCATED_MARK}`
-    : chars.join('');
-}
-
-export function clipHandoffFiles(paths: readonly string[]): {
-  changedFiles: string[];
-  omittedFiles: number;
-} {
-  return {
-    changedFiles: paths.slice(0, BLOCKER_HANDOFF_MAX_FILES),
-    omittedFiles: Math.max(0, paths.length - BLOCKER_HANDOFF_MAX_FILES),
-  };
-}
