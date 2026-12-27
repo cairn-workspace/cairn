@@ -389,54 +389,39 @@ describe('per-vendor automatic refresh TTL and 429 ladder backoff', () => {
     expect(codexUsage).toHaveBeenCalledTimes(2);
   });
 
-  test('antigravity probes initially, skips for 60m, re-probes on exhausted window reset, and re-probes at 60m', async () => {
+  test('antigravity uses Paseo manual mode and only probes on explicit refreshAccountQuota', async () => {
     let clock = 1_800_000_000_000;
-    let resetsAtMs = clock + 10 * 60_000;
-    let exhausted = false;
     const usageFn = vi.fn(
       async (): Promise<AccountUsageSnapshot> => ({
         kind: 'available',
-        rateLimited: exhausted,
+        rateLimited: false,
         windows: [
           {
             id: 'gemini-5h',
             label: 'Gemini 5h',
-            usedRatio: exhausted ? 1 : 0.2,
+            usedRatio: 0.2,
             scope: { kind: 'account' },
-            resetsAt: isoInstant(resetsAtMs),
+            resetsAt: isoInstant(clock + 10 * 60_000),
           },
         ],
       }),
     );
 
-    const { manager } = createSeededManager({
+    const { manager, accountId } = createSeededManager({
       vendor: 'antigravity',
       clock: () => clock,
       accountUsage: usageFn,
     });
     await manager.snapshot({ forceRefresh: false });
+    expect(usageFn).toHaveBeenCalledTimes(0);
+
+    clock += 60 * 60_000;
+    await manager.snapshot({ forceRefresh: true });
+    expect(usageFn).toHaveBeenCalledTimes(0);
+
+    const refreshed = await manager.refreshAccountQuota('antigravity', accountId);
+    expect(refreshed.ok).toBe(true);
     expect(usageFn).toHaveBeenCalledTimes(1);
-
-    clock += 30 * 60_000;
-    await manager.snapshot({ forceRefresh: false });
-    expect(usageFn).toHaveBeenCalledTimes(1);
-
-    clock += 30 * 60_000;
-    exhausted = true;
-    resetsAtMs = clock + 10 * 60_000;
-    await manager.snapshot({ forceRefresh: false });
-    expect(usageFn).toHaveBeenCalledTimes(2);
-
-    // Within 60m and before reset settles: skip.
-    clock += 5 * 60_000;
-    await manager.snapshot({ forceRefresh: false });
-    expect(usageFn).toHaveBeenCalledTimes(2);
-
-    // After exhausted window reset + 30s settle: re-probe immediately.
-    clock += 6 * 60_000;
-    exhausted = false;
-    await manager.snapshot({ forceRefresh: false });
-    expect(usageFn).toHaveBeenCalledTimes(3);
   });
 
   test('429 ladder backoff retains cached usage, respects Retry-After, decays by 1 on success, and manual refresh bypasses it', async () => {

@@ -64,6 +64,27 @@ export class ProgressiveVendorCache {
     return true;
   }
 
+  upsertAccount(
+    vendor: RunnerAccountVendor,
+    entry: MachineAccountEntry,
+    activeAccountId: string | null,
+    canSignIn: boolean,
+  ): void {
+    const existing = this.snapshots.get(vendor);
+    if (existing === undefined) {
+      this.snapshots.set(vendor, { activeAccountId, accounts: [entry], canSignIn });
+      return;
+    }
+    const index = existing.accounts.findIndex((item) => item.id === entry.id);
+    const nextAccounts = existing.accounts.slice();
+    if (index === -1) {
+      nextAccounts.push(entry);
+    } else {
+      nextAccounts[index] = entry;
+    }
+    this.snapshots.set(vendor, { ...existing, accounts: nextAccounts });
+  }
+
   async run<T>(fn: () => Promise<T>): Promise<T> {
     const gen = this.beginSnapshot();
     try {

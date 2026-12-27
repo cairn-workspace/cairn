@@ -6244,6 +6244,52 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.refresh_quota",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "codebuddy",
+            "xai",
+            "grok",
+            "copilot",
+            "doubao",
+            "cursor",
+            "qwen",
+            "kimi",
+            "minimax-code",
+            "qoder",
+            "z-ai",
+            "factory",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "type": {
           "const": "machine.accounts.refresh",
           "type": "string",
@@ -16227,6 +16273,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "owner-only unified runner account login relay start (returns 202 { loginId })",
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
+  },
+  {
+    "method": "POST",
+    "note": "owner-only per-account manual quota refresh on a specific runner",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh",
   },
   {
     "method": "GET",

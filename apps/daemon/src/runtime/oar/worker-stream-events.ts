@@ -135,6 +135,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onAccountRedeemLimitReset?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.redeem_limit_reset' }>,
   ) => void | Promise<void>;
+  readonly onAccountRefreshQuota?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.refresh_quota' }>,
+  ) => void | Promise<void>;
   readonly onAccountsRefresh?: () => void;
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
@@ -290,6 +293,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.account.redeem_limit_reset':
         runAsync(() => options.onAccountRedeemLimitReset?.(event));
+        return;
+      case 'machine.account.refresh_quota':
+        runAsync(() => options.onAccountRefreshQuota?.(event));
         return;
       case 'machine.accounts.refresh':
         runAsync(() => options.onAccountsRefresh?.());

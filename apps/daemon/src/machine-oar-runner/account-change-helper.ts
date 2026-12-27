@@ -23,6 +23,7 @@ export async function runAccountChange(
   event: { readonly vendor: string; readonly requestId?: string | undefined },
   label: string,
   apply: (vendor: RunnerAccountVendor) => boolean | undefined | Promise<void>,
+  options?: { readonly awaitPresence?: boolean },
 ): Promise<void> {
   let result: RunnerAccountChangeResult;
   try {
@@ -44,7 +45,11 @@ export async function runAccountChange(
   }
   const connectionId = deps.presence.getActiveConnectionId();
   if (connectionId === undefined) return;
-  void deps.presence.sendPresence(connectionId);
+  if (options?.awaitPresence === true) {
+    await deps.presence.sendPresence(connectionId).catch(() => {});
+  } else {
+    void deps.presence.sendPresence(connectionId);
+  }
   if (event.requestId === undefined) return;
   await deps.client
     .accountChangeReply(event.requestId, { connectionId, result }, deps.signal)

@@ -18,6 +18,7 @@ import {
   startMachineAccountLogin,
   submitMachineAccountLoginCode,
 } from '../../services/machines/machine-account-login.js';
+import { refreshMachineVendorAccountQuota } from '../../services/machines/machine-account-quota-refresh.js';
 import {
   deleteMachineVendorAccount,
   getMachineAccountsSnapshot,
@@ -243,6 +244,19 @@ export function createAccountResourceRoutes(ctx: AppContext) {
           accountId: c.req.param('accountId'),
           idempotencyKey: parsed.data.idempotencyKey,
           ...(parsed.data.resetId !== undefined ? { resetId: parsed.data.resetId } : {}),
+        }),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId/quota/refresh', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      return c.json(
+        await refreshMachineVendorAccountQuota(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
         }),
       );
     })

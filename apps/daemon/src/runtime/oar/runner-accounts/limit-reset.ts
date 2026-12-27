@@ -6,6 +6,7 @@ import {
   type MachineAccountLimitResets,
   type RunnerAccountChangeRefusal,
 } from '@cairn/shared';
+import { AccountQuotaRefreshRefusalError } from './quota-refresh.js';
 import {
   AccountStillSignedInError,
   type RunnerAccountRuntime,
@@ -41,6 +42,7 @@ export class AccountLimitResetRefusalError extends Error {
 export function classifyAccountChangeRefusal(error: unknown): RunnerAccountChangeRefusal {
   if (error instanceof AccountStillSignedInError) return 'still-signed-in';
   if (error instanceof AccountLimitResetRefusalError) return error.refusal;
+  if (error instanceof AccountQuotaRefreshRefusalError) return error.refusal;
   return 'not-applied';
 }
 

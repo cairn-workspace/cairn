@@ -61,7 +61,7 @@ describe('RunnerAccountsManager usage probe on a slow machine', () => {
     });
     manager.ensureAccount('antigravity', 'acct_slow', 'Antigravity');
 
-    const snapshot = await manager.snapshot();
+    const snapshot = await manager.snapshot({ manualRefresh: true });
 
     expect(snapshot.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
     expect(received.some((options) => options?.timeoutMs === 2_000)).toBe(true);
@@ -115,7 +115,7 @@ describe('RunnerAccountsManager sign-in state on a slow machine', () => {
     });
     manager.ensureAccount('antigravity', 'acct_slow', 'Antigravity');
 
-    const snapshot = await manager.snapshot();
+    const snapshot = await manager.snapshot({ manualRefresh: true });
 
     expect(snapshot.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
     expect(snapshot.antigravity?.accounts[0]?.state).toBe('signed-in');
