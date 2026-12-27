@@ -299,7 +299,11 @@ export async function runOarWorkerSession(
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
       runEpoch: owner?.runEpoch ?? input.runEpoch,
-      ...(owner !== undefined ? { allocateOarSeq: () => owner.takeOarSeq() } : {}),
+      ...(owner !== undefined
+        ? { allocateOarSeq: () => owner.takeOarSeq() }
+        : options.initialNextOarSeq !== undefined
+          ? { initialOarSeq: options.initialNextOarSeq }
+          : {}),
       ...(initialPending !== undefined && initialPending.length > 0 ? { initialPending } : {}),
       append: (appendInput) =>
         options.append(appendInput).then((response) => {

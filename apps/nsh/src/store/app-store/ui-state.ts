@@ -14,7 +14,7 @@ import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-clie
 import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
-export type PhoneRootTab = "chat" | "tasks" | "make";
+export type PhoneRootTab = "chat" | "tasks" | "tabs";
 
 export const phoneRootTab = signal<PhoneRootTab>("chat");
 

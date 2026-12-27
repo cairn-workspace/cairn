@@ -14,7 +14,7 @@ import {
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
-import type { ToolIcon, ToolId } from "../i18n/tools";
+import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";
 import { questionCardOf } from "./pending-question";
 import { displayRaw, formatToolOutput } from "./tool-payload";
 import { codeCardOf } from "./code-card";
@@ -22,7 +22,7 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch } from "./work-trace-tools";
+import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch, toolNameInApp } from "./work-trace-tools";
 import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, stepMark, taskCheckoutBranch };
 
@@ -41,6 +41,7 @@ export interface WorkStep {
   title: string;
   tool?: ToolId;
   mcpServer?: string;
+  fullToolName?: string;
   command?: string;
   description?: string;
   input?: string;
@@ -242,21 +243,23 @@ function tool(
     a.path = str(obj(diff.value ?? diff).path);
   }
   const serverLabel = server ? formatMcpServer(server) : undefined;
-  const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name);
+  const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name, a);
   let s = existing ?? (ref ? calls.get(ref) : undefined);
   if (!s) {
     s = { key: ref || key, kind: "tool", ...called, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "" };
     steps.push(s);
     if (ref) calls.set(ref, s);
   }
-  if (name) {
+  if (name && !undoes(s.tool, called.tool)) {
     s.tool = called.tool;
     s.title = called.title;
     s.icon = called.icon;
     if (serverLabel) s.mcpServer = serverLabel;
   }
+  const shortName = server ? toolNameInApp(server, name) : name;
+  if (shortName !== name) s.fullToolName = name;
   const cmd = serverLabel
-    ? name
+    ? shortName
     : str(
         p.command,
         p.cmd,

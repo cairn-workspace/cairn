@@ -17,6 +17,11 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (never nest HTML/images; workers render inline).',
 ].join('\n');
 
+export const REMINDERS_PROMPT = [
+  '## Reminders',
+  "Reminders and recurring jobs: `automations` (create). Your engine's own `schedule`/timer tool dies with this session and the user never gets it; never use it.",
+].join('\n');
+
 export const SUGGESTED_REPLIES_PROMPT = [
   '## Suggested replies',
   `End a substantive answer with one last line: ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE}. It holds 1–${QUICK_REPLIES_MAX} messages the user is likely to send next; Cairn takes the line out and shows them as buttons that send the text as is.`,
@@ -50,3 +55,6 @@ export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =
   'Select Worker models from 常用模型 (`team_top_models`) via `dispatch_task({ model, helperPolicy })` only when the user names a preference; otherwise omit `model` so the 1st available model in 常用模型 is used, and split large cross-machine work into sibling top-level tasks. Set `helperPolicy: "none"` ONLY for obviously trivial 1-step micro-tasks (typo, 1-line copy tweak, simple Q&A/lookup); otherwise omit `helperPolicy` (defaults to `inherit`) so the Worker inspects the code and decides. Workers manage their own helpers via `call_helper`; never manage helpers, merge helper branches, or expand helper details unless asked (keep helper mentions to one brief clause; use `inspect_task` for detail).';
+
+export const COORDINATOR_AUTOMATIONS_NOTE =
+  'Reminders, recurring tasks, and scheduled jobs live in Cairn—always manage them with the `automations` tool, never with an engine built-in `schedule` or cron tool.';

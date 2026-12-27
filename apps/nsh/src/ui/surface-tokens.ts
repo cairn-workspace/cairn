@@ -76,7 +76,6 @@ export const TAKEOVER_COLORS = {
   dark: { ink: [244, 244, 245], paper: [24, 24, 27], pill: [44, 44, 46], resting: [190, 190, 194], restingOnInk: [74, 74, 78] },
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
-export const PHONE_VOICE_PRIMARY_BG = "#18a5ff";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
 export const MOBILE_BEZEL_COLORS = {
   chassisTop: "#52535a",
@@ -140,7 +139,7 @@ export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; le
   system: hasGlass,
   edge: GLASS_EDGE,
   frosted: {
-    backdropFilter: BEHIND_GLASS,
+    backdropFilter: "blur(9px) saturate(1.8)",
     boxShadow: "inset 0 0.75px 0 #ffffff52, inset 0 -0.5px 0 #ffffff29, inset 0 0 0 0.5px #ffffff17",
   },
   lens: {

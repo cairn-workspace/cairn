@@ -18,7 +18,7 @@ test("iOS V2 native Liquid Glass dock, L1 Coordinator Chat tab, Tasks absorbs Ho
 
   expect(app.count("phone-tab-chat")).toBe(1);
   expect(app.count("phone-tab-tasks")).toBe(1);
-  expect(app.count("phone-tab-make")).toBe(1);
+  expect(app.count("phone-tab-tabs")).toBe(1);
   expect(app.count("phone-sessions")).toBe(1);
   expect(app.count("phone-ask")).toBe(0);
   expect(app.count("nav-coordinator")).toBe(0);
@@ -29,7 +29,7 @@ test("iOS V2 native Liquid Glass dock, L1 Coordinator Chat tab, Tasks absorbs Ho
   const dockBox = app.layout("phone-tab-dock")!;
   const chatBox = app.layout("phone-tab-chat")!;
   const tasksBox = app.layout("phone-tab-tasks")!;
-  const makeBox = app.layout("phone-tab-make")!;
+  const makeBox = app.layout("phone-tab-tabs")!;
   const sessionsBox = app.layout("phone-sessions")!;
   const composerBox = app.layout("composer-bar")!;
   expect(chatBox.height).toBeGreaterThanOrEqual(44);
@@ -56,8 +56,8 @@ test("iOS V2 native Liquid Glass dock, L1 Coordinator Chat tab, Tasks absorbs Ho
   await app.press("phone-sessions-close");
   await app.waitUntil(() => app.count("phone-sessions-sheet") === 0);
 
-  await app.press("phone-tab-make");
-  await app.waitFor("phone-tab-view-make");
+  await app.press("phone-tab-tabs");
+  await app.waitFor("phone-tab-view-tabs");
   await app.wait(250);
   await app.screenshot(`${SHOT_DIR}/04-ios-v2-make-dark.png`).catch(() => undefined);
 

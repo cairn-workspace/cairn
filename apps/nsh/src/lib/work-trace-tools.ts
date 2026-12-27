@@ -46,6 +46,12 @@ export function formatMcpServer(raw: string): string {
     .join(" ");
 }
 
+export function toolNameInApp(server: string, tool: string): string {
+  const app = server.split(/[_-]+/).filter(Boolean).join("_").toLowerCase();
+  const start = tool.slice(0, app.length + 1).replace(/-/g, "_").toLowerCase();
+  return app && start === `${app}_` ? tool.slice(app.length + 1) || tool : tool;
+}
+
 export function parseExternalMcpName(name: string): { server: string; tool: string } | null {
   const trimmed = name.trim();
   const connector = parseConnectorToolName(trimmed);
@@ -70,14 +76,14 @@ export interface DescribedTool {
 }
 
 export function describeMcpTool(server: string, toolName: string): DescribedTool {
-  return { title: `${formatMcpServer(server)} · ${toolName}`, icon: "plug" };
+  return { title: `${formatMcpServer(server)} · ${toolNameInApp(server, toolName)}`, icon: "plug" };
 }
 
-export function describeTool(name: string): DescribedTool {
+export function describeTool(name: string, input?: Record<string, unknown>): DescribedTool {
   const trimmed = name.trim().replace(/^mcp__cairn__/i, "");
   const external = parseExternalMcpName(trimmed);
   if (external) return describeMcpTool(external.server, external.tool);
-  const tool = trimmed ? toolIdOf(trimmed) : "unnamed";
+  const tool = trimmed ? toolIdOf(trimmed, input) : "unnamed";
   if (tool) return { tool, title: toolEntry(tool).en, icon: toolEntry(tool).icon };
   return { title: trimmed, icon: trimmed.startsWith("git") ? "git-branch" : "plug" };
 }

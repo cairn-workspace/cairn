@@ -460,13 +460,13 @@ export const FEATURES: readonly Feature[] = [
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-sessions", "phone-drawer-btn", "conversation-pane"],
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-tabs", "phone-sessions", "phone-drawer-btn", "conversation-pane"],
     use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
   },
   {
-    id: "phone-drawer", title: "手机 → 左侧抽屉", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }], shows: "phone-drawer", also: ["phone-drawer-active-card", "phone-drawer-all-threads", "phone-drawer-new-folder", "open-settings-btn"],
-    use: "Slide-over workspace drawer with brand header, active session card, collapsible folder/project tree, and settings entry.",
+    id: "phone-drawer", title: "手机 → 左侧抽屉", on: "phone", after: "phone-home", enter: [{ press: "phone-drawer-btn" }], shows: "phone-drawer", also: ["phone-drawer-runners-btn", "phone-drawer-coordinator", "phone-drawer-all-threads", "phone-drawer-new-folder", "open-settings-btn"],
+    use: "Slide-over workspace drawer matching desktop Sidebar with runner/search actions, Coordinator, collapsible folder/project tree, and account footer.",
     code: ["src/mobile/PhoneDrawer.tsx", "src/mobile/PhoneShell.tsx"],
   },
   {
@@ -475,7 +475,12 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/PhoneHome.tsx"],
   },
   {
-    id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],
+    id: "phone-tabs", title: "手机 → 多标签工作区", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tabs" }], shows: "phone-tabs", also: ["phone-tabs-add", "phone-tab-view-tabs"],
+    use: "Desktop-parity RightPanel multi-tab workspace with +, tab switcher, close controls, and shared RightTabBody.",
+    code: ["src/mobile/PhoneTabs.tsx", "src/components/RightPanel.tsx", "src/mobile/PhoneTabDock.tsx"],
+  },
+  {
+    id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-tabs", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],
     use: "Cross-session artifact and output center with dismissible warm Hero card, category pills, featured card, and action sheet.",
     code: ["src/mobile/PhoneMake.tsx", "src/lib/outputs.ts", "src/mobile/phone-nav.ts"],
   },

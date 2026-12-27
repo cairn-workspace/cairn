@@ -3,8 +3,8 @@ import { ConversationPane } from "../components/ConversationPane";
 import { footRoom } from "../lib/phone";
 import { phoneRootTab } from "../store/app-store";
 import { phoneCanvasStyle } from "../ui/surface-tokens";
-import { PhoneMake } from "./PhoneMake";
 import { PHONE_DOCK_GAP_PX, PHONE_DOCK_PX } from "./PhoneTabDock";
+import { PhoneTabs } from "./PhoneTabs";
 import { PhoneTasks } from "./PhoneTasks";
 
 export function PhoneHome() {
@@ -23,9 +23,9 @@ export function PhoneHome() {
           <PhoneTasks bottomInset={dockFoot()} />
         </View>
       </If>
-      <If when={tab() === "make"}>
-        <View testID="phone-tab-view-make" class="flex-1">
-          <PhoneMake bottomInset={dockFoot()} />
+      <If when={tab() === "tabs"}>
+        <View testID="phone-tab-view-tabs" class="flex-1">
+          <PhoneTabs bottomInset={dockFoot()} />
         </View>
       </If>
     </View>

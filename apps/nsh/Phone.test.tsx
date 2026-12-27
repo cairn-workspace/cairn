@@ -21,7 +21,7 @@ test("a phone starts on L1 Coordinator Chat, not the desktop's columns", async (
   expect(app.count("phone-tab-dock")).toBe(1);
 });
 
-test("left workspace drawer slides over in dark mode with brand header, active card, folder tree, and HIG touch targets", async () => {
+test("left workspace drawer slides over in dark mode with Sidebar parity, canonical icons, and HIG touch targets", async () => {
   const app = await phone({ dark: true });
   const triggerLayout = app.layout("phone-drawer-btn")!;
   expect(triggerLayout.width).toBeGreaterThanOrEqual(44);
@@ -30,7 +30,9 @@ test("left workspace drawer slides over in dark mode with brand header, active c
 
   await app.press("phone-drawer-btn");
   await app.waitFor("phone-drawer");
-  await app.waitFor("phone-drawer-active-card");
+  expect(app.count("phone-drawer-brand")).toBe(0);
+  expect(app.count("phone-drawer-active-card")).toBe(0);
+  await app.waitFor("phone-drawer-coordinator");
   await app.waitFor("phone-drawer-all-threads");
   await app.waitFor("phone-drawer-new-folder");
   await app.waitFor("phone-drawer-backdrop");
@@ -45,7 +47,7 @@ test("left workspace drawer slides over in dark mode with brand header, active c
   expect(backdropLayout.width).toBeGreaterThan(40);
 
   for (const id of [
-    "phone-drawer-active-card",
+    "phone-drawer-coordinator",
     "phone-drawer-all-threads",
     "phone-drawer-new-folder",
     "open-settings-btn",
@@ -114,13 +116,17 @@ test("the model picker opens as a sheet", async () => {
   await app.waitFor("model-picker-browser");
 });
 
-test("settings open as a sheet and each primary section as its own page", async () => {
-  const app = await phone();
+async function openPhoneSettings(app: App) {
   await app.press("phone-drawer-btn");
   await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.waitFor("phone-settings");
-  for (const id of ["general", "projects", "usage", "models", "machines", "skills", "apps"]) {
+}
+
+async function verifyPrimarySettings(ids: readonly string[]) {
+  const app = await phone();
+  await openPhoneSettings(app);
+  for (const id of ids) {
     await app.waitFor("phone-settings");
     await app.press(`settings-nav-${id}`);
     await app.waitFor(`phone-settings-${id}`);
@@ -131,18 +137,15 @@ test("settings open as a sheet and each primary section as its own page", async 
   await app.waitFor("phone-settings");
   await app.press("phone-settings-done");
   await app.waitUntil(() => app.count("phone-settings") === 0);
-});
+}
 
-test("settings advanced section opens each sub-section as its own page", async () => {
+async function verifyAdvancedSettings(ids: readonly string[]) {
   const app = await phone();
-  await app.press("phone-drawer-btn");
-  await app.waitFor("open-settings-btn");
-  await app.press("open-settings-btn");
-  await app.waitFor("phone-settings");
+  await openPhoneSettings(app);
   await app.press("settings-nav-advanced");
   await app.waitFor("phone-settings-advanced");
   await app.waitUntil(() => app.count("phone-settings") === 0);
-  for (const id of ["voice", "automations", "git", "web-search", "im", "remote", "secrets"]) {
+  for (const id of ids) {
     await app.press(`settings-nav-${id}`);
     await app.waitFor(`phone-settings-${id}`);
     await app.press("phone-back");
@@ -153,6 +156,30 @@ test("settings advanced section opens each sub-section as its own page", async (
   await app.waitFor("phone-settings");
   await app.press("phone-settings-done");
   await app.waitUntil(() => app.count("phone-settings") === 0);
+}
+
+test("settings open as a sheet and general/projects sections open as pages", async () => {
+  await verifyPrimarySettings(["general", "projects"]);
+});
+
+test("settings usage/models sections open as pages", async () => {
+  await verifyPrimarySettings(["usage", "models"]);
+});
+
+test("settings machines/skills/apps sections open as pages", async () => {
+  await verifyPrimarySettings(["machines", "skills", "apps"]);
+});
+
+test("settings advanced voice/automations sections open as pages", async () => {
+  await verifyAdvancedSettings(["voice", "automations"]);
+});
+
+test("settings advanced git/web-search sections open as pages", async () => {
+  await verifyAdvancedSettings(["git", "web-search"]);
+});
+
+test("settings advanced im/remote/secrets sections open as pages", async () => {
+  await verifyAdvancedSettings(["im", "remote", "secrets"]);
 });
 
 test("a phone without a server asks for one", async () => {
@@ -231,17 +258,17 @@ test("signing out and in again starts on the home list", async () => {
   expect(app.count("phone-settings")).toBe(0);
 });
 
-test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, and Make tabs", async () => {
+test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, and Tabs tabs", async () => {
   const app = await phone({ dark: true });
   await app.waitFor("phone-tab-dock");
   expect(app.count("phone-tab-chat")).toBe(1);
   expect(app.count("phone-tab-tasks")).toBe(1);
-  expect(app.count("phone-tab-make")).toBe(1);
+  expect(app.count("phone-tab-tabs")).toBe(1);
   expect(app.count("phone-ask")).toBe(0);
   expect(app.count("phone-sessions")).toBe(1);
   const chatBox = app.layout("phone-tab-chat")!;
   const tasksBox = app.layout("phone-tab-tasks")!;
-  const makeBox = app.layout("phone-tab-make")!;
+  const makeBox = app.layout("phone-tab-tabs")!;
   const sessionsBox = app.layout("phone-sessions")!;
   expect(chatBox.height >= 44).toBe(true);
   expect(tasksBox.height >= 44).toBe(true);
@@ -252,8 +279,8 @@ test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, 
   await app.press("phone-tab-tasks");
   await app.waitFor("phone-tab-view-tasks");
 
-  await app.press("phone-tab-make");
-  await app.waitFor("phone-tab-view-make");
+  await app.press("phone-tab-tabs");
+  await app.waitFor("phone-tab-view-tabs");
 
   await app.press("phone-tab-chat");
   await app.waitFor("phone-tab-view-chat");

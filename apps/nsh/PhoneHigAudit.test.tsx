@@ -31,7 +31,7 @@ test("iOS HIG audit: OLED dark hierarchy, >=44pt touch targets, and safe-area sh
     "phone-panels",
     "phone-tab-chat",
     "phone-tab-tasks",
-    "phone-tab-make",
+    "phone-tab-tabs",
     "phone-sessions",
   ]) {
     assertMinTouch(app.layout(id));
@@ -41,7 +41,12 @@ test("iOS HIG audit: OLED dark hierarchy, >=44pt touch targets, and safe-area sh
   await app.press("phone-drawer-btn");
   await app.waitFor("phone-drawer");
   await app.wait(250);
-  assertMinTouch(app.layout("phone-drawer-brand"));
+  expect(app.count("phone-drawer-brand")).toBe(0);
+  expect(app.count("phone-drawer-active-card")).toBe(0);
+  assertMinTouch(app.layout("phone-drawer-runners-btn"));
+  assertMinTouch(app.layout("phone-drawer-search-btn"));
+  assertMinTouch(app.layout("phone-drawer-coordinator"));
+  assertMinTouch(app.layout("phone-drawer-usage-btn"));
   await app.screenshot("dist/nsh-screenshots/02-ios-hig-drawer-dark.png").catch(() => undefined);
   await app.press("phone-drawer-backdrop");
   await app.wait(200);
@@ -60,7 +65,9 @@ test("iOS HIG audit: OLED dark hierarchy, >=44pt touch targets, and safe-area sh
 
   await app.press("phone-sessions-close");
   await app.wait(200);
-  await app.press("phone-tab-make");
+  await app.press("phone-tab-tabs");
+  await app.waitFor("phone-tabs");
+  await app.press("nav-make");
   await app.waitFor("phone-make");
   await app.wait(250);
   assertMinTouch(app.layout("phone-make-menu"));

@@ -145,6 +145,7 @@ import { openTask } from "../ui/task-menu";
 import { Icon } from "../ui/icons";
 import { PendingAttachments } from "./MessageAttachments";
 import { limitSignIn } from "./TaskLimitNotice";
+import { PhoneComposer } from "../mobile/PhoneComposer";
 import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";
@@ -843,11 +844,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           }}
           style={{ height: footUnderDock(composerHeight()) }}
         />
-        <If when={isPhone && visibleMessages().length > 0 && !starting()}>
-          <Text testID="phone-ai-disclaimer" class="px-4 pb-2 text-center text-[11px] text-muted-foreground/75">
-            {t("convPane.aiDisclaimer")}
-          </Text>
-        </If>
       </TopBarScroll>
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
@@ -930,68 +926,69 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             <If
               when={isPhone && voice.active() && !talk.active()}
               else={
-            <View
-              class="w-full"
-              style={isPhone && suggestions.activeKey() === "command" ? { borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: "rgba(214, 104, 72, 0.5)" } : undefined}
-            >
-            <SharedComposerShell
-              testID="composer-bar"
-              inputTestID="composer-input"
-              sendTestID="composer-send-btn"
-              stopTestID="composer-stop-btn"
-              micTestID="composer-mic-btn"
-              talkTestID="composer-talk-btn"
-              surfaceRef={(r) => {
-                composerBarRef = r;
-              }}
-              session={composer}
-              placeholder={composerPlaceholder()}
-              onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-              voice={voice}
-              talk={talk}
-              canTalk={canTalk()}
-              canSend={canSend()}
-              busy={sendingMessage()}
-              running={isRunningNow()}
-              singleRow={composerSingleRow()}
-              hideSend={question() !== null}
-              stopLabel={t("convPane.stopRun")}
-              onSend={() => void sendDraft()}
-              onStop={() => void stopActiveRun()}
-              header={
-                <>
-                  <ComposerQuoteChip />
-                  <If when={pendingAttachments().length > 0}>
-                    <PendingAttachments files={pendingAttachments()} />
-                  </If>
-                </>
-              }
-              leading={
-                <ComposerPlusMenu
-                  quiet={question() !== null}
-                  popupWidth={composerWidth()}
-                  composer={() => composerBarRef}
-                  leave={leaveVoice()}
-                />
-              }
-              controls={
-                <If when={!question()}>
-                  <ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} />
-                  <If when={conversationContext()}>
-                    {(context) => <ContextRing context={context()} zoom={appZoom()} />}
-                  </If>
-                </If>
-              }
-              trailing={
-                <If when={question()}>
-                  {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
-                </If>
-              }
-            />
-            </View>
+                isPhone ? (
+                  <PhoneComposer
+                    surfaceRef={(r) => { composerBarRef = r; }}
+                    session={composer}
+                    placeholder={composerPlaceholder()}
+                    onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+                    voice={voice}
+                    talk={talk}
+                    canTalk={canTalk()}
+                    canSend={canSend()}
+                    busy={sendingMessage()}
+                    running={isRunningNow()}
+                    attachmentsCount={pendingAttachments().length}
+                    hasQuote={Boolean(quotedSnippet())}
+                    hasQuestion={question() !== null}
+                    commandActive={suggestions.activeKey() === "command"}
+                    hideSend={question() !== null}
+                    stopLabel={t("convPane.stopRun")}
+                    onSend={() => void sendDraft()}
+                    onStop={() => void stopActiveRun()}
+                    header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
+                    leading={<ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    collapsedControls={<If when={!question()}><ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /></If>}
+                    expandedControls={<If when={!question()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
+                    trailing={<If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
+                  />
+                ) : (
+                  <SharedComposerShell
+                    testID="composer-bar"
+                    inputTestID="composer-input"
+                    sendTestID="composer-send-btn"
+                    stopTestID="composer-stop-btn"
+                    micTestID="composer-mic-btn"
+                    talkTestID="composer-talk-btn"
+                    surfaceRef={(r) => { composerBarRef = r; }}
+                    session={composer}
+                    placeholder={composerPlaceholder()}
+                    onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+                    voice={voice}
+                    talk={talk}
+                    canTalk={canTalk()}
+                    canSend={canSend()}
+                    busy={sendingMessage()}
+                    running={isRunningNow()}
+                    singleRow={composerSingleRow()}
+                    hideSend={question() !== null}
+                    stopLabel={t("convPane.stopRun")}
+                    onSend={() => void sendDraft()}
+                    onStop={() => void stopActiveRun()}
+                    header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
+                    leading={<ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                    controls={<If when={!question()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
+                    trailing={<If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
+                  />
+                )
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
+            </If>
+            <If when={isPhone && visibleMessages().length > 0 && !starting()}>
+              <Text testID="phone-ai-disclaimer" class="px-4 pt-1 text-center text-[11px] text-muted-foreground/75">
+                {t("convPane.aiDisclaimer")}
+              </Text>
             </If>
           </View>
         </View>

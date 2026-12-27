@@ -12,9 +12,11 @@ import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
 import {
+  COORDINATOR_AUTOMATIONS_NOTE,
   COORDINATOR_HELPER_BOUNDARY_NOTE,
   COORDINATOR_PROTOCOL_PROMPT,
   MARKED_SENTENCE_PROMPT,
+  REMINDERS_PROMPT,
   SUGGESTED_REPLIES_PROMPT,
 } from '../../../prompts/coordinator.js';
 import {
@@ -427,7 +429,11 @@ export function defaultAppendSystemPromptLoader(
       return cached.prompt;
     }
 
-    const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
+    const sections: string[] = [
+      COORDINATOR_PROTOCOL_PROMPT,
+      COORDINATOR_AUTOMATIONS_NOTE,
+      COORDINATOR_HELPER_BOUNDARY_NOTE,
+    ];
     if (dataDir) {
       const teamMem = readMemoryDocument(
         dataDir,
@@ -474,7 +480,7 @@ export function defaultAppendSystemPromptLoader(
     if (machinesSection !== '') {
       sections.push(machinesSection);
     }
-    sections.push(REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
+    sections.push(REMINDERS_PROMPT, REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
     sections.push(MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
     if (voiceOverlay !== null) {
       sections.push(voiceOverlay);
