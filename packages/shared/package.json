@@ -41,6 +41,7 @@
     "./commit-identity": "./src/commit-identity.ts",
     "./commit-subject": "./src/commit-subject.ts",
     "./private-address": "./src/node/private-address.ts",
+    "./env-proxy": "./src/node/env-proxy.ts",
     "./managed-bin": "./src/node/managed-bin.ts",
     "./parent-watch": "./src/node/parent-watch.ts",
     "./host-identity": "./src/node/host-identity.ts",
