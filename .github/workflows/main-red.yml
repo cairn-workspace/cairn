@@ -13,8 +13,6 @@ on:
       - runner-release
       - site-deploy
       - Weekly Clock-Skew Test
-      - windows-test
-      - cross-os-ci
     types: [completed]
     branches: [main]
 

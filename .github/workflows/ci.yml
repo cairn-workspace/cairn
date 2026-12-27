@@ -31,6 +31,8 @@ jobs:
       tla-tlc: ${{ steps.classify.outputs.tla-tlc }}
       native-client: ${{ steps.classify.outputs.native-client }}
       eval-overfit: ${{ steps.classify.outputs.eval-overfit }}
+      cross-os: ${{ steps.classify.outputs.cross-os }}
+      windows-daemon: ${{ steps.classify.outputs.windows-daemon }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,7 +119,19 @@ jobs:
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
           printf 'tla-tlc=%s\n' "$tla_tlc" >> "$GITHUB_OUTPUT"
           printf 'native-client=%s\n' "$native_client" >> "$GITHUB_OUTPUT"
+          cross_os=false
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|apps/nsh/|packages/shared/|packages/oar-runtime/|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
+            cross_os=true
+          fi
+
+          windows_daemon=false
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/daemon/|packages/oar-runtime/|packages/shared/|\.github/workflows/ci\.yml$)'; then
+            windows_daemon=true
+          fi
+
           printf 'eval-overfit=%s\n' "$eval_overfit" >> "$GITHUB_OUTPUT"
+          printf 'cross-os=%s\n' "$cross_os" >> "$GITHUB_OUTPUT"
+          printf 'windows-daemon=%s\n' "$windows_daemon" >> "$GITHUB_OUTPUT"
 
   verify-core:
     needs: changes
@@ -519,8 +533,63 @@ jobs:
       - name: Run TLC baseline and Mut checks
         run: node scripts/gates/tla-tlc-check.mjs --download --jar "$RUNNER_TEMP/tla2tools-v1.7.4.jar" --concurrency 4
 
+  cross-os:
+    needs: changes
+    if: needs.changes.outputs.cross-os == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Cross-OS shared shell-env test
+        run: pnpm --filter @cairn/shared exec vitest run test/shell-env.test.ts
+      - name: Cross-OS server env-proxy test
+        run: pnpm --filter @xiechimon/cairn exec vitest run test/env-proxy.test.ts
+      - name: Install nsh (sha256-verified)
+        shell: bash
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Verify nsh check across desktop OSes
+        shell: bash
+        working-directory: apps/nsh
+        run: nsh check
+      - name: Windows workspace-hooks test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
+      - name: Windows skills-mcp-sync test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/skills-mcp-sync.test.ts
+      - name: Windows CodeBuddy oar-runtime compat test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @cairn/oar-runtime exec vitest run test/codebuddy-windows-compat.test.ts
+      - name: Windows CodeBuddy and desktop compat tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts test/windows-desktop-capture.test.ts
+      - name: Install Doubao CLI for Windows account login tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: npm install -g @bytedance/doubao-cli
+      - name: Windows managed Doubao runtime test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        env:
+          CAIRN_WINDOWS_DOUBAO_CLI: '1'
+        run: pnpm --filter @cairn/oar-runtime exec vitest run test/doubao-managed-runtime.test.ts
+      - name: Windows account login and import-replace tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        env:
+          CAIRN_WINDOWS_DOUBAO_CLI: '1'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts
+
   check:
-    needs: [changes, verify-core, ops-tests, tla-tlc, vitest-light, vitest-integration, pack-smoke, nsh-build, native-client]
+    needs: [changes, verify-core, ops-tests, tla-tlc, cross-os, vitest-light, vitest-integration, pack-smoke, nsh-build, native-client]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -530,6 +599,7 @@ jobs:
           VERIFY_CORE_RESULT: ${{ needs.verify-core.result }}
           OPS_TESTS_RESULT: ${{ needs.ops-tests.result }}
           TLA_TLC_RESULT: ${{ needs.tla-tlc.result }}
+          CROSS_OS_RESULT: ${{ needs.cross-os.result }}
           VITEST_LIGHT_RESULT: ${{ needs.vitest-light.result }}
           VITEST_INTEGRATION_RESULT: ${{ needs.vitest-integration.result }}
           PACK_SMOKE_RESULT: ${{ needs.pack-smoke.result }}
@@ -541,6 +611,7 @@ jobs:
           NEEDS_INTEGRATION: ${{ needs.changes.outputs.needs-integration }}
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
           TLA_TLC_ENABLED: ${{ needs.changes.outputs.tla-tlc }}
+          CROSS_OS_ENABLED: ${{ needs.changes.outputs.cross-os }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           [ "$CHANGES_RESULT" = success ]
@@ -556,6 +627,7 @@ jobs:
           case "$NATIVE_CLIENT_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$TLA_TLC_RESULT/$TLA_TLC_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
+          case "$CROSS_OS_RESULT/$CROSS_OS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           if [ "$EVENT_NAME" = pull_request ]; then
             case "$VITEST_LIGHT_RESULT/$VITEST_LIGHT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
             for result in "$VITEST_INTEGRATION_RESULT" "$PACK_SMOKE_RESULT"; do
