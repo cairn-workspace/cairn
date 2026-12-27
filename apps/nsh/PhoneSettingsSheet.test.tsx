@@ -60,6 +60,7 @@ test("Settings opens as a dark modal sheet over a dimmed conversation with HIG t
 
   await app.press("settings-nav-advanced");
   await app.waitFor("phone-settings-advanced");
+  await app.waitUntil(() => app.count("phone-settings") === 0);
   await app.press("settings-nav-git");
   await app.waitFor("phone-settings-git");
   await app.press("phone-back");

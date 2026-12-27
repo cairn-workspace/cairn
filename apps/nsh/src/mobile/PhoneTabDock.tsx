@@ -5,7 +5,7 @@ import { footRoom } from "../lib/phone";
 import { bootstrapData, type PhoneRootTab, phoneRootTab, sessionsSheetOpen } from "../store/app-store";
 import { GlassFill } from "../ui/glass-fill";
 import { Icon, machineIconName } from "../ui/icons";
-import { glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { FILL, glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { selectPhoneRootTab } from "./phone-nav";
 
 export const PHONE_DOCK_PX = 54;
@@ -33,12 +33,12 @@ export function PhoneTabDock() {
         <View
           testID="phone-tab-dock"
           style={{
-            ...SURFACE_PRESETS.bar,
+            ...SURFACE_PRESETS.capsule,
             ...glassOverPage(),
             height: PHONE_DOCK_PX,
             padding: 4,
           }}
-          class={`flex-1 flex-row items-center gap-1 ${surfaceShellClass("bar")}`}
+          class={`flex-1 flex-row items-center gap-1 ${surfaceShellClass("capsule")}`}
         >
           <GlassFill corner={999} />
           <Each of={TABS} key={(item) => item.id}>
@@ -50,12 +50,8 @@ export function PhoneTabDock() {
                   selected={active()}
                   accessibilityLabel={t(item().labelKey)}
                   onPress={() => selectPhoneRootTab(item().id)}
-                  style={
-                    active()
-                      ? { ...SURFACE_PRESETS.thumb, height: 46 }
-                      : { height: 46, borderRadius: 999, borderCurve: "continuous" }
-                  }
-                  class={`flex-1 items-center justify-center ${active() ? surfaceShellClass("thumb") : "active:bg-foreground/[0.08]"}`}
+                  style={{ height: 46, borderRadius: 999, borderCurve: "continuous" }}
+                  class={`flex-1 items-center justify-center ${active() ? FILL.selected : "active:bg-foreground/[0.08]"}`}
                 >
                   <Icon name={item().icon} size={20} tone={active() ? "fg" : "muted"} />
                 </Button>
