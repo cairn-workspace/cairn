@@ -240,11 +240,14 @@ export interface ManagedRuntimeRegistryOverrides {
   readonly runtimes?: Readonly<Partial<Record<ManagedInstallRuntime, ManagedRuntimeLike>>>;
 }
 
+export const DEFAULT_RUNTIME_PROBE_CONCURRENCY = 2;
+
 export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
   readonly timeoutMs?: number;
   readonly now?: () => number;
   readonly includeModels?: boolean;
   readonly forceRefresh?: boolean;
+  readonly concurrency?: number;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
   readonly envForRuntime?: (runtime: ManagedInstallRuntime) => Record<string, string> | undefined;
@@ -540,9 +543,26 @@ export async function probeManagedRuntime(
 export async function probeAllManagedRuntimes(
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry[]> {
-  return Promise.all(
-    MANAGED_INSTALL_RUNTIME_IDS.map((runtime) => probeManagedRuntime(runtime, opts)),
+  const rawConcurrency = opts?.concurrency;
+  const concurrency =
+    rawConcurrency !== undefined && Number.isFinite(rawConcurrency) && rawConcurrency >= 1
+      ? Math.floor(rawConcurrency)
+      : DEFAULT_RUNTIME_PROBE_CONCURRENCY;
+  const results = new Array<OarRuntimeInventoryEntry>(MANAGED_INSTALL_RUNTIME_IDS.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, MANAGED_INSTALL_RUNTIME_IDS.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < MANAGED_INSTALL_RUNTIME_IDS.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const runtime = MANAGED_INSTALL_RUNTIME_IDS[index];
+        if (runtime === undefined) break;
+        results[index] = await probeManagedRuntime(runtime, opts);
+      }
+    }),
   );
+  return results;
 }
 
 /**

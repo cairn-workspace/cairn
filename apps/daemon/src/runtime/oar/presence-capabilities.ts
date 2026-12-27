@@ -34,6 +34,7 @@ import { computeBinaryFingerprint, type ProviderCatalogCache } from './provider-
 import {
   createProviderDiscoveryState,
   formatProbeError as formatError,
+  runWithConcurrency,
   withAbortableProbeTimeout as withAbortableTimeout,
 } from './provider-refresh-schedule.js';
 import {
@@ -50,6 +51,7 @@ import {
 export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
 const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS = [15_000, 60_000, 300_000, 900_000];
+const DEFAULT_PRESENCE_PROBE_CONCURRENCY = 2;
 const PROBE_SPAWN_WINDOW_MS = 3_600_000;
 const OVERLAY_DIR_PREFIX = 'cairn-overlay-';
 const DEFAULT_STALE_OVERLAY_MAX_AGE_MS = 10 * 60_000;
@@ -92,19 +94,45 @@ export interface OarPresenceCapabilitiesOptions {
   readonly log?: (line: string) => void;
 }
 
-export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
-  const agy = value.antigravity;
-  if (agy?.installed === true && agy.authenticated === undefined) return true;
-  if (value.devin?.installed === true && value.devin.models === undefined) return true;
-  return (value.runtimes ?? []).some(
-    (e) =>
-      e.installState === 'failed' ||
-      (e.installState === 'available' &&
-        (e.authState === 'unknown' ||
-          (e.authState === 'logged_in' &&
-            e.models === undefined &&
-            !(isAccountVendor(e.runtime) && isRunnerOnlyAccountVendor(e.runtime))))),
+interface IncompletePresenceTargets {
+  readonly antigravity: boolean;
+  readonly devin: boolean;
+  readonly runtimes: readonly string[];
+}
+
+function isUnsupportedAuthReason(reason: string | undefined): boolean {
+  return reason !== undefined && /\bunsupported\b|not supported/i.test(reason);
+}
+
+function isRuntimeEntryIncomplete(e: OarRuntimeInventoryEntry): boolean {
+  return (
+    e.installState === 'failed' ||
+    (e.installState === 'available' &&
+      ((e.authState === 'unknown' && !isUnsupportedAuthReason(e.reason)) ||
+        (e.authState === 'logged_in' &&
+          e.models === undefined &&
+          !(isAccountVendor(e.runtime) && isRunnerOnlyAccountVendor(e.runtime)))))
   );
+}
+
+function incompletePresenceTargets(value: OarPresenceCapabilities): IncompletePresenceTargets {
+  const agy = value.antigravity;
+  const antigravity = agy?.installed === true && agy.authenticated === undefined;
+  const devinEntry = (value.runtimes ?? []).find((e) => e.runtime === 'devin');
+  const devin =
+    value.devin?.installed === true &&
+    value.devin.models === undefined &&
+    (devinEntry === undefined ||
+      (devinEntry.installState === 'available' && devinEntry.authState !== 'logged_out'));
+  const runtimes = (value.runtimes ?? [])
+    .filter((e) => isRuntimeEntryIncomplete(e))
+    .map((e) => e.runtime);
+  return { antigravity, devin, runtimes };
+}
+
+export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
+  const targets = incompletePresenceTargets(value);
+  return targets.antigravity || targets.devin || targets.runtimes.length > 0;
 }
 
 export type OarPresenceCapabilitiesCollector = (() => Promise<OarPresenceCapabilities>) & {
@@ -533,20 +561,18 @@ async function probeInstalledSkills(
     readonly runtime: Pick<Runtime, 'id' | 'skills'>;
     readonly installation: AvailableInstallation;
   }> = [];
-  await Promise.all(
-    runtimes.map(async (runtime) => {
-      const getInstall = runtime.installation;
-      if (typeof runtime.skills !== 'function' || typeof getInstall !== 'function') return;
-      const inst = await withAbortableTimeout(
-        async () => await getInstall(),
-        ctx.timeoutMs,
-        ctx.signal,
-      );
-      if (inst && typeof inst === 'object' && 'kind' in inst && inst.kind === 'available') {
-        targets.push({ runtime, installation: inst as AvailableInstallation });
-      }
-    }),
-  );
+  await runWithConcurrency(runtimes, DEFAULT_PRESENCE_PROBE_CONCURRENCY, async (runtime) => {
+    const getInstall = runtime.installation;
+    if (typeof runtime.skills !== 'function' || typeof getInstall !== 'function') return;
+    const inst = await withAbortableTimeout(
+      async () => await getInstall(),
+      ctx.timeoutMs,
+      ctx.signal,
+    );
+    if (inst && typeof inst === 'object' && 'kind' in inst && inst.kind === 'available') {
+      targets.push({ runtime, installation: inst as AvailableInstallation });
+    }
+  });
   if (targets.length === 0) return [];
   const discovered = await withAbortableTimeout(
     async () => await discoverRuntimeSkills(targets, { timeoutMs: ctx.timeoutMs }),
@@ -724,6 +750,81 @@ export function createOarPresenceCapabilitiesCollector(
     refreshTimer.unref?.();
   };
 
+  const retryIncompleteTargets = async (): Promise<void> => {
+    if (signal?.aborted || cached === undefined) return;
+    const latest: OarPresenceCapabilities = {
+      ...cached.value,
+      ...(cachedRuntimes !== undefined ? { runtimes: cachedRuntimes } : {}),
+    };
+    const targets = incompletePresenceTargets(latest);
+    if (!targets.antigravity && !targets.devin && targets.runtimes.length === 0) {
+      incompleteRetryAttempt = 0;
+      return;
+    }
+    ensureStandardCliPathsInEnv();
+    const ctx: ProbeCtx = {
+      timeoutMs: probeTimeoutMs,
+      recordSpawn,
+      log,
+      forceRefresh: true,
+      ...(signal !== undefined ? { signal } : {}),
+      ...(options.envForRuntime !== undefined ? { envForRuntime: options.envForRuntime } : {}),
+      ...(options.catalogCache !== undefined ? { catalogCache: options.catalogCache } : {}),
+    };
+    const retryTasks: Promise<void>[] = [];
+    let nextAntigravity = cached.value.antigravity;
+    let nextDevin = cached.value.devin;
+    if (targets.antigravity) {
+      retryTasks.push(
+        probeAntigravity(antigravityRt, ctx).then((value) => {
+          nextAntigravity = value;
+        }),
+      );
+    }
+    if (targets.devin) {
+      retryTasks.push(
+        probeDevin(devinRt, ctx).then((value) => {
+          nextDevin = value;
+        }),
+      );
+    }
+    if (targets.runtimes.length > 0) {
+      if (probeOneOpt !== undefined) {
+        retryTasks.push(
+          runWithConcurrency(targets.runtimes, DEFAULT_PRESENCE_PROBE_CONCURRENCY, async (id) => {
+            if (signal?.aborted) return;
+            recordSpawn();
+            const entry = await withAbortableTimeout(
+              () => probeOneOpt(id),
+              probeTimeoutMs,
+              signal,
+              (error) => log(`presence ${id} retry probe failed: ${formatError(error)}`),
+            );
+            if (entry !== undefined) discovery.applyRuntime(entry);
+          }),
+        );
+      } else if (options.probeRuntimes !== undefined) {
+        startRuntimesProbe(true);
+        if (runtimesInFlight !== undefined) retryTasks.push(runtimesInFlight);
+      }
+    }
+    await Promise.all(retryTasks);
+    if (signal?.aborted || cached === undefined) return;
+    cached = {
+      value: {
+        ...cached.value,
+        ...(nextAntigravity !== undefined ? { antigravity: nextAntigravity } : {}),
+        ...(nextDevin !== undefined ? { devin: nextDevin } : {}),
+        ...(cachedRuntimes !== undefined && cachedRuntimes.length > 0
+          ? { runtimes: cachedRuntimes }
+          : {}),
+        probeSpawnsLastHour: countProbeSpawnsLastHour(),
+      },
+      expiresAt: nextExpiresAt(),
+    };
+    void scheduleIncompleteRetry();
+  };
+
   const scheduleIncompleteRetry = async (): Promise<void> => {
     await runtimesInFlight;
     if (signal?.aborted || cached === undefined) return;
@@ -741,7 +842,7 @@ export function createOarPresenceCapabilitiesCollector(
     if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
     incompleteRetryTimer = setTimeout(() => {
       incompleteRetryTimer = undefined;
-      if (!signal?.aborted) void startProbe(true);
+      if (!signal?.aborted) void retryIncompleteTargets();
     }, delayMs);
     incompleteRetryTimer.unref?.();
   };

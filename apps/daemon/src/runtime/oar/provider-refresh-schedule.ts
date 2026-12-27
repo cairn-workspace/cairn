@@ -5,6 +5,28 @@ export function formatProbeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  const limit = Math.max(1, Math.floor(concurrency));
+  let nextIndex = 0;
+  const workerCount = Math.min(limit, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const item = items[index];
+        if (item === undefined) break;
+        await worker(item);
+      }
+    }),
+  );
+}
+
 export async function withAbortableProbeTimeout<T>(
   run: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number,
@@ -225,6 +247,7 @@ export interface ProviderDiscoveryStateOptions {
 
 export interface ProviderDiscoveryState {
   getRuntimes(): OarRuntimeInventoryEntry[] | undefined;
+  applyRuntime(entry: OarRuntimeInventoryEntry): void;
   runInitialOrFullProbe(input: {
     readonly forceRefresh?: boolean;
     readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
@@ -310,6 +333,7 @@ export function createProviderDiscoveryState(
 
   return {
     getRuntimes: () => runtimes,
+    applyRuntime: applySingle,
     runInitialOrFullProbe(input) {
       if (input.probeRuntimes === undefined || input.signal?.aborted) return undefined;
       const invalidated = input.forceRefresh ? [] : pendingInvalidated;
@@ -317,20 +341,15 @@ export function createProviderDiscoveryState(
       if (!input.forceRefresh && invalidated.length > 0 && input.probeOneRuntime !== undefined) {
         const probeOne = input.probeOneRuntime;
         input.recordSpawn();
-        return Promise.all(
-          invalidated.map((id) =>
-            input
-              .withTimeout(
-                () => probeOne(id),
-                input.timeoutMs,
-                input.signal,
-                (error) => options.log(`presence ${id} probe failed: ${input.formatError(error)}`),
-              )
-              .then((entry) => {
-                if (entry !== undefined) applySingle(entry);
-              }),
-          ),
-        ).then(() => {});
+        return runWithConcurrency(invalidated, 2, async (id) => {
+          const entry = await input.withTimeout(
+            () => probeOne(id),
+            input.timeoutMs,
+            input.signal,
+            (error) => options.log(`presence ${id} probe failed: ${input.formatError(error)}`),
+          );
+          if (entry !== undefined) applySingle(entry);
+        });
       }
       if (!input.forceRefresh && skipInitial) return undefined;
       const probeFn = input.probeRuntimes;
