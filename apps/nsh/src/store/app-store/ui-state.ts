@@ -245,7 +245,7 @@ const configuredUpdaterUrl = () => {
 export const configuredUpdaterManifestUrls = (): string[] =>
   resolveOrderedUpdaterSources(configuredUpdaterConfig()).map((source) => source.url);
 
-export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
+export const appReleaseChannel = (): "Canary" | "Stable" => resolveReleaseChannelLabel(configuredUpdaterUrl());
 export const appReleasePageUrl = (): string => resolveReleasePageUrl(configuredUpdaterUrl());
 
 function saveUpdatedMeta(meta: UpdatedReleaseMeta) {

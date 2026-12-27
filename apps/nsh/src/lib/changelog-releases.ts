@@ -1,9 +1,12 @@
-export const RELEASE_PREVIEW_URL = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview";
+export const RELEASE_STABLE_URL = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable";
 export const RELEASE_CANARY_URL = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary";
-export const RELEASE_STABLE_URL = "https://github.com/cairn-workspace/cairn/releases";
 export const RELEASES_API_URL = "https://api.github.com/repos/cairn-workspace/cairn/releases?per_page=20";
 
-export type ReleaseChannelId = "preview" | "canary" | "stable";
+export type ReleaseChannelId = "stable" | "canary";
+
+export const RELEASE_CHANNELS: readonly ReleaseChannelId[] = ["stable", "canary"];
+
+export const RELEASE_CHANNEL_LABELS: Record<ReleaseChannelId, string> = { stable: "Stable", canary: "Canary" };
 
 export interface ChannelReleaseEntry {
   tag: string;
@@ -36,19 +39,15 @@ export function resolveLocalizedReleaseNotes(
 export type ChannelReleasesMap = Record<ReleaseChannelId, ChannelReleaseEntry[]>;
 
 export function releasePageUrlForChannel(channel: ReleaseChannelId): string {
-  if (channel === "canary") return RELEASE_CANARY_URL;
-  if (channel === "preview") return RELEASE_PREVIEW_URL;
-  return RELEASE_STABLE_URL;
+  return channel === "canary" ? RELEASE_CANARY_URL : RELEASE_STABLE_URL;
 }
 
 const VERSION_IN_TEXT_RE = /\b(\d+\.\d+\.\d+(?:[-+.\w]*)?)\b/;
 
-function classifyReleaseChannel(tag: string, prerelease: boolean): ReleaseChannelId | null {
+function classifyReleaseChannel(tag: string): ReleaseChannelId | null {
   const lower = tag.toLowerCase();
-  if (lower === "nsh-preview") return "preview";
-  if (lower === "nsh-canary") return "canary";
   if (lower === "nsh-stable") return "stable";
-  if (!prerelease && /^v?\d+\.\d+\.\d+/.test(tag)) return "stable";
+  if (lower === "nsh-canary") return "canary";
   return null;
 }
 
@@ -58,7 +57,7 @@ function extractReleaseVersion(tag: string, name: string, body: string | null): 
   const fromTag = VERSION_IN_TEXT_RE.exec(tag)?.[1];
   if (fromTag) return fromTag;
   const fromBody = body
-    ? /^#\s+Cairn\s+(?:Canary|Preview|Stable)\s+(\d+\.\d+\.\d+(?:[-+.\w]*)?)/im.exec(body)?.[1]
+    ? /^#\s+Cairn\s+(?:Canary|Stable)\s+(\d+\.\d+\.\d+(?:[-+.\w]*)?)/im.exec(body)?.[1]
     : undefined;
   return fromBody ?? tag.replace(/^v/, "");
 }
@@ -69,11 +68,10 @@ function makeFallbackRelease(
   notes: string | null,
   notesZh?: string | null,
 ): ChannelReleaseEntry {
-  const label = channel === "canary" ? "Canary" : channel === "preview" ? "Preview" : "Stable";
   return {
     tag: `nsh-${channel}`,
     version,
-    name: `Cairn ${label} ${version}`,
+    name: `Cairn ${RELEASE_CHANNEL_LABELS[channel]} ${version}`,
     channel,
     publishedAt: null,
     notes,
@@ -85,7 +83,6 @@ function makeFallbackRelease(
 function manifestChannelFromUrl(url: string): ReleaseChannelId | null {
   const lower = url.toLowerCase();
   if (lower.includes("/nsh-canary/")) return "canary";
-  if (lower.includes("/nsh-preview/")) return "preview";
   if (lower.includes("/nsh-stable/")) return "stable";
   return null;
 }
@@ -143,7 +140,7 @@ export async function fetchAllChannelReleases(
     manifestUrls?: readonly string[];
   },
 ): Promise<{ releases: ChannelReleasesMap; usedFallback: boolean }> {
-  const releases: ChannelReleasesMap = { preview: [], canary: [], stable: [] };
+  const releases: ChannelReleasesMap = { stable: [], canary: [] };
   let apiOk = false;
   try {
     const res = await fetcher(RELEASES_API_URL);
@@ -151,7 +148,6 @@ export async function fetchAllChannelReleases(
       const list = (await res.json()) as Array<{
         tag_name?: unknown;
         name?: unknown;
-        prerelease?: unknown;
         draft?: unknown;
         published_at?: unknown;
         body?: unknown;
@@ -161,7 +157,7 @@ export async function fetchAllChannelReleases(
         apiOk = true;
         for (const item of list) {
           if (item.draft === true || typeof item.tag_name !== "string") continue;
-          const channel = classifyReleaseChannel(item.tag_name, item.prerelease === true);
+          const channel = classifyReleaseChannel(item.tag_name);
           if (!channel) continue;
           const notes = typeof item.body === "string" ? item.body : null;
           const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : item.tag_name;
