@@ -103,3 +103,12 @@ test("a widget is drawn inside the reply, copies its HTML and opens on the right
   await app.press("widget-open");
   await app.waitFor("sandbox-webview");
 });
+
+test("a code block copies its code, in a reply and beside a component", async () => {
+  const app = await start([said("m1", "两条命令：\n\n```bash\npnpm deploy --prod\n```\n\n<Card title=\"说明\">\n\n```bash\npnpm deploy --rollback\n```\n\n</Card>")]);
+  await app.waitFor("pnpm deploy --prod");
+  await app.press("label:复制 >> nth=0");
+  await app.waitUntil(() => app.clipboard() === "pnpm deploy --prod");
+  await app.press("label:复制 >> nth=1");
+  await app.waitUntil(() => app.clipboard() === "pnpm deploy --rollback");
+});
