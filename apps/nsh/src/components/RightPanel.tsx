@@ -254,6 +254,7 @@ function TasksTab() {
                         title={withLatinSpaces(t().title)}
                         subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
                         onPress={() => openTask(t())}
+                        onLongPress={() => openTaskMenu(t())}
                         onContextMenu={(e) => openTaskMenu(t(), e)}
                       />
                     )}

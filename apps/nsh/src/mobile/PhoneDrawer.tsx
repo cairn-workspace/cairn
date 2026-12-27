@@ -2,7 +2,6 @@ import { colorScheme, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { barTop, footRoom } from "../lib/phone";
-import { projectColorValue } from "../lib/project-colors";
 import { withLatinSpaces } from "../lib/task-standing";
 import {
   activeTaskTodo,
@@ -27,7 +26,7 @@ import {
 import { AccountFace } from "../ui/account-face";
 import { AppScroll } from "../ui/app-scroll";
 import { FoldChevron } from "../ui/fold-chevron";
-import { CairnMark, Icon, machineIconName, projectIconName } from "../ui/icons";
+import { CairnMark, Icon, machineIconName, ProjectMark } from "../ui/icons";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
 import { openTask } from "../ui/task-menu";
@@ -235,12 +234,7 @@ export function PhoneDrawer(props: { width: number }) {
                             isSelected() ? FILL.selected : "active:bg-foreground/[0.06]"
                           }`}
                         >
-                          <Icon
-                            name={projectIconName(project().icon, project().name)}
-                            size={16}
-                            color={projectColorValue(project().color, dark())}
-                            tone="muted"
-                          />
+                          <ProjectMark project={project()} size={16} tone="muted" />
                           <Text
                             class="min-w-0 flex-1 text-[15px]"
                             style={{ color: primaryInk(), numberOfLines: 1 }}

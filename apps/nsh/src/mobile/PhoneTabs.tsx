@@ -2,9 +2,12 @@ import { colorScheme, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { RIGHT_TAB_DEFS, RightTabBody } from "../components/RightPanel";
 import { t } from "../i18n";
+import type { RightPanelTab } from "../api/types";
+import { popupMenu } from "../lib/popup-menu";
 import { withLatinSpaces } from "../lib/task-standing";
 import {
   activateRightTab,
+  activeTodos,
   activeRightTabId,
   addRightTab,
   closeRightTab,
@@ -17,6 +20,7 @@ import { PhoneSheet } from "../ui/phone-sheet";
 import { GlassCircleButton } from "../ui/primitives";
 import { glassOverPage, phoneCanvasStyle, SURFACE_PRESETS } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
+import { openTaskMenu } from "../ui/task-menu";
 import { openPhoneMake } from "./phone-nav";
 
 const BUTTON_PX = 44;
@@ -31,6 +35,25 @@ export function PhoneTabs(props: { bottomInset?: number }) {
   const separator = () => (dark() ? "#38383A" : "#C6C6C8");
   const inactiveBg = () => (dark() ? "#1C1C1E" : "#E8E8ED");
   const groupCardBg = () => (dark() ? "#1C1C1E" : "#FFFFFF");
+  const openTabMenu = (tab: RightPanelTab) => {
+    const others = tabs().filter((item) => item.id !== tab.id);
+    if (tab.kind === "task-thread" && tab.todoId) {
+      const todo = activeTodos().find((item) => item.id === tab.todoId);
+      if (todo) {
+        popupMenu([
+          { label: t("phone.closeTab"), onSelect: () => closeRightTab(tab.id) },
+          ...(others.length > 0 ? [{ label: t("phone.closeOtherTabs"), onSelect: () => others.forEach((item) => closeRightTab(item.id)) }] : []),
+          { type: "separator" },
+          { label: t("ui.taskMenu.openDetails"), onSelect: () => openTaskMenu(todo, undefined, { inTaskTab: true }) },
+        ]);
+        return;
+      }
+    }
+    popupMenu([
+      { label: t("phone.closeTab"), onSelect: () => closeRightTab(tab.id) },
+      ...(others.length > 0 ? [{ label: t("phone.closeOtherTabs"), onSelect: () => others.forEach((item) => closeRightTab(item.id)) }] : []),
+    ]);
+  };
 
   return (
     <View testID="phone-tabs" class="flex-1 bg-background" style={phoneCanvasStyle()}>
@@ -69,11 +92,11 @@ export function PhoneTabs(props: { bottomInset?: number }) {
                     <Button testID={`phone-tabs-close-${tab().kind}`} accessibilityLabel={t("phone.closeTab")} onPress={() => closeRightTab(tab().id)} style={{ width: BUTTON_PX, height: BUTTON_PX }} class="items-center justify-center rounded-full active:bg-foreground/[0.1]">
                       <Icon name="x" size={15} tone="muted" />
                     </Button>
-                    <Button testID={`phone-tabs-item-${tab().kind}`} selected={active()} accessibilityLabel={withLatinSpaces(tab().title)} onPress={() => activateRightTab(tab().id)} class="min-h-[44px] flex-row items-center pl-0 pr-4">
+                    <View role="button" testID={`phone-tabs-item-${tab().kind}`} accessibilityLabel={withLatinSpaces(tab().title)} onPress={() => activateRightTab(tab().id)} onLongPress={() => openTabMenu(tab())} class="min-h-[44px] flex-row items-center pl-0 pr-4">
                       <Text class={`max-w-[140px] text-[14px] ${active() ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
                         {withLatinSpaces(tab().title)}
                       </Text>
-                    </Button>
+                    </View>
                   </View>
                 );
               }}

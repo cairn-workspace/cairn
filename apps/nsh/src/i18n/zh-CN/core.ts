@@ -132,6 +132,7 @@ export const zhCNCore = {
   "phone.tabTabs": "标签页",
   "phone.tabsEmpty": "还没有打开的标签页",
   "phone.closeTab": "关闭标签页",
+  "phone.closeOtherTabs": "关闭其他标签页",
   "phone.tasksEmpty": "当前没有进行中的任务",
   "phone.makeEmpty": "还没有生成的成果",
   "phone.menu": "菜单",
