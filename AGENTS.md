@@ -6,10 +6,12 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 
 Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origin/main` (never from a stale local `HEAD` or cached prompt). Subagent and delegation briefs for stateful, async, or lifecycle changes (including `apps/nsh` client state machines) must explicitly cite Layer 1 (`docs/ops/verification-3-layer.md` / `docs/tla/`).
 
-## Where to read before editing
+## Where to read before designing or editing
 
 | Touching | Read or run first |
 |---|---|
+| Architecture or design discussions | `docs/architecture/`, `docs/ops/verify-stack.md`, `docs/ops/verification-3-layer.md` |
+| Account routing, quota refresh, or pool rotation | `docs/ops/account-routing-playbook.md`, `docs/architecture/06-models-accounts-and-routing.md` |
 | `apps/server/` | `apps/server/AGENTS.md` |
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the OAR adapter seam: `scripts/gates/oar-boundary-gate.mjs`) |
 | System boundaries, daemon probing/lifecycle, coordinator/merge queue, protocols, storage, or `docs/architecture/` | `ARCHITECTURE.md` and the owning `docs/architecture/<N>-*.md` first |
