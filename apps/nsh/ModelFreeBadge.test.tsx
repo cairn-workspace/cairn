@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
-const SHOT_DIR = process.env.CAIRN_SHOT_DIR ?? "";
+const SHOT_DIR = "dist/nsh-screenshots";
 
 const start = () =>
   open("./App.tsx", {
@@ -66,9 +66,7 @@ test("surfaces Free badge for HY4.4 Flash suffix and metadata-flagged models in 
   expect(app.shows("model-free-badge-hy4.4-flash-free")).toBe(true);
   expect(app.shows("model-free-badge-hy4.4-flash")).toBe(true);
   expect(app.shows("model-free-badge-hy4std")).toBe(false);
-  if (SHOT_DIR) {
-    await app.screenshot(`${SHOT_DIR}/01-model-picker-free-badge.png`).catch(() => undefined);
-  }
+  await app.screenshot(`${SHOT_DIR}/01-model-picker-free-badge.png`).catch(() => undefined);
 
   await app.keyboard.press("Escape");
   await app.keyboard.press("mod+,");
@@ -78,7 +76,5 @@ test("surfaces Free badge for HY4.4 Flash suffix and metadata-flagged models in 
   expect(app.shows("model-free-badge-hy4.4-flash-free")).toBe(true);
   expect(app.shows("model-free-badge-hy4.4-flash")).toBe(true);
   expect(app.shows("model-free-badge-hy4std")).toBe(false);
-  if (SHOT_DIR) {
-    await app.screenshot(`${SHOT_DIR}/02-settings-models-free-badge.png`).catch(() => undefined);
-  }
+  await app.screenshot(`${SHOT_DIR}/02-settings-models-free-badge.png`).catch(() => undefined);
 });
