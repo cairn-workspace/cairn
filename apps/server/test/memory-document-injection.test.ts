@@ -45,8 +45,8 @@ function check(text: string) {
   expect(text).toContain('first-199');
   expect(text).not.toContain('first-200');
   expect(text).not.toContain('FILE-BODY');
-  expect(text).toContain('后面还有 5 行没有加载');
-  expect(text).toContain('正常回合');
+  expect(text).toContain('MEMORY.md lines not loaded: 5');
+  expect(text).toContain('In a normal turn');
   expect(text).toContain(TOOL_NAMES.memorySearch);
   expect(text).toContain(TOOL_NAMES.memoryWrite);
   expect(text).not.toContain('update_memory');
@@ -93,9 +93,9 @@ test.each(paths)(
     put('bytes', '汉'.repeat(10_000), projectId);
     foldMemoryIndexes(H.s.db);
     const text = injectedTexts(path)[0]!;
-    expect(text).toContain('后面还有 1 行没有加载');
+    expect(text).toContain('MEMORY.md lines not loaded: 1');
     expect(text).not.toContain('\ufffd');
-    const loaded = text.slice(text.indexOf('- bytes：'), text.indexOf('\n（MEMORY.md 后面'));
+    const loaded = text.slice(text.indexOf('- bytes：'), text.indexOf('\n(MEMORY.md lines'));
     expect(Buffer.byteLength(loaded)).toBeLessThanOrEqual(25 * 1024);
     expect(Buffer.byteLength(loaded)).toBeGreaterThan(25 * 1024 - 3);
     expect(

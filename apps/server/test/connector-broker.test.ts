@@ -619,7 +619,7 @@ describe('executeConnectorToolCall dispatch', () => {
     );
     dispatchActionWakes(s);
     const prompt = s.db.select().from(coordinatorInput).get()?.content ?? '';
-    const copied = /已批准的参数：(\{.*\})/.exec(prompt)?.[1];
+    const copied = /Approved arguments: (\{.*\})/.exec(prompt)?.[1];
     const retry =
       copied === undefined
         ? { ...draft, body: draft.body.normalize('NFKC') }

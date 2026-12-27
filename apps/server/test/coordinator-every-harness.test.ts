@@ -19,7 +19,7 @@ afterEach(async () => {
 const THREAD = 'thread-every';
 const real = createCoordinatorRuntimeRegistry();
 const HARNESSES = [...real.list()];
-const isSummary = (text: string) => text.includes('严格 JSON');
+const isSummary = (text: string) => text.includes('Answer with one JSON object');
 
 function boot() {
   const server = bootServer({});

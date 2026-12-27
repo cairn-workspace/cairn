@@ -14,7 +14,6 @@ import { planVerificationItems } from '../src/records/plan.js';
 import { mailSharedTranscript, orchestratedTodoIdOf } from '../src/records/prompts.js';
 import { systemRowOf } from '../src/records/system-row.js';
 import { selectSkillsForTask } from '../src/skill-inject.js';
-import { suggestSkillsForMessage } from '../src/skill-route.js';
 import {
   classifyStepFailure,
   isUnansweredFetch,
@@ -92,7 +91,6 @@ const hostile: [string, () => unknown][] = [
   ['notification bracket link', () => notificationPlainText(`[${'[\\'.repeat(40_000)}`)],
   ['url scheme run', () => publicUrl('a'.repeat(LONG))],
   ['url query', () => publicUrl(`${'?'.repeat(LONG)}\n`)],
-  ['skill time expression', () => suggestSkillsForMessage('1'.repeat(LONG), [])],
   ['legacy failure row', () => systemRowOf(`构建步兜底报告：\n- 已知改动：${'（'.repeat(LONG)}x`)],
   ['error message address', () => otelErrorMessage('a.'.repeat(N))],
   [

@@ -408,14 +408,14 @@ function enqueueResumedTurn(
 ): void {
   const lines = answered.questions.map((question, i) => {
     const reply = answered.answers?.[i];
-    const text = formatAskUserAnswerText(reply, '、').replace(/\n/g, '\n  ');
-    return `- ${question.header}：${question.question}\n  答复：${text}`;
+    const text = formatAskUserAnswerText(reply, ', ').replace(/\n/g, '\n  ');
+    return `- ${question.header}: ${question.question}\n  Answer: ${text}`;
   });
   enqueueChiefStep(deps, threadId, {
     ownerMessageIds: [...(answered.askedFor ?? []), answered.requestId],
     prompt: promptWithPickedProject(
       pickedProjectOf(deps.db, teamId, projectId),
-      `你之前提的问题，用户现在答复了：\n${lines.join('\n')}\n请从这里继续。`,
+      `The user has answered your earlier questions:\n${lines.join('\n')}\nContinue from here.`,
     ),
     trigger: 'user',
     turnOrigin: 'woken',

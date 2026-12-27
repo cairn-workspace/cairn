@@ -272,7 +272,7 @@ function collectSegmentFacts(
       assistantLines.push(clipText(plainText, 400));
     }
 
-    const line = `${row.role === 'user' ? '用户' : 'Coordinator'}：${clipText(plainText, 1200)}`;
+    const line = `${row.role === 'user' ? 'User' : 'Coordinator'}: ${clipText(plainText, 1200)}`;
     transcriptLines.push(line);
   }
 
@@ -310,26 +310,28 @@ function collectSegmentFacts(
 function buildSummaryPrompt(facts: SegmentFacts): string {
   const taskList =
     facts.tasks.length === 0
-      ? '（无）'
-      : facts.tasks.map((task) => `- todoId=${task.todoId} | 标题=${task.title}`).join('\n');
+      ? '(none)'
+      : facts.tasks.map((task) => `- todoId=${task.todoId} | title=${task.title}`).join('\n');
   const pendingList =
-    facts.pending.length === 0 ? '（无）' : facts.pending.map((item) => `- ${item}`).join('\n');
+    facts.pending.length === 0 ? '(none)' : facts.pending.map((item) => `- ${item}`).join('\n');
   return [
-    '请把下面这段被压缩的对话提炼为面向用户阅读的结构化中文摘要，输出严格 JSON（不要 markdown 代码围栏，不要前后说明文字）。',
-    'JSON 结构：',
-    '{"lead":"1-2句概括本段讨论背景与目标","decisions":["已定结论，每条1句"],"tasks":[{"todoId":"若匹配下方清单则填原todoId，否则null","title":"可读任务标题","note":"1句进展说明"}],"pending":["仍待用户确认的事项"],"narrative":[{"label":"主题标签","text":"1-2句过程脉络"}],"clues":["关键模块路径或技术观察（文件路径可用反引号）"]}',
-    '约束：',
-    '- 使用自然、简洁的书面中文（若对话为英文则用英文），只保留真实出现过的信息，不得编造。',
-    '- 严禁出现原始工具名称、JSON 参数、sessionId、workerSessionId 或 `#123` 任务序号。',
-    '- 若某项为空，输出空数组 []；结论与待办优先放在前面，保持精炼。',
+    'Summarise the conversation below for the user to read. Answer with one JSON object: no code fence, no text before or after it.',
     '',
-    '已识别的关联任务清单：',
+    'Shape:',
+    '{"lead":"1-2 sentences: what this part of the conversation was about and for","decisions":["one settled point per item, one sentence each"],"tasks":[{"todoId":"the todoId from the list below if it matches, otherwise null","title":"readable task title","note":"one sentence on where it stands"}],"pending":["what still needs the user"],"narrative":[{"label":"topic","text":"1-2 sentences on how it went"}],"clues":["key module paths or technical findings; file paths may be in backticks"]}',
+    '',
+    '- Write every text value in the language the user writes in below, in plain, short sentences.',
+    '- Use only what the conversation says.',
+    '- Name tasks by their titles. Tool names, JSON arguments, sessionId, workerSessionId and `#123` task numbers mean nothing to the user.',
+    '- Use [] for an empty list. Settled points and what still needs the user matter most.',
+    '',
+    'Tasks found in the conversation:',
     taskList,
     '',
-    '待用户确认的问题：',
+    'Questions waiting for the user:',
     pendingList,
     '',
-    '已提炼的对话内容：',
+    'Conversation:',
     facts.transcriptLines.join('\n'),
   ].join('\n');
 }

@@ -59,6 +59,14 @@ describe('ask_user cancelKind schema and resolver', () => {
     );
     expect(resolveAskUserCancelKind({ cancelReason: OAR_TASK_ENDED_REASON })).toBe('task_ended');
     expect(resolveAskUserCancelKind({ cancelReason: AGENT_TURN_END_REASON })).toBe('turn_ended');
+    expect(
+      resolveAskUserCancelKind({
+        cancelReason:
+          '用户没有在卡片上回答，而是直接发了一条新消息，这张问题卡已关闭。按那条消息做；那条消息若不在你这一轮的输入里，就简短收尾结束本轮，它会作为下一轮开始。只有仍然需要这个答案时才再问一次。',
+      }),
+    ).toBe('superseded_by_message');
+    expect(resolveAskUserCancelKind({ cancelReason: '任务已结束' })).toBe('task_ended');
+    expect(resolveAskUserCancelKind({ cancelReason: '回合已结束' })).toBe('turn_ended');
     expect(resolveAskUserCancelKind({ cancelReason: '用户取消了本次提问' })).toBe('skipped');
     expect(resolveAskUserCancelKind({})).toBe('skipped');
   });

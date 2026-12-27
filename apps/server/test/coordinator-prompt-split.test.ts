@@ -90,7 +90,9 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
   });
   test('DEFAULT_COORDINATOR_REANCHOR_NOTE and AGENT_ASK_PARKED_REASON forbid trailing offer questions and duplicate parked ask loops', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('error explanations');
-    expect(AGENT_ASK_PARKED_REASON).toContain('严禁再次调用 ask_user');
-    expect(AGENT_ASK_PARKED_REASON).toContain('陈述句');
+    expect(AGENT_ASK_PARKED_REASON).toContain(
+      'a second ask_user would put the same card there twice',
+    );
+    expect(AGENT_ASK_PARKED_REASON).toContain('Say in one sentence that you are waiting');
   });
 });

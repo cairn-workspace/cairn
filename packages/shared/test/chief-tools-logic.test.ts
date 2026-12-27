@@ -88,7 +88,7 @@ describe('chief-tools constant tables and cross-invariants', () => {
 
       if (workerTool.name === 'memory_write') {
         expect(coordTool.description).not.toBe(workerTool.description);
-        expect(/[\u4e00-\u9fff]/.test(coordTool.description)).toBe(true);
+        expect(coordTool.description).toContain('Team memory holds at most');
       } else {
         expect(coordTool.description).toBe(workerTool.description);
       }
