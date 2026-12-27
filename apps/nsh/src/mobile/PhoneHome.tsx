@@ -1,7 +1,6 @@
 import { colorScheme, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { DiskCard } from "../components/DiskCard";
-import { ArtifactFileCard } from "../components/MessageAttachments";
 import { signOf } from "../components/TaskGroup";
 import { UpdatedNotice } from "../components/UpdatedNotice";
 import { t } from "../i18n";
@@ -9,7 +8,6 @@ import { footRoom } from "../lib/phone";
 import { projectColorValue } from "../lib/project-colors";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
-  artifacts,
   bootstrapData,
   createProjectOpen,
   groupedProjects,
@@ -30,6 +28,7 @@ import { openTask, openTaskMenu } from "../ui/task-menu";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { openPhoneMake } from "./phone-nav";
 import { PHONE_DOCK_GAP_PX, PHONE_DOCK_PX } from "./PhoneTabDock";
+import { PhoneTabs } from "./PhoneTabs";
 import { PhoneListRow, PhoneSectionHeading, PhoneTasks } from "./PhoneTasks";
 
 const HOME_SECTIONS = new Set(["failed", "needs_input", "working", "up_next"]);
@@ -40,7 +39,6 @@ export function PhoneHome() {
   const sections = () => tasksBySection().filter((section) => HOME_SECTIONS.has(section.id));
   const groups = () => groupedProjects().filter((group) => group.projects.length > 0);
   const tab = () => phoneRootTab();
-  const makeItems = () => artifacts();
   const dockFoot = () => PHONE_DOCK_PX + Math.max(PHONE_DOCK_GAP_PX, footRoom());
 
   return (
@@ -50,7 +48,12 @@ export function PhoneHome() {
           <PhoneTasks bottomInset={dockFoot()} />
         </View>
       </If>
-      <If when={tab() !== "tasks"}>
+      <If when={tab() === "tabs"}>
+        <View testID="phone-tab-view-tabs" class="flex-1">
+          <PhoneTabs bottomInset={dockFoot()} />
+        </View>
+      </If>
+      <If when={tab() === "chat"}>
         <TopBar>
           <View class="flex-1 flex-row items-center justify-between px-1">
             <GlassCircleButton
@@ -167,19 +170,6 @@ export function PhoneHome() {
                     </Each>
                   </View>
                 )}
-              </Each>
-            </View>
-          </If>
-          <If when={tab() === "make"}>
-            <View testID="phone-tab-view-make" class="gap-1">
-              <If when={makeItems().length === 0}>
-                <View class="items-center justify-center py-16 gap-2">
-                  <Icon name="file-text" size={24} tone="muted" />
-                  <Text class="text-[13px] text-muted-foreground">{t("phone.makeEmpty")}</Text>
-                </View>
-              </If>
-              <Each of={makeItems()} key={(a) => a.id}>
-                {(artifact) => <ArtifactFileCard testID={`phone-make-row-${artifact().id}`} artifact={artifact()} />}
               </Each>
             </View>
           </If>

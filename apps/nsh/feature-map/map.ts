@@ -460,7 +460,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-make", "phone-ask", "phone-sessions", "phone-search", "project-new", "phone-drawer-btn"],
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-tab-dock", "phone-tab-chat", "phone-tab-tasks", "phone-tab-tabs", "phone-ask", "phone-sessions", "phone-search", "project-new", "phone-drawer-btn"],
     use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
   },
@@ -473,6 +473,11 @@ export const FEATURES: readonly Feature[] = [
     id: "phone-tasks", title: "手机 → Tasks", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tasks" }], shows: "phone-tasks", also: ["phone-tasks-title", "phone-tasks-actions", "phone-tasks-new"],
     use: "Standalone Tasks top-level tab with centered title, dual action capsule, grouped task stream, and dark skeleton rows.",
     code: ["src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/PhoneHome.tsx"],
+  },
+  {
+    id: "phone-tabs", title: "手机 → 多标签工作区", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tabs" }], shows: "phone-tabs", also: ["phone-tabs-add", "phone-tab-view-tabs"],
+    use: "Desktop-parity RightPanel multi-tab workspace with +, tab switcher, close controls, and shared RightTabBody.",
+    code: ["src/mobile/PhoneTabs.tsx", "src/components/RightPanel.tsx", "src/mobile/PhoneTabDock.tsx"],
   },
   {
     id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-home", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],

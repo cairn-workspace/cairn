@@ -11,10 +11,10 @@ import { selectPhoneRootTab } from "./phone-nav";
 export const PHONE_DOCK_PX = 54;
 export const PHONE_DOCK_GAP_PX = 12;
 
-const TABS: readonly { id: PhoneRootTab; icon: "message" | "list-checks" | "file-text"; labelKey: "phone.tabChat" | "phone.tabTasks" | "phone.tabMake" }[] = [
+const TABS: readonly { id: PhoneRootTab; icon: "message" | "list-checks" | "layers"; labelKey: "phone.tabChat" | "phone.tabTasks" | "phone.tabTabs" }[] = [
   { id: "chat", icon: "message", labelKey: "phone.tabChat" },
   { id: "tasks", icon: "list-checks", labelKey: "phone.tabTasks" },
-  { id: "make", icon: "file-text", labelKey: "phone.tabMake" },
+  { id: "tabs", icon: "layers", labelKey: "phone.tabTabs" },
 ];
 
 export function PhoneTabDock() {

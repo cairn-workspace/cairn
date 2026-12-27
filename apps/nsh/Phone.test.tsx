@@ -213,16 +213,16 @@ test("signing out and in again starts on the home list", async () => {
   expect(app.count("phone-settings")).toBe(0);
 });
 
-test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, and Make tabs", async () => {
+test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, and Tabs tabs", async () => {
   const app = await phone({ dark: true });
   await app.waitFor("phone-tab-dock");
   expect(app.count("phone-tab-chat")).toBe(1);
   expect(app.count("phone-tab-tasks")).toBe(1);
-  expect(app.count("phone-tab-make")).toBe(1);
+  expect(app.count("phone-tab-tabs")).toBe(1);
   expect(app.count("phone-ask")).toBe(1);
   const chatBox = app.layout("phone-tab-chat")!;
   const tasksBox = app.layout("phone-tab-tasks")!;
-  const makeBox = app.layout("phone-tab-make")!;
+  const makeBox = app.layout("phone-tab-tabs")!;
   const composeBox = app.layout("phone-ask")!;
   expect(chatBox.height >= 44).toBe(true);
   expect(tasksBox.height >= 44).toBe(true);
@@ -235,8 +235,8 @@ test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, 
   await app.waitFor("phone-tab-view-tasks");
   await app.screenshot("dist/nsh-screenshots/02-ios-pr1-tasks-dark.png").catch(() => undefined);
 
-  await app.press("phone-tab-make");
-  await app.waitFor("phone-tab-view-make");
+  await app.press("phone-tab-tabs");
+  await app.waitFor("phone-tab-view-tabs");
   await app.screenshot("dist/nsh-screenshots/03-ios-pr1-make-dark.png").catch(() => undefined);
 
   await app.press("phone-tab-chat");

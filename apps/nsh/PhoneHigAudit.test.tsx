@@ -31,7 +31,7 @@ test("iOS HIG audit: OLED dark hierarchy, >=44pt touch targets, and safe-area sh
     "project-new",
     "phone-tab-chat",
     "phone-tab-tasks",
-    "phone-tab-make",
+    "phone-tab-tabs",
     "phone-ask",
   ]) {
     assertMinTouch(app.layout(id));
