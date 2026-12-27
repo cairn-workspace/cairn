@@ -10,6 +10,7 @@ import {
   generateReleaseNotes,
   parseBilingualAiContent,
   patchManifestNotesZh,
+  prsInBuild,
   renderFallbackNotes,
   signNshUpdaterManifest,
   verifyNshUpdaterManifest,
@@ -37,7 +38,7 @@ describe('generate-release-notes', () => {
 
   it('produces English-only Raycast-style fallback notes with collapsed internal PRs', () => {
     const out = renderFallbackNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9268',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',
@@ -73,7 +74,7 @@ describe('generate-release-notes', () => {
     assert.doesNotMatch(inApp, /Full history:/);
   });
 
-  it('distinguishes canary, preview, and stable channel intros', () => {
+  it('distinguishes Canary and Stable channel intros', () => {
     const canary = renderFallbackNotes({
       channel: 'canary',
       version: '0.1.1',
@@ -112,7 +113,7 @@ describe('generate-release-notes', () => {
       };
     };
     const res = await generateReleaseNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9268',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',
@@ -130,7 +131,7 @@ describe('generate-release-notes', () => {
   it('falls back cleanly when AI API fails or returns invalid output', async () => {
     const failingFetch = async () => ({ ok: false, status: 503 });
     const res = await generateReleaseNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9268',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',
@@ -167,7 +168,7 @@ describe('generate-release-notes', () => {
       };
     };
     const res = await generateReleaseNotes({
-      channel: 'preview',
+      channel: 'stable',
       version: '0.1.9430',
       sha: 'c90e5e3001aa6db0',
       repo: 'cairn-workspace/cairn',
@@ -177,14 +178,38 @@ describe('generate-release-notes', () => {
     });
     assert.equal(callCount, 1);
     assert.equal(res.mode, 'ai');
-    assert.match(res.notes, /One-line install via/);
-    assert.doesNotMatch(res.notes, /[\u4e00-\u9fff]/);
+    assert.match(
+      res.notes,
+      /<summary><b>简体中文<\/b><\/summary>[\s\S]*一键安装脚本[\s\S]*One-line install via/,
+    );
+    assert.match(res.notes, /### 新功能\n[\s\S]*### 修复\n/);
+    assert.match(res.inApp, /One-line install via/);
+    assert.doesNotMatch(res.inApp, /[\u4e00-\u9fff]/);
     assert.ok(res.notesZh);
     assert.match(res.notesZh, /一键安装脚本 \(#6581\)/);
     assert.match(res.notesZh, /### New/);
     assert.match(res.notesZh, /### Fixed/);
     assert.doesNotMatch(res.notesZh, /<details>/);
     assert.doesNotMatch(res.notesZh, /## Install/);
+  });
+
+  it('lists what this build adds to the published one, and nothing merged after it', () => {
+    const published = 'a'.repeat(40);
+    const sha = 'b'.repeat(40);
+    const asked = [];
+    const gh = (args) => {
+      const url = args.find((arg) => arg.startsWith('repos/')) ?? '';
+      asked.push(url);
+      if (url.includes('/compare/')) {
+        return '["feat(nsh): first (#1)\\n\\nbody (#9)"]\n["chore: no number","fix(nsh): second (#2)"]\n';
+      }
+      return JSON.stringify({ body: `Full history: https://github.com/o/r/commits/${published}` });
+    };
+    assert.deepEqual(
+      prsInBuild({ repo: 'o/r', channel: 'stable', sha, gh }).map(({ number }) => number),
+      [2, 1],
+    );
+    assert.ok(asked.some((url) => url.includes(`compare/${published}...${sha}`)));
   });
 
   it('parses fenced JSON or legacy markdown from AI responses safely', () => {

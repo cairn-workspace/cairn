@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fetchNshPublishedSha } from './nsh-preview-decide.mjs';
 
 const NSH_MANIFEST_CONTEXT = Buffer.from('nsh-updater-manifest\0', 'utf8');
 const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -16,26 +17,19 @@ const CHANNEL_CONFIG = {
     maxHighlights: 3,
     maxPerCategory: 5,
   },
-  preview: {
-    label: 'Preview',
-    cadence: 'Built every 6 hours from main',
-    maxHighlights: 4,
-    maxPerCategory: 10,
-  },
   stable: {
     label: 'Stable',
-    cadence: 'Curated milestone release',
-    maxHighlights: 6,
+    cadence: 'Built once a day from main, after a day on Canary',
+    maxHighlights: 4,
     maxPerCategory: 20,
   },
 };
 
 function parseArgs(argv) {
   const args = {
-    channel: 'preview',
+    channel: 'stable',
     version: '',
     sha: '',
-    baseSha: '',
     repo: process.env.GITHUB_REPOSITORY || 'cairn-workspace/cairn',
     prsJson: '',
     out: '',
@@ -58,7 +52,6 @@ function parseArgs(argv) {
     if (k === '--channel') args.channel = v;
     else if (k === '--version') args.version = v;
     else if (k === '--sha') args.sha = v;
-    else if (k === '--base-sha') args.baseSha = v;
     else if (k === '--repo') args.repo = v;
     else if (k === '--prs-json') args.prsJson = v;
     else if (k === '--out') args.out = v;
@@ -72,7 +65,7 @@ function parseArgs(argv) {
     i++;
   }
   if (!CHANNEL_CONFIG[args.channel]) {
-    throw new Error(`Invalid --channel "${args.channel}". Expected canary, preview, or stable.`);
+    throw new Error(`Invalid --channel "${args.channel}". Expected canary or stable.`);
   }
   return args;
 }
@@ -225,6 +218,19 @@ export function parseBilingualAiContent(raw) {
   return { notes: trimmed, notesZh: null };
 }
 
+const CHINESE_HEADINGS = {
+  "What's New": '更新内容',
+  Highlights: '亮点',
+  New: '新功能',
+  Improved: '改进',
+  Fixed: '修复',
+};
+
+const chineseHeadings = (markdown) =>
+  markdown.replace(/^(#{2,3}) (.+?)\s*$/gm, (line, marks, title) =>
+    CHINESE_HEADINGS[title] ? `${marks} ${CHINESE_HEADINGS[title]}` : line,
+  );
+
 export async function generateWithAi({
   channel,
   version,
@@ -240,23 +246,22 @@ export async function generateWithAi({
   const userPrs = [...g.new, ...g.improved, ...g.fixed];
   if (!token || userPrs.length === 0) return null;
 
-  const endpoint = process.env.RELEASE_NOTES_AI_URL || 'https://api.openai.com/v1/chat/completions';
-  const modelId = model || process.env.RELEASE_NOTES_AI_MODEL || 'gpt-4.1-mini';
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+  const modelId = model || 'gemini-3.5-flash';
   const systemPrompt = [
     'You write Raycast-style bilingual Release Notes (English and Simplified Chinese) for Cairn, a native desktop workspace for coding agents.',
     'Return strictly a JSON object with two string fields: {"notes": "<English Markdown>", "notesZh": "<Simplified Chinese Markdown>"}.',
     'Rules for both "notes" and "notesZh":',
     '- Be concrete, concise, and user-value oriented. Never invent features not present in the PR list.',
+    '- Write for people who use the app, not for its developers. Leave out a change they would not notice, and merge changes that belong together into one bullet.',
     '- Keep PR numbers like (#6581) on each bullet.',
-    "- Structure clearly with ## What's New and identical Raycast-style section headings (### Highlights if stable/preview, ### New, ### Improved, ### Fixed).",
+    "- Structure clearly with ## What's New and identical Raycast-style section headings (### Highlights if stable, ### New, ### Improved, ### Fixed).",
     '- In "notes": write 100% pure English with zero Chinese characters.',
     '- In "notesZh": write natural, idiomatic Simplified Chinese bullets while keeping section headings (### New, ### Improved, ### Fixed) and technical identifiers accurate.',
     '- Omit empty sections. Do NOT list internal chore/ci/test/refactor PRs (the caller appends them collapsed).',
     channel === 'canary'
       ? '- Canary channel: keep it tight and scannable (rolling delta, 1 short sentence per bullet).'
-      : channel === 'preview'
-        ? '- Preview channel: write a crisp 6-hour rolling summary highlighting what users can try right now.'
-        : '- Stable channel: include a 2-sentence overview paragraph at the top.',
+      : '- Stable channel: summarize the day for people who use the app, with a 2-sentence overview paragraph at the top.',
   ].join('\n');
 
   const userPrompt = [
@@ -277,7 +282,8 @@ export async function generateWithAi({
     body: JSON.stringify({
       model: modelId,
       temperature: 0.2,
-      max_tokens: 2400,
+      max_tokens: 16000,
+      response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
@@ -307,35 +313,46 @@ export async function generateWithAi({
     .join('\n')
     .trim();
 
-  const markdown = `${header}${parsed.notes}\n\n${tail}\n`;
+  const chinese = parsed.notesZh
+    ? `<details>\n<summary><b>简体中文</b></summary>\n\n${chineseHeadings(parsed.notesZh)}\n\n</details>\n\n`
+    : '';
+  const markdown = `${header}${chinese}${parsed.notes}\n\n${tail}\n`;
   const notesZh = parsed.notesZh ? `${header}${extractInAppNotes(parsed.notesZh)}\n` : null;
   const summary = `Cairn ${cfg.label} ${version}: ${userPrs.length} user-facing update(s), ${g.internal.length} internal change(s).`;
   return { markdown, notes: markdown, notesZh, summary };
 }
 
-function loadPrsFromGitHub({ repo, limit = 25 }) {
-  try {
-    const raw = execFileSync(
-      'gh',
-      [
-        'pr',
-        'list',
-        '--repo',
-        repo,
-        '--state',
-        'merged',
-        '--limit',
-        String(limit),
-        '--json',
-        'number,title,mergedAt,labels',
-      ],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-    );
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
+export function prsFromCommits(messages) {
+  return messages.flatMap((message) => {
+    const title = String(message).split('\n', 1)[0].trim();
+    const number = /\(#(\d+)\)$/.exec(title)?.[1];
+    return number ? [{ number: Number(number), title }] : [];
+  });
 }
+
+export function prsInBuild({ repo, channel, sha, gh }) {
+  const published = fetchNshPublishedSha({ repo, channel, gh });
+  const pick = '[.[] | .commit.message]';
+  if (!published) {
+    return prsFromCommits(
+      JSON.parse(gh(['api', `repos/${repo}/commits?sha=${sha}&per_page=25`, '--jq', pick])),
+    );
+  }
+  const pages = gh([
+    'api',
+    '--paginate',
+    `repos/${repo}/compare/${published}...${sha}?per_page=100`,
+    '--jq',
+    '[.commits[] | .commit.message]',
+  ]);
+  const messages = pages
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((page) => JSON.parse(page));
+  return prsFromCommits(messages.reverse());
+}
+
+const runGh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
 
 export function extractInAppNotes(markdown) {
   return String(markdown || '')
@@ -479,7 +496,7 @@ async function main() {
 
   const prs = args.prsJson
     ? JSON.parse(fs.readFileSync(path.resolve(args.prsJson), 'utf8'))
-    : loadPrsFromGitHub({ repo: args.repo });
+    : prsInBuild({ repo: args.repo, channel: args.channel, sha: args.sha, gh: runGh });
   const result = await generateReleaseNotes({ ...args, prs });
   if (args.out) {
     fs.mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
@@ -498,6 +515,9 @@ async function main() {
   if (args.inAppOut) {
     fs.mkdirSync(path.dirname(path.resolve(args.inAppOut)), { recursive: true });
     fs.writeFileSync(path.resolve(args.inAppOut), `${result.inApp}\n`);
+  }
+  if (!result.notesZh) {
+    console.log('::warning title=Release notes::This build has no Chinese release notes');
   }
   console.error(
     `[generate-release-notes] channel=${args.channel} mode=${result.mode} prs=${prs.length} notesZh=${Boolean(result.notesZh)}`,

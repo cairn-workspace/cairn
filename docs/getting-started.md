@@ -32,7 +32,7 @@ Or install via Homebrew:
 brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
 ```
 
-Or download `Cairn-<version>-darwin-arm64.dmg` (or `-darwin-x64.dmg`) from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and drag Cairn to Applications. Because the app is not notarized yet, macOS Sequoia and later may block the first launch: run `xattr -cr /Applications/Cairn.app` in Terminal, or open **System Settings → Privacy & Security** and click **Open Anyway**.
+Or download `Cairn-<version>-darwin-arm64.dmg` (or `-darwin-x64.dmg`) from the [Stable release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable) and drag Cairn to Applications. Because the app is not notarized yet, macOS Sequoia and later may block the first launch: run `xattr -cr /Applications/Cairn.app` in Terminal, or open **System Settings → Privacy & Security** and click **Open Anyway**.
 
 The app runs the server and a Runner on this Mac, approves that Runner and signs you in as the owner. The Runner includes pi: connect your ChatGPT subscription inside Cairn or add a provider API key; neither the Codex CLI nor Claude Code is required for this route. Follow [Connect a model](https://cairne.org/docs/models/). Claude Code is optional; its subscription setup is below.
 
@@ -42,7 +42,7 @@ The app runs the server and a Runner on this Mac, approves that Runner and signs
 irm https://cairne.org/install.ps1 | iex
 ```
 
-The desktop app is the whole install on Windows too. You can also download `Cairn-<version>-windows-x86_64-setup.exe` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and run the installer (the portable/updater `Cairn-<version>-windows-x86_64.zip` archive remains available if you prefer to extract it yourself). The app runs the server and a Runner on this PC, approves that Runner, signs you in as the owner, and updates itself in place. The model connection is the same wizard as the Mac app.
+The desktop app is the whole install on Windows too. You can also download `Cairn-<version>-windows-x86_64-setup.exe` from the [Stable release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable) and run the installer (the portable/updater `Cairn-<version>-windows-x86_64.zip` archive remains available if you prefer to extract it yourself). The app runs the server and a Runner on this PC, approves that Runner, signs you in as the owner, and updates itself in place. The model connection is the same wizard as the Mac app.
 
 ## Cairn for Linux
 
