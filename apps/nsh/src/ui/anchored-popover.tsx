@@ -22,6 +22,9 @@ interface Layer {
 
 const GROW_MS = 380;
 const SHRINK_MS = 200;
+const WORDS_MS = 280;
+const WORDS_AFTER_MS = 90;
+const WORDS_BLUR = 8;
 const GROWING = Easing.bezier(0.22, 1.18, 0.36, 1);
 const SHRINKING = Easing.bezier(0.4, 0, 0.6, 1);
 const POPOVER_CORNER = 20;
@@ -99,10 +102,20 @@ function Rows(props: { shown: Shown; layer: Layer; menu: Bounds | null; onGlass:
     if (reduceMotion() || !growsAsGlass()) grown.set(1);
     else void grown.timing(1, { duration: GROW_MS, easing: GROWING });
   });
-  const contents = grown.interpolate({ inputRange: [0, 0.94, 1, 2], outputRange: [0, 0, 1, 1] });
+  const words = createAnimatedValue(0);
+  const sharp = signal(false);
+  const melting = () => growsAsGlass() && !reduceMotion();
+  effect(() => {
+    const showing = ready() && !leaving();
+    if (untracked(melting)) {
+      void words.timing(showing ? 1 : 0, showing ? { duration: WORDS_MS, delay: WORDS_AFTER_MS, easing: Easing.out(Easing.quad) } : { duration: SHRINK_MS / 2 });
+    }
+    const frame = requestAnimationFrame(() => sharp.set(showing));
+    cleanup(() => cancelAnimationFrame(frame));
+  });
   const settle = grown.interpolate({ inputRange: [0, 1, 2], outputRange: [0.9, 1, 1.06] });
   return (
-    <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: !ready() ? 0 : growsAsGlass() ? contents : 1, transform: [{ scale: settle }], transformOrigin: "top", pointerEvents: leaving() ? "none" : "auto" }}>
+    <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: !ready() ? 0 : melting() ? words : 1, filter: sharp() || !melting() ? "none" : `blur(${WORDS_BLUR}px)`, transitionProperty: "filter", transitionTimingFunction: "ease-out", transitionDuration: leaving() ? SHRINK_MS / 2 : WORDS_MS, transitionDelay: leaving() ? 0 : WORDS_AFTER_MS, transform: [{ scale: settle }], transformOrigin: "top", pointerEvents: leaving() ? "none" : "auto" }}>
       <FloatingSurface
         preset="popover"
         bare={growsAsGlass()}
