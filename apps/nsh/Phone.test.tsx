@@ -114,7 +114,7 @@ test("the model picker opens as a sheet", async () => {
   await app.waitFor("model-picker-browser");
 });
 
-test("settings open as a sheet and each section as its own page", async () => {
+test("settings open as a sheet and each primary section as its own page", async () => {
   const app = await phone();
   await app.press("phone-drawer-btn");
   await app.waitFor("open-settings-btn");
@@ -129,6 +129,16 @@ test("settings open as a sheet and each section as its own page", async () => {
     await app.waitUntil(() => app.count(`phone-settings-${id}`) === 0);
   }
   await app.waitFor("phone-settings");
+  await app.press("phone-settings-done");
+  await app.waitUntil(() => app.count("phone-settings") === 0);
+});
+
+test("settings advanced section opens each sub-section as its own page", async () => {
+  const app = await phone();
+  await app.press("phone-drawer-btn");
+  await app.waitFor("open-settings-btn");
+  await app.press("open-settings-btn");
+  await app.waitFor("phone-settings");
   await app.press("settings-nav-advanced");
   await app.waitFor("phone-settings-advanced");
   await app.waitUntil(() => app.count("phone-settings") === 0);
@@ -140,6 +150,7 @@ test("settings open as a sheet and each section as its own page", async () => {
   }
   await app.press("phone-back");
   await app.waitUntil(() => app.count("phone-settings-advanced") === 0);
+  await app.waitFor("phone-settings");
   await app.press("phone-settings-done");
   await app.waitUntil(() => app.count("phone-settings") === 0);
 });
