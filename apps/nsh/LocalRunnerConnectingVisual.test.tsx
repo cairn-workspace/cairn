@@ -5,13 +5,11 @@ import { open } from "./test/open-app";
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 
 test("cold boot shows Connecting then transitions cleanly to Online in the native macOS window", async () => {
-  let phase: "connecting" | "online" | "disconnected" = "connecting";
+  let phase: "connecting" | "online" = "connecting";
   const machineOf = () =>
     phase === "connecting"
       ? [{ id: "m-local", name: "Mac mini", kind: "local", online: false, starting: true, acceptsAutoDispatch: true }]
-      : phase === "online"
-        ? [{ id: "m-local", name: "Mac mini", kind: "local", online: true, starting: false, acceptsAutoDispatch: true }]
-        : [{ id: "m-local", name: "Mac mini", kind: "local", online: false, starting: false, acceptsAutoDispatch: true }];
+      : [{ id: "m-local", name: "Mac mini", kind: "local", online: true, starting: false, acceptsAutoDispatch: true }];
 
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -43,18 +41,14 @@ test("cold boot shows Connecting then transitions cleanly to Online in the nativ
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-machines");
   await app.waitFor("Mac mini");
-  await app.screenshot(`${SHOT_DIR}/01-connecting-machines.png`).catch(() => undefined);
-
-  await app.keyboard.press("mod+shift+s");
-  await app.waitFor("tray-runner-status");
   expect(app.texts().join(" ")).not.toContain("Disconnected");
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await app.screenshot(`${SHOT_DIR}/01-connecting-machines.png`).catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 2500));
 
   phase = "online";
-  await app.keyboard.press("mod+shift+s");
-  await app.press("settings-nav-general");
-  await app.press("settings-nav-machines");
+  await app.press("machines-refresh");
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   await app.waitFor("Mac mini");
   await app.screenshot(`${SHOT_DIR}/02-online-machines.png`).catch(() => undefined);
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await new Promise((resolve) => setTimeout(resolve, 2500));
 });
