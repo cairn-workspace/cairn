@@ -23,11 +23,18 @@ import {
   resolveFollowupEpochRestartInTransaction,
 } from '../oar/oar-worker-dispatch.js';
 import {
+  currentManualSelectionSeq,
+  currentSettingDisableSeq,
+  noteAutomaticSwitchingDisabled,
+  noteManualAccountSelection,
   recordTurnAccountFailure,
   recordTurnAccountSwitchCommit,
   recordVendorRateLimitFailure,
   revalidateSwitchDestination,
 } from './account-circuit-breaker.js';
+
+export { noteManualAccountSelection };
+
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
@@ -76,27 +83,8 @@ interface PendingAutomaticAccountSwitch {
 }
 
 const pendingAutomaticSwitches = new Map<string, PendingAutomaticAccountSwitch>();
-const manualSelectionSeqByScope = new Map<string, number>();
-const settingDisableSeqByTeam = new Map<string, number>();
-
-function selectionScopeKey(teamId: string, machineId: string, vendor: AccountVendor): string {
-  return `${teamId}:${machineId}:${vendor}`;
-}
-
 function pendingSwitchKey(sessionId: string, runEpoch: number): string {
   return `${sessionId}:${runEpoch}`;
-}
-
-export function currentManualSelectionSeq(
-  teamId: string,
-  machineId: string,
-  vendor: AccountVendor,
-): number {
-  return manualSelectionSeqByScope.get(selectionScopeKey(teamId, machineId, vendor)) ?? 0;
-}
-
-export function currentSettingDisableSeq(teamId: string): number {
-  return settingDisableSeqByTeam.get(teamId) ?? 0;
 }
 
 function hasOtherAccountFor(
@@ -113,19 +101,10 @@ function hasOtherAccountFor(
 }
 
 /** Record an explicit owner active-account selection change so in-flight automatic switches abort. */
-export function noteManualAccountSelection(
-  teamId: string,
-  machineId: string,
-  vendor: AccountVendor,
-): void {
-  const key = selectionScopeKey(teamId, machineId, vendor);
-  manualSelectionSeqByScope.set(key, (manualSelectionSeqByScope.get(key) ?? 0) + 1);
-}
-
 /** Record an owner change to `automaticAccountSwitching` (Orca setting disable floor). */
 export function noteAutomaticAccountSwitchingChanged(teamId: string, enabled: boolean): void {
   if (!enabled) {
-    settingDisableSeqByTeam.set(teamId, (settingDisableSeqByTeam.get(teamId) ?? 0) + 1);
+    noteAutomaticSwitchingDisabled(teamId);
   }
 }
 

@@ -450,7 +450,10 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
                 machineId: fcMachineId,
               });
               if (picked !== null) {
-                expect(picked.paused).toBe(false);
+                if (picked.paused) {
+                  expect(picked.id).toBe(pool.activeAccountId);
+                  expect(healthySpares).toHaveLength(0);
+                }
                 expect(picked.state).toBe('signed-in');
                 const used = picked.usage?.windows[0]?.usedPercent ?? 0;
                 expect(used).toBeLessThan(100);

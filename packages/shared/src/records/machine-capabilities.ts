@@ -16,7 +16,6 @@ import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import {
   accountRoutingModeSchema,
   accountWeightSchema,
-  DEFAULT_ACCOUNT_WEIGHT,
   recommendedAccountWeightForPlan,
 } from './account-weight.js';
 import { osDistributionSchema, osVersionSchema, parseReportedOsIdentity } from './machine-os.js';
@@ -771,9 +770,9 @@ function mergeReportedAccountEntry(
   now: number,
 ): MachineAccountEntry {
   if (previous === undefined) return seedInitialAccountWeight(reported);
-  const preservedWeight = reported.weight ?? previous.weight ?? DEFAULT_ACCOUNT_WEIGHT;
+  const preservedWeight = reported.weight ?? previous.weight;
   if (reported.state === 'signed-out' || reported.state === 'expired') {
-    return { ...reported, weight: preservedWeight };
+    return preservedWeight !== undefined ? { ...reported, weight: preservedWeight } : reported;
   }
   const prevIdentity = previous.identity?.trim().toLowerCase() ?? '';
   const repIdentity = reported.identity?.trim().toLowerCase() ?? '';
@@ -791,7 +790,7 @@ function mergeReportedAccountEntry(
   } = reported;
   const merged: MachineAccountEntry = {
     ...base,
-    weight: preservedWeight,
+    ...(preservedWeight !== undefined ? { weight: preservedWeight } : {}),
     ...hold,
     ...(groupHolds !== undefined ? { groupHolds } : {}),
     ...(base.usage === undefined && previous.usage !== undefined && base.state !== 'suspended'

@@ -229,3 +229,35 @@ export function cleanupRemovedAccountRoutingState(input: {
   }
   return cleared;
 }
+
+const manualSelectionSeqByScope = new Map<string, number>();
+const settingDisableSeqByTeam = new Map<string, number>();
+
+function selectionScopeKey(teamId: string, machineId: string, vendor: AccountVendor): string {
+  return `${teamId}:${machineId}:${vendor}`;
+}
+
+export function currentManualSelectionSeq(
+  teamId: string,
+  machineId: string,
+  vendor: AccountVendor,
+): number {
+  return manualSelectionSeqByScope.get(selectionScopeKey(teamId, machineId, vendor)) ?? 0;
+}
+
+export function currentSettingDisableSeq(teamId: string): number {
+  return settingDisableSeqByTeam.get(teamId) ?? 0;
+}
+
+export function noteManualAccountSelection(
+  teamId: string,
+  machineId: string,
+  vendor: AccountVendor,
+): void {
+  const key = selectionScopeKey(teamId, machineId, vendor);
+  manualSelectionSeqByScope.set(key, (manualSelectionSeqByScope.get(key) ?? 0) + 1);
+}
+
+export function noteAutomaticSwitchingDisabled(teamId: string): void {
+  settingDisableSeqByTeam.set(teamId, (settingDisableSeqByTeam.get(teamId) ?? 0) + 1);
+}

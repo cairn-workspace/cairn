@@ -7,7 +7,7 @@ import {
 } from '@cairn/shared';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
-export const COORDINATOR_SOFT_THRESHOLD_PERCENT = 95;
+export const COORDINATOR_SOFT_THRESHOLD_PERCENT = 90;
 
 export type AccountRoutingRole = 'worker' | 'coordinator';
 

@@ -15,6 +15,8 @@ import {
   resolveNextRunnerVendorAccount,
 } from '../machines/runner-account-eligibility.js';
 import {
+  currentManualSelectionSeq,
+  currentSettingDisableSeq,
   recordTurnAccountFailure,
   recordTurnAccountSwitchCommit,
   recordVendorRateLimitFailure,
@@ -27,10 +29,6 @@ import {
   retireRunnerAccountOnQuota,
   writeCoordinatorAccountSwitchedNotice,
 } from '../providers/account-switch-effects.js';
-import {
-  currentManualSelectionSeq,
-  currentSettingDisableSeq,
-} from '../providers/automatic-account-switch.js';
 import { earliestResumeAt, localMachineRow } from './coordinator-account.js';
 
 export type CoordinatorQuotaSettlement =

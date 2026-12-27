@@ -185,12 +185,28 @@ export function chooseRunnerVendorAccount(
       !(excluded?.has(entry.id) ?? false) &&
       usable(entry, options.now, options.scope),
   );
+  const activeEntry =
+    vendorAccounts.activeAccountId !== null &&
+    !(excluded?.has(vendorAccounts.activeAccountId) ?? false)
+      ? list.find(
+          (entry) =>
+            entry.id === vendorAccounts.activeAccountId &&
+            usable(entry, options.now, options.scope),
+        )
+      : undefined;
   const preferred = unpausedUsable.filter((entry) =>
     hasQuotaToSpare(entry, options.now, options.scope, role),
   );
   const fallback = unpausedUsable.filter(
     (entry) => !hasQuotaToSpare(entry, options.now, options.scope, role),
   );
+  if (unpausedUsable.length === 0 && activeEntry !== undefined && activeEntry.paused) {
+    if (hasQuotaToSpare(activeEntry, options.now, options.scope, role)) {
+      preferred.push(activeEntry);
+    } else {
+      fallback.push(activeEntry);
+    }
+  }
 
   if (options.boundAccountId !== undefined && !(excluded?.has(options.boundAccountId) ?? false)) {
     const bound = list.find((entry) => entry.id === options.boundAccountId);
