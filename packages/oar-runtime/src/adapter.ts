@@ -296,10 +296,15 @@ export async function runOarWorkerSession(
   const ensurePump = (initialPending?: readonly StreamRecordInput[]): OarStreamRecordPump => {
     if (pump !== undefined) return pump;
     const owner = lifecycle;
+    const initialOarSeq = owner === undefined ? options.lifecycle?.initialNextOarSeq : undefined;
     pump = new OarStreamRecordPump({
       sessionId: input.sessionId,
       runEpoch: owner?.runEpoch ?? input.runEpoch,
-      ...(owner !== undefined ? { allocateOarSeq: () => owner.takeOarSeq() } : {}),
+      ...(owner !== undefined
+        ? { allocateOarSeq: () => owner.takeOarSeq() }
+        : initialOarSeq !== undefined
+          ? { initialOarSeq }
+          : {}),
       ...(initialPending !== undefined && initialPending.length > 0 ? { initialPending } : {}),
       append: (appendInput) =>
         options.append(appendInput).then((response) => {

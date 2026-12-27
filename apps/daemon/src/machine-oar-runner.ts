@@ -272,6 +272,7 @@ export async function connectOarMachineRunner(
     let additionalGitCreds: BoundGitCredentials[] = [];
     let repoLanding: RepoLandingTarget | null = null;
     let extraLandings: RepoLandingTarget[] = [];
+    let nextOarSeqAfterRunner: number | undefined;
     const gitReceiptPart = async (): Promise<OarStreamRecordPart> => {
       const landing = repoLanding;
       if (landing === null) throw new Error('git receipt requires a repo workspace');
@@ -377,7 +378,7 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          await appendAtNextOarSeq(ctx.append, {
+          const checkoutOarSeq = await appendAtNextOarSeq(ctx.append, {
             sessionId: event.sessionId,
             runEpoch: event.runEpoch,
             record: {
@@ -392,6 +393,7 @@ export async function connectOarMachineRunner(
               }),
             },
           });
+          nextOarSeqAfterRunner = Math.max(nextOarSeqAfterRunner ?? 0, checkoutOarSeq + 1);
           const extra = await prepareAdditionalWorkspaces({
             workspaces,
             workspacesRoot: options.paths.workspacesDir,
@@ -572,8 +574,21 @@ export async function connectOarMachineRunner(
         };
       }
       await preparing.flush();
+      const sessionCtx: typeof ctx =
+        nextOarSeqAfterRunner === undefined
+          ? observedCtx
+          : {
+              ...observedCtx,
+              lifecycle: {
+                ...observedCtx.lifecycle,
+                initialNextOarSeq: Math.max(
+                  observedCtx.lifecycle?.initialNextOarSeq ?? 0,
+                  nextOarSeqAfterRunner,
+                ),
+              },
+            };
       try {
-        return preparing.annotateResult(await innerRunSession(resolvedEvent, observedCtx));
+        return preparing.annotateResult(await innerRunSession(resolvedEvent, sessionCtx));
       } catch (error) {
         throw preparing.annotateError(error);
       }

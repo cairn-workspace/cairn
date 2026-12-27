@@ -108,6 +108,7 @@ export interface OarWorkerLifecycleAdapterOptions {
   readonly unackedSpoolFor?: (sessionId: string) => OarUnackedSpool;
   readonly persistedState?: WorkerPersistedState;
   readonly initialEpoch?: number;
+  readonly initialNextOarSeq?: number;
   readonly lastAckedGlobalSeq?: number;
   readonly unackedBuffer?: readonly OarBufferedRecord[];
   readonly initialState?: WorkerLifecycleState;
