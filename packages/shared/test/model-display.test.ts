@@ -141,3 +141,40 @@ describe('isFreeModelMetadata, isFreeModel, and stripFreeModelLabel', () => {
     expect(stripFreeModelLabel('Free')).toBe('Free');
   });
 });
+
+describe('CodeBuddy x0.00 credits free model metadata (#7721)', () => {
+  it('detects x0.00 credits and numeric 0 as free while keeping paid credits non-free', () => {
+    const freeFixture = {
+      description: 'x0.00 credits',
+      _meta: {
+        supportsImages: true,
+        supportsReasoning: true,
+        credits: 'x0.00 credits',
+        maxInputTokens: 960000,
+      },
+    };
+    const paidFixture = {
+      description: 'x0.03 credits',
+      _meta: {
+        supportsImages: true,
+        supportsReasoning: true,
+        credits: 'x0.03 credits',
+        maxInputTokens: 960000,
+      },
+    };
+    expect(isFreeModelMetadata(freeFixture)).toBe(true);
+    expect(isFreeModelMetadata({ description: '0 credits' })).toBe(true);
+    expect(isFreeModelMetadata({ description: 'Hy4.1 flash (x0.00 credits)' })).toBe(true);
+    expect(isFreeModelMetadata({ description: 'x 0.00 credits' })).toBe(true);
+    expect(isFreeModelMetadata({ description: '\t'.repeat(50_000) })).toBe(false);
+    expect(isFreeModelMetadata({ _meta: { credits: 0 } })).toBe(true);
+    expect(isFreeModelMetadata(paidFixture)).toBe(false);
+    expect(isFreeModelMetadata({ _meta: { credits: 0.03 } })).toBe(false);
+    expect(normalizeModelDisplayName('hy4.1-flash', 'Hy4.1 flash', freeFixture)).toBe(
+      'Hy4.1 flash Free',
+    );
+    expect(normalizeModelDisplayName('hy4.1-flash-paid', 'Hy4.1 flash', paidFixture)).toBe(
+      'Hy4.1 flash',
+    );
+  });
+});

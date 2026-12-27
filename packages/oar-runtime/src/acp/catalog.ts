@@ -30,6 +30,7 @@ export interface AcpCatalogConfigOption {
 export interface AcpCatalogModel {
   readonly id: string;
   readonly name: string;
+  readonly free?: boolean;
   readonly thinkingLevels?: readonly ThinkingLevel[];
   readonly thinkingDefault?: ThinkingLevel;
 }

@@ -140,6 +140,7 @@ export const acpReportedModelSchema = z
   .object({
     id: z.string().min(1).max(256),
     name: z.string().min(1).max(256),
+    free: z.boolean().optional(),
     thinkingLevels: z.array(thinkingLevelSchema).max(THINKING_LEVELS.length).optional(),
     thinkingDefault: thinkingLevelSchema.optional(),
   })

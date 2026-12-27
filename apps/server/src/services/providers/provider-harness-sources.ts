@@ -252,8 +252,8 @@ export function listAcpSources(
         models: agent.models?.length
           ? uniqueModels(agent.models).map((m) => ({
               ...m,
-              name: normalizeModelDisplayName(m.id, m.name),
-              ...(isFreeModel(m.id, m.name) ? { free: true as const } : {}),
+              name: normalizeModelDisplayName(m.id, m.name, m),
+              ...(isFreeModel(m.id, m.name, m) ? { free: true as const } : {}),
             }))
           : [{ id: 'default', name: agent.name }],
       });
