@@ -4,6 +4,16 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 
+async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, path: string) {
+  try {
+    await target.screenshot(path);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported")) throw err;
+  }
+}
+
+
 const now = Date.now();
 const MACHINES = [
   {
@@ -98,7 +108,7 @@ test("desktop displays closed, asleep, and connection_lost reasons with check hi
   await app.waitFor("chief-runner-offline");
   await app.waitFor("chief-runner-offline-hint");
 
-  await app.screenshot(`${SHOT_DIR}/01-desktop-runner-offline-notice.png`);
+  await maybeShoot(app, `${SHOT_DIR}/01-desktop-runner-offline-notice.png`);
 
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
@@ -112,5 +122,5 @@ test("desktop displays closed, asleep, and connection_lost reasons with check hi
   expect(app.shows("machine-offline-hint-m-closed")).toBe(false);
   expect(app.shows("machine-offline-hint-m-asleep")).toBe(false);
 
-  await app.window("settings").screenshot(`${SHOT_DIR}/02-desktop-machines-settings.png`);
+  await maybeShoot(app.window("settings"), `${SHOT_DIR}/02-desktop-machines-settings.png`);
 });
