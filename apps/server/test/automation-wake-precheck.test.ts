@@ -9,6 +9,8 @@ import {
   schedule,
   todo,
 } from '../src/db/schema.js';
+import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
+import { settleChiefActiveRun } from '../src/services/coordinator/coordinator-turns.js';
 import { admitAutomationTrigger } from '../src/services/schedules/automation-pipeline.js';
 import { createScheduleRunner } from '../src/services/schedules/scheduler-fire.js';
 import {
@@ -179,9 +181,12 @@ describe('deterministic automation_wake pre-check and live snapshot injection (#
     expect(inputs1[0]?.content ?? '').toContain('Deploy Check');
     expect(inputs1[0]?.content ?? '').toContain('mac-mini-qa');
 
+    if (inputs1[0] === undefined) throw new Error('missing coordinator input');
+    consumeCoordinatorInput(s.db, inputs1[0].id);
+    settleChiefActiveRun(s.db, 'thread-inject-1');
     const refreshed = s.db.select().from(schedule).where(eq(schedule.id, sched.id)).get();
     if (refreshed === undefined) throw new Error('missing schedule');
-    await runner.runSchedule(refreshed, Date.now() + 86_400_000);
+    await runner.runSchedule(refreshed, refreshed.nextRunAt ?? Date.now() + 86_400_000);
     expect(
       s.db
         .select()

@@ -2226,7 +2226,7 @@ describe('OAR Coordinator Supervisor', () => {
       .get()?.lastRunStepId;
     expect(firstStepId).not.toBeNull();
 
-    expect(fire(firstNextRunAt + dayMs)).toBe('busy-advanced');
+    expect(fire(firstNextRunAt + dayMs)).toBe('busy-wait');
 
     if (firstStepId === null || firstStepId === undefined)
       throw new Error('first schedule fire did not record its step');
@@ -2237,7 +2237,19 @@ describe('OAR Coordinator Supervisor', () => {
       .run();
     consumeCoordinatorInput(s.db, firstStepId);
 
-    expect(fire(firstNextRunAt + 2 * dayMs)).toBe('busy-advanced');
+    expect(
+      scheduleChiefThreadTurn(s.svc, {
+        scheduleId: created.id,
+        teamId: s.team.id,
+        threadId,
+        prompt: 'Check the bulletin every day.',
+        createdBy: s.user.id,
+        now: firstNextRunAt + 2 * dayMs,
+        expectedNextRunAt: firstNextRunAt + dayMs,
+        nextRunAt: firstNextRunAt + 3 * dayMs,
+        recurring: true,
+      }),
+    ).toBe('busy-wait');
     expect(
       s.db
         .select({ lastRunStepId: scheduleTable.lastRunStepId })

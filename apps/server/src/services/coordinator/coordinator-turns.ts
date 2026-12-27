@@ -17,6 +17,7 @@ import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { imTurnFinished } from '../im/runtime.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
+import { wakeDeferredChiefSchedules } from '../schedules/schedule-dispatch.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { includingArchived } from '../tasks/active-records.js';
 import { DEAD_TURN_MS } from '../tasks/dispatch-timeouts.js';
@@ -214,6 +215,7 @@ export function settleChiefActiveRun(db: Db, threadId: string): void {
       .set({ activeRun: null, updatedAt: nowMs() })
       .where(eq(chiefThread.id, threadId))
       .run();
+    wakeDeferredChiefSchedules(db, threadId);
     return;
   }
   // Strip the finished turn's stepId while keeping queued work visible until next claim.

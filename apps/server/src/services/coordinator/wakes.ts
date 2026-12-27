@@ -416,7 +416,7 @@ export interface ScheduleChiefTurnInput {
 export function scheduleChiefThreadTurn(
   deps: ChiefDeps,
   input: ScheduleChiefTurnInput,
-): 'fired' | 'busy-advanced' | 'busy-wait' | 'archived' | 'deleted' | 'skip' {
+): 'fired' | 'busy-wait' | 'archived' | 'deleted' | 'skip' {
   const outcome = deps.db.transaction(
     (tx) => {
       const txDeps: ChiefDeps = { ...deps, db: tx, machineHub: undefined };
@@ -454,7 +454,7 @@ export function scheduleChiefThreadTurn(
       }
       if (liveCoordinatorInputs(tx, threadRow.id).length > 0) {
         tx.update(schedule)
-          .set({ nextRunAt: input.recurring ? input.nextRunAt : input.now })
+          .set({ nextRunAt: input.now })
           .where(
             and(
               eq(schedule.id, input.scheduleId),
@@ -464,7 +464,7 @@ export function scheduleChiefThreadTurn(
             ),
           )
           .run();
-        return { kind: input.recurring ? ('busy-advanced' as const) : ('busy-wait' as const) };
+        return { kind: 'busy-wait' as const };
       }
       const stepId = newRecordId();
       const messageId = newRecordId();
