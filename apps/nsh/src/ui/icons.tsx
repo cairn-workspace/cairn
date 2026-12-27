@@ -510,12 +510,7 @@ export function SfSymbol(props: {
   color?: string;
 }) {
   const uri = () => systemSymbolTemplates()[props.name] ?? null;
-  const ink = () => {
-    if (props.color) return props.color;
-    const isDark = colorScheme() === "dark";
-    const useLightInk = props.inverted ? !isDark : isDark;
-    return useLightInk ? "#f5f5f7" : "#1d1d1f";
-  };
+  const ink = () => props.color ?? (props.inverted ? token("background") : token("foreground"));
   return (
     <>
       <If when={uri()}>{(src) => <Mark src={src()} style={{ width: props.size, height: props.size, tintColor: ink() }} />}</If>
