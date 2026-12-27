@@ -37,7 +37,7 @@ pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
 
 ## House rules
 
-- **English only.** Everything committed is English: code, docs, commit messages and pull request text. The exceptions are product UI strings, agent-facing prompt strings, fixtures that match the UI, and `README.zh.md`.
+- **English only.** Everything committed is English: code, docs, commit messages and pull request text. The exceptions are product UI strings, fixtures that match the UI, and `README.zh.md`.
 - **No comments by default.** Write code that reads without them. A comment may only explain an external quirk (a browser, platform or third-party bug) or document a public API. A comment that promises a later fix is not accepted; fix the code now.
 - **No skipped tests or loosened assertions** to get a change through.
 - Third-party GitHub Actions are pinned to a full commit SHA.
