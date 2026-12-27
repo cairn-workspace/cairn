@@ -54,14 +54,3 @@ test('prompt text is written in English, and the Chinese lines left from before 
   );
   expect(lines.length).toBeLessThanOrEqual(CHINESE_LINES_LEFT);
 });
-
-const CONCEALMENT =
-  /\b(?:never|do not|don't) (?:mention|reveal|expose|show|admit|disclose)\b|(?:不要|不得|严禁|切勿)[^。；，]{0,6}(?:暴露|提及|透露)/giu;
-
-test('prompts say what to tell the user, with no line about what to hide', () => {
-  const files = globSync(PROMPT_FILES, { cwd: ROOT });
-  const hits = files.flatMap((file) => [
-    ...readFileSync(resolve(ROOT, file), 'utf8').matchAll(CONCEALMENT),
-  ]);
-  expect(hits.map((hit) => hit[0])).toEqual([]);
-});

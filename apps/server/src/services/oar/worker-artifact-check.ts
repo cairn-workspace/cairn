@@ -432,6 +432,6 @@ export function formatWorkerArtifactCheckLines(result: ArtifactCheckResult): str
     `Attached files (${result.classified.length}): ${list}`,
     'Problems found:',
     ...result.findings.map((line) => `- ${line}`),
-    "What to do: if a wrong or unrelated file is already shown in the conversation, tell the user in plain words, in the user's language, what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. If the right file is still missing, ask for it with steer_task.",
+    "What to do: if a wrong or unrelated file is already shown in the conversation, tell the user in plain words, in the user's language, what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Speak of files by name and of the task by its link; this label and the IDs are for your tool calls. If the right file is still missing, ask for it with steer_task.",
   ];
 }
