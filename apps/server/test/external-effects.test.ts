@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { externalEffect } from '../src/db/schema.js';
 import {
-  cancelScopeEffects,
   claimEffect,
   createEffectRegistry,
   drainEffects,
@@ -430,14 +429,5 @@ describe('settleEffectRow and cancellation', () => {
     const settled = await settleEffectRow(s.db, registry, snap, staleNow);
     expect(settled.state).toBe('sending');
     expect(settled.claimFence).toBe(freshFence);
-  });
-
-  test('cancelScopeEffects cancels pending rows only', async () => {
-    const a = recordEffect(s.db, intent(effectDedupeKey('k', 'scope-a')));
-    const b = recordEffect(s.db, intent(effectDedupeKey('k', 'scope-b'), { scopeId: 'other' }));
-    const n = cancelScopeEffects(s.db, 'todo', 'todo-1');
-    expect(n).toBe(1);
-    expect(rowById(a.row.id).state).toBe('cancelled');
-    expect(rowById(b.row.id).state).toBe('pending');
   });
 });

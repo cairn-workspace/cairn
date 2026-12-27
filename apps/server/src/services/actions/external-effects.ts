@@ -406,26 +406,6 @@ export async function reconcileEffects(
   return tally;
 }
 
-export function cancelScopeEffects(
-  db: Db,
-  scopeKind: EffectScopeKind,
-  scopeId: string,
-  kind?: string,
-): number {
-  return db
-    .update(externalEffect)
-    .set({ state: 'cancelled', updatedAt: nowMs() })
-    .where(
-      and(
-        eq(externalEffect.state, 'pending'),
-        eq(externalEffect.scopeKind, scopeKind),
-        eq(externalEffect.scopeId, scopeId),
-        ...(kind === undefined ? [] : [eq(externalEffect.kind, kind)]),
-      ),
-    )
-    .run().changes;
-}
-
 export function effectRow(db: Db, id: string): EffectRow | undefined {
   return db.select().from(externalEffect).where(eq(externalEffect.id, id)).get();
 }
@@ -436,12 +416,4 @@ export function cancelPendingEffects(db: Db, where: SQLWrapper | undefined): num
     .set({ state: 'cancelled', updatedAt: nowMs() })
     .where(and(eq(externalEffect.state, 'pending'), where))
     .run().changes;
-}
-
-export function effectAttemptOutcome(
-  err: unknown,
-  attempts: number,
-  now: number,
-): EffectAttemptOutcome {
-  return settleSendError(err, attempts, now);
 }
