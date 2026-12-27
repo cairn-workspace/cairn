@@ -60,20 +60,20 @@ test("Settings General shows close-button behavior defaulting to minimize to tra
   await app.scroll("close-behavior-picker", 600);
   expect(app.shows("关闭窗口时")).toBe(true);
   expect(app.shows("最小化到托盘")).toBe(true);
-  await app.screenshot("dist/nsh-screenshots/pr-7687-close-behavior-01-tray-default.png").catch(() => undefined);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7687-close-behavior-01-tray-default.png").catch(() => undefined);
 
   await app.press("close-behavior-picker");
   expect(app.menu()?.map((entry) => entry.label)).toEqual(["最小化到托盘", "退出应用"]);
   await app.chooseMenuItem("退出应用");
   await app.waitUntil(() => app.storage()[STORAGE_KEYS.CLOSE_BEHAVIOR] === "quit");
   expect(app.shows("退出应用")).toBe(true);
-  await app.screenshot("dist/nsh-screenshots/pr-7687-close-behavior-02-quit-selected.png").catch(() => undefined);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7687-close-behavior-02-quit-selected.png").catch(() => undefined);
 });
 
 test("closing main window minimizes to tray by default and quits when persisted setting is quit", async () => {
   const trayApp = await openDesktopApp();
   await trayApp.waitFor("sidebar-collapse-btn");
-  await trayApp.window("main").close();
+  await trayApp.window("main").pressClose();
   expect(trayApp.quit()).toBe(false);
   expect(trayApp.windowIds()).not.toContain("main");
 
@@ -84,6 +84,6 @@ test("closing main window minimizes to tray by default and quits when persisted 
   await quitApp.press("settings-nav-general");
   await quitApp.waitFor("close-behavior-picker");
   expect(quitApp.shows("退出应用")).toBe(true);
-  await quitApp.window("main").close();
+  await quitApp.window("main").pressClose();
   expect(quitApp.quit()).toBe(true);
 });
