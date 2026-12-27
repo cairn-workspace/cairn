@@ -383,7 +383,7 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
         expect(readdirSync(xaiDir).filter((d) => d.startsWith('acct_'))).toEqual([]);
       }
 
-      // Account management routes (patch, order, move-sessions, active, delete) work on machineId='server'
+      // Account management routes (patch, order, active, delete) work on machineId='server'
       const orderRes = await s.app.request(
         `/api/teams/${s.team.id}/machines/server/accounts/codex/order`,
         {
@@ -393,16 +393,6 @@ describe('s127: server-host accounts for Coordinator pi runtime (codex, xai, cop
         },
       );
       expect(orderRes.status).toBe(200);
-
-      const moveRes = await s.app.request(
-        `/api/teams/${s.team.id}/machines/server/accounts/codex/move-sessions`,
-        {
-          method: 'POST',
-          headers: ownerHeaders(),
-          body: JSON.stringify({ sessionIds: ['sess-1'] }),
-        },
-      );
-      expect(moveRes.status).toBe(200);
 
       const patchRes = await s.app.request(
         `/api/teams/${s.team.id}/machines/server/accounts/codex/${accountId}`,

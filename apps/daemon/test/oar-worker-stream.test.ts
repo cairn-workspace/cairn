@@ -1222,9 +1222,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       onComputerClipboard: () => {
         handled.push('computer.clipboard');
       },
-      onCleanBrokenSymlinks: () => {
-        handled.push('machine.sync.clean_broken_symlinks');
-      },
       onAppStart: (event) => {
         handled.push(event.type);
       },
@@ -1453,9 +1450,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       'computer.clipboard': {
         type: 'computer.clipboard',
         text: 'hello',
-      },
-      'machine.sync.clean_broken_symlinks': {
-        type: 'machine.sync.clean_broken_symlinks',
       },
       'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
       'machine.worktrees.remove': {

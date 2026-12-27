@@ -960,39 +960,6 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     expect(readFileSync(canonicalPath, 'utf8')).toBe('# Team Canonical Rules v2\n');
   });
 
-  it('cleanBrokenSymlinks removes only dangling links inside harness roots while keeping valid links and regular files', async () => {
-    const mod = await import('../src/skills-mcp-sync.js');
-    const homeDir = mkdtempSync(join(tmpdir(), 'cairn-clean-broken-'));
-    mkdirSync(join(homeDir, '.agents', 'skills', 'real-skill'), { recursive: true });
-    writeFileSync(join(homeDir, '.agents', 'skills', 'real-skill', 'SKILL.md'), '# Real\n', 'utf8');
-    mkdirSync(join(homeDir, '.claude', 'skills'), { recursive: true });
-    symlinkSync(
-      join(homeDir, '.agents', 'skills', 'real-skill'),
-      join(homeDir, '.claude', 'skills', 'real-skill'),
-    );
-    symlinkSync('/nonexistent/missing-a', join(homeDir, '.claude', 'skills', 'broken-a'));
-    symlinkSync('/nonexistent/missing-b', join(homeDir, '.agents', 'skills', 'broken-b'));
-    symlinkSync('/nonexistent/missing-c', join(homeDir, '.claude', 'CLAUDE.md'));
-    symlinkSync('/nonexistent/external-untouched', join(homeDir, 'outside-dangling'));
-
-    const res = mod.cleanBrokenSymlinks({ homeDir, harnesses: ['claude'] });
-    expect(res.removed).toEqual([
-      '~/.agents/skills/broken-b',
-      '~/.claude/CLAUDE.md',
-      '~/.claude/skills/broken-a',
-    ]);
-    expect(res.remaining).toEqual([]);
-    expect(existsSync(join(homeDir, '.claude', 'skills', 'real-skill', 'SKILL.md'))).toBe(true);
-    let brokenRemoved = false;
-    try {
-      lstatSync(join(homeDir, '.claude', 'skills', 'broken-a'));
-    } catch {
-      brokenRemoved = true;
-    }
-    expect(brokenRemoved).toBe(true);
-    expect(lstatSync(join(homeDir, 'outside-dangling')).isSymbolicLink()).toBe(true);
-  });
-
   it('resolves Windows PATHEXT commands and avoids rewriting unchanged EPERM fallback files on repeated converge', async () => {
     const mod = await import('../src/skills-mcp-sync.js');
     const winBin = mkdtempSync(join(tmpdir(), 'cairn-win-bin-'));

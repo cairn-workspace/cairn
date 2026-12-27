@@ -79,7 +79,6 @@ export interface RunnerStreamHandlers {
     | 'onRunnerUpdate'
     | 'onRuntimeCheckUpdates'
     | 'onRuntimeReconcile'
-    | 'onCleanBrokenSymlinks'
     | 'onAcpAgentAdd'
     | 'onAcpAgentRemove'
     | 'onDesktopInstall'
@@ -504,9 +503,6 @@ export function createRunnerStreamHandlers(options: {
     },
     onRuntimeReconcile: async (event) => {
       options.presence.handleRuntimeReconcile(event.desiredHarnessVersions);
-    },
-    onCleanBrokenSymlinks: async () => {
-      await options.presence.handleCleanBrokenSymlinks();
     },
     onAcpAgentAdd: async (event) => {
       try {
