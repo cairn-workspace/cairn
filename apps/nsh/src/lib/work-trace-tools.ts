@@ -46,6 +46,12 @@ export function formatMcpServer(raw: string): string {
     .join(" ");
 }
 
+export function toolNameInApp(server: string, tool: string): string {
+  const app = server.split(/[_-]+/).filter(Boolean).join("_").toLowerCase();
+  const start = tool.slice(0, app.length + 1).replace(/-/g, "_").toLowerCase();
+  return app && start === `${app}_` ? tool.slice(app.length + 1) || tool : tool;
+}
+
 export function parseExternalMcpName(name: string): { server: string; tool: string } | null {
   const trimmed = name.trim();
   const connector = parseConnectorToolName(trimmed);
@@ -70,7 +76,7 @@ export interface DescribedTool {
 }
 
 export function describeMcpTool(server: string, toolName: string): DescribedTool {
-  return { title: `${formatMcpServer(server)} · ${toolName}`, icon: "plug" };
+  return { title: `${formatMcpServer(server)} · ${toolNameInApp(server, toolName)}`, icon: "plug" };
 }
 
 export function describeTool(name: string, input?: Record<string, unknown>): DescribedTool {

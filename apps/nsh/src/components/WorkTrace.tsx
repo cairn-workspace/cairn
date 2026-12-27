@@ -222,6 +222,11 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   };
   return (
     <StepExpandCard testID="work-tool-card">
+      <If when={Boolean(s().fullToolName)}>
+        <Text testID="work-tool-full-name" class="px-2 pt-0.5 font-mono text-[12px] text-muted-foreground/70" style={{ numberOfLines: 1 }}>
+          {s().fullToolName}
+        </Text>
+      </If>
       <If when={Boolean(input())}>
         <View class="group flex-row items-start gap-2 rounded-md bg-background/55 pl-3 pr-1.5 py-1.5">
           <View class="flex-1 min-w-0 py-0.5">

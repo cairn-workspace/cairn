@@ -505,6 +505,10 @@ test("resolveTraceLocale normalizes BCP-47 English locales and describeTool form
   expect(describeTool("mcp__github__create_issue")).toEqual({ title: "GitHub · create_issue", icon: "plug" });
   expect(describeTool("connector_linear__list_issues")).toEqual({ title: "Linear · list_issues", icon: "plug" });
   expect(describeTool("connector_google_calendar__list_events")).toEqual({ title: "Google Calendar · list_events", icon: "plug" });
+  expect(describeTool("mcp__github__github_create_pull_request").title).toBe("GitHub · create_pull_request");
+  expect(describeTool("connector_google_calendar__google-calendar-list-events").title).toBe("Google Calendar · list-events");
+  expect(describeTool("mcp__git__github_search").title).toBe("Git · github_search");
+  expect(describeTool("mcp__linear__linear_").title).toBe("Linear · linear_");
   expect(describeTool("connector__notion__search_pages")).toEqual({ title: "Notion · search_pages", icon: "plug" });
   expect(describeTool("mcp__google_drive__search_files")).toEqual({ title: "Google Drive · search_files", icon: "plug" });
   expect(describeTool("mcp__cairn__dispatch_task")).toEqual({ tool: "dispatchTask", title: "Dispatch Worker", icon: "git-branch" });
