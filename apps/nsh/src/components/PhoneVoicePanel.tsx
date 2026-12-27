@@ -7,9 +7,8 @@ import { pickAndUploadFiles } from "../store/app-store";
 import { GlassFill } from "../ui/glass-fill";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
-import { glassOverPage, PHONE_HIG_DARK, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { FILL, glassOverPage, PHONE_HIG_DARK, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 
-const SEND_DARK_FILL = "#3A3A3C";
 const SEND_DARK_BORDER = "rgba(255,255,255,0.22)";
 
 export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }) {
@@ -41,7 +40,7 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
         borderWidth: 0.5,
         borderColor: hairline(),
       }}
-      class={`w-full overflow-hidden border border-border bg-card p-3 gap-2.5 ${surfaceShellClass("composer")}`}
+      class={`w-full border border-border bg-card p-3 gap-2.5 ${surfaceShellClass("composer")}`}
     >
       <GlassFill corner={24} />
 
@@ -61,16 +60,16 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
             accessibilityLabel={t("voiceControls.cancelLabel")}
             onPress={props.voice.cancel}
             style={{
-              ...SURFACE_PRESETS.capsule,
               width: 44,
               height: 44,
+              borderRadius: 999,
+              borderCurve: "continuous",
               backgroundColor: elevatedBg(),
               borderWidth: 0.5,
               borderColor: hairline(),
             }}
-            class={`group shrink-0 items-center justify-center bg-muted active:opacity-75 ${surfaceShellClass("capsule")}`}
+            class={`shrink-0 items-center justify-center bg-muted ${FILL.idle} active:bg-foreground/[0.14]`}
           >
-            <GlassFill corner={999} pressable />
             <Icon name="close" size={16} tone="muted" />
           </Button>
         </View>
@@ -108,16 +107,16 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           accessibilityLabel={t("voiceControls.attachLabel")}
           onPress={() => void pickAndUploadFiles()}
           style={{
-            ...SURFACE_PRESETS.capsule,
             width: 44,
             height: 44,
+            borderRadius: 999,
+            borderCurve: "continuous",
             backgroundColor: elevatedBg(),
             borderWidth: 0.5,
             borderColor: hairline(),
           }}
-          class={`group shrink-0 items-center justify-center bg-muted active:opacity-75 ${surfaceShellClass("capsule")}`}
+          class={`shrink-0 items-center justify-center bg-muted ${FILL.idle} active:bg-foreground/[0.14]`}
         >
-          <GlassFill corner={999} pressable />
           <Icon name="plus" size={18} tone="fg" />
         </Button>
 
@@ -127,15 +126,15 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           disabled={finishing()}
           onPress={props.voice.finish}
           style={{
-            ...SURFACE_PRESETS.capsule,
             height: 44,
+            borderRadius: 999,
+            borderCurve: "continuous",
             backgroundColor: elevatedBg(),
             borderWidth: 0.5,
             borderColor: hairline(),
           }}
-          class={`group min-w-0 flex-1 flex-row items-center justify-center gap-2 bg-muted px-4 active:opacity-80 ${surfaceShellClass("capsule")}`}
+          class={`min-w-0 flex-1 flex-row items-center justify-center gap-2 bg-muted px-4 ${FILL.idle} active:bg-foreground/[0.14]`}
         >
-          <GlassFill corner={999} pressable />
           <If when={finishing()} else={<Icon name="check" size={16} tone="fg" />}>
             <Spinner size={15} />
           </If>
@@ -150,16 +149,16 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           disabled={finishing()}
           onPress={props.onSend}
           style={{
-            ...SURFACE_PRESETS.capsule,
             width: 44,
             height: 44,
-            backgroundColor: dark() ? SEND_DARK_FILL : undefined,
+            borderRadius: 999,
+            borderCurve: "continuous",
+            backgroundColor: elevatedBg(),
             borderWidth: 0.5,
             borderColor: dark() ? SEND_DARK_BORDER : hairline(),
           }}
-          class={`group shrink-0 items-center justify-center bg-foreground/[0.12] active:opacity-80 ${surfaceShellClass("capsule")}`}
+          class="shrink-0 items-center justify-center bg-foreground/[0.12] active:bg-foreground/[0.18]"
         >
-          <GlassFill corner={999} pressable />
           <Icon name="arrow-up" size={18} tone="fg" />
         </Button>
       </View>
