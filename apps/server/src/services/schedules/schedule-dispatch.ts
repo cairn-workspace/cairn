@@ -57,6 +57,28 @@ export function clearScheduleDueEvent(db: Db, id: string): void {
     .run();
 }
 
+export function wakeDeferredChiefSchedules(db: Db, threadId: string): void {
+  const now = nowMs();
+  const waiting = db
+    .select({ id: schedule.id })
+    .from(schedule)
+    .where(
+      and(
+        eq(schedule.chiefThreadId, threadId),
+        eq(schedule.enabled, true),
+        isNull(schedule.pausedReason),
+        isNotNull(schedule.nextRunAt),
+        lte(schedule.nextRunAt, now),
+      ),
+    )
+    .all();
+  if (waiting.length === 0) return;
+  for (const row of waiting) {
+    clearScheduleDueEvent(db, row.id);
+  }
+  notifyScheduleClock(db);
+}
+
 export function clearManualTriggerKey(
   deps: ScheduleDeps,
   id: string,
