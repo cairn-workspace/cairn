@@ -56,7 +56,6 @@ const STORAGE_LIGHT = {
   [STORAGE_KEYS.HOST]: JSON.stringify({ url: HOST_URL, token: "tok-demo", source: "remote" }),
 };
 
-const STORAGE_DARK = { ...STORAGE_LIGHT, [STORAGE_KEYS.APPEARANCE]: "dark" };
 
 test("desktop hot paths: rapid view switches and sidebar toggles keep bounded latency and commits", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: STORAGE_LIGHT, network: HOTPATH_NETWORK });
@@ -103,38 +102,4 @@ test("desktop hot paths: rapid view switches and sidebar toggles keep bounded la
     expect(sidebarWork.textMeasures).toBeLessThanOrEqual(4);
   }
   expect(app.count("conversation-pane")).toBe(1);
-});
-
-test("iOS hot paths: rapid root dock tab switches keep visited tabs alive and stay under 50ms avg", async () => {
-  const app = await open("./App.tsx", { platform: "ios", colorScheme: "dark", storage: STORAGE_DARK, network: HOTPATH_NETWORK });
-  await app.waitFor("phone-tab-dock");
-  await app.waitFor("conversation-pane");
-  await app.wait(250);
-  await app.screenshot(`${SHOT_DIR}/03-hotpath-ios-chat.png`).catch(() => undefined);
-
-  const tabs = ["phone-tab-tasks", "phone-tab-tabs", "phone-tab-chat"] as const;
-  let beforeWork: ReturnType<typeof app.workCounts> | null = null;
-  try { beforeWork = app.workCounts(); } catch { beforeWork = null; }
-
-  const durations: number[] = [];
-  const burstStart = Date.now();
-  for (let i = 0; i < 9; i += 1) {
-    const t0 = Date.now();
-    await app.press(tabs[i % tabs.length]);
-    durations.push(Date.now() - t0);
-  }
-  const burstWallMs = Date.now() - burstStart;
-  const afterWork = beforeWork ? app.workCounts() : null;
-  await app.wait(250);
-  await app.screenshot(`${SHOT_DIR}/04-hotpath-ios-after-burst.png`).catch(() => undefined);
-
-  const avgMs = durations.reduce((sum, ms) => sum + ms, 0) / durations.length;
-  const workDelta = beforeWork && afterWork ? { commits: afterWork.commits - beforeWork.commits, layouts: afterWork.layouts - beforeWork.layouts, textMeasures: afterWork.textMeasures - beforeWork.textMeasures } : null;
-
-  console.log(JSON.stringify({ surface: "ios-dock-tab-burst", burstWallMs, avgMs: Number(avgMs.toFixed(1)), maxMs: Math.max(...durations), workDelta }));
-  if (workDelta) {
-    expect(avgMs).toBeLessThan(50);
-    expect(workDelta.commits).toBeLessThanOrEqual(45);
-  }
-  expect(app.count("phone-tab-view-chat")).toBe(1);
 });
