@@ -12,13 +12,7 @@ import {
   MANUAL_TRIGGER_KEY_PREFIX,
 } from './automation-pipeline.js';
 
-import {
-  computeNextRunAt,
-  isRecurring,
-  type ScheduleDeps,
-  type ScheduledStepRef,
-  type ScheduleRow,
-} from './schedule-cadence.js';
+import type { ScheduleDeps, ScheduledStepRef, ScheduleRow } from './schedule-cadence.js';
 
 export function dueSchedules(deps: ScheduleDeps, nowMsValue: number): ScheduleRow[] {
   return deps.db
@@ -162,35 +156,6 @@ export function pauseTodoSchedule(deps: ScheduleDeps, todoId: string, reason: st
     .where(eq(schedule.todoId, todoId))
     .run();
   notifyScheduleClock(deps.db, deps);
-}
-
-export const MISSED_RUN_WINDOW_MS = 12 * 60 * 60_000;
-
-export function applyMissedRunWindow(deps: ScheduleDeps, row: ScheduleRow, now: number): boolean {
-  if (row.nextRunAt === null) return false;
-  const armedAt = Math.max(row.nextRunAt, row.createdAt ?? row.nextRunAt);
-  if (now - armedAt <= (row.missedRunWindowMs ?? MISSED_RUN_WINDOW_MS)) return false;
-  let nextRunAt: number | null = null;
-  if (isRecurring(row.kind)) {
-    try {
-      nextRunAt = computeNextRunAt(row.kind, row.at, row.tz, now, row.cron);
-    } catch (err) {
-      pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
-      return true;
-    }
-  }
-  deps.db
-    .update(schedule)
-    .set({
-      lastRunStatus: 'skipped',
-      lastRunError: 'missed the run window',
-      retryNotBefore: null,
-    })
-    .where(eq(schedule.id, row.id))
-    .run();
-  clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
-  updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
-  return true;
 }
 
 export function dispatchEventScheduleClaims(

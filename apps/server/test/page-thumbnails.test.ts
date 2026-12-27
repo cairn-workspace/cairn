@@ -4,9 +4,16 @@ import { join } from 'node:path';
 import { PAGE_CAPTURE_REQUEST, PAGE_CAPTURE_RESULT } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { attachment } from '../src/db/schema.js';
-import { sweepAttachments } from '../src/services/conversations/attachment-gc.js';
+import { sweepAttachmentBatches } from '../src/services/conversations/attachment-gc.js';
 import { capturePageOver } from '../src/services/conversations/page-thumbnails.js';
 import { bootServer } from './helpers.js';
+
+function sweepAttachments(deps: Parameters<typeof sweepAttachmentBatches>[0], now?: number) {
+  const batches = sweepAttachmentBatches(deps, now);
+  let result = batches.next();
+  while (!result.done) result = batches.next();
+  return result.value;
+}
 
 const PAGE = '<h1>Costly benchmark</h1>';
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);

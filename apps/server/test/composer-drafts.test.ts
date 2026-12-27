@@ -11,7 +11,7 @@ import {
 import { newRecordId } from '../src/lib/ids.js';
 import {
   ATTACHMENT_ORPHAN_GRACE_MS,
-  sweepAttachments,
+  sweepAttachmentBatches,
 } from '../src/services/conversations/attachment-gc.js';
 import {
   COMPOSER_DRAFT_IDLE_TTL_MS,
@@ -19,6 +19,13 @@ import {
   sweepIdleComposerDrafts,
 } from '../src/services/conversations/composer-drafts.js';
 import { bootServer, req, type TestServer } from './helpers.js';
+
+function sweepAttachments(deps: Parameters<typeof sweepAttachmentBatches>[0], now?: number) {
+  const batches = sweepAttachmentBatches(deps, now);
+  let result = batches.next();
+  while (!result.done) result = batches.next();
+  return result.value;
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 const TOKEN = 'cairn-test-token-0123456789abcdef';

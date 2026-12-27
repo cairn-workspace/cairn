@@ -65,16 +65,6 @@ export function teamAttachmentBytes(db: Db, teamId: string): number {
   return total;
 }
 
-export function sweepAttachments(
-  deps: { db: Db; attachmentsDir: string; logger: GcLogger },
-  now: number = nowMs(),
-): AttachmentGcStats {
-  const batches = sweepAttachmentBatches(deps, now);
-  let result = batches.next();
-  while (!result.done) result = batches.next();
-  return result.value;
-}
-
 export function* sweepAttachmentBatches(
   deps: { db: Db; attachmentsDir: string; logger: GcLogger },
   now: number = nowMs(),

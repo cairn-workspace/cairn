@@ -6,8 +6,6 @@ import { openDbWithHandle } from '../src/db/client.js';
 import { session, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import {
-  AUTODREAM_MIN_INTERVAL_MS,
-  AUTODREAM_MIN_NEW_SESSIONS,
   type AutoDreamConsolidationRunner,
   type AutoDreamRunnerContext,
   listAutoDreamSnapshots,
@@ -15,6 +13,10 @@ import {
 } from '../src/services/memory/memory-autodream.js';
 import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
 import { normalizeRelativeDates } from '../src/services/memory/memory-autodream-semantic.js';
+import {
+  AUTODREAM_MIN_INTERVAL_MS,
+  AUTODREAM_MIN_NEW_SESSIONS,
+} from '../src/services/memory/memory-autodream-state.js';
 import { memoryScopeRoot } from '../src/services/memory/memory-file-layout.js';
 import {
   MEMORY_REMOVED_FILE,

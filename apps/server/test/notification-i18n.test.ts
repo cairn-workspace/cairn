@@ -19,7 +19,6 @@ import { notificationDisplayText } from '../src/services/notifications/notificat
 import {
   type NotificationDeps,
   notifyNoMachine,
-  notifyQuotaWait,
   notifyScheduleRun,
   notifyTodo,
   notifyWatchdogFlag,
@@ -73,23 +72,14 @@ describe('server notice localization', () => {
       expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_stuck');
       expect(SERVER_NOTICE_REASONS).not.toContain('watchdog_gate_block');
 
-      const quota = notifyQuotaWait(deps, todo, {
-        kind: 'quota',
-        providerId: 'anthropic',
-        label: 'Anthropic',
-      });
-      expect(quota.snippet).toContain('out of quota');
-      expect(HAN.test(quota.snippet ?? '')).toBe(false);
-
       s.db.update(notification).set({ readAt: null }).run();
       await setLocale(s, 'zh');
-      const zh = notifyQuotaWait(deps, todo, {
-        kind: 'capacity',
-        providerId: 'anthropic',
-        label: 'Anthropic',
-      });
-      expect(zh.snippet).toContain('限流');
-      expect(zh.notice?.parts[0]?.reason).toBe('quota_wait_capacity');
+      const zh = notifyNoMachine(
+        deps,
+        todo,
+        serverNotice('no_machine_no_runner', { minutes: '12' }),
+      );
+      expect(zh.notice?.parts[0]?.reason).toBe('no_machine_no_runner');
       expect(HAN.test(notificationDisplayText(zh, 'zh').body)).toBe(true);
       expect(HAN.test(notificationDisplayText(zh, 'en').body)).toBe(false);
       expect(rowOf(s, todo.id)?.notice).not.toBeNull();
@@ -190,14 +180,14 @@ describe('server notice localization', () => {
       const todo = await sandbox(s);
       await setLocale(s, 'en');
       const deps = depsOf(s);
-      const quota = notifyQuotaWait(deps, todo, {
-        kind: 'quota',
-        providerId: 'anthropic',
-        label: 'Anthropic',
-      });
-      const display = notificationDisplayText(quota, 'en');
+      const notice = notifyNoMachine(
+        deps,
+        todo,
+        serverNotice('no_machine_no_runner', { minutes: '12' }),
+      );
+      const display = notificationDisplayText(notice, 'en');
       const payload = JSON.parse(
-        buildPushPayload('https://cairn.example', { ...display, tag: quota.id }),
+        buildPushPayload('https://cairn.example', { ...display, tag: notice.id }),
       ) as {
         notification: { title: string; body: string };
       };

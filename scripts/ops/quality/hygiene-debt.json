@@ -112,7 +112,6 @@
       "attachCoordinatorFile",
       "attachWorkerFile"
     ],
-    "apps/server/src/services/conversations/attachment-gc.ts": ["sweepAttachments"],
     "apps/server/src/services/coordinator/agent-settings-control-plane.ts": [
       "resolveCoordinatorRuntimeIdentity"
     ],
@@ -213,8 +212,7 @@
       "REFLEXION_ORIGIN_MARKER",
       "distillReflexionCandidate",
       "evaluateReflexionReplay",
-      "gateAndPromoteReflexion",
-      "recordLocalSkillUses"
+      "gateAndPromoteReflexion"
     ],
     "apps/server/src/services/integrations/skills-discovery.ts": ["discoverAgentSkills"],
     "apps/server/src/services/machines/machine-deps.ts": [
@@ -235,7 +233,6 @@
       "upsertChiefRow",
       "upsertMessage"
     ],
-    "apps/server/src/services/memory/memory-autodream.ts": ["maybeRunAutoDreamForTeam"],
     "apps/server/src/services/memory/memory-corrections.ts": ["executeMemoryToolForStep"],
     "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
     "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
@@ -257,7 +254,6 @@
     "apps/server/src/services/notifications/notifications.ts": [
       "clearDismissibleNotifications",
       "notifyNoMachine",
-      "notifyQuotaWait",
       "notifyWatchdogFlag"
     ],
     "apps/server/src/services/notifications/push.ts": [
@@ -308,16 +304,11 @@
     ],
     "apps/server/src/services/providers/top-models.ts": ["isTopModelMember"],
     "apps/server/src/services/schedules/schedule-cadence.ts": ["parseThreadCadence"],
-    "apps/server/src/services/schedules/schedule-dispatch.ts": [
-      "applyMissedRunWindow",
-      "updateNextRunAt"
-    ],
+    "apps/server/src/services/schedules/schedule-dispatch.ts": ["updateNextRunAt"],
     "apps/server/src/services/schedules/schedule-history.ts": ["recordScheduledDelivery"],
     "apps/server/src/services/schedules/schedules.ts": [
       "DISPATCH_CIRCUIT_BREAK_FAILURES",
-      "MISSED_RUN_WINDOW_MS",
       "SCHEDULE_FAILURE_RETRY_BACKOFF_MS",
-      "applyMissedRunWindow",
       "assertScheduleTargetActive",
       "cronExpressionFor",
       "parseThreadCadence",

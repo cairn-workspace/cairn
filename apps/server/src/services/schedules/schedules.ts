@@ -29,11 +29,9 @@ export {
 } from './schedule-crud.js';
 export {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
-  applyMissedRunWindow,
   clearManualTriggerKey,
   clearScheduleDueEvent,
   dueSchedules,
-  MISSED_RUN_WINDOW_MS,
   notifyScheduleClock,
   pauseSchedule,
   pauseTodoSchedule,

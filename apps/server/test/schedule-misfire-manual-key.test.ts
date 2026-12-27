@@ -4,10 +4,7 @@ import { automationRun, schedule as scheduleTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { applyMisfireCoalescing } from '../src/services/schedules/scheduler-fire.js';
-import {
-  applyMissedRunWindow,
-  MANUAL_TRIGGER_KEY_PREFIX,
-} from '../src/services/schedules/schedules.js';
+import { MANUAL_TRIGGER_KEY_PREFIX } from '../src/services/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,
@@ -77,18 +74,5 @@ describe('misfire coalescing clears stale manual trigger key (#5819)', () => {
       .all();
     expect(runs.at(-1)?.triggerKind).toBe('schedule');
     expect(runs.at(-1)?.status).toBe('skipped_precheck');
-  });
-
-  test('applyMissedRunWindow clears manual: lastTriggerKey on expired run', async () => {
-    const { s, sched } = await setupCronWithPrecheck();
-    expect((await req(s.app, 'POST', `/api/schedules/${sched.id}/run`)).status).toBe(200);
-    const armed = s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get()!;
-    expect(armed.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX)).toBe(true);
-    const expiredNow =
-      Math.max(armed.nextRunAt!, armed.createdAt ?? armed.nextRunAt!) + 13 * 60 * 60_000;
-    expect(applyMissedRunWindow(s.svc, armed, expiredNow)).toBe(true);
-    const after = s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get()!;
-    expect(after.lastRunStatus).toBe('skipped');
-    expect(after.lastTriggerKey).toBeNull();
   });
 });
