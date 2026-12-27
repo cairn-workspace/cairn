@@ -595,3 +595,29 @@ test('nsh.json declares an existing icon file for every packaged workflow target
     );
   }
 });
+
+test('every nsh workflow packaging Linux AppImage installs appimagetool (#7719)', () => {
+  const root = join(APP, '../..');
+  const workflowsDir = join(root, '.github/workflows');
+  const appimageWorkflows = [];
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const content = readFileSync(join(workflowsDir, name), 'utf8');
+    if (/nsh\s+package\s+apps\/nsh\b[^\n]*--format\s+appimage\b/.test(content)) {
+      appimageWorkflows.push({ name, content });
+    }
+  }
+  assert.ok(appimageWorkflows.length > 0, 'expected at least one nsh workflow packaging AppImage');
+  for (const { name, content } of appimageWorkflows) {
+    assert.match(
+      content,
+      /scripts\/release\/install-appimagetool\.mjs/,
+      `${name} packages Linux AppImage without running scripts/release/install-appimagetool.mjs`,
+    );
+    assert.match(
+      content,
+      /command -v appimagetool/,
+      `${name} packages Linux AppImage without verifying appimagetool is on PATH`,
+    );
+  }
+});
