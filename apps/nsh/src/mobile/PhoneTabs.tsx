@@ -44,15 +44,15 @@ export function PhoneTabs(props: { bottomInset?: number }) {
           { label: t("phone.closeTab"), onSelect: () => closeRightTab(tab.id) },
           ...(others.length > 0 ? [{ label: t("phone.closeOtherTabs"), onSelect: () => others.forEach((item) => closeRightTab(item.id)) }] : []),
           { type: "separator" },
-          { label: t("ui.taskMenu.openDetails"), onSelect: () => openTaskMenu(todo, undefined, { inTaskTab: true }) },
-        ]);
+          { label: t("ui.taskMenu.openDetails"), onSelect: () => openTaskMenu(todo) },
+        ], { x: 0, y: 0 });
         return;
       }
     }
     popupMenu([
       { label: t("phone.closeTab"), onSelect: () => closeRightTab(tab.id) },
       ...(others.length > 0 ? [{ label: t("phone.closeOtherTabs"), onSelect: () => others.forEach((item) => closeRightTab(item.id)) }] : []),
-    ]);
+    ], { x: 0, y: 0 });
   };
 
   return (
