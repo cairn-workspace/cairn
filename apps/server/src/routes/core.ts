@@ -778,7 +778,3 @@ export function createCoreRoutes(ctx: AppContext) {
 
   return new Hono().route('/', authRoutes).route('/', serverRoutes).route('/', teamCoreRoutes);
 }
-
-export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
-  app.route('/', createCoreRoutes(ctx));
-}

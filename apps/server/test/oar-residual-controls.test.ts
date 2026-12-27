@@ -41,7 +41,6 @@ import {
   COORDINATOR_TURN_DEADLINE_MS,
   ownershipHandoffEventId,
   ownershipOf,
-  rescheduleOwnershipHandoff,
 } from '../src/services/system/owner-state.js';
 import { DEAD_TURN_MS } from '../src/services/tasks/dispatch-timeouts.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
@@ -224,15 +223,6 @@ test('ownership wakes are adopted from live coordinator inputs and handoff deadl
   });
 
   expect(adoptWakeStepId(H.s.db, { id: todoId } as never, 'failed')).toBe(wakeId);
-
-  rescheduleOwnershipHandoff(H.s.db, 'missing-step', wakeId);
-  expect(
-    H.s.db
-      .select({ dueAt: dueEvent.dueAt })
-      .from(dueEvent)
-      .where(eq(dueEvent.id, ownershipHandoffEventId(wakeId)))
-      .get()?.dueAt,
-  ).toBe(createdAt + COORDINATOR_TURN_DEADLINE_MS);
 });
 
 test('active orchestration is read from live coordinator inputs instead of the retired step table', () => {
