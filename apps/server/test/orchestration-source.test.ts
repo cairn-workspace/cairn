@@ -226,7 +226,7 @@ describe('D entry surface: POST /todos/:id/orchestrate is the single start-task 
     const res = await req(s.app, 'POST', `/api/todos/${todoId}/orchestrate`);
     expect(res.status).toBe(201);
     const body = (await res.json()) as { message: { content: string } };
-    expect(body.message.content).toContain('上一轮执行失败');
+    expect(body.message.content).toContain('The last run failed');
   });
 
   test('D3 running / finished phases -> 409 (phase gate)', async () => {

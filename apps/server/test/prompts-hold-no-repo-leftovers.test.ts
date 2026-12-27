@@ -36,6 +36,8 @@ test('model-facing text names nothing that only exists in our own setup', () => 
 const PROMPT_FILES = [
   'packages/shared/src/prompts/**/*.ts',
   'packages/shared/src/protocol/prompt-protocol-markers.ts',
+  'packages/shared/src/records/issue-fence.ts',
+  'packages/shared/src/records/prompts.ts',
   'apps/server/src/prompts/**/*.ts',
   'apps/server/src/services/coordinator/wake-state.ts',
   'apps/server/src/services/coordinator/delivery-fact.ts',
@@ -43,7 +45,7 @@ const PROMPT_FILES = [
 ];
 
 const HAN = /\p{Script=Han}/u;
-const CHINESE_LINES_LEFT = 42;
+const CHINESE_LINES_LEFT = 16;
 
 test('prompt text is written in English, and the Chinese lines left from before only go down', () => {
   const files = globSync(PROMPT_FILES, { cwd: ROOT });

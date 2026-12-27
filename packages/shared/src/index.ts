@@ -15,7 +15,6 @@ export * from './attachment-token.js';
 export * from './attachment-types.js';
 export * from './automations.js';
 export * from './background-task.js';
-export * from './blocker-handoff.js';
 export * from './blocker-handoff-record.js';
 export * from './brand.js';
 export * from './brief-file.js';
