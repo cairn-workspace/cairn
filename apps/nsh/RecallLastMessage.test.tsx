@@ -19,10 +19,10 @@ const BOOTSTRAP = {
 };
 
 const INITIAL_MESSAGES = [
-  { id: "m1", role: "user", content: "First earlier question", createdAt: 1000 },
-  { id: "m2", role: "assistant", content: "Earlier reply from coordinator.", createdAt: 1500 },
-  { id: "m3", role: "user", content: "Check the deploy log before merging", createdAt: 2000 },
-  { id: "m4", role: "assistant", content: "Looking into the deploy log now.", createdAt: 2500 },
+  { id: "m1", role: "user", content: "First earlier question", createdAt: 1766820000000 },
+  { id: "m2", role: "assistant", content: "Earlier reply from coordinator.", createdAt: 1766820060000 },
+  { id: "m3", role: "user", content: "Check the deploy log before merging", createdAt: 1766820120000 },
+  { id: "m4", role: "assistant", content: "Looking into the deploy log now.", createdAt: 1766820180000 },
 ];
 
 const openRecallApp = async () => {
@@ -50,7 +50,6 @@ test("ArrowUp in an empty message box recalls the last sent message for editing"
   expect(app.value("composer-input")).toBe("");
   await app.screenshot(`${SHOT_DIR}/01-empty-before-up.png`).catch(() => undefined);
 
-  await app.press("composer-input");
   await app.keyboard.press("up");
   await app.waitUntil(() => app.value("composer-input") === "Check the deploy log before merging");
   await app.screenshot(`${SHOT_DIR}/02-recalled-after-up.png`).catch(() => undefined);
