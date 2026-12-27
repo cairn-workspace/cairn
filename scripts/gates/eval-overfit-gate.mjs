@@ -9,8 +9,6 @@ const ZERO_SHA_RE = /^0+$/;
 export const APPROVAL_LABEL = 'approved';
 
 const PROD_CODE_RE = /^(?:apps|packages)\/[^/]+\/src\//;
-const PROTECTED_EXAM_RE =
-  /^eval\/suites\/[^/]+\/(?:cases\.json|haystack\.ts|grader\.ts|runner\.ts|real-coordinator\.ts|real-cli-driver\.ts|schema\.ts)$/;
 const KEY_PROD_LEAK_RE =
   /^(?:apps\/server\/src\/services\/(?:memory|coordinator)\/|packages\/shared\/src\/prompts\/|apps\/server\/src\/prompts\/)/;
 const TEST_FILE_RE = /\.test\.[cm]?[jt]sx?$/;
@@ -37,7 +35,10 @@ export function isEvalCodePath(filePath) {
 }
 
 export function isProtectedExamPath(filePath) {
-  return PROTECTED_EXAM_RE.test(normalizePath(filePath));
+  const norm = normalizePath(filePath);
+  if (!norm.startsWith('eval/suites/') && !norm.startsWith('eval/harness/')) return false;
+  if (norm.endsWith('.md') || TEST_FILE_RE.test(norm)) return false;
+  return true;
 }
 
 export function isKeyProdLeakPath(filePath) {
