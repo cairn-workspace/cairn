@@ -355,6 +355,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev dpkg-dev
 
+      - name: Install appimagetool (sha256-verified)
+        run: node scripts/release/install-appimagetool.mjs --dest "$RUNNER_TEMP/appimagetool" >> "$GITHUB_PATH"
+
       - name: Cache nsh Rust build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -393,6 +396,10 @@ jobs:
           set -euo pipefail
           if ! command -v nsh >/dev/null 2>&1; then
             echo "::error::nsh CLI is missing after install-nsh.mjs"
+            exit 1
+          fi
+          if ! command -v appimagetool >/dev/null 2>&1; then
+            echo "::error::appimagetool is missing after install-appimagetool.mjs"
             exit 1
           fi
           PKG_OUT="dist/nsh-release/pkg"

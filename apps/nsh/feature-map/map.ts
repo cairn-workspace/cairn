@@ -321,6 +321,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/ProjectDetails.tsx", "src/components/ProjectRepositories.tsx", "src/components/ProjectIconPicker.tsx", "src/components/Memories.tsx"],
   },
   {
+    id: "project-delete", title: "设置 → 项目 → 删除确认", after: "settings-projects", window: "settings", enter: [{ press: "project-delete-permanent-p-old" }], shows: "project-delete-sheet",
+    use: "Confirms permanent deletion of an archived project; `project-delete-sheet-cancel` closes it and `project-delete-sheet-confirm` deletes.",
+    code: ["src/components/ProjectsSection.tsx"],
+  },
+  {
     id: "add-repository", title: "添加仓库", after: "project-page", window: "settings", enter: [{ press: "project-repo-add" }], shows: "add-repo-sheet",
     use: "A second GitHub repository for this project.", code: ["src/components/ProjectRepositories.tsx"],
   },

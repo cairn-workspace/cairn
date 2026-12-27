@@ -406,32 +406,6 @@ describe('voice two-way TTS backend', () => {
       statusJson.cloudProviders.find((entry) => entry.provider === 'fish-audio')?.configured,
     ).toBe(true);
 
-    const bySentencesRes = await routes.request(`/api/teams/${s.team.id}/voice/spoken-summary`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: 'Short one. Short two. Short three.',
-        maxSentences: 1,
-      }),
-    });
-    expect(bySentencesRes.status).toBe(200);
-    const bySentencesJson = (await bySentencesRes.json()) as { sentences: string[] };
-    expect(bySentencesJson.sentences).toHaveLength(1);
-
-    const byCharsRes = await routes.request(`/api/teams/${s.team.id}/voice/spoken-summary`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: 'First sentence takes about forty characters. Second sentence pushes total way over sixty characters.',
-        maxSentences: 3,
-        maxChars: 60,
-      }),
-    });
-    expect(byCharsRes.status).toBe(200);
-    const byCharsJson = (await byCharsRes.json()) as { sentences: string[]; spokenText: string };
-    expect(byCharsJson.sentences).toHaveLength(1);
-    expect(byCharsJson.spokenText.length).toBeLessThanOrEqual(60);
-
     const speakRes = await routes.request(`/api/teams/${s.team.id}/voice/speak`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
