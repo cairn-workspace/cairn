@@ -1,0 +1,42 @@
+name: cancel-destroyed-merge-group
+
+on:
+  merge_group:
+    types: [destroyed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cancel-mg-${{ github.event.merge_group.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel superseded merge_group runs for destroyed SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          SELF_RUN_ID: ${{ github.run_id }}
+          DESTROY_REASON: ${{ github.event.reason }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$HEAD_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "ignoring invalid or empty merge_group head_sha"
+            exit 0
+          fi
+          echo "merge_group destroyed: sha=$HEAD_SHA reason=${DESTROY_REASON:-unknown}"
+          run_ids=$(gh api --paginate "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&event=merge_group&per_page=100" \
+            | jq -r --arg self "$SELF_RUN_ID" '.workflow_runs[] | select((.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending") and ((.id | tostring) != $self)) | .id')
+          if [ -z "$run_ids" ]; then
+            echo "no active merge_group runs left for $HEAD_SHA"
+            exit 0
+          fi
+          for run_id in $run_ids; do
+            echo "cancelling superseded merge_group run $run_id (sha=$HEAD_SHA)"
+            gh api -X POST "repos/$REPO/actions/runs/$run_id/cancel" || true
+          done
