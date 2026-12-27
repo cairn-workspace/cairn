@@ -6,7 +6,6 @@ import { chromium } from '@playwright/test';
 
 const apps = resolve(dirname(fileURLToPath(import.meta.url)), '../../apps');
 const app = join(apps, 'nsh');
-const out = resolve(process.argv[2] ?? join(app, '.nsh/product-scene'));
 
 const STAND_INS = {
   'cairn/native':
@@ -17,65 +16,80 @@ const STAND_INS = {
 
 const CODE_FONT = `<style>@font-face{font-family:"Cairn Mono";src:url("/fonts/jetbrains-mono-var.woff2") format("woff2");font-weight:100 800}</style><script>document.fonts.load('12px "Cairn Mono"')</script>`;
 
-const work = mkdtempSync(join(apps, '.product-scene-'));
-try {
-  for (const part of ['src', 'assets', 'tokens.json'])
-    cpSync(join(app, part), join(work, part), { recursive: true });
-  const {
-    tailwind,
-    theme,
-    resolve: resolving,
-    version,
-  } = JSON.parse(readFileSync(join(app, 'nsh.json'), 'utf8'));
-  const alias = { ...resolving.alias };
-  for (const [module, source] of Object.entries(STAND_INS)) {
-    const file = `./stand-in-${module.replace('/', '-')}.ts`;
-    writeFileSync(join(work, file), source);
-    alias[module] = file;
-  }
-  writeFileSync(
-    join(work, 'nsh.json'),
-    JSON.stringify({
-      name: 'Cairn',
-      id: 'dev.cairn.scene',
-      version,
+export function buildProductScene(outDir = join(app, '.nsh/product-scene')) {
+  const out = resolve(outDir);
+  const work = mkdtempSync(join(apps, '.product-scene-'));
+  try {
+    for (const part of ['src', 'assets', 'tokens.json'])
+      cpSync(join(app, part), join(work, part), { recursive: true });
+    const {
+      tailwind,
       theme,
-      tailwind: {
-        ...tailwind,
-        fontFamily: { mono: 'ui-monospace, Cascadia Mono, Cairn Mono, monospace' },
-      },
-      resolve: { alias },
-    }),
-  );
-  cpSync(join(app, 'SceneApp.tsx'), join(work, 'App.tsx'));
-  const made = join(work, '.package');
-  execFileSync('nsh', ['package', '--target', 'web', '-o', made], { cwd: work, stdio: 'inherit' });
-  cpSync(join(made, 'Cairn'), out, {
-    recursive: true,
-    filter: (file) => !/\.(?:br|gz)$/.test(file),
-  });
-  const page = join(out, 'index.html');
-  writeFileSync(page, readFileSync(page, 'utf8').replace('</title>', `</title>\n${CODE_FONT}`));
-} finally {
-  rmSync(work, { recursive: true, force: true });
+      resolve: resolving,
+      version,
+    } = JSON.parse(readFileSync(join(app, 'nsh.json'), 'utf8'));
+    const alias = { ...resolving.alias };
+    for (const [module, source] of Object.entries(STAND_INS)) {
+      const file = `./stand-in-${module.replace('/', '-')}.ts`;
+      writeFileSync(join(work, file), source);
+      alias[module] = file;
+    }
+    writeFileSync(
+      join(work, 'nsh.json'),
+      JSON.stringify({
+        name: 'Cairn',
+        id: 'dev.cairn.scene',
+        version,
+        theme,
+        tailwind: {
+          ...tailwind,
+          fontFamily: { mono: 'ui-monospace, Cascadia Mono, Cairn Mono, monospace' },
+        },
+        resolve: { alias },
+      }),
+    );
+    cpSync(join(app, 'SceneApp.tsx'), join(work, 'App.tsx'));
+    const made = join(work, '.package');
+    execFileSync('nsh', ['package', '--target', 'web', '-o', made], {
+      cwd: work,
+      stdio: 'inherit',
+    });
+    cpSync(join(made, 'Cairn'), out, {
+      recursive: true,
+      filter: (file) => !/\.(?:br|gz)$/.test(file),
+    });
+    const page = join(out, 'index.html');
+    writeFileSync(page, readFileSync(page, 'utf8').replace('</title>', `</title>\n${CODE_FONT}`));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  return out;
 }
 
-const browser = await chromium.launch({ channel: process.env.CI ? 'chrome' : undefined });
-try {
-  const page = await browser.newPage();
-  await page.route('https://scene.test/**', (route) => {
-    const file = join(out, decodeURIComponent(new URL(route.request().url()).pathname));
-    return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
-  });
-  await page.goto('https://scene.test/index.html', { referer: 'https://scene.test/?lang=en' });
-  const status = page.locator('#status');
-  await page.waitForFunction(() => {
-    const shown = document.querySelector('#status');
-    return shown?.hidden || shown?.querySelector('button');
-  });
-  if (await status.isVisible())
-    throw new Error(`The homepage window does not open: ${await status.innerText()}`);
-  console.log('The homepage window opens');
-} finally {
-  await browser.close();
+export async function verifyProductScene(outDir) {
+  const out = resolve(outDir);
+  const browser = await chromium.launch({ channel: process.env.CI ? 'chrome' : undefined });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://scene.test/**', (route) => {
+      const file = join(out, decodeURIComponent(new URL(route.request().url()).pathname));
+      return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+    });
+    await page.goto('https://scene.test/index.html', { referer: 'https://scene.test/?lang=en' });
+    const status = page.locator('#status');
+    await page.waitForFunction(() => {
+      const shown = document.querySelector('#status');
+      return shown?.hidden || shown?.querySelector('button');
+    });
+    if (await status.isVisible())
+      throw new Error(`The homepage window does not open: ${await status.innerText()}`);
+    console.log('The homepage window opens');
+  } finally {
+    await browser.close();
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const out = buildProductScene(process.argv[2]);
+  await verifyProductScene(out);
 }
