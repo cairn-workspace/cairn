@@ -29,6 +29,7 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
+import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
@@ -261,6 +262,8 @@ function Workspace() {
   cleanup(unbindKeys);
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
 
+  const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
+
   return (
     <TooltipZoom.Provider value={appZoom}>
     <If when={hasNativeControls}>
@@ -270,19 +273,7 @@ function Workspace() {
       testID="workspace-root"
       class="flex-1"
       onLayout={(e) => rootSize.set(e.bounds.size)}
-      style={
-        appZoom() === 1
-          ? undefined
-          : {
-              position: "absolute",
-              top: 0,
-              left: 0,
-              width: `${100 / appZoom()}%`,
-              height: `${100 / appZoom()}%`,
-              transform: `scale(${appZoom()})`,
-              transformOrigin: "top left",
-            }
-      }
+      style={zoomSurfaceStyle(appZoom())}
     >
       <PopoverRoot>
       <If when={isPhone && needsPairing()}>
@@ -312,8 +303,8 @@ function Workspace() {
             <ResizablePanel
               visible={sidebarSlide.mounted()}
               size={sidebarWidth()}
-              minSize={232}
-              maxSize={380}
+              minSize={panelBounds().sidebarMin}
+              maxSize={panelBounds().sidebarMax}
               onResize={(e) => sidebarWidth.set(e.size)}
               style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
@@ -329,7 +320,7 @@ function Workspace() {
               </View>
             </ResizablePanel>
 
-            <ResizablePanel visible={!rightExpanded()} minSize={360} style={{ overflow: "visible" }}>
+            <ResizablePanel visible={!rightExpanded()} minSize={panelBounds().centerMin} style={{ overflow: "visible" }}>
               <View
                 class="flex-1"
                 style={{
@@ -344,8 +335,8 @@ function Workspace() {
             <ResizablePanel
               visible={rightSlide.mounted()}
               size={rightExpanded() ? undefined : rightWidth()}
-              minSize={280}
-              maxSize={rightExpanded() ? undefined : 680}
+              minSize={panelBounds().rightMin}
+              maxSize={rightExpanded() ? undefined : panelBounds().rightMax}
               onResize={(e) => {
                 if (!rightExpanded()) rightWidth.set(e.size);
               }}
@@ -592,7 +583,7 @@ function App() {
         title="Cairn"
         restoreBounds
         defaultSize={{ width: 1280, height: 820 }}
-        minSize={{ width: 920, height: 600 }}
+        minSize={MAIN_WINDOW_MIN_SIZE}
         backdrop={WINDOW_BACKDROP}
         titleBar={desktopWindowTitleBar(platform.os)}
       >

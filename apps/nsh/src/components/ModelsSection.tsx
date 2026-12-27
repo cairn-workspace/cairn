@@ -1,3 +1,4 @@
+import { modelsSplitLayout } from "../lib/window-layout";
 import { fieldWidth, isPhone } from "../lib/phone";
 import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -705,6 +706,8 @@ export function ModelsSection() {
   );
   const current = () => shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ?? shown()[0] ?? null;
   const canReorderProviders = () => !filter() && sources().length > 1;
+  const splitWidth = signal(0);
+  const splitLayout = () => modelsSplitLayout(splitWidth(), isPhone);
 
   return (
     <View class="gap-5">
@@ -714,8 +717,9 @@ export function ModelsSection() {
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
         <View
           testID="models-split-card"
-          class={`${isPhone ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
-          style={{ ...(isPhone ? {} : { height: 460 }), borderCurve: "continuous" }}
+          onLayout={(e) => splitWidth.set(e.bounds.size.width)}
+          class={`${splitLayout().stacked ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
+          style={{ ...(splitLayout().stacked ? {} : { height: 460 }), borderCurve: "continuous" }}
         >
           <If when={modelsCollectionState(sources().length) === "loading"}><ModelsLoadingRows /></If>
           <If when={modelsCollectionState(sources().length) === "empty"}>
@@ -751,7 +755,10 @@ export function ModelsSection() {
             </View>
           </If>
           <If when={sources().length > 0}>
-            <View class={`${isPhone ? "border-b-[0.5px]" : "w-[188px] border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}>
+            <View
+              style={splitLayout().stacked ? { maxHeight: 200 } : { width: splitLayout().providerListWidth }}
+              class={`${splitLayout().stacked ? "border-b-[0.5px]" : "border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}
+            >
               <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
                 <Each of={shown()} key={(s) => s.key}>
                   {(s) => (
