@@ -321,9 +321,11 @@ test("TaskThreadTab composer shows the worker model picker and switches the work
   await app.waitFor("task-thread-composer-bar");
   await app.waitFor("task-thread-model-picker");
   expect(app.shows("Claude Sonnet 4.6")).toBe(true);
+  await app.screenshot("dist/nsh-screenshots/task-thread-model-01-before-switch.png").catch(() => {});
 
   await app.press("task-thread-model-picker");
   await app.waitFor("task-thread-model-picker-browser");
+  await app.screenshot("dist/nsh-screenshots/task-thread-model-02-picker-open.png").catch(() => {});
   await app.press("model-provider-openai");
   await app.waitFor("model-option-gpt-5.4");
   await app.press("model-option-gpt-5.4");
@@ -332,4 +334,5 @@ test("TaskThreadTab composer shows the worker model picker and switches the work
   expect(String(switched[0]!.body)).toContain("gpt-5.4");
   expect(app.shows("GPT-5.4")).toBe(true);
   expect(app.shows("Claude Opus 4.6")).toBe(true);
+  await app.screenshot("dist/nsh-screenshots/task-thread-model-03-after-switch.png").catch(() => {});
 });
