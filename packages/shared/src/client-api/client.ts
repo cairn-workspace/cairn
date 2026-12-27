@@ -200,6 +200,9 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
       repos: <T = unknown>(opts?: { teamId?: string; q?: string }) =>
         call<T>('github.repos', opts ?? {}),
     },
+    search: {
+      query: <T = unknown>(q: string) => call<T>('search.query', { q }),
+    },
   };
 }
 
