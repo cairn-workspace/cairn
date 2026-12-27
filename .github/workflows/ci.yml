@@ -579,14 +579,22 @@ jobs:
         run: npm install -g @bytedance/doubao-cli
       - name: Windows managed Doubao runtime test
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        shell: pwsh
         env:
           CAIRN_WINDOWS_DOUBAO_CLI: '1'
-        run: pnpm --filter @cairn/oar-runtime exec vitest run test/doubao-managed-runtime.test.ts
+        run: |
+          Remove-Item Env:OAR_DOUBAO_BIN -ErrorAction SilentlyContinue
+          $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @cairn/oar-runtime exec vitest run test/doubao-managed-runtime.test.ts
       - name: Windows account login and import-replace tests
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        shell: pwsh
         env:
           CAIRN_WINDOWS_DOUBAO_CLI: '1'
-        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts
+        run: |
+          Remove-Item Env:OAR_DOUBAO_BIN -ErrorAction SilentlyContinue
+          $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts
 
   check:
     needs: [changes, verify-core, ops-tests, tla-tlc, cross-os, vitest-light, vitest-integration, pack-smoke, nsh-build, native-client]
