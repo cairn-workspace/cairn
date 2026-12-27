@@ -8,7 +8,6 @@ import {
   isTriggerKind,
   isValidTimezone,
   isWorkerSchedule,
-  parseThreadCadence,
   serverTimezone,
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   wallClockParts,
@@ -69,40 +68,7 @@ describe('schedule-cadence', () => {
     expect(nextHourly).toBe(anchorMs + 3_600_000);
   });
 
-  it('parses thread cadences and enforces worker minimum interval', () => {
-    expect(parseThreadCadence('in 5 minutes', anchorMs)).toEqual({
-      kind: 'once',
-      at: anchorMs + 5 * 60_000,
-    });
-    expect(parseThreadCadence('in 2 hours', anchorMs)).toEqual({
-      kind: 'once',
-      at: anchorMs + 2 * 3_600_000,
-    });
-    expect(parseThreadCadence('in 1 day', anchorMs)).toEqual({
-      kind: 'once',
-      at: anchorMs + 86_400_000,
-    });
-    expect(() => parseThreadCadence('in 10 seconds', anchorMs)).toThrow(
-      'worker schedules require an interval of at least 1 minute',
-    );
-    expect(parseThreadCadence('at 2026-06-15T15:00:00Z', anchorMs)).toEqual({
-      kind: 'once',
-      at: Date.UTC(2026, 5, 15, 15, 0, 0),
-    });
-    expect(() => parseThreadCadence('at 2026-06-15T14:00:00Z', anchorMs)).toThrow(
-      'invalid schedule timestamp: expected a future ISO timestamp',
-    );
-    expect(() => parseThreadCadence('at 2026-02-30T15:00:00Z', anchorMs)).toThrow(
-      'invalid schedule timestamp: expected a future ISO timestamp',
-    );
-    expect(parseThreadCadence('*/5 * * * *', anchorMs)).toEqual({
-      kind: 'cron',
-      cron: '*/5 * * * *',
-      at: null,
-    });
-    expect(() => parseThreadCadence('bad cadence', anchorMs)).toThrow(
-      'invalid schedule cadence: expected a delay, ISO timestamp or five-field cron',
-    );
+  it('enforces worker minimum interval', () => {
     expect(() =>
       assertWorkerScheduleInterval(
         { kind: 'once', at: anchorMs + 30_000, tz: 'UTC', cron: null },

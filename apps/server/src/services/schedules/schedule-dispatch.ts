@@ -116,11 +116,6 @@ export function repairStuckManualTriggerKeys(db: Db): number {
   return repaired;
 }
 
-export function updateNextRunAt(deps: ScheduleDeps, id: string, nextRunAt: number | null): void {
-  deps.db.update(schedule).set({ nextRunAt }).where(eq(schedule.id, id)).run();
-  notifyScheduleClock(deps.db, deps);
-}
-
 export function updateNextRunAtIfUnmoved(
   deps: ScheduleDeps,
   id: string,
