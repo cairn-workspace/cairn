@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { buildRestartPrompt, RESTART_FEEDBACK_MAX_CHARS } from '../src/records/prompts.js';
+import {
+  buildOrchestratePrompt,
+  buildRestartPrompt,
+  RESTART_FEEDBACK_MAX_CHARS,
+  withRetryLessons,
+} from '../src/records/prompts.js';
 
 describe('restart prompt', () => {
   test('short-feedback base shape unchanged (HEAD + original + TAIL)', () => {
@@ -32,6 +37,19 @@ describe('restart prompt', () => {
     expect(prompt).not.toContain('😀');
     expect(prompt).toContain('a'.repeat(3999));
   });
+});
+
+test('lessons follow the instruction, and without lessons the instruction stays as it is', () => {
+  expect(withRetryLessons('Fix the button', null)).toBe('Fix the button');
+  expect(withRetryLessons('Fix the button', '- run lint')).toBe('Fix the button\n\n- run lint');
+});
+
+test('a start request says whether the last run failed and which model the user chose', () => {
+  const todo = { id: 't1', seqNum: 3, spec: 'Fix the button' };
+  expect(buildOrchestratePrompt(todo)).toContain('Check the context');
+  expect(buildOrchestratePrompt(todo)).not.toContain('The last run failed');
+  expect(buildOrchestratePrompt({ ...todo, failed: true })).toContain('The last run failed');
+  expect(buildOrchestratePrompt({ ...todo, pinnedModel: 'pi/m1' })).toContain('Model: pi/m1 (');
 });
 
 describe('task decisions reach the agent through one renderer', () => {
