@@ -131,7 +131,7 @@ describe('Phase 5 Evolver loop invariants', () => {
 
     const issues = buildEvalBugIssues(map, { minCount: 1, model: 'doubao/test-model' });
     assert.equal(issues.length, 2);
-    assert.deepEqual(issues[0].labels, ['eval-bug', 'bug']);
+    assert.deepEqual(issues[0].labels, ['eval-bug']);
     assert.match(issues[0].title, /^\[eval-bug\] proactivity\/restraint: decision_mismatch/);
     assert.ok(issues[0].body.includes(`fingerprint=${fp0}`));
 
