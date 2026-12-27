@@ -556,51 +556,40 @@ test("consolidated archive_tasks restore and watch_url cancel keep undo wording 
     icon: "globe",
   });
 
+  const at = (globalSeq: number, payload: Record<string, unknown>) => ({
+    sessionId: "c",
+    runEpoch: 1,
+    oarSeq: globalSeq,
+    globalSeq,
+    at: globalSeq * 1000,
+    kind: "tool" as const,
+    payload,
+  });
   const trace = groupOarRecords([
-    {
-      globalSeq: 1,
-      kind: "tool",
-      createdAt: 1000,
-      payload: {
-        type: "tool_call",
-        callId: "c-restore",
-        name: "mcp__cairn__archive_tasks",
-        input: { todoIds: ["t1"], restore: true },
-      },
-    },
-    {
-      globalSeq: 2,
-      kind: "tool",
-      createdAt: 1100,
-      payload: {
-        type: "tool_result",
-        callId: "c-restore",
-        name: "mcp__cairn__archive_tasks",
-        output: { ok: true, unarchived: [{ id: "t1" }], missing: [] },
-      },
-    },
-    {
-      globalSeq: 3,
-      kind: "tool",
-      createdAt: 1200,
-      payload: {
-        type: "tool_call",
-        callId: "c-unwatch",
-        name: "mcp__cairn__watch_url",
-        input: { cancel: "watch-1" },
-      },
-    },
-    {
-      globalSeq: 4,
-      kind: "tool",
-      createdAt: 1300,
-      payload: {
-        type: "tool_result",
-        callId: "c-unwatch",
-        name: "mcp__cairn__watch_url",
-        output: { id: "watch-1", cancelled: true },
-      },
-    },
+    at(1, {
+      type: "tool_call",
+      callId: "c-restore",
+      name: "mcp__cairn__archive_tasks",
+      input: { todoIds: ["t1"], restore: true },
+    }),
+    at(2, {
+      type: "tool_result",
+      callId: "c-restore",
+      name: "mcp__cairn__archive_tasks",
+      output: { ok: true, unarchived: [{ id: "t1" }], missing: [] },
+    }),
+    at(3, {
+      type: "tool_call",
+      callId: "c-unwatch",
+      name: "mcp__cairn__watch_url",
+      input: { cancel: "watch-1" },
+    }),
+    at(4, {
+      type: "tool_result",
+      callId: "c-unwatch",
+      name: "mcp__cairn__watch_url",
+      output: { id: "watch-1", cancelled: true },
+    }),
   ]);
   const steps = trace.find((item) => item.kind === "work")?.steps ?? [];
   expect(steps.map((step) => ({ tool: step.tool, title: step.title }))).toEqual([
