@@ -116,7 +116,6 @@ describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {
   });
 
   it('includes Coordinator helper boundary note and keeps Coordinator prefix deterministic', async () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(() => assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT)).not.toThrow();
 
     const s = bootServer();

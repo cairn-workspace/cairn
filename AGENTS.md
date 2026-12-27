@@ -13,7 +13,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | `apps/server/` | `apps/server/AGENTS.md` |
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the OAR adapter seam: `scripts/gates/oar-boundary-gate.mjs`) |
 | `apps/nsh/` | `apps/nsh/AGENTS.md`; page map: `node scripts/testing/nsh-feature-map.mjs list` |
-| Model prompt text | It lives only in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; a PR touching them needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
+| Model prompt text | `docs/ops/prompts.md` (how to write, measure and grow it). It lives only in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; a PR touching them needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | Verifying changes (TLA+, red-first gates, CLI-only backend, native `apps/nsh`) | `docs/ops/verification-3-layer.md` |

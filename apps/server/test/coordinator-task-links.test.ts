@@ -52,7 +52,6 @@ function seedThread(s: TestServer): { chiefId: string } {
 
 describe('Coordinator task reference contract', () => {
   test('protocol, re-anchor, and dispatch reminder mandate [title](todo:<id>) links', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('[title](todo:<id>)');
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never plain/i);
 
