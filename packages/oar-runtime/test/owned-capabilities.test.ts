@@ -3,7 +3,6 @@ import type { AcpStreamRecordPart } from '../src/acp/translate.js';
 import { acpClientRequestHandler } from '../src/acp/wire-helpers.js';
 import { OAR_HARNESS_RUNTIME_IDS, resolveOarHarnessRuntime } from '../src/harness-registry.js';
 import {
-  ACP_ADAPTER_CAPABILITIES,
   CAIRN_OWNED_CAPABILITIES,
   declareAdapterCapabilities,
   type OwnedCapabilityStep,
@@ -11,6 +10,7 @@ import {
   ownedDisallowedToolsForRuntime,
   resolveOwnedCapabilityPolicy,
 } from '../src/owned-capabilities.js';
+import { ACP_ADAPTER_CAPABILITIES } from '../src/session-options.js';
 import { evaluateWorkerActionSafety } from '../src/worker-safety.js';
 
 const VALID_STEPS = new Set<OwnedCapabilityStep>([

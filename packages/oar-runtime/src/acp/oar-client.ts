@@ -40,7 +40,7 @@ interface AcpHeldInput extends HeldInput {
   readonly images?: readonly LoadedImage[];
 }
 
-import { ACP_REFUSED_SESSION_OPTIONS } from '../owned-capabilities.js';
+import { ACP_REFUSED_SESSION_OPTIONS } from '../session-options.js';
 
 export { ACP_REFUSED_SESSION_OPTIONS };
 
