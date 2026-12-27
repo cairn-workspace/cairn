@@ -44,6 +44,18 @@ const sse = (): StubResponse => ({
   open: true,
 });
 
+async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, name: string) {
+  try {
+    const picture = await target.screenshot(`dist/nsh-screenshots/${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported")) {
+      throw err;
+    }
+  }
+}
+
 const COORD_MESSAGES = [
   say("m1", "user", "把登录跳转修复并补上回归测试。", 1_790_000_001_000, "user"),
   say("m2", "assistant", "已经交给后台任务处理，有进展我再同步。", 1_790_000_002_000),
@@ -136,6 +148,7 @@ test("task conversation marks Coordinator-relayed follow-ups with origin link wh
   expect(app.count("task-origin-link")).toBe(1);
   expect(app.count("coordinator-message-origin")).toBe(1);
   expect(app.shows("来自 协调者")).toBe(true);
+  await maybeShoot(app, "coordinator-message-origin-oar");
 
   await app.press("started-task-t-legacy");
   await app.waitFor("task-thread-tab-t-legacy");
@@ -143,4 +156,5 @@ test("task conversation marks Coordinator-relayed follow-ups with origin link wh
 
   expect(app.count("task-origin-link")).toBe(1);
   expect(app.count("coordinator-message-origin")).toBe(1);
+  await maybeShoot(app, "coordinator-message-origin-legacy");
 });
