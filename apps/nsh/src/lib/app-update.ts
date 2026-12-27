@@ -58,14 +58,15 @@ export {
   fetchAllChannelReleases,
   nonEmptyNotes,
   RELEASE_CANARY_URL,
-  RELEASE_PREVIEW_URL,
+  RELEASE_CHANNEL_LABELS,
+  RELEASE_CHANNELS,
   RELEASE_STABLE_URL,
   RELEASES_API_URL,
   type ReleaseChannelId,
   releasePageUrlForChannel,
   resolveLocalizedReleaseNotes,
 } from "./changelog-releases";
-import { nonEmptyNotes, RELEASE_CANARY_URL, RELEASE_PREVIEW_URL } from "./changelog-releases";
+import { nonEmptyNotes, RELEASE_CANARY_URL, RELEASE_STABLE_URL } from "./changelog-releases";
 import { compareSemverVersions } from "./onboarding-update-policy";
 import { t } from "../i18n";
 
@@ -73,8 +74,8 @@ export const DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS = 3_000;
 export const CANARY_UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
-export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Preview" {
-  return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Preview";
+export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Stable" {
+  return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Stable";
 }
 
 export function resolveAppUpdateCheckIntervalMs(updaterUrl?: string | null): number {
@@ -90,7 +91,7 @@ export function compareUpdateVersions(a: string, b: string): number {
 }
 
 export function resolveReleasePageUrl(updaterUrl?: string | null): string {
-  return resolveReleaseChannelLabel(updaterUrl) === "Canary" ? RELEASE_CANARY_URL : RELEASE_PREVIEW_URL;
+  return resolveReleaseChannelLabel(updaterUrl) === "Canary" ? RELEASE_CANARY_URL : RELEASE_STABLE_URL;
 }
 
 export type ReleaseNoteKind = "highlights" | "new" | "improved" | "fixed" | "other";
@@ -163,7 +164,7 @@ export function parseReleaseMeta(notes: string | null | undefined): ReleaseNoteM
     const line = raw.trim();
     if (!headline && /^#\s+/.test(line)) {
       const candidate = line.replace(/^#\s+/, "").trim();
-      if (!/^cairn\s+(canary|preview|stable)\b/i.test(candidate)) headline = candidate;
+      if (!/^cairn\s+(canary|stable)\b/i.test(candidate)) headline = candidate;
     }
     if (!date) {
       const match = line.match(/\b(\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4})\b/);

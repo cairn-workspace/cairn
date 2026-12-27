@@ -1,4 +1,4 @@
-import { Canvas, cleanup, colorScheme, computed, effect, Image, reduceMotion, signal, Text, token, untracked, View } from "nsh";
+import { Canvas, colorScheme, computed, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { clamp } from "../lib/curves";
@@ -15,7 +15,8 @@ import {
   type MobileToolbarAction,
   mobileDeviceMetaLine,
 } from "../lib/mobile-device";
-import { paintTakeover, TAKEOVER_MS } from "../lib/takeover-motion";
+import { takeoverClock } from "../lib/takeover-clock";
+import { paintTakeover } from "../lib/takeover-motion";
 import { showToast } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
@@ -49,42 +50,8 @@ export function MobileLiveView(props: MobileLiveViewProps) {
     room.width > 0 && room.height > 0 ? computePhoneStage(room.width, room.height, props.device.os) : stage();
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
-  const moved = signal(untracked(controlling) ? TAKEOVER_MS : 0);
-  let frame: number | undefined;
-  let last = 0;
+  const { moved } = takeoverClock(controlling);
   let lastTapPos: { x: number; y: number } | null = null;
-
-  const step = () => {
-    frame = undefined;
-    const now = Date.now();
-    const target = controlling() ? TAKEOVER_MS : 0;
-    const by = Math.min(50, now - last);
-    last = now;
-    const at = untracked(moved);
-    if (at !== target) {
-      moved.set(reduceMotion() ? target : clamp(at + (target > at ? by : -by), 0, TAKEOVER_MS));
-    }
-    if (untracked(moved) !== target) run();
-  };
-
-  const run = () => {
-    if (frame === undefined) frame = requestAnimationFrame(step);
-  };
-
-  const wake = () => {
-    if (frame !== undefined) return;
-    last = Date.now();
-    run();
-  };
-
-  cleanup(() => {
-    if (frame !== undefined) cancelAnimationFrame(frame);
-  });
-
-  effect(() => {
-    void controlling();
-    untracked(wake);
-  });
 
   const setControl = (next: boolean) => {
     if (controlling() === next) return;

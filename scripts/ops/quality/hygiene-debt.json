@@ -1,15 +1,5 @@
 {
-  "clones": [
-    {
-      "files": [
-        "apps/nsh/src/components/ComputerLive.tsx",
-        "apps/nsh/src/components/MobileLiveView.tsx"
-      ],
-      "windows": 3,
-      "priority": "p2",
-      "reason": "The takeover animation of a computer and of a phone; the computer also moves a pointer in the same frame."
-    }
-  ],
+  "clones": [],
   "unusedExports": {
     "apps/daemon/src/backend/agent-browser-managed.ts": ["agentBrowserSupported"],
     "apps/daemon/src/backend/otel.ts": [
