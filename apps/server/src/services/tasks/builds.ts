@@ -23,7 +23,6 @@ export {
   STEP_KIND_TEXT,
 } from './build-lookups.js';
 export { finishTodoDone, hasFailureRow, roundStart } from './build-rows.js';
-export { applyBuildStepAction } from './build-step-action.js';
 export {
   assertParkedBuildIdle,
   hasActiveStep,

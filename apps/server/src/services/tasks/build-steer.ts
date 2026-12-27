@@ -167,7 +167,8 @@ async function relayLiveOarSteer(
       const startsNextTurn =
         continuationOptions.afterTurn === true ||
         task.phase === 'stopped' ||
-        task.phase === 'confirm';
+        task.phase === 'confirm' ||
+        task.phase === 'failed';
       const liveInput =
         isLiveOarSessionStatus(sessionRow.status) &&
         !(sessionRow.status === 'warm_idle' && startsNextTurn);
