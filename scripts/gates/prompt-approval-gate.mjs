@@ -117,7 +117,9 @@ export function runPromptApprovalGate({
     log(`[prompt-approval-gate] PASS (${result.reason}; files=${result.protectedFiles.length})`);
     return { code: 0, ok: true, result };
   }
-  error(`[prompt-approval-gate] FAIL: ${result.reason}`);
+  error(
+    `[prompt-approval-gate] FAIL: ${result.reason} (see docs/ops/prompts.md; re-run \`node scripts/gates/prompt-approval-gate.mjs\`)`,
+  );
   return { code: 1, ok: false, result };
 }
 

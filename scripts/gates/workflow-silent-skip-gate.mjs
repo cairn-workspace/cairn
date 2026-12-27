@@ -115,6 +115,9 @@ function main() {
   for (const v of result.violations) {
     console.error(`  ${v.file}:${v.line} [${v.rule}] ${v.message}`);
   }
+  console.error(
+    'See docs/ops/ci-playbook.md; re-run `node scripts/gates/workflow-silent-skip-gate.mjs`.',
+  );
   process.exit(1);
 }
 

@@ -358,7 +358,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     ];
     for (const hit of hits)
       console.error(
-        `${hit.commit ? `${hit.commit.slice(0, 12)} ` : ''}${JSON.stringify(hit.path)}:${hit.line}: public-content ${hit.kind} disclosure; remove private content or use an approved synthetic fixture path`,
+        `${hit.commit ? `${hit.commit.slice(0, 12)} ` : ''}${JSON.stringify(hit.path)}:${hit.line}: public-content ${hit.kind} disclosure; remove private content or use an approved synthetic fixture path (see AGENTS.md; re-run \`node scripts/gates/public-content-gate.mjs\`)`,
       );
     console.log(`public-content-gate: ${hits.length} offending added line(s)`);
     process.exitCode = hits.length ? 1 : 0;

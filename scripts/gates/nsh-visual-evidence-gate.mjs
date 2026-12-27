@@ -284,7 +284,9 @@ export function runNshVisualEvidenceGate({
       `[nsh-visual-evidence-gate] WARN: failed to read the pull request via gh api: ${commentsFetchError.message}`,
     );
   }
-  error(`[nsh-visual-evidence-gate] FAIL: ${result.reason}`);
+  error(
+    `[nsh-visual-evidence-gate] FAIL: ${result.reason} (see docs/ops/verification-3-layer.md; re-run \`node scripts/gates/nsh-visual-evidence-gate.mjs\`)`,
+  );
   return { code: 1, ok: false, result };
 }
 

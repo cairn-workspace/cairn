@@ -192,6 +192,7 @@ async function main() {
       console.error(`[tla-tlc-check] FAIL ${item.cfg}: ${item.reason}`);
       console.error(item.output.slice(-800));
     }
+    console.error('See docs/tla/README.md; re-run `node scripts/gates/tla-tlc-check.mjs`.');
     process.exit(1);
   }
   console.log(`[tla-tlc-check] PASS (${checks.length}/${checks.length})`);

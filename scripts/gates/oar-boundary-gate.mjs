@@ -220,7 +220,9 @@ if (
   } else if (result.ok) {
     console.log(`[oar-boundary-gate] PASS (${result.scannedFiles} files scanned, 0 violations)`);
   } else {
-    console.error(`[oar-boundary-gate] FAIL (${result.violations.length} violation(s)):`);
+    console.error(
+      `[oar-boundary-gate] FAIL (${result.violations.length} violation(s); see AGENTS.md; re-run \`pnpm check:oar-boundary\`):`,
+    );
     for (const v of result.violations) {
       console.error(`  ${v.file}:${v.line} [${v.rule}] ${v.detail} -> ${v.match}`);
     }

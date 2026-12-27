@@ -144,7 +144,9 @@ function main() {
     `[${NAME}] scanned ${files.length} test files: fixedWait=${totalFixedWaits} (${modeLabel})`,
   );
   if (files.length < Number(values['min-files'])) {
-    console.error(`[${NAME}] FAIL: expected at least ${values['min-files']} test files`);
+    console.error(
+      `[${NAME}] FAIL: expected at least ${values['min-files']} test files (see docs/ops/verification-3-layer.md; re-run \`node scripts/gates/test-habits-ratchet.mjs\`)`,
+    );
     return 2;
   }
   if (values.strict && found.length > 0) {

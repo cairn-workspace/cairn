@@ -253,7 +253,9 @@ function cli(argv) {
     return runTypeEscapeRatchet(options).exitCode;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error(`[type-escape-ratchet] FAIL: ${message}`);
+    console.error(
+      `[type-escape-ratchet] FAIL: ${message} (see AGENTS.md; re-run \`node scripts/gates/type-escape-ratchet.mjs\`)`,
+    );
     return 2;
   }
 }

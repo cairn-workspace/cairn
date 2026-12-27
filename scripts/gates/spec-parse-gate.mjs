@@ -57,7 +57,7 @@ if (integ.res.status !== 0) {
   dumpCaptured(integ.res);
   console.log(
     `[spec-parse-gate] FAIL: integration tsc rejected the tree (${integ.seconds}s). ` +
-      'TS1xxx errors above are parse failures with file:line.',
+      'TS1xxx errors above are parse failures with file:line. See docs/ops/verification-3-layer.md; re-run `node scripts/gates/spec-parse-gate.mjs`.',
   );
   process.exit(1);
 }

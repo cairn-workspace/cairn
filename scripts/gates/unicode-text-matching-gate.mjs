@@ -113,7 +113,7 @@ if (isMain) {
   const { scannedCount, violations } = runUnicodeTextMatchingGate();
   if (violations.length > 0) {
     console.error(
-      `unicode-text-matching-gate failed: ${violations.length} ASCII-only text regex violation(s) found.`,
+      `unicode-text-matching-gate failed: ${violations.length} ASCII-only text regex violation(s) found (see AGENTS.md; re-run \`node scripts/gates/unicode-text-matching-gate.mjs\`).`,
     );
     for (const violation of violations) {
       console.error(

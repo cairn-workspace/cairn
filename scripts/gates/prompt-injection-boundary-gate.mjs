@@ -154,7 +154,7 @@ export function runPromptInjectionBoundaryGate({
     );
   }
   error(
-    `[prompt-injection-boundary-gate] FAIL (${violations.length} violation(s) across ${scannedFiles} files)`,
+    `[prompt-injection-boundary-gate] FAIL (${violations.length} violation(s) across ${scannedFiles} files; see docs/ops/prompts.md; re-run \`node scripts/gates/prompt-injection-boundary-gate.mjs\`)`,
   );
   return { code: 1, ok: false, scannedFiles, violations };
 }

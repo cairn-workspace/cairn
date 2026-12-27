@@ -108,6 +108,7 @@ function main() {
         `  - ${v.file}: found ${v.count}, baseline allows ${v.allowed} (matches: ${v.lines.join(', ')})`,
       );
     }
+    console.error('See apps/nsh/AGENTS.md; re-run `node scripts/gates/nsh-ui-ssot-gate.mjs`.');
     process.exit(1);
   }
   const totalTracked = Object.values(result.counts).reduce((a, b) => a + b, 0);
