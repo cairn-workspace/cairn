@@ -214,4 +214,49 @@ describe('Doubao MCP HELPER_UNAVAILABLE diagnostics and recovery', () => {
       }),
     ).rejects.toThrow(/HELPER_UNAVAILABLE.*doubao_mcp_helper/i);
   });
+
+  test('unwraps Windows .cmd shim and resolves bare doubao command on PATH for helper lookup', () => {
+    const shimPath = 'C:\\Users\\hui\\.local\\doubao.cmd';
+    const nativeExe = 'C:\\Users\\hui\\Programs\\doubao\\doubao.exe';
+    const helperExe = 'C:\\Users\\hui\\Programs\\doubao\\doubao_mcp_helper.exe';
+    const files = new Set([shimPath, nativeExe, helperExe]);
+    const shimText = '@echo off\r\n"%~dp0..\\Programs\\doubao\\doubao.exe" %*\r\n';
+
+    const fromShim = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      exists: (p) => files.has(p),
+      readShim: (p) => (p === shimPath ? shimText : null),
+    });
+    expect(fromShim.helperPath).toBe(helperExe);
+    expect(fromShim.helperExists).toBe(true);
+
+    const fromBare = collectDoubaoMcpHelperDiagnostics({
+      command: 'doubao',
+      platform: 'win32',
+      env: { Path: 'C:\\Users\\hui\\Programs\\doubao' },
+      exists: (p) => files.has(p),
+    });
+    expect(fromBare.helperPath).toBe(helperExe);
+    expect(fromBare.helperExists).toBe(true);
+  });
+
+  test('finds Windows native logs using case-insensitive LocalAppData and UserProfile env keys', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-doubao-envcase-'));
+    tempDirs.push(dir);
+    const nativeLogDir = join(dir, 'doubao_cli', 'logs', 'native');
+    mkdirSync(nativeLogDir, { recursive: true });
+    writeFileSync(
+      join(nativeLogDir, 'doubao-20261227-99.log'),
+      'ERROR MCP_HELPER handshake timeout\n',
+    );
+
+    const diag = collectDoubaoMcpHelperDiagnostics({
+      command: join(dir, 'doubao.exe'),
+      platform: 'win32',
+      env: { LocalAppData: dir },
+    });
+    expect(diag.logDir).toBe(nativeLogDir);
+    expect(diag.logLines).toEqual(['ERROR MCP_HELPER handshake timeout']);
+  });
 });
