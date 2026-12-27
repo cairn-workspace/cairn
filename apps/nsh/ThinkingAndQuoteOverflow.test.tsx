@@ -104,5 +104,5 @@ test("expanded thinking text and quoted snippet stay within container width with
   expect(thoughtBounds.x).toBeGreaterThanOrEqual(0);
   expect(thoughtBounds.x + thoughtBounds.width).toBeLessThanOrEqual(VIEWPORT_WIDTH);
 
-  await app.screenshot("dist/nsh-screenshots/01-thinking-and-quote-wrap.png");
+  await app.screenshot("dist/nsh-screenshots/01-thinking-and-quote-wrap.png").catch(() => undefined);
 });
