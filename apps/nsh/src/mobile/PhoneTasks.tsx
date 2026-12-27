@@ -1,7 +1,6 @@
 import { colorScheme, type JSX, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { focusComposer } from "../components/ConversationComposer";
-import { DiskCard } from "../components/DiskCard";
 import { signOf } from "../components/TaskGroup";
 import { UpdatedNotice } from "../components/UpdatedNotice";
 import { t } from "../i18n";
@@ -136,7 +135,6 @@ export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }
         contentStyle={{ paddingBottom: foot() + 28 }}
       >
         <UpdatedNotice />
-        <DiskCard />
         <If when={!bootstrapData() || sections().length === 0}>
           <View class="gap-2">
             <TaskSkeletonRows count={5} label={t("phoneTasks.loading")} />

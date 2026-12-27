@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { NETWORK, SIGNED_IN } from "./feature-map/world";
 
-test("Make artifact center shows warm hero, filters categories, opens preview, and persists dismiss", async () => {
+test("Make artifact center omits promo hero, filters categories, and opens preview", async () => {
   const makeNetwork = {
     ...NETWORK,
     "GET *api/threads/*/design": {
@@ -27,7 +27,8 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
   await app.waitFor("nav-make");
   await app.press("nav-make");
   await app.waitFor("phone-make");
-  await app.waitFor("phone-make-hero");
+  expect(app.count("phone-make-hero")).toBe(0);
+  expect(app.count("phone-make-hero-dismiss")).toBe(0);
   await app.waitFor("phone-make-featured-art-page-1");
   await app.waitFor("phone-make-row-art-doc-1");
   await app.waitFor("phone-make-row-art-code-1");
@@ -58,9 +59,6 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
   await app.waitFor("right-panel");
   await app.press("phone-back");
   await app.waitUntil(() => app.count("right-panel") === 0);
-
-  await app.press("phone-make-hero-dismiss");
-  await app.waitUntil(() => app.count("phone-make-hero") === 0);
 
   await app.press("phone-make-menu");
   await app.waitUntil(() => app.count("phone-make") === 0);
