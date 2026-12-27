@@ -17,7 +17,7 @@ import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, put
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
+import { activeTodos, hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -744,4 +744,82 @@ export async function chooseThinkingLevel(level: string | null) {
 export async function chooseServiceTier(tier: string | null) {
   const sel = selectedModelChoice();
   if (sel) await chooseConversationModel(sel.provider, sel.modelId, sel.label, sel.thinkingLevel, tier);
+}
+
+export function workerModelChoiceOf(todoId: string): ModelChoiceView | null {
+  const key = viewKeyOf({ kind: "worker", todoId });
+  const known = viewFacts()[key]?.model;
+  if (known) return known;
+  const execution = activeTodos().find((todo) => todo.id === todoId)?.execution;
+  const modelId = execution?.modelId?.trim();
+  if (!modelId) return null;
+  const provider = (execution?.provider ?? execution?.runtime ?? "").trim();
+  const meta = findCatalogMeta(modelCatalog(), provider, modelId);
+  const resolvedProvider = meta?.provider ?? provider;
+  return {
+    provider: resolvedProvider,
+    modelId,
+    label: meta?.label ?? catalogLabel(resolvedProvider, modelId),
+    thinkingLevel: defaultEffortFor(meta?.thinkingLevels, meta?.thinkingDefault),
+    serviceTier: null,
+  };
+}
+
+export async function loadWorkerModel(todoId: string): Promise<void> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const sessionId = activeTodos().find((todo) => todo.id === todoId)?.oarSessionId;
+  if (!host || !data || !sessionId) return;
+  const view: ActiveView = { kind: "worker", todoId };
+  const key = viewKeyOf(view);
+  try {
+    const status = await fetchOarModel(host, sessionId);
+    const model = modelChoiceOf(data, status);
+    viewFacts.update((all) => ({ ...all, [key]: { model, context: all[key]?.context ?? null } }));
+    if (sameView(activeView(), view)) showModelChoice(model);
+  } catch {
+  }
+}
+
+export async function chooseWorkerModel(
+  todoId: string,
+  provider: string,
+  modelId: string,
+  label: string,
+  thinkingLevel?: string | null,
+  serviceTier: string | null = null,
+): Promise<void> {
+  const meta = findCatalogMeta(modelCatalog(), provider, modelId);
+  const level =
+    thinkingLevel && (!meta?.thinkingLevels?.length || meta.thinkingLevels.includes(thinkingLevel))
+      ? thinkingLevel
+      : defaultEffortFor(meta?.thinkingLevels, meta?.thinkingDefault);
+  const view: ActiveView = { kind: "worker", todoId };
+  const key = viewKeyOf(view);
+  const previous = viewFacts()[key]?.model ?? null;
+  const chosen: ModelChoiceView = { provider, modelId, label, thinkingLevel: level, serviceTier };
+  viewFacts.update((all) => ({ ...all, [key]: { model: chosen, context: all[key]?.context ?? null } }));
+  if (sameView(activeView(), view)) showModelChoice(chosen);
+
+  const host = hostConfig();
+  const todo = activeTodos().find((item) => item.id === todoId);
+  const sessionId = todo?.oarSessionId;
+  if (!host || !sessionId || provider === "auto") return;
+
+  try {
+    const { applied } =
+      (await setOarModel(host, sessionId, {
+        provider: chosen.provider,
+        modelId: chosen.modelId,
+        thinkingLevel: chosen.thinkingLevel,
+        ...tierToSend(chosen),
+      })) ?? {};
+    if (phaseTone(todo?.phase) === "running" && applied) {
+      showToast(t(applied === "now" ? "task.model.now" : "task.model.nextTurn", { name: chosen.label }));
+    }
+  } catch (err) {
+    viewFacts.update((all) => ({ ...all, [key]: { model: previous, context: all[key]?.context ?? null } }));
+    if (sameView(activeView(), view)) showModelChoice(previous);
+    showToast(t("storeModels.switchFailed", { message: errorText(err) }));
+  }
 }

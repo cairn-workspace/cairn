@@ -18,7 +18,7 @@ import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
-import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
+import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { approvalCard } from "../lib/approval";
@@ -38,12 +38,17 @@ import {
 import {
   activeTodos,
   answerTaskApproval,
+  appZoom,
   bootstrapData,
+  chooseWorkerModel,
   ensureTodoDetail,
   traceLocale,
   hostConfig,
+  loadWorkerModel,
   mediaViewer,
+  modelMetaOf,
   onboardingOpen,
+  openSettings,
   searchOpen,
   settingsOpen,
   loadEarlierTaskThreadRecords,
@@ -60,6 +65,7 @@ import {
   withdrawOfflineMessage,
   withdrawQueuedTaskThreadInput,
   taskThreadOf,
+  workerModelChoiceOf,
 } from "../store/app-store";
 import { createComposerEditor } from "../ui/composer-editor";
 import { Icon } from "../ui/icons";
@@ -78,9 +84,10 @@ import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
+import { ModelPickerControl } from "./ModelPickerControl";
 import { TaskAppCards } from "./TaskApp";
 import { TaskPages } from "./TaskPages";
-import { TaskLimitNotice } from "./TaskLimitNotice";
+import { limitSignIn, TaskLimitNotice } from "./TaskLimitNotice";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
   TaskThreadHandoffBanner,
@@ -146,6 +153,13 @@ export function TaskThreadTab(props: { todoId: string }) {
   );
 
   const composerHeight = signal(72);
+  const modelPickerOpen = signal(false);
+  const workerModel = () => workerModelChoiceOf(props.todoId);
+  const workerModelMeta = () => modelMetaOf(workerModel());
+  effect(() => {
+    const sid = todo()?.oarSessionId;
+    if (sid) void loadWorkerModel(props.todoId);
+  });
   let scrollRef: ScrollRef | undefined;
   let pinned = true;
   let settling = false;
@@ -597,6 +611,65 @@ export function TaskThreadTab(props: { todoId: string }) {
                   stopLabel={tr("taskThread.stopLabel")}
                   onSend={() => void sendDraft()}
                   onStop={() => void stopTaskThreadRun(props.todoId)}
+                  controls={
+                    <If when={!taskQuestion() && isOar()}>
+                      <ModelPickerControl
+                        notice={limitSignIn(taskAccount())}
+                        open={modelPickerOpen()}
+                        onOpenChange={(open) => modelPickerOpen.set(open)}
+                        selectedProvider={workerModel()?.provider}
+                        selectedModelId={workerModel()?.modelId}
+                        selectedLabel={workerModel()?.label || (workerModel() ? "" : tr("composer.selectModel"))}
+                        unset={!workerModel()}
+                        selectedEffort={workerModel()?.thinkingLevel ?? null}
+                        thinkingLevels={workerModelMeta()?.thinkingLevels}
+                        thinkingDefault={workerModelMeta()?.thinkingDefault}
+                        placement="top"
+                        align="end"
+                        zoom={appZoom()}
+                        offset={14}
+                        popoverTestID="task-thread-model-picker-browser"
+                        triggerTestID="task-thread-model-picker"
+                        onSetupModel={() => openSettings("models", { addProvider: true })}
+                        onChooseModel={(m) => {
+                          void chooseWorkerModel(
+                            props.todoId,
+                            m.provider,
+                            m.modelId,
+                            m.label,
+                            defaultEffortFor(m.thinkingLevels, m.thinkingDefault),
+                          );
+                        }}
+                        onChooseEffort={(lv) => {
+                          const cur = workerModel();
+                          if (cur) {
+                            void chooseWorkerModel(
+                              props.todoId,
+                              cur.provider,
+                              cur.modelId,
+                              cur.label,
+                              lv,
+                              cur.serviceTier ?? null,
+                            );
+                          }
+                        }}
+                        selectedTier={workerModel()?.serviceTier}
+                        onChooseTier={(tier) => {
+                          const cur = workerModel();
+                          if (cur) {
+                            void chooseWorkerModel(
+                              props.todoId,
+                              cur.provider,
+                              cur.modelId,
+                              cur.label,
+                              cur.thinkingLevel,
+                              tier,
+                            );
+                          }
+                        }}
+                      />
+                    </If>
+                  }
                   trailing={
                     <If when={taskQuestion()}>
                       {(session) => <QuestionActions session={session()} onAnswer={() => answerTaskQuestion(session())} />}

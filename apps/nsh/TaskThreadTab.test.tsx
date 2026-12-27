@@ -223,3 +223,113 @@ test("a connected app's tool keeps its raw name, without the app's name repeated
   await app.waitFor("work-tool-full-name");
   expect(app.shows("github_create_pull_request")).toBe(true);
 });
+
+test("TaskThreadTab composer shows the worker model picker and switches the worker model without changing Coordinator", async () => {
+  const switched: StubRequest[] = [];
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    colorScheme: "light",
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" }],
+          todos: TODOS,
+          machines: [{ id: "m1", name: "Mac mini", kind: "local", online: true }],
+          chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+          coordinatorChief: {
+            threadId: "coord-1",
+            chief: {
+              conversationModel: {
+                choice: { provider: "anthropic", modelId: "claude-opus-4-6", thinkingLevel: "medium" },
+              },
+            },
+          },
+          providers: {
+            providers: [
+              { id: "prov-anthropic", providerId: "anthropic", label: "Anthropic", enabled: true },
+              { id: "prov-openai", providerId: "openai", label: "OpenAI", enabled: true },
+            ],
+          },
+          modelSources: {
+            sources: [
+              {
+                provider: "anthropic",
+                providerLabel: "Anthropic",
+                runtime: "claude",
+                runnable: true,
+                models: [
+                  {
+                    id: "claude-opus-4-6",
+                    name: "Claude Opus 4.6",
+                    thinkingLevels: ["low", "medium", "high"],
+                    thinkingDefault: "medium",
+                  },
+                  {
+                    id: "claude-sonnet-4-6",
+                    name: "Claude Sonnet 4.6",
+                    thinkingLevels: ["low", "medium", "high"],
+                    thinkingDefault: "medium",
+                  },
+                ],
+              },
+              {
+                provider: "openai",
+                providerLabel: "OpenAI",
+                runtime: "codex",
+                runnable: true,
+                models: [
+                  {
+                    id: "gpt-5.4",
+                    name: "GPT-5.4",
+                    thinkingLevels: ["low", "medium", "high"],
+                    thinkingDefault: "medium",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: COORD_MESSAGES } },
+      "GET *api/oar/sessions?kind=*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions/oar-t1/records*": page(
+        rec("oar-t1", 1, "user", { text: "修复 OAuth 登录完成后未跳回原页面。" }),
+        rec("oar-t1", 2, "assistant", { text: "任务一回复：已定位回调参数丢失。" }),
+      ),
+      "GET *api/oar/sessions/oar-t1/model": {
+        status: 200,
+        body: {
+          choice: { provider: "anthropic", modelId: "claude-sonnet-4-6", thinkingLevel: "high" },
+        },
+      },
+      "PUT *api/oar/sessions/oar-t1/model": (req) => {
+        switched.push(req);
+        return { status: 200, body: { applied: "next_turn" } };
+      },
+      "GET *api/oar/sessions/*/events*": sse(),
+    },
+  });
+
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("task-thread-composer-bar");
+  await app.waitFor("task-thread-model-picker");
+  expect(app.shows("Claude Sonnet 4.6")).toBe(true);
+
+  await app.press("task-thread-model-picker");
+  await app.waitFor("task-thread-model-picker-browser");
+  await app.press("model-provider-openai");
+  await app.waitFor("model-option-gpt-5.4");
+  await app.press("model-option-gpt-5.4");
+
+  await app.waitUntil(() => switched.length === 1);
+  expect(String(switched[0]!.body)).toContain("gpt-5.4");
+  expect(app.shows("GPT-5.4")).toBe(true);
+  expect(app.shows("Claude Opus 4.6")).toBe(true);
+});

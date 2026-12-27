@@ -224,7 +224,10 @@ export {
   chooseConversationModel,
   chooseServiceTier,
   chooseThinkingLevel,
+  chooseWorkerModel,
   fastTierOf,
+  loadWorkerModel,
+  workerModelChoiceOf,
 } from "./app-store/models";
 export type {
   ModelSwitchMark,
