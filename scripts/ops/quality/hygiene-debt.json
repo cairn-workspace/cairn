@@ -2,7 +2,6 @@
   "clones": [],
   "unusedExports": {
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
-    "apps/server/src/db/identity.ts": ["registerDatabaseIdentity"],
     "apps/server/src/lib/errors.ts": ["forbidden"],
     "apps/server/src/lib/git.ts": [
       "commitTree",
@@ -52,10 +51,7 @@
     "apps/server/src/lib/keys.ts": ["newDeviceId"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/lib/ui.ts": ["tx"],
-    "apps/server/src/routes/core.ts": ["registerCoreRoutes"],
-    "apps/server/src/routes/helpers.ts": ["GIT_AUTH_REALM", "toMemoryRecord", "verifyGitBasicAuth"],
-    "apps/server/src/routes/index.ts": ["registerRoutes"],
-    "apps/server/src/routes/oar-streams.ts": ["projectCoordinatorEntriesToStreamRecords"],
+    "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
     "apps/server/src/runtime-otel.ts": ["emitCompactionSpan", "flushRuntimeOtel"],
     "apps/server/src/services/actions/external-effects.ts": [
       "cancelScopeEffects",
@@ -151,7 +147,6 @@
       "enqueueWorkerHandBackWake",
       "setChiefWake"
     ],
-    "apps/server/src/services/im/errors.ts": ["abortWithTimeout"],
     "apps/server/src/services/integrations/connector-broker.ts": [
       "OFFICIAL_SAAS_MCP_ENDPOINTS",
       "createTokenBrokerFetch"
@@ -232,20 +227,6 @@
       "quotaWaitForSession"
     ],
     "apps/server/src/services/providers/top-models.ts": ["isTopModelMember"],
-    "apps/server/src/services/step-groups/quota.ts": ["readManyQuota", "writeQuota"],
-    "apps/server/src/services/step-groups/skill-injection.ts": [
-      "readSkillInjection",
-      "writeSkillInjection"
-    ],
-    "apps/server/src/services/system/owner-state.ts": ["ownerOf", "rescheduleOwnershipHandoff"],
-    "apps/server/src/services/system/owner.ts": [
-      "COORDINATOR_TURN_DEADLINE_MS",
-      "OWNED_CANDIDATE",
-      "OWNERSHIP_HANDOFF_KIND",
-      "activeOrchestrationTodoIds",
-      "ownerOf",
-      "rescheduleOwnershipHandoff"
-    ],
     "apps/server/src/services/tasks/active-records.ts": ["activeProjectRows"],
     "apps/server/src/services/tasks/build-delivery.ts": ["buildRunsSession", "restoreFailedReview"],
     "apps/server/src/services/tasks/build-lookups.ts": [

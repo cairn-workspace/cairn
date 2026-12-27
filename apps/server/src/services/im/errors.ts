@@ -86,22 +86,3 @@ export function sleepAbortable(
     );
   });
 }
-
-export function abortWithTimeout(
-  timeoutMs: number,
-  signal?: AbortSignal,
-): { signal: AbortSignal; timedOut: () => boolean; clear: () => void } {
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(new DOMException('The operation was timed out.', 'TimeoutError')),
-    timeoutMs,
-  );
-  timer.unref?.();
-  const combined =
-    signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]);
-  return {
-    signal: combined,
-    timedOut: () => controller.signal.aborted && signal?.aborted !== true,
-    clear: () => clearTimeout(timer),
-  };
-}

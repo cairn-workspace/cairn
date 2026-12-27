@@ -5,20 +5,11 @@ import {
   orchestratedTodoIdOf,
   type StepKind,
   TODO_PHASE_CONTRACT,
-  type TodoOwner,
   type TodoSection,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import {
-  build,
-  chiefThread,
-  coordinatorInput,
-  dueEvent,
-  message,
-  session,
-  todo,
-} from '../../db/schema.js';
+import { build, chiefThread, coordinatorInput, message, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { liveCoordinatorInputs } from '../coordinator/coordinator-inputs.js';
 import { parseChiefTrigger } from '../coordinator/coordinator-store.js';
@@ -301,10 +292,6 @@ function workOwnership(db: Db, row: TodoRow, prefetch?: OwnershipPrefetch): Owne
   return null;
 }
 
-export function ownerOf(db: Db, row: TodoRow): TodoOwner {
-  return ownershipOf(db, row)?.owner ?? null;
-}
-
 export const TASKS_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function activeOrchestrationTodoIds(db: Db, teamId?: string): Set<string> {
@@ -351,23 +338,4 @@ export function sectionOf(
   }
   if (ownership === null && (waitsOnBlockers || waitingOnStep)) return 'up_next';
   return contractSection === 'up_next' && !starting ? 'up_next' : 'working';
-}
-
-export function rescheduleOwnershipHandoff(db: Db, fromStepId: string, toStepId: string): void {
-  db.delete(dueEvent)
-    .where(eq(dueEvent.id, ownershipHandoffEventId(fromStepId)))
-    .run();
-  const input = db
-    .select({ createdAt: coordinatorInput.createdAt })
-    .from(coordinatorInput)
-    .where(and(eq(coordinatorInput.stepId, toStepId), eq(coordinatorInput.kind, 'initial')))
-    .get();
-  db.insert(dueEvent)
-    .values({
-      id: ownershipHandoffEventId(toStepId),
-      kind: OWNERSHIP_HANDOFF_KIND,
-      dueAt: (input?.createdAt ?? nowMs()) + COORDINATOR_TURN_DEADLINE_MS,
-    })
-    .onConflictDoNothing()
-    .run();
 }
