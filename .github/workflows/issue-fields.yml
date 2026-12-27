@@ -1,19 +1,19 @@
-name: issue-priority-label
+name: issue-fields
 
 on:
   issues:
-    types: [opened, reopened, labeled, unlabeled]
+    types: [opened, reopened, typed, untyped, field_added, field_removed]
 
 permissions:
   contents: read
   issues: write
 
 concurrency:
-  group: issue-priority-label-${{ github.event.issue.number }}
+  group: issue-fields-${{ github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
-  check-priority-label:
+  check-fields:
     if: github.event.issue.state == 'open'
     runs-on: ubuntu-latest
     env:
@@ -27,5 +27,5 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - name: Check open issue priority label
-        run: node scripts/gates/issue-priority-label-gate.mjs
+      - name: Check the type and Priority
+        run: node scripts/gates/issue-fields-gate.mjs
