@@ -6,6 +6,7 @@ import { ConnectionNotice } from "../components/ConnectionNotice";
 import { ConversationPane } from "../components/ConversationPane";
 import { RightTabBody } from "../components/RightPanel";
 import { ConnectSheets } from "../components/ConnectSheets";
+import { barTop, footRoom } from "../lib/phone";
 import { withLatinSpaces } from "../lib/task-standing";
 import { closePhoneDrawer, openPhoneDrawer, phoneDrawerOpen, rightTabs, settingsOpen } from "../store/app-store";
 import { canArbitrateDrawerEdgeGesture, decideDrawerEdgeGesture, DRAWER_EDGE_ZONE_PX } from "./phone-bridge";
@@ -107,7 +108,7 @@ export function PhoneShell() {
           }}
           onMouseUp={() => { edgeStart = null; }}
           onPress={() => { if (canArbitrateDrawerEdgeGesture(stackDepth(), phoneDrawerOpen())) openPhoneDrawer(); }}
-          style={{ position: "absolute", left: 0, top: 64, bottom: 96, width: DRAWER_EDGE_ZONE_PX }}
+          style={{ position: "absolute", left: 0, top: barTop() + 52, bottom: Math.max(96, footRoom() + 72), width: DRAWER_EDGE_ZONE_PX }}
         />
       </If>
       <If when={drawerVisible()}>

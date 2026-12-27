@@ -41,7 +41,12 @@ test("iOS HIG audit: OLED dark hierarchy, >=44pt touch targets, and safe-area sh
   await app.press("phone-drawer-btn");
   await app.waitFor("phone-drawer");
   await app.wait(250);
-  assertMinTouch(app.layout("phone-drawer-brand"));
+  expect(app.count("phone-drawer-brand")).toBe(0);
+  expect(app.count("phone-drawer-active-card")).toBe(0);
+  assertMinTouch(app.layout("phone-drawer-runners-btn"));
+  assertMinTouch(app.layout("phone-drawer-search-btn"));
+  assertMinTouch(app.layout("phone-drawer-coordinator"));
+  assertMinTouch(app.layout("phone-drawer-usage-btn"));
   await app.screenshot("dist/nsh-screenshots/02-ios-hig-drawer-dark.png").catch(() => undefined);
   await app.press("phone-drawer-backdrop");
   await app.wait(200);
