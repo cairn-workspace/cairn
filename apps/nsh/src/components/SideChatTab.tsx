@@ -5,6 +5,7 @@ import { parseSideChatCommand } from "../lib/btw-command";
 import { draftScopeForView } from "../lib/composer-drafts";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { createVoiceInput } from "../lib/voice-input";
+import { createVoiceSounds } from "../lib/voice-sounds";
 import {
   activeView,
   askBtwForScope,
@@ -66,6 +67,7 @@ export function SideChatTab(props: { scope?: string }) {
       }),
   });
   cleanup(voice.leave);
+  createVoiceSounds({ talking: () => false, hearing: voice.active });
 
   effect(() => {
     const list = turns();

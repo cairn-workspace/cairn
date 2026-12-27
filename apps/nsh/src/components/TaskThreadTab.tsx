@@ -27,6 +27,7 @@ import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel } from "../lib/task-standing";
 import { createEndFollower, endInView, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
 import { createVoiceInput } from "../lib/voice-input";
+import { createVoiceSounds } from "../lib/voice-sounds";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -268,6 +269,7 @@ export function TaskThreadTab(props: { todoId: string }) {
       }),
   });
   cleanup(voice.leave);
+  createVoiceSounds({ talking: () => false, hearing: voice.active });
 
   effect(() => {
     const host = hostConfig();

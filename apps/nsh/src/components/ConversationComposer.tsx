@@ -17,6 +17,7 @@ import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { defaultEffortFor } from "../lib/format";
 import { createVoiceInput } from "../lib/voice-input";
+import { createVoiceSounds } from "../lib/voice-sounds";
 import {
   activeView,
   appZoom,
@@ -245,6 +246,7 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
       }),
   });
   cleanup(voice.leave);
+  createVoiceSounds({ talking: () => false, hearing: voice.active });
   const note = commentEditor.text;
   effect(() => {
     const sel = selectionQuote();
