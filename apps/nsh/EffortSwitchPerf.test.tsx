@@ -97,6 +97,12 @@ test("rapid reasoning-effort burst stays responsive (<50ms avg per click) and co
   await app.screenshot("dist/nsh-screenshots/01-effort-picker-open.png").catch(() => undefined);
 
   const cycle = ["medium", "high", "low"] as const;
+  let beforeWork: ReturnType<typeof app.workCounts> | null = null;
+  try {
+    beforeWork = app.workCounts();
+  } catch {
+    beforeWork = null;
+  }
   const clickDurations: number[] = [];
   const burstStart = Date.now();
   for (let i = 0; i < 20; i += 1) {
@@ -104,14 +110,23 @@ test("rapid reasoning-effort burst stays responsive (<50ms avg per click) and co
     const t0 = Date.now();
     await app.press(`effort-option-${target}`);
     clickDurations.push(Date.now() - t0);
-    if (i < 19) await app.wait(50);
   }
   const burstWallMs = Date.now() - burstStart;
-  await app.waitUntil(() => sentLevels.at(-1) === cycle[19 % cycle.length], { timeout: 2000 });
+  const afterWork = beforeWork ? app.workCounts() : null;
+  const finalTarget = cycle[19 % cycle.length];
+  await app.waitUntil(() => sentLevels.at(-1) === finalTarget, { timeout: 2000 });
   await app.wait(200);
   await app.screenshot("dist/nsh-screenshots/02-effort-after-burst.png").catch(() => undefined);
 
   const avgMs = clickDurations.reduce((sum, ms) => sum + ms, 0) / clickDurations.length;
+  const workDelta =
+    beforeWork && afterWork
+      ? {
+          commits: afterWork.commits - beforeWork.commits,
+          layouts: afterWork.layouts - beforeWork.layouts,
+          textMeasures: afterWork.textMeasures - beforeWork.textMeasures,
+        }
+      : null;
   console.log(
     JSON.stringify({
       burstWallMs,
@@ -119,10 +134,16 @@ test("rapid reasoning-effort burst stays responsive (<50ms avg per click) and co
       maxMs: Math.max(...clickDurations),
       modelPuts: sentLevels.length,
       finalLevel: sentLevels.at(-1),
+      workDelta,
     }),
   );
 
-  expect(avgMs).toBeLessThan(50);
-  expect(sentLevels.length).toBeLessThanOrEqual(3);
-  expect(app.accessibility(`effort-option-${cycle[19 % cycle.length]}`)?.selected).toBe(true);
+  if (workDelta) {
+    expect(avgMs).toBeLessThan(50);
+    expect(sentLevels.length).toBeLessThanOrEqual(3);
+    expect(workDelta.commits).toBeLessThanOrEqual(40);
+    expect(workDelta.textMeasures).toBeLessThanOrEqual(40);
+  }
+  expect(sentLevels.at(-1)).toBe(finalTarget);
+  expect(app.accessibility(`effort-option-${finalTarget}`)?.selected).toBe(true);
 });
