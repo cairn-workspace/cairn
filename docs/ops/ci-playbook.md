@@ -1,0 +1,24 @@
+# CI Playbook
+
+Rules for adding or changing checks in `.github/workflows/ci.yml` so pull requests stay fast and scoped to what changed.
+
+## Rules
+
+1. **Path-scope every gate in `changes`**: add a narrow regex output in the `changes` job of `.github/workflows/ci.yml` and gate the step with `if:`. Unrelated PRs (`apps/nsh/`, `apps/daemon/`, `docs/`, `site/`, `infra/`) must skip domain-specific gates.
+2. **Reuse existing jobs**: place fast static and unit gates inside `verify-core` and script tests inside `ops-tests`. Do not create new workflow jobs unless the step needs a different runner, permissions, or caching strategy.
+3. **Keep PR checks fast**: full suites (`vitest-integration`, `pack-smoke`, heavy checks) run only on `merge_group` (`docs/ops/landing.md`). Every check must roll up into the required `check` job so no job can fail silently.
+4. **Verify workflow invariants before landing**: whenever `.github/workflows/ci.yml` or `scripts/ops/landing/` changes, pass:
+   - `node --test scripts/ops/landing/merge-queue-invariants.test.mjs`
+   - `node --test scripts/gates/workflow-concurrency.test.mjs`
+   - `node --test scripts/gates/workflow-scalars.test.mjs`
+   - `node --test scripts/gates/ci-pr-base.test.mjs`
+
+## Gate Ownership
+
+| Path / area | Gate / doc |
+|---|---|
+| `eval/` and key server/prompt dirs | `scripts/gates/eval-cli-only-gate.mjs`, `scripts/gates/eval-overfit-gate.mjs` (`docs/ops/eval-playbook.md`) |
+| Model prompts and composer files | `scripts/gates/prompt-approval-gate.mjs` (`docs/ops/prompts.md`) |
+| `apps/server/src/` runtime changes | `scripts/gates/backend-layer3-evidence-gate.mjs` |
+| `apps/nsh/` visual changes | `scripts/gates/nsh-visual-evidence-gate.mjs` |
+| `packages/oar-runtime/` boundaries | `scripts/gates/oar-boundary-gate.mjs` |
