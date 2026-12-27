@@ -9,7 +9,7 @@ import {
 } from "../src/lib/settings-nav";
 
 describe("settings-nav grouping", () => {
-  test("splits the settings pages into 7 primary, Advanced itself and 8 advanced pages", () => {
+  test("splits the settings pages into 8 primary, Advanced itself and 8 advanced pages", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.id)).toEqual([
       "general",
       "projects",
@@ -18,6 +18,7 @@ describe("settings-nav grouping", () => {
       "apps",
       "skills",
       "usage",
+      "experiments",
     ]);
     expect(ADVANCED_NAV_ITEMS.map((item) => item.id)).toEqual([
       "web-search",
@@ -29,7 +30,7 @@ describe("settings-nav grouping", () => {
       "tracing",
       "git",
     ]);
-    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(16);
+    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(17);
   });
 
   test("identifies advanced sections accurately", () => {

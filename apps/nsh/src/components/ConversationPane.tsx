@@ -44,6 +44,7 @@ import { placeStartedTasks } from "../lib/started-tasks";
 import { taskOriginConversation } from "../lib/task-origin";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
+import { experimentOn } from "../store/experiments";
 import { createVoiceConversation, type VoiceConversation } from "../lib/voice-conversation";
 import { createVoiceSounds } from "../lib/voice-sounds";
 import { learnCorrections } from "../lib/voice-vocab";
@@ -238,6 +239,9 @@ export function ConversationPane() {
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
   cleanup(talk.end);
   effect(() => {
+    if (!experimentOn("voiceTalk")) untracked(talk.end);
+  });
+  effect(() => {
     void currentDraftScope();
     untracked(talk.end);
     untracked(voice.leave);
@@ -281,7 +285,7 @@ export function ConversationPane() {
     return narrow() ? t("convPane.placeholderCompact") : t("convPane.placeholderDefault");
   };
 
-  const canTalk = () => !question() && !isRunningNow() && !canSend() && voice.available();
+  const canTalk = () => experimentOn("voiceTalk") && !question() && !isRunningNow() && !canSend() && voice.available();
   const leaveVoice = () =>
     talk.active() ? { id: "talk-end", label: t("voiceControls.talkEnd"), onPress: talk.end } : null;
 

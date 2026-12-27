@@ -37,6 +37,7 @@ import { NoticeCorner, ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
+import { loadExperiments } from "./src/store/experiments";
 import { loadVoicePrefs } from "./src/lib/voice-prefs";
 import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
@@ -159,6 +160,7 @@ function Workspace() {
   void loadLook();
   void loadManualUnread();
   void loadLastSettingsSection();
+  void loadExperiments();
   void loadVoicePrefs();
   void loadVoiceVocab();
   void loadNotificationPrefs();

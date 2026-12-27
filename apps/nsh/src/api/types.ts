@@ -574,6 +574,7 @@ export type SettingsSectionId =
   | "remote"
   | "web-search"
   | "tracing"
+  | "experiments"
   | "advanced"
   | "secrets";
 

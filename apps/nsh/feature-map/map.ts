@@ -391,6 +391,7 @@ export const FEATURES: readonly Feature[] = [
     id: "tracing-connection", title: "连接追踪服务", after: "settings-tracing", window: "settings", enter: [{ press: "tracing-connect" }], shows: "tracing-sheet",
     use: "Service, address and keys, a connection test, and removal.", code: ["src/components/TracingSection.tsx"],
   },
+  settings("experiments", "实验功能", "experiments-section", "Unfinished features, each with a switch: off on Stable, on on Canary and in development builds.", ["src/components/ExperimentsSection.tsx", "src/lib/experiment-list.ts", "src/store/experiments.ts"]),
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts", "src/components/SpeakerSettings.tsx"]),
   {
     id: "speaker-service", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-gemini" }], shows: "speaker-sheet",

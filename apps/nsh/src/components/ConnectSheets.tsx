@@ -4,6 +4,7 @@ import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
 import { encodeQr, qrPathData } from "../../../../packages/shared/src/qr-code";
+import { experimentOn } from "../store/experiments";
 import { buildHostPairingLink } from "../../../../packages/shared/src/e2ee-relay/relay-protocol";
 import {
   addSecret,
@@ -202,8 +203,10 @@ function SecretValueSheet() {
 
 function PairingSheet() {
   const minutes = () => Math.max(1, Math.round(((pairingCode()?.expiresAt ?? 0) - Date.now()) / 60_000));
+  const relayUrl = () => (experimentOn("relay") ? pairingCode()?.relayUrl : undefined);
   const pairLink = () => {
     const info = pairingCode();
+    const relay = relayUrl();
     const url = hostConfig()?.url?.trim() ?? "";
     if (!info || !url) return "";
     try {
@@ -211,7 +214,7 @@ function PairingSheet() {
         url,
         code: info.code,
         environmentId: info.environmentId ?? "default",
-        ...(info.relayUrl ? { relayUrl: info.relayUrl } : {}),
+        ...(relay ? { relayUrl: relay } : {}),
       });
     } catch {
       return "";
@@ -254,10 +257,10 @@ function PairingSheet() {
             </Text>
             <CopyButton text={() => hostConfig()?.url ?? ""} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
           </SheetRow>
-          <If when={Boolean(pairingCode()?.relayUrl)}>
+          <If when={Boolean(relayUrl())}>
             <SheetRow label={t("connect.relayUrlLabel")}>
               <Text testID="pairing-relay-url" class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
-                {pairingCode()?.relayUrl ?? ""}
+                {relayUrl() ?? ""}
               </Text>
             </SheetRow>
           </If>

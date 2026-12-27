@@ -313,7 +313,7 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
 test("Advanced is one sidebar item whose page lists the lower-frequency pages", async () => {
   const app = await openSettingsApp();
   const inside = ["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"];
-  for (const id of ["general", "projects", "models", "machines", "apps", "skills", "usage", "advanced"]) {
+  for (const id of ["general", "projects", "models", "machines", "apps", "skills", "usage", "experiments", "advanced"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(true);
   }
   for (const id of inside) expect(app.shows(`settings-nav-${id}`)).toBe(false);

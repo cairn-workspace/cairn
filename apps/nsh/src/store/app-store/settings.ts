@@ -39,6 +39,7 @@ const KNOWN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
   "remote",
   "web-search",
   "tracing",
+  "experiments",
   "advanced",
   "secrets",
 ]);

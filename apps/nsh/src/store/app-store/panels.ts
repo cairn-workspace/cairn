@@ -17,6 +17,7 @@ import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecord
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
+import { experimentOn } from "../experiments";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { askBtwForScope, openSideChat } from "./btw-and-recap";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
@@ -257,7 +258,7 @@ export function restoreRightTab() {
     void openArtifact(last.artifact, last.index);
     return;
   }
-  if (last.kind === "mobile-live" && last.mobileDevice) {
+  if (last.kind === "mobile-live" && last.mobileDevice && experimentOn("mobileLive")) {
     openMobileLiveTab(last.mobileDevice, { index: last.index });
     return;
   }

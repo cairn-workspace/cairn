@@ -24,6 +24,7 @@ export const PRIMARY_NAV_ITEMS: readonly SettingsNavItem[] = [
   { id: "apps", get label() { return t("settings.nav.apps"); }, icon: "plug" },
   { id: "skills", get label() { return t("settings.nav.skills"); }, icon: "layers" },
   { id: "usage", get label() { return t("settings.nav.usage"); }, icon: "bar-chart" },
+  { id: "experiments", get label() { return t("settings.nav.experiments"); }, icon: "flask" },
 ];
 
 export const ADVANCED_NAV_ITEMS: readonly AdvancedNavItem[] = [
@@ -56,6 +57,7 @@ function keywordsBySection(): Partial<Record<SettingsSectionId, string>> {
     general: t("settings.keywords.general"),
     projects: t("settings.keywords.projects"),
     usage: t("settings.keywords.usage"),
+    experiments: t("settings.keywords.experiments"),
     models: t("settings.keywords.models"),
     machines: t("settings.keywords.machines"),
     voice: t("settings.keywords.voice"),

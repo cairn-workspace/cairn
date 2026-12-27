@@ -54,6 +54,7 @@ import { PopoverRoot } from "../ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
+import { ExperimentsSection } from "./ExperimentsSection";
 import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
 import { accountDetail, GeneralSection } from "./GeneralSection";
@@ -196,6 +197,9 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
       </If>
       <If when={props.section === "tracing"}>
         <TracingSection />
+      </If>
+      <If when={props.section === "experiments"}>
+        <ExperimentsSection />
       </If>
       <If when={props.section === "secrets"}>
         <SecretsSection />

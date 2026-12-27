@@ -99,6 +99,11 @@ const BADGES = {
     art: (cut: string) =>
       `<path d="M9 7.800C9 6.800 9.800 6 10.800 6h7.400L23 10.800v13.400c0 1-.8 1.800-1.800 1.800H10.800C9.800 26 9 25.200 9 24.200V7.800Z" fill="url(#ink)"/><path d="M12.500 14h7M12.500 17.500h7M12.500 21h4.300" stroke="${cut}" stroke-width="1.500" stroke-linecap="round"/>`,
   },
+  flask: {
+    skin: VIOLET,
+    art: (cut: string) =>
+      `<path d="M13 6.500v7L7.400 23a2 2 0 0 0 1.700 3h13.800a2 2 0 0 0 1.700-3L19 13.500v-7Z" fill="url(#ink)"/><path d="M11.600 6.500h8.800" stroke="url(#ink)" stroke-width="2.200" stroke-linecap="round"/><path d="M11.700 19.200h8.600l2.200 3.800a.7.7 0 0 1-.6 1H10.100a.7.7 0 0 1-.6-1Z" fill="${cut}"/>`,
+  },
   microphone: {
     skin: RUST,
     art: () =>

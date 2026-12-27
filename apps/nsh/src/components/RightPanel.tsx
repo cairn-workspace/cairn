@@ -75,6 +75,7 @@ import {
   toggleRightPanel,
 } from "../store/app-store";
 import { ComputerLive } from "./ComputerLive";
+import { experimentOn } from "../store/experiments";
 import { MobileLiveTab } from "./MobileLiveTab";
 import { OutputCard, OutputFile } from "./MessageAttachments";
 import { AnnotatedPage } from "./AnnotatedPage";
@@ -543,6 +544,7 @@ function ComputersTab() {
               <Button
                 testID={`mobile-device-row-${m().id}`}
                 accessibilityLabel={target().name}
+                disabled={!experimentOn("mobileLive")}
                 onPress={() => openMobileLiveTab(target())}
                 style={{ borderCurve: "continuous" }}
                 class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${target().online ? FILL.idle : "opacity-60"}`}
@@ -557,7 +559,9 @@ function ComputersTab() {
                   </Text>
                 </View>
                 <StatusDot tone={target().online ? "running" : "neutral"} size={6} />
-                <Icon name="chevron-right" size={12} tone="muted" />
+                <If when={experimentOn("mobileLive")}>
+                  <Icon name="chevron-right" size={12} tone="muted" />
+                </If>
               </Button>
             );
           }}

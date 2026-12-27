@@ -48,6 +48,8 @@ jobs:
         run: |
           node scripts/gates/nsh-reachable-gate.mjs
           node --test scripts/gates/nsh-reachable-gate.test.mjs
+      - name: Experiments past their end date
+        run: node scripts/gates/nsh-experiments-gate.mjs
       - name: Verify cairn nsh harness
         run: node --test scripts/testing/verify-cairn-nsh.test.mjs
       - name: Feature inventory, simulation & mutation gates (s175)
