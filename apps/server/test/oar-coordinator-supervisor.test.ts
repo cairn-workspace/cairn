@@ -337,7 +337,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
 
     expect(result.status).toBe('completed');
-    expect(result.assistantText).toMatch(/^ack:\[Runtime context\] .+\n\nCheck status$/);
+    expect(result.assistantText).toBe('ack:Check status');
     expect(fake.openedOptions[0]?.appendSystemPrompt).toBe(
       'Team memory: always verify migrations.',
     );

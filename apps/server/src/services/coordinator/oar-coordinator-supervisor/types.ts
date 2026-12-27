@@ -167,7 +167,6 @@ export interface ManagedThreadSession {
   pendingHandoff: { readonly since: number | null } | null;
   pendingSystemPreamble: string | null;
   pendingToolsChangedNotice: string | null;
-  lastDeliveredRuntimeIdentity: string | null;
   currentToolSnapshot: readonly string[];
   compactDue: boolean;
   shadowCompactDue: boolean;

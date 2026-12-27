@@ -654,9 +654,6 @@ export async function executeTurn(
       if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
         markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, state.deps.db);
       }
-      if (attempt === 0 && initial.runtimeIdentity !== null && outcome.kind !== 'rejected') {
-        managed.lastDeliveredRuntimeIdentity = initial.runtimeIdentity;
-      }
       if (outcome.kind === 'rejected') {
         terminalStatus = 'failed';
         terminalError = `${outcome.code}: ${outcome.reason}`;

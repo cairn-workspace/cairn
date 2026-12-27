@@ -278,7 +278,7 @@ describe('s250 ② context overflow routes by manualCompaction.kind', () => {
     expect(result.assistantText).toBe('after compact');
     expect(fake.compactCalls()).toBe(1);
     expect(fake.opened).toHaveLength(1);
-    expect(fake.prompts[1]).toMatch(/^\[Runtime context\] .+\n\ngo on$/);
+    expect(fake.prompts[1]).toBe('go on');
   });
 
   test('a threshold compaction on a handoff harness flushes MEMORY.md first, then cold-starts', async () => {

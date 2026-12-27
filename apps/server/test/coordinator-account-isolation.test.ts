@@ -8,10 +8,8 @@ import {
   type SessionOptions,
 } from '@cairn/oar-runtime';
 import { TOOL_NAMES } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine } from '../src/db/schema.js';
 import { resolveCoordinatorRuntimeInfo } from '../src/services/coordinator/agent-settings-control-plane.js';
 import {
   assertCoordinatorAccountLaunchEnv,
@@ -19,11 +17,9 @@ import {
 } from '../src/services/coordinator/coordinator-account.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { handleGetRuntimeInfo } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import {
-  composeTurnPrompt,
-  defaultAppendSystemPromptLoader,
-} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -329,8 +325,19 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
       activeAccount: 'codex-active@example.test',
     });
 
-    expect('getRuntimeInfo' in TOOL_NAMES).toBe(false);
-    expect(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).not.toContain('get_runtime_info');
+    expect(TOOL_NAMES.getRuntimeInfo).toBe('get_runtime_info');
+    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('get_runtime_info');
+
+    const toolResult = await handleGetRuntimeInfo({
+      db: s.db,
+      teamId: s.team.id,
+    });
+    expect(toolResult).toEqual({
+      harness: 'codex',
+      vendor: 'codex',
+      machine: 'studio-mini',
+      activeAccount: 'codex-active@example.test',
+    });
 
     const loader = defaultAppendSystemPromptLoader(s.db, s.dataDir, undefined);
     const prompt = await loader({
@@ -342,91 +349,5 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
     });
     expect(prompt).not.toContain('Current runtime:');
     expect(prompt).not.toContain('activeAccount=');
-
-    const state = {
-      deps: { db: s.db, streamsDir: s.dataDir },
-      reanchorTracker: {
-        reset: () => {},
-        peekTurn: () => 0,
-        next: () => null,
-      },
-      subdirAgentsTracker: { drainTailDeltas: () => [] },
-    } as never;
-    const managed = {
-      teamId: s.team.id,
-      threadId: 'chief-1',
-      projectId: null,
-      runtime: 'codex',
-      sessionId: 'sess-1',
-      live: { runEpoch: 1 },
-      pendingSystemPreamble: null,
-      pendingToolsChangedNotice: null,
-      pendingShadowIncrementalTurns: [],
-      lastDeliveredRuntimeIdentity: null,
-      currentToolSnapshot: [],
-    } as never;
-
-    const first = composeTurnPrompt(state, managed, 'hello', {
-      handoff: null,
-      includeMemoryTail: false,
-    });
-    expect(first.text).toContain(
-      '[Runtime context] Current runtime: harness=codex machine=studio-mini activeAccount=codex-active@example.test',
-    );
-    expect(first.runtimeIdentity).toBe(
-      'Current runtime: harness=codex machine=studio-mini activeAccount=codex-active@example.test',
-    );
-    (managed as { lastDeliveredRuntimeIdentity: string | null }).lastDeliveredRuntimeIdentity =
-      first.runtimeIdentity;
-
-    const unchanged = composeTurnPrompt(state, managed, 'next question', {
-      handoff: null,
-      includeMemoryTail: false,
-    });
-    expect(unchanged.text).not.toContain('[Runtime context]');
-    expect(unchanged.runtimeIdentity).toBeNull();
-
-    s.db
-      .update(machine)
-      .set({
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          accounts: {
-            codex: {
-              activeAccountId: 'acct-codex-2',
-              accounts: [
-                {
-                  id: 'acct-codex-2',
-                  label: 'Second Codex',
-                  identity: 'codex-second@example.test',
-                  state: 'signed-in',
-                  paused: false,
-                },
-              ],
-            },
-          },
-        },
-      })
-      .where(eq(machine.id, machineId))
-      .run();
-
-    const switched = composeTurnPrompt(state, managed, 'who am i?', {
-      handoff: null,
-      includeMemoryTail: false,
-    });
-    expect(switched.text).toContain(
-      '[Runtime context] Current runtime: harness=codex machine=studio-mini activeAccount=codex-second@example.test',
-    );
-    (managed as { lastDeliveredRuntimeIdentity: string | null }).lastDeliveredRuntimeIdentity =
-      switched.runtimeIdentity;
-
-    const afterHandoff = composeTurnPrompt(state, managed, 'after reset', {
-      handoff: { since: null },
-      includeMemoryTail: false,
-    });
-    expect(afterHandoff.text).toContain(
-      '[Runtime context] Current runtime: harness=codex machine=studio-mini activeAccount=codex-second@example.test',
-    );
   });
 });
