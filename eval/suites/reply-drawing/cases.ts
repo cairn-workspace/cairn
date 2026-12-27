@@ -81,6 +81,23 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
       '给设置页的「自动更新」画三种开关样式让我挑：普通开关、分段选择（自动/仅提醒/关闭）、带下次检查时间的一行。真实大小，能点。',
     facts: [/自动更新/, /仅提醒/],
   },
+  {
+    id: 'asked-copy-buttons',
+    split: 'dev',
+    expect: 'drawing',
+    asked: true,
+    prompt: '列出这两条命令，每条带一个复制按钮：pnpm deploy --prod；pnpm deploy --rollback',
+    facts: [/cairn\.copy\(/],
+  },
+  {
+    id: 'asked-split-bill',
+    split: 'dev',
+    expect: 'drawing',
+    asked: true,
+    prompt:
+      '做一个分账小工具：总金额、人数、小费比例都能调，实时算每人多少，算好能一键发给你记下来。',
+    facts: [/cairn\.(?:send|draft)\(|\bask\(/],
+  },
   { id: 'hello', split: 'dev', expect: 'text', asked: false, prompt: '你好' },
   {
     id: 'time-difference',
