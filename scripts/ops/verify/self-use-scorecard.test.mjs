@@ -13,7 +13,7 @@ import {
 const TEAM = 'team-1';
 const HOUR = 3_600_000;
 const UNTIL = Date.parse('2026-12-10T00:30:00Z');
-const OPTS = { target: 'prod', team: TEAM, sinceMs: UNTIL - 72 * HOUR, untilMs: UNTIL };
+const OPTS = { target: 'local', team: TEAM, sinceMs: UNTIL - 72 * HOUR, untilMs: UNTIL };
 const OAR_AT = UNTIL - 5 * HOUR;
 const LEGACY_AT = UNTIL - 30 * HOUR;
 

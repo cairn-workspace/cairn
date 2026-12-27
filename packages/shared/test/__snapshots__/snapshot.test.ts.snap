@@ -2733,6 +2733,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "items": {
             "additionalProperties": false,
             "properties": {
+              "free": {
+                "type": "boolean",
+              },
               "id": {
                 "minLength": 1,
                 "type": "string",
@@ -3099,6 +3102,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "items": {
             "additionalProperties": false,
             "properties": {
+              "free": {
+                "type": "boolean",
+              },
               "id": {
                 "minLength": 1,
                 "type": "string",
@@ -6239,19 +6245,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "additionalProperties": false,
       "properties": {
         "type": {
-          "const": "machine.sync.clean_broken_symlinks",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "type": {
           "const": "machine.accounts.refresh",
           "type": "string",
         },
@@ -6715,6 +6708,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                       "cacheWrite",
                     ],
                     "type": "object",
+                  },
+                  "free": {
+                    "type": "boolean",
                   },
                   "id": {
                     "minLength": 1,
@@ -16318,6 +16314,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/server/version",
   },
   {
+    "method": "GET",
+    "note": "exact zero-cooldown counts of active coordinator turns, worker sessions, and computer calls",
+    "path": "/api/server/drain-status",
+  },
+  {
     "method": "POST",
     "note": "asks the host updater to update the server when safe",
     "path": "/api/server/update",
@@ -24238,6 +24239,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   "items": {
                     "additionalProperties": false,
                     "properties": {
+                      "free": {
+                        "type": "boolean",
+                      },
                       "id": {
                         "minLength": 1,
                         "type": "string",
@@ -25010,6 +25014,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "free": {
+                          "type": "boolean",
+                        },
                         "id": {
                           "maxLength": 256,
                           "minLength": 1,
@@ -26549,6 +26556,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
               "cacheWrite",
             ],
             "type": "object",
+          },
+          "free": {
+            "type": "boolean",
           },
           "id": {
             "minLength": 1,

@@ -4,7 +4,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows, press fills, hover fills, nested glass, raw hex, and `overflow-hidden` on glass shells are enforced by `scripts/gates/nsh-surface-gate.test.mjs` (sources live in `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`).
-- Popovers (`src/ui/anchored-popover.tsx`) are `FloatingWindow` + `FloatingSurface` on macOS and in popups, `PopoverRoot` elsewhere; tooltips are `FloatingWindow`; search and `/`/`@` lists use `palette`. All use `GLASS`: no border/fill on macOS; `GlassFill` elsewhere (menus `frosted`), opaque in popups.
+- Popovers (`src/ui/anchored-popover.tsx`) are `FloatingWindow` + `FloatingSurface` on macOS and in popups, `PopoverRoot` elsewhere; tooltips are `FloatingWindow`; search and `/`/`@` lists use `palette`. All use `GLASS`: no border/fill on macOS; `GlassFill` elsewhere (`LIQUID_GLASS` shader when `Graphics.hasCard()` and `shadersAvailable()`, otherwise lightweight `GLASS_PANE.frosted` `blur(9px)` fallback), opaque in popups.
 - `SearchField` turns plain inside a `FloatingSurface` (`OnGlass`).
 - Popups appear and disappear in one frame, without fade, slide or scale (`src/lib/window-animation.ts` turns off AppKit's zoom). The attachment stack and media viewer move with springs, and the question card and other in-page panels open and close through `Reveal` (`src/ui/reveal.tsx`, 200 ms).
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.

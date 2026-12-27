@@ -71,6 +71,8 @@ import { compareSemverVersions } from "./onboarding-update-policy";
 import { t } from "../i18n";
 
 export const DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS = 3_000;
+export const DEFAULT_RELAUNCH_WATCHDOG_MS = 15_000;
+export const DEFAULT_PREPARE_INSTALL_TIMEOUT_MS = 5_000;
 export const CANARY_UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -371,14 +373,24 @@ function isAbort(err: unknown): boolean {
 export function createAppUpdateController(
   api: AppUpdateApi,
   publish: (state: AppUpdateState) => void,
-  options?: { relaunchRecheckTimeoutMs?: number },
+  options?: { relaunchRecheckTimeoutMs?: number; relaunchWatchdogMs?: number },
 ) {
   const relaunchRecheckTimeoutMs = options?.relaunchRecheckTimeoutMs ?? DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS;
+  const relaunchWatchdogMs = options?.relaunchWatchdogMs ?? 0;
   let state = IDLE_APP_UPDATE;
   let busy = false;
   let download: AbortController | null = null;
+  let relaunchWatchdog: ReturnType<typeof setTimeout> | null = null;
+
+  const clearRelaunchWatchdog = () => {
+    if (relaunchWatchdog !== null) {
+      clearTimeout(relaunchWatchdog);
+      relaunchWatchdog = null;
+    }
+  };
 
   const set = (patch: Partial<AppUpdateState>) => {
+    clearRelaunchWatchdog();
     state = { ...state, ...patch };
     publish(state);
   };
@@ -498,6 +510,18 @@ export function createAppUpdateController(
         }
       }
       await api.installAndRestart();
+      if (Number.isFinite(relaunchWatchdogMs) && relaunchWatchdogMs > 0) {
+        clearRelaunchWatchdog();
+        relaunchWatchdog = setTimeout(() => {
+          relaunchWatchdog = null;
+          if (state.phase !== "installing") return;
+          busy = false;
+          set({
+            phase: "failed",
+            error: "App did not restart after install; please retry or restart Cairn manually.",
+          });
+        }, relaunchWatchdogMs);
+      }
     } catch (err) {
       busy = false;
       set({ phase: "failed", error: errorText(err) });
@@ -505,6 +529,7 @@ export function createAppUpdateController(
   }
 
   function cancel(): void {
+    clearRelaunchWatchdog();
     download?.abort();
   }
 
@@ -558,6 +583,49 @@ export function resolveOrderedUpdaterSources(config?: UpdaterConfigLike | null):
     });
   }
   return sources;
+}
+
+
+const WINDOWS_FILE_LOCK_RE =
+  /(?:\bEBUSY\b|\bEACCES\b|\bEPERM\b|os error (?:5|32)\b|sharing violation|being used by another process|access is denied|file is locked)/i;
+
+export function isWindowsFileLockError(err: unknown): boolean {
+  return WINDOWS_FILE_LOCK_RE.test(errorText(err));
+}
+
+export async function runInstallAndRestartWithRetry(args: {
+  readonly prepareInstall?: () => Promise<void>;
+  readonly installAndRestart: () => Promise<void>;
+  readonly prepareTimeoutMs?: number;
+  readonly maxAttempts?: number;
+  readonly retryDelayMs?: number;
+}): Promise<void> {
+  const maxAttempts = Math.max(1, args.maxAttempts ?? 3);
+  const retryDelayMs = Math.max(0, args.retryDelayMs ?? 300);
+  const prepareTimeoutMs = args.prepareTimeoutMs ?? DEFAULT_PREPARE_INSTALL_TIMEOUT_MS;
+
+  const runPrepare = async () => {
+    if (!args.prepareInstall) return;
+    try {
+      await withTimeout(args.prepareInstall(), prepareTimeoutMs, "prepare-install");
+    } catch {
+    }
+  };
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    await runPrepare();
+    try {
+      await args.installAndRestart();
+      return;
+    } catch (err) {
+      if (attempt >= maxAttempts || !isWindowsFileLockError(err)) {
+        throw err;
+      }
+      if (retryDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt));
+      }
+    }
+  }
 }
 
 export function isSignatureVerificationError(err: unknown): boolean {

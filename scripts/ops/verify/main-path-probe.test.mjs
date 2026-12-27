@@ -215,7 +215,9 @@ describe('s177-main-path-probe-daily', () => {
     const res = await checkMacbookHealthReadOnly({
       execFileFn: async (_cmd, args) => {
         capturedArgs = args;
-        const err = new Error('Command failed: node agent-passage.mjs health --target prod --json');
+        const err = new Error(
+          'Command failed: node agent-passage.mjs health --target local --json',
+        );
         err.stdout = JSON.stringify({
           command: 'health',
           ok: false,

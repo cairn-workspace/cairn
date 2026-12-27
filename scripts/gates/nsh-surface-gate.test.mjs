@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -104,13 +104,14 @@ test('a popup window brings its own ground, since the system may draw nothing be
   }
 });
 
-test('the glass pane is beside a surface that clips, never inside it, and frosted from its first frame', () => {
+test('the glass pane is beside a surface that clips, never inside it, and falls back to frosted when no GPU', () => {
   const surface = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
-  assert.match(
-    surface,
-    /<If when=\{clips && [^}]+\}>\s*<GlassFill frosted [^/]*\/>\s*<\/If>\s*<View\b/,
-  );
+  assert.match(surface, /<If when=\{clips && [^}]+\}>\s*<GlassFill [^/]*\/>\s*<\/If>\s*<View\b/);
   assert.match(surface, /<If when=\{!clips && [^}]+\}>\s*<GlassFill/);
+  const fill = readFileSync(join(APP, 'src/ui/glass-fill.tsx'), 'utf8');
+  assert.match(fill, /Graphics\?\.hasCard/);
+  assert.match(fill, /shadersAvailable\(\)/);
+  assert.match(fill, /GLASS_PANE\.frosted/);
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
@@ -564,4 +565,33 @@ test('glass overflow-hidden detector catches clipping on glass and allows flat c
     glassWithOverflowHidden('<View class="rounded-[16px] bg-card overflow-hidden" />'),
     [],
   );
+});
+
+test('nsh.json declares an existing icon file for every packaged workflow target (#7719)', () => {
+  const root = join(APP, '../..');
+  const workflowsDir = join(root, '.github/workflows');
+  const targets = new Set();
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const content = readFileSync(join(workflowsDir, name), 'utf8');
+    for (const match of content.matchAll(
+      /nsh\s+package\s+apps\/nsh\b[^\n]*--target\s+([a-z0-9-]+)/g,
+    )) {
+      const raw = match[1];
+      targets.add(raw.startsWith('ios') ? 'ios' : raw);
+    }
+  }
+  assert.ok(targets.size > 0, 'expected at least one packaged nsh target in workflows');
+  const config = JSON.parse(readFileSync(join(APP, 'nsh.json'), 'utf8'));
+  const iconField = config.icon;
+  for (const target of [...targets].sort()) {
+    const relPath = typeof iconField === 'string' ? iconField : iconField?.[target];
+    assert.equal(typeof relPath, 'string', `apps/nsh/nsh.json is missing icon.${target}`);
+    assert.ok(relPath.length > 0, `apps/nsh/nsh.json icon.${target} must not be empty`);
+    assert.equal(
+      existsSync(join(APP, relPath)),
+      true,
+      `apps/nsh/nsh.json icon.${target} (${relPath}) does not exist on disk`,
+    );
+  }
 });

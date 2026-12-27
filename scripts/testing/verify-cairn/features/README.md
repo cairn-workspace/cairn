@@ -22,4 +22,4 @@ Each feature file uses an H1 title, a user-perspective summary, and four H2 sect
 - [GitHub auth emulator](./github-auth-emulator.md): device sign-in, profile adoption, refresh and revocation over loopback HTTP.
 - [API evidence card](./api-evidence-card.md): live-stack driver for backend proof cards.
 - [Skill import channel](./skill-import.md): skill import, refresh, and `skill-sources.json`.
-- [Agent passages](./agent-passages.md): local/prod health and top-journeys probes via `scripts/ops/verify/agent-passage.mjs`.
+- [Agent passages](./agent-passages.md): local isolated stack health and top-journeys probes via `scripts/ops/verify/agent-passage.mjs`.

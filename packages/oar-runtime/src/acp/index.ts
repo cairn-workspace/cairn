@@ -48,6 +48,13 @@ export {
   upsertAcpAgent,
 } from './config.js';
 export {
+  type CollectDoubaoMcpHelperDiagnosticsOptions,
+  collectDoubaoMcpHelperDiagnostics,
+  type DoubaoMcpFallbackInfo,
+  type DoubaoMcpHelperDiagnostics,
+  isDoubaoMcpHelperUnavailableError,
+} from './doubao-mcp-diagnostics.js';
+export {
   ACP_MANUAL_COMPACTION,
   ACP_REFUSED_SESSION_OPTIONS,
   acpPresenceReport,
@@ -95,6 +102,7 @@ export {
   mapAcpAgentExited,
   mapAcpAgentNotification,
   mapAcpDisposed,
+  mapAcpMcpFallback,
   mapAcpPermissionAnswer,
   mapAcpQuestion,
   mapAcpSessionOpened,

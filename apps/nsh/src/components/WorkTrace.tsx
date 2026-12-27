@@ -51,7 +51,7 @@ function TraceDisclosure(props: {
       open={props.open}
       reveal
       content={
-        <View style={{ opacity }} class={props.hideTrigger ? "" : props.level === "turn" ? "pt-4" : "pb-2 pt-2"}>
+        <View style={{ opacity }} class={props.hideTrigger ? "min-w-0" : props.level === "turn" ? "min-w-0 pt-4" : "min-w-0 pb-2 pt-2"}>
           {props.content}
         </View>
       }
@@ -101,14 +101,14 @@ function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean) => void 
         props.onToggle?.(open());
       }}
       content={
-        <View testID="work-thought-text" class="flex-row">
+        <View testID="work-thought-text" class="flex-row min-w-0">
           <View class="ml-2 w-0.5 shrink-0 rounded-[1px] bg-foreground/[0.08]" />
           <TextView
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
             codeBlockActions={codeBlockActions()}
-            class={`ml-4 mr-4 flex-1 text-[13px] text-muted-foreground leading-[20px] ${TEXT_SELECTION_CLASS}`}
+            class={`ml-4 mr-4 min-w-0 flex-1 text-[13px] text-muted-foreground leading-[20px] ${TEXT_SELECTION_CLASS}`}
           />
         </View>
       }

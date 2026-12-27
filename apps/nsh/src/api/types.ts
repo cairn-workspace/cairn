@@ -285,6 +285,7 @@ export interface CairnModelSourceModel {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
 }
@@ -341,7 +342,7 @@ export interface CairnProvider {
   baseUrl?: string;
   api?: string;
   enabled?: boolean;
-  models?: { id: string; name?: string }[];
+  models?: { id: string; name?: string; free?: boolean }[];
 }
 
 export interface CairnTeam {
@@ -603,6 +604,7 @@ export interface ModelCatalogItem {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
   runnable?: boolean;

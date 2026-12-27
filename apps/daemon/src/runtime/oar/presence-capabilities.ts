@@ -25,6 +25,7 @@ import {
   type AntigravityReport,
   type DevinReport,
   isAccountVendor,
+  isFreeModel,
   isRunnerOnlyAccountVendor,
   type MachineCapabilities,
   type ManagedInstallRuntime,
@@ -217,9 +218,15 @@ function mapModels(
     if (mapped.length >= cap) break;
     const id = model.id.trim().slice(0, MAX_MODEL_TEXT_LENGTH);
     if (id === '') continue;
+    const free = isFreeModel(id, model.displayName, model);
     const name =
-      normalizeModelDisplayName(id, model.displayName).slice(0, MAX_MODEL_TEXT_LENGTH) || id;
-    mapped.push({ id, name, ...reportedThinking(model) });
+      normalizeModelDisplayName(id, model.displayName, model).slice(0, MAX_MODEL_TEXT_LENGTH) || id;
+    mapped.push({
+      id,
+      name,
+      ...(free ? { free: true as const } : {}),
+      ...reportedThinking(model),
+    });
   }
   return mapped;
 }
