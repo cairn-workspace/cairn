@@ -759,6 +759,7 @@ export function settleAutomationRun(
     sessionId?: string;
     text: string;
     isDirectUserTurn: boolean;
+    explicitSilent?: boolean;
     error?: string | null;
     tokensUsed?: number;
     now?: number;
@@ -776,9 +777,11 @@ export function settleAutomationRun(
     text: input.text,
     isDirectUserTurn: input.isDirectUserTurn,
   });
+  const isSilent =
+    (classification.kind === 'noop' || input.explicitSilent === true) && input.error == null;
   const status: AutomationRunStatus =
-    input.error != null ? 'failed' : classification.kind === 'noop' ? 'no_update' : 'completed';
-  const suppress = classification.kind === 'noop' && input.error == null;
+    input.error != null ? 'failed' : isSilent ? 'no_update' : 'completed';
+  const suppress = isSilent;
   db.update(automationRun)
     .set({
       status,
