@@ -84,10 +84,13 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   {
     id: 'asked-copy-buttons',
     split: 'dev',
-    expect: 'drawing',
+    expect: 'text',
     asked: true,
     prompt: '列出这两条命令，每条带一个复制按钮：pnpm deploy --prod；pnpm deploy --rollback',
-    facts: [/cairn\.copy\(/],
+    facts: [
+      /```\w*\n\s*pnpm deploy --prod\s*\n\s*```/,
+      /```\w*\n\s*pnpm deploy --rollback\s*\n\s*```/,
+    ],
   },
   {
     id: 'asked-split-bill',
