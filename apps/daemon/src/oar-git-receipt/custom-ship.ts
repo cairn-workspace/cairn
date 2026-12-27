@@ -72,7 +72,7 @@ function isZombieProcess(pid: number): boolean {
   }
 }
 
-export function processAlive(pid: number): boolean {
+function processAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
@@ -95,14 +95,6 @@ function waitForSettlePoll(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     signal?.addEventListener('abort', onAbort, { once: true });
   });
-}
-
-async function readCustomShipOutcome(
-  cwd: string,
-  startedAt: number,
-): Promise<CustomShipOutcome | null> {
-  const record = await readCustomShipRecord(cwd, startedAt);
-  return record?.kind === 'finished' ? record.outcome : null;
 }
 
 export async function settleCustomShipOutcome(
@@ -138,8 +130,4 @@ export function formatCustomShipDetail(outcome: CustomShipOutcome | null): strin
       ? '合并指令退出码 0，但远端目标分支没有变化'
       : `合并指令退出码 ${outcome.exitCode}`;
   return outcome.tail === '' ? head : `${head}：\n${outcome.tail}`;
-}
-
-export async function customShipDetail(cwd: string, startedAt: number): Promise<string> {
-  return formatCustomShipDetail(await readCustomShipOutcome(cwd, startedAt));
 }

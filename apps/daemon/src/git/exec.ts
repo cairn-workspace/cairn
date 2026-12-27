@@ -1,11 +1,5 @@
 import { lstatSync } from 'node:fs';
-import {
-  BRAND,
-  isTaskBranchName,
-  PUBLISHED_BRANCH_REF_PREFIX,
-  publishedBranchRef,
-  TASK_BRANCH_PREFIX,
-} from '@cairn/shared';
+import { BRAND, isTaskBranchName, publishedBranchRef, TASK_BRANCH_PREFIX } from '@cairn/shared';
 import {
   gitFailureMessage as sharedGitFailureMessage,
   runGit as sharedRunGit,
@@ -31,7 +25,7 @@ export const NET_TIMEOUT_MS = 480_000;
 export const BRANCH_SCAN_SKEW_MS = 2_000;
 export const BRANCH_SCAN_MAX_REVS = 20;
 
-export { PUBLISHED_BRANCH_REF_PREFIX, publishedBranchRef, TASK_BRANCH_PREFIX };
+export { publishedBranchRef, TASK_BRANCH_PREFIX };
 
 export function isLink(path: string): boolean {
   try {

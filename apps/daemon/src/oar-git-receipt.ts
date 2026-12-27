@@ -9,12 +9,7 @@ import {
   buildWorkspaceGitReceipt,
   type WorkspaceGitReceiptInput,
 } from './oar-git-receipt/build-receipt.js';
-import {
-  type ActiveWorkspaceShipContext,
-  customShipDetail,
-  processAlive,
-  settleCustomShipOutcome,
-} from './oar-git-receipt/custom-ship.js';
+import type { ActiveWorkspaceShipContext } from './oar-git-receipt/custom-ship.js';
 import { errorDetail, receiptOf } from './oar-git-receipt/remote-git.js';
 import {
   isWorktreeClean,
@@ -23,14 +18,7 @@ import {
 } from './oar-git-receipt/remote-landing.js';
 
 export type { ActiveWorkspaceShipContext };
-export {
-  customShipDetail,
-  isWorktreeClean,
-  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
-  listRemoteHeadRefs,
-  processAlive,
-  settleCustomShipOutcome,
-};
+export { isWorktreeClean, LOCAL_OWNER_DIRTY_SHIP_REFUSAL, listRemoteHeadRefs };
 
 export async function workspaceGitReceipt(input: WorkspaceGitReceiptInput): Promise<GitReceipt> {
   try {

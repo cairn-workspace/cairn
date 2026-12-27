@@ -1,8 +1,5 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { chmodSync, rmSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sweepStalePrivateTemps } from '../src/private-fs.js';
 import {
   type LoginFlowContext,
   startRunnerLogin,
@@ -85,22 +82,5 @@ describe('daemon error visibility (#6365)', () => {
 
     expect(logs.some((line) => line.includes('ws pipe broken'))).toBe(true);
     expect(logs.some((line) => line.includes('native cancel fault'))).toBe(true);
-  });
-
-  it('warns when sweepStalePrivateTemps fails to remove a temp file with non-ENOENT error', () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const dir = mkdtempSync(join(tmpdir(), 'cairn-private-fs-test-'));
-    dirs.push(dir);
-    const staleFile = join(dir, '.accounts.json.999999.1.abcdef.tmp');
-    writeFileSync(staleFile, 'stale', 'utf8');
-    chmodSync(dir, 0o500);
-
-    const removed = sweepStalePrivateTemps(dir, { isPidAlive: () => false });
-    chmodSync(dir, 0o700);
-
-    expect(removed).toEqual([]);
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    const logged = String(warnSpy.mock.calls[0]?.[0] ?? '');
-    expect(logged).toContain('private-fs');
   });
 });

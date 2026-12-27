@@ -1,41 +1,6 @@
 {
   "clones": [],
   "unusedExports": {
-    "apps/daemon/src/backend/agent-browser-managed.ts": ["agentBrowserSupported"],
-    "apps/daemon/src/backend/otel.ts": [
-      "PiStepSpanSink",
-      "claudeCliEnv",
-      "claudeTelemetryEnv",
-      "daemonOtelFromEnv",
-      "flushDaemonOtel"
-    ],
-    "apps/daemon/src/desktop/windows-screen-capture.ts": ["runWindowsInputSmoke"],
-    "apps/daemon/src/git.ts": [
-      "GitPushHookError",
-      "PUBLISHED_BRANCH_REF_PREFIX",
-      "TASK_BRANCH_PREFIX",
-      "publishedBranchRef",
-      "removeWorktree"
-    ],
-    "apps/daemon/src/machine-locale.ts": ["machineLocale", "setMachineLocale"],
-    "apps/daemon/src/mdns-discovery.ts": ["mergeLanAndTailscaleHosts", "parseMdnsService"],
-    "apps/daemon/src/mobile/mobile-adapters.ts": ["createIphoneUseAdapter"],
-    "apps/daemon/src/oar-git-receipt.ts": [
-      "customShipDetail",
-      "processAlive",
-      "settleCustomShipOutcome"
-    ],
-    "apps/daemon/src/runtime/oar/sessionless.ts": ["pushAntigravityInventory"],
-    "apps/daemon/src/self-update/install.ts": ["isRunnerWorkIdle"],
-    "apps/daemon/src/state.ts": [
-      "ensureStateDirs",
-      "loadDevinModels",
-      "loadOrCreateDeviceJson",
-      "recordSession",
-      "resolveSessionFile"
-    ],
-    "apps/daemon/src/web-tools.ts": ["ScraplingProbe"],
-    "apps/daemon/src/workspace/paths.ts": ["localRepoUnreachableMessage", "resolveRepoMetadataDir"],
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
     "apps/server/src/db/identity.ts": ["registerDatabaseIdentity"],
     "apps/server/src/lib/errors.ts": ["forbidden"],

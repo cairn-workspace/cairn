@@ -152,24 +152,3 @@ export function pruneOldVersionSlots(
     if (!stagedForNextSwap) rmSync(slotPath, { recursive: true, force: true });
   }
 }
-
-export function isRunnerWorkIdle(opts: {
-  inFlightSteps: number;
-  pendingUploads: ReadonlyArray<{ state: string; stepId: string }>;
-  strandedAttempts: ReadonlyMap<string, number>;
-  maxStrandedAttempts: number;
-  activeAntigravityVerifies: number;
-  activeComputerCalls: number;
-  activeScreens: number;
-}): boolean {
-  if (opts.inFlightSteps > 0) return false;
-  if (opts.activeAntigravityVerifies > 0) return false;
-  if (opts.activeComputerCalls > 0) return false;
-  if (opts.activeScreens > 0) return false;
-  for (const entry of opts.pendingUploads) {
-    if (entry.state !== 'awaiting-upload') continue;
-    const attempts = opts.strandedAttempts.get(entry.stepId) ?? 0;
-    if (attempts <= opts.maxStrandedAttempts) return false;
-  }
-  return true;
-}
