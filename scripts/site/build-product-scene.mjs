@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromium } from '@playwright/test';
 
 const apps = resolve(dirname(fileURLToPath(import.meta.url)), '../../apps');
 const app = join(apps, 'nsh');
@@ -57,4 +58,24 @@ try {
   writeFileSync(page, readFileSync(page, 'utf8').replace('</title>', `</title>\n${CODE_FONT}`));
 } finally {
   rmSync(work, { recursive: true, force: true });
+}
+
+const browser = await chromium.launch({ channel: process.env.CI ? 'chrome' : undefined });
+try {
+  const page = await browser.newPage();
+  await page.route('https://scene.test/**', (route) => {
+    const file = join(out, decodeURIComponent(new URL(route.request().url()).pathname));
+    return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+  });
+  await page.goto('https://scene.test/index.html', { referer: 'https://scene.test/?lang=en' });
+  const status = page.locator('#status');
+  await page.waitForFunction(() => {
+    const shown = document.querySelector('#status');
+    return shown?.hidden || shown?.querySelector('button');
+  });
+  if (await status.isVisible())
+    throw new Error(`The homepage window does not open: ${await status.innerText()}`);
+  console.log('The homepage window opens');
+} finally {
+  await browser.close();
 }
