@@ -44,6 +44,7 @@ import {
   schedulePreTtlIdleCompaction,
 } from './compaction.js';
 import { useModelChangeSummary } from './model-change-summary.js';
+import { promptWaitingForRuntimeIdle } from './prompt-busy-retry.js';
 import {
   composeTurnPrompt,
   coordinatorAccountsExhaustedMessage,
@@ -642,7 +643,12 @@ export async function executeTurn(
         break;
       }
       publishActivity('awaiting_model');
-      const outcome = await managed.live.prompt(nextPrompt);
+      const busyRetryOpts = {
+        signal: turnAbortController.signal,
+        budgetMs: state.deps.busyPromptRetryBudgetMs,
+        initialDelayMs: state.deps.busyPromptRetryDelayMs,
+      };
+      const outcome = await promptWaitingForRuntimeIdle(managed.live, nextPrompt, busyRetryOpts);
       if (outcome.kind !== 'rejected') {
         managed.pendingHandoff = null;
         noteHandoffOwed(state.deps.store, managed.sessionId, false);
@@ -658,7 +664,7 @@ export async function executeTurn(
       if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
         markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, state.deps.db);
       }
-      if (outcome.kind === 'rejected') {
+      if (outcome.kind === 'rejected' && !turnAbortController.signal.aborted) {
         terminalStatus = 'failed';
         terminalError = `${outcome.code}: ${outcome.reason}`;
         if (
@@ -688,8 +694,12 @@ export async function executeTurn(
           interruptReplacementRef.current.startedAt = Date.now();
         }
         publishActivity('awaiting_model');
-        const resendOutcome = await managed.live.prompt(resendPrompt);
-        if (resendOutcome.kind === 'rejected') {
+        const resendOutcome = await promptWaitingForRuntimeIdle(
+          managed.live,
+          resendPrompt,
+          busyRetryOpts,
+        );
+        if (resendOutcome.kind === 'rejected' && !turnAbortController.signal.aborted) {
           terminalStatus = 'failed';
           terminalError = `${resendOutcome.code}: ${resendOutcome.reason}`;
           resolveDone();
