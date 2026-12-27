@@ -173,7 +173,15 @@ jobs:
       - name: API route single-source ratchet gate
         run: node --test scripts/gates/api-route-ssot-ratchet.test.mjs
       - name: Every API route has a caller
-        run: node --test scripts/gates/api-route-caller-gate.test.mjs
+        run: |
+          node scripts/gates/api-route-caller-gate.mjs
+          node --test scripts/gates/api-route-caller-gate.test.mjs
+      - name: Architecture doc sync gate
+        run: |
+          node scripts/gates/arch-doc-sync-gate.mjs
+          node --test scripts/gates/arch-doc-sync-gate.test.mjs
+      - name: README hero locale gate
+        run: node --test scripts/gates/readme-hero-locale.test.mjs
       - name: Eval Cairn-CLI-only gate
         if: needs.changes.outputs.eval-overfit == 'true'
         run: node --test scripts/gates/eval-cli-only-gate.test.mjs
