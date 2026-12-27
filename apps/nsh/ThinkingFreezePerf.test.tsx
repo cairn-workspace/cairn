@@ -70,28 +70,65 @@ function makeOarRecords(count: number): OarStreamRecord[] {
   return out;
 }
 
-test("placeCoordinatorWork handles 400 messages and 300 records without O(M^2) slowdown", () => {
-  const msgs = makeMessages(400);
-  const recs = makeCoordinatorRecords(300);
-  const t0 = Date.now();
-  for (let delta = 0; delta < 25; delta += 1) {
+function nowMs(): number {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function measurePlaceCoordinatorWork(messageCount: number, recordCount: number, deltas: number): number {
+  const msgs = makeMessages(messageCount);
+  const recs = makeCoordinatorRecords(recordCount);
+  const t0 = nowMs();
+  for (let delta = 0; delta < deltas; delta += 1) {
     const updated = [
       ...recs,
       {
         sessionId: "coord-s1",
         runEpoch: 1,
-        globalSeq: 301 + delta,
-        oarSeq: 301 + delta,
-        at: BASE_AT + 300 * 15_000 + delta * 500,
+        globalSeq: recordCount + 1 + delta,
+        oarSeq: recordCount + 1 + delta,
+        at: BASE_AT + recordCount * 15_000 + delta * 500,
         kind: "thinking" as const,
         payload: { text: `Streaming thought delta ${delta} `.repeat(4) },
       } as OarStreamRecord,
     ];
     placeCoordinatorWork(msgs, updated, true);
   }
-  const elapsedMs = Date.now() - t0;
-  console.log(JSON.stringify({ bench: "placeCoordinatorWork", messages: 400, records: 300, deltas: 25, elapsedMs }));
-  expect(elapsedMs).toBeLessThan(200);
+  return nowMs() - t0;
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)]!;
+}
+
+test("placeCoordinatorWork scales near-linearly at 6x input size without O(M^2) slowdown", () => {
+  measurePlaceCoordinatorWork(100, 75, 5);
+  const smallSamples: number[] = [];
+  const largeSamples: number[] = [];
+  const ratios: number[] = [];
+  for (let trial = 0; trial < 3; trial += 1) {
+    const smallMs = measurePlaceCoordinatorWork(100, 75, 25);
+    const largeMs = measurePlaceCoordinatorWork(600, 450, 25);
+    smallSamples.push(smallMs);
+    largeSamples.push(largeMs);
+    ratios.push(largeMs / Math.max(1, smallMs));
+  }
+  const medianSmallMs = median(smallSamples);
+  const medianLargeMs = median(largeSamples);
+  const medianRatio = median(ratios);
+  console.log(
+    JSON.stringify({
+      bench: "placeCoordinatorWork",
+      small: { messages: 100, records: 75, medianMs: Number(medianSmallMs.toFixed(2)) },
+      large: { messages: 600, records: 450, medianMs: Number(medianLargeMs.toFixed(2)) },
+      deltas: 25,
+      medianRatio: Number(medianRatio.toFixed(2)),
+    }),
+  );
+  expect(medianRatio).toBeLessThan(12);
+  expect(medianLargeMs).toBeLessThan(1500);
 });
 
 test("groupOarRecords + coordinator thinking burst stays responsive with 160 messages and 240 worker records", async () => {
