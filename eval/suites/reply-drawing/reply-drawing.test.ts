@@ -111,9 +111,9 @@ describe('reply drawing eval', () => {
         const component =
           '<script>\nconst [n, setN] = useState(205);\n</script>\n<Card title="205">\n  <Slider value={n} onChange={setN} />\n</Card>\n';
         expect(await grade(component)).toEqual({ drew: true, choice: 'right', faults: [] });
-        expect((await grade(component.replace(/<\/?script>/g, ''))).faults).toContain(
-          'script-source-shown',
-        );
+        expect(
+          (await grade(component.replace('<script>\n', '').replace('</script>\n', ''))).faults,
+        ).toContain('script-source-shown');
         const broken: ReadonlyArray<readonly [string, string]> = [
           ['', 'blank'],
           [`${SOUND}<script>nothing()</script>`, 'script-error'],
