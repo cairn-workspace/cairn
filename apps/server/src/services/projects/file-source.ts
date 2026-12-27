@@ -1,13 +1,7 @@
-import { WORKSPACE_FILE_CWD, workspaceFileInstanceSchema } from '@cairn/shared';
-import { and, eq, gte } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
-import { computerCall, type MessageFileSource } from '../../db/schema.js';
+import type { MessageFileSource } from '../../db/schema.js';
 import { messageFileReferences } from '../conversations/message-file-references.js';
 
 export type { MessageFileSource };
-
-/** The legacy runner row fields this module needs; the dropped `step` table no longer backs it. */
-type OwnedStep = { id: string; claimedAt: number | null; machineId: string | null };
 
 /** Whether a stored source can authorize a read: a named runner plus its opaque workspace token. */
 export function eligibleFileSource(
@@ -94,88 +88,4 @@ export function resolveFileSource(
     return null;
   }
   return incoming;
-}
-
-/**
- * Provenance for a row written by a runner-driven step. The workspace token is honoured only when
- * the write presented the step's current claim generation; anything else records the step and
- * runner without authority to read files.
- */
-export function runnerFileSource(
-  owned: OwnedStep,
-  proof: { workspace?: string | undefined; generation?: number | undefined },
-): MessageFileSource | null {
-  if (owned.machineId === null) return null;
-  const source: MessageFileSource = {
-    stepId: owned.id,
-    machineId: owned.machineId,
-    generation: owned.claimedAt,
-  };
-  if (
-    proof.workspace !== undefined &&
-    proof.generation !== undefined &&
-    owned.claimedAt !== null &&
-    proof.generation === owned.claimedAt &&
-    workspaceFileInstanceSchema.safeParse(proof.workspace).success
-  ) {
-    source.workspace = proof.workspace;
-  }
-  return source;
-}
-
-/**
- * The source to stamp on a row a turn writes. Only assistant rows carry one; `null` for every other
- * role so a rewrite of a row clears whatever a previous attempt stamped.
- */
-export function turnFileSource(
-  db: Pick<Db, 'select'>,
-  owned: OwnedStep,
-  role: 'system' | 'user' | 'assistant',
-  proof: { workspace?: string | undefined; generation?: number | undefined } = {},
-): MessageFileSource | null {
-  if (role !== 'assistant') return null;
-  return owned.machineId === null ? nativeFileSource(db, owned) : runnerFileSource(owned, proof);
-}
-
-/**
- * Provenance for a row written by a server-native turn. The workspace comes only from finished
- * `user_computer_shell` calls of this step that asked for the managed step directory under the
- * current claim generation, each returned by the authenticated runner that ran it. If those calls
- * name more than one runner or workspace, or one finished without proving its workspace, the
- * result carries no workspace: the step is recorded but nothing can be opened.
- */
-export function nativeFileSource(db: Pick<Db, 'select'>, owned: OwnedStep): MessageFileSource {
-  const base: MessageFileSource = {
-    stepId: owned.id,
-    machineId: null,
-    generation: owned.claimedAt,
-  };
-  if (owned.claimedAt === null) return base;
-  const calls = db
-    .select({
-      machineId: computerCall.machineId,
-      workspace: computerCall.workspace,
-      params: computerCall.params,
-    })
-    .from(computerCall)
-    .where(
-      and(
-        eq(computerCall.stepId, owned.id),
-        eq(computerCall.tool, 'user_computer_shell'),
-        eq(computerCall.state, 'done'),
-        gte(computerCall.createdAt, owned.claimedAt),
-      ),
-    )
-    .all()
-    .filter((call) => call.params.cwd === WORKSPACE_FILE_CWD);
-  if (calls.length === 0) return base;
-  const first = calls[0];
-  if (
-    first === undefined ||
-    first.workspace === null ||
-    calls.some((call) => call.machineId !== first.machineId || call.workspace !== first.workspace)
-  ) {
-    return base;
-  }
-  return { ...base, machineId: first.machineId, workspace: first.workspace };
 }

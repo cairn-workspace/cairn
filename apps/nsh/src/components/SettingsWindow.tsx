@@ -12,6 +12,7 @@ import { t, type I18nKey } from "../i18n";
 import type { SettingsSectionId } from "../api/types";
 import { FILL, SIDEBAR_GROUND, WINDOW_BACKDROP } from "../ui/surface-tokens";
 import {
+  appZoom,
   appsCategory,
   refreshAllAccountLogins,
   settingsQuery,
@@ -25,6 +26,7 @@ import {
 import { Icon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { TooltipZoom } from "../ui/native-tooltip";
+import { SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../lib/window-layout";
 import { GlassCircleButton, NavHistoryPill, SettingsIconBadge } from "../ui/primitives";
 import {
   ADVANCED_NAV_ITEM,
@@ -281,6 +283,9 @@ export function SettingsWindow() {
     scroll?.scrollTo({ y: 0, animated: false });
   };
 
+  const settingsWidth = signal(0);
+  const layout = () => settingsLayoutMetrics(settingsWidth());
+
   return (
     <Window
       id="settings"
@@ -289,11 +294,12 @@ export function SettingsWindow() {
       onClosePress={() => settingsOpen.set(false)}
       title={t("settings.windowTitle")}
       defaultSize={{ width: 960, height: 720 }}
-      minSize={{ width: 680, height: 460 }}
+      minSize={SETTINGS_WINDOW_MIN_SIZE}
       backdrop={WINDOW_BACKDROP}
       titleBar={desktopWindowTitleBar(platform.os)}
     >
-      <TooltipZoom.Provider value={() => 1}>
+      <TooltipZoom.Provider value={appZoom}>
+        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => settingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
         <PopoverRoot>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
           <View
@@ -304,7 +310,8 @@ export function SettingsWindow() {
                 state: "followsWindowActiveState",
               },
             }}
-            class={`w-[212px] ${SIDEBAR_GROUND} border-r-[0.5px] border-sidebar-border shrink-0`}
+            style={{ width: layout().sidebarWidth }}
+            class={`${SIDEBAR_GROUND} border-r-[0.5px] border-sidebar-border shrink-0`}
           >
             <TopBar />
             <TopBarScroll surface="translucent" contentClass="px-2.5 pb-4 gap-3">
@@ -360,7 +367,7 @@ export function SettingsWindow() {
               ref={(ref) => {
                 scroll = ref;
               }}
-              contentClass="px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full"
+              contentClass={layout().contentPaddingClass}
             >
               <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
             </TopBarScroll>
@@ -371,10 +378,11 @@ export function SettingsWindow() {
         <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
-        <NoticeCorner right={8 + actionsWidth() + 10} room={440}>
+        <NoticeCorner right={8 + actionsWidth() + 10} room={layout().toastRoom}>
           <ToastBanner />
         </NoticeCorner>
         </PopoverRoot>
+        </View>
       </TooltipZoom.Provider>
     </Window>
   );

@@ -6,6 +6,7 @@ import {
   type HarnessRuntime,
   isAccountVendor,
   isDeprecatedPresetModel,
+  isFreeModel,
   isRunnerOnlyAccountVendor,
   type ModelSourceModel,
   type ModelSourceRuntime,
@@ -85,8 +86,16 @@ export function listVendorModelSources(
       );
       const models =
         stored.length > 0
-          ? stored.map((m) => ({ id: m.id, name: normalizeModelDisplayName(m.id, m.name) }))
-          : [...builtinModelIds(p.providerId)].map((id) => ({ id, name: id }));
+          ? stored.map((m) => ({
+              id: m.id,
+              name: normalizeModelDisplayName(m.id, m.name, m),
+              ...(isFreeModel(m.id, m.name, m) ? { free: true as const } : {}),
+            }))
+          : [...builtinModelIds(p.providerId)].map((id) => ({
+              id,
+              name: normalizeModelDisplayName(id, id),
+              ...(isFreeModel(id, id) ? { free: true as const } : {}),
+            }));
       return {
         key: `provider:${p.id}`,
         source: {
@@ -134,11 +143,12 @@ export function listVendorModelSources(
               });
               return {
                 id: m.id,
-                name: normalizeModelDisplayName(m.id, m.name),
+                name: normalizeModelDisplayName(m.id, m.name, m),
                 liveness: getModelLiveness(teamId, srv.providerId, m.id),
                 ...asTask(piThinking(cfg, m.id)),
                 ...asInServer(inServerThinking(cfg, m.id)),
                 ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+                ...(isFreeModel(m.id, m.name, m) ? { free: true as const } : {}),
               };
             }),
           },

@@ -25,9 +25,8 @@ import {
 export { parseAccessTokenContent };
 
 import { refuseIfOpsScriptsStale } from '../landing/stale-ops-guard.mjs';
-import { probeDesktopReleaseLag } from '../release/desktop-release-lag.mjs';
 import { RUNNER_PATHS } from '../release/runner-release-decide.mjs';
-import { redactError, redactReport, redactSecrets } from '../security/secret-redaction.mjs';
+import { redactReport, redactSecrets } from '../security/secret-redaction.mjs';
 
 export { redactReport } from '../security/secret-redaction.mjs';
 
@@ -43,16 +42,10 @@ export const COMMANDS = [
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DEFAULT_LOCAL_RUN_DIR = join(REPO_ROOT, '.claude', 'verify-run');
-const DEFAULT_PROD_SSH_HOST = 'tw-dev';
-const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
-const DEPLOY_POLL_MS = 60_000;
-const DEPLOY_RECORD_SETTLE_POLL_MS = 3_000;
-const DEPLOY_RECORD_SETTLE_WINDOW_MS = 30_000;
 export const RUNNER_SELF_UPDATE_WINDOW_MS = 45 * 60_000;
 export const RUNNER_RECLAIM_FAILURE_LIMIT = 20;
-const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 const RUNNER_DISK_FLOOR_MB = 5120;
 
 function formatHostDiskStats(st, hostName = null) {
@@ -104,13 +97,11 @@ Commands:
   chat-result       Verify completion/report message back in Coordinator chat and transcript
   top-journeys      Run health -> coordinator-task -> computer-run -> chat-result; diagnose on fail
   diagnose          Inspect failed todo/worker session rows, OTel traceId, Langfuse hint, and logs
-  api               Call the target API with the owner credential injected on the server host
+  api               Call the local target API
 
 Options:
-  --target <local|prod>   Target stack (default: local); prod accepts only health and api GET
-  --expect-sha <sha>      Require deployed SHA to contain <sha> as an ancestor
-  --wait-deploy           With health --expect-sha: re-check every 60s until <sha> is deployed, runners finish self-updating (PENDING) or
-                          --timeout-ms passes (default 45 min); exit code is the final verdict
+  --target local          Target stack (default: local)
+  --expect-sha <sha>      Require target SHA to contain <sha> as an ancestor
   --machine <name|id>     Target runner machine name or id
   --todo <id>             Todo id to inspect or drive
   --session <id>          OAR worker session id (a task's latestBuildId) to inspect or drive
@@ -137,7 +128,6 @@ const VALUE_FLAGS = new Set([
 ]);
 
 const BOOL_FLAGS = new Set([
-  '--wait-deploy',
   '--live',
   '--own-stack',
   '--real-mac-runner',
@@ -159,7 +149,6 @@ export function parseArgs(argv) {
     outDir: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     timeoutSet: false,
-    waitDeploy: false,
     method: undefined,
     requestPath: undefined,
     body: undefined,
@@ -202,8 +191,7 @@ export function parseArgs(argv) {
       if (inlineValue !== undefined) {
         throw new Error(`Flag ${flag} does not take a value`);
       }
-      if (flag === '--wait-deploy') opts.waitDeploy = true;
-      else if (flag === '--live') opts.live = true;
+      if (flag === '--live') opts.live = true;
       else if (flag === '--own-stack') opts.ownStack = true;
       else if (flag === '--real-mac-runner') opts.realMacRunner = true;
       else if (flag === '--json') opts.json = true;
@@ -226,8 +214,13 @@ export function parseArgs(argv) {
 
     switch (flag) {
       case '--target':
-        if (value !== 'local' && value !== 'prod') {
-          throw new Error(`Invalid --target ${value}; expected local or prod`);
+        if (value === 'prod') {
+          throw new Error(
+            '--target prod has been retired: there is no shared production server. Run against an isolated local stack (--target local --own-stack).',
+          );
+        }
+        if (value !== 'local') {
+          throw new Error(`Invalid --target ${value}; expected local`);
         }
         opts.target = value;
         break;
@@ -290,11 +283,6 @@ export function parseArgs(argv) {
     }
     if (opts.realMacRunner && opts.target !== 'local') {
       throw new Error('--real-mac-runner requires --target local');
-    }
-    if (opts.target === 'prod' && !prodReadOnly(opts)) {
-      throw new Error(
-        `--target prod is read-only: only health and api GET reach the production server, which is a real user's environment. Run ${opts.command === 'api' ? `api ${opts.method}` : opts.command} on an isolated verify-cairn stack at the landed SHA (--target local --own-stack).`,
-      );
     }
   }
   return opts;
@@ -407,178 +395,42 @@ export function evaluateDeployAlignment({
   deployRecordSha = null,
   versionCommit = null,
   machines = [],
-  machinesStatus = 200,
   machinesOk = true,
   localHeadSha = null,
-  runnerLatest = null,
-  now = Date.now(),
   isAncestor = (anc, desc) => isGitAncestor(anc, desc),
-  changedPaths = (from, to) => gitChangedPaths(from, to),
 }) {
   const checks = [];
   const errors = [];
 
   const effectiveSha = deploySha ?? deployRecordSha ?? (target === 'local' ? localHeadSha : null);
 
-  if (target === 'prod') {
-    const hasDeploySha = typeof deploySha === 'string' && deploySha.length > 0;
-    checks.push({
-      id: 'prod-deploy-sha',
-      ok: hasDeploySha,
-      detail: hasDeploySha ? deploySha : 'missing DEPLOYED_SHA',
-    });
-    if (!hasDeploySha) errors.push('Production DEPLOYED_SHA is missing');
-
-    if (hasDeploySha && typeof deployRecordSha === 'string' && deployRecordSha.length > 0) {
-      const recordMatches = deployRecordSha === deploySha;
-      checks.push({
-        id: 'deploy-record-match',
-        ok: recordMatches,
-        detail: `${deployRecordSha} vs ${deploySha}`,
-      });
-      if (!recordMatches) {
-        errors.push(`deploy.json sha ${deployRecordSha} does not match DEPLOYED_SHA ${deploySha}`);
+  if (machinesOk) {
+    const harnessDriftFailures = [];
+    for (const machine of machines) {
+      if (machine?.online !== true) continue;
+      const name =
+        typeof machine?.name === 'string' && machine.name.length > 0
+          ? machine.name
+          : (machine?.id ?? 'runner');
+      const driftList = Array.isArray(machine?.harnessDrift) ? machine.harnessDrift : [];
+      for (const item of driftList) {
+        if (item?.status && item.status !== 'matched') {
+          harnessDriftFailures.push(
+            `${name}:${item.runtime} desired=${item.desiredVersion} reported=${item.reportedVersion ?? 'missing'} (${item.status})`,
+          );
+        }
       }
     }
-
-    if (!machinesOk) {
-      const detail = `machines list unavailable (status=${machinesStatus})`;
-      checks.push({
-        id: 'runner-sha-match',
-        ok: false,
-        detail,
-      });
-      errors.push(detail);
-    } else {
-      const runnerEntries = machines.map((machine, index) => {
-        const name =
-          typeof machine?.name === 'string' && machine.name.length > 0
-            ? machine.name
-            : (machine?.id ?? `runner-${index + 1}`);
-        const release =
-          typeof machine?.capabilities?.runnerReleaseVersion === 'string' &&
-          machine.capabilities.runnerReleaseVersion.length > 0
-            ? machine.capabilities.runnerReleaseVersion
-            : 'missing release';
-        const stampedSha = /\.g([0-9a-f]{7,40})$/.exec(release)?.[1] ?? null;
-        const manifestSha =
-          !stampedSha &&
-          runnerLatest?.version === release &&
-          typeof runnerLatest?.sha === 'string' &&
-          /^[0-9a-f]{7,40}$/i.test(runnerLatest.sha)
-            ? runnerLatest.sha
-            : null;
-        const stampSha = stampedSha ?? manifestSha;
-        const online = machine?.online === true;
-        const releaseBehindLatest =
-          runnerLatest?.version && release !== 'missing release'
-            ? compareRunnerVersions(release, runnerLatest.version) === -1
-            : false;
-        const lagMs = runnerReleaseAgeMs(runnerLatest?.publishedAt, now);
-        const catchingUp =
-          releaseBehindLatest && lagMs !== null && lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
-        let ok = true;
-        let failureNote = null;
-        if (online) {
-          if (!stampSha) {
-            ok = false;
-            failureNote = 'no release stamp';
-          } else {
-            const prefixMatch = Boolean(
-              hasDeploySha && (deploySha.startsWith(stampSha) || stampSha.startsWith(deploySha)),
-            );
-            const runnerAhead = Boolean(
-              !prefixMatch && hasDeploySha && isAncestor(deploySha, stampSha),
-            );
-            const matchesExpect = Boolean(
-              !prefixMatch &&
-                !runnerAhead &&
-                expectSha &&
-                (expectSha.startsWith(stampSha) ||
-                  stampSha.startsWith(expectSha) ||
-                  isAncestor(expectSha, stampSha)),
-            );
-            let runnerInputsUnchanged = false;
-            if (!prefixMatch && !runnerAhead && !matchesExpect && isAncestor(stampSha, deploySha)) {
-              const paths = changedPaths(stampSha, deploySha);
-              if (Array.isArray(paths)) {
-                const firstRunnerPath = paths[0];
-                if (firstRunnerPath) {
-                  failureNote = `${firstRunnerPath} changed since runner build`;
-                } else {
-                  runnerInputsUnchanged = true;
-                }
-              }
-            }
-            ok = prefixMatch || runnerAhead || matchesExpect || runnerInputsUnchanged;
-          }
-        }
-        const pending = online && !ok && catchingUp;
-        if (online && !ok && releaseBehindLatest && !catchingUp) {
-          failureNote = `${failureNote ? `${failureNote}; ` : ''}${runnerLagLabel(lagMs).trim()}`;
-        }
-        return { name, release, online, ok: ok || pending, pending, failureNote };
-      });
-      const onlineEntries = runnerEntries.filter((entry) => entry.online);
-      const failingEntries = onlineEntries.filter((entry) => !entry.ok);
-      const pendingEntries = onlineEntries.filter((entry) => entry.pending);
-      const runnerMatches = failingEntries.length === 0;
-      const entryDetails = runnerEntries.map((entry) => {
-        const verdict = entry.pending ? 'PENDING' : entry.online && !entry.ok ? 'FAIL' : 'ok';
-        const note = entry.failureNote
-          ? ` (${entry.failureNote})`
-          : entry.online
-            ? ''
-            : ' (offline)';
-        return `${entry.name}=${entry.release} ${verdict}${note}`;
-      });
-      checks.push({
-        id: 'runner-sha-match',
-        ok: runnerMatches,
-        ...(pendingEntries.length > 0 ? { pending: true } : {}),
-        detail:
-          runnerEntries.length === 0
-            ? 'no online runners'
-            : `${onlineEntries.length === 0 ? 'no online runners; ' : ''}${entryDetails.join(', ')}; deployed=${deploySha ?? 'missing'}`,
-      });
-      if (failingEntries.length > 0) {
-        errors.push(
-          failingEntries
-            .map(
-              (entry) =>
-                `runner ${entry.name} runs ${entry.release}${entry.failureNote ? ` (${entry.failureNote})` : ''}, does not contain deployed SHA ${deploySha ?? 'missing'}`,
-            )
-            .join('; '),
-        );
-      }
-
-      const harnessDriftFailures = [];
-      for (const machine of machines) {
-        if (machine?.online !== true) continue;
-        const name =
-          typeof machine?.name === 'string' && machine.name.length > 0
-            ? machine.name
-            : (machine?.id ?? 'runner');
-        const driftList = Array.isArray(machine?.harnessDrift) ? machine.harnessDrift : [];
-        for (const item of driftList) {
-          if (item?.status && item.status !== 'matched') {
-            harnessDriftFailures.push(
-              `${name}:${item.runtime} desired=${item.desiredVersion} reported=${item.reportedVersion ?? 'missing'} (${item.status})`,
-            );
-          }
-        }
-      }
-      checks.push({
-        id: 'harness-version-drift',
-        ok: harnessDriftFailures.length === 0,
-        detail:
-          harnessDriftFailures.length === 0
-            ? 'all online runners match server desired harness versions'
-            : harnessDriftFailures.join('; '),
-      });
-      if (harnessDriftFailures.length > 0) {
-        errors.push(`harness version drift detected: ${harnessDriftFailures.join('; ')}`);
-      }
+    checks.push({
+      id: 'harness-version-drift',
+      ok: harnessDriftFailures.length === 0,
+      detail:
+        harnessDriftFailures.length === 0
+          ? 'all online runners match server desired harness versions'
+          : harnessDriftFailures.join('; '),
+    });
+    if (harnessDriftFailures.length > 0) {
+      errors.push(`harness version drift detected: ${harnessDriftFailures.join('; ')}`);
     }
   }
 
@@ -865,227 +717,6 @@ function sleep(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
-function buildRemoteHttpScript() {
-  return `
-import json, os, sys, urllib.error, urllib.request
-req = json.load(sys.stdin)
-token_file = os.path.expanduser('~/.cairn-server/token')
-token = ''
-try:
-    raw = open(token_file, encoding='utf-8').read()
-    bare = None
-    for raw_line in raw.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith('#') or line.startswith(';'):
-            continue
-        if '=' not in line:
-            if bare is None:
-                bare = line
-            continue
-        k, v = line.split('=', 1)
-        if k.strip() != 'CAIRN_TOKEN':
-            continue
-        val = v.strip()
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-            val = val[1:-1]
-        token = val
-        break
-    if not token and bare:
-        token = bare
-except Exception:
-    pass
-headers = {}
-if token:
-    headers['Authorization'] = 'Bearer ' + token
-body_bytes = None
-if 'body' in req and req['body'] is not None:
-    headers['Content-Type'] = 'application/json'
-    body_bytes = json.dumps(req['body']).encode('utf-8')
-url = 'http://127.0.0.1:' + str(req['port']) + req['path']
-timeout_s = max(1.0, float(req.get('timeoutMs') or 15000) / 1000.0)
-http_req = urllib.request.Request(url, data=body_bytes, headers=headers, method=req['method'])
-try:
-    with urllib.request.urlopen(http_req, timeout=timeout_s) as resp:
-        text = resp.read().decode('utf-8', errors='replace')
-        data = None
-        try:
-            data = json.loads(text)
-        except Exception:
-            pass
-        print(json.dumps({'status': resp.status, 'data': data, 'text': text}))
-except urllib.error.HTTPError as err:
-    text = err.read().decode('utf-8', errors='replace')
-    data = None
-    try:
-        data = json.loads(text)
-    except Exception:
-        pass
-    print(json.dumps({'status': err.code, 'data': data, 'text': text}))
-except Exception as exc:
-    print(json.dumps({'status': 0, 'data': None, 'text': str(exc)}))
-`.trim();
-}
-
-function buildRemoteDbScript() {
-  return `
-import json, os, sqlite3, sys
-payload = json.load(sys.stdin)
-db_path = os.path.expanduser('~/.cairn-server/server/server.db')
-if not os.path.exists(db_path):
-    print(json.dumps({"ok": False, "error": "server.db missing", "rows": []}))
-    sys.exit(0)
-conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-conn.row_factory = sqlite3.Row
-try:
-    cur = conn.execute(payload["sql"], payload.get("params") or [])
-    rows = [dict(r) for r in cur.fetchall()]
-    print(json.dumps({"ok": True, "rows": rows}))
-except Exception as exc:
-    print(json.dumps({"ok": False, "error": str(exc), "rows": []}))
-finally:
-    conn.close()
-`.trim();
-}
-
-function buildRemoteDeployScript() {
-  return `
-import json, os
-home = os.path.expanduser('~')
-def read_trim(p):
-    try:
-        v = open(p, encoding='utf-8').read().strip()
-        return v or None
-    except Exception:
-        return None
-def read_json(p):
-    try:
-        return json.load(open(p, encoding='utf-8'))
-    except Exception:
-        return None
-print(json.dumps({
-    'deployedShaFile': read_trim(os.path.join(home, 'cairn-server', 'DEPLOYED_SHA')),
-    'deployJson': read_json(os.path.join(home, '.cairn-server', 'server', 'deploy.json')),
-}))
-`.trim();
-}
-
-function buildRemoteDiskScript() {
-  return `
-import json, os, socket
-home = os.path.expanduser('~')
-host = socket.gethostname()
-try:
-    st = os.statvfs(home)
-    print(json.dumps({
-        'host': host,
-        'bsize': int(st.f_frsize or st.f_bsize or 4096),
-        'bavail': int(st.f_bavail),
-        'blocks': int(st.f_blocks),
-    }))
-except Exception as exc:
-    print(json.dumps({'host': host, 'error': str(exc)}))
-`.trim();
-}
-
-function buildRemoteTailScript(lines) {
-  return `
-import json, os, subprocess
-home = os.path.expanduser('~')
-limit = ${Number(lines)}
-def journal(unit):
-    try:
-        out = subprocess.check_output(
-            ['journalctl', '--user', '-u', unit, '-n', str(limit), '--no-pager', '-o', 'cat'],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip()
-        return out or None
-    except Exception:
-        return None
-def tail(p):
-    try:
-        raw = open(p, encoding='utf-8', errors='replace').read().strip()
-        if not raw:
-            return ''
-        return '\\n'.join(raw.splitlines()[-limit:])
-    except Exception:
-        return None
-print(json.dumps({
-    'serverErr': tail(os.path.join(home, '.cairn-server', 'launchd-server.err.log')) or journal('cairn-server.service'),
-    'serverOut': tail(os.path.join(home, '.cairn-server', 'launchd-server.out.log')),
-    'daemonLog': tail(os.path.join(home, '.cairn', 'daemon.log')) or tail(os.path.join(home, 'Library', 'Application Support', '@cairn', 'desktop', 'runner', 'daemon.log')),
-}))
-`.trim();
-}
-
-export function isProdLocalHost(env = process.env, host = hostname()) {
-  if (env.AGENT_PASSAGE_PROD_LOCAL === '1') return true;
-  const shortHost = host.split('.')[0]?.toLowerCase() ?? '';
-  const targetHost = (env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST).toLowerCase();
-  return shortHost !== '' && shortHost === targetHost;
-}
-
-export function formatRemoteSshCommand(cmd, args) {
-  if (cmd === 'node' && args[0] === '-e' && typeof args[1] === 'string') {
-    const b64 = Buffer.from(args[1], 'utf8').toString('base64');
-    return `node -e "eval(Buffer.from('${b64}','base64').toString('utf8'))"`;
-  }
-  if (cmd === 'python3' && args[0] === '-c' && typeof args[1] === 'string') {
-    const b64 = Buffer.from(args[1], 'utf8').toString('base64');
-    return `python3 -c "import base64;exec(base64.b64decode('${b64}').decode('utf-8'))"`;
-  }
-  const quote = (part) => `'${String(part).replace(/'/g, "'\\''")}'`;
-  return [cmd, ...args].map(quote).join(' ');
-}
-
-function runProdCommand(
-  cmd,
-  args,
-  stdinJson,
-  { env = process.env, spawnFn = spawnSync, rawStdin, host = hostname() } = {},
-) {
-  const local = isProdLocalHost(env, host);
-  const sshHost = env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST;
-  const input = rawStdin ?? (stdinJson === undefined ? undefined : JSON.stringify(stdinJson));
-  const res = local
-    ? spawnFn(cmd, args, { input, encoding: 'utf8', maxBuffer: 128 * 1024 * 1024 })
-    : spawnFn(
-        'ssh',
-        [
-          '-o',
-          'BatchMode=yes',
-          '-o',
-          'ClearAllForwardings=yes',
-          '-o',
-          'ConnectTimeout=10',
-          sshHost,
-          formatRemoteSshCommand(cmd, args),
-        ],
-        {
-          input,
-          encoding: 'utf8',
-          maxBuffer: 128 * 1024 * 1024,
-        },
-      );
-  if (res.error) throw redactError(res.error);
-  if (res.status !== 0) {
-    throw new Error(
-      `Remote command failed (${res.status}): ${redactSecrets((res.stderr || res.stdout || '').trim())}`,
-    );
-  }
-  return res.stdout;
-}
-
-function parseRemoteJson(raw, label) {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw new Error(
-      `${label} returned non-JSON output: ${redactSecrets(String(raw).slice(0, 400))}`,
-    );
-  }
-}
-
 export function launchEnvForOptions(opts, env = process.env) {
   return {
     ...env,
@@ -1170,40 +801,6 @@ function tailLocalFile(filePath, lines) {
   }
 }
 
-async function readRunnerLatestManifest(env, fetchImpl) {
-  const feedBase = (
-    env.CAIRN_UPDATE_FEED_URL || 'https://github.com/xiechimon/cairn/releases'
-  ).replace(/\/+$/, '');
-  try {
-    let res = await fetchImpl(`${feedBase}/download/runner-artifacts/runner-latest.json`, {
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (res.status === 404) {
-      res = await fetchImpl(`${feedBase}/latest/download/runner-latest.json`, {
-        signal: AbortSignal.timeout(10_000),
-      });
-    }
-    if (!res.ok) return null;
-    const data = await res.json();
-    const version =
-      typeof data?.version === 'string' && data.version.length > 0 ? data.version : null;
-    if (!version) return null;
-    const sha = typeof data?.sha === 'string' && data.sha.length > 0 ? data.sha : null;
-    const publishedAt =
-      typeof data?.publishedAt === 'string' && Number.isFinite(Date.parse(data.publishedAt))
-        ? data.publishedAt
-        : null;
-    return { version, sha, publishedAt };
-  } catch {
-    return null;
-  }
-}
-
-async function readRunnerLatestVersion(env, fetchImpl) {
-  const manifest = await readRunnerLatestManifest(env, fetchImpl);
-  return manifest?.version ?? null;
-}
-
 export function readRunnerProtocolFloor(
   repoRoot,
   { deployedSha = null, exec = execFileSync } = {},
@@ -1237,21 +834,6 @@ export function readRunnerProtocolFloor(
   return 0;
 }
 
-async function readOptionalRunnerLatest(client) {
-  try {
-    if (typeof client.readRunnerLatestMeta === 'function') {
-      const meta = await client.readRunnerLatestMeta();
-      if (meta && typeof meta.version === 'string' && meta.version.length > 0) return meta;
-    }
-    const version = (await client.readRunnerLatest?.()) ?? null;
-    return typeof version === 'string' && version.length > 0
-      ? { version, sha: null, publishedAt: null }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function createTargetClient(
   opts,
   {
@@ -1260,138 +842,15 @@ export async function createTargetClient(
     fetchImpl = fetch,
     spawnFn = spawnSync,
     execFileSyncFn = execFileSync,
-    host = hostname(),
   } = {},
 ) {
   if (opts.target === 'prod') {
-    const port = Number(env.AGENT_PASSAGE_PROD_PORT ?? DEFAULT_PROD_PORT);
-    return {
-      target: 'prod',
-      baseUrl: `http://127.0.0.1:${port}`,
-      repoRoot,
-      async requestJson(method, path, body) {
-        const raw = runProdCommand(
-          'python3',
-          ['-c', buildRemoteHttpScript()],
-          { method, path, body, port, timeoutMs: 15_000 },
-          { env, spawnFn, host },
-        );
-        return parseRemoteJson(raw, 'remote request');
-      },
-      queryDb(sql, params = []) {
-        const raw = runProdCommand(
-          'python3',
-          ['-c', buildRemoteDbScript()],
-          { sql, params },
-          { env, spawnFn, host },
-        );
-        return parseRemoteJson(raw, 'remote database query');
-      },
-      readDeployArtifacts() {
-        const raw = runProdCommand('python3', ['-c', buildRemoteDeployScript()], undefined, {
-          env,
-          spawnFn,
-          host,
-        });
-        return parseRemoteJson(raw, 'remote deploy probe');
-      },
-      probeHostDisk() {
-        const sshHost = env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST;
-        try {
-          const raw = runProdCommand('python3', ['-c', buildRemoteDiskScript()], undefined, {
-            env,
-            spawnFn,
-            host,
-          });
-          const parsed = parseRemoteJson(raw, 'remote disk probe');
-          const remoteHost =
-            typeof parsed?.host === 'string' && parsed.host.trim().length > 0
-              ? parsed.host.trim()
-              : sshHost;
-          if (parsed?.error) {
-            return {
-              ok: true,
-              host: remoteHost,
-              freeMb: null,
-              totalMb: null,
-              freeGb: null,
-              totalGb: null,
-              floorMb: RUNNER_DISK_FLOOR_MB,
-              error: String(parsed.error),
-            };
-          }
-          return formatHostDiskStats(parsed, remoteHost);
-        } catch (error) {
-          return {
-            ok: true,
-            host: sshHost,
-            freeMb: null,
-            totalMb: null,
-            freeGb: null,
-            totalGb: null,
-            floorMb: RUNNER_DISK_FLOOR_MB,
-            error: error instanceof Error ? error.message : String(error),
-          };
-        }
-      },
-      async readRunnerLatest() {
-        return readRunnerLatestVersion(env, fetchImpl);
-      },
-      async readRunnerLatestMeta() {
-        return readRunnerLatestManifest(env, fetchImpl);
-      },
-      async readDesktopReleaseLag() {
-        return probeDesktopReleaseLag({ repoRoot: REPO_ROOT, fetchImpl });
-      },
-      tailLogs(lines = 40) {
-        const raw = runProdCommand('python3', ['-c', buildRemoteTailScript(lines)], undefined, {
-          env,
-          spawnFn,
-          host,
-        });
-        return parseRemoteJson(raw, 'remote log tail');
-      },
-      isAncestor(ancestorSha, descendantSha) {
-        if (!ancestorSha || !descendantSha) return false;
-        if (descendantSha === ancestorSha || descendantSha.startsWith(ancestorSha)) return true;
-        try {
-          runProdCommand(
-            'git',
-            ['-C', 'cairn-runner', 'merge-base', '--is-ancestor', ancestorSha, descendantSha],
-            undefined,
-            { env, spawnFn, host },
-          );
-          return true;
-        } catch {
-          return isGitAncestor(ancestorSha, descendantSha, repoRoot, execFileSyncFn);
-        }
-      },
-      changedPaths(from, to) {
-        if (!from || !to) return null;
-        try {
-          const output = runProdCommand(
-            'git',
-            [
-              '-C',
-              'cairn-runner',
-              'diff',
-              '--no-renames',
-              '--name-only',
-              from,
-              to,
-              '--',
-              ...RUNNER_PATHS,
-            ],
-            undefined,
-            { env, spawnFn, host },
-          );
-          return output.split(/\r?\n/).filter((line) => line.length > 0);
-        } catch {
-          return gitChangedPaths(from, to, repoRoot, execFileSyncFn);
-        }
-      },
-      async cleanup() {},
-    };
+    throw new Error(
+      '--target prod has been retired: there is no shared production server. Run against an isolated local stack (--target local --own-stack).',
+    );
+  }
+  if (opts.target && opts.target !== 'local') {
+    throw new Error(`Invalid --target ${opts.target}; expected local`);
   }
 
   let runDir = env.VERIFY_RUN_DIR ? resolve(env.VERIFY_RUN_DIR) : DEFAULT_LOCAL_RUN_DIR;
@@ -1518,14 +977,12 @@ export async function runHealth(
   opts,
   { now = Date.now, probeLocalDisk = probeHostDiskFree } = {},
 ) {
-  const [userMe, deployRes, versionRes, teamsRes, runnerLatestMeta] = await Promise.all([
+  const [userMe, deployRes, versionRes, teamsRes] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
     client.requestJson('GET', '/api/server/deploy'),
     client.requestJson('GET', '/api/server/version'),
     client.requestJson('GET', '/api/teams'),
-    client.target === 'prod' ? readOptionalRunnerLatest(client) : null,
   ]);
-  const runnerLatestRelease = runnerLatestMeta?.version ?? null;
   const teamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
   const [machinesRes, diagRes, projectsRes] = teamId
     ? await Promise.all([
@@ -1550,14 +1007,9 @@ export async function runHealth(
     deployRecordSha: artifacts.deployJson?.sha ?? deployApiSha,
     versionCommit: versionRes.data?.commit ?? null,
     machines,
-    machinesStatus: machinesRes.status,
     machinesOk,
     localHeadSha: artifacts.localHeadSha ?? null,
-    runnerLatest: runnerLatestMeta,
-    now: now(),
     isAncestor: (anc, desc) => client.isAncestor(anc, desc),
-    changedPaths: (from, to) =>
-      client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
   });
 
   const hostDisk =
@@ -1579,29 +1031,13 @@ export async function runHealth(
         readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT, {
           deployedSha: artifacts.deployedShaFile ?? deployApiSha ?? artifacts.localHeadSha ?? null,
         }),
-      latestRelease: runnerLatestRelease,
-      latestPublishedAt: runnerLatestMeta?.publishedAt ?? null,
+      latestRelease: null,
+      latestPublishedAt: null,
     },
     hostDisk,
     desktopLag,
     now: now(),
   });
-
-  if (
-    client.target === 'prod' &&
-    typeof client.readRunnerLatest === 'function' &&
-    runnerLatestRelease === null
-  ) {
-    health.ok = false;
-    health.checks.push({
-      id: 'runner-latest-readable',
-      ok: false,
-      detail: 'published runner release could not be read',
-    });
-    health.errors.push(
-      'published runner release could not be read; cannot verify enrolled runners are current',
-    );
-  }
 
   const projects = Array.isArray(projectsRes?.data) ? projectsRes.data : [];
   const currentHost = opts?.host ?? hostname();
@@ -1683,54 +1119,11 @@ export async function runHealth(
     effectiveSha: deployAlignment.effectiveSha,
     deploy: deployRes.data?.deployed ?? artifacts.deployJson ?? null,
     serverVersion: versionRes.data ?? null,
-    runnerLatestRelease,
+    runnerLatestRelease: null,
     diagnostics: diagRes.data ?? null,
     machines,
     hostDisk,
   };
-}
-
-function isOnlyDeployRecordLag(report) {
-  if (report.ok) return false;
-  const failed = report.checks.filter((c) => !c.ok);
-  return failed.length === 1 && failed[0].id === 'deploy-record-match';
-}
-
-async function runHealthWithDeployRecordSettle(client, opts, deps = {}) {
-  const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
-  let report = await runHealth(client, opts, { now });
-  if (client.target !== 'prod' || !isOnlyDeployRecordLag(report)) return report;
-  const deadline = now() + DEPLOY_RECORD_SETTLE_WINDOW_MS;
-  while (now() < deadline && isOnlyDeployRecordLag(report)) {
-    const remaining = deadline - now();
-    if (remaining <= 0) break;
-    await sleep(Math.min(DEPLOY_RECORD_SETTLE_POLL_MS, remaining));
-    report = await runHealth(client, opts, { now });
-  }
-  return report;
-}
-
-async function waitForDeploy(client, opts, deps = {}) {
-  if (!opts.expectSha) throw new Error('--wait-deploy needs --expect-sha <sha>');
-  const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
-  const deadline = now() + (opts.timeoutSet ? opts.timeoutMs : DEFAULT_DEPLOY_WAIT_MS);
-  for (;;) {
-    const report = await runHealth(client, opts, { now });
-    const deployed = report.checks.some((c) => c.id === 'expect-sha-ancestor' && c.ok);
-    const recording = report.checks.some((c) => c.id === 'deploy-record-match' && !c.ok);
-    const runnersPending = report.pending === true;
-    if ((deployed && !recording && !runnersPending) || now() >= deadline) return report;
-    console.log(
-      runnersPending && deployed && !recording
-        ? 'waiting: runners are still self-updating to the latest release'
-        : recording
-          ? `waiting: prod switched to ${report.effectiveSha ?? 'unknown'} and has not recorded the deploy yet`
-          : `waiting: ${opts.expectSha} is not deployed yet (prod at ${report.effectiveSha ?? 'unknown'})`,
-    );
-    await sleep(DEPLOY_POLL_MS);
-  }
 }
 
 async function resolveProjectForProbe(client, teamId, opts, allowCreate) {
@@ -2331,7 +1724,7 @@ function printHumanSummary(report) {
     console.log(
       report.ok
         ? report.pending
-          ? 'RESULT PENDING (runners are still self-updating; re-run or pass --wait-deploy)'
+          ? 'RESULT PENDING (runners are still self-updating)'
           : 'RESULT PASS'
         : `RESULT FAIL (${(report.errors ?? []).length} error(s))`,
     );
@@ -2350,10 +1743,6 @@ function printHumanSummary(report) {
     return;
   }
   console.log(JSON.stringify(report, null, 2));
-}
-
-function prodReadOnly(opts) {
-  return opts.command === 'health' || (opts.command === 'api' && opts.method === 'GET');
 }
 
 export async function runCli(argv, deps = {}) {
@@ -2375,9 +1764,7 @@ export async function runCli(argv, deps = {}) {
   try {
     switch (opts.command) {
       case 'health':
-        rawReport = opts.waitDeploy
-          ? await waitForDeploy(client, opts, deps)
-          : await runHealthWithDeployRecordSettle(client, opts, deps);
+        rawReport = await runHealth(client, opts, { now: deps.now });
         break;
       case 'coordinator-task':
         rawReport = await runCoordinatorTask(client, opts);

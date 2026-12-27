@@ -148,6 +148,7 @@ export const zhCNSidebarPanel = {
   "taskThread.stopLabel": "停止任务",
 
   "tray.disconnected": "未连接",
+  "tray.connecting": "连接中…",
   "tray.starting": "启动中",
   "tray.offline": "离线",
   "tray.paused": "已暂停",

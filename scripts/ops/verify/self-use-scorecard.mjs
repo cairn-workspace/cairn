@@ -45,12 +45,12 @@ const DEFAULT_TEAM = 'eKKX4acGL6e4fAmOb-42E';
 const DAY_MS = 86_400_000;
 const CONCURRENCY = 6;
 const USAGE =
-  'usage: node scripts/ops/verify/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--json] [--sync-issues] [--repo <owner/name>] [--dry-run] [--max-open-issues <n>] [--close-after-days <n>]\n' +
+  'usage: node scripts/ops/verify/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target local] [--team <id>] [--json] [--sync-issues] [--repo <owner/name>] [--dry-run] [--max-open-issues <n>] [--close-after-days <n>]\n' +
   'Dates without an offset are read in local time; pass e.g. 2026-11-30T00:00+08:00 to pin one.';
 
 function parseCli(argv) {
   const opts = {
-    target: 'prod',
+    target: 'local',
     team: DEFAULT_TEAM,
     json: false,
     since: null,

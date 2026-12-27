@@ -159,6 +159,7 @@ export const reportedModelSchema = z.object({
   inServerThinkingLevels: z.array(thinkingLevelSchema).optional(),
   inServerThinkingDefault: thinkingLevelSchema.optional(),
   supportsFastMode: z.literal(true).optional(),
+  free: z.boolean().optional(),
   serviceTierDetails: z.array(modelOptionDetailSchema).max(12).optional(),
 });
 

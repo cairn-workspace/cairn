@@ -14,10 +14,13 @@ test("the welcome page plays one real round: thinking, four tasks, two reported 
   for (const id of ["signups", "trip"]) expect(placed(app, `open-mention-${id}`)).toBe(true);
 });
 
-test("the guide ends with permissions and does not explain Cairn a second time", async () => {
+test("the desktop guide advances through models, tools, permissions, and start", async () => {
   const app = await visit(FEATURES.find((one) => one.id === "onboarding")!);
   await app.press("onboard-next-btn");
   await app.press("onboard-next-btn");
+  await app.waitFor("允许 Cairn 操作本机");
+  await app.press("onboard-next-btn");
+  await app.waitFor("准备就绪");
   await app.waitFor("进入 Cairn");
   await app.press("onboard-next-btn");
   await app.waitUntil(() => !app.shows("onboarding-overlay"));

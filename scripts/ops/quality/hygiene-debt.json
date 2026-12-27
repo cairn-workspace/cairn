@@ -1,41 +1,6 @@
 {
   "clones": [],
   "unusedExports": {
-    "apps/daemon/src/backend/agent-browser-managed.ts": ["agentBrowserSupported"],
-    "apps/daemon/src/backend/otel.ts": [
-      "PiStepSpanSink",
-      "claudeCliEnv",
-      "claudeTelemetryEnv",
-      "daemonOtelFromEnv",
-      "flushDaemonOtel"
-    ],
-    "apps/daemon/src/desktop/windows-screen-capture.ts": ["runWindowsInputSmoke"],
-    "apps/daemon/src/git.ts": [
-      "GitPushHookError",
-      "PUBLISHED_BRANCH_REF_PREFIX",
-      "TASK_BRANCH_PREFIX",
-      "publishedBranchRef",
-      "removeWorktree"
-    ],
-    "apps/daemon/src/machine-locale.ts": ["machineLocale", "setMachineLocale"],
-    "apps/daemon/src/mdns-discovery.ts": ["mergeLanAndTailscaleHosts", "parseMdnsService"],
-    "apps/daemon/src/mobile/mobile-adapters.ts": ["createIphoneUseAdapter"],
-    "apps/daemon/src/oar-git-receipt.ts": [
-      "customShipDetail",
-      "processAlive",
-      "settleCustomShipOutcome"
-    ],
-    "apps/daemon/src/runtime/oar/sessionless.ts": ["pushAntigravityInventory"],
-    "apps/daemon/src/self-update/install.ts": ["isRunnerWorkIdle"],
-    "apps/daemon/src/state.ts": [
-      "ensureStateDirs",
-      "loadDevinModels",
-      "loadOrCreateDeviceJson",
-      "recordSession",
-      "resolveSessionFile"
-    ],
-    "apps/daemon/src/web-tools.ts": ["ScraplingProbe"],
-    "apps/daemon/src/workspace/paths.ts": ["localRepoUnreachableMessage", "resolveRepoMetadataDir"],
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
     "apps/server/src/db/identity.ts": ["registerDatabaseIdentity"],
     "apps/server/src/lib/errors.ts": ["forbidden"],
@@ -204,24 +169,6 @@
       "gateAndPromoteReflexion"
     ],
     "apps/server/src/services/integrations/skills-discovery.ts": ["discoverAgentSkills"],
-    "apps/server/src/services/machines/machine-deps.ts": [
-      "PROGRESS_WRITE_INTERVAL_MS",
-      "clearedStallMeta",
-      "markStepProgress",
-      "touchStepProgress"
-    ],
-    "apps/server/src/services/machines/machines.ts": [
-      "beginMachineStarting",
-      "fetchStop",
-      "normalizeAccountsForDiff",
-      "ownedStep",
-      "ownedStepRow",
-      "publishStepStatus",
-      "reportTranscriptDelta",
-      "storeTranscriptRow",
-      "upsertChiefRow",
-      "upsertMessage"
-    ],
     "apps/server/src/services/memory/memory-corrections.ts": ["executeMemoryToolForStep"],
     "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
     "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
@@ -245,7 +192,6 @@
       "pushToUserSafely",
       "shouldDeliverMobilePush"
     ],
-    "apps/server/src/services/oar/agent-turn-kernel.ts": ["readTurnTranscriptContents"],
     "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
     "apps/server/src/services/oar/turn-provenance.ts": [
       "CHIEF_ABANDONED_STEP_MS",

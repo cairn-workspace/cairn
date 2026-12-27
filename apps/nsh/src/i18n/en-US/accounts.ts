@@ -84,6 +84,8 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "models.coordinatorOnly": "Coordinator only",
   "models.detectedLogin": "Login detected on this machine",
   "models.import": "Import",
+  "models.importing": "Importing…",
+  "models.importFailed": "Could not import account; please try again",
   "models.unavailable": "Unavailable",
   "models.unfavorite": "Unfavorite {label}",
   "models.favorite": "Favorite {label}",

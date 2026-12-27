@@ -59,6 +59,7 @@ export interface CommandResolution {
   readonly detached: boolean;
   readonly windowsHide: boolean;
   readonly platform: SidecarPlatform;
+  readonly ipc?: boolean;
 }
 
 export interface SidecarChildProcess {
@@ -68,6 +69,7 @@ export interface SidecarChildProcess {
   kill(signal?: NodeJS.Signals | number): boolean;
   closeStdin?: () => void;
   onExit?: (cb: (code: number | null, signal: NodeJS.Signals | null) => void) => () => void;
+  onMessage?: (cb: (message: unknown) => void) => () => void;
   waitForExit?: (timeoutMs?: number) => Promise<void>;
 }
 
@@ -125,6 +127,8 @@ export interface ManagedChildHandle {
   readonly command: CommandResolution;
   isExited(): boolean;
   terminate(graceMs?: number): Promise<void>;
+  onExit?: (cb: (code: number | null, signal: NodeJS.Signals | null) => void) => () => void;
+  onMessage?: (cb: (message: unknown) => void) => () => void;
 }
 
 export type RemoteHostProbeResult =
@@ -164,6 +168,7 @@ export interface SidecarLifecycleOptions {
 
 export interface SidecarLifecycleManager {
   getState(): SidecarSnapshot;
+  runnerInFlightCount(): number;
   getBootError(): BootErrorPayload | null;
   recordBootError(payload: BootErrorPayload): void;
   clearBootError(): void;
@@ -265,6 +270,7 @@ export function resolveNodeCommand(options: {
   readonly env?: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly platform?: NodeJS.Platform;
+  readonly ipc?: boolean;
 }): CommandResolution {
   const platform = resolvePlatform(options.platform);
   return {
@@ -275,6 +281,7 @@ export function resolveNodeCommand(options: {
     detached: platform !== 'win32',
     windowsHide: platform === 'win32',
     platform,
+    ...(options.ipc ? { ipc: true } : {}),
   };
 }
 
@@ -285,6 +292,7 @@ export function spawnNodeProcess(options: {
   readonly env?: Readonly<Record<string, string>>;
   readonly cwd: string;
   readonly platform?: NodeJS.Platform;
+  readonly ipc?: boolean;
   readonly processAdapter: SidecarProcessAdapter;
   readonly clock: SidecarClockAdapter;
 }): ManagedChildHandle {
@@ -295,6 +303,7 @@ export function spawnNodeProcess(options: {
     env: options.env,
     cwd: options.cwd,
     platform: options.platform,
+    ...(options.ipc ? { ipc: true } : {}),
   });
 
   let child: SidecarChildProcess;
@@ -345,11 +354,15 @@ export function spawnNodeProcess(options: {
     return terminating;
   };
 
+  const onExit = child.onExit;
+  const onMessage = child.onMessage;
   return {
     pid,
     command,
     isExited,
     terminate,
+    ...(onExit ? { onExit: (cb) => onExit(cb) } : {}),
+    ...(onMessage ? { onMessage: (cb) => onMessage(cb) } : {}),
   };
 }
 
@@ -576,7 +589,7 @@ export function createNodeSidecarAdapters(): SidecarAdapters {
         env: { ...process.env, ...spec.env },
         detached: spec.detached,
         windowsHide: spec.windowsHide,
-        stdio: ['pipe', 'ignore', 'ignore'],
+        stdio: spec.ipc ? ['pipe', 'ignore', 'ignore', 'ipc'] : ['pipe', 'ignore', 'ignore'],
       });
       return {
         get pid() {
@@ -601,6 +614,15 @@ export function createNodeSidecarAdapters(): SidecarAdapters {
           child.once('exit', handler);
           return () => {
             child.off('exit', handler);
+          };
+        },
+        onMessage(cb) {
+          const handler = (message: unknown) => {
+            cb(message);
+          };
+          child.on('message', handler);
+          return () => {
+            child.off('message', handler);
           };
         },
         waitForExit(timeoutMs = 1_000) {
@@ -743,6 +765,9 @@ export function createSidecarLifecycleManager(
   let externalRunnerPid: number | null = null;
   let runnerStarting = false;
   let runnerDisabledByUser = false;
+  let runnerInFlight = 0;
+  let runnerIpcReceived = false;
+  let runnerDrainFile: string | null = null;
   let remoteRunnerTarget: { readonly origin: string; readonly authToken: string } | null = null;
   let lastBootError: BootErrorPayload | null = null;
   let attemptCount = 0;
@@ -949,8 +974,10 @@ export function createSidecarLifecycleManager(
       return false;
     }
 
+    const drainFile = pathLibForPlatform(platform).join(home, 'runner-drain-status.json');
     const env: Record<string, string> = {
       [ENV_VARS.home]: home,
+      CAIRN_RUNNER_DRAIN_FILE: drainFile,
       [ENV_VARS.server]: targetOrigin,
       CAIRN_DESKTOP_BUNDLED: '1',
       [ENV_VARS.parentPid]: String(adapters.process.currentPid()),
@@ -967,12 +994,31 @@ export function createSidecarLifecycleManager(
         env,
         cwd: paths.runnerDir,
         platform,
+        ipc: true,
         processAdapter: adapters.process,
         clock: adapters.clock,
       });
       runnerStarting = false;
       if (origin === targetOrigin && !runnerDisabledByUser) {
         runner = spawnedRunner;
+        runnerInFlight = 0;
+        runnerIpcReceived = false;
+        runnerDrainFile = drainFile;
+        spawnedRunner.onMessage?.((message) => {
+          if (runner !== spawnedRunner || !isRecord(message)) return;
+          if (message.type !== 'in_flight' || typeof message.count !== 'number') return;
+          runnerIpcReceived = true;
+          runnerInFlight =
+            Number.isFinite(message.count) && message.count > 0 ? Math.floor(message.count) : 0;
+          emit();
+        });
+        spawnedRunner.onExit?.(() => {
+          if (runner === spawnedRunner) {
+            runnerInFlight = 0;
+            runnerIpcReceived = false;
+            emit();
+          }
+        });
         knownPids.add(spawnedRunner.pid);
         emit();
         return true;
@@ -1017,6 +1063,9 @@ export function createSidecarLifecycleManager(
       emit();
       if (existing !== null) {
         await existing.terminate(shutdownGraceMs);
+        runnerInFlight = 0;
+        runnerIpcReceived = false;
+        runnerDrainFile = null;
         knownPids.delete(existing.pid);
       }
       return false;
@@ -1070,8 +1119,28 @@ export function createSidecarLifecycleManager(
     return reaped;
   };
 
+  const runnerInFlightCount = (): number => {
+    if (runner === null || runner.isExited()) return 0;
+    if (runnerIpcReceived) return runnerInFlight;
+    if (runnerDrainFile === null) return 0;
+    const raw = adapters.fs.readText(runnerDrainFile);
+    if (!raw) return 0;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) return 0;
+      if (typeof parsed.pid === 'number' && parsed.pid !== runner.pid) return 0;
+      const count = parsed.count;
+      return typeof count === 'number' && Number.isFinite(count) && count > 0
+        ? Math.floor(count)
+        : 0;
+    } catch {
+      return 0;
+    }
+  };
+
   return {
     getState,
+    runnerInFlightCount,
     getBootError: () => lastBootError,
     recordBootError,
     clearBootError,

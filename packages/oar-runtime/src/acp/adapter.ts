@@ -22,6 +22,10 @@ import {
   resolveRequestedEffortValue,
 } from './catalog-normalize.js';
 import type { AcpAgentConfig, ResolvedAcpAgentConfig } from './config.js';
+import {
+  type DoubaoMcpFallbackInfo,
+  sendAcpSessionOpenWithDoubaoFallback,
+} from './doubao-mcp-diagnostics.js';
 import { ACP_RPC_ERROR_CODE, AcpProcess, AcpRequestRejectError } from './process.js';
 import {
   type AcpPermissionPolicy,
@@ -32,6 +36,7 @@ import {
   mapAcpAgentExited,
   mapAcpAgentNotification,
   mapAcpDisposed,
+  mapAcpMcpFallback,
   mapAcpPromptUsage,
   mapAcpSessionOpened,
   mapAcpTurnEnded,
@@ -569,6 +574,19 @@ async function openAcpLiveSession(args: {
 
     let sessionId: string | undefined;
     let configOptions: AcpCatalogConfigOption[] = [];
+    let mcpFallback: DoubaoMcpFallbackInfo | undefined;
+    const openSessionRpc = (method: string, params: Readonly<Record<string, unknown>>) =>
+      sendAcpSessionOpenWithDoubaoFallback({
+        proc,
+        agentId: args.agent.id,
+        command: args.agent.command,
+        ...(args.agent.env !== undefined ? { agentEnv: args.agent.env } : {}),
+        ...(args.env !== undefined ? { sessionEnv: args.env } : {}),
+        method,
+        params,
+        acpMcpServers,
+        formatFailure: openFailureOf,
+      });
 
     if (args.resume !== undefined && args.resume.trim() !== '') {
       if (init.capabilities.loadSession !== true) {
@@ -582,12 +600,12 @@ async function openAcpLiveSession(args: {
         );
       }
       try {
-        const loaded = await proc.sendRequest(ACP_METHOD.sessionLoad, {
+        const opened = await openSessionRpc(ACP_METHOD.sessionLoad, {
           sessionId: args.resume,
           cwd: args.cwd,
-          mcpServers: acpMcpServers,
         });
-        const loadedRecord = isLooseRecord(loaded) ? loaded : {};
+        mcpFallback = opened.mcpFallback;
+        const loadedRecord = isLooseRecord(opened.response) ? opened.response : {};
         sessionId = stringAt(loadedRecord, 'sessionId') ?? args.resume;
         configOptions = normalizeConfigOptions(loadedRecord.configOptions);
       } catch (error) {
@@ -604,11 +622,9 @@ async function openAcpLiveSession(args: {
         throw error;
       }
     } else {
-      const created = await proc.sendRequest(ACP_METHOD.sessionNew, {
-        cwd: args.cwd,
-        mcpServers: acpMcpServers,
-      });
-      const createdRecord = isLooseRecord(created) ? created : {};
+      const opened = await openSessionRpc(ACP_METHOD.sessionNew, { cwd: args.cwd });
+      mcpFallback = opened.mcpFallback;
+      const createdRecord = isLooseRecord(opened.response) ? opened.response : {};
       sessionId = stringAt(createdRecord, 'sessionId');
       if (sessionId === undefined) {
         throw new AcpOpenError(
@@ -655,6 +671,16 @@ async function openAcpLiveSession(args: {
         protocolVersion: ACP_PROTOCOL_VERSION,
       }),
     );
+    if (mcpFallback !== undefined) {
+      args.onRecord(
+        mapAcpMcpFallback({
+          agentId: args.agent.id,
+          runtimeSessionId: sessionId,
+          reason: mcpFallback.reason,
+          diagnostics: mcpFallback.diagnostics,
+        }),
+      );
+    }
     return session;
   } catch (error) {
     shared.disposed = true;

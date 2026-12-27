@@ -16,6 +16,7 @@
     "ios": "assets/icon-ios.png",
     "macos": "assets/icon.png",
     "windows": "assets/icon.png",
+    "linux": "assets/icon.png",
     "android": "assets/icon.png"
   },
   "window": {

@@ -127,6 +127,7 @@ export function mountMcpServers(
     ...(state.deps.connectorBroker !== undefined
       ? { connectorBroker: state.deps.connectorBroker }
       : {}),
+    ...(state.deps.onMcpToolCall !== undefined ? { onMcpToolCall: state.deps.onMcpToolCall } : {}),
     ...input,
   });
 }

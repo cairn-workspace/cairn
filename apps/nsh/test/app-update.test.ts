@@ -758,3 +758,70 @@ test("deterministic seeded interleaving property test preserves relaunch freshne
     }
   }
 });
+
+test("isWindowsFileLockError identifies Windows sharing/access lock failures only", async () => {
+  const mod = await import("../src/lib/app-update");
+  expect(mod.isWindowsFileLockError(new Error("The process cannot access the file because it is being used by another process (os error 32)"))).toBe(true);
+  expect(mod.isWindowsFileLockError(new Error("Access is denied (os error 5)"))).toBe(true);
+  expect(mod.isWindowsFileLockError(new Error("EBUSY: resource busy or locked"))).toBe(true);
+  expect(mod.isWindowsFileLockError(new Error("ed25519 signature verification failed"))).toBe(false);
+  expect(mod.isWindowsFileLockError(new Error("network timeout"))).toBe(false);
+});
+
+test("runInstallAndRestartWithRetry retries Windows file-lock errors and tolerates prepare failures", async () => {
+  const mod = await import("../src/lib/app-update");
+  let prepares = 0;
+  let installs = 0;
+  await mod.runInstallAndRestartWithRetry({
+    prepareInstall: async () => {
+      prepares += 1;
+      if (prepares === 1) throw new Error("local host already stopped");
+    },
+    installAndRestart: async () => {
+      installs += 1;
+      if (installs < 3) throw new Error("os error 32: file is being used by another process");
+    },
+    maxAttempts: 3,
+    retryDelayMs: 5,
+    prepareTimeoutMs: 50,
+  });
+  expect(prepares).toBe(3);
+  expect(installs).toBe(3);
+
+  let nonLockAttempts = 0;
+  await expect(
+    mod.runInstallAndRestartWithRetry({
+      prepareInstall: async () => new Promise(() => {}),
+      installAndRestart: async () => {
+        nonLockAttempts += 1;
+        throw new Error("ed25519 signature verification failed");
+      },
+      maxAttempts: 3,
+      retryDelayMs: 5,
+      prepareTimeoutMs: 20,
+    }),
+  ).rejects.toThrow("signature verification failed");
+  expect(nonLockAttempts).toBe(1);
+});
+
+test("relaunch watchdog recovers from silent non-exit after installAndRestart resolves", async () => {
+  const states: AppUpdateState[] = [];
+  const controller = createAppUpdateController(
+    {
+      check: async () => ({ version: "1.3.0", notes: "fix", canInstall: true }),
+      download: async (onProgress) => onProgress({ received: 10, total: 10 }),
+      installOnQuit: async () => {},
+      installAndRestart: async () => {},
+    },
+    (next) => states.push(next),
+    { relaunchWatchdogMs: 30 },
+  );
+  await controller.check();
+  await controller.relaunch();
+  expect(controller.state().phase).toBe("installing");
+  await new Promise((r) => setTimeout(r, 80));
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toMatch(/restart/i);
+  await controller.check();
+  expect(controller.state().phase).toBe("ready");
+});

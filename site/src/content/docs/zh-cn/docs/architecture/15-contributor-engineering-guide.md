@@ -71,7 +71,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 
 1. **隔离工作树**：不在干净的主检出目录直接编辑；每个任务开独立分支与 worktree，合入后立即删除。
 2. **只走合并队列**：禁止直推 `main`，统一经 `node scripts/ops/landing/land.mjs` 排队合入（详见 `docs/ops/landing.md`）。
-3. **核对真实线上**：合入后执行 `node scripts/ops/verify/agent-passage.mjs health --target prod`（详见 `docs/ops/production-checks.md`），涉及 `site/` 改动需确认 `site-deploy.yml` 绿灯。
+3. **核对运行产物**：合入后在隔离栈执行 `node scripts/ops/verify/agent-passage.mjs top-journeys --target local --own-stack --live --out <dir>`（详见 `docs/ops/production-checks.md`），涉及 `site/` 改动需确认 `site-deploy.yml` 绿灯。
 4. **活文档同次更新**：修改 `docs/architecture/` 后执行 `node scripts/docs/sync-site-architecture.mjs`，并同步补齐 `site/src/content/docs/zh-cn/` 对应中文页。
 
 ## 相关文档
