@@ -14,7 +14,7 @@ export function Reveal(props: { open: boolean; testID?: string; onClosed?: () =>
   effect(() => {
     const open = props.open;
     untracked(() => {
-      moving.set(true);
+      if (!untracked(moving)) queueMicrotask(() => moving.set(true));
       slide();
       void motion.play({ keyframes: { opacity: [open ? 1 : 0] }, duration: REVEAL_MS, easing: "easeOut" }).then(({ finished }) => {
         if (!finished) return;
@@ -35,7 +35,7 @@ export function Reveal(props: { open: boolean; testID?: string; onClosed?: () =>
       <View
         class="absolute left-0 right-0 top-0"
         onLayout={(e) => {
-          if (e.bounds.size.height === natural()) return;
+          if (e.bounds.size.height === untracked(natural)) return;
           slide();
           natural.set(e.bounds.size.height);
         }}

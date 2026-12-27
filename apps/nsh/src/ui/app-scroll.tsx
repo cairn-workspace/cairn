@@ -1,4 +1,4 @@
-import { Scroll, type ScrollProps, type ScrollRef, signal, View } from "nsh";
+import { untracked, Scroll, type ScrollProps, type ScrollRef, signal, View } from "nsh";
 import { hasNativeControls, NativeScrollBar } from "./native-controls";
 import { LIST_FADE_PX, scrollEdgeMask } from "./scroll-edge";
 
@@ -27,7 +27,7 @@ export function AppScroll(props: AppScrollProps) {
     fadeLength() > 0 ? (
       <View
         class={props.contentClass}
-        onLayout={(e) => extent.set(along(e.bounds.size))}
+        onLayout={(e) => { const next = along(e.bounds.size); if (untracked(extent) !== next) extent.set(next); }}
       >
         {props.children}
       </View>
@@ -43,7 +43,7 @@ export function AppScroll(props: AppScrollProps) {
         contentClass={resolvedContentClass()}
         style={[props.style, maskStyle()]}
         onLayout={(e) => {
-          viewHeight.set(along(e.bounds.size));
+          const next = along(e.bounds.size); if (untracked(viewHeight) !== next) viewHeight.set(next);
           props.onLayout?.(e);
         }}
         onScroll={handleScroll}
@@ -67,7 +67,7 @@ export function AppScroll(props: AppScrollProps) {
         fadingEdgeLength={props.fadingEdgeLength}
         scrollbar={false}
         onLayout={(e) => {
-          viewHeight.set(along(e.bounds.size));
+          const next = along(e.bounds.size); if (untracked(viewHeight) !== next) viewHeight.set(next);
           props.onLayout?.(e);
         }}
         onScroll={handleScroll}

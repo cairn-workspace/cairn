@@ -90,9 +90,12 @@ export function ComposerPlusMenu(props: {
   const glyph = createMotion();
   const crossed = () => open() || Boolean(props.leave);
   let glyphOpen = false;
+  let lastQuery = untracked(query);
   effect(() => {
-    void query();
-    highlighted.set(0);
+    const next = query();
+    if (next === lastQuery) return;
+    lastQuery = next;
+    if (untracked(highlighted) !== 0) queueMicrotask(() => highlighted.set(0));
   });
   effect(() => {
     const next = crossed();

@@ -576,7 +576,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
     const said = (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []));
-    drawnPages.set(drawnPagesOf(isOarView() ? taskReplies() : said));
+    const next = drawnPagesOf(isOarView() ? taskReplies() : said);
+    const prev = untracked(drawnPages);
+    if (prev.size === next.size && [...next].every((id) => prev.has(id))) return;
+    queueMicrotask(() => drawnPages.set(next));
   });
   const taskAccount = computed(() =>
     resolveTaskAccountState({
@@ -660,12 +663,16 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   };
   const followDock = (height: number) => {
     const before = endAt(lastSpacerTop);
-    composerHeight.set(height);
+    if (untracked(composerHeight) !== height) composerHeight.set(height);
     if (cardShown() && pinned) easePage(endAt(lastSpacerTop) - before);
   };
   effect(() => {
     const session = question();
-    if (session) cardShown.set(session);
+    if (session && untracked(cardShown) !== session) {
+      queueMicrotask(() => {
+        if (untracked(question) === session) cardShown.set(session);
+      });
+    }
   });
   const answerWithDraft = (session: QuestionSession) => {
     if (session.submit(draft())) {
@@ -740,8 +747,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       }}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {
-        paneWidth.set(e.bounds.size.width);
-        paneHeight.set(e.bounds.size.height);
+        if (untracked(paneWidth) !== e.bounds.size.width) paneWidth.set(e.bounds.size.width);
+        if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
       }}
     >
       <ConversationTopBar title={headerTitle} taskAccount={taskAccount} onCopyConversation={copyConversation} />
@@ -901,7 +908,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         >
           <View
             class={`w-full self-center ${boxWidth()}`}
-            onLayout={(e) => composerWidth.set(e.bounds.size.width)}
+            onLayout={(e) => { if (untracked(composerWidth) !== e.bounds.size.width) composerWidth.set(e.bounds.size.width); }}
           >
             <If when={voice.fallback()}>
               {(fb) => (

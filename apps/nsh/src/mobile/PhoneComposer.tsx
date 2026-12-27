@@ -49,7 +49,9 @@ export function PhoneComposer(props: {
   const surfaceWidth = signal(360);
 
   effect(() => {
-    if (props.voice?.active() && !props.talk?.active()) voiceBar.set(true);
+    if (props.voice?.active() && !props.talk?.active() && !untracked(voiceBar)) {
+      queueMicrotask(() => voiceBar.set(true));
+    }
   });
 
   const talking = () => Boolean(props.talk?.active());
@@ -147,7 +149,7 @@ export function PhoneComposer(props: {
   });
 
   return (
-    <View class="w-full" onLayout={(e) => surfaceWidth.set(e.bounds.size.width)}>
+    <View class="w-full" onLayout={(e) => { if (untracked(surfaceWidth) !== e.bounds.size.width) surfaceWidth.set(e.bounds.size.width); }}>
       <FloatingSurface
         preset={expanded() ? "composer" : "pill"}
         testID="composer-bar"
