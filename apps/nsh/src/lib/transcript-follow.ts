@@ -30,10 +30,24 @@ export function shouldFollowLayout(state: {
   running: boolean;
   composerResized: boolean;
   widthResized: boolean;
+  mediaResized?: boolean;
   moved: number;
 }): boolean {
   if (!state.pinned || state.held) return false;
-  return state.settling || state.running || state.composerResized || state.widthResized;
+  return state.settling || state.running || state.composerResized || state.widthResized || Boolean(state.mediaResized);
+}
+
+const mediaLoadHandlers = new Set<() => void>();
+
+export function registerTranscriptMediaLoad(handler: () => void): () => void {
+  mediaLoadHandlers.add(handler);
+  return () => {
+    mediaLoadHandlers.delete(handler);
+  };
+}
+
+export function notifyTranscriptMediaLoaded(): void {
+  for (const handler of mediaLoadHandlers) handler();
 }
 
 export function createEndFollower(
