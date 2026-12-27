@@ -28,9 +28,13 @@
     "websocket"
   ],
   "updater": {
-    "url": "https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json",
+    "url": "https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json",
     "channels": {
-      "mirror": "https://dl.cairne.org/nsh-preview/latest.json"
+      "mirror": "https://dl.cairne.org/nsh-stable/latest.json",
+      "stable": "https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json",
+      "stable-mirror": "https://dl.cairne.org/nsh-stable/latest.json",
+      "canary": "https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json",
+      "canary-mirror": "https://dl.cairne.org/nsh-canary/latest.json"
     },
     "publicKey": "GJtbMj3uFz3J9j/QX6oLoysYMmTMWGqeAVNJDzAR+zU="
   },

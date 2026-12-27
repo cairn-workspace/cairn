@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   clock-skew:
@@ -35,18 +34,3 @@ jobs:
         env:
           CAIRN_LOCAL_HEAVY: '1'
         run: node scripts/testing/run-clock-skew.mjs --days ${{ matrix.days }} -- pnpm test
-      - name: Open or update tracking issue on failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SKEW_DAYS: ${{ matrix.days }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          TITLE="[test-governance] Weekly clock-skew check (+${SKEW_DAYS}d) failed"
-          EXISTING=$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')
-          BODY="The scheduled clock-skew test run failed with \`+${SKEW_DAYS}d\` clock offset.\n\n- Workflow run: ${RUN_URL}\n- Commit: \`${GITHUB_SHA}\`\n- Refs #6504\n\nThis usually indicates a test hardcoded a wall-clock timestamp or expiration date instead of computing dates relative to \`Date.now()\`."
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "$(printf '%b' "$BODY")"
-          else
-            gh issue create --title "$TITLE" --body "$(printf '%b' "$BODY")"
-          fi

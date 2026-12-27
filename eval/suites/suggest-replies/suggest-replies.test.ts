@@ -49,7 +49,7 @@ describe('suggest-replies eval suite', () => {
         },
       ]);
       expect(mapped.seed.projects.map((p) => p.name)).toEqual(['Cairn', 'offer', 'X']);
-      expect(mapped.userPrompt).toContain('Cairn');
+      expect(mapped.userPrompt).toBe('先不写说明了，调用 projects 查一下现在有哪些项目。');
     }
     const sr2 = suite.cases.find((c) => c.id === 'SR2');
     if (sr2) {

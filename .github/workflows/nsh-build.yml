@@ -2,16 +2,15 @@ name: nsh-build
 
 on:
   schedule:
-    - cron: '0 */6 * * *'
+    - cron: '0 4 * * *'
   workflow_dispatch:
     inputs:
       channel:
         description: Updater release channel
         required: false
-        default: preview
+        default: stable
         type: choice
         options:
-          - preview
           - stable
       publish_release:
         description: Publish a GitHub Release with self-signed DMGs, update archives and the signed updater manifest
@@ -62,8 +61,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
-          NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
+          NSH_CHANNEL: ${{ inputs.channel || 'stable' }}
           FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force == true && 'true' || 'false') || 'false' }}
+          MIN_AGE_HOURS: ${{ github.event_name == 'schedule' && '24' || '0' }}
         run: node scripts/ops/release/nsh-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
 
   build-macos:
@@ -121,7 +121,7 @@ jobs:
       - name: Stamp the release version and updater source into nsh.json
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
-          NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
+          NSH_CHANNEL: ${{ inputs.channel || 'stable' }}
         run: |
           set -euo pipefail
           node scripts/release/nsh-stamp-release.mjs \
@@ -196,7 +196,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cairn-nsh-${{ inputs.channel || 'preview' }}-${{ matrix.platform }}
+          name: cairn-nsh-${{ inputs.channel || 'stable' }}-${{ matrix.platform }}
           path: |
             dist/nsh-release/*.dmg
             dist/nsh-release/*.tar.gz
@@ -247,7 +247,7 @@ jobs:
         shell: bash
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
-          NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
+          NSH_CHANNEL: ${{ inputs.channel || 'stable' }}
         run: |
           set -euo pipefail
           node scripts/release/nsh-stamp-release.mjs \
@@ -315,7 +315,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cairn-nsh-${{ inputs.channel || 'preview' }}-windows-x86_64
+          name: cairn-nsh-${{ inputs.channel || 'stable' }}-windows-x86_64
           path: |
             dist/nsh-release/*.exe
             dist/nsh-release/*.zip
@@ -375,7 +375,7 @@ jobs:
       - name: Upload macOS screenshots artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cairn-screenshots-${{ inputs.channel || 'preview' }}-darwin-arm64
+          name: cairn-screenshots-${{ inputs.channel || 'stable' }}-darwin-arm64
           path: apps/nsh/dist/nsh-screenshots/*.png
 
   screenshots-windows:
@@ -434,7 +434,7 @@ jobs:
       - name: Upload Windows screenshots artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cairn-screenshots-${{ inputs.channel || 'preview' }}-windows-x86_64
+          name: cairn-screenshots-${{ inputs.channel || 'stable' }}-windows-x86_64
           path: apps/nsh/dist/nsh-screenshots/*.png
 
   release:
@@ -461,14 +461,14 @@ jobs:
       - name: Download every platform artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: cairn-nsh-${{ inputs.channel || 'preview' }}-*
+          pattern: cairn-nsh-${{ inputs.channel || 'stable' }}-*
           merge-multiple: true
           path: dist/nsh-release
 
       - name: Fetch the published version so installed apps download only what changed
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-stable' }}
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
         run: |
           set -euo pipefail
@@ -488,8 +488,8 @@ jobs:
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
-          NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
-          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
+          NSH_CHANNEL: ${{ inputs.channel || 'stable' }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-stable' }}
           CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_DIR: dist/nsh-previous
@@ -552,7 +552,7 @@ jobs:
       - name: Upload updater manifest artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cairn-nsh-${{ inputs.channel || 'preview' }}-manifest
+          name: cairn-nsh-${{ inputs.channel || 'stable' }}-manifest
           path: |
             dist/nsh-manifest/latest.json
             dist/nsh-manifest/latest.json.sig
@@ -562,10 +562,10 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-stable' }}
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
-          NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
+          NSH_CHANNEL: ${{ inputs.channel || 'stable' }}
         run: |
           set -euo pipefail
           TITLE="Cairn Native ${NSH_CHANNEL} (${BUILD_VERSION})"
@@ -611,7 +611,7 @@ jobs:
       - name: Mirror signed release assets to Cloudflare R2
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}
         env:
-          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-stable' }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

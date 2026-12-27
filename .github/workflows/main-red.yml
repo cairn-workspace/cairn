@@ -1,0 +1,39 @@
+name: main-red
+
+on:
+  workflow_run:
+    workflows:
+      - daily-eval
+      - nightly-hygiene
+      - nsh-build
+      - nsh-cache
+      - nsh-canary
+      - OAR drift
+      - relay-deploy
+      - runner-release
+      - site-deploy
+      - Weekly Clock-Skew Test
+      - windows-test
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+concurrency:
+  group: main-red-${{ github.event.workflow_run.workflow_id }}
+
+jobs:
+  sync-issue:
+    if: github.event.workflow_run.event != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Keep one issue for this workflow in step with main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+        run: node scripts/ops/quality/main-red-issue.mjs --repo "$GITHUB_REPOSITORY" --workflow "$WORKFLOW_ID"
