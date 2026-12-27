@@ -3,11 +3,11 @@ import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -58,6 +58,8 @@ function triggerSectionLoad(sec: SettingsSectionId) {
     void loadSchedules();
   } else if (sec === "git") {
     void sessionBridge.refreshBootstrapQuiet();
+  } else if (sec === "skills") {
+    void loadArchivedSkills();
   } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
     void loadSettingsSection(sec);
   }
@@ -446,8 +448,37 @@ export async function toggleSkill(skillId: string, enabled: boolean) {
   if (await withHost(t("storeSettings.saveFailedShort"), (host, teamId) => setSkillEnabled(host, teamId, skillId, enabled))) await sessionBridge.refreshBootstrapQuiet();
 }
 
-export async function removeSkill(skillId: string) {
-  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) await sessionBridge.refreshBootstrapQuiet();
+export async function loadArchivedSkills() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  try {
+    const list = await fetchArchivedSkills(host, teamId);
+    archivedSkills.set(Array.isArray(list) ? list : []);
+  } catch {
+    archivedSkills.set([]);
+  }
+}
+
+export async function removeSkill(skillId: string, name: string) {
+  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) {
+    showToast(t("storeProjSet.archived", { name }), {
+      tone: "ok",
+      action: { label: t("storeProjSet.undo"), testID: "skill-archive-undo", onPress: () => void restoreSkill(skillId) },
+    });
+    await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
+  }
+}
+
+export async function restoreSkill(skillId: string): Promise<boolean> {
+  const restored = await withHost(t("storeSettings.restoreSkillFailed"), (host, teamId) =>
+    restoreArchivedSkill(host, teamId, skillId),
+  );
+  if (restored) {
+    showToast(t("storeSettings.skillRestored"), { tone: "ok" });
+    await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
+  }
+  return restored;
 }
 
 export async function addSkill(source: { url: string } | { localPath: string }): Promise<boolean> {
