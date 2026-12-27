@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { Icon } from "./icons";
+import { Spinner } from "./loading";
 import { MacButton } from "./primitives";
 import { FILL } from "./surface-tokens";
 
@@ -61,6 +62,62 @@ export function InlineError(props: {
         </Button>
       </If>
     </View>
+  );
+}
+
+export function InlineActionFeedback(props: {
+  testID?: string;
+  pending: boolean;
+  pendingLabel?: string;
+  succeeded?: boolean;
+  successMessage?: string | null;
+  error: string | null;
+  onRetry?: () => void;
+  retryLabel?: string;
+  onDismiss?: () => void;
+  compact?: boolean;
+  class?: string;
+}) {
+  return (
+    <>
+      <If when={props.pending}>
+        <View
+          testID={props.testID ? `${props.testID}-pending` : undefined}
+          role="status"
+          class={`h-[18px] flex-row items-center gap-1.5 ${props.class ?? ""}`.trim()}
+        >
+          <Spinner size={11} />
+          <If when={Boolean(props.pendingLabel)}>
+            <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {props.pendingLabel}
+            </Text>
+          </If>
+        </View>
+      </If>
+      <If when={!props.pending && Boolean(props.error)}>
+        <InlineError
+          testID={props.testID ? `${props.testID}-error` : undefined}
+          message={props.error ?? ""}
+          onRetry={props.onRetry}
+          retryLabel={props.retryLabel}
+          onDismiss={props.onDismiss}
+          compact={props.compact}
+          class={props.class}
+        />
+      </If>
+      <If when={!props.pending && !props.error && Boolean(props.succeeded) && Boolean(props.successMessage)}>
+        <View
+          testID={props.testID ? `${props.testID}-success` : undefined}
+          role="status"
+          class={`h-[18px] flex-row items-center gap-1.5 ${props.class ?? ""}`.trim()}
+        >
+          <Icon name="check" size={12} tone="accent" />
+          <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {props.successMessage}
+          </Text>
+        </View>
+      </If>
+    </>
   );
 }
 

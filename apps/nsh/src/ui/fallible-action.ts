@@ -1,16 +1,22 @@
 import { linkedSignal, signal } from "nsh";
 
-export type FallibleOutcome<T = void> = { ok: true; value?: T } | { ok: false; error: string };
+export type FallibleOutcome<T = void> =
+  | { ok: true; value?: T; message?: string }
+  | { ok: false; error: string };
 
 export interface FallibleRunOptions<K extends string = string> {
   key?: K;
   fallbackError?: string;
+  successMessage?: string;
   formatError?: (err: unknown) => string;
 }
 
 export interface FallibleAction<K extends string = string> {
   readonly pending: () => boolean;
   readonly pendingKey: () => K | null;
+  readonly succeeded: () => boolean;
+  readonly successMessage: () => string | null;
+  readonly clearSuccess: () => void;
   readonly error: () => string | null;
   readonly clearError: () => void;
   readonly setError: (message: string | null) => void;
@@ -36,14 +42,29 @@ export function useFallibleAction<K extends string = string>(options?: {
         return null;
       })
     : signal<string | null>(null);
+  const success = options?.resetOn
+    ? linkedSignal<string | null>(() => {
+        options.resetOn?.();
+        return null;
+      })
+    : signal<string | null>(null);
 
   const pending = () => activeKey() !== null;
   const pendingKey = () => {
     const key = activeKey();
     return key === null || key === DEFAULT_ACTION_KEY ? null : (key as K);
   };
+  const succeeded = () => success() !== null;
+  const successMessage = () => {
+    const msg = success();
+    return msg !== null && msg.length > 0 ? msg : null;
+  };
+  const clearSuccess = () => success.set(null);
   const clearError = () => failure.set(null);
-  const setError = (message: string | null) => failure.set(message);
+  const setError = (message: string | null) => {
+    if (message !== null) success.set(null);
+    failure.set(message);
+  };
 
   const run = async <T = void>(
     work: () => Promise<FallibleOutcome<T> | void>,
@@ -51,6 +72,7 @@ export function useFallibleAction<K extends string = string>(options?: {
   ): Promise<boolean> => {
     if (activeKey() !== null) return false;
     failure.set(null);
+    success.set(null);
     activeKey.set(runOptions?.key ?? DEFAULT_ACTION_KEY);
     try {
       const outcome = await work();
@@ -58,6 +80,11 @@ export function useFallibleAction<K extends string = string>(options?: {
         failure.set(outcome.error || runOptions?.fallbackError || "");
         return false;
       }
+      const message =
+        isFallibleOutcome(outcome) && outcome.ok
+          ? (outcome.message ?? runOptions?.successMessage ?? "")
+          : (runOptions?.successMessage ?? "");
+      success.set(message);
       return true;
     } catch (err) {
       const message = runOptions?.formatError
@@ -75,6 +102,9 @@ export function useFallibleAction<K extends string = string>(options?: {
   return {
     pending,
     pendingKey,
+    succeeded,
+    successMessage,
+    clearSuccess,
     error: () => failure(),
     clearError,
     setError,

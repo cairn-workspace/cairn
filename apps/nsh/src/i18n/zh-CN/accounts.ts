@@ -44,6 +44,13 @@ export const zhCNAccounts = {
   "accountParts.removeDescriptionLocal": "只从 {host} 移除，之后要重新登录才能用。",
   "accountParts.remove": "移除",
   "accountParts.quotaLeft": "{left}%",
+  "accountParts.quotaUnchecked": "尚未检查",
+  "accountParts.quotaRefresh": "刷新",
+  "accountParts.quotaRefreshing": "刷新中…",
+  "accountParts.quotaRefreshed": "已更新",
+  "accountParts.quotaRefreshFailed": "刷新额度失败",
+  "accountParts.quotaRefreshRateLimited": "请求过于频繁，保留上次缓存额度",
+  "accountParts.quotaRefreshTimeout": "查询额度超时，请稍后重试",
 
   "models.unselected": "未选择",
   "models.defaultConflict": "别处刚改过默认模型，已显示最新的，请再选一次",
