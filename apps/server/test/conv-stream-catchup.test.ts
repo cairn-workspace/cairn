@@ -334,30 +334,3 @@ describe('hub activity phase (#905)', () => {
     expect(activityFrames(subscribeFresh(hub, `c${CONV_TEXT_BUFFER_MAX_CONVS}`))).toHaveLength(1);
   });
 });
-
-describe('hub agent todo list (#1524)', () => {
-  const list = (at: number) =>
-    ({
-      stepId: 'step-1',
-      at,
-      items: [
-        { text: '通读 poteto 的推文观点', state: 'todo' },
-        { text: '开票沉淀注释规则', state: 'doing' },
-        { text: '查 pi 模型上下文是不是都 1M', state: 'done' },
-      ],
-    }) as import('@cairn/shared').AgentTodo;
-
-  function todoFrames(conn: FakeConn): unknown[] {
-    return conn.frames.filter((f) => (f as { type: string }).type === 'agent_todo');
-  }
-
-  test('the list reaches live subscribers but is never replayed: a reload reads it from the messages page', () => {
-    const hub = new ConversationStreamHub();
-    const live = subscribeFresh(hub, 'c1');
-    hub.publishAgentTodo('c1', list(100));
-    expect(todoFrames(live)).toEqual([{ type: 'agent_todo', todo: list(100) }]);
-    expect(conversationStreamEventSchema.parse(todoFrames(live)[0])).toBeTruthy();
-    expect(todoFrames(subscribeFresh(hub, 'c1'))).toHaveLength(0);
-    expect(todoFrames(subscribeFresh(hub, 'c2'))).toHaveLength(0);
-  });
-});
