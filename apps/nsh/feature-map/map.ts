@@ -325,7 +325,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/ProjectDetails.tsx", "src/components/ProjectRepositories.tsx", "src/components/ProjectIconPicker.tsx", "src/components/Memories.tsx"],
   },
   {
-    id: "project-delete", title: "设置 → 项目 → 删除确认", after: "settings-projects", enter: [{ press: "project-delete-p1" }], shows: "project-delete-sheet",
+    id: "project-delete", title: "设置 → 项目 → 删除确认", after: "settings-projects", window: "settings", enter: [{ press: "project-delete-permanent-p-old" }], shows: "project-delete-sheet",
     use: "Confirms permanent deletion of an archived project; `project-delete-sheet-cancel` closes it and `project-delete-sheet-confirm` deletes.",
     code: ["src/components/ProjectsSection.tsx"],
   },

@@ -367,6 +367,7 @@ export const NETWORK: Network = {
       { id: "tree-2", machineId: "m2", projectId: "p2", branch: "cairn/avif", todoId: null, lastUsedAt: ago(12 * DAY), sizeBytes: 9.1e8, onlyHere: true },
     ],
   }),
+  "GET *api/teams/team-demo/projects*": ok(BOOTSTRAP.projects),
   "GET *api/projects/*/branches": ok({ defaultBranch: "main", branches: ["main", "release", "next"].map((name) => ({ name, isDefault: name === "main" })) }),
   "GET *api/teams/team-demo/web-search": ok({
     primaryProvider: null,
