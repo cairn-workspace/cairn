@@ -1,6 +1,7 @@
 import { desks } from './desks.js';
 import { productWindow } from './window.js';
 import { constellation } from './constellation.js';
+import { marker } from './marker.js';
 
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
@@ -346,6 +347,7 @@ reduced.addEventListener('change', syncMotion);
 show();
 detect();
 schedule();
+marker();
 initialized = true;
 
 const sections = [...document.querySelectorAll('nav a[href^="#"]')].map((a) => [a, $(a.hash)]);

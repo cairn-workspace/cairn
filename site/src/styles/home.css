@@ -301,8 +301,14 @@ html.paused{scroll-behavior:auto}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 
 
-html{--ink:var(--foreground);--sea:#89c6c2}
-html.light{--sea:#226c70}
+html{--ink:var(--foreground);--sea:#89c6c2;--marker:#ff6fa35c}
+html.light{--sea:#226c70;--marker:#ffcfe0e6}
+p:has(mark){position:relative;isolation:isolate}
+mark{background:none;color:var(--foreground)}
+.marker{position:absolute;z-index:-1;overflow:visible;pointer-events:none;fill:var(--marker);clip-path:inset(0 100% 0 0);transition:clip-path 0s cubic-bezier(.35,.1,.25,1)}
+.inked .marker,.paused .marker{clip-path:inset(0)}
+.paused .marker{transition:none}
+@media(prefers-reduced-motion:reduce){.marker{clip-path:none;transition:none}}
 .hero .letters,.signature{color:var(--sea)}
 header .wrap{width:min(1088px,100% - 80px)}
 .plate,.edition{font-variant-numeric:tabular-nums;letter-spacing:.09em;font-size:12px;font-weight:550}
@@ -476,7 +482,7 @@ html[lang=en] .hero h1{font-weight:450}
 html[lang=zh-CN] .stanza+.stanza{margin-left:-.42em}
 .hero em{display:block;font-style:normal;margin-top:clamp(18px,3vw,46px)}
 .word-art{display:block;width:100%;height:auto;stroke-width:3.7}
-.intro p{margin:0;font-size:clamp(16px,1.35vw,19px);line-height:1.6}
+.intro p{margin:0;font-size:clamp(16px,13px + .78vw,20px);line-height:1.6}
 .hero .downloadPair{border-radius:15px}
 .hero .downloadPair .primary{padding-inline:21px;min-height:50px}
 @media(max-width:740px){

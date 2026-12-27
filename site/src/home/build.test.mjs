@@ -409,3 +409,44 @@ test('EditLink override points English architecture pages to docs/ source files'
     `${repo}/site/src/content/docs/docs/architecture/index.mdx`,
   );
 });
+
+test('the marker keeps the shape and colours it has in the app', async () => {
+  const site = await import('./marker.js');
+  const app = await import('../../../apps/nsh/src/lib/marker-stroke.ts');
+  assert.equal(site.BLEED, app.STROKE_BLEED);
+  for (const [width, height, seed] of [[108, 21, 1], [240, 28, 2], [40, 22, 3]])
+    assert.deepEqual(site.strokeShape(width, height, seed), app.strokeShape(width, height, seed));
+  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  const tokens = readFileSync(join(REPO_ROOT, 'apps/nsh/tokens.json'), 'utf8');
+  const inApp = [...tokens.matchAll(/"marker": "(#\w+)"/g)].map(([, color]) => color);
+  const here = [...styles.matchAll(/--marker:(#\w+)/g)].map(([, color]) => color);
+  assert.deepEqual(here.sort(), inApp.sort());
+});
+
+test('a marked phrase gets one stroke per line, centred on the text', async () => {
+  const { strokeBoxes, strokePath } = await import('./marker.js');
+  const lines = [
+    { left: 130, top: 205, width: 90, height: 18 },
+    { left: 30, top: 231, width: 60, height: 18 },
+    { left: 90, top: 231, width: 0, height: 18 },
+  ];
+  const boxes = strokeBoxes(lines, { left: 30, top: 200 }, 15);
+  assert.deepEqual(
+    boxes.map(({ x, y, width }) => [x, y, width]),
+    [[100, 3.5, 90], [0, 29.5, 60]],
+  );
+  assert.match(strokePath(90, 21, 1), /^M[\d. ]+(C[\d. -]+)+(L[\d. -]+)+(C[\d. -]+)+(L[\d. -]+)+Z$/);
+});
+
+test('only two phrases are marked, the same two in each language', () => {
+  const marked = (lang) =>
+    [...homeTemplate().matchAll(/<span lang="([^"]+)">((?:(?!<\/span>)[\s\S])*)<\/span>/g)]
+      .filter(([, l]) => l === lang)
+      .flatMap(([, , text]) => [...text.matchAll(/<mark>([^<]+)<\/mark>/g)].map(([, words]) => words));
+  assert.deepEqual(marked('zh-CN'), ['只跟它说话', '要你拿主意才来找你']);
+  assert.deepEqual(marked('en'), ['One chat', 'asks only when you need to decide']);
+});
+
+test('the Chinese homepage says 助手 for Cairn alone', () => {
+  assert.equal(homeTemplate().match(/助手/g).length, 1);
+});
