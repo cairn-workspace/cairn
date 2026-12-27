@@ -58,6 +58,7 @@ import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import { getModelLiveness } from '../src/services/providers/model-liveness.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
 import { latestAutomationRun } from '../src/services/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
@@ -1133,6 +1134,58 @@ describe('OAR Coordinator Supervisor', () => {
     const stillLatched = stateMachine.read('anthropic', 'cred-fp-1');
     expect(stillLatched.state).toBe('credential_terminal');
     expect(stillLatched.appealUrl).toBe('https://example.com/appeal');
+  });
+
+  test.each([
+    [{ failure: 'provider', status: 404, reason: 'model_not_found' }, 'dead'],
+    [{ failure: 'provider', status: 529, reason: 'overloaded' }, 'unknown'],
+    [
+      { failure: 'auth', credential: 'rejected', status: 401, reason: 'invalid api key' },
+      'unknown',
+    ],
+    [{ failure: 'quota', status: 429, reason: 'usage limit reached' }, 'unknown'],
+  ])('a turn that failed with %j leaves its model %s', async (failed, liveness) => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const fake = createFakeOarRuntime({
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'turn_ended',
+            events: [{ kind: 'turn_ended', outcome: { kind: 'failed', ...failed } }],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store: new OarStreamStore({ db: s.db, streamsDir }),
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      stateMachine: new ProviderCredentialStateMachine(s.db),
+      registry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
+    });
+    disposables.push(() => supervisor.disposeAll());
+    const result = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId: seedChiefThread(s, 'chief-model-gone'),
+      kind: 'user',
+      prompt: 'hello',
+      provider: 'relay',
+      model: 'relay/vendor/old-model',
+    });
+    expect(result.status).toBe('failed');
+    expect(getModelLiveness(s.team.id, 'relay', 'vendor/old-model')).toBe(liveness);
+    expect(getModelLiveness(s.team.id, 'relay', 'vendor/new-model')).toBe('unknown');
   });
 
   test('memory text containing a timestamp does not block the Coordinator and the discipline reminder lands on turn 9 only', async () => {

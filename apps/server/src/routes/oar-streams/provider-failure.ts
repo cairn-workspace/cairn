@@ -8,6 +8,7 @@ import type { AppContext } from '../../context.js';
 import type { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
+import { noteModelFailure } from '../../services/providers/model-liveness.js';
 import type { ProviderFailureEvidence } from '../../services/providers/provider-state-machine.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../services/providers/quota-wait.js';
 
@@ -127,6 +128,7 @@ export function recordWorkerFailure(
   try {
     const meta = oarStreamStoreOf(ctx).readSessionMetadata(row.id);
     const provider = workerProviderKey(ctx, row);
+    noteModelFailure({ teamId: row.teamId, provider, modelId: meta?.model }, evidence);
     const vendor = accountVendorOfHarnessRuntime(row.runtime);
     const quotaGroup = vendor !== null ? quotaGroupOfModel(vendor, meta?.model) : null;
     const accountId = meta?.accountId?.trim() || undefined;

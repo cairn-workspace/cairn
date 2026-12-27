@@ -281,7 +281,6 @@
     "apps/server/src/services/projects/git-read-ops.ts": ["parseUnifiedDiff", "readFile"],
     "apps/server/src/services/projects/project-instructions.ts": ["projectTurnContext"],
     "apps/server/src/services/providers/model-fallback.ts": ["effectiveModel"],
-    "apps/server/src/services/providers/model-liveness.ts": ["markModelDead"],
     "apps/server/src/services/providers/model-pick.ts": ["stoppedBuildModel"],
     "apps/server/src/services/providers/providers.ts": [
       "listAcpSources",
