@@ -264,3 +264,27 @@ test('efficiency invariant: destroyed merge_group entries cancel superseded acti
     /\.status == "queued" or \.status == "in_progress" or \.status == "waiting" or \.status == "pending"/,
   );
 });
+
+test('tiered layout invariant: cross-os and windows checks fold into ci.yml and overlapping PR workflows are retired', () => {
+  assert.equal(existsSync(join(ROOT, '.github/workflows/cross-os-ci.yml')), false);
+  assert.equal(existsSync(join(ROOT, '.github/workflows/windows-test.yml')), false);
+  const ci = read('.github/workflows/ci.yml');
+  const crossOsBlock = ci.split('\n  cross-os:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(crossOsBlock, /if: needs\.changes\.outputs\.cross-os == 'true'/);
+  assert.match(crossOsBlock, /macos-latest/);
+  assert.match(crossOsBlock, /windows-latest/);
+  assert.match(crossOsBlock, /test\/shell-env\.test\.ts/);
+  assert.match(crossOsBlock, /test\/env-proxy\.test\.ts/);
+  assert.match(crossOsBlock, /nsh check/);
+  assert.match(crossOsBlock, /test\/workspace-hooks\.test\.ts/);
+  assert.match(crossOsBlock, /test\/skills-mcp-sync\.test\.ts/);
+  assert.match(crossOsBlock, /test\/codebuddy-windows-compat\.test\.ts/);
+  assert.match(crossOsBlock, /test\/doubao-managed-runtime\.test\.ts/);
+  const checkBlock = ci.split('\n  check:')[1] ?? '';
+  assert.match(checkBlock, /CROSS_OS_RESULT: \$\{\{ needs\.cross-os\.result \}\}/);
+  assert.match(checkBlock, /CROSS_OS_ENABLED: \$\{\{ needs\.changes\.outputs\.cross-os \}\}/);
+  assert.match(
+    checkBlock,
+    /case "\$CROSS_OS_RESULT\/\$CROSS_OS_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
+});
