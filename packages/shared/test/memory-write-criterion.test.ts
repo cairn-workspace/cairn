@@ -72,7 +72,7 @@ test('Coordinator and worker memory tools share one two-tool SSOT contract and t
 
   const description = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'memory_write')?.description;
   expect(description).toContain('at most 2,000 characters');
-  expect(description).toContain('先合并或删掉旧条目');
+  expect(description).toContain('merge or delete old entries first');
   expect(description).toContain('memory_search');
 });
 
