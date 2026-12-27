@@ -1,4 +1,4 @@
-import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import { Button, Collapsible, TextView } from "nsh/base";
@@ -536,15 +536,16 @@ export function WorkTraceDisclosure(props: {
   const live = () => shown && untracked(active);
   effect(() => {
     if (!active()) return;
-    flat.set(false);
-    outer.set(peeking() || !onlyRow());
+    if (untracked(flat)) queueMicrotask(() => { if (untracked(active)) flat.set(false); });
+    const nextOuter = peeking() || !onlyRow();
+    if (untracked(outer) !== nextOuter) queueMicrotask(() => { if (untracked(active)) outer.set(nextOuter); });
   });
   const settled = () => !active() && props.state !== "stopped";
   const didWork = () => props.steps.some((s) => s.kind !== "thinking");
   const remembered = () => (settled() ? props.steps.filter(isRememberedStep) : []);
   const hidden = (step: WorkStep) =>
     settled() && didWork() && (isRememberedStep(step) || (step.kind === "thinking" && step.detail.trim() === ""));
-  const sections = () => {
+  const sections = computed(() => {
     const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
       if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, steps: [] });
@@ -554,7 +555,7 @@ export function WorkTraceDisclosure(props: {
       }
     }
     return blocks.filter((block) => block.note || block.steps.length > 0);
-  };
+  });
   const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
   const title = () => props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale());
 

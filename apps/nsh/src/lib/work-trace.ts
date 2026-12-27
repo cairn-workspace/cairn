@@ -796,20 +796,70 @@ export function placeCoordinatorWork(
     if (last) last.underway = false;
   }
 
-  const toolStarts = [...spans].filter(([step]) => step.kind === "tool").map(([, span]) => span);
-  const asked = messages.filter((m) => m.role === "user").map((m) => momentOf(m.createdAt));
-  const workFollows = (at: number, spokenIn: number) => {
-    const nextAsk = Math.min(...asked.filter((moment) => moment > at));
-    return toolStarts.some((span) => span.turn === spokenIn && span.startedAt >= at && span.startedAt < nextAsk);
+  const toolStartsByTurn = new Map<number, number[]>();
+  for (const [step, span] of spans) {
+    if (step.kind !== "tool") continue;
+    let list = toolStartsByTurn.get(span.turn);
+    if (!list) {
+      list = [];
+      toolStartsByTurn.set(span.turn, list);
+    }
+    list.push(span.startedAt);
+  }
+  for (const list of toolStartsByTurn.values()) list.sort((a, b) => a - b);
+  const asked: number[] = [];
+  for (const m of messages) {
+    if (m.role !== "user") continue;
+    const t = momentOf(m.createdAt);
+    if (Number.isFinite(t)) asked.push(t);
+  }
+  asked.sort((a, b) => a - b);
+  const firstAfter = (sorted: number[], target: number): number => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid] <= target) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
   };
+  const firstAtOrAfter = (sorted: number[], target: number): number => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid] < target) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const workFollows = (at: number, spokenIn: number) => {
+    const starts = toolStartsByTurn.get(spokenIn);
+    if (!starts || starts.length === 0) return false;
+    const askIdx = firstAfter(asked, at);
+    const nextAsk = askIdx < asked.length ? asked[askIdx] : Number.POSITIVE_INFINITY;
+    const sIdx = firstAtOrAfter(starts, at);
+    return sIdx < starts.length && starts[sIdx] < nextAsk;
+  };
+  const spokenByTurn = new Map<number, Map<string, number>>();
+  for (const run of spoken) {
+    let byText = spokenByTurn.get(run.turn);
+    if (!byText) {
+      byText = new Map();
+      spokenByTurn.set(run.turn, byText);
+    }
+    const key = withoutRepliesTail(run.text).trim();
+    if (!byText.has(key)) byText.set(key, run.startedAt);
+  }
   const folded = new Set<string>();
   const rows: { id: string; at: number }[] = [];
   for (const m of messages) {
     const at = momentOf(m.createdAt);
     if (isStoredCall(m) || reportedTaskOf(m.content, m.id) || !Number.isFinite(at)) continue;
     const words = m.role === "assistant" ? plainWords(m.content) : "";
-    const spokenIn = turnStarts.filter((start) => start <= at).length;
-    const saidAt = spoken.find((run) => run.turn === spokenIn && withoutRepliesTail(run.text).trim() === words)?.startedAt ?? at;
+    const spokenIn = firstAfter(turnStarts, at);
+    const saidAt = spokenByTurn.get(spokenIn)?.get(words) ?? at;
     if (words && workFollows(saidAt, spokenIn)) {
       folded.add(m.id);
       spans.set(
@@ -818,14 +868,30 @@ export function placeCoordinatorWork(
       );
     } else rows.push({ id: m.id, at });
   }
-  const lastRowOfTurn = (n: number) =>
-    rows.findLast((row) => row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
-  const answers = messages
-    .filter((m) => m.role === "assistant" && !folded.has(m.id) && !isStoredCall(m))
-    .map((m) => ({ id: m.id, at: momentOf(m.createdAt) }))
-    .filter((answer) => Number.isFinite(answer.at));
-  const workBegan = (span: { turn: number; startedAt: number }) =>
-    Math.max(turnStarts[span.turn - 1] ?? span.startedAt, ...answers.filter((answer) => answer.at <= span.startedAt).map((answer) => answer.at));
+  const rowTimes = rows.map((row) => row.at);
+  const lastRowOfTurn = (n: number) => {
+    const start = turnStarts[n - 1] ?? Number.POSITIVE_INFINITY;
+    const end = turnStarts[n] ?? Number.POSITIVE_INFINITY;
+    const idx = firstAtOrAfter(rowTimes, end) - 1;
+    if (idx < 0 || rowTimes[idx] < start) return undefined;
+    return rows[idx];
+  };
+  const answers: { id: string; at: number }[] = [];
+  const answerById = new Map<string, number>();
+  for (const m of messages) {
+    if (m.role !== "assistant" || folded.has(m.id) || isStoredCall(m)) continue;
+    const at = momentOf(m.createdAt);
+    if (!Number.isFinite(at)) continue;
+    answers.push({ id: m.id, at });
+    answerById.set(m.id, at);
+  }
+  const answerTimes = answers.map((answer) => answer.at);
+  const workBegan = (span: { turn: number; startedAt: number }) => {
+    const turnFloor = turnStarts[span.turn - 1] ?? span.startedAt;
+    const idx = firstAfter(answerTimes, span.startedAt) - 1;
+    const prevAnswer = idx >= 0 ? answerTimes[idx] : Number.NEGATIVE_INFINITY;
+    return Math.max(turnFloor, prevAnswer);
+  };
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
@@ -838,7 +904,8 @@ export function placeCoordinatorWork(
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastRowOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt && !(running && span.turn === turn)) continue;
     if (cards.has(step.tool) || !worthShowing(step)) continue;
-    const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
+    const nextIdx = step.status === "running" || step.underway ? rows.length : firstAfter(rowTimes, span.endedAt);
+    const next = nextIdx < rows.length ? rows[nextIdx] : undefined;
     const group = next ? before.get(next.id) : trailing;
     if (group) {
       group.steps.push(step);
@@ -855,10 +922,10 @@ export function placeCoordinatorWork(
     else trailing = created;
   }
   for (const [id, group] of before) {
-    const answer = answers.find((item) => item.id === id);
+    const answerAt = answerById.get(id);
     const finalSpan = group.steps.length > 0 ? spans.get(group.steps.at(-1)!) : undefined;
-    if (answer && finalSpan && answer.at < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
-      group.durationMs += Math.max(0, answer.at - finalSpan.endedAt);
+    if (answerAt !== undefined && finalSpan && answerAt < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
+      group.durationMs += Math.max(0, answerAt - finalSpan.endedAt);
   }
   if (trailing && running) trailing.state = "active";
   return trailing ? { before, trailing, folded } : { before, folded };

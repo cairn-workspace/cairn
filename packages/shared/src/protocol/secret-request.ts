@@ -78,6 +78,13 @@ export function secretCardOf(content: unknown): SecretCardContent | null {
       return null;
     }
   }
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    (value as Record<string, unknown>).kind !== REQUEST_SECRET_TOOL
+  ) {
+    return null;
+  }
   const card = secretCardContentSchema.safeParse(value);
   return card.success ? card.data : null;
 }

@@ -100,7 +100,7 @@ export function TaskThreadTab(props: { todoId: string }) {
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
-  const groupedOar = () => groupOarRecords(thread().records, running());
+  const groupedOar = computed(() => groupOarRecords(thread().records, running()));
   const checkoutBranch = () => taskCheckoutBranch(thread().records);
   const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
   const unechoedInputs = () =>
@@ -112,7 +112,7 @@ export function TaskThreadTab(props: { todoId: string }) {
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
   };
   const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
-  const visibleMessages = () => thread().messages.filter((m) => !isPureSystemNoise(m));
+  const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
   const taskReplies = computed(() =>
     isOar()
       ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
@@ -551,7 +551,7 @@ export function TaskThreadTab(props: { todoId: string }) {
 
             <If when={!helper()}>
               <View
-                onLayout={(e) => composerHeight.set(e.bounds.size.height)}
+                onLayout={(e) => { const next = e.bounds.size.height; if (untracked(composerHeight) !== next) composerHeight.set(next); }}
                 style={{ position: "absolute", bottom: 0, left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
                 class="px-3 pt-1"
               >
