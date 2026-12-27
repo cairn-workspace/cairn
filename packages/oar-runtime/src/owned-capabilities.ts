@@ -188,6 +188,36 @@ export function ownedDisallowedToolsForRuntime(
   return [...new Set([...(requested ?? []), ...owned])];
 }
 
+export function ownedPromptGuidanceForDeclaration(
+  declaration: AdapterCapabilityDeclaration,
+): readonly string[] {
+  if (declaration.refusedSessionOptions?.appendSystemPrompt !== undefined) {
+    return [];
+  }
+  const rules: string[] = [];
+  for (const entry of CAIRN_OWNED_CAPABILITIES) {
+    if (resolveOwnedCapabilityStep(declaration, entry) !== 'prompt_guidance') continue;
+    rules.push(entry.promptRule);
+  }
+  return rules;
+}
+
+export function ownedPromptGuidanceForRuntime(
+  runtime: HarnessRuntime,
+  existingPrompt?: string,
+  useBuiltInRuntime = true,
+): string | undefined {
+  if (!useBuiltInRuntime) return existingPrompt;
+  const declaration = adapterCapabilitiesForRuntime(runtime, useBuiltInRuntime);
+  const rules = ownedPromptGuidanceForDeclaration(declaration);
+  if (rules.length === 0) return existingPrompt;
+  const base = existingPrompt ?? '';
+  const missing = rules.filter((rule) => !base.includes(rule));
+  if (missing.length === 0) return existingPrompt;
+  const block = missing.join('\n');
+  return base.trim() === '' ? block : `${base}\n\n${block}`;
+}
+
 export function matchPermissionRefusableOwnedCapability(
   toolTitle?: string | null,
   toolKind?: string | null,

@@ -31,6 +31,7 @@ export interface OarWorkerSessionOpenInput {
    * never replaced.
    */
   readonly appendSystemPrompt?: string;
+  readonly ownedPromptGuidance?: string;
   readonly env?: Readonly<Record<string, string | null>>;
   readonly model?: string;
   readonly effort?: string;
@@ -92,9 +93,11 @@ export function oarWorkerSessionOptions(
   return {
     cwd: input.cwd,
     ...(mcpServers !== undefined && mcpServers.length > 0 ? { mcpServers } : {}),
-    ...(input.appendSystemPrompt !== undefined
-      ? { appendSystemPrompt: input.appendSystemPrompt }
-      : {}),
+    ...(input.ownedPromptGuidance !== undefined
+      ? { appendSystemPrompt: input.ownedPromptGuidance }
+      : input.appendSystemPrompt !== undefined
+        ? { appendSystemPrompt: input.appendSystemPrompt }
+        : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.effort !== undefined ? { effort: input.effort } : {}),
     ...(serviceTier !== undefined ? { serviceTier } : {}),
