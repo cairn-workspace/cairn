@@ -239,3 +239,20 @@ test('security invariant: self-hosted or tw-dev runner routing only executes on 
     }
   }
 });
+
+test('efficiency invariant: destroyed merge_group entries cancel superseded active merge_group runs safely', () => {
+  const wf = read('.github/workflows/cancel-destroyed-merge-group.yml');
+  assert.match(wf, /on:\n {2}merge_group:\n {4}types: \[destroyed\]/);
+  assert.match(wf, /permissions:\n {2}actions: write\n/);
+  const runBlock = wf.split('\n        run: |\n')[1] ?? '';
+  assert.ok(runBlock.length > 0, 'cancel workflow must use a block run script');
+  assert.doesNotMatch(runBlock, /\$\{\{/);
+  assert.match(wf, /HEAD_SHA: \$\{\{ github\.event\.merge_group\.head_sha \}\}/);
+  assert.match(runBlock, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(runBlock, /event=merge_group/);
+  assert.match(runBlock, /!= \$self/);
+  assert.match(
+    runBlock,
+    /\.status == "queued" or \.status == "in_progress" or \.status == "waiting" or \.status == "pending"/,
+  );
+});
