@@ -9,9 +9,9 @@ import {
 
 test('resolveOrderedUpdaterSources prefers mirror channel before GitHub Releases fallback', () => {
   const sources = resolveOrderedUpdaterSources({
-    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
     channels: {
-      mirror: 'https://dl.cairne.org/nsh-preview/latest.json',
+      mirror: 'https://dl.cairne.org/nsh-stable/latest.json',
     },
   });
   assert.deepEqual(sources, [
@@ -19,17 +19,17 @@ test('resolveOrderedUpdaterSources prefers mirror channel before GitHub Releases
       id: 'mirror',
       channel: 'mirror',
       label: 'dl.cairne.org',
-      url: 'https://dl.cairne.org/nsh-preview/latest.json',
+      url: 'https://dl.cairne.org/nsh-stable/latest.json',
     },
     {
       id: 'github',
       label: 'GitHub Releases',
-      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+      url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
     },
   ]);
 
   const githubOnly = resolveOrderedUpdaterSources({
-    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
   });
   assert.equal(githubOnly.length, 1);
   assert.equal(githubOnly[0].id, 'github');
@@ -37,8 +37,8 @@ test('resolveOrderedUpdaterSources prefers mirror channel before GitHub Releases
 
 test('checkUpdateWithFallback returns primary mirror result without hitting fallback when reachable', async () => {
   const sources = resolveOrderedUpdaterSources({
-    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
-    channels: { mirror: 'https://dl.cairne.org/nsh-preview/latest.json' },
+    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+    channels: { mirror: 'https://dl.cairne.org/nsh-stable/latest.json' },
   });
   const tried = [];
   const res = await checkUpdateWithFallback(
@@ -55,8 +55,8 @@ test('checkUpdateWithFallback returns primary mirror result without hitting fall
 
 test('checkUpdateWithFallback automatically falls back to GitHub Releases when primary mirror is unreachable or times out', async () => {
   const sources = resolveOrderedUpdaterSources({
-    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
-    channels: { mirror: 'https://dl.cairne.org/nsh-preview/latest.json' },
+    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+    channels: { mirror: 'https://dl.cairne.org/nsh-stable/latest.json' },
   });
 
   const networkTried = [];
@@ -100,8 +100,8 @@ test('checkUpdateWithFallback immediately rejects Ed25519 signature verification
   assert.equal(isSignatureVerificationError(new Error('connect ECONNREFUSED')), false);
 
   const sources = resolveOrderedUpdaterSources({
-    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
-    channels: { mirror: 'https://dl.cairne.org/nsh-preview/latest.json' },
+    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+    channels: { mirror: 'https://dl.cairne.org/nsh-stable/latest.json' },
   });
   const tried = [];
   await assert.rejects(
@@ -122,8 +122,8 @@ test('fetchReleaseNotesForVersion tries mirror manifest first and falls back to 
   const seen = [];
   const notes = await fetchReleaseNotesForVersion(
     [
-      'https://dl.cairne.org/nsh-preview/latest.json',
-      'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+      'https://dl.cairne.org/nsh-stable/latest.json',
+      'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
     ],
     '0.2.0',
     async (url) => {
@@ -142,8 +142,8 @@ test('fetchReleaseNotesForVersion tries mirror manifest first and falls back to 
     },
   );
   assert.deepEqual(seen, [
-    'https://dl.cairne.org/nsh-preview/latest.json',
-    'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+    'https://dl.cairne.org/nsh-stable/latest.json',
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
   ]);
   assert.match(notes ?? '', /Fallback release notes/);
 });
