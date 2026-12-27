@@ -50,6 +50,8 @@ export const enUSApiStoreA: Record<keyof typeof zhCNApiStoreA, string> = {
   "storeProjSet.undo": "Undo",
   "storeProjSet.restoreFailed": "Could not restore \"{name}\": {message}",
   "storeProjSet.restored": "Restored \"{name}\"",
+  "storeProjSet.deleteFailed": "Could not delete \"{name}\": {message}",
+  "storeProjSet.deleted": "Deleted \"{name}\" permanently",
   "storeWeb.unsupportedVersion": "This server version does not support this yet; update the server first.",
   "storeWeb.notConnected": "Not connected to a server",
   "storeWeb.connectFailed": "Could not connect to {label}",

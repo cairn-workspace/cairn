@@ -1,4 +1,4 @@
-import { colorScheme, effect, Text, untracked, View } from "nsh";
+import { colorScheme, effect, signal, Text, untracked, View } from "nsh";
 import type { CairnProject } from "../api/types";
 import { t } from "../i18n";
 import { isBootstrapPending } from "../lib/async-list-state";
@@ -11,7 +11,9 @@ import {
   settingsProjectId,
   settingsQuery,
 } from "../store/app-store";
-import { archivedProjects, loadArchivedProjects, restoreProject } from "../store/project-settings";
+import { isPhone } from "../lib/phone";
+import { archivedProjects, deleteProjectPermanently, loadArchivedProjects, restoreProject } from "../store/project-settings";
+import { AppSheet } from "../ui/app-sheet";
 import { ClippedText } from "../ui/clipped-text";
 import { Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -65,6 +67,19 @@ export function ProjectsSection() {
     if (!settingsProjectId()) untracked(() => void loadArchivedProjects());
   });
   const selected = () => projects().find((p) => p.id === settingsProjectId()) ?? null;
+  const pendingDelete = signal<CairnProject | null>(null);
+  const deleting = signal(false);
+  const confirmPermanentDelete = async () => {
+    const target = pendingDelete();
+    if (!target || deleting()) return;
+    deleting.set(true);
+    try {
+      await deleteProjectPermanently(target);
+      pendingDelete.set(null);
+    } finally {
+      deleting.set(false);
+    }
+  };
 
   return (
     <View class="gap-4">
@@ -119,11 +134,40 @@ export function ProjectsSection() {
         <If when={archived().length > 0}>
           <SettingsGroup title={t("projectsSection.archivedGroup")}>
             <Each of={archived()} key={(p) => p.id}>
-              {(p) => (
-                <SettingsRow iconBadge={<ProjectTile project={p()} />} label={p().name} description={projectSubtitle(p())}>
-                  <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} onPress={() => void restoreProject(p())} />
-                </SettingsRow>
-              )}
+              {(p) =>
+                isPhone ? (
+                  <View class="gap-2.5 border-b-[0.5px] border-hairline py-2.5 last:border-b-0">
+                    <View class="flex-row items-center gap-3">
+                      <ProjectTile project={p()} />
+                      <View class="flex-1 min-w-0 gap-0.5">
+                        <ClippedText class="text-[14px] font-medium text-foreground" text={p().name} />
+                        <If when={projectSubtitle(p())}>
+                          {(subtitle) => <ClippedText class="text-[12px] text-muted-foreground" text={subtitle()} />}
+                        </If>
+                      </View>
+                    </View>
+                    <View class="flex-row items-center justify-end gap-2">
+                      <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} onPress={() => void restoreProject(p())} />
+                      <MacButton
+                        testID={`project-delete-permanent-${p().id}`}
+                        label={t("projectsSection.deletePermanently")}
+                        labelClass="text-destructive"
+                        onPress={() => pendingDelete.set(p())}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <SettingsRow iconBadge={<ProjectTile project={p()} />} label={p().name} description={projectSubtitle(p())}>
+                    <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} onPress={() => void restoreProject(p())} />
+                    <MacButton
+                      testID={`project-delete-permanent-${p().id}`}
+                      label={t("projectsSection.deletePermanently")}
+                      labelClass="text-destructive"
+                      onPress={() => pendingDelete.set(p())}
+                    />
+                  </SettingsRow>
+                )
+              }
             </Each>
           </SettingsGroup>
         </If>
@@ -155,6 +199,43 @@ export function ProjectsSection() {
           </View>
         )}
       </If>
+      <AppSheet
+        testID="project-delete-sheet"
+        open={pendingDelete() !== null}
+        label={t("projectsSection.deletePermanently")}
+        width={400}
+        onClose={() => {
+          if (!deleting()) pendingDelete.set(null);
+        }}
+      >
+        <If when={pendingDelete()}>
+          {(target) => (
+            <View class="gap-3">
+              <Text class="text-[15px] font-semibold text-foreground">
+                {t("projectsSection.deleteConfirmTitle", { name: target().name })}
+              </Text>
+              <Text class="text-[13px] leading-[18px] text-muted-foreground">
+                {t("projectsSection.deleteConfirmDesc")}
+              </Text>
+              <View class="mt-2 flex-row items-center justify-end gap-2">
+                <MacButton
+                  testID="project-delete-sheet-cancel"
+                  label={t("projectsSection.cancel")}
+                  disabled={deleting()}
+                  onPress={() => pendingDelete.set(null)}
+                />
+                <MacButton
+                  testID="project-delete-sheet-confirm"
+                  label={t("projectsSection.deletePermanently")}
+                  labelClass="text-destructive font-semibold"
+                  busy={deleting()}
+                  onPress={() => void confirmPermanentDelete()}
+                />
+              </View>
+            </View>
+          )}
+        </If>
+      </AppSheet>
     </View>
   );
 }

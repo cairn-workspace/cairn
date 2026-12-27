@@ -115,6 +115,7 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         call<T>('projects.patch', { projectId, body }),
       archive: <T = unknown>(projectId: string) => call<T>('projects.archive', { projectId }),
       unarchive: <T = unknown>(projectId: string) => call<T>('projects.unarchive', { projectId }),
+      delete: <T = unknown>(projectId: string) => call<T>('projects.delete', { projectId }),
       branches: <T = unknown>(projectId: string) => call<T>('projects.branches', { projectId }),
     },
     oar: {

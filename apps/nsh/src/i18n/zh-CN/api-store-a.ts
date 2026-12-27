@@ -48,6 +48,8 @@ export const zhCNApiStoreA = {
   "storeProjSet.undo": "撤销",
   "storeProjSet.restoreFailed": "「{name}」恢复失败：{message}",
   "storeProjSet.restored": "已恢复「{name}」",
+  "storeProjSet.deleteFailed": "「{name}」永久删除失败：{message}",
+  "storeProjSet.deleted": "已永久删除「{name}」",
   "storeWeb.unsupportedVersion": "这台服务器的版本还不支持，更新后再打开这里。",
   "storeWeb.notConnected": "没有连接服务器",
   "storeWeb.connectFailed": "{label} 没有连上",

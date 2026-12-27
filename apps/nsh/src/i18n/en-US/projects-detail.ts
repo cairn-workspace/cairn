@@ -87,6 +87,10 @@ export const enUSProjectsDetail: Record<keyof typeof zhCNProjectsDetail, string>
   "projectsSection.emptyMatchDetail": "Try another keyword",
   "projectsSection.archivedGroup": "Archived",
   "projectsSection.restore": "Restore",
+  "projectsSection.deletePermanently": "Delete permanently",
+  "projectsSection.deleteConfirmTitle": "Delete \"{name}\" permanently?",
+  "projectsSection.deleteConfirmDesc": "This permanently removes the archived project and its metadata. This action cannot be undone.",
+  "projectsSection.cancel": "Cancel",
   "projectsSection.backLabel": "Projects",
 
   "worktrees.prefixLabel": "Branch prefix",
