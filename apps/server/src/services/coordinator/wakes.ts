@@ -405,6 +405,7 @@ export interface ScheduleChiefTurnInput {
   teamId: string;
   threadId: string;
   prompt: string;
+  turnPrompt?: string;
   createdBy: string;
   now: number;
   expectedNextRunAt: number | null;
@@ -504,7 +505,7 @@ export function scheduleChiefThreadTurn(
         id: stepId,
         prompt: promptWithPickedProject(
           pickedProjectOf(tx, input.teamId, threadRow.projectId),
-          input.prompt,
+          input.turnPrompt ?? input.prompt,
         ),
         trigger: 'wake',
         provenance: `schedule:${input.scheduleId}`,

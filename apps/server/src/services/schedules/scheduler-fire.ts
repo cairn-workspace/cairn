@@ -339,7 +339,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
     }
     if (row.chiefThreadId !== null) {
       const formattedChief = formatScheduleWakePrompt(row, triggerKind, row.prompt);
-      const chiefPrompt = injectCoordinatorWakeSnapshot(
+      const chiefTurnPrompt = injectCoordinatorWakeSnapshot(
         formattedChief.prompt,
         admission.wakeSnapshot,
       );
@@ -347,7 +347,8 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         scheduleId: row.id,
         teamId: row.teamId,
         threadId: row.chiefThreadId,
-        prompt: chiefPrompt,
+        prompt: formattedChief.prompt,
+        turnPrompt: chiefTurnPrompt,
         createdBy: row.createdBy,
         now,
         expectedNextRunAt: row.nextRunAt,
