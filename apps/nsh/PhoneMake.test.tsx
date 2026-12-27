@@ -57,6 +57,7 @@ test("Make artifact center omits promo hero, filters categories, and opens previ
   expect(app.count("text:用默认应用打开")).toBe(0);
   await app.press("text:预览");
   await app.waitFor("right-panel");
+  await app.waitUntil(() => app.count("phone-menu") === 0);
   await app.press("phone-back");
   await app.waitUntil(() => app.count("right-panel") === 0);
 
