@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { modelUsageSchema, providerConfigSchema, toolCallRecordSchema } from '../agent-backend.js';
-import { agentTodoReportSchema } from '../agent-todo.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
 import { CLIENT_ERROR_CODES } from '../error-codes.js';
@@ -855,12 +854,6 @@ export const machineTranscriptRowBodySchema = z.object({
 });
 export type MachineTranscriptRowBody = z.infer<typeof machineTranscriptRowBodySchema>;
 
-export const machineAgentTodoBodySchema = z.object({
-  kind: z.literal('agent_todo'),
-  todo: agentTodoReportSchema,
-});
-export type MachineAgentTodoBody = z.infer<typeof machineAgentTodoBodySchema>;
-
 export const machineBackgroundTaskBodySchema = z.object({
   kind: z.literal('bg_task'),
   task: backgroundTaskSchema,
@@ -874,7 +867,6 @@ export const machineToolBodySchema = z.union([
   machineThinkingDeltaBodySchema,
   machineActivityBodySchema,
   machineTranscriptRowBodySchema,
-  machineAgentTodoBodySchema,
   machineBackgroundTaskBodySchema,
 ]);
 

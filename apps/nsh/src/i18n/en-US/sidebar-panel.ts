@@ -150,6 +150,7 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskThread.stopLabel": "Stop task",
 
   "tray.disconnected": "Disconnected",
+  "tray.connecting": "Connecting…",
   "tray.starting": "Starting",
   "tray.offline": "Offline",
   "tray.paused": "Paused",

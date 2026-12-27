@@ -6820,31 +6820,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "minimum": -9007199254740991,
           "type": "integer",
         },
-        "todo": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "state": {
-                "enum": [
-                  "todo",
-                  "doing",
-                  "done",
-                ],
-                "type": "string",
-              },
-              "text": {
-                "minLength": 1,
-                "type": "string",
-              },
-            },
-            "required": [
-              "text",
-              "state",
-            ],
-            "type": "object",
-          },
-          "type": "array",
-        },
       },
       "required": [
         "id",
@@ -7173,55 +7148,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "additionalProperties": false,
       "properties": {
         "kind": {
-          "const": "agent_todo",
-          "type": "string",
-        },
-        "todo": {
-          "additionalProperties": false,
-          "properties": {
-            "items": {
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "state": {
-                    "enum": [
-                      "todo",
-                      "doing",
-                      "done",
-                    ],
-                    "type": "string",
-                  },
-                  "text": {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "text",
-                  "state",
-                ],
-                "type": "object",
-              },
-              "maxItems": 64,
-              "type": "array",
-            },
-          },
-          "required": [
-            "items",
-          ],
-          "type": "object",
-        },
-      },
-      "required": [
-        "kind",
-        "todo",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
           "const": "bg_task",
           "type": "string",
         },
@@ -7494,31 +7420,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
               "type": "integer",
-            },
-            "todo": {
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "state": {
-                    "enum": [
-                      "todo",
-                      "doing",
-                      "done",
-                    ],
-                    "type": "string",
-                  },
-                  "text": {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "text",
-                  "state",
-                ],
-                "type": "object",
-              },
-              "type": "array",
             },
           },
           "required": [
@@ -8459,38 +8360,6 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
             "phase",
           ],
           "type": "object",
-        },
-        {
-          "type": "null",
-        },
-      ],
-    },
-    "agentTodo": {
-      "anyOf": [
-        {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "state": {
-                "enum": [
-                  "todo",
-                  "doing",
-                  "done",
-                ],
-                "type": "string",
-              },
-              "text": {
-                "minLength": 1,
-                "type": "string",
-              },
-            },
-            "required": [
-              "text",
-              "state",
-            ],
-            "type": "object",
-          },
-          "type": "array",
         },
         {
           "type": "null",
@@ -9854,65 +9723,6 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
       "required": [
         "type",
         "activity",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "todo": {
-          "additionalProperties": false,
-          "properties": {
-            "at": {
-              "maximum": 9007199254740991,
-              "minimum": -9007199254740991,
-              "type": "integer",
-            },
-            "items": {
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "state": {
-                    "enum": [
-                      "todo",
-                      "doing",
-                      "done",
-                    ],
-                    "type": "string",
-                  },
-                  "text": {
-                    "minLength": 1,
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "text",
-                  "state",
-                ],
-                "type": "object",
-              },
-              "maxItems": 64,
-              "type": "array",
-            },
-            "stepId": {
-              "type": "string",
-            },
-          },
-          "required": [
-            "items",
-            "stepId",
-            "at",
-          ],
-          "type": "object",
-        },
-        "type": {
-          "const": "agent_todo",
-          "type": "string",
-        },
-      },
-      "required": [
-        "type",
-        "todo",
       ],
       "type": "object",
     },
@@ -15651,65 +15461,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                   "required": [
                     "type",
                     "activity",
-                  ],
-                  "type": "object",
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "todo": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "at": {
-                          "maximum": 9007199254740991,
-                          "minimum": -9007199254740991,
-                          "type": "integer",
-                        },
-                        "items": {
-                          "items": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "state": {
-                                "enum": [
-                                  "todo",
-                                  "doing",
-                                  "done",
-                                ],
-                                "type": "string",
-                              },
-                              "text": {
-                                "minLength": 1,
-                                "type": "string",
-                              },
-                            },
-                            "required": [
-                              "text",
-                              "state",
-                            ],
-                            "type": "object",
-                          },
-                          "maxItems": 64,
-                          "type": "array",
-                        },
-                        "stepId": {
-                          "type": "string",
-                        },
-                      },
-                      "required": [
-                        "items",
-                        "stepId",
-                        "at",
-                      ],
-                      "type": "object",
-                    },
-                    "type": {
-                      "const": "agent_todo",
-                      "type": "string",
-                    },
-                  },
-                  "required": [
-                    "type",
-                    "todo",
                   ],
                   "type": "object",
                 },

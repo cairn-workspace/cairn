@@ -4,7 +4,6 @@ import {
   AGENT_TURN_END_REASON,
   OAR_TASK_ENDED_REASON,
 } from '../agent-text.js';
-import { agentTodoItemSchema } from '../agent-todo.js';
 import {
   isImageAttachmentExt,
   parseAttachmentTokenLines,
@@ -746,7 +745,6 @@ export const conversationMessagesResponseSchema = z.object({
       }),
     )
     .optional(),
-  agentTodo: z.array(agentTodoItemSchema).nullable().optional(),
   activeActivity: stepActivitySchema.nullable().optional(),
   activeRun: activeRunSchema,
   holdingUpdates: holdingUpdatesStateSchema.nullable().optional(),

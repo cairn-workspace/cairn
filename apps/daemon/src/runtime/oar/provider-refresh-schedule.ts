@@ -223,8 +223,29 @@ export interface ProviderDiscoveryStateOptions {
   readonly onUpdate: (runtimes: OarRuntimeInventoryEntry[]) => void;
 }
 
+export type PublicationDecision = 'publish' | 'keep_previous';
+
+export function decidePublication(
+  previous: OarRuntimeInventoryEntry | undefined,
+  next: OarRuntimeInventoryEntry,
+): PublicationDecision {
+  if (previous === undefined) return 'publish';
+  if (previous.installState === 'available') {
+    if (next.installState === 'failed') return 'keep_previous';
+    if (
+      next.installState === 'available' &&
+      next.authState === 'unknown' &&
+      previous.authState === 'logged_in'
+    ) {
+      return 'keep_previous';
+    }
+  }
+  return 'publish';
+}
+
 export interface ProviderDiscoveryState {
   getRuntimes(): OarRuntimeInventoryEntry[] | undefined;
+  wasHydratedFromCache(): boolean;
   runInitialOrFullProbe(input: {
     readonly forceRefresh?: boolean;
     readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
@@ -241,6 +262,24 @@ export interface ProviderDiscoveryState {
     ) => Promise<T | undefined>;
     readonly formatError: (error: unknown) => string;
   }): Promise<void> | undefined;
+  retryIncomplete(
+    runtimeIds: readonly string[],
+    input: {
+      readonly probeOneRuntime: (
+        runtimeId: string,
+      ) => Promise<OarRuntimeInventoryEntry | undefined>;
+      readonly timeoutMs: number;
+      readonly signal?: AbortSignal;
+      readonly recordSpawn: () => void;
+      readonly withTimeout: <T>(
+        run: (signal: AbortSignal) => Promise<T>,
+        timeoutMs: number,
+        parentSignal?: AbortSignal,
+        onError?: (error: unknown) => void,
+      ) => Promise<T | undefined>;
+      readonly formatError: (error: unknown) => string;
+    },
+  ): Promise<void> | undefined;
   stop(): void;
 }
 
@@ -279,8 +318,18 @@ export function createProviderDiscoveryState(
   };
 
   const applyInventory = (next: OarRuntimeInventoryEntry[]): void => {
-    runtimes = [...next];
-    for (const entry of next) persistEntry(entry);
+    const prevById = new Map((runtimes ?? []).map((item) => [item.runtime, item]));
+    const merged: OarRuntimeInventoryEntry[] = [];
+    for (const entry of next) {
+      const previous = prevById.get(entry.runtime);
+      if (decidePublication(previous, entry) === 'keep_previous' && previous !== undefined) {
+        merged.push(previous);
+      } else {
+        merged.push(entry);
+        persistEntry(entry);
+      }
+    }
+    runtimes = merged;
     if (schedule !== undefined) {
       schedule.setProviders(runtimes);
       schedule.start();
@@ -291,6 +340,8 @@ export function createProviderDiscoveryState(
   const applySingle = (entry: OarRuntimeInventoryEntry): void => {
     const current = runtimes ? [...runtimes] : [];
     const idx = current.findIndex((item) => item.runtime === entry.runtime);
+    const previous = idx >= 0 ? current[idx] : undefined;
+    if (decidePublication(previous, entry) === 'keep_previous') return;
     if (idx >= 0) current[idx] = entry;
     else current.push(entry);
     current.sort((a, b) => (a.runtime < b.runtime ? -1 : a.runtime > b.runtime ? 1 : 0));
@@ -310,6 +361,25 @@ export function createProviderDiscoveryState(
 
   return {
     getRuntimes: () => runtimes,
+    wasHydratedFromCache: () => skipInitial,
+    retryIncomplete(runtimeIds, input) {
+      if (runtimeIds.length === 0 || input.signal?.aborted) return undefined;
+      return Promise.all(
+        runtimeIds.map((id) => {
+          input.recordSpawn();
+          return input
+            .withTimeout(
+              () => input.probeOneRuntime(id),
+              input.timeoutMs,
+              input.signal,
+              (error) => options.log(`presence ${id} retry failed: ${input.formatError(error)}`),
+            )
+            .then((entry) => {
+              if (entry !== undefined) applySingle(entry);
+            });
+        }),
+      ).then(() => {});
+    },
     runInitialOrFullProbe(input) {
       if (input.probeRuntimes === undefined || input.signal?.aborted) return undefined;
       const invalidated = input.forceRefresh ? [] : pendingInvalidated;

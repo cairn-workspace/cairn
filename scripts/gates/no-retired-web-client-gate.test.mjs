@@ -28,6 +28,18 @@ test('flags retired Cairn web client copy across site, docs, and i18n', () => {
       '"skills.removeDesc": "Restore it from the web archive."',
     ],
     ['apps/nsh/src/i18n/zh-CN/providers.ts', '"skills.removeDesc": "可以在网页端的归档里恢复。"'],
+    [
+      'site/src/content/docs/zh-cn/guides/shouji-tailscale-yuancheng-shenpi.mdx',
+      '在 Cairn 设置 -> 远程访问生成一次性配对码，在手机浏览器打开 HTTPS 地址完成配对。',
+    ],
+    [
+      'docs/deploy/tailscale-mobile.md',
+      'Alternatively, open Cairn **at that HTTPS address**, choose Add Runner, and copy its commands.',
+    ],
+    [
+      'docs/deploy/self-hosted-vps.md',
+      'Open `https://<your-domain>/app` in your browser and sign in.',
+    ],
   ];
 
   for (const [file, line] of cases) {

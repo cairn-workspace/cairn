@@ -10,7 +10,7 @@ export const zhCNCore = {
   "start.setProjectGoalPrompt": "帮我定下这个项目的目标和第一步",
 
   "localHost.runner.on": "运行中",
-  "localHost.runner.starting": "启动中",
+  "localHost.runner.starting": "连接中…",
   "localHost.runner.served": "托管中",
   "localHost.runner.failed": "启动失败",
   "localHost.runner.off": "已关闭",
@@ -132,6 +132,7 @@ export const zhCNCore = {
   "phone.tabTabs": "标签页",
   "phone.tabsEmpty": "还没有打开的标签页",
   "phone.closeTab": "关闭标签页",
+  "phone.closeOtherTabs": "关闭其他标签页",
   "phone.tasksEmpty": "当前没有进行中的任务",
   "phone.makeEmpty": "还没有生成的成果",
   "phone.menu": "菜单",

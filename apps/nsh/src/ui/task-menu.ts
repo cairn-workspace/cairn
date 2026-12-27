@@ -98,6 +98,6 @@ export function taskMenuItems(todo: CairnTodo, opts?: { inTaskTab?: boolean }): 
   ];
 }
 
-export function openTaskMenu(todo: CairnTodo, e: Pick<ContextMenuEvent, "pagePosition">) {
-  openNativeMenu(taskMenuItems(todo), e.pagePosition);
+export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">) {
+  openNativeMenu(taskMenuItems(todo), e?.pagePosition ?? { x: 0, y: 0 });
 }

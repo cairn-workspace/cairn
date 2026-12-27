@@ -42,7 +42,7 @@ This is the simplest supported setup. Do not restart or reconfigure an already w
    Help me install SideStore and Cairn Mobile on my iPhone over USB using iloader, enable Developer Mode, and set up LocalDevVPN auto-refresh.
    ```
 
-Being on the tailnet does not sign a device in, but it does let it reach the sign-in page, so use Tailscale access rules to narrow who can. A paired device can use your whole Cairn; **Signed-in devices** on the same page revokes one. If you are locked out, run `cairn password` on the server computer for a new password.
+Being on the tailnet does not sign a device in, but it does let it reach the server's sign-in endpoint, so use Tailscale access rules to narrow who can. A paired device can use your whole Cairn; **Signed-in devices** on the same page revokes one. If you are locked out, run `cairn password` on the server computer for a new password.
 
 ## 4. Add another computer as a Runner
 
@@ -53,7 +53,7 @@ curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn-runner start --server https://<machine>.<tailnet>.ts.net
 ```
 
-Replace the example address with the server's HTTPS address. Alternatively, open Cairn **at that HTTPS address**, choose Add Runner, and copy its commands. Do not copy a loopback address to another computer: `127.0.0.1` on that computer is not your Cairn server.
+Replace the example address with the server's HTTPS address. Alternatively, open **Settings → Runners → Add Runner** in the Cairn app connected to that server and copy its commands. Do not copy a loopback address to another computer: `127.0.0.1` on that computer is not your Cairn server.
 
 Enter the printed code under **Settings → Runners → Add Runner** in Cairn on your Mac or iPhone; the Runner machine itself needs no UI. The code is valid for 10 minutes. Wait until the Runner appears online. Its credentials are saved for later `cairn-runner start` calls.
 
@@ -61,7 +61,7 @@ Connect your model ([ChatGPT, API key or endpoint](https://cairne.org/docs/model
 
 ## If it does not connect
 
-- No page: confirm both devices are connected to Tailscale, the server is awake, and `tailscale serve status` still points at Cairn.
+- Cannot connect: confirm both devices are connected to Tailscale, the server is awake, and `tailscale serve status` still points at Cairn.
 - Hostname does not resolve: enable MagicDNS and check tailnet access rules. Use the HTTPS hostname from Serve, not a raw IP address.
 - Asked to sign in: expected on every device except the server computer. Pair it, or use the sign-in password.
 - Pairing code refused: it expired or was used. Open the page again for a new one.

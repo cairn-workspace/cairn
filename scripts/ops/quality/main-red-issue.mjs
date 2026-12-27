@@ -10,6 +10,7 @@ export const PRIORITIES = {
   'runner-release': 'P0',
   'site-deploy': 'P0',
   'daily-eval': 'P1',
+  'main-safety-net': 'P1',
   'nsh-build': 'P1',
   'nsh-canary': 'P1',
   'windows-test': 'P1',

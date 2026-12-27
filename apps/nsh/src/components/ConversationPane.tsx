@@ -32,6 +32,7 @@ import { handleTypeToFocus } from "../lib/type-to-focus";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
+import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
@@ -50,7 +51,7 @@ import { createVoiceSounds } from "../lib/voice-sounds";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
-import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
+import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, registerTranscriptMediaLoad, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
   groupOarRecords,
@@ -192,6 +193,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     () => {
       if (!untracked(voice.active) && !untracked(talk.active)) void sendDraft("queue");
     },
+    () =>
+      isOarView()
+        ? lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs())
+        : lastSentConversationText(messages(), offlineConversationMessages()),
   );
   const voice = createVoiceInput({
     editor: composer.editor,
@@ -253,16 +258,33 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   followArtifactNotes();
   followTaskApps();
 
-  const switchMarksAfter = (visibleId: string | null) => {
+  const switchMarksByAnchor = computed(() => {
     const key = viewKeyOf(activeView());
     const all = messages();
-    const anchorOf = (afterId: string | null) => {
-      const end = afterId === null ? -1 : all.findIndex((m) => m.id === afterId);
-      for (let i = end; i >= 0; i--) if (!isPureSystemNoise(all[i])) return all[i].id;
-      return null;
-    };
-    return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
-  };
+    const lastNonNoiseBefore = new Map<string, string | null>();
+    let prevVisible: string | null = null;
+    for (let i = 0; i < all.length; i++) {
+      lastNonNoiseBefore.set(all[i].id, prevVisible);
+      if (!isPureSystemNoise(all[i])) prevVisible = all[i].id;
+    }
+    const grouped = new Map<string | null, ReturnType<typeof modelSwitchMarks>>();
+    for (const mark of modelSwitchMarks()) {
+      if (mark.viewKey !== key) continue;
+      const anchor = mark.afterMessageId === null
+        ? null
+        : (lastNonNoiseBefore.has(mark.afterMessageId)
+          ? (!isPureSystemNoise(all.find((m) => m.id === mark.afterMessageId)!)
+            ? mark.afterMessageId
+            : lastNonNoiseBefore.get(mark.afterMessageId) ?? null)
+          : null);
+      const list = grouped.get(anchor);
+      if (list) list.push(mark);
+      else grouped.set(anchor, [mark]);
+    }
+    return grouped;
+  });
+  const emptySwitchMarks: ReturnType<typeof modelSwitchMarks> = [];
+  const switchMarksAfter = (visibleId: string | null) => switchMarksByAnchor().get(visibleId) ?? emptySwitchMarks;
 
   const composerPlaceholder = () => {
     if (talk.active()) {
@@ -315,8 +337,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let pinned = true;
   let settling = false;
   let held = false;
+  let mediaResized = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let followTimer: ReturnType<typeof setTimeout> | undefined;
+  let mediaTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
   const endFollower = createEndFollower(
     () => scrollRef?.scrollToEnd({ animated: false }),
@@ -325,6 +349,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   cleanup(() => {
     clearTimeout(settleTimer);
     clearTimeout(followTimer);
+    clearTimeout(mediaTimer);
     endFollower.cancel();
   });
   let lastComposerHeight = 68;
@@ -369,6 +394,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     prevTailCount = 0;
     lastSpacerTop = 0;
     clearTimeout(followTimer);
+    clearTimeout(mediaTimer);
+    mediaResized = false;
     endFollower.cancel();
     pinned = true;
     held = false;
@@ -423,11 +450,24 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     held = true;
     pinned = false;
     settling = false;
+    mediaResized = false;
     clearTimeout(settleTimer);
     clearTimeout(followTimer);
+    clearTimeout(mediaTimer);
     endFollower.cancel();
   };
   cleanup(registerTraceScrollHold(holdStill));
+  cleanup(
+    registerTranscriptMediaLoad(() => {
+      if (!pinned || held) return;
+      mediaResized = true;
+      clearTimeout(mediaTimer);
+      mediaTimer = setTimeout(() => {
+        mediaResized = false;
+      }, 300);
+      endFollower.schedule();
+    }),
+  );
 
   effect(() => {
     const view = helperView();
@@ -469,33 +509,87 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return currentTodo()?.title ?? "Worker";
   };
 
+  const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+    a.size === b.size && [...a].every((id) => b.has(id));
+  const placedWorkEqual = (
+    a: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
+    b: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
+  ) =>
+    a.key === b.key &&
+    a.state === b.state &&
+    a.durationMs === b.durationMs &&
+    a.steps.length === b.steps.length &&
+    a.steps.every((step, i) => {
+      const other = b.steps[i];
+      return (
+        step.key === other.key &&
+        step.status === other.status &&
+        step.underway === other.underway &&
+        step.durationMs === other.durationMs &&
+        step.detail.length === other.detail.length
+      );
+    });
+  const placedWorkMapEqual = (
+    a: ReturnType<typeof placeCoordinatorWork>["before"],
+    b: ReturnType<typeof placeCoordinatorWork>["before"],
+  ) => {
+    if (a.size !== b.size) return false;
+    for (const [id, workA] of a) {
+      const workB = b.get(id);
+      if (!workB || !placedWorkEqual(workA, workB)) return false;
+    }
+    return true;
+  };
+  const nonNoiseMessages = computed(() => messages().filter((m) => !isPureSystemNoise(m)));
   const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
   const coordinatorWork = computed(() =>
     placeCoordinatorWork(
-      messages().filter((m) => !isPureSystemNoise(m)),
+      nonNoiseMessages(),
       coordinatorRecords(),
       coordinatorRunning(),
     ),
   );
+  const coordinatorFolded = computed(() => coordinatorWork().folded, { equals: setsEqual });
+  const coordinatorWorkBefore = computed(() => coordinatorWork().before, { equals: placedWorkMapEqual });
+  const coordinatorWorkTrailing = computed(() => coordinatorWork().trailing);
   const startedTasks = computed(() =>
-    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), activeTodos(), coordinatorWork().folded),
+    placeStartedTasks(nonNoiseMessages(), activeTodos(), coordinatorFolded()),
   );
   const reportedTasks = computed(() =>
     placeReportedTasks(
-      messages().filter((m) => !isPureSystemNoise(m)),
-      coordinatorWork().folded,
+      nonNoiseMessages(),
+      coordinatorFolded(),
       (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content))),
     ),
   );
-  const appsAfter = computed(() => {
+  const appsAfterByMessage = computed(() => {
     const { forReply, standaloneBefore } = reportedTasks();
     const last = new Map<string, string>();
     for (const m of messages()) for (const report of [...(forReply.get(m.id) ?? []), ...(standaloneBefore.get(m.id) ?? [])]) last.set(report.todoId, m.id);
-    return (id: string) => [...last].flatMap(([todoId, messageId]) => (messageId === id ? [todoId] : []));
+    const byMessage = new Map<string, string[]>();
+    for (const [todoId, messageId] of last) {
+      const list = byMessage.get(messageId);
+      if (list) list.push(todoId);
+      else byMessage.set(messageId, [todoId]);
+    }
+    return byMessage;
   });
+  const emptyTodoIds: string[] = [];
+  const appsAfter = () => (id: string) => appsAfterByMessage().get(id) ?? emptyTodoIds;
+  const coveredSince = computed(() => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY);
+  const visibleMessages = computed(() =>
+    nonNoiseMessages().filter(
+      (m) =>
+        !startedTasks().calls.has(m.id) &&
+        !reportedTasks().ids.has(m.id) &&
+        !coordinatorFolded().has(m.id) &&
+        !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
+    ),
+  );
+  const visibleIndexById = computed(() => new Map(visibleMessages().map((m, i) => [m.id, i])));
   const leadsOn = (id: string) => {
-    const shown = visibleMessages();
-    const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    const idx = visibleIndexById().get(id);
+    const next = idx === undefined ? undefined : visibleMessages()[idx + 1];
     if (next && isCardMessage(next.content)) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };
@@ -511,16 +605,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     followTaskSteps(activeView().kind === "worker" ? [] : runningTaskSessions());
   });
   cleanup(() => followTaskSteps([]));
-  const coveredSince = () => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY;
-  const visibleMessages = () =>
-    messages().filter(
-      (m) =>
-        !isPureSystemNoise(m) &&
-        !startedTasks().calls.has(m.id) &&
-        !reportedTasks().ids.has(m.id) &&
-        !coordinatorWork().folded.has(m.id) &&
-        !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
-    );
   const awaitedReply = computed(() => {
     const last = visibleMessages().findLast((message) => message.role === "user" || extractMessageText(visibleReply(message.content)).length > 0);
     return last && last.role !== "user" ? last.id : null;
@@ -530,7 +614,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
+  const groupedOar = computed(() => groupOarRecords(oarRecords(), workerRunning()));
   const checkoutBranch = () => taskCheckoutBranch(oarRecords());
   const taskOrigin = () => (activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null);
 
@@ -792,7 +876,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           switchMarksAfter={switchMarksAfter}
           visibleMessages={visibleMessages}
           queuedChiefIds={queuedChiefIds}
-          coordinatorWork={coordinatorWork}
+          coordinatorWorkBefore={coordinatorWorkBefore}
+          coordinatorWorkTrailing={coordinatorWorkTrailing}
           startedTasks={startedTasks}
           reportedTasks={reportedTasks}
           appsAfter={appsAfter}
@@ -840,6 +925,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                 running: isRunningNow(),
                 composerResized,
                 widthResized,
+                mediaResized,
                 moved,
               })
             ) {
@@ -991,11 +1077,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
-            </If>
-            <If when={isPhone && visibleMessages().length > 0 && !starting()}>
-              <Text testID="phone-ai-disclaimer" class="px-4 pt-1.5 pb-0.5 text-center text-[11px] leading-[14px] text-muted-foreground/70">
-                {t("convPane.aiDisclaimer")}
-              </Text>
             </If>
           </View>
         </View>

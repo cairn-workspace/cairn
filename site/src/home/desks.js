@@ -1,4 +1,5 @@
 import { dispatch } from './dispatch.js';
+import { errand } from './errand.js';
 
 const TASKS = [
   ['Fix sign-in', '修登录问题'],
@@ -19,20 +20,20 @@ const STATES = {
   busy: ['Working', '在做'],
   done: ['Review', '等你看'],
 };
-const TONES = ['--sunset', '--sky', '--marigold', '--sea'];
-
+const FADE = 450;
+const SVG = 'http://www.w3.org/2000/svg';
 const STILL = [0, 2, 5, 7, 8, 10, 13, 15, 6];
 
 export function desks(office, say) {
   const tally = office.querySelector('.tally');
   const total = tally.querySelector('b');
   const notes = office.querySelector('.notes');
-  const plane = office.querySelector('.courier');
+  const sheet = office.querySelector('.errands');
   const boss = office.querySelector('.boss .monitor');
   const seats = [...office.querySelectorAll('#catalog > li')];
   const queue = dispatch(TASKS.length);
   const cards = new Map();
-  const planes = new Map();
+  const errands = new Map();
 
   function card(job) {
     const note = document.createElement('li');
@@ -41,7 +42,11 @@ export function desks(office, say) {
     const who = document.createElement('small');
     const status = document.createElement('span');
     const state = document.createElement('em');
-    status.append(document.createElement('i'), state);
+    status.append(
+      document.createElement('i'),
+      seats[job.desk].querySelector('.tick').cloneNode(true),
+      state,
+    );
     task.textContent = say(TASKS[job.task]);
     who.textContent = seats[job.desk].dataset.name;
     text.append(task, who);
@@ -49,37 +54,50 @@ export function desks(office, say) {
     return { note, state };
   }
 
-  function fly(job) {
-    let flying = planes.get(job.id);
-    if (job.phase !== 'sent') {
-      flying?.remove();
-      planes.delete(job.id);
+  function draw(job) {
+    const room = office.getBoundingClientRect();
+    const start = boss.getBoundingClientRect();
+    const end = seats[job.desk].querySelector('.monitor').getBoundingClientRect();
+    const { line, head } = errand(
+      { x: start.left + start.width / 2 - room.left, y: start.bottom - room.top },
+      { x: end.left + end.width / 2 - room.left, y: end.top - room.top - 5 },
+      job.id,
+    );
+    const drawing = document.createElementNS(SVG, 'g');
+    for (const d of [line, head]) {
+      const path = document.createElementNS(SVG, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('pathLength', '1');
+      drawing.append(path);
+    }
+    sheet.append(drawing);
+    return drawing;
+  }
+
+  function send(job) {
+    const p = job.phase === 'sent' ? queue.travel(job) : 1;
+    const fade = job.phase === 'sent' ? 1 : job.phase === 'busy' ? 1 - job.time / FADE : 0;
+    if (fade <= 0 || (p === 1 && !errands.has(job.id))) {
+      errands.get(job.id)?.remove();
+      errands.delete(job.id);
       return;
     }
-    if (!flying) {
-      flying = plane.cloneNode(true);
-      flying.removeAttribute('hidden');
-      planes.set(job.id, flying);
-      office.append(flying);
-    }
-    const room = office.getBoundingClientRect();
-    const from = boss.getBoundingClientRect();
-    const to = seats[job.desk].querySelector('.monitor').getBoundingClientRect();
-    const p = queue.travel(job);
-    const eased = p * p * (3 - 2 * p);
-    const x = from.left + from.width / 2 + (to.left + to.width / 2 - from.left - from.width / 2) * eased;
-    const y = from.top + (to.top - from.top) * eased - Math.sin(p * Math.PI) * 70;
-    const snap = (n) => Math.round(n / 4) * 4;
-    flying.style.translate = `${snap(x - room.left - 24)}px ${snap(y - room.top)}px`;
+    if (!errands.has(job.id)) errands.set(job.id, draw(job));
+    const drawing = errands.get(job.id);
+    const [line, head] = drawing.children;
+    const reach = Math.min(1, p / 0.85);
+    line.style.strokeDashoffset = 1.05 * (1 - reach * reach * (3 - 2 * reach));
+    head.style.strokeDashoffset = 1.05 * (1 - Math.max(0, (p - 0.85) / 0.15));
+    drawing.style.opacity = fade;
   }
 
   function render() {
     const jobs = queue.jobs();
     const news = queue.news();
-    for (const [id, flying] of planes) {
+    for (const [id, drawing] of errands) {
       if (jobs.some((job) => job.id === id)) continue;
-      flying.remove();
-      planes.delete(id);
+      drawing.remove();
+      errands.delete(id);
     }
     for (const [id, { note }] of cards) {
       if (news.some((job) => job.id === id)) continue;
@@ -96,20 +114,17 @@ export function desks(office, say) {
       const phase = job.phase === 'idle' ? 'done' : job.phase;
       if (note.className !== phase) {
         note.className = phase;
-        note.style.setProperty('--tone', `var(${TONES[job.id % TONES.length]})`);
         state.textContent = say(STATES[phase]);
       }
     }
-    jobs.forEach(fly);
+    jobs.forEach(send);
     const working = String(queue.working());
     if (total.textContent !== working) total.textContent = working;
     tally.classList.toggle('on', jobs.length > 0);
     seats.forEach((seat, desk) => {
       const job = jobs.findLast((entry) => entry.desk === desk);
       const phase = job?.phase ?? 'idle';
-      if (seat.className === phase) return;
-      seat.className = phase;
-      if (job) seat.style.setProperty('--tone', `var(${TONES[job.id % TONES.length]})`);
+      if (seat.className !== phase) seat.className = phase;
     });
   }
 

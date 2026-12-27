@@ -325,28 +325,50 @@ export async function runAutomation(id: string) {
   }
 }
 
+let githubAuthController: AbortController | null = null;
+let githubAuthGen = 0;
+
+export function cancelGithubAuth() {
+  githubAuthGen += 1;
+  githubAuthController?.abort();
+  githubAuthController = null;
+  githubCode.set(null);
+  if (connectingAppId() === "github") connectingAppId.set("");
+}
+
 export async function addApp(app: ConnectAppInput) {
   if (connectingAppId()) return;
   connectingAppId.set(app.id);
-  await withHost(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
-    const result = await connectApp(host, teamId, app);
-    if (result.status === "needs-composio-key") {
-      composioKeyFor.set(app);
-      return;
-    }
-    if (result.status === "authorize") {
-      if (result.code && result.attemptId) {
-        githubCode.set({ code: result.code, url: result.url });
-        await openUrl(result.url);
-        await waitForGithub(host, teamId, result.attemptId);
+  const isGithub = app.id === "github";
+  const gen = isGithub ? ++githubAuthGen : 0;
+  const controller = isGithub ? new AbortController() : null;
+  if (controller) githubAuthController = controller;
+  try {
+    await withHost(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
+      const result = await connectApp(host, teamId, app);
+      if (isGithub && gen !== githubAuthGen) return;
+      if (result.status === "needs-composio-key") {
+        composioKeyFor.set(app);
         return;
       }
-      await openUrl(result.url);
-      return;
+      if (result.status === "authorize") {
+        if (result.code && result.attemptId) {
+          githubCode.set({ code: result.code, url: result.url });
+          await openUrl(result.url);
+          await waitForGithub(host, teamId, result.attemptId, controller?.signal, gen);
+          return;
+        }
+        await openUrl(result.url);
+        return;
+      }
+      await loadSettingsSection("apps", { force: true });
+    });
+  } finally {
+    if (!isGithub || gen === githubAuthGen) {
+      if (isGithub && githubAuthController === controller) githubAuthController = null;
+      if (connectingAppId() === app.id) connectingAppId.set("");
     }
-    await loadSettingsSection("apps", { force: true });
-  });
-  connectingAppId.set("");
+  }
 }
 
 export function connectGithubAccount() {
@@ -359,11 +381,33 @@ export function connectGithubAccount() {
   });
 }
 
-async function waitForGithub(host: HostConfig, teamId: string, attemptId: string) {
-  while (githubCode()) {
-    await new Promise((resolve) => setTimeout(resolve, WECHAT_POLL_INTERVAL_MS));
-    if (!githubCode()) return;
+function abortableSleep(ms: number, abortSignal?: AbortSignal): Promise<boolean> {
+  if (abortSignal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      abortSignal?.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function waitForGithub(
+  host: HostConfig,
+  teamId: string,
+  attemptId: string,
+  abortSignal?: AbortSignal,
+  gen?: number,
+) {
+  while (githubCode() && !abortSignal?.aborted && (gen === undefined || gen === githubAuthGen)) {
+    const alive = await abortableSleep(WECHAT_POLL_INTERVAL_MS, abortSignal);
+    if (!alive || !githubCode() || (gen !== undefined && gen !== githubAuthGen)) return;
     const { status } = await pollGithubDevice(host, teamId, attemptId);
+    if (abortSignal?.aborted || (gen !== undefined && gen !== githubAuthGen)) return;
     if (status === "pending") continue;
     githubCode.set(null);
     if (status !== "complete") throw new Error(t("storeSettings.githubAuthIncomplete"));

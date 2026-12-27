@@ -21,9 +21,9 @@
   --ink-2: #44474c;
   --ink-3: #5f6165;
   --ink-4: #6b6d71;
-  --accent: #226c70;
-  --accent-soft: #e0efee;
-  --accent-ink: #1a5659;
+  --accent: var(--pen);
+  --accent-soft: color-mix(in oklab, var(--pen) 14%, var(--sheet));
+  --accent-ink: color-mix(in oklab, var(--pen) 72%, var(--ink));
   --running: #4e8a52;
   --running-ink: #2f6534;
   --danger: #9c3627;
@@ -76,9 +76,6 @@
   --ink-2: #c9c9c7;
   --ink-3: #b4b4b2;
   --ink-4: #9a9a98;
-  --accent: #89c6c2;
-  --accent-soft: #17302f;
-  --accent-ink: #a9dad6;
   --running: #7ec27e;
   --running-ink: #9ad49a;
   --danger: #f09a88;

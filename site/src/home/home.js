@@ -1,13 +1,11 @@
 import { desks } from './desks.js';
 import { productWindow } from './window.js';
-import { constellation } from './constellation.js';
+import { marker } from './marker.js';
 
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
 const each = (s, fn) => document.querySelectorAll(s).forEach(fn);
-const sky = $('.constellation');
-const drawSky = constellation(sky);
 const en = () => root.lang === 'en';
 const theme = () => (root.classList.contains('light') ? 'light' : 'dark');
 function remember() {
@@ -49,7 +47,6 @@ $('#theme').onclick = () => {
     try {
       localStorage.setItem('starlight-theme', next);
     } catch {}
-    drawSky(0);
     remember();
   };
   if (
@@ -251,20 +248,45 @@ let hold = false,
   last = 0,
   raf = 0;
 
-const letterforms = [...document.querySelectorAll('h1 .letters path')];
+const moving = () => !reduced.matches && !hold;
+const letterforms = [...document.querySelectorAll('.letters path')];
 letterforms.forEach((el) => el.setAttribute('pathLength', '1'));
-let initialized = false;
-function write() {
-  if (reduced.matches || hold) return;
-  for (const el of letterforms)
-    el.animate(
-      [
-        { strokeDasharray: '1 1', strokeDashoffset: '1' },
-        { strokeDasharray: '1 1', strokeDashoffset: '0' },
-      ],
-      { duration: 1900, easing: 'cubic-bezier(.45,.1,.35,1)' },
-    );
+// A dash a little shorter than its gap leaves no dot of ink where a stroke has not started.
+function trace(el, duration, delay = 0) {
+  const hidden = { strokeDasharray: '1 1.1', strokeDashoffset: '1.05' };
+  const whole = { strokeDasharray: '1 1.1', strokeDashoffset: '0' };
+  el.animate([hidden, whole], {
+    duration,
+    delay,
+    fill: 'backwards',
+    easing: 'cubic-bezier(.45,.1,.35,1)',
+  });
 }
+function write() {
+  if (!moving()) return;
+  document.querySelectorAll('h1 .letters path').forEach((el) => trace(el, 1900));
+}
+// Drawings below the first screen wait blank, then draw themselves once.
+const drawings = new IntersectionObserver(
+  (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      drawings.unobserve(target);
+      target.classList.remove('blank');
+      if (!moving()) continue;
+      const took = target.matches('.letters') ? 1700 : 900;
+      for (const el of target.querySelectorAll('path'))
+        trace(el, took, Number(el.closest('[data-after]')?.dataset.after ?? 0));
+      for (const el of target.querySelectorAll('.icon'))
+        el.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: 400,
+          delay: 700,
+          fill: 'backwards',
+        });
+    }
+  },
+  { threshold: 0.4 },
+);
 const office = $('.office');
 const app = $('.product-window');
 const demo = productWindow(app, { saveData: navigator.connection?.saveData });
@@ -311,10 +333,6 @@ function tick(now) {
     running = true;
     team.step(dt);
   }
-  if (visible.has(sky)) {
-    running = true;
-    drawSky(dt);
-  }
   if (running) raf = requestAnimationFrame(tick);
 }
 function schedule() {
@@ -332,7 +350,7 @@ const watch = new IntersectionObserver(
   },
   { threshold: [0, 0.3] },
 );
-for (const el of [office, sky, app]) watch.observe(el);
+for (const el of [office, app]) watch.observe(el);
 document.addEventListener('visibilitychange', schedule);
 addEventListener('resize', scrollEffects);
 let staticView = reduced.matches;
@@ -347,7 +365,11 @@ reduced.addEventListener('change', syncMotion);
 show();
 detect();
 schedule();
-initialized = true;
+marker();
+each('.drawing,.signature', (el) => {
+  if (moving()) el.classList.add('blank');
+  drawings.observe(el);
+});
 
 const sections = [...document.querySelectorAll('nav a[href^="#"]')].map((a) => [a, $(a.hash)]);
 
