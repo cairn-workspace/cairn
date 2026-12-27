@@ -7,7 +7,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, runInstallAndRestartWithRetry, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -355,8 +355,10 @@ const appUpdate = createAppUpdateController(
       }
     },
     installAndRestart: async () => {
-      await stopThisComputer();
-      await installAndRestart();
+      await runInstallAndRestartWithRetry({
+        prepareInstall: () => stopThisComputer(),
+        installAndRestart: () => installAndRestart(),
+      });
     },
     installOnQuit: () => installOnQuit(),
   },
@@ -370,8 +372,10 @@ const appUpdate = createAppUpdateController(
         ...(notesZh ? { notesZh } : {}),
       });
     }
+    if (next.phase === "failed" && next.version !== null) appUpdateManualFailure.set(true);
     appUpdateState.set(next);
   },
+  { relaunchWatchdogMs: DEFAULT_RELAUNCH_WATCHDOG_MS },
 );
 
 export const appUpdateSnapshot = () => appUpdateState();
