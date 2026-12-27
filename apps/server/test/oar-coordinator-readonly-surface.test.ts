@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
-  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   coordinatorToolNames,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
@@ -161,26 +160,8 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'update_project',
       'watch_url',
     ]);
-    expect([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES].sort()).toEqual([
-      'ask_user',
-      'automations',
-      'create_project',
-      'dispatch_task',
-      'find_thread',
-      'get_runtime_info',
-      'inspect_task',
-      'list_tasks',
-      'memory_search',
-      'memory_write',
-      'read_attachment',
-      'read_thread',
-      'request_project_code',
-      'request_secret',
-      'search_history',
-      'ship_task',
-      'steer_task',
-      'stop_task',
-    ]);
+    const deferred = tools.filter((tool) => tool.alwaysLoad !== true).map((tool) => tool.name);
+    expect(deferred.every((name) => name.startsWith('connector_'))).toBe(true);
     expect(coordinatorToolNames(s.db, s.team.id)).toEqual([...COORDINATOR_CORE_TOOL_NAMES]);
   });
 });

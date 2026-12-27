@@ -152,7 +152,6 @@ describe('send_later and subscribe_pr tools', () => {
     const tools = buildCoordTools(s, projectId, threadId);
     const sendLater = tools.find((t) => t.name === 'send_later');
     expect(sendLater).toBeDefined();
-    expect(sendLater?.alwaysLoad).toBe(false);
 
     const runAt = Date.now() + 120_000;
     const created = (await sendLater?.invoke({
@@ -355,7 +354,6 @@ describe('send_later and subscribe_pr tools', () => {
     const tools = buildCoordTools(s, projectId, threadId);
     const subscribePr = tools.find((t) => t.name === 'subscribe_pr');
     expect(subscribePr).toBeDefined();
-    expect(subscribePr?.alwaysLoad).toBe(false);
 
     const created = (await subscribePr?.invoke({
       prNumber: 77,
@@ -416,7 +414,6 @@ describe('watch_url and unwatch_url tools', () => {
     const tools = buildCoordTools(s, projectId, threadId);
     const watchUrl = tools.find((t) => t.name === 'watch_url');
     expect(watchUrl).toBeDefined();
-    expect(watchUrl?.alwaysLoad).toBe(false);
 
     const created = (await watchUrl?.invoke({
       note: 'Deploy webhook callback',
