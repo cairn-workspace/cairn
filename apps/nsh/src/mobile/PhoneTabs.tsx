@@ -10,6 +10,7 @@ import {
   closeRightTab,
   openPhoneDrawer,
   rightTabs,
+  rightTabTitle,
 } from "../store/app-store";
 import { GlassFill } from "../ui/glass-fill";
 import { Icon } from "../ui/icons";
@@ -69,9 +70,9 @@ export function PhoneTabs(props: { bottomInset?: number }) {
                     <Button testID={`phone-tabs-close-${tab().kind}`} accessibilityLabel={t("phone.closeTab")} onPress={() => closeRightTab(tab().id)} style={{ width: BUTTON_PX, height: BUTTON_PX }} class="items-center justify-center rounded-full active:bg-foreground/[0.1]">
                       <Icon name="x" size={15} tone="muted" />
                     </Button>
-                    <Button testID={`phone-tabs-item-${tab().kind}`} selected={active()} accessibilityLabel={withLatinSpaces(tab().title)} onPress={() => activateRightTab(tab().id)} class="min-h-[44px] flex-row items-center pl-0 pr-4">
+                    <Button testID={`phone-tabs-item-${tab().kind}`} selected={active()} accessibilityLabel={withLatinSpaces(rightTabTitle(tab()))} onPress={() => activateRightTab(tab().id)} class="min-h-[44px] flex-row items-center pl-0 pr-4">
                       <Text class={`max-w-[140px] text-[14px] ${active() ? "font-semibold text-foreground" : "font-medium text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
-                        {withLatinSpaces(tab().title)}
+                        {withLatinSpaces(rightTabTitle(tab()))}
                       </Text>
                     </Button>
                   </View>

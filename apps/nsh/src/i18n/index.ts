@@ -1,3 +1,4 @@
+import { signal } from "nsh";
 import { enUS } from "./en-US";
 import { type I18nKey, zhCN } from "./zh-CN";
 
@@ -9,7 +10,7 @@ const DICTS: Record<AppLocale, Record<I18nKey, string>> = {
   "en-US": enUS,
 };
 
-let activeLocale: AppLocale = "zh-CN";
+const activeLocale = signal<AppLocale>("zh-CN");
 
 export function resolveLocale(raw: string | null | undefined): AppLocale {
   const normalized = (raw ?? "").trim().toLowerCase();
@@ -18,15 +19,15 @@ export function resolveLocale(raw: string | null | undefined): AppLocale {
 }
 
 export function getLocale(): AppLocale {
-  return activeLocale;
+  return activeLocale();
 }
 
 export function setLocale(locale: AppLocale): void {
-  activeLocale = locale;
+  activeLocale.set(locale);
 }
 
 export function t(key: I18nKey, params?: Record<string, string | number>): string {
-  const dict = DICTS[activeLocale] ?? zhCN;
+  const dict = DICTS[activeLocale()] ?? zhCN;
   let text: string = dict[key] ?? zhCN[key] ?? key;
   if (!params) return text;
   for (const [name, value] of Object.entries(params)) {

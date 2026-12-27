@@ -1,4 +1,5 @@
-import { type App, open, type OpenOptions } from "nsh/test";
+import { type App, type OpenOptions } from "nsh/test";
+import { openChinese as open } from "../test/open-app";
 import { type Feature, pathTo, type Step } from "./map";
 import { NETWORK, SIGNED_IN, SITUATIONS } from "./world";
 

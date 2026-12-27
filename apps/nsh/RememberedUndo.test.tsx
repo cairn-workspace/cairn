@@ -1,5 +1,4 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
-import { setLocale } from "./src/i18n";
 import { open } from "./test/open-app";
 
 const page: StubResponse = { status: 200, body: { records: [], summary: {}, latestGlobalSeq: 0 } };
@@ -116,6 +115,7 @@ function buildScenario(opts: { colorScheme: "light" | "dark"; locale: "zh" | "en
       open("./App.tsx", {
         platform: "macos",
         colorScheme: opts.colorScheme,
+        localeSettings: { languages: [opts.locale] },
         width: 1280,
         height: 920,
         network,
@@ -124,7 +124,6 @@ function buildScenario(opts: { colorScheme: "light" | "dark"; locale: "zh" | "en
 }
 
 test("renders Remembered row with inline Undo in Chinese light mode and deletes memory on click", async () => {
-  setLocale("zh-CN");
   const scenario = buildScenario({ colorScheme: "light", locale: "zh" });
   const app = await scenario.open();
   await app.waitFor("work-remembered-row");
@@ -143,7 +142,6 @@ test("renders Remembered row with inline Undo in Chinese light mode and deletes 
 });
 
 test("renders Remembered row with inline Undo in English dark mode", async () => {
-  setLocale("en-US");
   const scenario = buildScenario({ colorScheme: "dark", locale: "en" });
   const app = await scenario.open();
   await app.waitFor("work-remembered-row");

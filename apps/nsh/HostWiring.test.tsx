@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { openChinese as open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BRIDGE = "http://127.0.0.1:4199";

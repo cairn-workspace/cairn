@@ -241,7 +241,7 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   });
   await app.waitFor("已核对目录");
   expect(app.shows("先查项目目录")).toBe(false);
-  await app.press("Worked for 2s");
+  await app.press("用时 2\u00a0秒");
   await app.waitFor("先查项目目录");
   await app.press("work-tool-row");
   await app.waitFor("/project");
@@ -413,7 +413,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("user-bubble")).toBe(true);
   expect(app.shows("assistant-bubble")).toBe(true);
   const oarText = app.texts().join(" ");
-  expect(oarText).toContain("Worked for 2s");
+  expect(oarText).toContain("用时 2\u00a0秒");
   expect(oarText).toContain("OAR 真实任务回复已渲染");
   expect(oarText).not.toContain("助手 0");
 

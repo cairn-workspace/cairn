@@ -10,6 +10,7 @@ import { enUSLibSearchVoice } from "./en-US/lib-search-voice";
 import { enUSLibWorkspace } from "./en-US/lib-workspace";
 import { enUSMachines } from "./en-US/machines";
 import { enUSMachinesSection } from "./en-US/machines-section";
+import { enUSMenubar } from "./en-US/menubar";
 import { enUSMobile } from "./en-US/mobile";
 import { enUSOnboarding } from "./en-US/onboarding";
 import { enUSProjects } from "./en-US/projects";
@@ -25,6 +26,7 @@ import type { I18nKey } from "./zh-CN";
 export const enUS: Record<I18nKey, string> = {
   ...enUSCore,
   ...enUSScene,
+  ...enUSMenubar,
   ...enUSMobile,
   ...enUSMachines,
   ...enUSMachinesSection,

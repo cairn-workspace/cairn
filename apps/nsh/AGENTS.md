@@ -76,6 +76,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Two channels, fixed by the installed build: Stable (daily, commits a day old) and Canary (`RELEASE_CHANNELS`, `src/lib/changelog-releases.ts`).
 
 ## Typography & Gates
+- Every text on screen follows the language picked in Settings while the app runs: read it with `t()` inside a function, a component or a `get label()` getter, never while the module loads (`scripts/gates/nsh-i18n-gate.mjs`). Product and model names, Stable, Canary and Coordinator stay as they are in both languages. `src/store/app-store/language.ts` owns the choice and tells the server.
 - Typography (`scripts/gates/nsh-typography-gate.test.mjs`): `src/ui/typography-tokens.ts` and `src/ui/reply-markdown-styles.ts`. Integer scale only; `>=20px` titles/metrics pair tight leading with negative tracking; 680px reading column, 15/24 prose vs 13/18 traces, 13px inline code, tabular nums, non-breaking units, optical CJK centering, proximity spacing outside `SheetCard`.
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits. CI runs `nsh check` and headless `*.test.tsx` on Linux (`native-client`, including the Rust crate) using the `nsh` pin in `scripts/testing/install-nsh.mjs`; raise both together.
 - Stateful or async changes in `src/store/` and `src/lib/` follow `docs/ops/verification-3-layer.md`: Layer 1 TLA+ model, Layer 2 deterministic interleaving & multi-entity negative controls, and Layer 3 action-through verification (no dead-wire/stub controls).

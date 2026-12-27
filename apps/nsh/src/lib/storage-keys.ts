@@ -9,6 +9,7 @@ export const STORAGE_KEYS = {
   NOTIFICATIONS: "cairn.notifications.v1",
   UPDATED_META: "cairn.updated-meta.v1",
   ZOOM: "cairn.zoom",
+  LANGUAGE: "cairn.language",
   ACTIVE_VIEW: "cairn.active-view.v1",
   ACTIVE_VIEW_PREFIX: "cairn.active-view.v2.",
   OPEN_TASK: "cairn.open-task.v1",

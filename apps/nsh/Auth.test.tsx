@@ -1,4 +1,5 @@
-import { expect, open, test, type StubRequest } from "nsh/test";
+import { expect, test, type StubRequest } from "nsh/test";
+import { openChinese as open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {

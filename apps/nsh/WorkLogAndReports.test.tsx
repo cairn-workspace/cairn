@@ -145,6 +145,7 @@ test("conversation renders reported-back task cards and pressing opens the task 
 
   const app = await open("./App.tsx", {
     platform: "macos",
+    localeSettings: { languages: ["en"] },
     colorScheme: "light",
     width: 1280,
     height: 820,
@@ -256,6 +257,7 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
 
   const app = await open("./App.tsx", {
     platform: "macos",
+    localeSettings: { languages: ["en"] },
     colorScheme: "light",
     width: 1280,
     height: 820,

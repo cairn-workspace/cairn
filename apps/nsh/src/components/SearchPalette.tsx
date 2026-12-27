@@ -28,6 +28,7 @@ import {
   restoreRightTab,
   runTodoAction,
   shortcutsOpen,
+  rightTabTitle,
   traceLocale,
   toggleRightPanel,
   toggleSidebar,
@@ -189,7 +190,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
     tabsOnly()
         ? rightTabs().map((tab, i) => ({
             id: tab.id,
-            label: tab.kind === "task-thread" && tab.todoId ? (activeTodos().find((t) => t.id === tab.todoId)?.title ?? tab.title) : tab.title,
+            label: tab.kind === "task-thread" && tab.todoId ? (activeTodos().find((t) => t.id === tab.todoId)?.title ?? tab.title) : rightTabTitle(tab),
             group: t("searchPalette.rightTabs"),
             detail: String(i + 1),
             icon: tab.kind === "task-thread" ? "message" : "layers",

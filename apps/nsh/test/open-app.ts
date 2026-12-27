@@ -6,5 +6,8 @@ const HOST = {
   [STORAGE_KEYS.ONBOARDING_DONE]: "1",
 };
 
+export const openChinese: typeof openEntry = (entry, options) =>
+  openEntry(entry, { localeSettings: { languages: ["zh-CN"] }, ...options });
+
 export const open: typeof openEntry = (entry, options) =>
-  openEntry(entry, { ...options, storage: { ...HOST, ...options?.storage } });
+  openChinese(entry, { ...options, storage: { ...HOST, ...options?.storage } });

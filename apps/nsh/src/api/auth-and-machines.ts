@@ -155,6 +155,10 @@ export function patchMachine(
   });
 }
 
+export function patchUserLocale(host: HostConfig, locale: "zh" | "en"): Promise<unknown> {
+  return cairnFetch(host, "/api/user/me", { method: "PATCH", body: { locale } });
+}
+
 export function deleteMachine(host: HostConfig, machineId: string): Promise<unknown> {
   return cairnFetch(host, `/api/machines/${encodeURIComponent(machineId)}`, { method: "DELETE" });
 }

@@ -294,15 +294,15 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   });
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
-  await app.waitFor("Running command");
+  await app.waitFor("正在运行命令");
   await app.press("task-thread-stop-btn");
   expect(stops).toBe(1);
-  await app.waitFor("Command stopped");
-  expect(app.shows("Running command")).toBe(false);
+  await app.waitFor("命令已停止");
+  expect(app.shows("正在运行命令")).toBe(false);
   await app.press("worker-row-t2");
   await app.waitFor("额度用尽");
   expect(app.shows("用哪个分支？")).toBe(true);
-  expect(app.shows("Running command")).toBe(false);
+  expect(app.shows("正在运行命令")).toBe(false);
 });
 
 test("long streamed output stays collapsible while records keep arriving", async () => {
@@ -365,10 +365,8 @@ test("an outage that lasts tells the owner, and the notice leaves once updates a
   await app.waitUntil(() => !app.shows("trace-reconnecting"), { timeout: 12000 });
 });
 
-test("the trace speaks the language the owner chose for the account, and switches with it", async () => {
-  let locale = "zh";
+test("the trace speaks the language of the app, and switches with it", async () => {
   const app = await start({
-    "GET *api/bootstrap": () => ({ status: 200, body: { ...BOOTSTRAP, user: { ...BOOTSTRAP.user, locale } } }),
     "GET *api/oar/sessions/oar-1/records*": page(
       rec("oar-1", 1, "tool", { tool: "bash", callId: "a", stage: "started", command: "ls" }),
       rec("oar-1", 2, "tool", { callId: "a", stage: "ended", result: "ok" }),
@@ -382,9 +380,7 @@ test("the trace speaks the language the owner chose for the account, and switche
   await app.waitFor("正在运行命令");
   expect(app.shows("运行命令")).toBe(true);
   expect(app.texts().filter((s) => /Run|Thinking|Worked/.test(s))).toEqual([]);
-  locale = "en";
-  await app.setLifecycle("inactive");
-  await app.setLifecycle("active");
+  await app.setLocaleSettings({ languages: ["en-US"] });
   await app.waitFor("Run Command sleep 9");
   expect(app.shows("Run Command")).toBe(true);
 });
@@ -522,7 +518,7 @@ test("a running Coordinator step appears as it happens", async () => {
     }),
   );
   await app.waitFor("coordinator-work");
-  expect(app.texts().includes("Running command")).toBe(true);
+  expect(app.texts().includes("正在运行命令")).toBe(true);
 });
 
 test("steps from before the Coordinator reopened its session are still there", async () => {
@@ -664,7 +660,7 @@ test("a lone thought is one row that opens to the reasoning, without a turn arou
   });
   await app.press("worker-row-t1");
   await app.waitFor("work-thought-row");
-  expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Thought for 4s"]);
+  expect(app.texts().filter((s) => /^(思考|用时)/.test(s))).toEqual(["思考了 4\u00a0秒"]);
   expect(app.shows("work-thought-text")).toBe(false);
   await app.press("work-thought-row");
   await app.waitFor("work-thought-text");
@@ -691,7 +687,7 @@ test("a turn with several pieces of work folds under its time and keeps the orde
   await app.waitFor("work-tool-row");
   expect(app.shows("trace-group")).toBe(false);
   const shown = app.texts();
-  const order = ["Thought for 2s", "我先看目录。", "ls", "pwd", "看完了。"].map((t) => shown.indexOf(t));
+  const order = ["思考了 2\u00a0秒", "我先看目录。", "ls", "pwd", "看完了。"].map((t) => shown.indexOf(t));
   expect(order.every((at, i) => at >= 0 && (i === 0 || at > (order[i - 1] ?? 0)))).toBe(true);
 });
 
@@ -708,8 +704,8 @@ test("a finished turn that only ran tools is headed by its time and opens straig
     [LIVE]: sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("Worked for 7s");
-  expect(app.texts().join(" ")).not.toContain("Ran 2 commands");
+  await app.waitFor("用时 7\u00a0秒");
+  expect(app.texts().join(" ")).not.toContain("运行了 2 条命令");
   expect(app.shows("work-tool-row")).toBe(false);
   await app.press("trace-turn");
   await app.waitFor("Read the server log");
@@ -729,7 +725,7 @@ test("a running turn says the step it is on, and what the owner opened stays ope
   await app.press("worker-row-t1");
   await app.waitFor("trace-current-step");
   expect(app.texts().join(" ")).toContain("Read the server log");
-  expect(app.texts().join(" ")).not.toContain("2 commands");
+  expect(app.texts().join(" ")).not.toContain("2 条命令");
   await app.press("trace-group");
   await app.waitFor("Find Cairn processes");
   await app.waitFor("查完了。");
@@ -748,7 +744,7 @@ test("a running thought names what it is about and settles into its time", async
     ]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("Thinking: Checking the sign-in flow");
-  await app.waitFor("Thought for 3s");
-  expect(app.shows("Thinking: Checking the sign-in flow")).toBe(false);
+  await app.waitFor("思考中：Checking the sign-in flow");
+  await app.waitFor("思考了 3\u00a0秒");
+  expect(app.shows("思考中：Checking the sign-in flow")).toBe(false);
 });

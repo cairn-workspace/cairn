@@ -53,6 +53,13 @@ export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
   get "side-chat"() { return t("storePanels.tab.sideChat"); },
 };
 
+export function rightTabTitle(tab: RightPanelTab): string {
+  if (tab.machineId) return tab.title;
+  if (tab.kind === "new-tab") return t("storePanels.newTab");
+  if (tab.kind === "terminal" && tab.number) return t("storePanels.terminalN", { n: tab.number });
+  return (RIGHT_TAB_LABELS as Record<string, string | undefined>)[tab.kind] ?? tab.title;
+}
+
 let rightTabSeq = 1;
 
 function nextRightTabId(prefix: string): string {
@@ -188,7 +195,7 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
   }
   const locals = tabs.filter((t) => t.kind === "terminal" && !t.machineId).length;
   const title = machine ? machine.name : tab === "terminal" && locals > 0 ? t("storePanels.terminalN", { n: locals + 1 }) : RIGHT_TAB_LABELS[tab];
-  const next: RightPanelTab = { id: nextRightTabId(tab), kind: tab, title, machineId: machine?.id };
+  const next: RightPanelTab = { id: nextRightTabId(tab), kind: tab, title, machineId: machine?.id, number: tab === "terminal" && !machine && locals > 0 ? locals + 1 : undefined };
   batch(() => {
     rightTabs.set(chooser ? tabs.map((t) => (t.id === chooser.id ? next : t)) : [...tabs, next]);
     activeRightTabId.set(next.id);
@@ -268,7 +275,7 @@ export function restoreRightTab() {
         ? "outputs"
         : last.kind;
   const title = kind === last.kind ? last.title : RIGHT_TAB_LABELS[kind as RightTabId];
-  insertRightTab({ id: nextRightTabId(kind), kind, title, machineId: last.machineId }, last.index);
+  insertRightTab({ id: nextRightTabId(kind), kind, title, machineId: last.machineId, number: last.number }, last.index);
   hydrateRightTabData(kind);
 }
 
@@ -280,6 +287,7 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
   if (opts?.recordClosed !== false && closing.kind !== "new-tab") {
     recentlyClosed.push({
       index: idx,
+      number: closing.number,
       kind: closing.kind,
       title: closing.title,
       machineId: closing.machineId,
