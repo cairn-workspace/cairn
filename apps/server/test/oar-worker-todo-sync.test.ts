@@ -1880,7 +1880,7 @@ ${handBackText}`,
     expect(changedRow?.phase).toBe('waiting_merge');
     const unmergedWake = wakePromptFor(s, changedTask.id);
     expect(unmergedWake).toContain('waiting_merge');
-    expect(unmergedWake).not.toContain('任务已标为 done');
+    expect(unmergedWake).not.toContain('the task is done');
     expect(unmergedWake).toContain('1–2 plain sentences');
     expect(unmergedWake).toContain('ask_user');
     expect(unmergedWake).toContain(`mergeSessionId=${changedTask.workerSessionId}`);
@@ -2441,7 +2441,7 @@ describe('a finished worker lands in the section that matches what the owner doe
     const wake = wakePromptFor(s, task.id);
     expect(wake).toContain('needs_input');
     expect(wake).toContain("waiting for the user's decision");
-    expect(wake).not.toContain('任务已标为 done');
+    expect(wake).not.toContain('the task is done');
 
     expect((await setStatus(s, token, task.workerSessionId, 'warm_idle')).status).toBe(200);
     expect((await setStatus(s, token, task.workerSessionId, 'disposed')).status).toBe(200);
