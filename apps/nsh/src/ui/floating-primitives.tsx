@@ -471,6 +471,7 @@ export function PopoverWindow(props: PopoverProps) {
     lastEffectFixedH = fixedH;
     if (!isOpen) {
       lastAppliedOrigin = undefined;
+      lastToggledAt = 0;
       if (untracked(placed)) queueMicrotask(() => { if (!props.open) placed.set(false); });
     } else {
       const knownH = fixedH ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;
