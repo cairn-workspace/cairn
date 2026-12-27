@@ -5,11 +5,13 @@ import {
   capabilityMissingLabels,
   DISPATCH_REJECT_CODES,
   type HarnessRuntime,
+  type MachineAccountEntry,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineStrain,
   type OarWorkerDispatchRequest,
   parseAcpWireModel,
   quotaGroupOfModel,
+  quotaWindowMetersModel,
   type RequiredCapabilities,
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
@@ -21,6 +23,7 @@ import { machine, providerCredentialState, session, team } from '../../db/schema
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
+import { WORKER_RESERVE_THRESHOLD_PERCENT } from '../machines/account-pool-routing.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import {
   chooseRunnerVendorAccount,
@@ -671,12 +674,17 @@ export function tryWorkerDispatchRunner(
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ??
     null;
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
+  const selectionNow = options?.now ?? nowMs();
+  const healthBucket = (row: FullMachineRow) =>
+    runnerBestAccountHealthBucket(row, runtime, options?.model, switchesAccounts, selectionNow);
   const runner = pickLeastBusyRunner(
     deps.db,
     deps.teamId,
     preferred,
     defaultMachineId,
     options?.projectId,
+    healthBucket,
   );
   if (runner === undefined) return { kind: 'offline' };
   return { kind: 'selected', runner };
@@ -706,6 +714,67 @@ export function runningWorkerCountsByMachine(db: Db, teamId: string): Map<string
 
 const WARM_AFFINITY_SPILL_DELTA = 2;
 const WARM_RUNNER_SPILL_LOAD = 4;
+const MODERATE_ACCOUNT_USED_PERCENT = 70;
+const RESERVE_ZONE_HEALTH_BUCKET = 2;
+
+function accountMaxActiveUsedPercent(
+  entry: MachineAccountEntry,
+  vendor: AccountVendor,
+  model: string | undefined,
+  now: number,
+): number {
+  let worst = 0;
+  for (const w of entry.usage?.windows ?? []) {
+    if (!quotaWindowMetersModel(vendor, w, model)) continue;
+    if (w.resetsAt !== undefined) {
+      const resetMs = Date.parse(w.resetsAt);
+      if (Number.isFinite(resetMs) && resetMs <= now) continue;
+    }
+    if (w.usedPercent > worst) worst = w.usedPercent;
+  }
+  return worst;
+}
+
+function runnerBestAccountHealthBucket(
+  runner: FullMachineRow,
+  runtime: HarnessRuntime | undefined,
+  model: string | undefined,
+  switchesAccounts: boolean,
+  now: number,
+): number {
+  if (runtime === undefined) return 0;
+  const vendor = accountVendorOfHarnessRuntime(runtime);
+  if (vendor === null) return 0;
+  const vendorState = runner.capabilities?.accounts?.[vendor];
+  if (vendorState === undefined || vendorState.accounts.length === 0) return 0;
+  const scope = { vendor, model };
+  const candidates = switchesAccounts
+    ? vendorState.accounts.filter(
+        (entry) => !entry.paused && isRunnerVendorAccountUsable(entry, now, scope),
+      )
+    : vendorState.accounts.filter(
+        (entry) =>
+          entry.id === vendorState.activeAccountId &&
+          isRunnerVendorAccountUsable(entry, now, scope),
+      );
+  const usableCandidates =
+    candidates.length > 0
+      ? candidates
+      : vendorState.accounts.filter(
+          (entry) =>
+            entry.id === vendorState.activeAccountId &&
+            isRunnerVendorAccountUsable(entry, now, scope),
+        );
+  if (usableCandidates.length === 0) return RESERVE_ZONE_HEALTH_BUCKET;
+  let bestUsed = Number.POSITIVE_INFINITY;
+  for (const entry of usableCandidates) {
+    const used = accountMaxActiveUsedPercent(entry, vendor, model, now);
+    if (used < bestUsed) bestUsed = used;
+  }
+  if (bestUsed >= WORKER_RESERVE_THRESHOLD_PERCENT) return RESERVE_ZONE_HEALTH_BUCKET;
+  if (bestUsed >= MODERATE_ACCOUNT_USED_PERCENT) return 1;
+  return 0;
+}
 
 function runnerCachesProject(row: FullMachineRow, projectId: string | null | undefined): boolean {
   if (projectId == null || projectId === '') return false;
@@ -715,6 +784,7 @@ function runnerCachesProject(row: FullMachineRow, projectId: string | null | und
 function pickLeastBusyInPool(
   pool: readonly FullMachineRow[],
   load: (row: FullMachineRow) => number,
+  healthBucket: (row: FullMachineRow) => number,
   defaultMachineId: string | null,
 ): FullMachineRow | undefined {
   let best: FullMachineRow | undefined;
@@ -723,6 +793,12 @@ function pickLeastBusyInPool(
       best = row;
       continue;
     }
+    const healthDiff = healthBucket(row) - healthBucket(best);
+    if (healthDiff < 0) {
+      best = row;
+      continue;
+    }
+    if (healthDiff > 0) continue;
     const diff = load(row) - load(best);
     if (diff < 0 || (diff === 0 && row.id === defaultMachineId)) best = row;
   }
@@ -734,16 +810,22 @@ function pickLeastBusyRunner(
   teamId: string,
   eligible: readonly FullMachineRow[],
   defaultMachineId: string | null,
-  projectId?: string | null,
+  projectId: string | null | undefined,
+  healthBucket: (row: FullMachineRow) => number,
 ): FullMachineRow | undefined {
   const counts = runningWorkerCountsByMachine(db, teamId);
   const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
-  const bestOverall = pickLeastBusyInPool(eligible, load, defaultMachineId);
+  const bestOverall = pickLeastBusyInPool(eligible, load, healthBucket, defaultMachineId);
   if (bestOverall === undefined || projectId == null || projectId === '') return bestOverall;
   const warmPool = eligible.filter((row) => runnerCachesProject(row, projectId));
   if (warmPool.length === 0) return bestOverall;
-  const bestWarm = pickLeastBusyInPool(warmPool, load, defaultMachineId);
+  const bestWarm = pickLeastBusyInPool(warmPool, load, healthBucket, defaultMachineId);
   if (bestWarm === undefined) return bestOverall;
+  const warmBucket = healthBucket(bestWarm);
+  const overallBucket = healthBucket(bestOverall);
+  if (warmBucket >= RESERVE_ZONE_HEALTH_BUCKET && overallBucket < RESERVE_ZONE_HEALTH_BUCKET) {
+    return bestOverall;
+  }
   const warmLoad = load(bestWarm);
   const overallLoad = load(bestOverall);
   if (warmLoad < WARM_RUNNER_SPILL_LOAD && warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA) {
