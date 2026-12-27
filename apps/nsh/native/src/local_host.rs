@@ -7,6 +7,13 @@ use std::{
 
 use nsh_core::{JsonValue, prelude::*};
 
+use crate::local_host_reattach::{
+    ReattachOutcome, is_pid_alive, read_bundled_client_version, read_runtime_metadata,
+    request_shutdown_if_idle, resolve_app_data_dir, runtime_file_path, try_reattach_or_swap_in,
+};
+#[cfg(unix)]
+use crate::local_host_reattach::terminate_pid;
+
 enum SpawnedChild {
     Std(Child),
     #[cfg(target_os = "macos")]
@@ -18,7 +25,6 @@ enum SpawnedChild {
 }
 
 impl SpawnedChild {
-    #[cfg(test)]
     fn id(&self) -> u32 {
         match self {
             Self::Std(child) => child.id(),
@@ -345,8 +351,23 @@ pub struct LocalHostAddress {
     token: String,
 }
 
+impl LocalHostAddress {
+    pub(crate) fn new(url: String, token: String) -> Self {
+        Self { url, token }
+    }
+
+    pub(crate) fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub(crate) fn token(&self) -> &str {
+        &self.token
+    }
+}
+
 struct Running {
-    child: SpawnedChild,
+    child: Option<SpawnedChild>,
+    pid: u32,
     address: LocalHostAddress,
 }
 
@@ -420,7 +441,7 @@ fn command_in(dir: &Path) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
-    without_console(&mut command);
+    detached_without_console(&mut command);
     command
 }
 
@@ -428,8 +449,9 @@ fn launch() -> Result<Running, String> {
     let dir = folder().ok_or("this build carries no local server")?;
     let mut command = command_in(&dir);
     let mut child = spawn_local_host(&mut command)?;
+    let pid = child.id();
     match read_address(&mut child) {
-        Ok(address) => Ok(Running { child, address }),
+        Ok(address) => Ok(Running { child: Some(child), pid, address }),
         Err(error) => {
             child.kill_and_wait();
             Err(error)
@@ -442,6 +464,14 @@ fn without_console(command: &mut Command) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(windows)]
+fn detached_without_console(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
 }
 
 #[cfg(windows)]
@@ -467,15 +497,54 @@ fn parse_address(line: &str) -> Option<LocalHostAddress> {
 
 fn start() -> Result<LocalHostAddress, String> {
     let mut slot = running();
-    if let Some(host) = slot.as_mut()
-        && host.child.is_alive()
-    {
-        return Ok(host.address.clone());
+    if let Some(host) = slot.as_mut() {
+        let alive = match host.child.as_mut() {
+            Some(child) => child.is_alive(),
+            None => is_pid_alive(host.pid),
+        };
+        if alive {
+            return Ok(host.address.clone());
+        }
+        *slot = None;
     }
+
+    if let Some(app_data_dir) = resolve_app_data_dir() {
+        let dir = folder();
+        let entry_path = dir.as_ref().map(|d| d.join("runner").join("dist").join("cli.mjs"));
+        let client_version = dir.as_ref().and_then(|d| read_bundled_client_version(d));
+        if let ReattachOutcome::Attached { pid, address, .. } = try_reattach_or_swap_in(
+            &app_data_dir,
+            std::process::id(),
+            client_version.as_deref(),
+            entry_path.as_deref().and_then(Path::to_str),
+            is_pid_alive,
+        ) {
+            *slot = Some(Running { child: None, pid, address: address.clone() });
+            return Ok(address);
+        }
+    }
+
     let host = launch()?;
     let address = host.address.clone();
     *slot = Some(host);
     Ok(address)
+}
+
+fn detach() {
+    let address = running()
+        .take()
+        .map(|host| host.address)
+        .or_else(|| {
+            let dir = resolve_app_data_dir()?;
+            let meta = read_runtime_metadata(&runtime_file_path(&dir))?;
+            if !is_pid_alive(meta.pid) {
+                return None;
+            }
+            Some(LocalHostAddress::new(meta.url, meta.token))
+        });
+    if let Some(addr) = address {
+        let _ = request_shutdown_if_idle(&addr);
+    }
 }
 
 #[cfg(windows)]
@@ -495,7 +564,14 @@ fn stop_orphaned_windows_hosts() {
 
 fn stop() {
     if let Some(mut host) = running().take() {
-        host.child.kill_and_wait();
+        if let Some(mut child) = host.child.take() {
+            child.kill_and_wait();
+        } else {
+            #[cfg(windows)]
+            end_with_children(host.pid);
+            #[cfg(unix)]
+            terminate_pid(host.pid);
+        }
     }
     #[cfg(windows)]
     stop_orphaned_windows_hosts();
@@ -512,6 +588,10 @@ impl LocalHost {
 
     pub async fn start() -> Result<LocalHostAddress, JsError> {
         on_worker(start).await?.map_err(JsError::Error)
+    }
+
+    pub async fn detach() -> Result<(), JsError> {
+        on_worker(detach).await
     }
 
     pub async fn stop() -> Result<(), JsError> {

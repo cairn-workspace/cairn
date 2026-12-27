@@ -3,6 +3,7 @@ use nsh_core::prelude::*;
 mod echo_windows;
 mod graphics;
 mod local_host;
+mod local_host_reattach;
 mod microphone;
 mod system_voice;
 
