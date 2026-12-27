@@ -184,7 +184,7 @@ test('scheme C wave 2 consolidates infra, systemd, docker, and categorizes all s
     'ops',
     'Dockerfile',
     'scripts/ops/systemd',
-    'scripts/ci-scan/systemd',
+    'scripts/nightly-scan/systemd',
   ]) {
     assert.equal(existsSync(join(root, oldPath)), false, `${oldPath} should be moved`);
   }
@@ -195,7 +195,7 @@ test('scheme C wave 2 consolidates infra, systemd, docker, and categorizes all s
     'infra/docker/litestream-config.mjs',
     'infra/systemd/cairn-app-token-mint.service',
     'infra/systemd/cairn-server.service',
-    'infra/systemd/cairn-ci-scan.service',
+    'infra/systemd/cairn-nightly-scan.service',
   ]) {
     assert.equal(existsSync(join(root, newPath)), true, `${newPath} should exist`);
   }
