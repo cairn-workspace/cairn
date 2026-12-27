@@ -195,6 +195,7 @@ export function ModelPickerControl(props: {
   onChooseEffort: (level: string | null) => void;
   selectedTier?: string | null;
   onChooseTier?: (tier: string | null) => void;
+  iconOnly?: boolean;
 }) {
   const query = signal("");
   const activeKey = signal<string>("__favorites__");
@@ -323,12 +324,18 @@ export function ModelPickerControl(props: {
             testID={props.triggerTestID ?? "model-picker-trigger"}
             accessibilityLabel={emptyText()}
             onPress={openSetup}
-            class="h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
+            class={
+              props.iconOnly
+                ? "h-8 w-8 shrink-0 rounded-full items-center justify-center"
+                : "h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
+            }
           >
-            <Icon name="plus" size={12} tone="muted" />
-            <Text class="shrink-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-              {emptyText()}
-            </Text>
+            <Icon name="plus" size={props.iconOnly ? 16 : 12} tone="muted" />
+            <If when={!props.iconOnly}>
+              <Text class="shrink-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                {emptyText()}
+              </Text>
+            </If>
           </NativePressButton>
         </NativeTooltip>
       </If>
@@ -370,28 +377,34 @@ export function ModelPickerControl(props: {
                 ]
                   .filter(Boolean)
                   .join(t("core.commaSep"))}
-                class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
+                class={
+                  props.iconOnly
+                    ? "h-8 w-8 shrink-0 rounded-full items-center justify-center"
+                    : "h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
+                }
               >
                 {measure}
                 <ModelMark
                   provider={props.selectedProvider}
                   modelId={props.selectedModelId ?? props.selectedLabel}
-                  size={15}
+                  size={props.iconOnly ? 17 : 15}
                   ink="fg"
                 />
-                <Text
-                  class="min-w-0 shrink text-[13px] font-medium text-foreground"
-                  style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}
-                >
-                  {props.selectedLabel}
-                </Text>
-                <If when={!props.unset && offersEffort() && Boolean(effort())}>
-                  <Text class="shrink-0 text-[13px] text-muted-foreground">{effortDisplayLabel(effort())}</Text>
-                </If>
-                <If when={fast() && props.selectedTier === fast()?.id}>
-                  <View testID="model-fast-indicator" accessibilityLabel={t("modelPicker.fastEnabled")} class="shrink-0">
-                    <Icon name="zap" size={12} tone="muted" />
-                  </View>
+                <If when={!props.iconOnly}>
+                  <Text
+                    class="min-w-0 shrink text-[13px] font-medium text-foreground"
+                    style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}
+                  >
+                    {props.selectedLabel}
+                  </Text>
+                  <If when={!props.unset && offersEffort() && Boolean(effort())}>
+                    <Text class="shrink-0 text-[13px] text-muted-foreground">{effortDisplayLabel(effort())}</Text>
+                  </If>
+                  <If when={fast() && props.selectedTier === fast()?.id}>
+                    <View testID="model-fast-indicator" accessibilityLabel={t("modelPicker.fastEnabled")} class="shrink-0">
+                      <Icon name="zap" size={12} tone="muted" />
+                    </View>
+                  </If>
                 </If>
               </NativePressButton>
             </NativeTooltip>
