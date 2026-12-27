@@ -190,7 +190,7 @@ export function ComposerQuoteChip() {
         <View
           testID="composer-quote"
           style={{ borderCurve: "continuous" }}
-          class="self-start max-w-full flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
+          class="self-start max-w-full min-w-0 flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
         >
           <Icon name="quote" size={16} tone="muted" />
           <Text class="min-w-0 shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
