@@ -82,6 +82,8 @@ export const zhCNAccounts = {
   "models.coordinatorOnly": "只给主对话用",
   "models.detectedLogin": "这台机器上已有登录",
   "models.import": "导入",
+  "models.importing": "正在导入…",
+  "models.importFailed": "导入账号失败，请重试",
   "models.unavailable": "不可用",
   "models.unfavorite": "取消收藏 {label}",
   "models.favorite": "收藏 {label}",
