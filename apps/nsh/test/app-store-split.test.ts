@@ -34,7 +34,6 @@ test("app-store facade re-exports the exact same signal and action instances fro
   expect(appStore.RIGHT_TAB_LABELS).toBe(panelsStore.RIGHT_TAB_LABELS);
   expect(appStore.outputs).toBe(panelsStore.outputs);
   expect(appStore.selectView).toBe(sessionsStore.selectView);
-  expect(appStore.submitMessage).toBe(sessionsStore.submitMessage);
   expect(appStore.refreshBootstrapQuiet).toBe(sessionsStore.refreshBootstrapQuiet);
   expect(appStore.runTodoAction).toBe(sessionActionsStore.runTodoAction);
   expect(appStore.pickAndUploadFiles).toBe(sessionAttachmentsStore.pickAndUploadFiles);

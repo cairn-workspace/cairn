@@ -81,9 +81,9 @@ test('fails on empty repo and propagates gh api fetch failures', () => {
   );
 });
 
-test('docs/ops/landing.md requires disabling auto-merge when adding coordinator-hold', () => {
+test('docs/ops/landing.md holds a pull request as a draft with auto-merge off', () => {
   const landing = readFileSync(join(REPO_ROOT, 'docs/ops/landing.md'), 'utf8');
-  assert.match(landing, /coordinator-hold[\s\S]*gh pr merge <n> --disable-auto/);
+  assert.match(landing, /gh pr merge <n> --disable-auto[\s\S]*gh pr ready <n> --undo/);
 });
 
 test('ci ops-tests runs merge-queue-allgreen-gate.test.mjs', () => {

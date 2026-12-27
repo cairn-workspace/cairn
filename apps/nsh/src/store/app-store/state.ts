@@ -13,6 +13,7 @@ import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
+import type { SignInWay } from "../../lib/sign-in";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
 
@@ -396,12 +397,25 @@ export const wechatLogin = signal<{ loginId: string; qr: string; expired: boolea
 
 export const globalInstructions = signal<{ text: string; conflicts: number } | null>(null);
 
+export interface SignIn {
+  way: SignInWay;
+  url: string;
+  secret: string;
+  deviceName: string;
+}
+
 export const sessionBridge: {
   refreshBootstrapQuiet: () => Promise<void>;
-  connectAndBootstrap: (chosen?: HostConfig) => Promise<void>;
+  connectAndBootstrap: (chosen?: SavedHostEntry) => Promise<void>;
+  connect: (chosen?: SavedHostEntry) => Promise<void>;
+  signInTo: (signIn: SignIn) => Promise<boolean>;
+  loadCurrentMessages: () => Promise<void>;
 } = {
   refreshBootstrapQuiet: async () => {},
   connectAndBootstrap: async () => {},
+  connect: async () => {},
+  signInTo: async () => false,
+  loadCurrentMessages: async () => {},
 };
 
 export const widgetHeights = createWidgetHeights(Storage);

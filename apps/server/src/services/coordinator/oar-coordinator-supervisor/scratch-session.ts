@@ -2,14 +2,11 @@ import type { RawEvent } from '@cairn/oar-runtime';
 import { nowMs } from '../../../lib/ids.js';
 import type { CompactionSummarize } from '../../conversations/compaction-summary.js';
 import { openCoordinatorOarSession } from '../oar-coordinator-runtime.js';
-import type { ManagedThreadSession, SupervisorState } from './types.js';
+import type { ManagedThreadSession, ScratchSession, SupervisorState } from './types.js';
 
 const SCRATCH_ANSWER_TIMEOUT_MS = 120_000;
 
-export interface ScratchSession {
-  ask(prompt: string): Promise<string | null>;
-  close(): Promise<void>;
-}
+export type { ScratchSession };
 
 export async function openScratchSession(
   state: SupervisorState,

@@ -8,7 +8,8 @@ async function openDarkPhone(): Promise<App> {
     storage: { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" },
     network: NETWORK,
   });
-  await app.waitFor("worker-row-t-merge");
+  await app.waitFor("phone-home");
+  await app.waitFor("phone-drawer-btn");
   return app;
 }
 

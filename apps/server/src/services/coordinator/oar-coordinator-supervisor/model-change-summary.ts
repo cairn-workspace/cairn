@@ -4,19 +4,16 @@ import { coordinatorHarnessKey, hasWarmLeftSession } from '../left-harness-sessi
 import type { WrittenSummary } from '../shadow-compaction.js';
 import { recordCompactionAndSchedule } from './compaction.js';
 import { handoffIsCut } from './prompts.js';
-import { openScratchSession, type ScratchSession } from './scratch-session.js';
+import { openScratchSession } from './scratch-session.js';
 import { ensureManagedSession, threadSessionMetadata } from './session-lifecycle.js';
-import type { CoordinatorSessionInput, ManagedThreadSession, SupervisorState } from './types.js';
+import type {
+  CoordinatorSessionInput,
+  ManagedThreadSession,
+  ModelChange,
+  SupervisorState,
+} from './types.js';
 
 const MODEL_CHANGE_SETTLE_MS = 3_000;
-
-export interface ModelChange {
-  readonly from: CoordinatorSessionInput;
-  to: CoordinatorSessionInput;
-  timer: ReturnType<typeof setTimeout> | null;
-  scratch: ScratchSession | null;
-  written: WrittenSummary | null;
-}
 
 function keyOf(state: SupervisorState, input: CoordinatorSessionInput): string {
   const runtime = input.runtime ?? state.defaultRuntime;

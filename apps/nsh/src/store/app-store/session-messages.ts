@@ -14,7 +14,6 @@ import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, pa
 import { loadConversationModel } from "./models";
 import { loadArtifactsForActiveView } from "./settings";
 import { notesLeft } from "./artifact-notes";
-import { connectAndBootstrap } from "./host-connection";
 import { MESSAGE_REFRESH_RETRY_SLOW_MS, MESSAGE_REFRESH_RETRY_FAST_MS, activeFetchBuffers, lastLiveWriteByConv, sessionSyncState, noteLiveWrite, tombstonesFor, addTombstone, removeTombstone } from "./session-sync-state";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView, syncFollowedConversation } from "./sessions";
 
@@ -414,5 +413,4 @@ export function startCoordinatorDraft(text: string) {
   coordinatorDraft.set(text);
 }
 
-sessionBridge.refreshBootstrapQuiet = refreshBootstrapQuiet;
-sessionBridge.connectAndBootstrap = connectAndBootstrap;
+sessionBridge.loadCurrentMessages = loadCurrentMessages;

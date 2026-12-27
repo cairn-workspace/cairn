@@ -1,5 +1,4 @@
-import { STORAGE_KEYS } from "../lib/storage-keys";
-import { Clipboard, colorScheme, Scroll, signal, Storage, Text, View } from "nsh";
+import { Clipboard, colorScheme, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { shareViaNativeBridge } from "./phone-bridge";
 import { focusComposer } from "../components/ConversationComposer";
@@ -25,9 +24,8 @@ import { Icon } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { SkeletonRows } from "../ui/loading";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
-import { goBack } from "./phone-nav";
+import { goBack, phoneNav, selectPhoneRootTab } from "./phone-nav";
 
-const HERO_DISMISSED_KEY = STORAGE_KEYS.PHONE_MAKE_HERO_DISMISSED;
 const TOUCH_PX = 44;
 
 const CATEGORIES: readonly {
@@ -93,42 +91,15 @@ function openMoreMenu(item: MakeArtifactItem) {
   ]);
 }
 
-function StackedCardsIllustration(props: { dark: boolean }) {
-  const backBg = props.dark ? "#5A2E20" : "#E8C4B8";
-  const midBg = props.dark ? "#945139" : "#D68A6E";
-  const frontBg = props.dark ? "#B44D34" : "#C85A3D";
-  const lineBg = props.dark ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.85)";
-  return (
-    <View class="h-[68px] w-[92px] items-center justify-center">
-      <View style={{ position: "absolute", top: 4, left: 16, width: 48, height: 54, borderRadius: 10, borderCurve: "continuous", backgroundColor: backBg }} />
-      <View style={{ position: "absolute", top: 8, left: 24, width: 48, height: 54, borderRadius: 10, borderCurve: "continuous", backgroundColor: midBg }} />
-      <View style={{ position: "absolute", top: 12, left: 32, width: 48, height: 54, borderRadius: 10, borderCurve: "continuous", backgroundColor: frontBg, padding: 9, gap: 5 }}>
-        <View style={{ height: 4, width: 22, borderRadius: 2, backgroundColor: lineBg }} />
-        <View style={{ height: 3, width: 28, borderRadius: 2, backgroundColor: lineBg, opacity: 0.7 }} />
-        <View style={{ height: 3, width: 18, borderRadius: 2, backgroundColor: lineBg, opacity: 0.55 }} />
-      </View>
-    </View>
-  );
-}
-
-export function PhoneMake() {
+export function PhoneMake(props: { bottomInset?: number } = {}) {
   const dark = () => colorScheme() === "dark";
-  const heroDismissed = signal(false);
   const category = signal<MakeCategory>("all");
   const sortByName = signal(false);
   const searchVisible = signal(false);
   const query = signal("");
 
-  void Storage.getItem(HERO_DISMISSED_KEY).then((saved) => {
-    if (saved === "1") heroDismissed.set(true);
-  }).catch(() => {});
-
   if (outputs().length === 0 && artifactStatus() !== "loading") void loadArtifactsForActiveView();
 
-  const dismissHero = () => {
-    heroDismissed.set(true);
-    void Storage.setItem(HERO_DISMISSED_KEY, "1").catch(() => {});
-  };
   const startNewFile = () => {
     selectView({ kind: "coordinator" });
     setTimeout(focusComposer, 400);
@@ -149,10 +120,9 @@ export function PhoneMake() {
 
   return (
     <View testID="phone-make" class="flex-1 bg-background" style={canvasBg() ? { backgroundColor: canvasBg() } : undefined}>
-      <View style={{ pointerEvents: "none", position: "absolute", top: 0, left: 0, right: 0, height: 280, backgroundColor: dark() ? "rgba(148, 81, 57, 0.16)" : "rgba(180, 77, 52, 0.06)" }} />
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between">
-          <Button testID="phone-make-menu" accessibilityLabel={t("phone.back")} onPress={goBack} class="items-center justify-center rounded-full" style={{ width: TOUCH_PX, height: TOUCH_PX, backgroundColor: dark() ? "#1C1C1E" : "rgba(0,0,0,0.06)", borderWidth: 0.5, borderColor: hairline() }}>
+          <Button testID="phone-make-menu" accessibilityLabel={t("phone.back")} onPress={() => (phoneNav.routes().length > 1 ? goBack() : selectPhoneRootTab("chat"))} class="items-center justify-center rounded-full" style={{ width: TOUCH_PX, height: TOUCH_PX, backgroundColor: dark() ? "#1C1C1E" : "rgba(0,0,0,0.06)", borderWidth: 0.5, borderColor: hairline() }}>
             <View class="gap-[5px]">
               <View class="h-[2px] w-[16px] rounded-full bg-foreground" style={primaryInk() ? { backgroundColor: primaryInk() } : undefined} />
               <View class="h-[2px] w-[12px] rounded-full bg-foreground" style={primaryInk() ? { backgroundColor: primaryInk() } : undefined} />
@@ -172,24 +142,11 @@ export function PhoneMake() {
           </View>
         </View>
       </TopBar>
-      <TopBarScroll testID="phone-make-scroll" surface="translucent" contentClass="px-4 pt-3 gap-4" contentStyle={{ paddingBottom: footRoom() + 36 }}>
+      <TopBarScroll testID="phone-make-scroll" surface="translucent" contentClass="px-4 pt-3 gap-4" foot={props.bottomInset} contentStyle={{ paddingBottom: (props.bottomInset ?? footRoom()) + 36 }}>
         <If when={searchVisible()}>
           <View class="flex-row items-center gap-2 rounded-[14px] px-3" style={{ minHeight: TOUCH_PX, backgroundColor: dark() ? "#2C2C2E" : undefined, borderWidth: 0.5, borderColor: hairline(), borderCurve: "continuous" }}>
             <Icon name="search" size={16} color={secondaryInk()} tone={secondaryInk() ? undefined : "muted"} />
             <Input testID="phone-make-search-input" {...LITERAL_TEXT} value={query()} onChange={(e) => query.set(e.value)} placeholder={t("phoneMake.searchPlaceholder")} class="min-w-0 flex-1 text-[15px] text-foreground" />
-          </View>
-        </If>
-
-        <If when={!heroDismissed()}>
-          <View testID="phone-make-hero" class="items-center rounded-[20px] px-4 pb-5 pt-4" style={{ backgroundColor: dark() ? "#1E1210" : "#FDF2EE", borderWidth: 0.5, borderColor: dark() ? "rgba(245, 124, 84, 0.28)" : "rgba(194, 74, 36, 0.2)", borderCurve: "continuous" }}>
-            <Button testID="phone-make-hero-dismiss" accessibilityLabel={t("phoneMake.dismissHero")} onPress={dismissHero} class="items-center justify-center rounded-full" style={{ position: "absolute", top: 4, right: 4, width: TOUCH_PX, height: TOUCH_PX }}>
-              <Icon name="close" size={16} color={secondaryInk()} tone={secondaryInk() ? undefined : "muted"} />
-            </Button>
-            <StackedCardsIllustration dark={dark()} />
-            <View class="mt-2 flex-row items-center gap-1.5 px-2">
-              <Icon name="sparkles" size={15} color={dark() ? "#F57C54" : "#C24A24"} />
-              <Text class="text-[15px] font-medium" style={{ color: dark() ? "#F57C54" : "#C24A24", numberOfLines: 1 }}>{t("phoneMake.heroCopy")}</Text>
-            </View>
           </View>
         </If>
 

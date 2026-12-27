@@ -12,7 +12,7 @@ async function openDarkPhone(): Promise<App> {
   return app;
 }
 
-test("3rd root dock tab opens desktop-parity multi-tab workspace with +, switch, close, and >=44pt HIG targets", async () => {
+test("3rd root dock tab opens native iOS New-Tab sheet, places >=44pt close x on left of tab pills, and supports switch/close", async () => {
   const app = await openDarkPhone();
   expect(app.count("phone-tab-tabs")).toBe(1);
   expect(app.count("phone-tab-make")).toBe(0);
@@ -33,24 +33,36 @@ test("3rd root dock tab opens desktop-parity multi-tab workspace with +, switch,
   await app.screenshot("dist/nsh-screenshots/01-phone-tabs-workspace-dark.png").catch(() => undefined);
 
   await app.press("phone-tabs-add");
-  await app.waitFor("new-tab-page");
-  await app.waitFor("new-tab-option-outputs");
+  await app.waitFor("phone-tabs-new-sheet");
+  await app.waitFor("phone-tabs-new-option-outputs");
+  expect(app.count("new-tab-page")).toBe(0);
   expect(app.count("phone-tab-dock")).toBe(1);
+
+  const optionOutputsBox = app.layout("phone-tabs-new-option-outputs")!;
+  expect(optionOutputsBox.height).toBeGreaterThanOrEqual(44);
+
   await app.wait(250);
   await app.screenshot("dist/nsh-screenshots/02-phone-tabs-new-tab-dark.png").catch(() => undefined);
 
-  await app.press("new-tab-option-outputs");
+  await app.press("phone-tabs-new-option-outputs");
+  await app.waitUntil(() => app.count("phone-tabs-new-sheet") === 0);
   await app.waitFor("phone-tabs-item-outputs");
+
   const outputsTabBox = app.layout("phone-tabs-item-outputs")!;
   const outputsCloseBox = app.layout("phone-tabs-close-outputs")!;
   expect(outputsTabBox.height).toBeGreaterThanOrEqual(44);
   expect(outputsCloseBox.width).toBeGreaterThanOrEqual(44);
   expect(outputsCloseBox.height).toBeGreaterThanOrEqual(44);
+  expect(outputsCloseBox.x).toBeLessThan(outputsTabBox.x);
 
   await app.press("phone-tabs-add");
-  await app.waitFor("new-tab-option-memory");
-  await app.press("new-tab-option-memory");
+  await app.waitFor("phone-tabs-new-option-memory");
+  await app.press("phone-tabs-new-option-memory");
   await app.waitFor("phone-tabs-item-memory");
+
+  const memoryTabBox = app.layout("phone-tabs-item-memory")!;
+  const memoryCloseBox = app.layout("phone-tabs-close-memory")!;
+  expect(memoryCloseBox.x).toBeLessThan(memoryTabBox.x);
 
   await app.wait(250);
   await app.screenshot("dist/nsh-screenshots/03-phone-tabs-multi-dark.png").catch(() => undefined);

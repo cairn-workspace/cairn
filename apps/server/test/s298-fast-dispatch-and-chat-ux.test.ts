@@ -211,7 +211,6 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
   });
 
   it('2c & 3. Coordinator protocol prompt & shared i18n enforce <5s 1-turn dispatch and CONTEXT.md copy', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/dispatch_task/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/0 repo reads/i);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/执行机/);

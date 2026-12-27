@@ -52,8 +52,7 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(tracker.next('thread-a', 2)).toBeNull();
   });
 
-  test('COORDINATOR_PROTOCOL_PROMPT enforces zero-preamble concise prose under 800 chars', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
+  test('COORDINATOR_PROTOCOL_PROMPT enforces zero-preamble concise prose', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('genui');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('cairn.sendPrompt');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('ask_user');

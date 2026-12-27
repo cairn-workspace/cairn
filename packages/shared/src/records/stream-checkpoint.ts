@@ -1,7 +1,14 @@
 import { z } from 'zod';
 import { epochMs, recordId } from './common.js';
-import type { StreamRecord } from './stream.js';
 import { extractTokenUsageCounts, type TokenUsageCounts } from './token-usage.js';
+
+interface StreamCheckpointRecordLike {
+  readonly globalSeq: number;
+  readonly runEpoch: number;
+  readonly at: number;
+  readonly kind: string;
+  readonly payload: unknown;
+}
 
 export const STREAM_VIEW_CHECKPOINT_STATE_VERSION = 1;
 
@@ -278,7 +285,7 @@ function checkpointTerminalStatusOf(
 
 export function foldStreamViewCheckpointRecord(
   acc: StreamViewCheckpointAccumulator,
-  record: StreamRecord,
+  record: StreamCheckpointRecordLike,
 ): void {
   acc.foldedThroughSeq = record.globalSeq;
   acc.recordCount += 1;
@@ -460,7 +467,7 @@ export function snapshotStreamViewCheckpointState(
 }
 
 export function materializeStreamViewCheckpointState(
-  records: readonly StreamRecord[],
+  records: readonly StreamCheckpointRecordLike[],
   viewKind: StreamViewCheckpoint['viewKind'],
 ): StreamViewCheckpointState | null {
   if (records.length === 0) return null;

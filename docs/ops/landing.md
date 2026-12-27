@@ -10,7 +10,7 @@ Every change reaches `main` through GitHub's native merge queue. The `green-main
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`), or that conflicts with `main` before it gets there, makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
 
-Put the `coordinator-hold` label on a pull request that waits for an answer (owner review, a real-model test), turn auto-merge off (`gh pr merge <n> --disable-auto`), and say in its body what it waits for. The merge queue refuses it while the label is on (`scripts/gates/hold-label-gate.mjs`); only its author takes the label off.
+Keep a pull request that waits for an answer (owner review, a real-model test) as a draft, and say in its body what it waits for: GitHub refuses to merge a draft. If it is already open for review, run `gh pr merge <n> --disable-auto`, then `gh pr ready <n> --undo`, and check both with `gh pr view <n> --json state,isDraft,autoMergeRequest`. Only its author marks it ready, once the answer is there.
 
 ## Splitting a large issue
 
@@ -19,7 +19,7 @@ Decide the split before the first edit, from the issue and the code it touches.
 1. Give each PR one purpose that leaves `main` working when it lands alone. A change through several layers usually splits as runner, then server, then client; the client lands last, so users never see half a feature.
 2. Split when the hand-written change (without tests, snapshots, migration metadata and generated files) will pass about 400 lines or cross two of `apps/daemon`, `apps/server` and `apps/nsh`. Keep it whole when a part cannot work or be checked alone, and say why in the PR.
 3. Keep one issue. List its PRs there as a checklist in landing order and tick each when it lands. Every PR says `Refs #<n>` and lands with `--refs-only`; the last one says `Closes #<n>`. Open a sub-issue only for a part that another agent takes over.
-4. Land each PR through the queue, then start the next from the new `origin/main`.
+4. Serialize PRs that touch overlapping files or routes with explicit `dependsOn` ordering in the issue checklist and dispatch queue so each dependent PR starts from `origin/main` after its prerequisite lands; file-disjoint PRs may run in parallel.
 5. Use a stack only when the next PR needs one that is still waiting for the owner. Base its branch and its draft PR on the lower branch, and move it to `main` once the lower PR has landed.
 
 Example, the checklist in an issue that adds "try the web app a task made":
@@ -46,7 +46,7 @@ Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main`
 
 ## CI evidence for main
 
-A SHA on `main` is tested when `ci` has a completed `success` `merge_group` run on that exact SHA with the required `check` green (`gh-readonly-queue/main/...` branch). `scripts/ops/landing/github-ci-evidence.mjs` and `scripts/ops/release/release-gate.mjs` (releases) both read that run and refuse a SHA without it. There is no `main-guard`: a red `main` cannot happen through the queue, so there is no post-merge run to rerun or revert. The whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main) run inside `verify-core` and re-run on the queue's SHA, which already includes everything merged ahead of it.
+A SHA on `main` is tested when `ci` has a completed `success` `merge_group` run on that exact SHA with the required `check` green (`gh-readonly-queue/main/...` branch). `scripts/ops/landing/github-ci-evidence.mjs` and `scripts/ops/release/release-gate.mjs` (releases) both read that run and refuse a SHA without it. There is no `main-guard`: a red `main` cannot happen through the queue, so there is no post-merge run to rerun or revert. The workflows that run after a merge or on a schedule can still turn red: `.github/workflows/main-red.yml` keeps one open issue per red workflow (label `main-red`) with its first failing commit and error lines, and closes it when the workflow is green. The whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main) run inside `verify-core` and re-run on the queue's SHA, which already includes everything merged ahead of it.
 
 ## Releases
 

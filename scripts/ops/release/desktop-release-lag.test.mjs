@@ -61,7 +61,7 @@ test('the oldest bundle-changing commit after the published sha sets the lag', (
 
 test('the probe reads the native manifest and reports one check per platform', async () => {
   const fetchImpl = async (url) => ({
-    ok: url.endsWith('/nsh-preview/latest.json'),
+    ok: url.endsWith('/nsh-stable/latest.json'),
     json: async () => manifest,
   });
   const checks = await probeDesktopReleaseLag({
@@ -79,7 +79,7 @@ test('the probe reads the native manifest and reports one check per platform', a
   );
 });
 
-test('the probe falls back to the nsh-preview release metadata when latest.json notes omit the sha', async () => {
+test('the probe falls back to the nsh-stable release metadata when latest.json notes omit the sha', async () => {
   const bilingualManifest = {
     id: 'dev.cairn.nsh',
     version: '0.1.9290',
@@ -89,14 +89,14 @@ test('the probe falls back to the nsh-preview release metadata when latest.json 
     },
   };
   const fetchImpl = async (url) => {
-    if (url.endsWith('/nsh-preview/latest.json')) {
+    if (url.endsWith('/nsh-stable/latest.json')) {
       return { ok: true, json: async () => bilingualManifest };
     }
-    if (url.endsWith('/releases/tags/nsh-preview')) {
+    if (url.endsWith('/releases/tags/nsh-stable')) {
       return {
         ok: true,
         json: async () => ({
-          tag_name: 'nsh-preview',
+          tag_name: 'nsh-stable',
           target_commitish: sha,
           body: 'Bilingual notes without legacy commit prefix',
         }),

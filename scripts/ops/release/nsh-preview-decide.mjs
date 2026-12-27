@@ -9,8 +9,9 @@ import {
   selectGreenCandidate,
 } from './desktop-preview-decide.mjs';
 
-export const DEFAULT_NSH_CHANNEL = 'preview';
+export const DEFAULT_NSH_CHANNEL = 'stable';
 const MAX_BACKTRACK_COMMITS = 50;
+const MAX_SOAK_BACKTRACK_COMMITS = 200;
 
 export const NSH_BUNDLE_PATHS = [
   'apps/nsh/',
@@ -33,6 +34,32 @@ export const NSH_BUNDLE_PATHS = [
 export function nshChannelReleaseTag(channel = DEFAULT_NSH_CHANNEL) {
   const clean = String(channel ?? '').trim() || DEFAULT_NSH_CHANNEL;
   return `nsh-${clean}`;
+}
+
+export function filterCandidatesByAge({
+  entries,
+  minAgeHours = 0,
+  nowSec = Math.floor(Date.now() / 1000),
+}) {
+  const hours = Number(minAgeHours);
+  const minAgeSec = Number.isFinite(hours) && hours > 0 ? hours * 3600 : 0;
+  return entries
+    .filter((entry) => {
+      if (!entry || typeof entry.sha !== 'string') return false;
+      if (minAgeSec <= 0) return true;
+      return Number.isFinite(entry.commitTimeSec) && nowSec - entry.commitTimeSec >= minAgeSec;
+    })
+    .map((entry) => entry.sha);
+}
+
+export function isCandidateBehindPublished({ candidateSha, currentPublishedSha, git }) {
+  if (!candidateSha || !currentPublishedSha || candidateSha === currentPublishedSha) return false;
+  try {
+    git(['merge-base', '--is-ancestor', candidateSha, currentPublishedSha]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function extractReleasePublishedSha(release) {
@@ -107,6 +134,7 @@ function main() {
   const repo = process.env.GATE_REPO || 'cairn-workspace/cairn';
   const channel = (process.env.NSH_CHANNEL || DEFAULT_NSH_CHANNEL).trim() || DEFAULT_NSH_CHANNEL;
   const force = process.env.FORCE_RELEASE === 'true';
+  const minAgeHours = Number(process.env.MIN_AGE_HOURS || '0');
   const tipSha = (process.argv[2] || process.env.RELEASE_SHA || '').trim();
   if (!/^[0-9a-f]{40}$/i.test(tipSha)) {
     throw new Error(`invalid tip SHA: ${tipSha}`);
@@ -114,15 +142,25 @@ function main() {
 
   const currentPublishedSha = fetchNshPublishedSha({ repo, channel, gh: defaultGh });
 
-  const candidates = defaultGit([
+  const limit =
+    Number.isFinite(minAgeHours) && minAgeHours > 0
+      ? MAX_SOAK_BACKTRACK_COMMITS
+      : MAX_BACKTRACK_COMMITS;
+  const rawEntries = defaultGit([
     'rev-list',
     '--first-parent',
     '-n',
-    String(MAX_BACKTRACK_COMMITS),
+    String(limit),
+    '--format=%H:%ct',
     tipSha,
   ])
     .split('\n')
-    .filter((line) => /^[0-9a-f]{40}$/i.test(line));
+    .map((line) => {
+      const m = /^([0-9a-f]{40}):(\d+)$/i.exec(line.trim());
+      return m ? { sha: m[1].toLowerCase(), commitTimeSec: Number(m[2]) } : null;
+    })
+    .filter(Boolean);
+  const candidates = filterCandidatesByAge({ entries: rawEntries, minAgeHours });
 
   const { sha: chosenSha, verdict: chosenVerdict } = selectGreenCandidate({
     candidates,
@@ -134,6 +172,19 @@ function main() {
     console.log('release=false');
     console.log(`tag=${nshChannelReleaseTag(channel)}`);
     console.log('reason=no green main commit found in backtrack window');
+    return;
+  }
+
+  if (
+    !force &&
+    isCandidateBehindPublished({ candidateSha: chosenSha, currentPublishedSha, git: defaultGit })
+  ) {
+    console.log('release=false');
+    console.log(`sha=${chosenSha}`);
+    console.log(`tag=${nshChannelReleaseTag(channel)}`);
+    console.log(
+      `reason=soaked candidate ${chosenSha.slice(0, 9)} is behind already published ${currentPublishedSha.slice(0, 9)}`,
+    );
     return;
   }
 
