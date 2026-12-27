@@ -1,6 +1,7 @@
 use nsh_core::prelude::*;
 
 mod echo_windows;
+mod graphics;
 mod local_host;
 mod microphone;
 mod system_voice;
@@ -14,6 +15,7 @@ mod macos;
 
 #[native_module("cairn/native")]
 fn module(registry: &mut Registry) {
+    registry.module::<graphics::Graphics>();
     registry.module::<local_host::LocalHost>();
     registry.module::<microphone::Microphone>();
     registry.module::<system_voice::SystemVoice>();
