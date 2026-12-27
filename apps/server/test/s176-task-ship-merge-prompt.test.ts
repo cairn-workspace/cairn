@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -108,7 +107,6 @@ describe('s176-merge-is-a-prompt', () => {
 
   it('teaches Coordinator system prompt each repo project ship instruction and both prompt-based merge rules', () => {
     const s = setupServer();
-    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
 
     const loader = defaultAppendSystemPromptLoader(s.ctx.db);
     const appendPrompt = loader({

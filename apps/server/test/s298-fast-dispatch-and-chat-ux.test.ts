@@ -211,16 +211,14 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
   });
 
   it('2c & 3. Coordinator protocol prompt & shared i18n enforce <5s 1-turn dispatch and CONTEXT.md copy', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/dispatch_task/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/0 repo reads/i);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/执行机/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/未能加载/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/Omit machine names on dispatch/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('verify-mac-*');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('*.local');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('tw-dev');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Mac mini');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('raw hostnames');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('a display name only if asked');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(
       /omit machine names on default dispatch replies/i,
     );

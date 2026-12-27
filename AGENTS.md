@@ -13,7 +13,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 | `apps/server/` | `apps/server/AGENTS.md` |
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the OAR adapter seam: `scripts/gates/oar-boundary-gate.mjs`) |
 | `apps/nsh/` | `apps/nsh/AGENTS.md`; page map: `node scripts/testing/nsh-feature-map.mjs list` |
-| Model prompt text | It lives only in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; a PR touching them needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
+| Model prompt text | `docs/ops/prompts.md` (how to write, measure and grow it). It lives only in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; a PR touching them needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | Verifying changes (TLA+, red-first gates, CLI-only backend, native `apps/nsh`) | `docs/ops/verification-3-layer.md` |
@@ -25,7 +25,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 
 - **Single path**: retire replaced code in the same change. Put user-visible state in the server API and machine capabilities behind the runner interface.
 - **Issues**: track every non-trivial task, bug, or follow-up as a GitHub issue before implementing, and reference the issue number in commits and PRs.
-- **Split before starting**: when an issue needs more than one PR, list the PRs in that issue as a checklist first and land them in order (`docs/ops/landing.md`, "Splitting a large issue").
+- **Split before starting**: when an issue needs more than one PR, list the PRs in that issue as a checklist first, serialize overlapping files/routes via `dependsOn` while running disjoint PRs in parallel, and land them in order (`docs/ops/landing.md`, "Splitting a large issue").
 - **Git and landing**: work in an isolated worktree, stage explicit paths, commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>`, skip postinstall unless authorized, keep history non-destructive (`git worktree remove --force <path>`), and leave other lanes' processes alone. Land via `node scripts/ops/landing/land.mjs` (merge queue; direct pushes to `main` are refused).
 - **Claim manual work**: open a Draft PR referencing `Refs #<issue>` up front so automated workers skip it.
 - **Shared controls**: ask the owner before an action whose effect reaches past your own task, because it steers other agents or decides what may merge. Labels, rulesets and queue settings are examples, not the list. Your task's own branch, PR and landing need no question.
