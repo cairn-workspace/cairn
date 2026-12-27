@@ -14,7 +14,7 @@ import {
   sessionsSheetOpen,
   updateProjectGitSettings,
 } from "../store/app-store";
-import { EngineMark, hasEngineMark, Icon, MachineMark } from "../ui/icons";
+import { EngineMark, hasEngineMark, Icon, MachineMark, SourceMark } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { Spinner } from "../ui/loading";
 import { PhoneSheet } from "../ui/phone-sheet";
@@ -305,7 +305,7 @@ export function PhoneSessionsSheet() {
                   {(todo, idx) => (
                     <SessionRow
                       testID={`phone-session-recent-${todo().id}`}
-                      icon={ACTIVE_PHASES.has(todo().phase ?? "") ? <Icon name="terminal" size={16} tone="fg" /> : <Icon name="folder-git" size={16} tone="fg" />}
+                      icon={hasEngineMark(todo().execution?.runtime) ? <EngineMark runtime={todo().execution?.runtime} size={18} /> : todo().execution?.provider ? <SourceMark provider={todo().execution?.provider} size={18} /> : <MachineMark machine={machineById(todo().execution?.machineId)} size={18} />}
                       title={withLatinSpaces(todo().title)}
                       subtitle={withLatinSpaces(sessionSubtitle(todo()))}
                       divider={idx() > 0}

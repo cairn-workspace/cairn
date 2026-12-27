@@ -1078,11 +1078,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
             </If>
-            <If when={isPhone && visibleMessages().length > 0 && !starting()}>
-              <Text testID="phone-ai-disclaimer" class="px-4 pt-1.5 pb-0.5 text-center text-[11px] leading-[14px] text-muted-foreground/70">
-                {t("convPane.aiDisclaimer")}
-              </Text>
-            </If>
           </View>
         </View>
       </If>

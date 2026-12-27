@@ -134,6 +134,7 @@ export const enUSCore: Record<keyof typeof zhCNCore, string> = {
   "phone.tabTabs": "Tabs",
   "phone.tabsEmpty": "No open tabs",
   "phone.closeTab": "Close tab",
+  "phone.closeOtherTabs": "Close other tabs",
   "phone.tasksEmpty": "No active tasks",
   "phone.makeEmpty": "No outputs yet",
   "phone.menu": "Menu",
