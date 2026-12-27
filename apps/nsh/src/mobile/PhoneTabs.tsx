@@ -109,7 +109,7 @@ export function PhoneTabs(props: { bottomInset?: number }) {
                             borderColor: hairline(),
                           }
                     }
-                    class="flex-row items-center overflow-hidden"
+                    class="flex-row items-center"
                   >
                     <If when={active()}>
                       <GlassFill corner={999} />
