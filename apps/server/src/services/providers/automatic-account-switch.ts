@@ -35,13 +35,13 @@ import {
 
 export { noteManualAccountSelection };
 
+import { buildWorkerHandoffContinuationBrief } from '../oar/oar-session-handoff.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
   writeCoordinatorAccountSwitchedNotice,
 } from './account-switch-effects.js';
 import {
-  buildAccountSwitchContinuationPrompt,
   evaluateSessionAccountSwitchEligibility,
   sessionProjectId,
   withOarSessionAccount,
@@ -59,7 +59,6 @@ import { type QuotaWaitDeps, releaseOarQuotaWaitForHandoff } from './quota-wait.
 
 export {
   accountVendorOfHarnessRuntime,
-  buildAccountSwitchContinuationPrompt,
   evaluateSessionAccountSwitchEligibility,
   holdAccountUntilQuotaReset,
   suspendAccountOnProviderVerdict,
@@ -421,9 +420,17 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     settledEpoch: number,
   ): Promise<SessionRow | null> => {
     const priorMeta = input.store.readSessionMetadata(targetRow.id);
-    const priorRecords = input.store.readAll(targetRow.id);
     const projectId = sessionProjectId(ctx, targetRow, priorMeta);
-    const continuationPrompt = buildAccountSwitchContinuationPrompt(priorRecords, priorMeta);
+    const handoff = await buildWorkerHandoffContinuationBrief(
+      {
+        db: ctx.db,
+        store: input.store,
+        teamId,
+        logger: ctx.logger,
+      },
+      { sessionId: targetRow.id },
+    );
+    const continuationPrompt = handoff.brief;
     const nextEpoch = settledEpoch + 1;
 
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
@@ -551,12 +558,14 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     });
     if (!siblingElig.ok) continue;
     if (sibling.status === 'warm_idle') {
-      ctx.machineHub.sendToMachine(machineRow.id, {
-        type: 'oar.worker.dispose',
-        sessionId: sibling.id,
-        runEpoch: sibling.runEpoch,
+      input.store.writeSessionMetadata(sibling.id, {
+        ...(siblingMeta ?? {}),
+        pendingAccountSwitchEpoch: sibling.runEpoch,
+        pendingAccountSwitchToId: nextAccount.id,
       });
-    } else if (sibling.status === 'rate_limited') {
+      continue;
+    }
+    if (sibling.status === 'rate_limited') {
       try {
         releaseOarQuotaWaitForHandoff(input.quotaDeps, sibling.id);
       } catch (err) {
