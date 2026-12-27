@@ -36,7 +36,18 @@ const VENDOR_PATTERNS: readonly RegExp[] = [
   /https?:\/\/(?:[\w-]+\.)*kimi\.(?:moonshot\.cn|com)\/(?:share|page)\/[^\s)<>"'\x60]+/gi,
   /https?:\/\/(?:[\w-]+\.)*codebuddy\.cn\/(?:share|page|preview)\/[^\s)<>"'\x60]+/gi,
 ];
-const TMP_PATH_RE = /(?:^|[\s(\x60"'[])((?:\/private\/tmp|\/var\/tmp|\/tmp)\/[^\s)\x60"'\],;<>]+)/g;
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function buildTmpPathRegex(): RegExp {
+  const prefixes = new Set<string>(['/private/tmp', '/var/tmp', '/tmp']);
+  const osTmp = tmpdir().replace(/\/+$/, '');
+  if (osTmp) prefixes.add(osTmp);
+  const alt = [...prefixes]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join('|');
+  return new RegExp(`(?:^|[\\s(\x60"'\\[])((?:${alt})\\/[^\\s)\x60"'\\],;<>]+)`, 'g');
+}
 const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.html': 'text/html',
   '.htm': 'text/html',
@@ -84,8 +95,8 @@ export function detectEscapedOutputs(text: string): DetectedEscapedOutputs {
     }
   }
   const externalFiles = new Set<string>();
-  TMP_PATH_RE.lastIndex = 0;
-  for (const m of text.matchAll(TMP_PATH_RE)) {
+  const tmpPathRe = buildTmpPathRegex();
+  for (const m of text.matchAll(tmpPathRe)) {
     const cleaned = trimPunct(m[1] ?? '');
     if (cleaned && isArtifactName(basename(cleaned))) externalFiles.add(cleaned);
   }
