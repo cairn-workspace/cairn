@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 export const LABELS = ['main-red', 'bug', 'ready-for-agent'];
 const BOT = 'github-actions[bot]';
 const VERDICTS = new Set(['success', 'failure', 'timed_out', 'startup_failure']);
-const ERROR_LINES = 15;
+const SHOWN_LINES = 30;
 
 export const titleOf = (workflow) => `[main-red] ${workflow} fails on main`;
 
@@ -23,20 +23,25 @@ export function standingOf(runs) {
 }
 
 export function errorLines(log) {
-  const lines = log.split('\n').map((line) =>
-    line
-      .replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /, '')
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: logs carry terminal colours
-      .replace(/\u001b\[[\d;]*m/g, '')
-      .trimEnd(),
-  );
-  return lines
-    .filter(
-      (line) =>
-        /error|fail|missing|denied|not (?:found|exported)/i.test(line) &&
-        !line.startsWith('##[group]'),
+  const lines = log
+    .split('\n')
+    .map((line) =>
+      line
+        .replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /, '')
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: logs carry terminal colours
+        .replace(/\u001b\[[\d;]*m/g, '')
+        .trimEnd(),
     )
-    .slice(-ERROR_LINES)
+    .filter(Boolean);
+  const ends = lines.flatMap((line, i) => (/^##\[error\]Process completed/.test(line) ? [i] : []));
+  return ends
+    .flatMap((end) => {
+      const start = lines.findLastIndex((line, i) => i < end && line === '##[endgroup]') + 1;
+      const output = lines.slice(start, end);
+      if (output.length <= SHOWN_LINES) return output;
+      const half = SHOWN_LINES / 2;
+      return [...output.slice(0, half), '…', ...output.slice(-half)];
+    })
     .map((line) => line.slice(0, 300));
 }
 

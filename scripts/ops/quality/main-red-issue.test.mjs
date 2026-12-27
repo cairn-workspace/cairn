@@ -69,11 +69,31 @@ test('one issue is opened, kept, closed and opened again', () => {
   assert.equal(planOf({ state: 'unknown' }, { state: 'open' }), 'none');
 });
 
-test('the error lines leave out timestamps, colours and command echoes', () => {
+const at = (line) => `2026-12-27T04:56:00.1234567Z ${line}`;
+
+test('the output of the failed step is shown, without timestamps, colours or other steps', () => {
   const log = [
-    '2026-12-27T04:56:00.1234567Z ##[group]Run fail-fast',
-    '2026-12-27T04:56:01.1234567Z \u001b[31m[MISSING_EXPORT]\u001b[0m "Graphics" is not exported',
-    '2026-12-27T04:56:02.1234567Z fine',
-  ].join('\n');
-  assert.deepEqual(errorLines(log), ['[MISSING_EXPORT] "Graphics" is not exported']);
+    '##[group]Run node good.mjs',
+    '##[endgroup]',
+    '\u2139 fail 0',
+    '##[group]Run node gate.mjs',
+    'node gate.mjs',
+    '##[endgroup]',
+    '\u001b[31m16 new import cycle(s) introduced:\u001b[0m',
+    '  + a.ts -> b.ts',
+    '##[error]Process completed with exit code 1.',
+    'Post job cleanup.',
+  ].map(at);
+  assert.deepEqual(errorLines(log.join('\n')), [
+    '16 new import cycle(s) introduced:',
+    '  + a.ts -> b.ts',
+  ]);
+});
+
+test('a long output keeps its beginning and its end', () => {
+  const output = Array.from({ length: 100 }, (_, i) => `line ${i}`);
+  const log = ['##[endgroup]', ...output, '##[error]Process completed with exit code 1.'].map(at);
+  const shown = errorLines(log.join('\n'));
+  assert.equal(shown.length, 31);
+  assert.deepEqual([shown[0], shown[15], shown.at(-1)], ['line 0', '\u2026', 'line 99']);
 });
