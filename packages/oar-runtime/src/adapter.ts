@@ -27,6 +27,7 @@ import { attachSessionStreamObserver } from './adapter-stream-observer.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
 import type { HostToolsBridge, HttpHostToolsBridge } from './mcp.js';
 import { outputLimitStop } from './output-limit.js';
+import { ownedFirstTurnPromptGuidanceForRuntime } from './owned-capabilities.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
 import type { RawEvent, VoyageRecorder } from './runtimes.js';
 import type { LazyStdioMcp } from './stdio-mcp-proxy.js';
@@ -443,8 +444,13 @@ export async function runOarWorkerSession(
               ...(promptImages !== undefined ? { images: promptImages } : {}),
               ...(input.promptOrigin !== undefined ? { origin: input.promptOrigin } : {}),
             };
+      const firstTurnPrompt = ownedFirstTurnPromptGuidanceForRuntime(
+        runtime,
+        input.prompt,
+        options.createClient === undefined,
+      );
       const promptOutcome = await raceTerminal(
-        session.prompt(input.prompt, promptOptions),
+        session.prompt(firstTurnPrompt, promptOptions),
         terminalSeen,
       );
       if (!promptOutcome.terminal && promptOutcome.value.kind === 'rejected') {

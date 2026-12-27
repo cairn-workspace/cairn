@@ -8,6 +8,8 @@ import {
   type OwnedCapabilityStep,
   ownedDisallowedToolsForDeclaration,
   ownedDisallowedToolsForRuntime,
+  ownedFirstTurnPromptGuidanceForDeclaration,
+  ownedFirstTurnPromptGuidanceForRuntime,
   ownedPromptGuidanceForDeclaration,
   ownedPromptGuidanceForRuntime,
   resolveOwnedCapabilityPolicy,
@@ -261,5 +263,29 @@ describe('evaluateWorkerActionSafety & ACP permission refusal for owned capabili
     });
     expect(writeResult).toEqual({ outcome: { outcome: 'selected', optionId: 'opt-allow' } });
     expect(records[1]?.payload).not.toHaveProperty('safetyBlocked');
+  });
+});
+
+describe('first-turn prompt guidance fallback for adapters refusing appendSystemPrompt (e.g. ACP / Doubao)', () => {
+  test('delivers owned capability prompt rules on first turn for ACP including publish_page and schedule, idempotently', () => {
+    const acpRules = ownedFirstTurnPromptGuidanceForDeclaration(ACP_ADAPTER_CAPABILITIES);
+    expect(acpRules).toEqual(CAIRN_OWNED_CAPABILITIES.map((c) => c.promptRule));
+
+    const claudeRules = ownedFirstTurnPromptGuidanceForDeclaration({
+      refusedSessionOptions: {},
+      supportsPermissionIntercept: false,
+    });
+    expect(claudeRules).toEqual([]);
+
+    const prompt = 'Draw a diagram of the auth flow.';
+    const acpPrompt = ownedFirstTurnPromptGuidanceForRuntime('acp', prompt, true);
+    expect(acpPrompt).toContain('Publish pages and HTML artifacts through Cairn outputs');
+    expect(acpPrompt).toContain('Reminders and recurring jobs use Cairn automations');
+    expect(acpPrompt).toContain('Deliver files through Cairn outputs inside the workspace');
+    expect(acpPrompt.endsWith(prompt)).toBe(true);
+    expect(ownedFirstTurnPromptGuidanceForRuntime('acp', acpPrompt, true)).toBe(acpPrompt);
+
+    expect(ownedFirstTurnPromptGuidanceForRuntime('claude', prompt, true)).toBe(prompt);
+    expect(ownedFirstTurnPromptGuidanceForRuntime('acp', prompt, false)).toBe(prompt);
   });
 });

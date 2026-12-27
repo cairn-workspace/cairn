@@ -218,6 +218,35 @@ export function ownedPromptGuidanceForRuntime(
   return base.trim() === '' ? block : `${base}\n\n${block}`;
 }
 
+export function ownedFirstTurnPromptGuidanceForDeclaration(
+  declaration: AdapterCapabilityDeclaration,
+): readonly string[] {
+  if (declaration.refusedSessionOptions?.appendSystemPrompt === undefined) {
+    return [];
+  }
+  const rules: string[] = [];
+  for (const entry of CAIRN_OWNED_CAPABILITIES) {
+    if (resolveOwnedCapabilityStep(declaration, entry) === 'disallow_tool') continue;
+    rules.push(entry.promptRule);
+  }
+  return rules;
+}
+
+export function ownedFirstTurnPromptGuidanceForRuntime(
+  runtime: HarnessRuntime,
+  prompt: string,
+  useBuiltInRuntime = true,
+): string {
+  if (!useBuiltInRuntime) return prompt;
+  const declaration = adapterCapabilitiesForRuntime(runtime, useBuiltInRuntime);
+  const rules = ownedFirstTurnPromptGuidanceForDeclaration(declaration);
+  if (rules.length === 0) return prompt;
+  const missing = rules.filter((rule) => !prompt.includes(rule));
+  if (missing.length === 0) return prompt;
+  const block = missing.join('\n');
+  return prompt.trim() === '' ? block : `${block}\n\n${prompt}`;
+}
+
 export function matchPermissionRefusableOwnedCapability(
   toolTitle?: string | null,
   toolKind?: string | null,
