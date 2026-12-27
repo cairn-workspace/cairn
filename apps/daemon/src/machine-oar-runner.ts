@@ -24,6 +24,7 @@ import {
 import { loadOptionalRunnerCapabilities } from './capabilities/runner-loader.js';
 import { commitEnv, runGit } from './git.js';
 import { createAccountProber } from './machine-oar-runner/capabilities.js';
+import { createRunnerDrainReporter } from './machine-oar-runner/drain-reporter.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
 import {
   buildCombinedGitReceipt,
@@ -93,6 +94,7 @@ export async function connectOarMachineRunner(
   const authenticated = await authenticatedMachineClient(options);
   const workspaces = new WorkspaceManager({ logger: options.logger });
   const activeSessionIds = new Set<string>();
+  const drainReporter = createRunnerDrainReporter();
   const keepAwake = createTaskSleepPrevention({
     enabled: true,
     platform: options.keepAwake?.platform ?? process.platform,
@@ -337,6 +339,7 @@ export async function connectOarMachineRunner(
       });
     }
     activeSessionIds.add(event.sessionId);
+    drainReporter.report(activeSessionIds.size);
     keepAwake.claim();
     try {
       const { workspace, projectFolder, ...eventWithoutWorkspace } = event;
@@ -584,6 +587,7 @@ export async function connectOarMachineRunner(
       portAllocator.release(event.sessionId);
       sessionGitCred?.dispose();
       activeSessionIds.delete(event.sessionId);
+      drainReporter.report(activeSessionIds.size);
       activeShipsBySession.delete(event.sessionId);
       revokeShipTurn(options.paths.home, event.sessionId);
       keepAwake.sync();
