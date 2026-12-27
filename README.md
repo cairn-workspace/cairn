@@ -17,8 +17,8 @@
   <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
-    <img alt="Cairn native macOS desktop app showing Coordinator chat, active tasks, and the right-hand details panel" src="docs/assets/readme/hero-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-en-dark.webp">
+    <img alt="Cairn native macOS desktop app in English showing Coordinator chat with inline charts and cards, parallel tasks, and the right-hand Tasks panel" src="docs/assets/readme/hero-en-light.webp" width="100%">
   </picture>
 </div>
 
