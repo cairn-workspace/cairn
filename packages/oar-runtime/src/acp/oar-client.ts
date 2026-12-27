@@ -40,11 +40,9 @@ interface AcpHeldInput extends HeldInput {
   readonly images?: readonly LoadedImage[];
 }
 
-export const ACP_REFUSED_SESSION_OPTIONS = {
-  appendSystemPrompt: 'ACP v1 has no native appendSystemPrompt channel',
-  disallowedTools: 'ACP adapter does not enforce tool denylists',
-  systemPrompt: 'ACP v1 has no native systemPrompt channel',
-} as const;
+import { ACP_REFUSED_SESSION_OPTIONS } from '../session-options.js';
+
+export { ACP_REFUSED_SESSION_OPTIONS };
 
 export const ACP_MANUAL_COMPACTION = {
   kind: 'unsupported',

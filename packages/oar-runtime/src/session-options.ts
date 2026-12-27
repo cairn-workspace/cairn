@@ -12,6 +12,17 @@ export const CLAUDE_TOOL_SEARCH_MODE = 'auto:5';
 /** Default in-memory raw-record retention cap per OAR session (16 MiB) to bound daemon RAM on long tasks. */
 export const DEFAULT_OAR_RETAINED_BYTES = 16 * 1024 * 1024;
 
+export const ACP_REFUSED_SESSION_OPTIONS = {
+  appendSystemPrompt: 'ACP v1 has no native appendSystemPrompt channel',
+  disallowedTools: 'ACP adapter does not enforce tool denylists',
+  systemPrompt: 'ACP v1 has no native systemPrompt channel',
+} as const;
+
+export const ACP_ADAPTER_CAPABILITIES = {
+  refusedSessionOptions: ACP_REFUSED_SESSION_OPTIONS,
+  supportsPermissionIntercept: true,
+} as const;
+
 export interface OarWorkerSessionOpenInput {
   readonly cwd: string;
   /**
