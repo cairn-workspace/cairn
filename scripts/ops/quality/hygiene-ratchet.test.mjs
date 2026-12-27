@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { clonesIn, compareClones, compareExports } from './hygiene-ratchet.mjs';
+import { clonesIn, compareClones, compareExports, DEBT_FILE } from './hygiene-ratchet.mjs';
 
 const ROOTS = ['apps/server', 'apps/daemon', 'apps/nsh', 'packages/shared', 'packages/oar-runtime'];
 
@@ -49,4 +49,14 @@ test('a new unused export is refused even when an old one goes at the same time'
   assert.match(errors[0], /new export that no production code uses: a\.ts: fresh/);
   assert.match(errors[1], /take it off the list: a\.ts: old/);
   assert.deepEqual(compareExports(new Map([['a.ts', ['old']]]), { 'a.ts': ['old'] }), []);
+});
+
+test('services/machines and agent-turn-kernel carry no remaining unused exports in hygiene debt', () => {
+  const debt = JSON.parse(readFileSync(resolve(process.cwd(), DEBT_FILE), 'utf8'));
+  const remaining = Object.keys(debt.unusedExports).filter(
+    (file) =>
+      file.startsWith('apps/server/src/services/machines/') ||
+      file === 'apps/server/src/services/oar/agent-turn-kernel.ts',
+  );
+  assert.deepEqual(remaining, []);
 });
