@@ -50,7 +50,7 @@ import { createVoiceSounds } from "../lib/voice-sounds";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
-import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
+import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, registerTranscriptMediaLoad, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
   groupOarRecords,
@@ -315,8 +315,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let pinned = true;
   let settling = false;
   let held = false;
+  let mediaResized = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let followTimer: ReturnType<typeof setTimeout> | undefined;
+  let mediaTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
   const endFollower = createEndFollower(
     () => scrollRef?.scrollToEnd({ animated: false }),
@@ -325,6 +327,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   cleanup(() => {
     clearTimeout(settleTimer);
     clearTimeout(followTimer);
+    clearTimeout(mediaTimer);
     endFollower.cancel();
   });
   let lastComposerHeight = 68;
@@ -369,6 +372,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     prevTailCount = 0;
     lastSpacerTop = 0;
     clearTimeout(followTimer);
+    clearTimeout(mediaTimer);
+    mediaResized = false;
     endFollower.cancel();
     pinned = true;
     held = false;
@@ -423,11 +428,24 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     held = true;
     pinned = false;
     settling = false;
+    mediaResized = false;
     clearTimeout(settleTimer);
     clearTimeout(followTimer);
+    clearTimeout(mediaTimer);
     endFollower.cancel();
   };
   cleanup(registerTraceScrollHold(holdStill));
+  cleanup(
+    registerTranscriptMediaLoad(() => {
+      if (!pinned || held) return;
+      mediaResized = true;
+      clearTimeout(mediaTimer);
+      mediaTimer = setTimeout(() => {
+        mediaResized = false;
+      }, 300);
+      endFollower.schedule();
+    }),
+  );
 
   effect(() => {
     const view = helperView();
@@ -840,6 +858,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                 running: isRunningNow(),
                 composerResized,
                 widthResized,
+                mediaResized,
                 moved,
               })
             ) {
