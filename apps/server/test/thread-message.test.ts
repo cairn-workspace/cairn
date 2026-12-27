@@ -1,7 +1,7 @@
 import { threadMessageContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { build, chiefMessage, message, todo } from '../src/db/schema.js';
+import { build, chiefMessage, machine, message, session, todo } from '../src/db/schema.js';
 import { messageThreadAsUser } from '../src/services/tasks/thread-message.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
@@ -107,5 +107,78 @@ describe('POST /api/todos/:id/messages', () => {
       }),
     ).rejects.toThrow('todo direct-todo');
     expect(markers()).toEqual([]);
+  });
+
+  test('delivers a message to a failed worker-session task without a build row', async () => {
+    H.s.db
+      .insert(machine)
+      .values({
+        id: 'failed-oar-machine',
+        teamId: H.teamId,
+        name: 'Studio',
+        online: true,
+        lastSeenAt: 1,
+      })
+      .run();
+    H.s.db
+      .insert(session)
+      .values({
+        id: 'failed-oar-session',
+        teamId: H.teamId,
+        kind: 'worker',
+        runtime: 'codex',
+        machineId: 'failed-oar-machine',
+        projectId: H.projectId,
+        status: 'failed',
+        epochCursors: {},
+        createdAt: 1,
+        updatedAt: 2,
+      })
+      .run();
+    H.s.db
+      .insert(todo)
+      .values({
+        id: 'failed-oar-todo',
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'Failed worker task',
+        phase: 'failed',
+        phaseAt: 2,
+        seqNum: 8,
+        latestBuildId: 'failed-oar-session',
+      })
+      .run();
+
+    const first = await req(H.s.app, 'POST', '/api/todos/failed-oar-todo/messages', {
+      content: 'Try again with the smaller fixture',
+      clientMessageId: 'c-failed-oar-1',
+    });
+    expect(first.status).toBe(201);
+    expect(await first.json()).toEqual({
+      todoId: 'failed-oar-todo',
+      conversationId: 'failed-oar-session',
+      delivered: 'new-turn',
+    });
+
+    const updated = H.s.db.select().from(todo).where(eq(todo.id, 'failed-oar-todo')).get();
+    expect(updated?.phase).toBe('queued');
+    expect(markers()).toHaveLength(1);
+    expect(markers()[0]?.content).toMatchObject({
+      todoId: 'failed-oar-todo',
+      conversationId: 'failed-oar-session',
+      delivered: 'new-turn',
+    });
+
+    const replay = await req(H.s.app, 'POST', '/api/todos/failed-oar-todo/messages', {
+      content: 'Try again with the smaller fixture',
+      clientMessageId: 'c-failed-oar-1',
+    });
+    expect(replay.status).toBe(201);
+    expect(await replay.json()).toEqual({
+      todoId: 'failed-oar-todo',
+      conversationId: 'failed-oar-session',
+      delivered: 'new-turn',
+    });
+    expect(markers()).toHaveLength(1);
   });
 });

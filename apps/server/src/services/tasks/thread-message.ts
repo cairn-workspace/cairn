@@ -3,7 +3,6 @@ import {
   type AskUserQuestionContent,
   askUserAnswersText,
   redactSecrets,
-  type StepActionOrigin,
   TASK_CLOSED,
   THREAD_MESSAGE_EXCERPT_MAX,
   type ThreadMessageBody,
@@ -37,12 +36,7 @@ import { pendingWorkerQuestionIds, pendingWorkerQuestions } from '../oar/worker-
 import { settleQuestionAnswers } from '../oar/worker-questions.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { pauseAutomationsOnHumanTakeover } from '../schedules/automation-pipeline.js';
-import {
-  applyBuildStepAction,
-  type BuildDeps,
-  endDeadBuildTurn,
-  sendBuildSteer,
-} from './builds.js';
+import { type BuildDeps, endDeadBuildTurn, sendBuildSteer } from './builds.js';
 import {
   nestedLedgerId,
   queuedSendUnderKey,
@@ -61,12 +55,6 @@ function excerptOf(content: string): string {
   return flat.length <= THREAD_MESSAGE_EXCERPT_MAX
     ? flat
     : `${flat.slice(0, THREAD_MESSAGE_EXCERPT_MAX - 1)}…`;
-}
-
-function stepActionAttribution(
-  origin: ThreadMessageOrigin,
-): [actor: string | undefined, origin: StepActionOrigin] {
-  return origin.origin === 'user' ? [undefined, 'person'] : [origin.actor, 'coordinator'];
 }
 
 function hasClaimedStep(_deps: BuildDeps, _buildId: string): boolean {
@@ -103,9 +91,15 @@ const CONTINUE_PHASES: ReadonlySet<string> = new Set([
   'done',
   'stopped',
   'confirm',
+  'failed',
 ]);
 // No turn is running in these phases, so the follow-up always opens the next one.
-const NO_TURN_PHASES: ReadonlySet<string> = new Set(['stopped', 'confirm', 'waiting_merge']);
+const NO_TURN_PHASES: ReadonlySet<string> = new Set([
+  'stopped',
+  'confirm',
+  'waiting_merge',
+  'failed',
+]);
 
 async function deliver(
   deps: BuildDeps,
@@ -118,10 +112,6 @@ async function deliver(
 ): Promise<{ conversationId: string; delivered: ThreadMessageDelivery }> {
   const nestedId = nestedLedgerId(row.id, body.clientMessageId);
   const sseClientMessageId = origin.origin === 'user' ? body.clientMessageId : undefined;
-  const commitStepAction = () => {
-    replacing?.commit();
-    beforeCommit?.();
-  };
   const pending = pendingWorkerQuestionIds(deps.db, buildId);
   const deadTurnEnded = origin.origin === 'user' ? endDeadBuildTurn(deps, buildId) : false;
   const running = hasClaimedStep(deps, buildId);
@@ -148,19 +138,6 @@ async function deliver(
       },
     );
     return { conversationId: sent.conversationId, delivered: sent.delivered };
-  }
-  if (row.phase === 'failed') {
-    await applyBuildStepAction(
-      deps,
-      buildId,
-      { action: 'restart', feedback: body.content, clientMessageId: nestedId },
-      ...stepActionAttribution(origin),
-      commitStepAction,
-      sseClientMessageId,
-    );
-    const restarted = storedDelivery(findClientMessage(deps.db, buildId, nestedId));
-    if (restarted === undefined) throw new Error('restart receipt missing');
-    return restarted;
   }
   throw new HttpError(409, `thread #${row.seqNum} cannot take a message while ${row.phase}`);
 }
@@ -220,6 +197,10 @@ function nestedSendReceipt(
   clientMessageId: string,
 ): { conversationId: string; delivered: ThreadMessageDelivery } | undefined {
   const ledgerId = nestedLedgerId(row.id, clientMessageId);
+  if (row.latestBuildId !== null) {
+    const direct = storedDelivery(findClientMessage(deps.db, row.latestBuildId, ledgerId));
+    if (direct !== undefined) return direct;
+  }
   const builds = deps.db.select({ id: build.id }).from(build).where(eq(build.todoId, row.id)).all();
   for (const candidate of builds) {
     const stored = storedDelivery(findClientMessage(deps.db, candidate.id, ledgerId));
