@@ -11,11 +11,21 @@ export interface ModelPricingLike {
   readonly output?: number | null;
 }
 
+export interface ModelFreeMetaExtension {
+  readonly free?: boolean | null;
+  readonly isFree?: boolean | null;
+  readonly tier?: string | null;
+  readonly credits?: string | number | null;
+}
+
 export interface ModelFreeMetadata {
   readonly free?: boolean | null;
   readonly isFree?: boolean | null;
   readonly pricing?: ModelPricingLike | null;
   readonly tier?: string | null;
+  readonly description?: string | null;
+  readonly credits?: string | number | null;
+  readonly _meta?: ModelFreeMetaExtension | null;
 }
 
 const BUILTIN_MODEL_NAMES = new Map<string, string>(
@@ -32,21 +42,61 @@ const DEEPSEEK_V_RE = /^deepseek-v(\d+(?:\.\d+)?)(?:-(flash|chat|reasoner))?$/i;
 const HY_MODEL_RE = /^hy(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
 const HUNYUAN_MODEL_RE = /^hunyuan[-_]?(\d+(?:\.\d+)?)(?:[-_]?(flash|std))?(?:[-_:](free))?$/i;
 const FREE_MODEL_ID_SUFFIX_RE = /[-_:]free$/i;
+const CREDITS_COST_RE = /(?:^|[\s(])x?\s*(\d+(?:\.\d+)?)\s*credits?(?:$|[\s),.;])/i;
 const HAS_FREE_LABEL_RE = /(?:^|[\s\-_:(/[（])free(?:$|[\s\-_:)/\]）])|免费/i;
 
 function titleWord(word: string): string {
   return word.length === 0 ? '' : `${word.slice(0, 1).toUpperCase()}${word.slice(1).toLowerCase()}`;
 }
 
+function parseCreditsCost(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw >= 0 ? raw : null;
+  }
+  if (typeof raw !== 'string') return null;
+  const match = CREDITS_COST_RE.exec(raw);
+  if (match === null || match[1] === undefined) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function creditsCostOf(metadata?: ModelFreeMetadata | null): number | null {
+  if (metadata === null || metadata === undefined) return null;
+  for (const candidate of [metadata._meta?.credits, metadata.credits, metadata.description]) {
+    const cost = parseCreditsCost(candidate);
+    if (cost !== null) return cost;
+  }
+  return null;
+}
+
 function isExplicitNonFree(metadata?: ModelFreeMetadata | null): boolean {
   if (metadata === null || metadata === undefined) return false;
-  return metadata.free === false || metadata.isFree === false || metadata.pricing?.free === false;
+  return (
+    metadata.free === false ||
+    metadata.isFree === false ||
+    metadata.pricing?.free === false ||
+    metadata._meta?.free === false ||
+    metadata._meta?.isFree === false
+  );
 }
 
 export function isFreeModelMetadata(metadata?: ModelFreeMetadata | null): boolean {
   if (metadata === null || metadata === undefined) return false;
   if (isExplicitNonFree(metadata)) return false;
-  if (metadata.free === true || metadata.isFree === true) return true;
+  if (
+    metadata.free === true ||
+    metadata.isFree === true ||
+    metadata._meta?.free === true ||
+    metadata._meta?.isFree === true
+  ) {
+    return true;
+  }
+  if (
+    typeof metadata._meta?.tier === 'string' &&
+    metadata._meta.tier.trim().toLowerCase() === 'free'
+  ) {
+    return true;
+  }
   if (metadata.pricing?.free === true) return true;
   if (
     typeof metadata.pricing?.tier === 'string' &&
@@ -65,6 +115,7 @@ export function isFreeModelMetadata(metadata?: ModelFreeMetadata | null): boolea
   ) {
     return true;
   }
+  if (creditsCostOf(metadata) === 0) return true;
   return false;
 }
 

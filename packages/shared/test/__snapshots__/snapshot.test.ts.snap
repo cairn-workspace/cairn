@@ -23667,6 +23667,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
                                 "id": {
                                   "maxLength": 256,
                                   "minLength": 1,
