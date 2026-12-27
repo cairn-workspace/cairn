@@ -115,6 +115,17 @@ describe('site/public/install.ps1', () => {
     assert.match(SCRIPT, /finally\s*\{[\s\S]*Remove-Item\s+-LiteralPath\s+\$tempDir/);
   });
 
+  it('supports -Channel and CAIRN_CHANNEL for canary while rejecting unknown channels', () => {
+    assert.match(SCRIPT, /\[string\]\$Channel\s*=\s*''/);
+    assert.match(SCRIPT, /\$env:CAIRN_CHANNEL/);
+    assert.ok(
+      SCRIPT.includes(
+        'https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json',
+      ),
+    );
+    assert.match(SCRIPT, /unsupported channel/);
+  });
+
   it('stays compatible with PowerShell 5.1 and matches live latest.json schema', () => {
     assert.match(SCRIPT, /SecurityProtocolType\]::Tls12/);
     assert.doesNotMatch(SCRIPT, /\?\?|\?\./);
