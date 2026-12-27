@@ -101,7 +101,7 @@ function machineNeedsAttention(m: CairnMachine): boolean {
 }
 
 function machineQuietSummary(m: CairnMachine): { text: string; attention: boolean } {
-  if (!m.online) return { text: t("sidebar.offline"), attention: false };
+  if (!m.online) return { text: machineActivity(m), attention: m.offlineReason === "connection_lost" };
   const accounts = m.capabilities?.accounts;
   if (accounts) {
     const names: string[] = [];
