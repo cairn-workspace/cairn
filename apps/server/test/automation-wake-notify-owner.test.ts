@@ -20,7 +20,7 @@ describe('notify_owner explicit tool contract (#7495 PR 3)', () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     const threadId = 'chief-notify-tool';
-    beginTurnOwnerNotifications(threadId);
+    beginTurnOwnerNotifications(s.db, threadId);
     const tools = buildCoordinatorMcpTools({
       db: s.db,
       teamId: s.team.id,
@@ -45,15 +45,18 @@ describe('notify_owner explicit tool contract (#7495 PR 3)', () => {
     expect(
       await notifyTool?.invoke({ message: 'CI failed again', dedupeKey: 'ci-main-42' }),
     ).toEqual({ ok: true, delivered: false, deduplicated: true, dedupeKey: 'ci-main-42' });
-    expect(drainTurnOwnerNotifications(threadId)).toEqual(['CI failed on main']);
-    expect(drainTurnOwnerNotifications(threadId)).toEqual([]);
+    expect(drainTurnOwnerNotifications(s.db, threadId)).toEqual(['CI failed on main']);
+    expect(drainTurnOwnerNotifications(s.db, threadId)).toEqual([]);
   });
 
   test('recordTurnOwnerNotification expires dedupeKey after TTL and allows re-delivery', () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
     const t0 = 1_700_000_000_000;
-    beginTurnOwnerNotifications('thread-ttl');
+    beginTurnOwnerNotifications(s.db, 'thread-ttl');
     expect(
       recordTurnOwnerNotification({
+        db: s.db,
         teamId: 'team-1',
         threadId: 'thread-ttl',
         message: 'First alert',
@@ -63,6 +66,7 @@ describe('notify_owner explicit tool contract (#7495 PR 3)', () => {
     ).toBe(true);
     expect(
       recordTurnOwnerNotification({
+        db: s.db,
         teamId: 'team-1',
         threadId: 'thread-ttl',
         message: 'Second alert inside TTL',
@@ -72,6 +76,7 @@ describe('notify_owner explicit tool contract (#7495 PR 3)', () => {
     ).toBe(true);
     expect(
       recordTurnOwnerNotification({
+        db: s.db,
         teamId: 'team-1',
         threadId: 'thread-ttl',
         message: 'Third alert after TTL',
@@ -79,7 +84,7 @@ describe('notify_owner explicit tool contract (#7495 PR 3)', () => {
         now: t0 + 25 * 60 * 60_000,
       }).delivered,
     ).toBe(true);
-    expect(drainTurnOwnerNotifications('thread-ttl')).toEqual([
+    expect(drainTurnOwnerNotifications(s.db, 'thread-ttl')).toEqual([
       'First alert',
       'Third alert after TTL',
     ]);

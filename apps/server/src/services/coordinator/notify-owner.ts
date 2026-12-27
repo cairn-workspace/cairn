@@ -1,13 +1,30 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
+import type { Db } from '../../db/client.js';
 import { HttpError } from '../../lib/errors.js';
 
 const OWNER_NOTIFY_DEDUPE_TTL_MS = 24 * 60 * 60_000;
 const OWNER_NOTIFY_DEDUPE_MAX_ENTRIES = 1000;
 
-const activeTurnNotifications = new Map<string, string[]>();
-const seenDedupeKeys = new Map<string, number>();
+interface OwnerNotifyState {
+  readonly activeTurnNotifications: Map<string, string[]>;
+  readonly seenDedupeKeys: Map<string, number>;
+}
 
-function pruneExpiredDedupeKeys(now: number): void {
+const stateByDb = new WeakMap<Db, OwnerNotifyState>();
+
+function stateFor(db: Db): OwnerNotifyState {
+  let state = stateByDb.get(db);
+  if (state === undefined) {
+    state = {
+      activeTurnNotifications: new Map<string, string[]>(),
+      seenDedupeKeys: new Map<string, number>(),
+    };
+    stateByDb.set(db, state);
+  }
+  return state;
+}
+
+function pruneExpiredDedupeKeys(seenDedupeKeys: Map<string, number>, now: number): void {
   for (const [key, expiresAt] of seenDedupeKeys) {
     if (expiresAt <= now) seenDedupeKeys.delete(key);
   }
@@ -18,17 +35,19 @@ function pruneExpiredDedupeKeys(now: number): void {
   }
 }
 
-export function beginTurnOwnerNotifications(threadId: string): void {
-  activeTurnNotifications.set(threadId, []);
+export function beginTurnOwnerNotifications(db: Db, threadId: string): void {
+  stateFor(db).activeTurnNotifications.set(threadId, []);
 }
 
-export function drainTurnOwnerNotifications(threadId: string): string[] {
+export function drainTurnOwnerNotifications(db: Db, threadId: string): string[] {
+  const { activeTurnNotifications } = stateFor(db);
   const collected = activeTurnNotifications.get(threadId) ?? [];
   activeTurnNotifications.delete(threadId);
   return collected;
 }
 
 export function recordTurnOwnerNotification(input: {
+  readonly db: Db;
   readonly teamId: string;
   readonly threadId: string;
   readonly message: string;
@@ -49,7 +68,8 @@ export function recordTurnOwnerNotification(input: {
       ? input.dedupeKey.trim()
       : undefined;
   const at = input.now ?? Date.now();
-  pruneExpiredDedupeKeys(at);
+  const { activeTurnNotifications, seenDedupeKeys } = stateFor(input.db);
+  pruneExpiredDedupeKeys(seenDedupeKeys, at);
   if (trimmedKey !== undefined) {
     const compositeKey = `${input.teamId}:${input.threadId}:${trimmedKey}`;
     const existingExpiry = seenDedupeKeys.get(compositeKey);
@@ -73,6 +93,7 @@ export function recordTurnOwnerNotification(input: {
 }
 
 export function notifyOwnerTool(deps: {
+  readonly db: Db;
   readonly teamId: string;
   readonly threadId?: string | null;
 }): HostToolDefinition {
@@ -103,6 +124,7 @@ export function notifyOwnerTool(deps: {
       const dedupeKey = typeof args.dedupeKey === 'string' ? args.dedupeKey : undefined;
       return Promise.resolve(
         recordTurnOwnerNotification({
+          db: deps.db,
           teamId: deps.teamId,
           threadId: deps.threadId,
           message,

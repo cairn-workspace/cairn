@@ -2164,12 +2164,14 @@ describe('OAR Coordinator Supervisor', () => {
         turnIndex += 1;
         if (turnIndex === 2) {
           recordTurnOwnerNotification({
+            db: s.db,
             teamId: s.team.id,
             threadId: notifyRunThreadId,
             message: 'Runner mac-mini went offline.',
             dedupeKey: 'runner-offline-mac-mini',
           });
           recordTurnOwnerNotification({
+            db: s.db,
             teamId: s.team.id,
             threadId: notifyRunThreadId,
             message: 'Duplicate alert.',

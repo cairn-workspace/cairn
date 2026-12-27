@@ -248,7 +248,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
       const turnProjectId = stepScopeProjectId(row) ?? projectId;
       placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
-      beginTurnOwnerNotifications(row.buildId);
+      beginTurnOwnerNotifications(db, row.buildId);
       let explicitOwnerNotices: string[] = [];
       let result: Awaited<ReturnType<typeof supervisor.runTurn>>;
       try {
@@ -271,7 +271,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           effort: effort ?? null,
         });
       } finally {
-        explicitOwnerNotices = drainTurnOwnerNotifications(row.buildId);
+        explicitOwnerNotices = drainTurnOwnerNotifications(db, row.buildId);
       }
 
       if (closing) return;
