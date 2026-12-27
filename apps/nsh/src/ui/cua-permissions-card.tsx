@@ -69,6 +69,7 @@ export function CuaDriverPermissionsCard(props: {
   const driverState = () =>
     resolveCuaDriverState({
       os: platform.os,
+      machinePlatform: selfMachine()?.capabilities?.osPlatform ?? null,
       macPerms: perms(),
       desktop: selfMachine()?.capabilities?.desktop ?? null,
     });

@@ -27,10 +27,22 @@ const DEFAULT_WINDOWS_INSTALL_COMMAND = "irm https://cua.ai/driver/install.ps1 |
 
 export function resolveCuaDriverState(input: {
   os: string;
+  machinePlatform?: string | null;
   macPerms: MacPermissionStatus;
   desktop?: MachineDesktopCapability | null;
 }): CuaDriverState {
-  if (input.os === "macos") {
+  const machineOs = input.machinePlatform?.toLowerCase() ?? "";
+  const effectiveOs: CuaPlatformMode =
+    machineOs === "win32" || machineOs === "windows"
+      ? "windows"
+      : machineOs === "linux"
+        ? "linux"
+        : input.os === "windows"
+          ? "windows"
+          : input.os === "linux"
+            ? "linux"
+            : "macos";
+  if (effectiveOs === "macos") {
     const installed = input.macPerms.cuaInstalled;
     const ready = installed && input.macPerms.accessibility && input.macPerms.screenRecording;
     return {
@@ -46,7 +58,7 @@ export function resolveCuaDriverState(input: {
     };
   }
 
-  const platformMode: CuaPlatformMode = input.os === "windows" ? "windows" : "linux";
+  const platformMode: CuaPlatformMode = effectiveOs;
   const desktop = input.desktop ?? null;
   const installing = desktop?.reason === "installing";
   const ready = desktop?.ready === true;
