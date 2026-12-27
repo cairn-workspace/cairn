@@ -161,7 +161,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           machineId: {
             type: 'string',
             description:
-              'Optional Runner machine ID or name (e.g. "tw-dev-trial"). `[name](machine:<id>)` carries the ID. Omit to use the default online Runner.',
+              'Optional Runner machine ID or name (e.g. "office-linux"). `[name](machine:<id>)` carries the ID. Omit to use the default online Runner.',
           },
           model: {
             type: 'string',
