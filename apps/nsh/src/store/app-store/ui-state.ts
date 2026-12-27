@@ -1,4 +1,5 @@
 import { AppSettings } from "nsh/mobile";
+import { getInitialOnboardingStep } from "../../lib/onboarding-steps";
 import { isPhone } from "../../lib/phone";
 import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
@@ -70,10 +71,10 @@ export async function readOnboardingDue(): Promise<boolean> {
   return due;
 }
 
-export function openOnboarding() {
+export function openOnboarding(initialStep?: number) {
   batch(() => {
     settingsOpen.set(false);
-    onboardingStep.set(0);
+    onboardingStep.set(initialStep ?? getInitialOnboardingStep(isPhone, true));
     onboardingOpen.set(true);
   });
   void refreshMacPerms();

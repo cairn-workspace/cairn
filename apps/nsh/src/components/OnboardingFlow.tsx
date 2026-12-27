@@ -25,6 +25,7 @@ import {
   composioToolkits,
   connectingAppId,
   loadSettingsSection,
+  needsPairing,
   notificationPermission,
   onboardingMandatoryUpdate,
   onboardingStep,
@@ -42,7 +43,10 @@ import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/ico
 import { SearchField } from "../ui/search-field";
 import { GlassFill } from "../ui/glass-fill";
 import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
+import { getOnboardingSteps } from "../lib/onboarding-steps";
 import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
+import { OnboardingStartStep } from "./OnboardingStartStep";
+import { PairingContent } from "./PairingView";
 import { ProviderChoices } from "./ProviderChoices";
 import {
   ATTACHMENT_CARD_SHADOW,
@@ -54,7 +58,7 @@ import {
 import { AppScroll } from "../ui/app-scroll";
 import { TYPE } from "../ui/typography-tokens";
 
-const STEPS: readonly string[] = isPhone ? ["models", "tools"] : ["models", "tools", "permissions"];
+const STEPS = getOnboardingSteps(isPhone);
 const TOOLS_PER_ROW = isPhone ? 1 : 3;
 const TOOLS_AT_FIRST = isPhone ? 6 : 12;
 const SIDE = isPhone ? "flex-1" : "w-40";
@@ -353,7 +357,10 @@ function PermissionsStep() {
 }
 
 export function OnboardingFlow() {
-  const step = () => onboardingStep();
+  const pairingMode = () => !isPhone && needsPairing();
+  const onServerPage = signal(false);
+  const step = () => (pairingMode() ? 0 : onboardingStep());
+  const activeStepId = () => STEPS[step()] ?? STEPS[0];
   const isFirst = () => step() === 0;
   const isLast = () => step() >= STEPS.length - 1;
   const direction = signal(1);
@@ -377,12 +384,14 @@ export function OnboardingFlow() {
   });
 
   const jumpTo = (target: number) => {
+    if (pairingMode()) return;
     const clamped = Math.max(0, Math.min(STEPS.length - 1, target));
     if (clamped === step()) return;
     onboardingStep.set(clamped);
   };
 
   const goNext = () => {
+    if (pairingMode()) return;
     if (isLast()) {
       closeOnboarding(true);
       return;
@@ -391,6 +400,7 @@ export function OnboardingFlow() {
   };
 
   const goBack = () => {
+    if (pairingMode()) return;
     if (!isFirst()) jumpTo(step() - 1);
   };
 
@@ -405,12 +415,15 @@ export function OnboardingFlow() {
   cleanup(unbind);
 
   return (
-    <View testID="onboarding-overlay" class="flex-1 bg-onboard-bg">
+    <View
+      testID={pairingMode() ? "pairing-view" : "onboarding-overlay"}
+      class={`flex-1 ${activeStepId() === "welcome" && onServerPage() ? "bg-background" : "bg-onboard-bg"}`}
+    >
       <If
         when={isPhone}
         else={
           <TitleBar class="h-12 w-full px-4 flex-row items-center justify-end">
-            <If when={onboardingMandatoryUpdate()}>
+            <If when={pairingMode() ? null : onboardingMandatoryUpdate()}>
               {(mandatory) => (
                 <NoticePill
                   testID="onboarding-mandatory-update"
@@ -433,69 +446,82 @@ export function OnboardingFlow() {
       </If>
 
       <View
-        class={`flex-1 items-center justify-center pb-4 ${isPhone ? "px-3" : "px-8"}`}
+        class={`flex-1 items-center justify-center ${pairingMode() ? "" : isPhone ? "pb-4 px-3" : "pb-4 px-8"}`}
         style={stageMotion.style}
       >
-        <If when={step() === 0}>
+        <If when={activeStepId() === "welcome"}>
+          <PairingContent
+            connected={!pairingMode()}
+            onContinue={() => jumpTo(1)}
+            onServerPageChange={(v) => onServerPage.set(v)}
+          />
+        </If>
+        <If when={activeStepId() === "models"}>
           <ModelsStep />
         </If>
-        <If when={step() === 1}>
+        <If when={activeStepId() === "tools"}>
           <ToolsStep />
         </If>
-        <If when={step() === 2}>
+        <If when={activeStepId() === "permissions"}>
           <PermissionsStep />
+        </If>
+        <If when={activeStepId() === "start"}>
+          <OnboardingStartStep />
         </If>
       </View>
 
-      <View class={`h-20 flex-row items-center justify-between ${isPhone ? "px-4" : "px-7"}`} style={{ marginBottom: footRoom() }}>
-        <View class={`${SIDE} items-start`}>
-          <If when={!isFirst()}>
+      <If when={!pairingMode()}>
+        <View class={`h-20 flex-row items-center justify-between ${isPhone ? "px-4" : "px-7"}`} style={{ marginBottom: footRoom() }}>
+          <View class={`${SIDE} items-start`}>
+            <If when={!isFirst()}>
+              <Button
+                testID="onboard-back-btn"
+                accessibilityLabel={t("onboarding.back")}
+                onPress={goBack}
+                style={{ ...glassCapsuleStyle, width: 44, height: 44 }}
+                class={`group ${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
+              >
+                <GlassFill corner={999} pressable />
+                <Icon name="arrow-left" size={20} tone="fg" />
+              </Button>
+            </If>
+          </View>
+
+          <View class="flex-row items-center gap-2">
+            <Each of={STEPS} key={(s) => s}>
+              {(s, idx) => (
+                <Button
+                  testID={`onboard-step-dot-${idx()}`}
+                  accessibilityLabel={t("onboarding.jumpToStep", { step: idx() + 1 })}
+                  onPress={() => jumpTo(idx())}
+                  class="py-2"
+                >
+                  <View
+                    class={`h-1 rounded-full transition-all motion-reduce:transition-none ${
+                      step() === idx() ? "w-10 bg-foreground" : "w-3 bg-muted-foreground/30"
+                    }`}
+                  />
+                </Button>
+              )}
+            </Each>
+          </View>
+
+          <View class={`${SIDE} items-end`}>
             <Button
-              testID="onboard-back-btn"
-              accessibilityLabel={t("onboarding.back")}
-              onPress={goBack}
-              style={{ ...glassCapsuleStyle, width: 44, height: 44 }}
-              class={`group ${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
+              testID="onboard-next-btn"
+              onPress={goNext}
+              style={glassCapsuleStyle}
+              class={`group h-11 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
               <GlassFill corner={999} pressable />
-              <Icon name="arrow-left" size={20} tone="fg" />
+              <Text class="text-[15px] font-medium text-foreground">{isLast() ? t("onboarding.enterCairn") : t("onboarding.continue")}</Text>
+              <If when={!isPhone}>
+                <Icon name="return" size={18} tone="muted" />
+              </If>
             </Button>
-          </If>
+          </View>
         </View>
-
-        <View class="flex-row items-center gap-2">
-          <Each of={STEPS} key={(s) => s}>
-            {(s, idx) => (
-              <Button
-                accessibilityLabel={t("onboarding.jumpToStep", { step: idx() + 1 })}
-                onPress={() => jumpTo(idx())}
-                class="py-2"
-              >
-                <View
-                  class={`h-1 rounded-full transition-all motion-reduce:transition-none ${
-                    step() === idx() ? "w-10 bg-foreground" : "w-3 bg-muted-foreground/30"
-                  }`}
-                />
-              </Button>
-            )}
-          </Each>
-        </View>
-
-        <View class={`${SIDE} items-end`}>
-          <Button
-            testID="onboard-next-btn"
-            onPress={goNext}
-            style={glassCapsuleStyle}
-            class={`group h-11 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
-          >
-            <GlassFill corner={999} pressable />
-            <Text class="text-[15px] font-medium text-foreground">{isLast() ? t("onboarding.enterCairn") : t("onboarding.continue")}</Text>
-            <If when={!isPhone}>
-              <Icon name="return" size={18} tone="muted" />
-            </If>
-          </Button>
-        </View>
-      </View>
+      </If>
     </View>
   );
 }

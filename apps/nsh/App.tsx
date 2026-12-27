@@ -285,11 +285,11 @@ function Workspace() {
       }
     >
       <PopoverRoot>
-      <If when={needsPairing()}>
+      <If when={isPhone && needsPairing()}>
         <PairingView />
       </If>
 
-      <If when={!needsPairing() && onboardingOpen()}>
+      <If when={isPhone ? (!needsPairing() && onboardingOpen()) : (needsPairing() || onboardingOpen())}>
         <OnboardingFlow />
       </If>
 
