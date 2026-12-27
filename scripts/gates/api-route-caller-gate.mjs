@@ -155,6 +155,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(
       `Removed the last caller? Delete the route, the code behind it, its tests and its docs in the same change. Called from outside this repository, or its caller comes next? Add it to "kept" in ${LIST_FILE} with the reason. Removed a route on the list? Run this script with --prune.`,
     );
+    console.error(
+      'See docs/ops/verification-3-layer.md; re-run `node scripts/gates/api-route-caller-gate.mjs --prune`.',
+    );
     process.exit(1);
   }
 }

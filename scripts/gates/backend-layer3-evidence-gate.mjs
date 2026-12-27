@@ -257,7 +257,9 @@ export function runBackendLayer3EvidenceGate({
       `[backend-layer3-evidence-gate] WARN: failed to read the pull request via gh api: ${fetchErr.message}`,
     );
   }
-  error(`[backend-layer3-evidence-gate] FAIL: ${result.reason}`);
+  error(
+    `[backend-layer3-evidence-gate] FAIL: ${result.reason} (see docs/ops/verification-3-layer.md; re-run \`node scripts/gates/backend-layer3-evidence-gate.mjs\`)`,
+  );
   return { code: 1, ok: false, result };
 }
 

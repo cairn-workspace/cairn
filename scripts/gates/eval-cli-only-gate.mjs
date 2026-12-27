@@ -188,6 +188,9 @@ function runCli() {
   if (!result.ok) {
     console.error('[eval-cli-only-gate] FAIL:');
     for (const v of result.violations) console.error(`  - ${v}`);
+    console.error(
+      'See docs/ops/eval-playbook.md; re-run `node scripts/gates/eval-cli-only-gate.mjs`.',
+    );
     process.exit(1);
   }
   console.log('[eval-cli-only-gate] PASS: all live evals enforce Cairn CLI + real daemon.');
