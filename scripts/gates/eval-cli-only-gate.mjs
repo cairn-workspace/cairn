@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -16,6 +16,26 @@ const ALLOWED_EVAL_TOP_LEVEL_DIRS = new Set([
 ]);
 
 const WORKER_SANDBOX_SUITES = ['worker-tools', 'self-evolution'];
+
+// Temporary single-file exception tracked by issue #7672 until memory write-curation & compaction-retention move onto OAR/ACP.
+const LEGACY_DOUBAO_PROMPT_EXCEPTIONS = new Set(['eval/suites/memory/http-model.ts']);
+
+function walkEvalSuiteCodeFiles(dir, rootDir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )) {
+    const abs = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkEvalSuiteCodeFiles(abs, rootDir));
+      continue;
+    }
+    if (!/\.(?:ts|mjs)$/.test(entry.name) || /\.test\.(?:ts|mjs)$/.test(entry.name)) continue;
+    out.push({ rel: relative(rootDir, abs).replaceAll('\\', '/'), abs });
+  }
+  return out;
+}
 
 export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
   const violations = [];
@@ -83,7 +103,10 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
         if (text.includes('startCairnCliDriver') || text.includes('runBehaviorCase')) {
           routesThroughCli = true;
         }
-        if (text.includes('createEvalChainMonitor') || text.includes('runBehaviorCase')) {
+        if (
+          text.includes('runBehaviorCase') ||
+          (text.includes('createEvalChainMonitor') && text.includes('finalizeAndAssert'))
+        ) {
           hasChainMonitor = true;
         }
         if (rawBypassRe.test(text)) {
@@ -141,18 +164,19 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
     }
   }
 
-  for (const rel of [
-    'eval/suites/coordinator/runner.ts',
-    'eval/suites/connectors-mcp/runner.ts',
-    'eval/suites/memory/real-coordinator.ts',
-  ]) {
-    const abs = join(rootDir, rel);
-    if (!existsSync(abs)) continue;
-    const text = readFileSync(abs, 'utf8');
-    if (/\brunDoubaoPrompt\b|\bDOUBAO_SHIM_SYSTEM_PROMPT\b/.test(text)) {
-      violations.push(
-        `${rel} must route Doubao through packages/oar-runtime ACP instead of a parallel text JSON shim (#7207).`,
-      );
+  if (existsSync(suitesDir)) {
+    for (const file of walkEvalSuiteCodeFiles(suitesDir, rootDir)) {
+      const text = readFileSync(file.abs, 'utf8');
+      if (/\bDOUBAO_SHIM_SYSTEM_PROMPT\b/.test(text)) {
+        violations.push(
+          `${file.rel} must route Doubao through packages/oar-runtime ACP instead of a parallel text JSON shim (#7207).`,
+        );
+      }
+      if (/\brunDoubaoPrompt\b/.test(text) && !LEGACY_DOUBAO_PROMPT_EXCEPTIONS.has(file.rel)) {
+        violations.push(
+          `${file.rel} must route Doubao through packages/oar-runtime ACP instead of a parallel text JSON shim (#7207).`,
+        );
+      }
     }
   }
 

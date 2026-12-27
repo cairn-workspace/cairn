@@ -540,17 +540,38 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
 
   const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
     ...tool,
-    invoke: async (args) => {
+    invoke: (args) => {
       const prompt = deps.turnPrompt?.() ?? null;
       if (prompt !== null) {
         refuseRestrictedTurnTool(deps.db, prompt, tool.name, args);
       }
+      const onMcpToolCall = deps.onMcpToolCall;
+      if (onMcpToolCall === undefined) {
+        return tool.invoke(args);
+      }
       try {
-        const result = await tool.invoke(args);
-        deps.onMcpToolCall?.({ name: tool.name, arguments: args, result, isError: false });
-        return result;
+        const pending = tool.invoke(args);
+        if (pending instanceof Promise) {
+          return pending.then(
+            (result) => {
+              onMcpToolCall({ name: tool.name, arguments: args, result, isError: false });
+              return result;
+            },
+            (err) => {
+              onMcpToolCall({
+                name: tool.name,
+                arguments: args,
+                result: err instanceof Error ? err.message : String(err),
+                isError: true,
+              });
+              throw err;
+            },
+          );
+        }
+        onMcpToolCall({ name: tool.name, arguments: args, result: pending, isError: false });
+        return pending;
       } catch (err) {
-        deps.onMcpToolCall?.({
+        onMcpToolCall({
           name: tool.name,
           arguments: args,
           result: err instanceof Error ? err.message : String(err),

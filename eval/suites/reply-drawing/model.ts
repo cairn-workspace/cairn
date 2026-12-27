@@ -2,12 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  isClaudeModelSpec,
-  isDoubaoModelSpec,
-  runClaudePrompt,
-  runDoubaoPrompt,
-} from '../../harness/cli-model.js';
+import { isClaudeModelSpec, isDoubaoModelSpec, runClaudePrompt } from '../../harness/cli-model.js';
 import type { ModelDecision, OpenAiRequest, ParsedModelTurn } from '../coordinator/runner.js';
 
 const TURN_TIMEOUT_MS = 240_000;
@@ -97,13 +92,9 @@ export function modelTurn(
       return { parsed: turnOf(reply.text), usage: reply.usage };
     }
     if (isDoubaoModelSpec(model)) {
-      const reply = await runDoubaoPrompt({
-        modelSpec: model,
-        systemPrompt: system,
-        prompt: asked.conversation,
-        timeoutMs: TURN_TIMEOUT_MS,
-      });
-      return { parsed: turnOf(reply.text), usage: reply.usage };
+      throw new Error(
+        'doubao models run via packages/oar-runtime ACP (not the text shim bridge); edit packages/shared/src/prompts/ directly instead of --prompt-file',
+      );
     }
     const text = await runCodex(
       model.replace(/^codex\//, ''),
