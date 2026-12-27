@@ -45,6 +45,7 @@ import {
   bootstrapData,
   closeRightTab,
   connectionState,
+  createProjectOpen,
   currentConversationId,
   hostTrayState,
   localRunnerManaged,
@@ -379,7 +380,7 @@ function Workspace() {
       </NoticeCorner>
 
       <CreateProjectSheet />
-      <If when={!settingsOpen() && !onboardingOpen()}>
+      <If when={!settingsOpen() && !onboardingOpen() && !createProjectOpen()}>
         <GithubCodeSheet />
       </If>
       <AddProviderSheet

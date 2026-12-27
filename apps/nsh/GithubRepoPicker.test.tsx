@@ -149,7 +149,10 @@ test("unconnected CreateProjectSheet keeps manual paste working and wires connec
   expect(app.value("project-name")).toBe("public-site");
   await app.press("github-repo-connect-btn");
   await app.waitUntil(() => sent(app, "POST", "/mcp-connectors/github/device").length === 1);
-  await app.waitFor("github-sheet");
+  await app.waitFor("github-repo-device-panel");
+  await app.waitFor("github-repo-device-code");
+  await app.waitFor("github-repo-connect-cancel");
+  expect(app.shows("github-sheet")).toBe(false);
   expect(app.texts().join(" ")).toContain("ABCD-1234");
 });
 
