@@ -288,6 +288,7 @@ export async function connectOarMachineRunner(
       return { at: Date.now(), kind: 'tool' as const, payload: gitReceiptStreamPayload(receipt) };
     };
     let sawFirstRecord = false;
+    let initialNextOarSeq = 0;
     const observedVendor =
       event.runtime !== undefined && isRunnerAccountVendor(event.runtime) ? event.runtime : null;
     const observedCtx: typeof ctx = {
@@ -377,7 +378,7 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          await appendAtNextOarSeq(ctx.append, {
+          initialNextOarSeq = await appendAtNextOarSeq(ctx.append, {
             sessionId: event.sessionId,
             runEpoch: event.runEpoch,
             record: {
@@ -573,7 +574,9 @@ export async function connectOarMachineRunner(
       }
       await preparing.flush();
       try {
-        return preparing.annotateResult(await innerRunSession(resolvedEvent, observedCtx));
+        return preparing.annotateResult(
+          await innerRunSession(resolvedEvent, { ...observedCtx, initialNextOarSeq }),
+        );
       } catch (error) {
         throw preparing.annotateError(error);
       }

@@ -123,6 +123,8 @@ export interface OarWorkerTerminalStreamContext {
 export interface OarWorkerAdapterOptions {
   readonly createClient?: (runtime?: HarnessRuntime) => OarRuntimeClient;
   readonly append: OarAppendRecords;
+  /** First free oarSeq of this epoch when the caller already wrote records before the session. */
+  readonly initialNextOarSeq?: number;
   readonly reportStatus: OarReportSessionStatus;
   readonly terminalStreamRecords?: (
     context: OarWorkerTerminalStreamContext,

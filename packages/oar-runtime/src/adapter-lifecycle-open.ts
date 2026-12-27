@@ -240,9 +240,10 @@ export async function openAndBindAdapterLifecycle(params: {
       : {}),
     ...(restoredUnacked.length > 0 ? { unackedBuffer: restoredUnacked } : {}),
     ...(unackedSpoolFor !== undefined ? { unackedSpool: unackedSpoolFor(rawInput.sessionId) } : {}),
-    ...(persistedState !== undefined
-      ? { initialNextOarSeq: restoresSameEpoch ? persistedState.nextOarSeq : 0 }
-      : {}),
+    initialNextOarSeq: Math.max(
+      options.initialNextOarSeq ?? 0,
+      restoresSameEpoch ? persistedState.nextOarSeq : 0,
+    ),
     ...(initialEpoch !== undefined ? { initialEpoch } : {}),
     sessionId: rawInput.sessionId,
     ...(reopenSession !== undefined

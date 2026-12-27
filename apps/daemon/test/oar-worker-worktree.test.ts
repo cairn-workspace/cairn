@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
-import type {
-  OarWorkerAdapterOptions,
-  OarWorkerRunInput,
-  OarWorkerRunResult,
+import {
+  type OarRuntimeSession,
+  type OarWorkerAdapterOptions,
+  type OarWorkerRunInput,
+  type OarWorkerRunResult,
+  runOarWorkerSession,
 } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
 import { WorkspaceManager } from '../src/workspace.js';
@@ -34,6 +36,28 @@ async function seedLocalRepo(dir: string): Promise<void> {
   await runGit(['add', '-A'], { cwd: dir });
   await runGit(['commit', '-m', 'initial commit'], { cwd: dir, env: commitEnv(IDENTITY) });
   writeFileSync(join(dir, '.env'), 'API_MODE=local-worktree-test\n');
+}
+
+function doneSession(): OarRuntimeSession {
+  let emit: Parameters<NonNullable<OarRuntimeSession['streamParts']>>[0] = () => {};
+  const accepted = { kind: 'accepted' } as Awaited<ReturnType<OarRuntimeSession['abort']>>;
+  return {
+    id: 'native-7475',
+    rawEvents: () => () => {},
+    streamParts: (observer) => {
+      emit = observer;
+      return () => {};
+    },
+    prompt: async () => {
+      emit([{ at: 1, kind: 'assistant', payload: { text: 'session says done' } }], {
+        status: 'completed',
+      });
+      return accepted;
+    },
+    deliver: async () => ({ landed: 'prompted', inputId: 'i', result: accepted }) as never,
+    abort: async () => accepted,
+    dispose: async () => {},
+  };
 }
 
 function gitReceiptOutputs(
@@ -228,6 +252,7 @@ async function runFramesThroughRunner(
             teamId: 'team-1',
             kind: 'worker',
             runtime: 'antigravity',
+            runtimeSessionId: null,
             machineId: 'm-worktree-test',
             status: body.status,
             runEpoch: 1,
@@ -543,6 +568,47 @@ describe('OAR worker runner worktree preparation', () => {
       reason: 'repo_missing',
       pushed: false,
     });
+  });
+
+  test.each([
+    { name: 'opens', open: true },
+    { name: 'fails to open', open: false },
+  ])('a session that $name goes on after the checkout record', async ({ open }) => {
+    const sessionId = `01a0b880-7475-7000-8000-00000000000${open ? 1 : 2}`;
+    const { appendBodies, statusBodies } = await runFramesThroughRunner(
+      [localWorkspaceFrame(sessionId, 'Say done')],
+      {
+        expectInvocations: 1,
+        expectTerminalStatusCount: 1,
+        preexistingRecords: 0,
+        runSession: (
+          event,
+          { inputs: _inputs, control: _control, lifecycle: _lifecycle, ...adapter },
+        ) =>
+          runOarWorkerSession(event, {
+            ...adapter,
+            createClient: () => ({
+              probeInstallation: async () => ({
+                kind: 'available',
+                via: 'executable',
+                command: '/usr/local/bin/agy',
+                version: '1.5.25',
+              }),
+              openSession: async () => {
+                if (!open) throw new Error('native open refused');
+                return doneSession();
+              },
+            }),
+          }),
+      },
+    );
+
+    const records = appendBodies.flatMap((body) => body.records);
+    expect(records[0]?.payload).toMatchObject({ name: 'workspace_checkout' });
+    expect(records.length).toBeGreaterThan(1);
+    expect(records.map((record) => record.oarSeq)).toEqual(records.map((_, index) => index));
+    expect(JSON.stringify(records)).toContain(open ? 'session says done' : 'native open refused');
+    expect(JSON.stringify(statusBodies)).not.toContain('stream_sequence_conflict');
   });
 
   test('pushes a worker-created commit to the owner repo and appends a git receipt before the terminal status', async () => {
