@@ -172,6 +172,8 @@ jobs:
         run: node --test scripts/gates/nsh-typography-gate.test.mjs
       - name: API route single-source ratchet gate
         run: node --test scripts/gates/api-route-ssot-ratchet.test.mjs
+      - name: Every API route has a caller
+        run: node --test scripts/gates/api-route-caller-gate.test.mjs
       - name: Eval Cairn-CLI-only gate
         if: needs.changes.outputs.eval-overfit == 'true'
         run: node --test scripts/gates/eval-cli-only-gate.test.mjs
