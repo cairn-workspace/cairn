@@ -22,7 +22,7 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch } from "./work-trace-tools";
+import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch, toolNameInApp } from "./work-trace-tools";
 import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, stepMark, taskCheckoutBranch };
 
@@ -41,6 +41,7 @@ export interface WorkStep {
   title: string;
   tool?: ToolId;
   mcpServer?: string;
+  fullToolName?: string;
   command?: string;
   description?: string;
   input?: string;
@@ -255,8 +256,10 @@ function tool(
     s.icon = called.icon;
     if (serverLabel) s.mcpServer = serverLabel;
   }
+  const shortName = server ? toolNameInApp(server, name) : name;
+  if (shortName !== name) s.fullToolName = name;
   const cmd = serverLabel
-    ? name
+    ? shortName
     : str(
         p.command,
         p.cmd,
