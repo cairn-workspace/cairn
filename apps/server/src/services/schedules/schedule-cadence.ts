@@ -5,7 +5,6 @@ import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { chief, type schedule } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { nowMs } from '../../lib/ids.js';
 import type { VapidKeys } from '../notifications/push.js';
 import type { TeamStreamHub } from '../system/events.js';
 
@@ -127,58 +126,6 @@ export function computeNextRunAt(
     throw new HttpError(400, 'invalid schedule cron expression or timezone');
   }
   return next.getTime();
-}
-
-export function parseThreadCadence(
-  cadence: string,
-  fromMs = nowMs(),
-): { kind: 'once'; at: number } | { kind: 'cron'; cron: string; at: null } {
-  const relative = /^in ([1-9]\d*) (seconds?|minutes?|hours?|days?)$/.exec(cadence);
-  if (relative) {
-    const units: Record<string, number> = {
-      second: 1000,
-      minute: 60_000,
-      hour: 3_600_000,
-      day: 86_400_000,
-    };
-    const unit = relative[2]?.replace(/s$/, '') ?? '';
-    const at = fromMs + Number(relative[1]) * (units[unit] ?? 0);
-    if (!Number.isSafeInteger(at) || at > 8_640_000_000_000_000) {
-      throw new HttpError(400, 'invalid schedule delay');
-    }
-    assertWorkerScheduleInterval({ kind: 'once', at, tz: serverTimezone(), cron: null }, fromMs);
-    return { kind: 'once', at };
-  }
-  if (cadence.startsWith('at ')) {
-    const timestamp = cadence.slice(3);
-    const at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(
-      timestamp,
-    )
-      ? Date.parse(timestamp)
-      : Number.NaN;
-    const wallClock = Date.parse(`${timestamp.slice(0, 19)}Z`);
-    if (
-      !Number.isSafeInteger(at) ||
-      at <= fromMs ||
-      !Number.isSafeInteger(wallClock) ||
-      new Date(wallClock).toISOString().slice(0, 19) !== timestamp.slice(0, 19)
-    ) {
-      throw new HttpError(400, 'invalid schedule timestamp: expected a future ISO timestamp');
-    }
-    assertWorkerScheduleInterval({ kind: 'once', at, tz: serverTimezone(), cron: null }, fromMs);
-    return { kind: 'once', at };
-  }
-  if (cadence.split(/\s+/).length !== 5) {
-    throw new HttpError(
-      400,
-      'invalid schedule cadence: expected a delay, ISO timestamp or five-field cron',
-    );
-  }
-  assertWorkerScheduleInterval(
-    { kind: 'cron', at: null, tz: serverTimezone(), cron: cadence },
-    fromMs,
-  );
-  return { kind: 'cron', cron: cadence, at: null };
 }
 
 export function assertWorkerScheduleInterval(
