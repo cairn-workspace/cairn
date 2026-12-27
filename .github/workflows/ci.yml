@@ -171,6 +171,24 @@ jobs:
         run: node --test scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs
       - name: Native client desktop picture decoder
         run: node --test scripts/testing/nsh-desktop-screen.test.mjs
+      - name: Read the current pull request title and description
+        id: pr-text
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api "$PULL" > "$RUNNER_TEMP/pull.json"
+          end="$(uuidgen)"
+          {
+            echo "title<<$end"
+            jq -r '.title' "$RUNNER_TEMP/pull.json"
+            echo "$end"
+            echo "body<<$end"
+            jq -r '.body // ""' "$RUNNER_TEMP/pull.json"
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
       - name: Native client visual evidence gate
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.native-client == 'true'
         env:
@@ -178,7 +196,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BODY: ${{ steps.pr-text.outputs.body }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/gates/nsh-visual-evidence-gate.mjs
       - name: Backend Layer 3 CLI evidence gate
@@ -188,7 +206,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BODY: ${{ steps.pr-text.outputs.body }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/gates/backend-layer3-evidence-gate.mjs
       - name: OAR boundary gate
@@ -242,22 +260,22 @@ jobs:
         run: node scripts/ops/security/secret-scan.mjs
       - name: Public content leak scan
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ steps.pr-text.outputs.title }}
+          PR_BODY: ${{ steps.pr-text.outputs.body }}
         run: node scripts/gates/public-content-gate.mjs
       - name: Issue reference gate (warn-only)
         if: github.event_name == 'pull_request'
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ steps.pr-text.outputs.title }}
+          PR_BODY: ${{ steps.pr-text.outputs.body }}
         run: node scripts/gates/issue-ref-gate.mjs --mode warn
 
       - name: PR size and split-checklist gate (warn-only)
         if: github.event_name == 'pull_request'
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BODY: ${{ steps.pr-text.outputs.body }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: node scripts/gates/pr-size-split-gate.mjs --mode warn
       - name: Prompt approval gate

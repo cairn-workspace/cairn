@@ -587,6 +587,23 @@ test('a pull request title and description are held to the same rules before the
 test('CI hands the scan the description of the pull request, not only its title', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const step = workflow.split('- name: Public content leak scan')[1].split('- name:')[0];
-  assert.match(step, /PR_TITLE: \$\{\{ github\.event\.pull_request\.title \}\}/);
-  assert.match(step, /PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}/);
+  assert.match(step, /PR_TITLE: \$\{\{ steps\.pr-text\.outputs\.title \}\}/);
+  assert.match(step, /PR_BODY: \$\{\{ steps\.pr-text\.outputs\.body \}\}/);
+});
+
+test('a rerun of CI checks the title and description as they are now', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(workflow, /github\.event\.pull_request\.(?:title|body)/);
+  assert.match(workflow, /id: pr-text\n[\s\S]*?gh api "\$PULL"/);
+});
+
+test('an edited title or description is scanned, and a leak leaves the merge queue', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/pull-request-text.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(workflow, /types: \[edited\]/);
+  assert.match(workflow, /node scripts\/gates\/public-content-gate\.mjs/);
+  assert.match(workflow, /dequeuePullRequest/);
+  assert.match(workflow, /--disable-auto/);
 });
