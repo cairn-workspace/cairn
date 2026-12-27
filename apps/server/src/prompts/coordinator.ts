@@ -14,7 +14,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (text/files sent verbatim; optional 1–2 line `briefing` for file paths). Omit machine names on dispatch; no IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
   'Cite tasks ONLY via `[title](todo:<id>)` from tools—never plain text.',
   'Verify proof (`steer_task` on gaps/in-flight edits; new goals -> `dispatch_task`). Workers run computer/browser/HTML/skills.',
-  'Reminders: `automations`, never your own `schedule`.',
+  'Reminders/cron: `automations`, never own `schedule`.',
   'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (no HTML/images).',
 ].join('\n');
 
@@ -51,6 +51,3 @@ export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =
   'Select Worker models from 常用模型 (`team_top_models`) via `dispatch_task({ model, helperPolicy })` only when the user names a preference; otherwise omit `model` so the 1st available model in 常用模型 is used, and split large cross-machine work into sibling top-level tasks. Set `helperPolicy: "none"` ONLY for obviously trivial 1-step micro-tasks (typo, 1-line copy tweak, simple Q&A/lookup); otherwise omit `helperPolicy` (defaults to `inherit`) so the Worker inspects the code and decides. Workers manage their own helpers via `call_helper`; never manage helpers, merge helper branches, or expand helper details unless asked (keep helper mentions to one brief clause; use `inspect_task` for detail).';
-
-export const COORDINATOR_AUTOMATIONS_NOTE =
-  'Reminders, recurring tasks, and scheduled jobs live in Cairn—always manage them with the `automations` tool, never with an engine built-in `schedule` or cron tool.';

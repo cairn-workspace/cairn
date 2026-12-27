@@ -27,7 +27,7 @@ describe('Coordinator prompt size', () => {
 
   it('keeps the reminder rule in the protocol', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain(
-      'Reminders: `automations`, never your own `schedule`.',
+      'Reminders/cron: `automations`, never own `schedule`.',
     );
   });
 });
