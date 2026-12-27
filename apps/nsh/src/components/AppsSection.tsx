@@ -1,7 +1,7 @@
 import { ClippedText } from "../ui/clipped-text";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { fieldWidth, isPhone } from "../lib/phone";
-import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
+import { Clipboard, computed, openUrl, signal, Text, token, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../i18n";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry, type DirectoryCategory } from "../lib/mcp-directory";
@@ -288,15 +288,16 @@ export function GithubCodeSheet() {
 export function AppsSection() {
   const visibleCount = signal(PAGE_SIZE);
   const entry = () => settingsCache().apps;
-  const query = () => settingsQuery().trim();
-  const connected = () => {
+  const query = computed(() => settingsQuery().trim());
+  const connected = computed(() => {
     const q = query().toLowerCase();
     return connectedApps().filter((c) => !q || c.title.toLowerCase().includes(q));
-  };
-  const catalog = () =>
-    buildMcpDirectory(connectedApps(), { query: query(), category: appsCategory(), composio: composioToolkits() });
-  const browsing = () => query().length === 0 && appsCategory() === "all";
-  const sections = () => {
+  });
+  const catalog = computed(() =>
+    buildMcpDirectory(connectedApps(), { query: query(), category: appsCategory(), composio: composioToolkits() }),
+  );
+  const browsing = computed(() => query().length === 0 && appsCategory() === "all");
+  const sections = computed(() => {
     const all = catalog();
     const popular = all.slice(0, PREVIEW_COUNT);
     const shown = new Set(popular.map((a) => a.key));
@@ -307,8 +308,8 @@ export function AppsSection() {
         return { id: c as string, title: CATEGORY_LABELS[c], total: inCategory.length, apps: inCategory.slice(0, PREVIEW_COUNT) };
       }),
     ].filter((s) => s.apps.length > 0);
-  };
-  const results = () => catalog().slice(0, visibleCount());
+  });
+  const results = computed(() => catalog().slice(0, visibleCount()));
 
   return (
     <View testID="settings-apps-section" class="gap-5">
