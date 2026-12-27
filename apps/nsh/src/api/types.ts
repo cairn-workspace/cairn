@@ -322,6 +322,13 @@ export interface CairnContextUsage {
 
 export type CairnSkill = Partial<SkillRecord>;
 
+export interface CairnArchivedSkill {
+  id: string;
+  name: string;
+  description?: string | null;
+  archivedAt: number;
+}
+
 export interface CairnProvider {
   id?: string;
   providerId?: string;

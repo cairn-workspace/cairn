@@ -2,18 +2,21 @@ import { ClippedText } from "../ui/clipped-text";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
-import type { CairnSkill } from "../api/types";
+import type { CairnArchivedSkill, CairnSkill } from "../api/types";
 import { t } from "../i18n";
 import { isBootstrapPending } from "../lib/async-list-state";
 import { groupSkillsBySource } from "../lib/settings-presenters";
 import {
   addSkill,
+  archivedSkills,
   bootstrapData,
   browseProjectFolder,
   connectionState,
+  loadArchivedSkills,
   openGlobalInstructions,
   readSkill,
   removeSkill,
+  restoreSkill,
   settingsQuery,
   settingsSkillId,
   toggleSkill,
@@ -89,6 +92,42 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
   );
 }
 
+function ArchivedSkillRow(props: { skill: CairnArchivedSkill }) {
+  const restoring = signal(false);
+  const name = () => props.skill.name;
+  const description = () => (props.skill.description ?? "").trim();
+  const handleRestore = async () => {
+    if (restoring()) return;
+    restoring.set(true);
+    try {
+      await restoreSkill(props.skill.id);
+    } finally {
+      restoring.set(false);
+    }
+  };
+  return (
+    <View
+      testID={`archived-skill-row-${props.skill.id}`}
+      class="flex-row items-center gap-3 border-b-[0.5px] border-hairline py-2.5 last:border-b-0"
+    >
+      <View class="min-w-0 flex-1 gap-0.5 opacity-75">
+        <ClippedText class="text-[13px] font-medium text-foreground" text={name()} />
+        <If when={description().length > 0}>
+          <Text class="text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+            {description()}
+          </Text>
+        </If>
+      </View>
+      <MacButton
+        testID={`skill-restore-${props.skill.id}`}
+        label={restoring() ? t("skills.restoring") : t("skills.restore")}
+        disabled={restoring()}
+        onPress={() => void handleRestore()}
+      />
+    </View>
+  );
+}
+
 function ImportSkillSheet() {
   const source = signal("");
   const busy = signal(false);
@@ -151,7 +190,16 @@ export function SkillsSection() {
       (s) => !q || `${s.name ?? ""} ${s.description ?? ""}`.toLowerCase().includes(q),
     );
   };
+  const archived = () => {
+    const q = settingsQuery().trim().toLowerCase();
+    return archivedSkills().filter(
+      (s) => !q || `${s.name} ${s.description ?? ""}`.toLowerCase().includes(q),
+    );
+  };
   const groups = () => groupSkillsBySource(shown());
+  effect(() => {
+    if (bootstrapData()?.teamId) untracked(() => void loadArchivedSkills());
+  });
   const read = async (skill: CairnSkill) => {
     const text = await readSkill(skillKey(skill));
     if (text !== null) reading.set({ name: skill.name ?? "", text });
@@ -177,7 +225,7 @@ export function SkillsSection() {
           <SkeletonRows count={3} label={t("skills.loading")} />
         </View>
       </If>
-      <If when={shown().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+      <If when={shown().length === 0 && archived().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
         <Text class="py-10 text-center text-[13px] text-muted-foreground">
           {settingsQuery().trim() ? t("skills.emptyMatch") : t("skills.empty")}
         </Text>
@@ -194,6 +242,16 @@ export function SkillsSection() {
           </View>
         )}
       </Each>
+      <If when={archived().length > 0}>
+        <View testID="skills-archived-section">
+          <SectionHeader title={t("skills.archivedGroup")} detail={t("skills.countSuffix", { count: archived().length })} />
+          <SettingsGroup>
+            <Each of={archived()} key={(s) => s.id}>
+              {(s) => <ArchivedSkillRow skill={s()} />}
+            </Each>
+          </SettingsGroup>
+        </View>
+      </If>
       <ImportSkillSheet />
       <FormSheet
         testID="skill-reader"

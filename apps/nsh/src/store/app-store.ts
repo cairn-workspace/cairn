@@ -135,6 +135,7 @@ export {
   pairingCode,
   slackFormOpen,
   wechatLogin,
+  archivedSkills,
   globalInstructions,
 } from "./app-store/state";
 export {
@@ -315,6 +316,8 @@ export {
   removeSkill,
   addSkill,
   readSkill,
+  loadArchivedSkills,
+  restoreSkill,
   addSecret,
   changeSecretValue,
   removeSecret,

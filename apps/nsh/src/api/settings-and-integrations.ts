@@ -1,6 +1,7 @@
 import type { AutomationActivityResponse, TriggerSyncResult } from "../lib/automation-ledger";
 import { run } from "process";
 import type {
+  CairnArchivedSkill,
   CairnSchedule,
   ConnectAppInput,
   ConnectAppResult,
@@ -310,6 +311,18 @@ export async function fetchSkillText(host: HostConfig, teamId: string, skillId: 
     `/api/teams/${encodeURIComponent(teamId)}/skills/${encodeURIComponent(skillId)}/file`,
   );
   return reply.content;
+}
+
+export function fetchArchivedSkills(host: HostConfig, teamId: string): Promise<CairnArchivedSkill[]> {
+  return cairnFetch<CairnArchivedSkill[]>(host, `/api/teams/${encodeURIComponent(teamId)}/archived-skills`);
+}
+
+export function restoreArchivedSkill(host: HostConfig, teamId: string, skillId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/archived-skills/${encodeURIComponent(skillId)}/restore`,
+    { method: "POST" },
+  );
 }
 
 export async function reconnectApp(host: HostConfig, teamId: string, connectorId: string): Promise<string> {
