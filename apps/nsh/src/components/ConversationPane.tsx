@@ -854,7 +854,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
       }}
     >
-      <ConversationTopBar title={headerTitle} taskAccount={taskAccount} onCopyConversation={copyConversation} />
+      <ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />
 
       <TopBarScroll
         testID="conversation-scroll"

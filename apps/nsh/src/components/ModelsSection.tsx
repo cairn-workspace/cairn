@@ -61,7 +61,7 @@ import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountDisplayHosts, DetectedAccountImportRow, hostTitle, QuotaPending, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { accountDisplayHosts, AccountQuotaMetaRow, DetectedAccountImportRow, hasRemainingCachedQuota, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -284,7 +284,7 @@ function AccountRow(props: {
   onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
   const info = () => accountDisplay(props.account, props.vendor);
-  const trouble = () => accountTrouble(props.account);
+  const trouble = () => (props.account.state === "limited" && hasRemainingCachedQuota(quotas()) ? null : accountTrouble(props.account));
   const quotas = () => quotaLines(props.account);
   return (
     <ReorderableRow
@@ -387,19 +387,22 @@ function AccountRow(props: {
           ]}
         />
       </View>
-      <If when={quotas().length === 0}>
-        <QuotaPending accountId={props.account.id} />
-      </If>
       <Each of={quotas()} key={(q) => q.id}>
         {(q) => <QuotaRow line={q()} barWidth={72} />}
       </Each>
+      <AccountQuotaMetaRow
+        host={props.host}
+        vendor={props.vendor}
+        account={props.account}
+        quotas={quotas()}
+        supportsQuota={info().supportsQuota}
+      />
       <LimitResetRow host={props.host} vendor={props.vendor} account={props.account} name={info().primary} />
     </ReorderableRow>
   );
 }
 
 function AutomaticSwitching() {
-  const asking = signal(false);
   return (
     <If when={automaticSwitching() !== null}>
       <SettingsGroup>
@@ -410,40 +413,11 @@ function AutomaticSwitching() {
           <ToggleSwitch
             testID="auto-switch-toggle"
             accessibilityLabel={t("models.autoSwitchA11y")}
-            checked={Boolean(automaticSwitching()) || asking()}
-            onChange={(on) => {
-              if (on) asking.set(true);
-              else void setAutomaticSwitching(false);
-            }}
+            checked={Boolean(automaticSwitching())}
+            onChange={(on) => void setAutomaticSwitching(on)}
           />
         </SettingsRow>
       </SettingsGroup>
-      <FormSheet
-        testID="auto-switch-confirm-sheet"
-        open={asking()}
-        width={440}
-        closeOnBackdropPress
-        title={t("models.autoSwitchConfirmTitle")}
-        onClose={() => asking.set(false)}
-        actions={
-          <>
-            <SheetButton testID="auto-switch-cancel" label={t("models.autoSwitchCancel")} onPress={() => asking.set(false)} />
-            <SheetButton
-              testID="auto-switch-confirm"
-              label={t("models.autoSwitchEnable")}
-              primary
-              onPress={() => {
-                void setAutomaticSwitching(true);
-                asking.set(false);
-              }}
-            />
-          </>
-        }
-      >
-        <Text class="text-[13px] leading-[20px] text-muted-foreground">
-          {t("models.autoSwitchBody")}
-        </Text>
-      </FormSheet>
     </If>
   );
 }

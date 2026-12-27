@@ -46,6 +46,13 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "accountParts.removeDescriptionLocal": "Only removes it from {host}; you will need to sign in again to use it.",
   "accountParts.remove": "Remove",
   "accountParts.quotaLeft": "{left}%",
+  "accountParts.quotaUnchecked": "Not checked yet",
+  "accountParts.quotaRefresh": "Refresh",
+  "accountParts.quotaRefreshing": "Refreshing…",
+  "accountParts.quotaRefreshed": "Updated",
+  "accountParts.quotaRefreshFailed": "Could not refresh quota",
+  "accountParts.quotaRefreshRateLimited": "Rate limited; keeping cached quota",
+  "accountParts.quotaRefreshTimeout": "Quota lookup timed out; try again",
 
   "models.unselected": "Not selected",
   "models.defaultConflict": "Default model was updated elsewhere; showing the latest choice — please select again",

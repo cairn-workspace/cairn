@@ -55,7 +55,6 @@ import { PhoneBack, TopBar } from "../ui/top-bar";
 import { hostWindow } from "../ui/host-window";
 import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
-import { TaskAccountPopover } from "./TaskAccountControls";
 import { TraceReconnecting, traceText } from "./WorkTrace";
 
 interface ComposerAction {
@@ -380,7 +379,7 @@ function TaskStateButton(props: { todo: CairnTodo }) {
   );
 }
 
-export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState; onCopyConversation: () => void }) {
+export function ConversationTopBar(props: { title: () => string; onCopyConversation: () => void }) {
   if (isPhone) {
     const back = PhoneBack();
     return (
@@ -397,9 +396,6 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
         <View class="min-w-0 flex-1 flex-row items-center justify-center px-2">
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
         </View>
-        <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
-          <TaskAccountPopover state={props.taskAccount} />
-        </If>
         <If when={activeView().kind === "worker" && currentTodo()}>
           <WorkerHelpersMenu />
         </If>
@@ -464,9 +460,6 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
           </If>
         </View>
         <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-          <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
-            <TaskAccountPopover state={props.taskAccount} />
-          </If>
           <If when={activeView().kind === "worker" && currentTodo()}>
             <WorkerHelpersMenu />
           </If>
