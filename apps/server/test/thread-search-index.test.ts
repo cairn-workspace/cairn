@@ -4,10 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, chief as chiefTable, chiefThread, project, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import {
-  buildCoordinatorMcpTools,
-  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { findThread, readThread } from '../src/services/coordinator/thread-search-index.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
@@ -319,9 +316,6 @@ describe('thread-search-index find_thread and read_thread', () => {
       sessionId: 'sess-mcp-test',
       attachmentsDir: h.s.dataDir,
     });
-
-    expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('find_thread')).toBe(true);
-    expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('read_thread')).toBe(true);
 
     const findTool = tools.find((entry) => entry.name === 'find_thread');
     const readTool = tools.find((entry) => entry.name === 'read_thread');

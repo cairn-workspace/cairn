@@ -1,0 +1,182 @@
+import { t } from "../../i18n";
+import type { QuestionAnswer, SettledQuestion } from "../../lib/pending-question";
+import { showToast } from "../../lib/toast";
+import { enqueueOptimisticMutation } from "./mutation-outbox";
+import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
+import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
+import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
+import type { HostConfig } from "../../api/types";
+import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, currentTodo, currentConversationId, errorText, withHost, settledQuestions } from "./state";
+import { closeTaskTabByTodoId } from "./panels";
+import { loadCurrentMessages } from "./session-messages";
+import { refreshBootstrapQuiet, selectView } from "./sessions";
+
+function restoreTodo(todoId: string, title: string) {
+  const host = hostConfig();
+  if (!host) return;
+  enqueueOptimisticMutation(host, { kind: "unarchive-todo", todoId });
+  showToast(t("storeSessions.restored", { title }), { tone: "ok" });
+}
+
+export async function runTodoAction(
+  todoId: string,
+  action: "archive" | "stop-and-done" | "delete",
+) {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    if (action === "archive") {
+      const title = activeTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
+      enqueueOptimisticMutation(host, { kind: "archive-todo", todoId });
+      closeTaskTabByTodoId(todoId, { recordClosed: false });
+      const v = activeView();
+      if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
+      showToast(t("storeSessions.archived", { title }), { tone: "ok", action: { label: t("storeProjSet.undo"), testID: "task-archive-undo", onPress: () => restoreTodo(todoId, title) } });
+      return;
+    } else if (action === "stop-and-done") {
+      await stopAndDoneTodo(host, todoId);
+    } else if (action === "delete") {
+      await deleteTodo(host, todoId);
+      closeTaskTabByTodoId(todoId, { recordClosed: false });
+      const v = activeView();
+      if (v.kind === "worker" && v.todoId === todoId) {
+        selectView({ kind: "coordinator" });
+      }
+    }
+    await refreshBootstrapQuiet();
+  } catch (err) {
+    showToast(t("storeSessions.actionFailed", { message: errorText(err) }));
+  }
+}
+
+export async function stopActiveRun() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  const v = activeView();
+  try {
+    if (v.kind === "worker") {
+      const sid = currentTodo()?.oarSessionId;
+      if (sid) {
+        await stopOarSession(host, sid);
+        await loadCurrentMessages();
+        return;
+      }
+    }
+    const tid = currentConversationId();
+    if (tid && v.kind !== "worker") {
+      await stopChiefThread(host, teamId, tid);
+      activeRun.set(null);
+      liveStreamText.set("");
+      liveStreamThinking.set(false);
+      liveActivity.set("");
+    }
+  } catch (err) {
+    showToast(t("storeOar.stopFailed", { message: errorText(err) }));
+  }
+}
+
+export async function retryActiveChief() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const tid = currentConversationId();
+  if (!host || !teamId || !tid || activeView().kind === "worker") return;
+  try {
+    await retryChiefThread(host, teamId, tid);
+  } catch (err) {
+    showToast(t("storeSessions.retryFailed", { message: errorText(err) }));
+  }
+}
+
+async function settleQuestion(
+  requestId: string,
+  settled: SettledQuestion,
+  failure: string,
+  send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>,
+) {
+  const threadId = currentConversationId();
+  if (!threadId) return;
+  settledQuestions.set(new Map(settledQuestions()).set(requestId, settled));
+  const sent = await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  if (!sent) {
+    const left = new Map(settledQuestions());
+    left.delete(requestId);
+    settledQuestions.set(left);
+  }
+  await loadCurrentMessages();
+}
+
+export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
+  return settleQuestion(requestId, { answers }, t("storeSessions.submitFailed"), (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+}
+
+export function dismissQuestion(requestId: string) {
+  return settleQuestion(requestId, "dismissed", t("storeSessions.skipQuestionFailed"), (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+}
+
+export async function saveSecret(requestId: string, value: string): Promise<{ rejected: boolean; reason: string } | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { rejected: false, reason: t("storeSessions.notConnected") };
+  try {
+    const answered = await answerSecretRequest(host, teamId, { decision: "save", requestId, value });
+    if (answered.outcome === "rejected") return { rejected: true, reason: answered.error };
+  } catch (err) {
+    return { rejected: false, reason: errorText(err) };
+  }
+  await loadCurrentMessages();
+  return null;
+}
+
+export async function declineSecret(requestId: string) {
+  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
+  await loadCurrentMessages();
+}
+
+export async function linkCode(requestId: string, repository: Extract<CodeRequestAnswer, { decision: "link" }>["repository"]): Promise<string | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return t("storeSessions.notConnected");
+  try {
+    await answerCodeRequest(host, teamId, { decision: "link", requestId, repository });
+  } catch (err) {
+    return errorText(err);
+  }
+  await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
+  return null;
+}
+
+export async function declineCode(requestId: string) {
+  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerCodeRequest(host, teamId, { decision: "cancel", requestId }));
+  await loadCurrentMessages();
+}
+
+export async function approveCreateProject(
+  requestId: string,
+  name: string,
+  repository?: Extract<ProjectCreateAnswer, { decision: "create" }>["repository"],
+): Promise<string | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return t("storeSessions.notConnected");
+  try {
+    await answerProjectCreateRequest(host, teamId, {
+      decision: "create",
+      requestId,
+      name,
+      ...(repository !== undefined ? { repository } : {}),
+    });
+  } catch (err) {
+    return errorText(err);
+  }
+  await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
+  return null;
+}
+
+export async function declineCreateProject(requestId: string) {
+  await withHost(t("storeSessions.skipFailed"), (host, teamId) =>
+    answerProjectCreateRequest(host, teamId, { decision: "cancel", requestId }),
+  );
+  await loadCurrentMessages();
+}
+

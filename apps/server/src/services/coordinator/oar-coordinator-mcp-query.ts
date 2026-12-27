@@ -352,7 +352,6 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
 export function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
     name: TOOL_NAMES.searchHistory,
-    alwaysLoad: true,
     description:
       'Search what the owner and you said earlier in this team\'s Coordinator chats, newest and best match first. Use it when the owner refers to something said before ("我之前跟你说的…", "like I told you") that is not in the conversation you can see. Returns short quotes with their time; if nothing matches, say you have no record and do not guess.',
     inputSchema: {
@@ -714,7 +713,7 @@ export async function handleAutomations(
 }
 export async function handleAskUser(
   deps: CoordinatorMcpDeps,
-  runtime: CoordinatorQueryRuntime,
+  runtime: Pick<CoordinatorQueryRuntime, 'dispatchDeps'>,
   args: Record<string, unknown>,
 ) {
   const questions = parseWith(
@@ -877,7 +876,6 @@ export async function handleUpdateProject(deps: CoordinatorMcpDeps, args: Record
 export function cairnDocsSearchTool(): HostToolDefinition {
   return {
     name: TOOL_NAMES.cairnDocsSearch,
-    alwaysLoad: false,
     description:
       'Search Cairn documentation (docs/, site/src/content/docs/, and site/public/llms.txt) for installation, configuration, mobile setup, and architecture details. Returns ranked sections with file paths and public https://cairne.org/ URLs.',
     inputSchema: {

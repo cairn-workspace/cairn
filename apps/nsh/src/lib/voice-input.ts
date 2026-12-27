@@ -1,4 +1,4 @@
-import { platform, signal, untracked } from "nsh";
+import { platform, signal, Storage, untracked } from "nsh";
 import { insertContentAt, type RichEditorSession, type RichNodeJSON, setTextSelection } from "nsh/base";
 import { Microphone } from "cairn/native";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
@@ -8,6 +8,8 @@ import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionRespo
 import { deviceName } from "./format";
 import { type I18nKey, t } from "../i18n";
 import { isNoCapableRunnerError } from "./request-error";
+import { probeMicCapability } from "../mobile/phone-voice-bridge";
+import { STORAGE_KEYS } from "./storage-keys";
 import { updateVoicePrefs, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
 import { voiceVocabState } from "./voice-vocab";
 
@@ -166,6 +168,7 @@ export function createVoiceInput(input: {
   let session: SpeechSession | null = null;
   let runnerSocket: TranscribeSocketLike | null = null;
   let runnerActive = false;
+  let mockActive = false;
   let runnerToken = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let waveTimer: ReturnType<typeof setInterval> | undefined;
@@ -241,6 +244,7 @@ export function createVoiceInput(input: {
     session = null;
     runnerSocket = null;
     runnerActive = false;
+    mockActive = false;
     runnerToken += 1;
     clearInterval(ticking);
     ticking = undefined;
@@ -415,8 +419,8 @@ export function createVoiceInput(input: {
     if (session || runnerActive) return;
     talking = options ?? null;
     if (talking && echoFree) Microphone.keep(talking.saidMs);
-    if (!Microphone.present()) return input.onProblem(voiceProblem("audio-capture"));
-    if (!Microphone.allowed()) return input.onProblem(voiceProblem("not-allowed"));
+    const micProbe = probeMicCapability();
+    if (!micProbe.canCapture) return input.onProblem(voiceProblem(micProbe.reason ?? "audio-capture"));
     begin();
   };
 
@@ -433,6 +437,10 @@ export function createVoiceInput(input: {
 
   const finish = () => {
     if (untracked(phase) === "finishing") return;
+    if (mockActive) {
+      close(true);
+      return;
+    }
     if (runnerActive) {
       phase.set("finishing");
       clearInterval(ticking);
@@ -452,7 +460,7 @@ export function createVoiceInput(input: {
   };
 
   const finishAndSend = (onSend: () => void) => {
-    if (!session && !runnerActive) {
+    if (!session && !runnerActive && !mockActive) {
       onSend();
       return;
     }
@@ -462,6 +470,10 @@ export function createVoiceInput(input: {
 
   const leave = () => {
     pendingSendAfterEnd = null;
+    if (mockActive) {
+      close(false);
+      return;
+    }
     if (runnerActive) {
       const sock = runnerSocket;
       close(false);
@@ -475,7 +487,7 @@ export function createVoiceInput(input: {
   };
 
   const cancel = () => {
-    if (!session && !runnerActive) return;
+    if (!session && !runnerActive && !mockActive) return;
     lastVoiceText = null;
     restoreBefore();
     leave();
@@ -487,6 +499,20 @@ export function createVoiceInput(input: {
     return captured;
   };
 
+  void Storage.getItem(STORAGE_KEYS.VOICE_MOCK_TRANSCRIPT)
+    .then((raw) => {
+      if (!raw || session || runnerActive || mockActive) return;
+      mockActive = true;
+      captureSpan();
+      write(raw);
+      partialStable.set(raw);
+      partialTentative.set("");
+      seconds.set(4);
+      phase.set("listening");
+      input.editor.setEditable(false);
+    })
+    .catch(() => undefined);
+
   return {
     phase,
     seconds,
@@ -496,7 +522,7 @@ export function createVoiceInput(input: {
     fallback,
     partialStable,
     partialTentative,
-    available: () => systemAvailable() || modelInUse() !== null,
+    available: () => systemAvailable() || modelInUse() !== null || mockActive,
     active: () => phase() !== "off",
     start: (options?: TalkingOptions) => start(options),
     finish,
@@ -510,7 +536,7 @@ export function createVoiceInput(input: {
     mute: (muted: boolean) => Microphone.mute(muted),
     hangUp,
     dismissFallback: () => fallback.set(null),
-    toggle: () => (session || runnerActive ? finish() : start()),
+    toggle: () => (session || runnerActive || mockActive ? finish() : start()),
   };
 }
 

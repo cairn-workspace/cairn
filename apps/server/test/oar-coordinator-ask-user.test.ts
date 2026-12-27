@@ -14,7 +14,6 @@ import {
 } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   buildCoordinatorMcpTools,
-  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   type CoordinatorMcpDeps,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
@@ -69,9 +68,8 @@ function askUserTool(overrides: Partial<CoordinatorMcpDeps> = {}) {
 }
 
 describe('Coordinator MCP ask_user tool', () => {
-  test('is registered in core and alwaysLoad Coordinator tool sets with alwaysLoad: true', () => {
+  test('is registered in the core Coordinator tool set and always loaded', () => {
     expect(COORDINATOR_CORE_TOOL_NAMES).toContain('ask_user');
-    expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('ask_user')).toBe(true);
     const tool = askUserTool();
     expect(tool.alwaysLoad).toBe(true);
   });

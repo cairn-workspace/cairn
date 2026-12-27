@@ -1,7 +1,6 @@
 import {
   buildBigramMatchQuery,
   buildTrigramMatchQuery,
-  extractCompoundIdentifiers,
   extractQueryEntityTokens,
   extractSearchQueryTokens,
   stemEnglishWord,
@@ -13,7 +12,6 @@ import type BetterSqlite3 from 'better-sqlite3';
 export {
   buildBigramMatchQuery,
   buildTrigramMatchQuery,
-  extractCompoundIdentifiers,
   extractQueryEntityTokens,
   extractSearchQueryTokens,
   stemEnglishWord,

@@ -1,3 +1,4 @@
+import type { OarEntryGroupState } from "../lib/message-grouping";
 import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
@@ -268,16 +269,18 @@ export function OarRecordRow(props: {
   isCoordinator?: boolean;
   coordinatorOrigin?: TaskOrigin | null;
   isFirstOrigin?: boolean;
+  groupState?: OarEntryGroupState;
 }) {
   const it = () => props.item;
-  const isCoord = () => it().kind === "user" && Boolean(props.isCoordinator);
+  const isCoord = () => it().kind === "user" && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
+  const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord()
       ? {
           label: traceText().fromConversation(
             props.coordinatorOrigin?.title ?? coordinatorFallbackTitle(traceLocale()),
           ),
-          testID: props.isFirstOrigin ? "task-origin-link" : "coordinator-message-origin",
+          testID: isFirstOrigin() ? "task-origin-link" : "coordinator-message-origin",
           onPress: props.coordinatorOrigin
             ? () => selectView(props.coordinatorOrigin!.view)
             : undefined,
@@ -292,9 +295,9 @@ export function OarRecordRow(props: {
           at={it().at}
           findKey={it().key}
           origin={coordOrigin()}
-          groupedPrev={props.groupedPrev}
-          groupedNext={props.groupedNext}
-          hideFooter={props.hideFooter && !isCoord()}
+          groupedPrev={props.groupState ? props.groupState.groupedPrev : props.groupedPrev}
+          groupedNext={props.groupState ? props.groupState.groupedNext : props.groupedNext}
+          hideFooter={(props.groupState ? props.groupState.groupedNext : props.hideFooter) && !isCoord()}
         />
       </If>
 

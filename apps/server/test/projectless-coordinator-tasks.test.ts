@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { notification, project, todo } from '../src/db/schema.js';
-import { COORDINATOR_ALWAYS_LOAD_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
@@ -131,8 +130,4 @@ test('a task that names no project stays out of the projects the team already ha
   expect(started?.projectId).toBeNull();
   expect(saved.projectId).toBeNull();
   expect(named?.projectId).toBe('p-shop');
-});
-
-test('the Coordinator sees create_project without searching for it', () => {
-  expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('create_project')).toBe(true);
 });

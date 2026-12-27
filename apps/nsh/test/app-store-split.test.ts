@@ -5,6 +5,10 @@ import * as modelsStore from "../src/store/app-store/models";
 import * as oarStreamsStore from "../src/store/app-store/oar-streams";
 import * as panelsStore from "../src/store/app-store/panels";
 import * as projectsStore from "../src/store/app-store/projects";
+import * as hostConnectionStore from "../src/store/app-store/host-connection";
+import * as sessionActionsStore from "../src/store/app-store/session-actions";
+import * as sessionAttachmentsStore from "../src/store/app-store/session-attachments";
+import * as sessionMessagesStore from "../src/store/app-store/session-messages";
 import * as sessionsStore from "../src/store/app-store/sessions";
 import * as settingsStore from "../src/store/app-store/settings";
 import * as stateStore from "../src/store/app-store/state";
@@ -32,6 +36,10 @@ test("app-store facade re-exports the exact same signal and action instances fro
   expect(appStore.selectView).toBe(sessionsStore.selectView);
   expect(appStore.submitMessage).toBe(sessionsStore.submitMessage);
   expect(appStore.refreshBootstrapQuiet).toBe(sessionsStore.refreshBootstrapQuiet);
+  expect(appStore.runTodoAction).toBe(sessionActionsStore.runTodoAction);
+  expect(appStore.pickAndUploadFiles).toBe(sessionAttachmentsStore.pickAndUploadFiles);
+  expect(appStore.submitMessage).toBe(sessionMessagesStore.submitMessage);
+  expect(appStore.connectAndBootstrap).toBe(hostConnectionStore.connectAndBootstrap);
 });
 
 test("app-store preserves public signals, computed values, and domain actions", () => {

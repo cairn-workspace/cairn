@@ -119,27 +119,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.attachment,
 ] as const;
 
-export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'ask_user',
-  'request_secret',
-  'request_project_code',
-  'dispatch_task',
-  'steer_task',
-  'ship_task',
-  'stop_task',
-  'inspect_task',
-  'list_tasks',
-  'search_history',
-  'find_thread',
-  'read_thread',
-  'memory_search',
-  'memory_write',
-  'automations',
-  'read_attachment',
-  TOOL_NAMES.createProject,
-  TOOL_NAMES.getRuntimeInfo,
-]);
-
 export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
   return [...COORDINATOR_CORE_TOOL_NAMES];
 }
@@ -147,6 +126,9 @@ export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
 /**
  * Build the Coordinator core MCP tool definitions plus the machine tools reported by runners.
  */
+const MERGE_REQUEST_QUOTE_DESCRIPTION =
+  'Only when the owner asked in this turn to merge this task once it is done: those words, copied exactly (e.g. "做完直接合并"). The task keeps the request, and ship_task then merges without asking again.';
+
 export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   const dispatchRuntime = createCoordinatorDispatchRuntime(deps);
   const queryRuntime = createCoordinatorQueryRuntime(deps, dispatchRuntime.dispatchDeps);
@@ -221,6 +203,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               'Default true. Pass false only when the owner asks to record the task for later without running it now (e.g. "先记下来，先别开始"): the task is saved under Up next with no Worker. Start it later with dispatch_task and its todoId.',
           },
           ...DISPATCH_SCOPE_TOOL_PROPERTIES,
+          mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
         },
         required: [],
@@ -240,8 +223,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           text: {
             type: 'string',
             description:
-              'Instruction or owner follow-up text. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
+              'Coordinator note or factual clues for the Worker. When the owner sent message(s) in this turn (or via ownerMessageIds), the server forwards the owner’s words verbatim and labels this text separately as the Coordinator’s note. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
           },
+          ownerMessageIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
+          },
+          mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
         },
         required: ['text'],
@@ -252,11 +242,16 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.shipTask,
       description:
-        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). Use this whenever the owner asks to merge/ship a completed task.',
+        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). It merges at once when ownerQuote matches the owner in this turn, or when the merge request recorded on the task still stands; otherwise it shows the owner the merge card.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
+          ownerQuote: {
+            type: 'string',
+            description:
+              'The owner\'s own words from this turn that ask for this merge, copied exactly (e.g. "合并 #12"). Leave it out when the owner did not ask in this turn.',
+          },
         },
         required: ['sessionId'],
         additionalProperties: false,
@@ -567,12 +562,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   });
 
-  const tieredCore = coreTools.map((tool) => ({
-    ...tool,
-    alwaysLoad: COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has(tool.name),
-  }));
-  return [
-    ...tieredCore,
+  const builtInTools = [
+    ...coreTools,
     ...coordinatorActionTools(deps),
     ...coordinatorWakeTools(deps),
     searchHistoryTool(deps),
@@ -580,8 +571,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     findThreadTool(deps),
     readThreadTool(deps),
     ...buildAgentSettingsControlPlaneTools(deps),
-    ...connectorTools,
-  ]
+  ].map((tool) => ({ ...tool, alwaysLoad: true }));
+  return [...builtInTools, ...connectorTools]
     .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
     .map((tool) =>
       tool.name === 'dispatch_task'

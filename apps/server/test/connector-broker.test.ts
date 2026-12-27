@@ -11,7 +11,6 @@ import { HttpError } from '../src/lib/errors.js';
 import { answerProposal, dispatchActionWakes } from '../src/services/actions/action-proposals.js';
 import * as broker from '../src/services/integrations/connector-broker.js';
 import {
-  assertBrokerUrlSafe,
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
   connectorToolDefsForTeam,
@@ -22,7 +21,10 @@ import {
   OFFICIAL_SAAS_MCP_ENDPOINTS,
   sanitizeBrokerText,
 } from '../src/services/integrations/connector-broker.js';
-import { createBrokerFetch } from '../src/services/integrations/connector-url-safety.js';
+import {
+  assertBrokerUrlSafe,
+  createBrokerFetch,
+} from '../src/services/integrations/connector-url-safety.js';
 import {
   mcpConnectorDepsOf,
   newMcpOAuthState,

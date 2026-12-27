@@ -48,7 +48,7 @@ test('the criterion states each rule and stays within its prompt budget', () => 
     'Saving nothing is a normal result',
   ])
     expect(MEMORY_WRITE_CRITERION).toContain(rule);
-  expect(MEMORY_WRITE_CRITERION.length).toBeLessThanOrEqual(500);
+  expect(MEMORY_WRITE_CRITERION.length).toBeLessThanOrEqual(600);
 });
 
 test('memory_write warns on every runtime path that topic files are not auto-loaded', () => {
@@ -74,4 +74,9 @@ test('Coordinator and worker memory tools share one two-tool SSOT contract and t
   expect(description).toContain('2,000 字');
   expect(description).toContain('先合并或删掉旧条目');
   expect(description).toContain('memory_search');
+});
+
+test('preferences and decisions are saved only when stated by the owner, never inferred from a single choice', () => {
+  expect(MEMORY_WRITE_CRITERION).toContain('only when the owner stated it');
+  expect(MEMORY_WRITE_CRITERION).toContain('never infer one from a single choice');
 });

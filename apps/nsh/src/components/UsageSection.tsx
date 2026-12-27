@@ -566,7 +566,7 @@ export function UsageSection() {
             </Text>
           </If>
         </View>
-        <AppScroll fadeEdges style={{ height: 300 }}>
+        <AppScroll fadeEdges style={isPhone ? undefined : { height: 300 }}>
           <If when={firstLoad()}>
             <SkeletonRows label={t("usage.loading")} />
           </If>

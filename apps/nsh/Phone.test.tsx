@@ -1,10 +1,11 @@
 import { type App, expect, open, test } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { NETWORK, SIGNED_IN, SITUATIONS } from "./feature-map/world";
 
-async function phone(extra: { signedOut?: boolean } = {}): Promise<App> {
+async function phone(extra: { signedOut?: boolean; dark?: boolean } = {}): Promise<App> {
   const app = await open("./App.tsx", {
     platform: "ios",
-    storage: extra.signedOut ? {} : SIGNED_IN,
+    storage: extra.signedOut ? {} : extra.dark ? { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" } : SIGNED_IN,
     network: extra.signedOut ? { ...NETWORK, "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } } } : NETWORK,
     modules: extra.signedOut ? { os: { homedir: () => "/nobody" } } : undefined,
   });
@@ -17,6 +18,54 @@ test("a phone starts on one full-width list, not the desktop's columns", async (
   expect(app.count("phone-home")).toBe(1);
   expect(app.count("sidebar")).toBe(0);
   expect(app.count("conversation-pane")).toBe(0);
+});
+
+test("left workspace drawer slides over in dark mode with brand header, active card, folder tree, and HIG touch targets", async () => {
+  const app = await phone({ dark: true });
+  const triggerLayout = app.layout("phone-drawer-btn")!;
+  expect(triggerLayout.width).toBeGreaterThanOrEqual(44);
+  expect(triggerLayout.height).toBeGreaterThanOrEqual(44);
+  expect(app.count("phone-drawer")).toBe(0);
+
+  await app.press("phone-drawer-btn");
+  await app.waitFor("phone-drawer");
+  await app.waitFor("phone-drawer-active-card");
+  await app.waitFor("phone-drawer-all-threads");
+  await app.waitFor("phone-drawer-new-folder");
+  await app.waitFor("phone-drawer-backdrop");
+  await app.waitFor("open-settings-btn");
+
+  const drawerLayout = app.layout("phone-drawer")!;
+  const backdropLayout = app.layout("phone-drawer-backdrop")!;
+  expect(drawerLayout.x).toBe(0);
+  expect(drawerLayout.width).toBeLessThanOrEqual(340);
+  expect(drawerLayout.width).toBeGreaterThan(200);
+  expect(backdropLayout.x).toBeGreaterThanOrEqual(drawerLayout.width - 1);
+  expect(backdropLayout.width).toBeGreaterThan(40);
+
+  for (const id of [
+    "phone-drawer-active-card",
+    "phone-drawer-all-threads",
+    "phone-drawer-new-folder",
+    "open-settings-btn",
+  ]) {
+    const box = app.layout(id)!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await app.wait(150);
+  await app.screenshot("dist/nsh-screenshots/01-phone-drawer-dark.png").catch(() => undefined);
+
+  await app.press("phone-drawer-backdrop");
+  await app.waitUntil(() => app.count("phone-drawer") === 0);
+  await app.wait(150);
+  await app.screenshot("dist/nsh-screenshots/02-phone-home-dark.png").catch(() => undefined);
+
+  await app.press("phone-drawer-btn");
+  await app.waitFor("phone-drawer-project-p3");
+  await app.press("phone-drawer-project-p3");
+  await app.waitFor("conversation-pane");
+  await app.waitUntil(() => app.count("phone-drawer") === 0);
 });
 
 test("a project opens its conversation as a page and back returns to the list", async () => {
@@ -63,17 +112,29 @@ test("the model picker opens as a sheet", async () => {
   await app.waitFor("model-picker-browser");
 });
 
-test("settings open as a list and each section as its own page", async () => {
+test("settings open as a sheet and each section as its own page", async () => {
   const app = await phone();
+  await app.press("phone-drawer-btn");
+  await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.waitFor("phone-settings");
-  for (const id of ["general", "projects", "usage", "models", "machines", "voice", "automations", "skills", "git", "apps", "web-search", "im", "remote", "secrets"]) {
+  for (const id of ["general", "projects", "usage", "models", "machines", "skills", "apps"]) {
+    await app.press(`settings-nav-${id}`);
+    await app.waitFor(`phone-settings-${id}`);
+    await app.press("phone-back");
+    await app.waitUntil(() => app.count(`phone-settings-${id}`) === 0);
+  }
+  await app.press("settings-nav-advanced");
+  await app.waitFor("phone-settings-advanced");
+  for (const id of ["voice", "automations", "git", "web-search", "im", "remote", "secrets"]) {
     await app.press(`settings-nav-${id}`);
     await app.waitFor(`phone-settings-${id}`);
     await app.press("phone-back");
     await app.waitUntil(() => app.count(`phone-settings-${id}`) === 0);
   }
   await app.press("phone-back");
+  await app.waitUntil(() => app.count("phone-settings-advanced") === 0);
+  await app.press("phone-settings-done");
   await app.waitUntil(() => app.count("phone-settings") === 0);
 });
 
@@ -118,6 +179,8 @@ test("a server that stops answering still says so on the home list", async () =>
 
 test("onboarding on a phone keeps to the steps a phone has", async () => {
   const app = await phone();
+  await app.press("phone-drawer-btn");
+  await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.press("settings-nav-general");
   await app.waitFor("reopen-onboarding-btn");
@@ -135,6 +198,8 @@ test("onboarding on a phone keeps to the steps a phone has", async () => {
 
 test("signing out and in again starts on the home list", async () => {
   const app = await phone();
+  await app.press("phone-drawer-btn");
+  await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
   await app.press("settings-nav-general");
   await app.waitFor("text:退出");
@@ -146,4 +211,40 @@ test("signing out and in again starts on the home list", async () => {
   await app.press("pairing-confirm");
   await app.waitFor("phone-home");
   expect(app.count("phone-settings")).toBe(0);
+});
+
+test("the phone home shows the 3-segment capsule dock and switches Chat, Tasks, and Make tabs", async () => {
+  const app = await phone({ dark: true });
+  await app.waitFor("phone-tab-dock");
+  expect(app.count("phone-tab-chat")).toBe(1);
+  expect(app.count("phone-tab-tasks")).toBe(1);
+  expect(app.count("phone-tab-make")).toBe(1);
+  expect(app.count("phone-ask")).toBe(1);
+  const chatBox = app.layout("phone-tab-chat")!;
+  const tasksBox = app.layout("phone-tab-tasks")!;
+  const makeBox = app.layout("phone-tab-make")!;
+  const composeBox = app.layout("phone-ask")!;
+  expect(chatBox.height >= 44).toBe(true);
+  expect(tasksBox.height >= 44).toBe(true);
+  expect(makeBox.height >= 44).toBe(true);
+  expect(composeBox.width >= 50 && composeBox.height >= 50).toBe(true);
+  expect(app.count("phone-tab-view-chat")).toBe(1);
+  await app.screenshot("dist/nsh-screenshots/01-ios-pr1-chat-dark.png").catch(() => undefined);
+
+  await app.press("phone-tab-tasks");
+  await app.waitFor("phone-tab-view-tasks");
+  await app.screenshot("dist/nsh-screenshots/02-ios-pr1-tasks-dark.png").catch(() => undefined);
+
+  await app.press("phone-tab-make");
+  await app.waitFor("phone-tab-view-make");
+  await app.screenshot("dist/nsh-screenshots/03-ios-pr1-make-dark.png").catch(() => undefined);
+
+  await app.press("phone-tab-chat");
+  await app.waitFor("phone-tab-view-chat");
+
+  await app.press("phone-ask");
+  await app.waitFor("conversation-pane");
+  expect(app.count("phone-tab-dock")).toBe(0);
+  await app.press("phone-back");
+  await app.waitFor("phone-tab-dock");
 });

@@ -76,6 +76,7 @@ export const TAKEOVER_COLORS = {
   dark: { ink: [244, 244, 245], paper: [24, 24, 27], pill: [44, 44, 46], resting: [190, 190, 194], restingOnInk: [74, 74, 78] },
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
+export const PHONE_VOICE_PRIMARY_BG = "#18a5ff";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
 export const MOBILE_BEZEL_COLORS = {
   chassisTop: "#52535a",
@@ -220,3 +221,37 @@ export const THEME_PREVIEW_LOOKS = {
   light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
   dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
 } as const;
+export const PHONE_HIG_DARK = {
+  canvas: "#000000",
+  card: "#1C1C1E",
+  elevated: "#2C2C2E",
+  grabber: "#5A5A5E",
+  hairline: "rgba(255,255,255,0.12)",
+} as const;
+
+export const PHONE_TAB_DOCK_COLORS = {
+  light: {
+    canvas: "#ffffff",
+    dockBg: "#f3f2f1f2",
+    dockBorder: "#00000014",
+    activePillBg: "#ffffff",
+    activePillBorder: "#00000010",
+    composeBg: "#f3f2f1f2",
+    composeBorder: "#00000014",
+  },
+  dark: {
+    canvas: "#000000",
+    dockBg: "#1C1C1E",
+    dockBorder: "#ffffff18",
+    activePillBg: "#2C2C2E",
+    activePillBorder: "#ffffff1a",
+    composeBg: "#1C1C1E",
+    composeBorder: "#ffffff18",
+  },
+} as const;
+
+export const phoneTabDockPalette = () =>
+  PHONE_TAB_DOCK_COLORS[colorScheme() === "dark" ? "dark" : "light"];
+
+export const phoneCanvasStyle = (): ViewStyle =>
+  isPhone && colorScheme() === "dark" ? { backgroundColor: PHONE_TAB_DOCK_COLORS.dark.canvas } : {};

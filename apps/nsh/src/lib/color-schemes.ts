@@ -73,16 +73,26 @@ export const COLOR_SCHEMES: { id: ColorSchemeId; label: string; swatch: string; 
   },
 ];
 
+const PHONE_DARK_OVERRIDES: Record<string, string> = {
+  background: "#080808",
+  panel: "#080808",
+  card: "#181818",
+  sidebar: "#080808",
+  "sidebar-tint": "#080808eb",
+  "bubble-assistant": "#181818",
+};
+
 export function colorSchemeTheme(id: ColorSchemeId, os = platform.os): Theme {
   const scheme = COLOR_SCHEMES.find((s) => s.id === id) ?? COLOR_SCHEMES[0]!;
   const vars = (baseTheme as Theme).cssVars;
   const themeVars = os === "windows" ? { ...vars.theme, "font-sans": WINDOWS_FONT_SANS } : vars.theme;
+  const phoneDark = os === "ios" || os === "android" ? PHONE_DARK_OVERRIDES : {};
   return {
     cssVars: {
       ...vars,
       ...(themeVars ? { theme: themeVars } : {}),
       light: { ...vars.light, ...scheme.overrides.light },
-      dark: { ...vars.dark, ...scheme.overrides.dark },
+      dark: { ...vars.dark, ...phoneDark, ...scheme.overrides.dark },
     },
   };
 }

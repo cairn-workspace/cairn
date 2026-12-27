@@ -130,6 +130,7 @@ export const todo = sqliteTable(
       .default(sql`'[]'`),
     request: json<TaskRequest | null>('request'),
     app: json<TaskApp | null>('app'),
+    mergeRequestMessageId: text('mergeRequestMessageId'),
   },
   (t) => [
     index('todo_phase_idx').on(t.phase),

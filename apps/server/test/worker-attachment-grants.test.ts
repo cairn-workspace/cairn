@@ -917,7 +917,9 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     });
 
     const secondInput = events.filter((ev) => ev.type === 'oar.worker.input').at(-1);
-    expect(String(secondInput?.text ?? '')).toBe('同一轮追问，不带新图');
+    expect(String(secondInput?.text ?? '')).not.toContain(firstKey);
+    expect(String(secondInput?.text ?? '')).toContain('先修第一处');
+    expect(String(secondInput?.text ?? '')).toContain('同一轮追问，不带新图');
 
     const steerWithNew = coordinatorTool(s, 'steer_task', {
       threadId,

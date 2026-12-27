@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, windowSize } from "nsh";
 import { t } from "../i18n";
 import { NavPage, NavStack } from "nsh/base";
 import { AccountLoginSheet } from "../components/AccountLoginSheet";
@@ -7,11 +7,19 @@ import { ConversationPane } from "../components/ConversationPane";
 import { RightTabBody } from "../components/RightPanel";
 import { ConnectSheets } from "../components/ConnectSheets";
 import { withLatinSpaces } from "../lib/task-standing";
-import { rightTabs } from "../store/app-store";
+import { closePhoneDrawer, openPhoneDrawer, phoneDrawerOpen, rightTabs, settingsOpen } from "../store/app-store";
+import { canArbitrateDrawerEdgeGesture, decideDrawerEdgeGesture, DRAWER_EDGE_ZONE_PX } from "./phone-bridge";
 import { PhoneBack, TopBar } from "../ui/top-bar";
+import { PhoneDrawer } from "./PhoneDrawer";
 import { PhoneHome } from "./PhoneHome";
+import { PhoneMake } from "./PhoneMake";
+import { PhoneSessionsSheet } from "./PhoneSessionsSheet";
+import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
-import { PhoneSettings, PhoneSettingsSection } from "./PhoneSettings";
+import { PhoneSettingsSection, PhoneSettingsSheet } from "./PhoneSettings";
+
+const DRAWER_MAX_PX = 340;
+const DRAWER_RATIO = 0.8;
 
 function PanelPage(props: { tabId: string }) {
   const tab = () => rightTabs().find((t) => t.id === props.tabId);
@@ -36,32 +44,99 @@ function Page(props: { route: PhoneRoute }) {
       <>
         <PhoneHome />
         <ConnectionNotice />
+        <PhoneTabDock />
       </>
     );
   }
+  if (route.name === "make") return <PhoneMake />;
   if (route.name === "conversation") return <ConversationPane />;
   if (route.name === "panel") return <PanelPage tabId={route.tabId} />;
-  if (route.name === "settings") return <PhoneSettings />;
   return <PhoneSettingsSection section={route.section} />;
 }
 
 export function PhoneShell() {
   followStore();
+  const onSettingsSection = () => phoneNav.routes().some((route) => route.name === "settings-section");
+  const stackDepth = () => phoneNav.routes().length;
+  const isRootRoute = () => stackDepth() === 1;
+  const drawerVisible = () => phoneDrawerOpen() && isRootRoute();
+  const edgeGestureEnabled = () => canArbitrateDrawerEdgeGesture(stackDepth(), phoneDrawerOpen());
+  let edgeStart: { x: number; y: number } | null = null;
+  let backdropStart: { x: number; y: number } | null = null;
+  const screenWidth = () => windowSize().width;
+  const drawerWidth = () => Math.min(DRAWER_MAX_PX, Math.round(screenWidth() * DRAWER_RATIO));
   return (
-    <>
-      <NavStack state={phoneNav} class="flex-1" onChange={(e) => followRoutes(e.routes)}>
-        {(route) => (
-          <NavPage headerVisible={false}>
-            <PhoneBack.Provider value={route.name === "home" ? null : { label: t("phone.back"), go: goBack }}>
-              <View class="flex-1" style={{ paddingBottom: "env(keyboard-inset-height)" }}>
-                <Page route={route} />
-              </View>
-            </PhoneBack.Provider>
-          </NavPage>
-        )}
-      </NavStack>
+    <View class="relative flex-1 overflow-hidden">
+      <If when={drawerVisible()}>
+        <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: drawerWidth() }}>
+          <PhoneDrawer width={drawerWidth()} />
+        </View>
+      </If>
+      <View
+        class="h-full flex-1"
+        style={{
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          left: drawerVisible() ? drawerWidth() : 0,
+          width: screenWidth(),
+        }}
+      >
+        <NavStack state={phoneNav} class="flex-1" onChange={(e) => followRoutes(e.routes)}>
+          {(route) => (
+            <NavPage headerVisible={false}>
+              <PhoneBack.Provider value={route.name === "home" || route.name === "make" ? null : { label: t("phone.back"), go: goBack }}>
+                <View class="flex-1" style={{ paddingBottom: "env(keyboard-inset-height)" }}>
+                  <Page route={route} />
+                </View>
+              </PhoneBack.Provider>
+            </NavPage>
+          )}
+        </NavStack>
+      </View>
+      <If when={edgeGestureEnabled()}>
+        <View
+          testID="phone-drawer-edge-strip"
+          role="button"
+          accessibilityLabel={t("phone.drawer")}
+          onMouseMove={(e) => {
+            if (!e.pressedButton) { edgeStart = null; return; }
+            if (!edgeStart) { edgeStart = { x: e.position.x, y: e.position.y }; return; }
+            const d = decideDrawerEdgeGesture({ stackDepth: stackDepth(), drawerOpen: phoneDrawerOpen(), startX: edgeStart.x, deltaX: e.position.x - edgeStart.x, deltaY: e.position.y - edgeStart.y });
+            if (d === "open-drawer") { edgeStart = null; openPhoneDrawer(); }
+          }}
+          onMouseUp={() => { edgeStart = null; }}
+          onPress={() => { if (canArbitrateDrawerEdgeGesture(stackDepth(), phoneDrawerOpen())) openPhoneDrawer(); }}
+          style={{ position: "absolute", left: 0, top: 64, bottom: 96, width: DRAWER_EDGE_ZONE_PX }}
+        />
+      </If>
+      <If when={drawerVisible()}>
+        <View
+          testID="phone-drawer-backdrop"
+          role="button"
+          accessibilityLabel={t("phone.drawerClose")}
+          onMouseMove={(e) => {
+            if (!e.pressedButton) { backdropStart = null; return; }
+            if (!backdropStart) { backdropStart = { x: e.position.x, y: e.position.y }; return; }
+            const d = decideDrawerEdgeGesture({ stackDepth: stackDepth(), drawerOpen: phoneDrawerOpen(), startX: backdropStart.x, deltaX: e.position.x - backdropStart.x, deltaY: e.position.y - backdropStart.y });
+            if (d === "close-drawer") { backdropStart = null; closePhoneDrawer(); }
+          }}
+          onMouseUp={() => { backdropStart = null; }}
+          onPress={closePhoneDrawer}
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: drawerWidth(),
+            right: 0,
+            backgroundColor: "rgba(0, 0, 0, 0.52)",
+          }}
+        />
+      </If>
+      <PhoneSettingsSheet open={settingsOpen() && !onSettingsSection()} onClose={() => settingsOpen.set(false)} />
+      <PhoneSessionsSheet />
       <ConnectSheets />
       <AccountLoginSheet window="settings" />
-    </>
+    </View>
   );
 }
