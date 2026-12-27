@@ -14,7 +14,6 @@ import { createDiagnosticsRoutes, DIAGNOSTICS_ERRORS_PATH } from './routes/diagn
 import { createRoutes } from './routes/index.js';
 import { createMachineRoutes, registerMachineAuth } from './routes/machine.js';
 import { createMobileRoutes } from './routes/mobile.js';
-import { createPreviewRoutes } from './routes/preview.js';
 import { createRemoteRoutes } from './routes/remote.js';
 import { createRunnerInstallRoutes } from './routes/runner-install.js';
 import { resolveBrowserSession } from './services/machines/browser-session.js';
@@ -106,7 +105,6 @@ export function createApp(ctx: AppContext, logger?: Logger) {
   app.use('/api/*', limitApiRequestBody);
   app.route('/', createApiRoutes(ctx, diagnostics));
   app.route('/', createRunnerInstallRoutes(ctx));
-  app.route('/', createPreviewRoutes(ctx));
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
   app.onError((err, c) => {

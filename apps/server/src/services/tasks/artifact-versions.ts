@@ -12,7 +12,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { attachment, chiefThread, designVersion, todo } from '../../db/schema.js';
+import { attachment, chiefThread, designVersion } from '../../db/schema.js';
 import { HttpError, taskArchived } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { validateAttachmentUpload, writeAttachmentFile } from '../conversations/attachments.js';
@@ -366,27 +366,6 @@ export function requireDesignVersion(db: Db, teamId: string, versionId: string):
   return row;
 }
 
-export function requireProjectDesignVersion(
-  db: Db,
-  teamId: string,
-  projectId: string,
-  versionId: string,
-): VersionRow {
-  const version = requireDesignVersion(db, teamId, versionId);
-  const todoRow =
-    version.todoId !== null
-      ? db
-          .select({ projectId: todo.projectId })
-          .from(todo)
-          .where(and(eq(todo.id, version.todoId), eq(todo.teamId, teamId)))
-          .get()
-      : undefined;
-  if (todoRow?.projectId !== projectId) {
-    throw new HttpError(404, 'Design version does not belong to project');
-  }
-  return version;
-}
-
 export function readDesignVersionHtml(
   db: Db,
   attachmentsDir: string,
@@ -408,7 +387,7 @@ export function readDesignVersionHtml(
   }
 }
 
-export const DESIGN_PAGE_SANDBOX = 'sandbox allow-scripts allow-forms allow-downloads';
+const DESIGN_PAGE_SANDBOX = 'sandbox allow-scripts allow-forms allow-downloads';
 const PRINT_SCRIPT =
   '<script>addEventListener("load",function(){setTimeout(function(){print()},300)})</script>';
 
