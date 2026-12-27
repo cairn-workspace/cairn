@@ -1,7 +1,6 @@
 {
   "kept": {
     "DELETE /api/teams/:id/push/apns/devices": "The iPhone app signs off here once push for a locked phone is built (#6832).",
-    "POST /api/teams/:id/machines/:mid/accounts/:vendor/:accountId/quota/refresh": "Per-account quota refresh endpoint wired into nsh dual-source UI in follow-up #7680.",
     "POST /api/teams/:id/push/apns/devices": "The iPhone app signs up here once push for a locked phone is built (#6832).",
     "POST /api/webhook/events/:source": "Other services send their events here."
   },
