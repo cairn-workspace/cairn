@@ -4,8 +4,6 @@ import { open } from "./test/open-app";
 test("unified icons render CopyButton, ProjectIconPicker, and Mac hardware marks in light and dark modes", async () => {
   for (const scheme of ["light", "dark"] as const) {
     await using app = await open("./test/icons-unify-entry.tsx", {
-      width: 640,
-      height: 520,
       colorScheme: scheme,
     });
     await app.waitFor("icons-unify-root");
