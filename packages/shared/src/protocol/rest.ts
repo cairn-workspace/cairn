@@ -31,6 +31,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only unified runner account login relay start (returns 202 { loginId })',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh',
+    note: 'owner-only per-account manual quota refresh on a specific runner',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}',
     note: 'owner-only unified runner account login relay state snapshot',

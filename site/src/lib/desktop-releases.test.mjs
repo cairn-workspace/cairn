@@ -5,6 +5,7 @@ import {
   FALLBACK_PACKAGES,
   fetchDesktopPackages,
   renderPackagesHtml,
+  selectChannelRelease,
   selectPreviewPackages,
 } from './desktop-releases.mjs';
 
@@ -195,4 +196,41 @@ test('renderPackagesHtml emits fallback links without download attr or linux lin
   assert.ok(html.includes('<small>stable</small>'));
   assert.ok(!html.includes('linux-x64'));
   assert.ok(!html.includes('.exe'));
+});
+
+test('selectChannelRelease resolves a single version per rolling release without mixing builds', () => {
+  const canaryBase = `${siteConfig.githubRepoUrl}/releases/download/nsh-canary`;
+  const release = selectChannelRelease(
+    [
+      {
+        name: 'Cairn-0.1.9870-darwin-arm64.dmg',
+        size: 90 * 1024 * 1024,
+        browser_download_url: `${canaryBase}/Cairn-0.1.9870-darwin-arm64.dmg`,
+      },
+      {
+        name: 'Cairn-0.1.9870-darwin-x64.dmg',
+        size: 91 * 1024 * 1024,
+        browser_download_url: `${canaryBase}/Cairn-0.1.9870-darwin-x64.dmg`,
+      },
+      {
+        name: 'Cairn-0.1.9877-darwin-arm64.dmg',
+        size: 92 * 1024 * 1024,
+        browser_download_url: `${canaryBase}/Cairn-0.1.9877-darwin-arm64.dmg`,
+      },
+      {
+        name: 'Cairn-0.1.9877-windows-x86_64-setup.exe',
+        size: 140 * 1024 * 1024,
+        browser_download_url: `${canaryBase}/Cairn-0.1.9877-windows-x86_64-setup.exe`,
+      },
+    ],
+    'canary',
+  );
+  assert.equal(release.channel, 'canary');
+  assert.equal(release.version, 'v0.1.9877');
+  assert.equal(release.available, true);
+  assert.equal(release.packages[0].file, 'Cairn-0.1.9877-darwin-arm64.dmg');
+  assert.equal(release.packages[1].system, 'mac-x64');
+  assert.equal(release.packages[1].available, false);
+  assert.equal(release.packages[1].url, `${siteConfig.githubRepoUrl}/releases/tag/nsh-canary`);
+  assert.equal(release.packages[2].file, 'Cairn-0.1.9877-windows-x86_64-setup.exe');
 });

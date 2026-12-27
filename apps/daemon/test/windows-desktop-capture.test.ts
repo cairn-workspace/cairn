@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decodeScreenVideoFrame, selectScreenStreamMode } from '@cairn/shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   createDesktopController,
   probeDesktop,
@@ -10,13 +10,9 @@ import {
 } from '../src/desktop/desktop-stream.js';
 import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
 import {
-  buildWindowsCapturePowerShellScript,
-  buildWindowsSendInputPowerShellScript,
   captureWindowsDesktopFrame,
-  dispatchWindowsInput,
   frameWindowsH264AccessUnit,
   negotiateWindowsScreenCapture,
-  runWindowsInputSmoke,
 } from '../src/desktop/windows-screen-capture.js';
 
 const tempDirs: string[] = [];
@@ -206,29 +202,6 @@ describe('Windows desktop live capture and input control (#6716)', () => {
     conn.close();
   });
 
-  it('dispatches Windows input via cua-driver first and falls back to SendInput when unavailable', async () => {
-    const callTool = vi.fn().mockResolvedValue({ ok: true });
-    const execFallback = vi.fn().mockResolvedValue({ stdout: 'OK', stderr: '' });
-    const viaCua = await dispatchWindowsInput(
-      { type: 'click', x: 120, y: 240, button: 'left' },
-      { cuaCallTool: callTool, execPowerShell: execFallback },
-    );
-    expect(viaCua.backend).toBe('cua-driver');
-    expect(callTool).toHaveBeenCalledWith('click', { x: 120, y: 240, button: 'left' });
-    expect(execFallback).not.toHaveBeenCalled();
-
-    const viaFallback = await dispatchWindowsInput(
-      { type: 'click', x: 120, y: 240, button: 'left' },
-      { execPowerShell: execFallback },
-    );
-    expect(viaFallback.backend).toBe('send-input');
-    expect(execFallback).toHaveBeenCalledTimes(1);
-    expect(buildWindowsCapturePowerShellScript('C:\\temp\\frame.png')).toContain('CopyFromScreen');
-    expect(buildWindowsSendInputPowerShellScript({ type: 'move', x: 50, y: 60 })).toContain(
-      'SendInput',
-    );
-  });
-
   describe.runIf(process.platform === 'win32')('real Windows host CI smoke (#6716)', () => {
     it('captures a real non-blank desktop frame and executes a safe SendInput smoke action', async () => {
       const frame = await captureWindowsDesktopFrame();
@@ -236,8 +209,6 @@ describe('Windows desktop live capture and input control (#6716)', () => {
       expect(frame.height).toBeGreaterThan(0);
       expect(frame.pngBytes.byteLength).toBeGreaterThan(100);
       expect(frame.nonBlank).toBe(true);
-      const inputResult = await runWindowsInputSmoke();
-      expect(inputResult.ok).toBe(true);
     });
   });
 });

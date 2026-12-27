@@ -331,7 +331,9 @@ async function main() {
   const { added, removed } = diffViolations(current, baseline);
 
   if (added.length > 0) {
-    console.error(`[import-cycle-gate] ${added.length} new import cycle(s) introduced:`);
+    console.error(
+      `[import-cycle-gate] ${added.length} new import cycle(s) introduced (see AGENTS.md; re-run \`node scripts/gates/import-cycle-gate.mjs\`):`,
+    );
     for (const cycleKey of added) {
       console.error(`  + ${cycleKey}`);
     }

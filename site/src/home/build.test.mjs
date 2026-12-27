@@ -181,7 +181,8 @@ test('pages offer only the desktop packages the release ships', async () => {
   assert.match(introZh, /Apple 芯片和 Intel/);
 
   const homeJs = readFileSync(join(SITE_ROOT, 'src/home/home.js'), 'utf8');
-  assert.match(homeJs, /Apple silicon or Intel/);
+  const downloadsJs = readFileSync(join(SITE_ROOT, 'src/home/downloads.js'), 'utf8');
+  assert.match(homeJs + downloadsJs, /Apple silicon or Intel/);
   assert.match(homeJs, /if \(!chosen\) \{\s*e\.preventDefault\(\);\s*versions\(\);/);
 });
 
@@ -207,7 +208,7 @@ test('a task that goes out draws a line to its agent, then the screen is scribbl
   const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
   assert.match(styles, /:is\(\.boss,\.busy,\.done\) \.wash\{opacity:1;stroke-dashoffset:0\}/);
   assert.match(styles, /\.done \.tick path\{stroke-dashoffset:0\}/);
-  assert.match(styles, /html:not\(\.paused\) \.blank path\{/);
+  assert.match(styles, /\.errands path\{stroke-dasharray:1 1\.1/);
 });
 
 test('the guides and project links close the page as one footer without unwritten entries', () => {
@@ -376,4 +377,16 @@ test('only two phrases are marked, the same two in each language', () => {
 
 test('the Chinese homepage says 助手 for Cairn alone', () => {
   assert.equal(homeTemplate().match(/助手/g).length, 1);
+});
+
+test('homepage exposes Stable primary download and Try Canary with hand-drawn bird in hero and closing', () => {
+  const template = homeTemplate();
+  assert.equal((template.match(/data-open-channel="canary"/g) ?? []).length, 2);
+  assert.equal((template.match(/class="i bird"/g) ?? []).length, 3);
+  assert.ok(template.includes('id="channel-tabs"'));
+  assert.ok(template.includes('id="tab-stable"'));
+  assert.ok(template.includes('id="tab-canary"'));
+  assert.ok(template.includes('id="term-cmd-mac"'));
+  assert.ok(template.includes('id="term-cmd-win"'));
+  assert.ok(template.includes('id="thanks-channel"'));
 });

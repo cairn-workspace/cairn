@@ -6,6 +6,7 @@ import { formatRelativeAge } from "../lib/format";
 import { memoryPreview } from "../lib/memory-preview";
 import { bootstrapData, loadMemories, memories, memoriesError, memoriesLoading, removeMemoryResult, saveMemoryEdit } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
+import { useFallibleAction } from "../ui/fallible-action";
 import { SHEET_TEXTAREA } from "../ui/fields";
 import { SkeletonRows } from "../ui/loading";
 import { OptionDetail, OptionHeading } from "../ui/option-row";
@@ -20,30 +21,16 @@ const textOf = (memory: CairnMemory) => memory.content ?? memory.body ?? "";
 function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void }) {
   const editing = () => props.memory;
   const draft = linkedSignal(() => (editing() ? textOf(editing()!) : ""));
-  const failure = linkedSignal<string | null>(() => {
-    editing();
-    return null;
-  });
-  const busy = signal(false);
+  const action = useFallibleAction({ resetOn: editing });
   const close = () => {
-    failure.set(null);
+    action.clearError();
     props.onClose();
   };
   const run = async (work: (memory: CairnMemory) => Promise<{ ok: true } | { ok: false; error: string }>) => {
     const memory = editing();
-    if (!memory || busy()) return;
-    failure.set(null);
-    busy.set(true);
-    try {
-      const res = await work(memory);
-      if (res.ok) {
-        close();
-      } else {
-        failure.set(res.error);
-      }
-    } finally {
-      busy.set(false);
-    }
+    if (!memory) return;
+    const ok = await action.run(() => work(memory));
+    if (ok) close();
   };
   const askToRemove = async () => {
     const memory = editing();
@@ -69,13 +56,13 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
         <Text class="text-[12px] text-muted-foreground">{editing() ? t("memories.updatedAt", { age: formatRelativeAge(editing()!.updatedAt) }) : ""}</Text>
       }
       confirm={t("memories.save")}
-      busy={busy()}
+      busy={action.pending()}
       disabled={!draft().trim() || (editing() !== null && draft() === textOf(editing()!))}
-      error={failure()}
-      onDismissError={() => failure.set(null)}
+      error={action.error()}
+      onDismissError={action.clearError}
       onConfirm={() => void run((memory) => saveMemoryEdit(memory.id, draft(), memory.title ?? undefined))}
       onClose={close}
-      footer={<SheetButton testID="memory-delete" label={t("memories.deleteEllipsis")} disabled={busy()} onPress={() => void askToRemove()} />}
+      footer={<SheetButton testID="memory-delete" label={t("memories.deleteEllipsis")} disabled={action.pending()} onPress={() => void askToRemove()} />}
     >
       <Input
         testID="memory-editor"
@@ -84,7 +71,7 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
         multiline
         value={draft()}
         onChange={(e) => {
-          failure.set(null);
+          action.clearError();
           draft.set(e.value);
         }}
         style={{ borderCurve: "continuous" }}

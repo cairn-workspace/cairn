@@ -1,6 +1,5 @@
 import { confirmThen } from "./GeneralSection";
 import { platform, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { dedupeImChannels, type ImChannelRow } from "../lib/settings-presenters";
 import {
@@ -12,8 +11,8 @@ import {
   retryIm,
   slackFormOpen,
 } from "../store/app-store";
-import { AppBrandTile, Icon } from "../ui/icons";
-import { FILL } from "../ui/surface-tokens";
+import { AppBrandTile } from "../ui/icons";
+import { useFallibleAction } from "../ui/fallible-action";
 import { InlineError } from "../ui/feedback";
 import { SkeletonRows } from "../ui/loading";
 import {
@@ -36,19 +35,9 @@ const imStatusLabel = (status: string) => IM_STATUS_LABELS[status] ?? status;
 export function ImSection() {
   const entry = () => settingsCache().im;
   const managedKey = signal("");
-  const busyAction = signal<string | null>(null);
-  const actionError = signal<string | null>(null);
-  const runImAction = async (key: string, work: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
-    if (busyAction()) return;
-    actionError.set(null);
-    busyAction.set(key);
-    try {
-      const res = await work();
-      if (!res.ok) actionError.set(res.error);
-    } finally {
-      busyAction.set(null);
-    }
-  };
+  const action = useFallibleAction<string>();
+  const runImAction = (key: string, work: () => Promise<{ ok: true } | { ok: false; error: string }>) =>
+    action.run(work, { key });
   const connections = () => {
     const arr = (entry()?.data as { connections?: unknown[] } | undefined)?.connections ?? [];
     return arr.map((item, i) => {
@@ -78,28 +67,6 @@ export function ImSection() {
         />
       </If>
 
-      <If when={actionError()}>
-        {(message) => (
-          <View
-            testID="im-action-error"
-            role="alert"
-            style={{ borderCurve: "continuous" }}
-            class="flex-row items-center gap-2 rounded-lg bg-status-error-soft px-3 py-2"
-          >
-            <Icon name="info" size={16} tone="error" />
-            <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-status-error">{message()}</Text>
-            <Button
-              testID="im-action-error-dismiss"
-              accessibilityLabel={t("phoneSessions.dismissError")}
-              onPress={() => actionError.set(null)}
-              class={`h-6 w-6 shrink-0 items-center justify-center rounded-md ${FILL.idle}`}
-            >
-              <Icon name="close" size={12} tone="muted" />
-            </Button>
-          </View>
-        )}
-      </If>
-
       <If when={requests().length > 0}>
         <SettingsGroup title={t("settings.im.pendingGroup")}>
           <Each of={requests()} key={(r) => r.id}>
@@ -109,15 +76,15 @@ export function ImSection() {
                   <MacButton
                     testID={`im-reject-${r().id}`}
                     label={t("settings.im.reject")}
-                    busy={busyAction() === `reject:${r().id}`}
-                    disabled={busyAction() !== null}
+                    busy={action.pendingKey() === `reject:${r().id}`}
+                    disabled={action.pending()}
                     onPress={() => void runImAction(`reject:${r().id}`, () => answerImRequest(r().id, "reject"))}
                   />
                   <MacButton
                     testID={`im-approve-${r().id}`}
                     label={t("settings.im.approve")}
-                    busy={busyAction() === `approve:${r().id}`}
-                    disabled={busyAction() !== null}
+                    busy={action.pendingKey() === `approve:${r().id}`}
+                    disabled={action.pending()}
                     onPress={() => void runImAction(`approve:${r().id}`, () => answerImRequest(r().id, "approve"))}
                   />
                 </View>
@@ -196,16 +163,16 @@ export function ImSection() {
                               <MacButton
                                 testID={`im-reconnect-${c().id}`}
                                 label={t("settings.im.reconnect")}
-                                busy={busyAction() === `retry:${c().id}`}
-                                disabled={busyAction() !== null}
+                                busy={action.pendingKey() === `retry:${c().id}`}
+                                disabled={action.pending()}
                                 onPress={() => void runImAction(`retry:${c().id}`, () => retryIm(c().id))}
                               />
                             </If>
                             <MacButton
                               testID={`im-remove-${c().id}`}
                               label={t("settings.im.disconnect")}
-                              busy={busyAction() === `remove:${c().id}`}
-                              disabled={busyAction() !== null}
+                              busy={action.pendingKey() === `remove:${c().id}`}
+                              disabled={action.pending()}
                               onPress={() => {
                                 managedKey.set("");
                                 void confirmThen(t("settings.im.disconnectTitle", { label: c().label }), t("settings.im.disconnectDesc"), t("settings.im.disconnect"), () => runImAction(`remove:${c().id}`, () => removeIm(c().id)));
@@ -231,6 +198,19 @@ export function ImSection() {
           }}
         </Each>
       </SettingsGroup>
+
+      <View class="h-[40px] justify-center">
+        <If when={action.error()}>
+          {(message) => (
+            <InlineError
+              compact
+              testID="im-action-error"
+              message={message()}
+              onDismiss={action.clearError}
+            />
+          )}
+        </If>
+      </View>
     </View>
   );
 }

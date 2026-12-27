@@ -276,7 +276,7 @@ export function assertScheduleProjectWritable(
   if (projectId !== null) assertProjectWritable(db, teamId, projectId);
 }
 
-export function assertScheduleTargetActive(
+function assertScheduleTargetActive(
   db: Db,
   teamId: string,
   target: { todoId: string | null; chiefThreadId: string | null; projectId: string | null },
@@ -584,11 +584,7 @@ export function deleteSchedule(
   return true;
 }
 
-export function reenableSchedule(
-  deps: ScheduleDeps,
-  id: string,
-  now = nowMs(),
-): ScheduleRow | null {
+function reenableSchedule(deps: ScheduleDeps, id: string, now = nowMs()): ScheduleRow | null {
   const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   if (row === undefined) return null;
   const nextRunAt = isRecurring(row.kind)

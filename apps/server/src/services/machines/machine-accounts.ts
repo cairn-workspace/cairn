@@ -29,6 +29,7 @@ import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../oar/oar-worker-dispatch-context.js';
+import { cleanupRemovedAccountRoutingState } from '../providers/account-circuit-breaker.js';
 import { noteAccountRemovedFromRunner } from '../providers/account-sync.js';
 import {
   accountVendorOfHarnessRuntime,
@@ -724,7 +725,16 @@ export async function deleteMachineVendorAccount(
 ): Promise<{ ok: true }> {
   if (isServerHostMachineId(input.machineId)) {
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
-    return ctx.serverAccounts.deleteAccount(input.teamId, input.vendor, input.accountId);
+    const res = ctx.serverAccounts.deleteAccount(input.teamId, input.vendor, input.accountId);
+    cleanupRemovedAccountRoutingState({
+      db: ctx.db,
+      store: oarStreamStoreOf(ctx),
+      teamId: input.teamId,
+      machineId: input.machineId,
+      vendor: input.vendor,
+      accountId: input.accountId,
+    });
+    return res;
   }
   const before = requireActiveMachine(ctx, input.teamId, input.machineId);
   const removed = parseStoredCapabilities(before.capabilities)?.accounts?.[
@@ -757,6 +767,14 @@ export async function deleteMachineVendorAccount(
         },
       },
     };
+  });
+  cleanupRemovedAccountRoutingState({
+    db: ctx.db,
+    store: oarStreamStoreOf(ctx),
+    teamId: input.teamId,
+    machineId: row.id,
+    vendor: input.vendor,
+    accountId: input.accountId,
   });
   if (removed !== undefined) {
     noteAccountRemovedFromRunner(

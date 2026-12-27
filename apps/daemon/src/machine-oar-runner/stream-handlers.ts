@@ -29,6 +29,10 @@ import { startClaudeSetupToken } from '../runtime/oar/claude-setup-token.js';
 import { checkModelOnce } from '../runtime/oar/model-check.js';
 import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
 import {
+  AccountQuotaRefreshRefusalError,
+  refusalForQuotaRefreshResult,
+} from '../runtime/oar/runner-accounts/quota-refresh.js';
+import {
   isRunnerAccountVendor,
   type RunnerAccountsManager,
   type RunnerAccountVendor,
@@ -102,6 +106,7 @@ export interface RunnerStreamHandlers {
     | 'onAccountSync'
     | 'onAccountDelete'
     | 'onAccountRedeemLimitReset'
+    | 'onAccountRefreshQuota'
     | 'onError'
   >;
 }
@@ -815,6 +820,22 @@ export function createRunnerStreamHandlers(options: {
           idempotencyKey: event.idempotencyKey,
           ...(event.resetId !== undefined ? { resetId: event.resetId } : {}),
         }),
+      ),
+    onAccountRefreshQuota: (event) =>
+      runAccountChange(
+        options,
+        event,
+        'refresh-quota',
+        async (vendor) => {
+          const res = await options.accounts.refreshAccountQuota(vendor, event.accountId);
+          if (!res.ok) {
+            throw new AccountQuotaRefreshRefusalError(
+              refusalForQuotaRefreshResult(res),
+              res.detail ?? 'Quota refresh failed.',
+            );
+          }
+        },
+        { awaitPresence: true },
       ),
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),

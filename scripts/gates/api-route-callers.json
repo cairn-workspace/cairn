@@ -1,6 +1,7 @@
 {
   "kept": {
     "DELETE /api/teams/:id/push/apns/devices": "The iPhone app signs off here once push for a locked phone is built (#6832).",
+    "POST /api/teams/:id/machines/:mid/accounts/:vendor/:accountId/quota/refresh": "Per-account quota refresh endpoint wired into nsh dual-source UI in follow-up #7680.",
     "POST /api/teams/:id/push/apns/devices": "The iPhone app signs up here once push for a locked phone is built (#6832).",
     "POST /api/webhook/events/:source": "Other services send their events here."
   },
@@ -27,7 +28,6 @@
     "GET /api/projects/:id/files",
     "GET /api/projects/:id/preview-token",
     "GET /api/projects/:id/repo-instructions",
-    "GET /api/release/desktop",
     "GET /api/schedules/:id/runs",
     "GET /api/teams/:id/acp/registry",
     "GET /api/teams/:id/chief/memory-corrections",
@@ -58,7 +58,6 @@
     "POST /api/actions/journal/:id/undo",
     "POST /api/actions/proposals/:id/answer",
     "POST /api/conversations/:id/stop",
-    "POST /api/machines/:id/desktop/install",
     "POST /api/machines/:id/desktop/permission-settings",
     "POST /api/machines/:id/desktop/start-driver",
     "POST /api/machines/:id/revoke",

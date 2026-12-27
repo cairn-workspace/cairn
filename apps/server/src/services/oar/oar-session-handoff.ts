@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import {
   fenceIssueText,
   type HarnessRuntime,
@@ -218,7 +220,19 @@ async function collectHandoffFacts(
     stepLines.push(clipped);
     budget -= clipped.length + 1;
   }
-  const diffStat = '(diff unavailable: the worktree lives on the runner)';
+  let diffStat = '(diff unavailable: the worktree lives on the runner)';
+  const localPath =
+    metadata?.workspace?.repoKind === 'local' ? metadata.workspace.localPath : undefined;
+  if (localPath !== undefined && existsSync(localPath)) {
+    try {
+      const out = execFileSync('git', ['diff', '--stat'], {
+        cwd: localPath,
+        encoding: 'utf8',
+        timeout: 2_000,
+      }).trim();
+      if (out !== '') diffStat = out;
+    } catch {}
+  }
   const lastError = [...records].reverse().find((record) => record.kind === 'error');
   const rateLimitLine = clip(
     typeof lastError?.payload === 'object' && lastError.payload !== null
@@ -445,7 +459,10 @@ function teamSession(deps: OarSessionHandoffDeps, sessionId: string): SessionRow
   return row;
 }
 
-function linkedTodoOf(deps: OarSessionHandoffDeps, sessionId: string): TodoRow | undefined {
+function linkedTodoOf(
+  deps: Pick<OarSessionHandoffDeps, 'db' | 'teamId'>,
+  sessionId: string,
+): TodoRow | undefined {
   return deps.db
     .select()
     .from(todo)
@@ -454,7 +471,7 @@ function linkedTodoOf(deps: OarSessionHandoffDeps, sessionId: string): TodoRow |
 }
 
 function sessionProjectId(
-  deps: OarSessionHandoffDeps,
+  deps: Pick<OarSessionHandoffDeps, 'db' | 'teamId'>,
   sessionId: string,
   metadata: OarSessionStreamMetadata | null,
   linkedTodoRow: TodoRow | undefined,
@@ -512,6 +529,52 @@ export async function oarHandoffTargets(
  * the run resumes under an incremented `runEpoch` on the same `sessionId`
  * JSONL and SQLite row.
  */
+export async function buildWorkerHandoffContinuationBrief(
+  deps: Pick<OarSessionHandoffDeps, 'db' | 'store' | 'teamId' | 'summarize' | 'logger'>,
+  input: { readonly sessionId: string; readonly linkedTodoRow?: TodoRow | undefined },
+): Promise<{
+  readonly brief: string;
+  readonly summaryKind: OarHandoffSummaryKind;
+  readonly diffStat: string;
+}> {
+  const linkedTodoRow = input.linkedTodoRow ?? linkedTodoOf(deps, input.sessionId);
+  const metadata = deps.store.readSessionMetadata(input.sessionId);
+  const projectId = sessionProjectId(deps, input.sessionId, metadata, linkedTodoRow);
+  const facts = await collectHandoffFacts(deps, {
+    sessionId: input.sessionId,
+    linkedTodoRow,
+  });
+  let summaryKind: OarHandoffSummaryKind = 'deterministic';
+  let brief: string | null = null;
+  if (deps.summarize !== undefined) {
+    try {
+      const summarized = await deps.summarize({
+        teamId: deps.teamId,
+        projectId,
+        goal: facts.goal,
+        tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
+        diffStat: facts.diffStat,
+        rateLimitLine: facts.rateLimitLine,
+      });
+      const cleaned =
+        summarized === null
+          ? null
+          : String(redactSecrets(summarized).value).trim().slice(0, HANDOFF_BRIEF_MAX_CHARS);
+      if (cleaned !== null && cleaned !== '') {
+        brief = cleaned;
+        summaryKind = 'compaction_model';
+      }
+    } catch (error) {
+      deps.logger?.warn(
+        { component: 'oar-session-handoff', event: 'compaction_summary_failed', err: error },
+        'OAR handoff compaction summary failed; using the deterministic fallback',
+      );
+    }
+  }
+  if (brief === null) brief = deterministicHandoffBrief(facts);
+  return { brief, summaryKind, diffStat: facts.diffStat };
+}
+
 export async function handoffOarSession(
   deps: OarSessionHandoffDeps,
   input: { sessionId: string; machineId?: string; accountId?: string; model?: TopModel | null },

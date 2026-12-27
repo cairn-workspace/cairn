@@ -10,6 +10,12 @@ const RATE_LIMIT_BACKOFF_LADDER_MS = [5 * 60_000, 15 * 60_000, 30 * 60_000, 60 *
 const MAX_BACKOFF_JITTER_MS = 2 * 60_000;
 const BACKOFF_JITTER_RATIO = 0.2;
 
+export type VendorQuotaRefreshMode = 'auto' | 'manual';
+
+export function vendorQuotaRefreshMode(vendor: RunnerAccountVendor): VendorQuotaRefreshMode {
+  return vendor === 'antigravity' ? 'manual' : 'auto';
+}
+
 function vendorUsageProbeTtlMs(vendor: RunnerAccountVendor): number {
   if (vendor === 'claude') return CLAUDE_USAGE_PROBE_TTL_MS;
   if (vendor === 'antigravity') return ANTIGRAVITY_USAGE_PROBE_TTL_MS;
@@ -117,11 +123,15 @@ function hasExhaustedWindowResetPassed(
 export function shouldProbeAccountUsage(input: {
   readonly vendor: RunnerAccountVendor;
   readonly forceRefresh: boolean;
+  readonly manualRefresh?: boolean;
   readonly nowMs: number;
   readonly lastActiveProbeAt: number | undefined;
   readonly cachedUsage: MachineAccountUsage | undefined;
   readonly rateLimitBlockedUntil: number | undefined;
 }): boolean {
+  if (vendorQuotaRefreshMode(input.vendor) === 'manual') {
+    return input.manualRefresh === true;
+  }
   if (input.forceRefresh) return true;
   if (input.rateLimitBlockedUntil !== undefined && input.nowMs < input.rateLimitBlockedUntil) {
     return false;

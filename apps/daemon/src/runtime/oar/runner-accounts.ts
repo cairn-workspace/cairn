@@ -77,6 +77,10 @@ import {
   withTimeout,
 } from './runner-accounts/probe.js';
 import { ProgressiveVendorCache } from './runner-accounts/progressive-cache.js';
+import {
+  type AccountQuotaRefreshResult,
+  refreshRunnerAccountQuota,
+} from './runner-accounts/quota-refresh.js';
 import { QuotaRateLimitTracker } from './runner-accounts/quota-refresh-policy.js';
 import {
   ACCOUNT_ID_PATTERN,
@@ -960,6 +964,32 @@ export class RunnerAccountsManager {
 
   cachedSnapshot = (): MachineAccountsCapabilities =>
     this.withActiveAccounts(this.progressive.snapshot());
+
+  refreshAccountQuota(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+  ): Promise<AccountQuotaRefreshResult> {
+    return refreshRunnerAccountQuota(
+      {
+        owner: this,
+        getAccount: (v, id) => this.vendors[v].accounts[id],
+        probeAccount: (v, m, i, a, o) => this.probeAccount(v, m, i, a, o),
+        patchAccount: (v, _id, updater) => {
+          const cur = this.progressive.snapshot()[v]?.accounts.find((a) => a.id === _id);
+          const next = updater(cur as never);
+          this.progressive.upsertAccount(
+            v,
+            next,
+            this.vendors[v].activeAccountId,
+            typeof this.runtimes[v].login === 'function',
+          );
+        },
+        notifyObserved: () => this.notifyObserved(),
+      },
+      vendor,
+      accountId,
+    );
+  }
 
   async snapshot(options?: AccountSnapshotOptions): Promise<MachineAccountsCapabilities> {
     return this.withActiveAccounts(
