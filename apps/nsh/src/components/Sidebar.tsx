@@ -73,7 +73,7 @@ import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
-import { addAccount, QuotaPending, QuotaRow } from "./AccountParts";
+import { AccountQuotaMetaRow, addAccount, hasRemainingCachedQuota, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
@@ -428,8 +428,10 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                         {acc().plan ||
                                           (acc().state === "signed-in"
                                             ? t("sidebar.signedIn")
-                                            : acc().state === "limited"
+                                            : acc().state === "limited" && !hasRemainingCachedQuota(quotaLines(acc()))
                                               ? t("sidebar.exhausted")
+                                              : acc().state === "limited"
+                                                ? t("sidebar.signedIn")
                                               : acc().state === "expired"
                                                 ? t("sidebar.loginExpired")
                                                 : t("sidebar.accountFallback"))}
@@ -440,12 +442,17 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                     </If>
                                   </Button>
                                   <View class="px-2">
-                                    <If when={quotaLines(acc()).length === 0}>
-                                      <QuotaPending accountId={acc().id} />
-                                    </If>
                                     <Each of={quotaLines(acc())} key={(q) => q.id}>
                                       {(q) => <QuotaRow line={q()} />}
                                     </Each>
+                                    <AccountQuotaMetaRow
+                                      host={m()}
+                                      vendor={vendor()}
+                                      account={acc()}
+                                      quotas={quotaLines(acc())}
+                                      supportsQuota={true}
+                                      compact
+                                    />
                                   </View>
                                 </View>
                               );

@@ -8,7 +8,7 @@ import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
 import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/records/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
-import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
+import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, refreshMachineAccountQuota, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
@@ -115,6 +115,59 @@ export async function dropMachineAccount(hostId: string, vendor: string, account
     showToast(joinToast(t("storeMachines.removedPrefix"), label));
     await refreshAccounts(hostId);
   });
+}
+
+export async function refreshAccountQuota(
+  hostId: string,
+  vendor: string,
+  accountId: string,
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { ok: false, error: t("accountParts.quotaRefreshFailed") };
+  try {
+    const res = await refreshMachineAccountQuota(host, teamId, hostId, vendor, accountId);
+    if (res.usage) {
+      bootstrapData.update((boot) => {
+        if (!boot?.machines) return boot;
+        return {
+          ...boot,
+          machines: boot.machines.map((machine) => {
+            if (machine.id !== hostId) return machine;
+            const slot = machine.capabilities?.accounts?.[vendor];
+            if (!slot) return machine;
+            return {
+              ...machine,
+              capabilities: {
+                ...machine.capabilities,
+                accounts: {
+                  ...machine.capabilities?.accounts,
+                  [vendor]: {
+                    ...slot,
+                    accounts: slot.accounts.map((acc) =>
+                      acc.id === accountId ? { ...acc, usage: res.usage } : acc,
+                    ),
+                  },
+                },
+              },
+            };
+          }),
+        };
+      });
+    }
+    if (!res.ok) {
+      const error =
+        res.errorCode === "rate_limited"
+          ? t("accountParts.quotaRefreshRateLimited")
+          : res.errorCode === "timeout"
+            ? t("accountParts.quotaRefreshTimeout")
+            : res.detail || t("accountParts.quotaRefreshFailed");
+      return { ok: false, error };
+    }
+    return { ok: true, message: t("accountParts.quotaRefreshed") };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : t("accountParts.quotaRefreshFailed") };
+  }
 }
 
 export async function useLimitReset(hostId: string, vendor: string, accountId: string, resetId?: string): Promise<boolean> {

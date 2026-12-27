@@ -127,7 +127,7 @@ const TODOS = [
 
 const BOOTSTRAP = {
   teamId: "team-demo",
-  teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: false }],
+  teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: true }],
   user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
   githubLogin: "alexchen",
   gitSettings: { branchPrefix: "cairn/", autoFixNewPrs: true, autoArchiveMerged: false },

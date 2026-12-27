@@ -1,4 +1,5 @@
 import { desks } from './desks.js';
+import { scrollArt } from './scroll.js';
 import { productWindow } from './window.js';
 import { marker } from './marker.js';
 import {
@@ -106,6 +107,7 @@ addEventListener('scroll', scrollState, { passive: true });
 function present(panel) {
   const trigger = document.activeElement.getBoundingClientRect();
   panel.showModal();
+  schedule();
   const bounds = panel.getBoundingClientRect();
   const axis = (point, edge, size) =>
     Math.min(100, Math.max(0, (100 * (point - edge)) / size)) + '%';
@@ -331,48 +333,33 @@ let hold = false,
 
 const moving = () => !reduced.matches && !hold;
 const letterforms = [...document.querySelectorAll('.letters path')];
-letterforms.forEach((el) => el.setAttribute('pathLength', '1'));
+for (const el of letterforms) el.setAttribute('pathLength', '1');
 // A dash a little shorter than its gap leaves no dot of ink where a stroke has not started.
-function trace(el, duration, delay = 0) {
+function trace(el, duration) {
   const hidden = { strokeDasharray: '1 1.1', strokeDashoffset: '1.05' };
   const whole = { strokeDasharray: '1 1.1', strokeDashoffset: '0' };
   el.animate([hidden, whole], {
     duration,
-    delay,
     fill: 'backwards',
     easing: 'cubic-bezier(.45,.1,.35,1)',
   });
 }
 function write() {
   if (!moving()) return;
-  document.querySelectorAll('h1 .letters path').forEach((el) => trace(el, 1900));
+  for (const el of document.querySelectorAll('h1 .letters path')) trace(el, 1900);
 }
-// Drawings below the first screen wait blank, then draw themselves once.
-const drawings = new IntersectionObserver(
-  (entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      drawings.unobserve(target);
-      target.classList.remove('blank');
-      if (!moving()) continue;
-      const took = target.matches('.letters') ? 1700 : 900;
-      for (const el of target.querySelectorAll('path'))
-        trace(el, took, Number(el.closest('[data-after]')?.dataset.after ?? 0));
-      for (const el of target.querySelectorAll('.icon'))
-        el.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: 400,
-          delay: 700,
-          fill: 'backwards',
-        });
-    }
-  },
-  { threshold: 0.4 },
-);
+const art = scrollArt();
 const office = $('.office');
 const app = $('.product-window');
 const demo = productWindow(app, { saveData: navigator.connection?.saveData });
 const team = desks(office, say);
 function renderMotionControl() {
+  if (!moving()) {
+    team.still();
+    art.paint(0, true);
+    for (const animation of document.querySelector('main').getAnimations({ subtree: true }))
+      animation.cancel();
+  }
   root.classList.toggle('paused', hold || reduced.matches);
   each('.skip-motion,.motion', (button) => {
     button.hidden = reduced.matches;
@@ -391,9 +378,7 @@ each('.skip-motion,.motion', (button) => {
 install.addEventListener('close', schedule);
 
 function show() {
-  if (reduced.matches) team.still();
   targets();
-  write();
   renderMotionControl();
 }
 each('nav a', (a) => (a.onclick = closeNav));
@@ -409,12 +394,14 @@ function tick(now) {
   if (still) return;
   const dt = last ? Math.min(now - last, 100) : 0;
   last = now;
-  let running = false;
-  if (visible.has(office)) {
+  const { catchingUp, dispatch } = art.paint(dt, false);
+  let running = catchingUp;
+  if (visible.has(office) && (dispatch > 0 || team.started())) {
     running = true;
-    team.step(dt);
+    team.step(dt, dispatch);
   }
   if (running) raf = requestAnimationFrame(tick);
+  else last = 0;
 }
 function schedule() {
   cancelAnimationFrame(raf);
@@ -444,14 +431,19 @@ function syncMotion() {
 }
 reduced.addEventListener('change', syncMotion);
 show();
+write();
 detect();
 schedule();
 marker();
-each('.drawing,.signature', (el) => {
-  if (moving()) el.classList.add('blank');
-  drawings.observe(el);
-});
-
+function followScroll() {
+  art.invalidate();
+  if (!raf && moving()) raf = requestAnimationFrame(tick);
+}
+addEventListener('scroll', followScroll, { passive: true });
+const layout = new ResizeObserver(followScroll);
+layout.observe(document.body);
+layout.observe(office);
+addEventListener('resize', followScroll);
 const sections = [...document.querySelectorAll('nav a[href^="#"]')].map((a) => [a, $(a.hash)]);
 
 const mode = root.dataset.scroll;
@@ -486,7 +478,7 @@ if (local) {
     { rootMargin: '0px 0px -3% 0px' },
   );
   each(
-    '.chapter .guideTop,.chapter.center h2,.guides section',
+    '.chapter .guideTop,.guides section',
     (n) => reveal.observe(n),
   );
 }

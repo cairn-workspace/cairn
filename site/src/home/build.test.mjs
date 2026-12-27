@@ -208,7 +208,7 @@ test('a task that goes out draws a line to its agent, then the screen is scribbl
   const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
   assert.match(styles, /:is\(\.boss,\.busy,\.done\) \.wash\{opacity:1;stroke-dashoffset:0\}/);
   assert.match(styles, /\.done \.tick path\{stroke-dashoffset:0\}/);
-  assert.match(styles, /html:not\(\.paused\) \.blank path\{/);
+  assert.match(styles, /\.errands path\{stroke-dasharray:1 1\.1/);
 });
 
 test('the guides and project links close the page as one footer without unwritten entries', () => {

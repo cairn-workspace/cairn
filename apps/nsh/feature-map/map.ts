@@ -193,10 +193,6 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/QuestionPanel.tsx", "src/lib/pending-question.ts"],
   },
   {
-    id: "task-account", title: "任务使用的账号", after: "task", enter: [{ press: "task-thread-menu-btn" }, { choose: "打开任务详情" }, { press: "task-account-trigger" }], shows: "task-account-popover",
-    use: "Moves a running task to another account of the same vendor on its computer.", code: ["src/components/TaskAccountControls.tsx", "src/lib/task-account.ts"],
-  },
-  {
     id: "rename-task", title: "重命名任务", after: "task", enter: [{ key: "mod+alt+r" }], shows: "rename-task-sheet",
     use: "Also in the right-click menu of every task row. ↩ saves.", code: ["src/components/RenameTaskSheet.tsx"],
   },
@@ -338,8 +334,8 @@ export const FEATURES: readonly Feature[] = [
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],
   },
   {
-    id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [{ switchOn: "auto-switch-toggle" }], shows: "auto-switch-confirm-sheet",
-    use: "Asks once before it is on. A task then moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
+    id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [], shows: "auto-switch-toggle",
+    use: "On by default. Toggling saves directly without a confirmation dialog; a task moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
   },
   {
     id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-codex" }, { press: "account-add" }, { choose: "网页登录" }], shows: "account-login-sheet",
