@@ -139,7 +139,7 @@ export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; le
   system: hasGlass,
   edge: GLASS_EDGE,
   frosted: {
-    backdropFilter: BEHIND_GLASS,
+    backdropFilter: "blur(9px) saturate(1.8)",
     boxShadow: "inset 0 0.75px 0 #ffffff52, inset 0 -0.5px 0 #ffffff29, inset 0 0 0 0.5px #ffffff17",
   },
   lens: {

@@ -101,7 +101,6 @@ export function FloatingSurface(props: {
   maxWidth?: number;
   fixedHeight?: number;
   zoom?: number;
-  bare?: boolean;
   class?: string;
   style?: StyleProp<ViewStyle>;
   onLayout?: (e: { bounds: { size: { width: number; height: number } } }) => void;
@@ -149,7 +148,7 @@ export function FloatingSurface(props: {
       class={hasShadow && props.width === undefined ? "w-full" : undefined}
       style={[
         {
-          boxShadow: props.bare ? undefined : presetStyle.boxShadow,
+          boxShadow: presetStyle.boxShadow,
           borderRadius: overrideRadius(),
           borderCurve: presetStyle.borderCurve,
         },
@@ -159,7 +158,7 @@ export function FloatingSurface(props: {
         zoomStyle(),
       ]}
     >
-      <If when={clips && isGlassPreset(props.preset) && !props.bare}>
+      <If when={clips && isGlassPreset(props.preset)}>
         <GlassFill frosted corner={Number(overrideRadius() ?? 0)} />
       </If>
       <View
