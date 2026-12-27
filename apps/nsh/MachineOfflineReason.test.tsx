@@ -100,7 +100,8 @@ test("desktop displays closed, asleep, and connection_lost reasons with check hi
 
   await app.screenshot(`${SHOT_DIR}/01-desktop-runner-offline-notice.png`);
 
-  await app.press("nav-settings");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-window");
   await app.waitFor("settings-nav-machines");
   await app.press("settings-nav-machines");
   await app.waitFor("machine-status-m-closed");
@@ -111,5 +112,5 @@ test("desktop displays closed, asleep, and connection_lost reasons with check hi
   expect(app.shows("machine-offline-hint-m-closed")).toBe(false);
   expect(app.shows("machine-offline-hint-m-asleep")).toBe(false);
 
-  await app.screenshot(`${SHOT_DIR}/02-desktop-machines-settings.png`);
+  await app.window("settings").screenshot(`${SHOT_DIR}/02-desktop-machines-settings.png`);
 });
