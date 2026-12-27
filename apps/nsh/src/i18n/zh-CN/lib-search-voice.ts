@@ -15,6 +15,7 @@ export const zhCNLibSearchVoice = {
   "search.tasksGroup": "任务",
   "search.recentGroup": "最近",
   "search.projectsGroup": "项目",
+  "search.messagesGroup": "消息",
   "search.mainSession": "主会话",
   "search.act.copyReply": "复制最新回复",
   "search.act.copyConversation": "复制整段对话",

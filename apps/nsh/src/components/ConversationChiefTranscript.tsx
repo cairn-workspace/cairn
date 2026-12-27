@@ -51,6 +51,8 @@ interface ConversationChiefTranscriptProps {
   question: () => QuestionSession | null;
   draft: () => string;
   onSecretView: (requestId: string, view: ViewRef | null) => void;
+  onMessageView?: (messageId: string, view: ViewRef | null) => void;
+  highlightedMessageId?: () => string | null;
   offlineConversationMessages: () => ReturnType<typeof outboxForConversation>;
   thinkingAloud: () => boolean;
   holdStill: () => void;
@@ -172,7 +174,11 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
               );
             };
             return (
-              <View class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
+              <View
+                testID={props.highlightedMessageId?.() === msg().id ? `jumped-message-${msg().id}` : undefined}
+                ref={(view) => props.onMessageView?.(msg().id, view ?? null)}
+                class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"} ${props.highlightedMessageId?.() === msg().id ? "-mx-2 rounded-[12px] bg-accent/10 px-2 py-1.5" : ""}`}
+              >
                 <If when={showDivider()}>
                   <TimeDivider at={msg().createdAt} />
                 </If>

@@ -23,7 +23,8 @@ import type {
 } from "./types";
 import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
 import { requestError } from "../lib/request-error";
-import { nshApiClient } from "./http";
+import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
+import { cairnFetch, nshApiClient } from "./http";
 
 export async function fetchMessages(
   host: HostConfig,
@@ -488,4 +489,8 @@ export async function saveComposerDraft(
 ): Promise<ComposerDraftSnapshot> {
   const reply = await nshApiClient(host).drafts.save<unknown>(teamId, scope, content);
   return parseComposerDraftSnapshot(reply);
+}
+
+export function searchWorkspace(host: HostConfig, query: string): Promise<SearchResponse> {
+  return cairnFetch<SearchResponse>(host, `/api/search?q=${encodeURIComponent(query)}`);
 }
