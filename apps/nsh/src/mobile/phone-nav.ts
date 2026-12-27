@@ -79,6 +79,7 @@ export function followStore() {
       const live = routes.filter((route) => route.name !== "panel" || tabs.some((tab) => tab.id === route.tabId));
       if (live.length < routes.length) return phoneNav.setRoutes(live);
       if (!open || !tabs.some((tab) => tab.id === id)) return;
+      if (routes.length === 1 && routes[0]?.name === "home" && untracked(phoneRootTab) === "tabs") return;
       phoneDrawerOpen.set(false);
       const at = routes.findIndex((route) => route.name === "panel" && route.tabId === id);
       if (at < 0) phoneNav.push({ name: "panel", tabId: id });
