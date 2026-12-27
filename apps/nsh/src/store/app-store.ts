@@ -306,6 +306,7 @@ export {
   removeAutomation,
   runAutomation,
   addApp,
+  cancelGithubAuth,
   connectGithubAccount,
   connectLocalMcp,
   submitComposioKey,
