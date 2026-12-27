@@ -59,21 +59,31 @@ function openOutputItem(output: Output) {
   openOutput(output);
 }
 
+const sharingOutput = signal(false);
+const shareError = signal<string | null>(null);
+
 async function shareOutputItem(output: Output) {
-  const host = hostConfig();
-  const ext = output.item && output.item.kind === "file"
-    ? output.item.ext
-    : output.name.includes(".")
-      ? output.name.slice(output.name.lastIndexOf(".") + 1)
-      : "html";
-  let files: string[] | undefined;
-  if (host && output.attachmentId) {
-    try {
+  if (sharingOutput()) return;
+  shareError.set(null);
+  sharingOutput.set(true);
+  try {
+    const host = hostConfig();
+    const ext = output.item && output.item.kind === "file"
+      ? output.item.ext
+      : output.name.includes(".")
+        ? output.name.slice(output.name.lastIndexOf(".") + 1)
+        : "html";
+    let files: string[] | undefined;
+    if (host && output.attachmentId) {
       files = [await localCopyOf(host, { attachmentId: output.attachmentId, label: output.name, ext })];
-    } catch {}
+    }
+    const result = await shareViaNativeBridge({ title: output.name, url: shareUrlForOutput(output), files });
+    if (result.via === "clipboard-fallback") showToast(t("phoneMake.copiedLink"));
+  } catch {
+    shareError.set(t("phoneMake.shareFailed"));
+  } finally {
+    sharingOutput.set(false);
   }
-  const result = await shareViaNativeBridge({ title: output.name, url: shareUrlForOutput(output), files });
-  if (result.via === "clipboard-fallback") showToast(t("phoneMake.copiedLink"));
 }
 
 function openMoreMenu(item: MakeArtifactItem) {
@@ -187,6 +197,21 @@ export function PhoneMake(props: { bottomInset?: number } = {}) {
           </View>
         </If>
 
+        <If when={shareError()}>
+          {(message) => (
+            <View testID="phone-make-error" role="alert" class="flex-row items-center gap-2 rounded-[14px] bg-status-error/15 px-3.5 py-2.5">
+              <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-status-error">{message()}</Text>
+              <Button
+                testID="phone-make-error-dismiss"
+                accessibilityLabel={t("phoneSessions.dismissError")}
+                onPress={() => shareError.set(null)}
+                class="h-11 w-11 shrink-0 items-center justify-center rounded-full"
+              >
+                <Icon name="close" size={16} tone="muted" />
+              </Button>
+            </View>
+          )}
+        </If>
         <View testID="phone-make-list" class="gap-3">
           <If when={featured()}>
             {(first) => (

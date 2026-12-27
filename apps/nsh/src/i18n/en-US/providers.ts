@@ -88,6 +88,7 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "renameTask.title": "Rename task",
   "renameTask.save": "Save",
   "renameTask.nameLabel": "Task name",
+  "renameTask.failed": "Failed to rename task; please retry",
 
   "replyCharts.lineLabel": "Line chart, {summary}",
   "replyCharts.barLabel": "Bar chart, {summary}",
