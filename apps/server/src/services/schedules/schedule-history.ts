@@ -394,6 +394,7 @@ export function finishScheduledStep(
     sessionId: stepRow.id,
     text: snippet ?? '',
     isDirectUserTurn: false,
+    ...(options.assistantText !== undefined && !assistantText ? { explicitSilent: true } : {}),
   });
   if (!settlement.suppress) notifyScheduleTarget(deps, row, null, snippet);
   if (settlement.run === null) settleScheduledStepOutcome(deps.db, stepRow, 'completed');

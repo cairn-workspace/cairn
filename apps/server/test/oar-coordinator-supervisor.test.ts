@@ -35,6 +35,7 @@ import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
+import { recordTurnOwnerNotification } from '../src/services/coordinator/notify-owner.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
@@ -2146,6 +2147,140 @@ describe('OAR Coordinator Supervisor', () => {
         .where(eq(chiefMessage.id, `chief-msg-${userStepId}`))
         .get(),
     ).toBeDefined();
+  });
+
+  test('automation_wake stays silent on plain prose without notify_owner and delivers only explicit notify_owner calls (#7495 PR 3)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => {
+      s.dispose();
+    });
+    const threadId = seedChiefThread(s, 'chief-wake-notify-owner');
+    seedInServerCoordinatorProvider(s, 'wake-notify-owner');
+
+    let turnIndex = 0;
+    let notifyRunThreadId = '';
+    const fake = createFakeOarRuntime({
+      onPrompt: (_input, emit, { sessionId, seq }) => {
+        turnIndex += 1;
+        if (turnIndex === 2) {
+          recordTurnOwnerNotification({
+            teamId: s.team.id,
+            threadId: notifyRunThreadId,
+            message: 'Runner mac-mini went offline.',
+            dedupeKey: 'runner-offline-mac-mini',
+          });
+          recordTurnOwnerNotification({
+            teamId: s.team.id,
+            threadId: notifyRunThreadId,
+            message: 'Duplicate alert.',
+            dedupeKey: 'runner-offline-mac-mini',
+          });
+        }
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              {
+                kind: 'text_delta',
+                text:
+                  turnIndex === 1
+                    ? 'Checked all tasks, nothing new. <noop/>'
+                    : 'Internal reasoning.',
+              },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+
+    const silentSched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Check status silently.',
+      createdBy: s.user.id,
+    });
+    const alertSched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Alert on runner offline.',
+      createdBy: s.user.id,
+    });
+    notifyRunThreadId = chiefAutomationThreadId(alertSched.id);
+
+    const dueAt = Date.now() - 1;
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: dueAt })
+      .where(eq(scheduleTable.id, silentSched.id))
+      .run();
+    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    await scheduler.tick(dueAt + 1);
+
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+    });
+    await coordinator.idle();
+
+    const silentStepId = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, silentSched.id))
+      .get()?.lastRunStepId;
+    expect(silentStepId).toBeTruthy();
+    if (!silentStepId) return;
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${silentStepId}`))
+        .get(),
+    ).toBeUndefined();
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${silentStepId}:report`))
+        .get(),
+    ).toBeUndefined();
+    expect(latestAutomationRun(s.db, { sessionId: silentStepId })?.status).toBe('no_update');
+
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: dueAt })
+      .where(eq(scheduleTable.id, alertSched.id))
+      .run();
+    await scheduler.tick(dueAt + 2);
+    coordinator.tick();
+    await coordinator.idle();
+
+    const alertStepId = s.db
+      .select()
+      .from(scheduleTable)
+      .where(eq(scheduleTable.id, alertSched.id))
+      .get()?.lastRunStepId;
+    expect(alertStepId).toBeTruthy();
+    if (!alertStepId) return;
+    const relayed = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `chief-msg-${alertStepId}:report`))
+      .get();
+    expect(extractText(relayed?.content)).toBe('Runner mac-mini went offline.');
+    expect(latestAutomationRun(s.db, { sessionId: alertStepId })?.status).toBe('completed');
   });
 
   test('a recurring schedule starts the next wake after the prior coordinator turn finishes', async () => {

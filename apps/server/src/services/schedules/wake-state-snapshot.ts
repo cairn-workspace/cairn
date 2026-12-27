@@ -166,6 +166,7 @@ export function formatCoordinatorWakeSnapshot(snapshot: CoordinatorWakeSnapshot)
     `Machines: total=${snapshot.machines.length} (online=${onlineCount})`,
     ...(machineLines.length > 0 ? machineLines : ['- none']),
     '</live_state_snapshot>',
+    'Automation wakes are silent by default; call notify_owner(message, dedupeKey?) only when there is an actionable update to surface to the owner.',
   ].join('\n');
 }
 
