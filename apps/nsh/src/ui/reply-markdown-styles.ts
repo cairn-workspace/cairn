@@ -45,6 +45,10 @@ export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewSt
       fontSize: 13,
       lineHeight: 20,
     },
+    codeBlockHeader: {
+      top: 12,
+      right: 12,
+    },
     codeBlock: {
       borderRadius: REPLY_BLOCK_RADIUS,
       borderWidth: REPLY_BLOCK_BORDER_WIDTH,
