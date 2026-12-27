@@ -77,7 +77,7 @@ jobs:
           fi
 
           native_client=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|\.agents/skills/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|\.github/workflows/ci\.yml$)'; then
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|\.agents/skills/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|scripts/site/|\.github/workflows/ci\.yml$)'; then
             native_client=true
           fi
 
@@ -359,6 +359,9 @@ jobs:
         if: matrix.shard == 1
         run: nsh check
         working-directory: apps/nsh
+      - name: The homepage window builds from the app
+        if: matrix.shard == 1
+        run: node scripts/site/build-product-scene.mjs "$RUNNER_TEMP/product-scene"
       - name: Select native-client test shard ${{ matrix.shard }}/${{ strategy.job-total }}
         run: node scripts/testing/nsh-test-shard.mjs --dir apps/nsh --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timings scripts/testing/nsh-test-timings.json --shard1-overhead-ms 25000 --prune
       - name: Headless tests

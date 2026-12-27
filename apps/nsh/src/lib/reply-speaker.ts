@@ -11,7 +11,7 @@ import { localModelOf, type SpeakerPref, voicePrefs } from "./voice-prefs";
 
 export { isSpokenId, spokenAnswers, spokenMessageId };
 
-const FOLDER = `${homedir()}/.cairn/cache/voice`;
+const folder = () => `${homedir()}/.cairn/cache/voice`;
 const EXTENSIONS: Record<string, string> = {
   "audio/mpeg": "mp3",
   "audio/wav": "wav",
@@ -37,11 +37,11 @@ interface Piece {
 }
 
 let files = 0;
-const newFile = (extension: string) => `${FOLDER}/${(files += 1)}.${extension}`;
+const newFile = (extension: string) => `${folder()}/${(files += 1)}.${extension}`;
 
 const store = async (audio: string, mimeType: string) => {
   const path = newFile(EXTENSIONS[mimeType] ?? "mp3");
-  await mkdir(FOLDER, { recursive: true });
+  await mkdir(folder(), { recursive: true });
   await writeFile(path, Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)));
   return path;
 };
@@ -92,7 +92,7 @@ async function readByServer(
 
 async function readBySystem(text: string, abortSignal: AbortSignal, onPiece: (piece: Piece) => void): Promise<void> {
   const chosen = untracked(voicePrefs).voices.system;
-  await mkdir(FOLDER, { recursive: true }).catch(() => {});
+  await mkdir(folder(), { recursive: true }).catch(() => {});
   for (const sentence of extractSpokenSummary(text).chunks) {
     const voice = systemVoiceFor(sentence, chosen);
     if (!voice || abortSignal.aborted) return;
