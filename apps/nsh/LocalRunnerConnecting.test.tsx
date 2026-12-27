@@ -3,8 +3,10 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BRIDGE = "http://127.0.0.1:4299";
 const LOCAL_URL = "http://127.0.0.1:5201";
-const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 const LOCAL_HOST = { id: "this-computer", name: "This computer", url: "", token: "this-computer", source: "this-computer" };
+const CONNECTING_RE = /Connecting…|连接中…/;
+const DISCONNECTED_RE = /Disconnected|未连接/;
+const RUNNING_RE = /Running|运行中/;
 
 async function openBootHarness(initial: {
   runnerStarting: boolean;
@@ -106,15 +108,13 @@ test("cold boot shows Connecting while local runner is starting and transitions 
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
   await app.waitFor("local-host-controls");
-  await app.waitUntil(() => app.texts().join(" ").includes("Connecting…"));
-  expect(app.texts().join(" ")).not.toContain("Disconnected");
-  await app.screenshot(`${SHOT_DIR}/01-settings-connecting.png`).catch(() => undefined);
+  await app.waitUntil(() => CONNECTING_RE.test(app.texts().join(" ")));
+  expect(app.texts().join(" ")).not.toMatch(DISCONNECTED_RE);
 
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("tray-runner-status");
-  expect(app.texts().join(" ")).toContain("Connecting…");
-  expect(app.texts().join(" ")).not.toContain("Disconnected");
-  await new Promise((resolve) => setTimeout(resolve, 1200));
+  expect(app.texts().join(" ")).toMatch(CONNECTING_RE);
+  expect(app.texts().join(" ")).not.toMatch(DISCONNECTED_RE);
 
   state.runnerStarting = false;
   state.runnerRunning = true;
@@ -123,10 +123,8 @@ test("cold boot shows Connecting while local runner is starting and transitions 
 
   await app.keyboard.press("mod+shift+s");
   await app.keyboard.press("mod+shift+s");
-  await app.waitUntil(() => app.texts().join(" ").includes("Running"));
-  expect(app.texts().join(" ")).not.toContain("Disconnected");
-  await app.screenshot(`${SHOT_DIR}/02-settings-online.png`).catch(() => undefined);
-  await new Promise((resolve) => setTimeout(resolve, 1200));
+  await app.waitUntil(() => RUNNING_RE.test(app.texts().join(" ")));
+  expect(app.texts().join(" ")).not.toMatch(DISCONNECTED_RE);
 });
 
 test("failed startup shows Disconnected when runner is neither starting nor running", async () => {
@@ -139,7 +137,6 @@ test("failed startup shows Disconnected when runner is neither starting nor runn
 
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("tray-runner-status");
-  await app.waitUntil(() => app.texts().join(" ").includes("Disconnected"));
-  expect(app.texts().join(" ")).not.toContain("Connecting…");
-  await app.screenshot(`${SHOT_DIR}/03-failed-disconnected.png`).catch(() => undefined);
+  await app.waitUntil(() => DISCONNECTED_RE.test(app.texts().join(" ")));
+  expect(app.texts().join(" ")).not.toMatch(CONNECTING_RE);
 });
