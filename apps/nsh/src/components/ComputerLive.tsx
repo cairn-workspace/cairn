@@ -200,7 +200,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     <If when={session()}>
       <View
         testID="computer-live-container"
-        onLayout={(e) => pane.set(e.bounds.size)}
+        onLayout={(e) => { const prev = untracked(pane); const next = e.bounds.size; if (prev.width !== next.width || prev.height !== next.height) pane.set({ width: next.width, height: next.height }); }}
         class="flex-1"
       >
         <If when={controlling()}>

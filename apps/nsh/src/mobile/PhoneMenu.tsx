@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import { t } from "../i18n";
 import { Button } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
@@ -13,7 +13,11 @@ const isSeparator = (item: MenuItem): item is { type: "separator" } => "type" in
 export function PhoneMenu() {
   const inside = signal<PopupItems | null>(null);
   effect(() => {
-    if (!phoneMenu()) inside.set(null);
+    if (!phoneMenu() && untracked(inside) !== null) {
+      queueMicrotask(() => {
+        if (!untracked(phoneMenu)) inside.set(null);
+      });
+    }
   });
   const close = () => phoneMenu.set(null);
   const items = () => (inside() ?? phoneMenu() ?? []).filter((item): item is MenuItem => Boolean(item));
