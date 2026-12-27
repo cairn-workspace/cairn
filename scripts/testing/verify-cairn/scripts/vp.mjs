@@ -11,20 +11,24 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { hcBindingSnapshot, reapRecordedStackHcTerminals, spawnedHcTargets } from './hc-terminal-reaper.mjs';
+import { fileURLToPath } from 'node:url';
+import {
+  hcBindingSnapshot,
+  reapRecordedStackHcTerminals,
+  spawnedHcTargets,
+} from './hc-terminal-reaper.mjs';
 import {
   assertRecordOwner,
   callerRoot,
+  readStackRecord,
   refusePortPin,
   requireStack,
   runDirOf,
-  readStackRecord,
 } from './stack-record.mjs';
 
-const SKILL_DIR = fileURLToPath(new URL('..', import.meta.url));
-const SCRIPTS_DIR = join(SKILL_DIR, 'scripts');
+const STACK_DIR = fileURLToPath(new URL('..', import.meta.url));
+const SCRIPTS_DIR = join(STACK_DIR, 'scripts');
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 
 for (const key of ['VERIFY_REPO_ROOT', 'VERIFY_RUN_DIR', 'VERIFY_EVIDENCE_DIR']) {
@@ -44,7 +48,7 @@ const FORCE_NEEDS = {
   github: 'calls GitHub',
   'rewrites-evidence': 'rewrites committed docs/verify evidence in place',
 };
-const REGISTRY_FILE = join(SKILL_DIR, 'vp-registry.json');
+const REGISTRY_FILE = join(STACK_DIR, 'vp-registry.json');
 const TICKET_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const RECORDING_EXTENSIONS = ['.gif', '.webm', '.mp4'];
@@ -52,7 +56,7 @@ const RECORDING_MAX_BYTES = 5 * 1024 * 1024;
 const isRecordingPath = (path) =>
   RECORDING_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension));
 
-const USAGE = `verify-cairn: node .claude/skills/verify-cairn/scripts/vp.mjs <command>
+const USAGE = `verify-cairn: node scripts/testing/verify-cairn/scripts/vp.mjs <command>
 
   launch                         start the isolated stack (scripts/launch.mjs)
   doctor                         read-only health check of the stack (scripts/doctor.mjs)
@@ -87,8 +91,8 @@ const USAGE = `verify-cairn: node .claude/skills/verify-cairn/scripts/vp.mjs <co
   links <ticket> [--sha <sha>]   raw.githubusercontent.com links for docs/verify/<ticket>/ at a pushed SHA
   cleanup                        stop the stack (scripts/cleanup.mjs)
 
-Feature recipes: .claude/skills/verify-cairn/features/<feature>.md
-Registry: .claude/skills/verify-cairn/vp-registry.json`;
+Feature recipes: scripts/testing/verify-cairn/features/<feature>.md
+Registry: scripts/testing/verify-cairn/vp-registry.json`;
 
 function fail(message, code = 2) {
   console.error(message);
@@ -114,10 +118,14 @@ function readStack() {
 
 function mainCheckout(dir) {
   try {
-    const common = execFileSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
+    const common = execFileSync(
+      'git',
+      ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    ).trim();
     return common.endsWith('/.git') ? dirname(common) : dir;
   } catch {
     return dir;
@@ -155,9 +163,12 @@ let committedEvidence;
 function committedRoots() {
   committedEvidence ??= [
     ...new Set(
-      [ROOT, SCRIPT_ROOT, MAIN_ROOT, ...[...new Set([process.cwd(), ROOT, SCRIPT_ROOT])].flatMap(worktrees)].map((r) =>
-        physical(join(r, 'docs', 'verify')),
-      ),
+      [
+        ROOT,
+        SCRIPT_ROOT,
+        MAIN_ROOT,
+        ...[...new Set([process.cwd(), ROOT, SCRIPT_ROOT])].flatMap(worktrees),
+      ].map((r) => physical(join(r, 'docs', 'verify'))),
     ),
   ];
   return committedEvidence;
@@ -214,7 +225,11 @@ function takeOption(argv, name) {
 }
 
 function runNode(script, args, cwd = undefined) {
-  const result = spawnSync(process.execPath, [script, ...args], { cwd, stdio: 'inherit', env: process.env });
+  const result = spawnSync(process.execPath, [script, ...args], {
+    cwd,
+    stdio: 'inherit',
+    env: process.env,
+  });
   if (result.error) fail(`could not run ${script}: ${result.error.message}`, 1);
   return result.status ?? 1;
 }
@@ -227,12 +242,15 @@ function loadRegistry() {
 function listCommand(argv) {
   const { features } = loadRegistry();
   const wanted = argv[0];
-  if (wanted !== undefined && !Object.hasOwn(features, wanted)) fail(`unknown feature: ${wanted}\nfeatures: ${Object.keys(features).join(', ')}`);
+  if (wanted !== undefined && !Object.hasOwn(features, wanted))
+    fail(`unknown feature: ${wanted}\nfeatures: ${Object.keys(features).join(', ')}`);
   for (const [feature, entry] of Object.entries(features)) {
     if (wanted !== undefined && feature !== wanted) continue;
     console.log(`${feature}${entry.recipe ? `  (${entry.recipe})` : ''}`);
     for (const [name, c] of Object.entries(entry.cases)) {
-      const flags = [c.needs.join('+'), c.status === 'current' ? '' : c.status].filter(Boolean).join(', ');
+      const flags = [c.needs.join('+'), c.status === 'current' ? '' : c.status]
+        .filter(Boolean)
+        .join(', ');
       console.log(`  ${name.padEnd(28)} ${flags.padEnd(28)} ${c.purpose}`);
       if (c.usage) console.log(`  ${''.padEnd(28)} ${''.padEnd(28)} usage: ${c.usage}`);
     }
@@ -246,24 +264,34 @@ async function driveCommand(argv) {
   const force = takeFlag(argv, '--force');
   const dryRun = takeFlag(argv, '--dry-run');
   const [feature, caseName, ...stray] = argv;
-  if (stray.length > 0) fail(`unexpected argument(s) ${stray.join(' ')}: script arguments go after --`);
-  if (process.env.VERIFY_EVIDENCE_DIR) refuseCommitted(process.env.VERIFY_EVIDENCE_DIR, `VERIFY_EVIDENCE_DIR=${process.env.VERIFY_EVIDENCE_DIR}`);
+  if (stray.length > 0)
+    fail(`unexpected argument(s) ${stray.join(' ')}: script arguments go after --`);
+  if (process.env.VERIFY_EVIDENCE_DIR)
+    refuseCommitted(
+      process.env.VERIFY_EVIDENCE_DIR,
+      `VERIFY_EVIDENCE_DIR=${process.env.VERIFY_EVIDENCE_DIR}`,
+    );
   const { features } = loadRegistry();
-  if (feature === undefined) fail(`usage: vp.mjs drive <feature> [case]\nfeatures: ${Object.keys(features).join(', ')}`);
-  if (!Object.hasOwn(features, feature)) fail(`unknown feature: ${feature}\nfeatures: ${Object.keys(features).join(', ')}`);
+  if (feature === undefined)
+    fail(`usage: vp.mjs drive <feature> [case]\nfeatures: ${Object.keys(features).join(', ')}`);
+  if (!Object.hasOwn(features, feature))
+    fail(`unknown feature: ${feature}\nfeatures: ${Object.keys(features).join(', ')}`);
   const entry = features[feature];
   const names = Object.keys(entry.cases);
   let name = caseName;
   if (name === undefined) {
-    if (names.length !== 1) fail(`feature ${feature} has ${names.length} cases, name one: ${names.join(', ')}`);
+    if (names.length !== 1)
+      fail(`feature ${feature} has ${names.length} cases, name one: ${names.join(', ')}`);
     name = names[0];
   }
-  if (!Object.hasOwn(entry.cases, name)) fail(`unknown case ${feature}/${name}; cases: ${names.join(', ')}`);
+  if (!Object.hasOwn(entry.cases, name))
+    fail(`unknown case ${feature}/${name}; cases: ${names.join(', ')}`);
   const c = entry.cases[name];
 
   const script = resolve(SCRIPT_ROOT, c.script);
   if (!existsSync(script)) fail(`registered script is missing: ${c.script}`, 1);
-  if (c.runner === 'tsx' && c.cwd === undefined) fail(`${feature}/${name} has runner tsx but no cwd in the registry`, 1);
+  if (c.runner === 'tsx' && c.cwd === undefined)
+    fail(`${feature}/${name} has runner tsx but no cwd in the registry`, 1);
 
   const up = c.needs.includes('own-stack') ? readStack() : undefined;
   if (up !== undefined) {
@@ -274,9 +302,14 @@ async function driveCommand(argv) {
   }
 
   const reasons = [];
-  if (c.status !== 'current') reasons.push(`is ${c.status}${c.note ? `: ${c.note.replace(/\.+$/, '')}` : ''}`);
-  for (const need of c.needs) if (need in FORCE_NEEDS) reasons.push(`needs ${need} (${FORCE_NEEDS[need]})`);
-  const driven = c.needs.includes('fresh-stack') && existsSync(DRIVES_FILE) ? readFileSync(DRIVES_FILE, 'utf8').split('\n').filter(Boolean) : [];
+  if (c.status !== 'current')
+    reasons.push(`is ${c.status}${c.note ? `: ${c.note.replace(/\.+$/, '')}` : ''}`);
+  for (const need of c.needs)
+    if (need in FORCE_NEEDS) reasons.push(`needs ${need} (${FORCE_NEEDS[need]})`);
+  const driven =
+    c.needs.includes('fresh-stack') && existsSync(DRIVES_FILE)
+      ? readFileSync(DRIVES_FILE, 'utf8').split('\n').filter(Boolean)
+      : [];
   if (driven.length > 0) {
     reasons.push(
       `needs fresh-stack, and the stack in ${RUN_DIR} was driven since launch (${driven.join(', ')}); ` +
@@ -285,7 +318,9 @@ async function driveCommand(argv) {
   }
   const forceList = reasons.map((r) => `\n  - ${r}`).join('');
   if (reasons.length > 0 && !force) {
-    fail(`${feature}/${name} runs only with --force:${forceList}\nRe-run with --force to drive it anyway; --force covers every line above.`);
+    fail(
+      `${feature}/${name} runs only with --force:${forceList}\nRe-run with --force to drive it anyway; --force covers every line above.`,
+    );
   }
 
   if (c.needsArgs && !extra.some((a) => !a.startsWith('-'))) {
@@ -297,7 +332,8 @@ async function driveCommand(argv) {
   const outAt = evidence.flag === undefined ? -1 : extra.indexOf(evidence.flag);
   if (
     evidence.flag !== undefined &&
-    (extra.some((a) => a.startsWith(`${evidence.flag}=`)) || (outAt !== -1 && extra[outAt + 1] === undefined))
+    (extra.some((a) => a.startsWith(`${evidence.flag}=`)) ||
+      (outAt !== -1 && extra[outAt + 1] === undefined))
   ) {
     fail(`${evidence.flag} takes its directory as the next argument: -- ${evidence.flag} <dir>`);
   }
@@ -338,14 +374,16 @@ async function driveCommand(argv) {
       ? undefined
       : (named ?? join(EVIDENCE_ROOT, `${localStamp()}-${feature}-${name}`));
 
-  const withEvidence = (dir) => (evidence.flag === undefined || dir === undefined ? args : [...args, evidence.flag, dir]);
+  const withEvidence = (dir) =>
+    evidence.flag === undefined || dir === undefined ? args : [...args, evidence.flag, dir];
 
   if (reasons.length > 0) console.log(`vp: --force drives ${feature}/${name}:${forceList}`);
   if (dryRun) {
     console.log(`vp: dry-run ${feature}/${name}${doctorFirst ? ' (doctor first)' : ''}`);
     console.log(`    runner ${c.runner ?? 'node'}  cwd ${cwd}`);
     console.log(`    script ${c.script}  args ${withEvidence(planned).join(' ')}`.trimEnd());
-    if (evidence.writes !== undefined) console.log(`    writes its evidence itself: ${evidence.writes}`);
+    if (evidence.writes !== undefined)
+      console.log(`    writes its evidence itself: ${evidence.writes}`);
     if (given !== undefined) console.log(`    evidence ${given} (given with ${evidence.flag})`);
     if (planned !== undefined) console.log(`    ${envName}=${planned}`);
     if (stack !== undefined) {
@@ -357,7 +395,10 @@ async function driveCommand(argv) {
   if (doctorFirst) {
     console.log(`vp: ${feature}/${name} needs the stack, running doctor first`);
     if (runNode(join(SCRIPTS_DIR, 'doctor.mjs'), []) !== 0) {
-      fail('vp: doctor failed. Start the stack with `vp.mjs launch` (or fix what doctor reported) and retry.', 1);
+      fail(
+        'vp: doctor failed. Start the stack with `vp.mjs launch` (or fix what doctor reported) and retry.',
+        1,
+      );
     }
 
     appendFileSync(DRIVES_FILE, `${feature}/${name}\n`);
@@ -368,7 +409,9 @@ async function driveCommand(argv) {
     try {
       hcBefore = await hcBindingSnapshot({ api: stack.api, teamId: stack.record.teamId });
     } catch (err) {
-      console.error(`vp: hc terminal snapshot unavailable (${firstLine(err)}); drive continues, stack shutdown remains the backstop`);
+      console.error(
+        `vp: hc terminal snapshot unavailable (${firstLine(err)}); drive continues, stack shutdown remains the backstop`,
+      );
     }
   }
 
@@ -414,11 +457,15 @@ async function driveCommand(argv) {
           `vp: hc terminals reaped ${reaped.reaped}/${reaped.owned.length} spawned by this drive (still live ${reaped.stillLive.length}, skipped ${reaped.skipped.length})`,
         );
         if (reaped.failures.length > 0) {
-          console.error(`vp: hc terminal close failures: ${reaped.failures.map((f) => `${f.target} ${f.error}`).join('; ')}`);
+          console.error(
+            `vp: hc terminal close failures: ${reaped.failures.map((f) => `${f.target} ${f.error}`).join('; ')}`,
+          );
         }
       }
     } catch (err) {
-      console.error(`vp: hc terminal reap failed (${firstLine(err)}); stack shutdown remains the backstop`);
+      console.error(
+        `vp: hc terminal reap failed (${firstLine(err)}); stack shutdown remains the backstop`,
+      );
     }
   }
   return status;
@@ -445,24 +492,32 @@ function archiveCommand(argv) {
   const from = takeOption(argv, '--from').map((p) => resolve(p));
   const latestOption = takeOption(argv, '--latest')[0];
   const [ticket, ...stray] = argv;
-  const usage = 'usage: vp.mjs archive <ticket> [--from <dir>]... | VERIFY_EVIDENCE_DIR=<dir> | --latest <n>';
+  const usage =
+    'usage: vp.mjs archive <ticket> [--from <dir>]... | VERIFY_EVIDENCE_DIR=<dir> | --latest <n>';
   if (ticket === undefined || !TICKET_RE.test(ticket)) fail(usage);
-  if (stray.length > 0) fail(`unexpected argument(s) ${stray.join(' ')}: name a source with --from <dir>\n${usage}`);
-  if (latestOption !== undefined && !/^[1-9][0-9]*$/.test(latestOption)) fail(`--latest needs a positive integer\n${usage}`);
+  if (stray.length > 0)
+    fail(`unexpected argument(s) ${stray.join(' ')}: name a source with --from <dir>\n${usage}`);
+  if (latestOption !== undefined && !/^[1-9][0-9]*$/.test(latestOption))
+    fail(`--latest needs a positive integer\n${usage}`);
   const envDir = process.env.VERIFY_EVIDENCE_DIR;
   if (latestOption !== undefined && (from.length > 0 || envDir)) {
-    fail(`--latest cannot be combined with --from or VERIFY_EVIDENCE_DIR; name one source\n${usage}`);
+    fail(
+      `--latest cannot be combined with --from or VERIFY_EVIDENCE_DIR; name one source\n${usage}`,
+    );
   }
 
   if (from.length === 0 && !envDir && latestOption === undefined) {
-    fail(`${usage}\nname the source: --from <dir>, VERIFY_EVIDENCE_DIR, or --latest <n> (other lanes' runs included)`);
+    fail(
+      `${usage}\nname the source: --from <dir>, VERIFY_EVIDENCE_DIR, or --latest <n> (other lanes' runs included)`,
+    );
   }
   const sources =
     from.length > 0 ? from : envDir ? [envDir] : newestEvidenceDirs(Number(latestOption));
   if (sources.length === 0) fail('nothing to archive', 1);
   const target = join(ROOT, 'docs', 'verify', ticket);
   const plans = sources.map((src) => {
-    if (!existsSync(src) || !statSync(src).isDirectory()) fail(`not an evidence directory: ${src}`, 1);
+    if (!existsSync(src) || !statSync(src).isDirectory())
+      fail(`not an evidence directory: ${src}`, 1);
     const pending = [src];
     for (const directory of pending) {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -470,7 +525,8 @@ function archiveCommand(argv) {
         if (entry.isDirectory()) pending.push(path);
         else if (isRecordingPath(entry.name)) {
           const size = statSync(path).size;
-          if (size === 0 || size > RECORDING_MAX_BYTES) fail(`recording must be nonempty and at most 5 MiB: ${path}`, 1);
+          if (size === 0 || size > RECORDING_MAX_BYTES)
+            fail(`recording must be nonempty and at most 5 MiB: ${path}`, 1);
         }
       }
     }
@@ -480,14 +536,16 @@ function archiveCommand(argv) {
   });
   const names = plans.map((p) => basename(p.dest));
   const twice = names.find((n, i) => names.indexOf(n) !== i);
-  if (twice !== undefined) fail(`two sources share the directory name ${twice}; archive them in separate runs`, 1);
+  if (twice !== undefined)
+    fail(`two sources share the directory name ${twice}; archive them in separate runs`, 1);
   for (const { src, dest } of plans) {
-
     mkdirSync(dirname(dest), { recursive: true });
     cpSync(src, dest, { recursive: true, errorOnExist: true, force: false });
     console.log(`vp: ${src} -> ${dest}`);
   }
-  console.log(`next: git add docs/verify/${ticket} && git commit, push, then vp.mjs links ${ticket}`);
+  console.log(
+    `next: git add docs/verify/${ticket} && git commit, push, then vp.mjs links ${ticket}`,
+  );
   return 0;
 }
 
@@ -497,20 +555,27 @@ function git(args) {
 
 function repoSlug() {
   const url = git(['remote', 'get-url', 'origin']);
-  const m = url.match(/github\.com[/:]([^/]+\/[^/.]+?)(?:\.git)?$/) ?? url.match(/\/git\/([^/]+\/[^/.]+?)(?:\.git)?$/);
+  const m =
+    url.match(/github\.com[/:]([^/]+\/[^/.]+?)(?:\.git)?$/) ??
+    url.match(/\/git\/([^/]+\/[^/.]+?)(?:\.git)?$/);
   return m ? m[1] : 'cairn-workspace/cairn';
 }
 
 function linksCommand(argv) {
   const shaOption = takeOption(argv, '--sha')[0];
   const ticket = argv[0];
-  if (ticket === undefined || !TICKET_RE.test(ticket)) fail('usage: vp.mjs links <ticket> [--sha <sha>]');
+  if (ticket === undefined || !TICKET_RE.test(ticket))
+    fail('usage: vp.mjs links <ticket> [--sha <sha>]');
   const sha = git(['rev-parse', shaOption ?? 'HEAD']);
   const onRemote = git(['branch', '-r', '--contains', sha]);
-  if (onRemote === '') console.warn(`vp: ${sha} is not on any remote branch yet; push before using these links`);
+  if (onRemote === '')
+    console.warn(`vp: ${sha} is not on any remote branch yet; push before using these links`);
 
-  const files = git(['ls-tree', '-r', '-z', '--name-only', sha, '--', `docs/verify/${ticket}`]).split('\0').filter(Boolean);
-  if (files.length === 0) fail(`no files under docs/verify/${ticket} at ${sha}; archive, commit and push first`, 1);
+  const files = git(['ls-tree', '-r', '-z', '--name-only', sha, '--', `docs/verify/${ticket}`])
+    .split('\0')
+    .filter(Boolean);
+  if (files.length === 0)
+    fail(`no files under docs/verify/${ticket} at ${sha}; archive, commit and push first`, 1);
   const slug = repoSlug();
   for (const file of files) {
     const url = `https://raw.githubusercontent.com/${slug}/${sha}/${file.split('/').map(encodeURIComponent).join('/')}`;
@@ -531,7 +596,6 @@ switch (command) {
     code = runNode(join(SCRIPTS_DIR, 'doctor.mjs'), argv);
     break;
   case 'cleanup':
-
     process.env.VERIFY_EVIDENCE_DIR ??= EVIDENCE_ROOT;
     code = runNode(join(SCRIPTS_DIR, 'cleanup.mjs'), argv);
     break;

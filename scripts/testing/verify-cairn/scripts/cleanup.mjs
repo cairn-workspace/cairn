@@ -2,8 +2,8 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
 import { callerRoot, physicalPath, refusePortPin, runDirOf } from './stack-record.mjs';
 
@@ -32,8 +32,7 @@ function groupAlive(pid) {
 
 function commandOf(pid) {
   try {
-    return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' })
-      .trim();
+    return execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).trim();
   } catch {
     return '';
   }
@@ -52,17 +51,13 @@ async function killStackPid(pid, label) {
   }
   try {
     process.kill(-pid, 'SIGTERM');
-  } catch {
-
-  }
+  } catch {}
   for (let i = 0; i < 20 && groupAlive(pid); i += 1) await sleep(300);
   if (groupAlive(pid)) {
     console.warn(`${label}:SIGTERM 未收敛,pid ${pid} 升级 SIGKILL`);
     try {
       process.kill(-pid, 'SIGKILL');
-    } catch {
-
-    }
+    } catch {}
     for (let i = 0; i < 10 && groupAlive(pid); i += 1) await sleep(200);
   }
   console.log(`${label}:${groupAlive(pid) ? '仍在(人工查 lsof)' : '已回收'}(pid ${pid})`);
@@ -128,9 +123,7 @@ async function sweepDaemons(port) {
     console.log(`daemon:钉选命中 pid ${c.pid} — ${c.cmd.slice(0, 100)}`);
     try {
       process.kill(c.pid, 'SIGTERM');
-    } catch {
-
-    }
+    } catch {}
   }
   for (let i = 0; i < 20 && daemonCandidates(pin, protectedPids).length > 0; i += 1) {
     await sleep(300);
@@ -145,9 +138,7 @@ async function sweepDaemons(port) {
     console.warn(`daemon:pid ${c.pid} SIGTERM 未收敛,升级 SIGKILL`);
     try {
       process.kill(c.pid, 'SIGKILL');
-    } catch {
-
-    }
+    } catch {}
   }
   await sleep(2000);
   const left = daemonCandidates(pin, protectedPids);
@@ -179,9 +170,7 @@ async function main() {
       pids.daemon = stack.daemonPid;
       homeDir = stack.homeDir;
       serverPort = typeof stack.serverPort === 'number' ? stack.serverPort : null;
-    } catch {
-
-    }
+    } catch {}
   }
   for (const name of ['server', 'daemon']) {
     if (pids[name] == null && existsSync(join(RUN_DIR, `${name}.pid`))) {
@@ -206,7 +195,9 @@ async function main() {
     process.kill(pids.supervisor, 'SIGTERM');
     for (let i = 0; i < 100 && commandOf(pids.supervisor) !== ''; i += 1) await sleep(200);
     supervisorStopped = commandOf(pids.supervisor) === '';
-    console.log(`supervisor: ${supervisorStopped ? 'stopped' : 'still running'} (pid ${pids.supervisor})`);
+    console.log(
+      `supervisor: ${supervisorStopped ? 'stopped' : 'still running'} (pid ${pids.supervisor})`,
+    );
   }
   if (!supervisorStopped && serverPort != null) {
     try {

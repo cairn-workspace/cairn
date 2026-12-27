@@ -72,10 +72,13 @@ async function launchStack() {
 
 async function main() {
   const argv = process.argv.slice(2);
-  if (argv.some((arg) => arg.startsWith('--screens='))) throw new Error('first-run walks one fixed path; --screens is for the live case');
+  if (argv.some((arg) => arg.startsWith('--screens=')))
+    throw new Error('first-run walks one fixed path; --screens is for the live case');
   const { target, scheme, dryRun } = parseDriveNshArgs(argv);
   const appDir = join(SCRIPT_ROOT, 'apps', 'nsh');
-  const out = process.env.VERIFY_EVIDENCE_DIR ?? join(SCRIPT_ROOT, '.claude', 'verify-evidence', `nsh-first-run-${Date.now()}`);
+  const out =
+    process.env.VERIFY_EVIDENCE_DIR ??
+    join(SCRIPT_ROOT, '.claude', 'verify-evidence', `nsh-first-run-${Date.now()}`);
   const name = `VerifyFirstRun${process.pid}.test.tsx`;
   const nshArgs = buildNshTestArgs({ testRelPath: name, target });
   if (dryRun) {
@@ -86,11 +89,17 @@ async function main() {
   const file = join(appDir, name);
   const { stack, stop } = await launchStack();
   const line = await openLine(Number(new URL(stack.api).port));
-  writeFileSync(file, firstRunSource({ server: line.server, pictures: target === 'macos' ? out : null, scheme }));
+  writeFileSync(
+    file,
+    firstRunSource({ server: line.server, pictures: target === 'macos' ? out : null, scheme }),
+  );
   let status = 1;
   try {
     status = await new Promise((done, fail) => {
-      const child = spawn(resolveNshBinary(), nshArgs, { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(resolveNshBinary(), nshArgs, {
+        cwd: appDir,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
       for (const input of [child.stdout, child.stderr])
         createInterface({ input }).on('line', (text) => {
           console.log(text);
@@ -106,7 +115,10 @@ async function main() {
     await stop();
   }
   const screenshots = readdirSync(out).filter((entry) => entry.endsWith('.png'));
-  writeFileSync(join(out, 'nsh-first-run-summary.json'), `${JSON.stringify({ target, scheme, screenshots, exitCode: status }, null, 2)}\n`);
+  writeFileSync(
+    join(out, 'nsh-first-run-summary.json'),
+    `${JSON.stringify({ target, scheme, screenshots, exitCode: status }, null, 2)}\n`,
+  );
   console.log(`pictures: ${screenshots.length > 0 ? out : 'none (headless)'}`);
   return status;
 }

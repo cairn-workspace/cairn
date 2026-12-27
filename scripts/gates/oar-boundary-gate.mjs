@@ -137,7 +137,9 @@ function walkFiles(dir, rootDir, out) {
 
 function isCairnRepoDotClaude(relPosix, matchText) {
   if (!relPosix.startsWith('scripts/')) return false;
-  return /['"`]\.claude['"`]|verify-cairn|verify-run|worktrees|settings\.json/.test(matchText);
+  return /['"`]\.claude['"`]|verify-cairn|verify-run|verify-evidence|worktrees|settings\.json/.test(
+    matchText,
+  );
 }
 
 function isCommentLine(line) {

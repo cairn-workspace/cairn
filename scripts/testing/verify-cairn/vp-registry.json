@@ -55,25 +55,17 @@
       "recipe": "features/agent-passages.md",
       "cases": {
         "health": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-agent-passages.mjs",
-          "args": [
-            "health"
-          ],
-          "needs": [
-            "stack"
-          ],
+          "script": "scripts/testing/verify-cairn/scripts/drive-agent-passages.mjs",
+          "args": ["health"],
+          "needs": ["stack"],
           "status": "current",
           "purpose": "Verifies server reachability, deploy/version alignment, Coordinator core tools, and local Mac runner ownComputer readiness via GET /api/teams/:id/chief/diagnostics.",
           "usage": "[-- --expect-sha <sha> --machine <name|id>]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
         },
         "top-journeys": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-agent-passages.mjs",
-          "args": [
-            "top-journeys"
-          ],
-          "needs": [
-            "stack"
-          ],
+          "script": "scripts/testing/verify-cairn/scripts/drive-agent-passages.mjs",
+          "args": ["top-journeys"],
+          "needs": ["stack"],
           "status": "current",
           "purpose": "Runs health, coordinator-task, computer-run and chat-result sequentially, writing redacted result.json and auto-running diagnose on failure.",
           "usage": "[-- --live --machine <name|id> --expect-sha <sha>]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
@@ -84,12 +76,10 @@
       "recipe": "features/api-evidence-card.md",
       "cases": {
         "card": {
-          "script": ".claude/skills/verify-cairn/scripts/api-evidence-card.mjs",
+          "script": "scripts/testing/verify-cairn/scripts/api-evidence-card.mjs",
           "args": [],
           "needsArgs": true,
-          "needs": [
-            "stack"
-          ],
+          "needs": ["stack"],
           "status": "current",
           "purpose": "Runs a spec of HTTP steps against the isolated stack, reads SQLite rows before and after each step read-only, and writes the transcript, a screenshot of it, live JSON screenshots and the Requests table for the PR evidence card.",
           "usage": "<spec.json>; env VERIFY_RUN_DIR, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
@@ -100,32 +90,12 @@
       "recipe": null,
       "cases": {
         "stale-sweep": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1136-stale-sweep.mjs",
+          "script": "scripts/testing/verify-cairn/scripts/drive-1136-stale-sweep.mjs",
           "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack",
-            "daemon"
-          ],
+          "needs": ["stack", "fresh-stack", "daemon"],
           "status": "current",
           "purpose": "Freezes a real daemon with SIGSTOP and proves the machine row turns offline once the 150s stale threshold passes, then returns online after SIGCONT.",
           "usage": "--expect=old optional; env VERIFY_RUN_DIR; run it on a fresh stack (a second run on one stack, with the machine of the first run enrolled again, failed check A once in #1402)"
-        }
-      }
-    },
-    "pi-convergence": {
-      "recipe": null,
-      "cases": {
-        "convergence": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-926-convergence.mts",
-          "args": [],
-          "needs": [
-            "stub-llm"
-          ],
-          "status": "current",
-          "purpose": "Runtime proof for #926: pi reads the daemon retry settings back, a real pi AgentSession against a stub LLM emits agent_settled after agent_end, and the daemon maps only agent_settled to done. Writes convergence-evidence.json into the evidence directory.",
-          "runner": "tsx",
-          "cwd": "apps/daemon"
         }
       }
     },
@@ -133,13 +103,9 @@
       "recipe": "features/skill-import.md",
       "cases": {
         "import-rollback": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1185-import-rollback.mjs",
-          "args": [
-            "--expect=new"
-          ],
-          "needs": [
-            "stack"
-          ],
+          "script": "scripts/testing/verify-cairn/scripts/drive-1185-import-rollback.mjs",
+          "args": ["--expect=new"],
+          "needs": ["stack"],
           "status": "current",
           "purpose": "When skill-sources.json registration fails, imported skill is rolled back (new) or left behind (old).",
           "usage": "--expect=old | --expect=new; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
@@ -154,9 +120,7 @@
           "runner": "tsx",
           "cwd": "integration",
           "args": [],
-          "needs": [
-            "own-stack"
-          ],
+          "needs": ["own-stack"],
           "status": "current",
           "purpose": "D109 PrWatch, CI checks, review feedback and merge against stateful emulate.dev over loopback HTTP; saves wire responses and SQLite rows."
         }
@@ -170,9 +134,7 @@
           "runner": "tsx",
           "cwd": "integration",
           "args": [],
-          "needs": [
-            "own-stack"
-          ],
+          "needs": ["own-stack"],
           "status": "current",
           "purpose": "Team GitHub device sign-in, profile adoption, repo list, refresh rotation and revocation against the in-repo githubAuthFake over loopback HTTP through CAIRN_GITHUB_OAUTH_BASE_URL; a real Chromium leg approves the code on the fake /login/device page."
         }
@@ -182,34 +144,25 @@
       "recipe": "features/nsh-native.md",
       "cases": {
         "live": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-nsh-live.mjs",
+          "script": "scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs",
           "args": [],
-          "needs": [
-            "stack"
-          ],
+          "needs": ["stack"],
           "status": "current",
           "purpose": "Drives native apps/nsh against the isolated live backend via nsh test --target macos (without --foreground) using testID selectors and captures real AppKit Light-mode screenshots.",
           "usage": "[-- --target=macos|headless --scheme=light|dark --screens=coordinator,settings]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
         },
         "agent-walk": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-nsh-live.mjs",
-          "args": [
-            "--walk=reply,tools,tasks"
-          ],
-          "needs": [
-            "stack",
-            "real-llm"
-          ],
+          "script": "scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs",
+          "args": ["--walk=reply,tools,tasks"],
+          "needs": ["stack", "real-llm"],
           "status": "current",
           "purpose": "Sends a real message in the native apps/nsh Coordinator window against a source-build --real-agent stack and walks the resulting reply, tool cards, and task dispatches, writing the result into nsh-live-summary.json and Light-mode screenshots.",
           "usage": "-- --send=\"<message>\" [--walk=reply,tools,tasks --until=<testID> --wait-timeout-ms=120000 --target=macos|headless --scheme=light|dark]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
         },
         "first-run": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-nsh-first-run.mjs",
+          "script": "scripts/testing/verify-cairn/scripts/drive-nsh-first-run.mjs",
           "args": [],
-          "needs": [
-            "own-stack"
-          ],
+          "needs": ["own-stack"],
           "status": "current",
           "purpose": "Walks a new user's first ten minutes in native apps/nsh on the empty isolated server: the guide, a message without a model, a first project, settings, a lost and a returned connection. Fails when a step loses the user's text, place or way back. CI walks it headless on every client change.",
           "usage": "[-- --target=macos|headless --scheme=light|dark]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"

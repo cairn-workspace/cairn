@@ -12,6 +12,13 @@ A pull request that leaves the merge queue (a failed check or a conflict with `m
 
 Keep a pull request that waits for an answer (owner review, a real-model test) as a draft, and say in its body what it waits for: GitHub refuses to merge a draft. If it is already open for review, run `gh pr merge <n> --disable-auto`, then `gh pr ready <n> --undo`, and check both with `gh pr view <n> --json state,isDraft,autoMergeRequest`. Only its author marks it ready, once the answer is there.
 
+## When a pull request fails
+
+1. Read the log: `gh run view --job <job-id> --log-failed`. After a queue drop, take the failed job of the `merge_group` run whose branch names your pull request; the cause can be a pull request ahead of yours.
+2. Your change is wrong: fix the cause. The check is wrong: fix the check and add the real case to its test. Neither: open an issue with the test's name, the error line and the log link, and rerun once (`gh run rerun <id> --failed`). A second failure means you fix it before you go on.
+3. Add the guard in the same pull request. Take the first that can stop this kind of mistake: code that cannot make it, then a check on the pull request, then a rewrite of the sentence in `AGENTS.md` or this file that led to it. Prove a check on the real case with `node scripts/testing/red-on-parent.mjs -- <test cmd>`.
+4. Name the cause and the guard in the description.
+
 ## Splitting a large issue
 
 Decide the split before the first edit, from the issue and the code it touches.

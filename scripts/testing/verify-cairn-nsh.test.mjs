@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const SKILL_DIR = join(ROOT, '.agents', 'skills', 'verify-cairn');
-const DRIVER_PATH = join(SKILL_DIR, 'scripts', 'drive-nsh-live.mjs');
+const STACK_DIR = join(ROOT, 'scripts', 'testing', 'verify-cairn');
+const DRIVER_PATH = join(STACK_DIR, 'scripts', 'drive-nsh-live.mjs');
 
 describe('verify-cairn native apps/nsh migration (#6495)', () => {
   it('provides drive-nsh-live.mjs with safe argument parsing and no --foreground focus stealing', async () => {
@@ -82,27 +82,27 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     assert.doesNotMatch(source, /modules:/, 'real windows refuse stand-ins');
   });
 
-  it('registers nsh-native in vp-registry.json, documents native AppKit evidence in SKILL.md, and drops stale vite matcher from cleanup.mjs', () => {
-    const registry = JSON.parse(readFileSync(join(SKILL_DIR, 'vp-registry.json'), 'utf8'));
+  it('registers nsh-native in vp-registry.json, documents native AppKit evidence in the runbook, and drops stale vite matcher from cleanup.mjs', () => {
+    const registry = JSON.parse(readFileSync(join(STACK_DIR, 'vp-registry.json'), 'utf8'));
     const entry = registry.features?.['nsh-native'];
     assert.ok(entry, 'vp-registry.json must define features.nsh-native');
     assert.equal(entry.recipe, 'features/nsh-native.md');
     assert.equal(entry.cases?.live?.status, 'current');
     assert.equal(
       entry.cases?.live?.script,
-      '.claude/skills/verify-cairn/scripts/drive-nsh-live.mjs',
+      'scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs',
     );
     assert.deepEqual(entry.cases?.live?.needs, ['stack']);
-    assert.equal(existsSync(join(SKILL_DIR, 'features', 'nsh-native.md')), true);
+    assert.equal(existsSync(join(STACK_DIR, 'features', 'nsh-native.md')), true);
 
-    const skillDoc = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
-    assert.match(skillDoc, /nsh-native/);
-    assert.match(skillDoc, /nsh test --target macos/);
-    assert.match(skillDoc, /--foreground/);
-    assert.match(skillDoc, /Light-mode/i);
-    assert.match(skillDoc, /synthetic HTML/i);
+    const runbook = readFileSync(join(ROOT, 'docs/ops/verify-stack.md'), 'utf8');
+    assert.match(runbook, /nsh-native/);
+    assert.match(runbook, /nsh test --target macos/);
+    assert.match(runbook, /--foreground/);
+    assert.match(runbook, /Light-mode/i);
+    assert.match(runbook, /synthetic HTML/i);
 
-    const cleanupSrc = readFileSync(join(SKILL_DIR, 'scripts', 'cleanup.mjs'), 'utf8');
+    const cleanupSrc = readFileSync(join(STACK_DIR, 'scripts', 'cleanup.mjs'), 'utf8');
     assert.doesNotMatch(cleanupSrc, /\bvite\b/);
   });
 
@@ -128,8 +128,8 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     assert.match(source, /await connected\(app, "http:\/\/127\.0\.0\.1:41234"\)/);
   });
 
-  it('runs through the .claude/skills link that vp.mjs drives it by', () => {
-    const registry = JSON.parse(readFileSync(join(SKILL_DIR, 'vp-registry.json'), 'utf8'));
+  it('runs the script vp.mjs drives it by', () => {
+    const registry = JSON.parse(readFileSync(join(STACK_DIR, 'vp-registry.json'), 'utf8'));
     for (const [name, entry] of Object.entries(registry.features['nsh-native'].cases)) {
       const run = spawnSync(process.execPath, [join(ROOT, entry.script), '--foreground'], {
         cwd: ROOT,
@@ -141,7 +141,7 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
   });
 
   it('cuts and restores the connection the first-run walk uses, on the same address', async () => {
-    const { openLine } = await import(join(SKILL_DIR, 'scripts', 'drive-nsh-first-run.mjs'));
+    const { openLine } = await import(join(STACK_DIR, 'scripts', 'drive-nsh-first-run.mjs'));
     const upstream = createServer((_, response) => response.end('here'));
     await new Promise((done) => upstream.listen(0, '127.0.0.1', done));
     const line = await openLine(upstream.address().port);
@@ -162,7 +162,7 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
 
 describe('verify-cairn real-agent source-build walk (#7283)', () => {
   it('a real-agent stack shares one home like the app and keeps its test accounts between runs', async () => {
-    const launch = await import(join(SKILL_DIR, 'scripts', 'launch-options.mjs'));
+    const launch = await import(join(STACK_DIR, 'scripts', 'launch-options.mjs'));
     const shared = launch.stackHomes('/tmp/run', true);
     assert.equal(shared.daemonHome, shared.homeDir);
     const split = launch.stackHomes('/tmp/run', false);
@@ -186,7 +186,7 @@ describe('verify-cairn real-agent source-build walk (#7283)', () => {
   });
 
   it('supports --real-agent / --with-runner / --host-login in launch-options.mjs and wires host home import', async () => {
-    const launch = await import(join(SKILL_DIR, 'scripts', 'launch-options.mjs'));
+    const launch = await import(join(STACK_DIR, 'scripts', 'launch-options.mjs'));
     const defaults = launch.parseLaunchOptions([], {});
     assert.equal(defaults.withRunner, false);
     assert.equal(defaults.hostLogin, false);
@@ -286,11 +286,11 @@ describe('verify-cairn real-agent source-build walk (#7283)', () => {
   });
 
   it('registers agent-walk in vp-registry.json and states in Layer 3 docs that verification runs from source', () => {
-    const registry = JSON.parse(readFileSync(join(SKILL_DIR, 'vp-registry.json'), 'utf8'));
+    const registry = JSON.parse(readFileSync(join(STACK_DIR, 'vp-registry.json'), 'utf8'));
     const walkCase = registry.features?.['nsh-native']?.cases?.['agent-walk'];
     assert.ok(walkCase, 'vp-registry.json must register features.nsh-native.cases.agent-walk');
     assert.equal(walkCase.status, 'current');
-    assert.equal(walkCase.script, '.claude/skills/verify-cairn/scripts/drive-nsh-live.mjs');
+    assert.equal(walkCase.script, 'scripts/testing/verify-cairn/scripts/drive-nsh-live.mjs');
     assert.equal(walkCase.needs.includes('stack'), true);
     assert.equal(walkCase.needs.includes('real-llm'), true);
 

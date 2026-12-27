@@ -19,7 +19,10 @@ async function fetchJson(url, { method = 'GET', timeoutMs = 8000, fetchImpl = fe
     body = text;
   }
   if (!res.ok) {
-    const detail = typeof body === 'string' && body.trim() !== '' ? body.slice(0, 160) : JSON.stringify(body)?.slice(0, 160);
+    const detail =
+      typeof body === 'string' && body.trim() !== ''
+        ? body.slice(0, 160)
+        : JSON.stringify(body)?.slice(0, 160);
     throw new Error(`${method} ${url} -> ${res.status}${detail ? ` ${detail}` : ''}`);
   }
   return body;
@@ -133,7 +136,18 @@ export async function reapHcTerminals({
 }) {
   const effectiveTeam = requireRecordedTeamId(teamId);
   if (targets !== undefined && targets.length === 0) {
-    return { teamId: effectiveTeam, considered: 0, owned: [], reaped: 0, stillLive: [], unconfirmed: [], skipped: [], missing: [], notLive: [], failures: [] };
+    return {
+      teamId: effectiveTeam,
+      considered: 0,
+      owned: [],
+      reaped: 0,
+      stillLive: [],
+      unconfirmed: [],
+      skipped: [],
+      missing: [],
+      notLive: [],
+      failures: [],
+    };
   }
   const effectiveBindings =
     bindings ?? (await hcBindingSnapshot({ api, teamId: effectiveTeam, fetchImpl })).bindings;

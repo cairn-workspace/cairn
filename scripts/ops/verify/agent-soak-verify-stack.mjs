@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import {
   enrollVerifyMachine,
   writeDaemonMachineJson,
-} from '../../../.agents/skills/verify-cairn/scripts/enroll-machine.mjs';
+} from '../../testing/verify-cairn/scripts/enroll-machine.mjs';
 import { assertIsolatedTarget, auditSessionStatuses, auditStreamsDir } from './gate2-real-run.mjs';
 
 const FORBIDDEN_PORTS = new Set([8787, 5173, 8399]);

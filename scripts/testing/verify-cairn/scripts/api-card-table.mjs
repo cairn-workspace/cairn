@@ -9,8 +9,9 @@ export const requestsRow = ({ clause, method, path, body, status, responseText, 
   return `| ${[cell(clause), cell(request), cell(response), cell(rows), ok].join(' | ')} |`;
 };
 
-export const requestsTable = (rowLines) => [
-  `| ${REQUESTS_HEADER.join(' | ')} |`,
-  `|${REQUESTS_HEADER.map(() => '---').join('|')}|`,
-  ...rowLines,
-].join('\n');
+export const requestsTable = (rowLines) =>
+  [
+    `| ${REQUESTS_HEADER.join(' | ')} |`,
+    `|${REQUESTS_HEADER.map(() => '---').join('|')}|`,
+    ...rowLines,
+  ].join('\n');

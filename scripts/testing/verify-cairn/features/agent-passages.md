@@ -1,6 +1,6 @@
 # Agent passages
 
-Zero-secret agent verification on the isolated local stack, plus read-only checks of the production server host `tw-dev` (`health` and `api GET` only), using `scripts/ops/verify/agent-passage.mjs` and `.claude/skills/verify-cairn/scripts/drive-agent-passages.mjs`.
+Zero-secret agent verification on the isolated local stack, plus read-only checks of the production server host `tw-dev` (`health` and `api GET` only), using `scripts/ops/verify/agent-passage.mjs` and `scripts/testing/verify-cairn/scripts/drive-agent-passages.mjs`.
 
 ## Sub-features
 
@@ -14,15 +14,15 @@ Zero-secret agent verification on the isolated local stack, plus read-only check
 
 ## How to drive with verify-cairn
 
-Start the isolated stack first with `node .claude/skills/verify-cairn/scripts/vp.mjs launch`, then run:
+Start the isolated stack first with `node scripts/testing/verify-cairn/scripts/vp.mjs launch`, then run:
 
-- Health check: `node .claude/skills/verify-cairn/scripts/vp.mjs drive agent-passages health`
-- End-to-end top journeys: `node .claude/skills/verify-cairn/scripts/vp.mjs drive agent-passages top-journeys`
+- Health check: `node scripts/testing/verify-cairn/scripts/vp.mjs drive agent-passages health`
+- End-to-end top journeys: `node scripts/testing/verify-cairn/scripts/vp.mjs drive agent-passages top-journeys`
 
 To pass extra flags (such as `--live`, `--machine <name|id>`, or `--expect-sha <sha>`) through `vp.mjs drive`, append them after `--`:
 
 ```sh
-node .claude/skills/verify-cairn/scripts/vp.mjs drive agent-passages top-journeys -- --live --machine <name>
+node scripts/testing/verify-cairn/scripts/vp.mjs drive agent-passages top-journeys -- --live --machine <name>
 ```
 
 ## Direct CLI usage

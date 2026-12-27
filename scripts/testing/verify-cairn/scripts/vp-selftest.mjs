@@ -28,7 +28,9 @@ import {
 const VP = resolve(import.meta.dirname, 'vp.mjs');
 const GATE = resolve(import.meta.dirname, 'vp-registry-gate.mjs');
 const ROOT = resolve(import.meta.dirname, '../../../..');
-const REGISTRY = JSON.parse(readFileSync(resolve(import.meta.dirname, '../vp-registry.json'), 'utf8'));
+const REGISTRY = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, '../vp-registry.json'), 'utf8'),
+);
 
 function tempDir(prefix) {
   return realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -71,7 +73,8 @@ function agentBodiesWithoutMachineId(src) {
   const lines = [];
   for (const m of src.matchAll(/\/agents['"`]\s*,/g)) {
     const open = callStart(src, m.index);
-    if (!/machineId/.test(src.slice(open, callEnd(src, open) + 200))) lines.push(src.slice(0, m.index).split('\n').length);
+    if (!/machineId/.test(src.slice(open, callEnd(src, open) + 200)))
+      lines.push(src.slice(0, m.index).split('\n').length);
   }
   return lines;
 }
@@ -80,16 +83,23 @@ function seedDependents(registry, scriptsDir, root) {
   const broken = Object.entries(registry.support)
     .filter(([, v]) => v.kind === 'seed')
     .map(([name]) => name)
-    .filter((name) => agentBodiesWithoutMachineId(readFileSync(join(scriptsDir, name), 'utf8')).length > 0);
+    .filter(
+      (name) =>
+        agentBodiesWithoutMachineId(readFileSync(join(scriptsDir, name), 'utf8')).length > 0,
+    );
   const dependent = [];
   for (const [feature, entry] of Object.entries(registry.features)) {
     for (const [name, c] of Object.entries(entry.cases)) {
       if (c.status !== 'current') continue;
       const usage = c.usage ?? '';
-      const optional = [...usage.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).filter((clause) => /optional/.test(clause));
+      const optional = [...usage.matchAll(/\(([^)]*)\)/g)]
+        .map((m) => m[1])
+        .filter((clause) => /optional/.test(clause));
       const src = readFileSync(resolve(root, c.script), 'utf8');
       const uses = broken.filter(
-        (seed) => (src.includes(seed) || usage.includes(seed)) && !optional.some((clause) => clause.includes(seed)),
+        (seed) =>
+          (src.includes(seed) || usage.includes(seed)) &&
+          !optional.some((clause) => clause.includes(seed)),
       );
       if (uses.length > 0) dependent.push(`${feature}/${name} (${uses.join(', ')})`);
     }
@@ -100,7 +110,7 @@ function seedDependents(registry, scriptsDir, root) {
 function runGate(registry, scripts, maps, untracked = []) {
   const root = tempDir('vp-selftest-gate-');
   try {
-    const skill = join(root, '.claude', 'skills', 'verify-cairn');
+    const skill = join(root, 'scripts', 'testing', 'verify-cairn');
     mkdirSync(join(skill, 'scripts'), { recursive: true });
     mkdirSync(join(skill, 'features'), { recursive: true });
     for (const name of scripts) {
@@ -109,7 +119,8 @@ function runGate(registry, scripts, maps, untracked = []) {
     }
     if (existsSync(GATE)) cpSync(GATE, join(skill, 'scripts', 'vp-registry-gate.mjs'));
     writeFileSync(join(skill, 'vp-registry.json'), JSON.stringify(registry));
-    for (const [name, body] of Object.entries(maps)) writeFileSync(join(skill, 'features', name), body);
+    for (const [name, body] of Object.entries(maps))
+      writeFileSync(join(skill, 'features', name), body);
     const g = gitAt(root);
     g('init', '-q');
     g('add', '.');
@@ -127,7 +138,7 @@ function runGate(registry, scripts, maps, untracked = []) {
   }
 }
 
-const GATE_DIR = '.claude/skills/verify-cairn/scripts/';
+const GATE_DIR = 'scripts/testing/verify-cairn/scripts/';
 const GATE_SCRIPTS = [
   'cleanup.mjs',
   'doctor.mjs',
@@ -139,13 +150,20 @@ const GATE_SCRIPTS = [
   'drive-1136-stale-sweep.mjs',
   'drive-hotkeys.mjs',
 ];
-const GATE_MAPS = { 't.md': '# t\n\n- `node .claude/skills/verify-cairn/scripts/vp.mjs drive t legacy`\n' };
+const GATE_MAPS = {
+  't.md': '# t\n\n- `node scripts/testing/verify-cairn/scripts/vp.mjs drive t legacy`\n',
+};
 
-const GATE_SUPPORT = [...GATE_SCRIPTS.filter((name) => !name.startsWith('drive-')), 'vp-registry-gate.mjs'];
+const GATE_SUPPORT = [
+  ...GATE_SCRIPTS.filter((name) => !name.startsWith('drive-')),
+  'vp-registry-gate.mjs',
+];
 
 function gateRegistry(cases = {}, support = {}) {
   const kinds = { 'setup-x-seed.mjs': 'seed', 'stub-x.mjs': 'stub', 'vp-selftest.mjs': 'test' };
-  const base = Object.fromEntries(GATE_SUPPORT.map((name) => [name, { kind: kinds[name] ?? 'infra', purpose: name }]));
+  const base = Object.fromEntries(
+    GATE_SUPPORT.map((name) => [name, { kind: kinds[name] ?? 'infra', purpose: name }]),
+  );
   return {
     support: { ...base, ...support },
     features: {
@@ -162,16 +180,26 @@ function gateRegistry(cases = {}, support = {}) {
 }
 
 function installSkill(root, cases, scripts = {}) {
-  const skill = join(root, '.claude', 'skills', 'verify-cairn');
+  const skill = join(root, 'scripts', 'testing', 'verify-cairn');
   mkdirSync(join(skill, 'scripts'), { recursive: true });
   cpSync(VP, join(skill, 'scripts', 'vp.mjs'));
-  cpSync(resolve(import.meta.dirname, 'stack-record.mjs'), join(skill, 'scripts', 'stack-record.mjs'));
-  cpSync(resolve(import.meta.dirname, 'hc-terminal-reaper.mjs'), join(skill, 'scripts', 'hc-terminal-reaper.mjs'));
+  cpSync(
+    resolve(import.meta.dirname, 'stack-record.mjs'),
+    join(skill, 'scripts', 'stack-record.mjs'),
+  );
+  cpSync(
+    resolve(import.meta.dirname, 'hc-terminal-reaper.mjs'),
+    join(skill, 'scripts', 'hc-terminal-reaper.mjs'),
+  );
   cpSync(resolve(import.meta.dirname, 'cleanup.mjs'), join(skill, 'scripts', 'cleanup.mjs'));
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
   symlinkSync(join(ROOT, 'packages'), join(root, 'packages'));
-  writeFileSync(join(skill, 'vp-registry.json'), JSON.stringify({ features: { t: { recipe: null, cases } } }));
-  for (const [name, body] of Object.entries(scripts)) writeFileSync(join(skill, 'scripts', name), body);
+  writeFileSync(
+    join(skill, 'vp-registry.json'),
+    JSON.stringify({ features: { t: { recipe: null, cases } } }),
+  );
+  for (const [name, body] of Object.entries(scripts))
+    writeFileSync(join(skill, 'scripts', name), body);
   writeFileSync(
     join(root, 'stub.mjs'),
     [
@@ -304,9 +332,13 @@ const NEEDS_ARGS = { ...STUB, needsArgs: true, usage: '<todoId> <branch>' };
 
 function gitAt(repo) {
   return (...args) =>
-    execFileSync('git', ['-C', repo, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
-      encoding: 'utf8',
-    });
+    execFileSync(
+      'git',
+      ['-C', repo, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args],
+      {
+        encoding: 'utf8',
+      },
+    );
 }
 
 function repoWithWorktrees(main, ...worktreePaths) {
@@ -345,7 +377,9 @@ function vp(args, env = {}, cwd = process.cwd(), script = VP) {
 function snapshot(dir) {
   return readdirSync(dir, { recursive: true })
     .sort()
-    .map((p) => (statSync(join(dir, p)).isDirectory() ? `${p}/` : `${p}:${readFileSync(join(dir, p), 'utf8')}`))
+    .map((p) =>
+      statSync(join(dir, p)).isDirectory() ? `${p}/` : `${p}:${readFileSync(join(dir, p), 'utf8')}`,
+    )
     .join('\n');
 }
 
@@ -407,7 +441,9 @@ const cases = [
         const forced = fake.run(['drive', 't', 'x', '--force', '--dry-run']);
         return (
           refused.code === 2 &&
-          /needs rewrites-evidence \(rewrites committed docs\/verify evidence in place\)/.test(refused.out) &&
+          /needs rewrites-evidence \(rewrites committed docs\/verify evidence in place\)/.test(
+            refused.out,
+          ) &&
           /--force/.test(refused.out) &&
           forced.code === 0
         );
@@ -419,7 +455,11 @@ const cases = [
       withFake({ x: { ...STUB, needs: ['github'] } }, (fake) => {
         const refused = fake.run(['drive', 't', 'x', '--dry-run']);
         const forced = fake.run(['drive', 't', 'x', '--force', '--dry-run']);
-        return refused.code === 2 && /needs github \(calls GitHub\)/.test(refused.out) && forced.code === 0;
+        return (
+          refused.code === 2 &&
+          /needs github \(calls GitHub\)/.test(refused.out) &&
+          forced.code === 0
+        );
       }),
   ],
   [
@@ -447,7 +487,8 @@ const cases = [
         for (const [name, c] of Object.entries(entry.cases)) {
           const src = readFileSync(resolve(ROOT, c.script), 'utf8');
           for (const [pattern, flag] of PRE_FIX_DEFAULTS) {
-            if (pattern.test(src) && !c.args.includes(flag)) missing.push(`${feature}/${name} ${flag}`);
+            if (pattern.test(src) && !c.args.includes(flag))
+              missing.push(`${feature}/${name} ${flag}`);
           }
         }
       }
@@ -464,7 +505,8 @@ const cases = [
           if (c.status !== 'current') continue;
 
           const lines = agentBodiesWithoutMachineId(readFileSync(resolve(ROOT, c.script), 'utf8'));
-          if (lines.length > 0) broken.push(`${feature}/${name} (${c.script.split('/').at(-1)}:${lines.join(',')})`);
+          if (lines.length > 0)
+            broken.push(`${feature}/${name} (${c.script.split('/').at(-1)}:${lines.join(',')})`);
         }
       }
       if (broken.length > 0) console.log(`      broken: ${broken.join(', ')}`);
@@ -474,7 +516,6 @@ const cases = [
   [
     'every case writes where drive points it, or the registry says where it writes',
     () => {
-
       const blind = [];
       for (const [feature, entry] of Object.entries(REGISTRY.features)) {
         for (const [name, c] of Object.entries(entry.cases)) {
@@ -493,7 +534,16 @@ const cases = [
     () =>
       withFake({ x: JOURNEY }, (fake) => {
         const r = fake.run(['drive', 't', 'x', '--dry-run']);
-        const own = fake.run(['drive', 't', 'x', '--dry-run', '--', 'create-task', '--out', '/tmp/x']);
+        const own = fake.run([
+          'drive',
+          't',
+          'x',
+          '--dry-run',
+          '--',
+          'create-task',
+          '--out',
+          '/tmp/x',
+        ]);
         const dir = r.out.match(/VERIFY_EVIDENCE_DIR=(\S+)/)?.[1] ?? 'missing';
         const ownArgs = own.out.match(/ args (.*)\n/)?.[1] ?? '';
         return (
@@ -508,7 +558,6 @@ const cases = [
     "arguments after -- keep the case's own positional args (the probe or journey name)",
     () =>
       withFake({ x: JOURNEY }, (fake) => {
-
         const r = fake.run(['drive', 't', 'x', '--dry-run', '--', '--out', '/tmp/x']);
         return r.code === 0 && /args create-task --out \/tmp\/x\n/.test(r.out);
       }),
@@ -599,7 +648,13 @@ const cases = [
         const a = fake.run(['drive', 'toString', '--dry-run']);
         const b = fake.run(['list', 'constructor']);
         const c = fake.run(['drive', 't', 'constructor', '--dry-run']);
-        return a.code === 2 && /unknown feature/.test(a.out) && b.code === 2 && c.code === 2 && /unknown case/.test(c.out);
+        return (
+          a.code === 2 &&
+          /unknown feature/.test(a.out) &&
+          b.code === 2 &&
+          c.code === 2 &&
+          /unknown case/.test(c.out)
+        );
       }),
   ],
   [
@@ -609,7 +664,10 @@ const cases = [
         const run = join(fake.root, 'run');
         stackRecord(fake.root, run);
         const r = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run });
-        const clash = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run, VERIFY_PORT: '8791' });
+        const clash = fake.run(['drive', 't', 'x', '--dry-run'], {
+          VERIFY_RUN_DIR: run,
+          VERIFY_PORT: '8791',
+        });
         return (
           r.code === 0 &&
           r.out.includes(`stack 8792 from ${run}`) &&
@@ -623,7 +681,9 @@ const cases = [
     () =>
       withFake({ ok: STUB }, (fake) => {
         const now = Date.now();
-        const taken = [0, 1, 2, 3].map((s) => join(fake.evidenceRoot, `${localStamp(now + s * 1000)}-t-ok`));
+        const taken = [0, 1, 2, 3].map((s) =>
+          join(fake.evidenceRoot, `${localStamp(now + s * 1000)}-t-ok`),
+        );
         for (const dir of taken) mkdirSync(dir, { recursive: true });
         const r = fake.run(['drive', 't', 'ok']);
         const printed = r.out.match(/vp: evidence (\S+)/)?.[1] ?? '';
@@ -641,18 +701,25 @@ const cases = [
         symlinkSync(join(verify, 'T'), join(fake.root, 'link'));
         const before = snapshot(verify);
         const refused = [
-          ...['docs/verify/T/run-a', archived, 'docs/verify/T/run-new', 'link/run-a'].flatMap((dir) => [
-            fake.run(['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: dir }),
-            fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_EVIDENCE_DIR: dir }),
-          ]),
+          ...['docs/verify/T/run-a', archived, 'docs/verify/T/run-new', 'link/run-a'].flatMap(
+            (dir) => [
+              fake.run(['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: dir }),
+              fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_EVIDENCE_DIR: dir }),
+            ],
+          ),
           fake.run(['drive', 't', 'out', '--', '--out', 'docs/verify/T/run-a']),
           fake.run(['drive', 't', 'out', '--dry-run', '--', '--out', archived]),
         ];
 
-        const beside = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_EVIDENCE_DIR: 'docs/verify-notes/run' });
+        const beside = fake.run(['drive', 't', 'x', '--dry-run'], {
+          VERIFY_EVIDENCE_DIR: 'docs/verify-notes/run',
+        });
         return (
           refused.every(
-            (r) => r.code === 2 && r.out.includes('vp.mjs archive <ticket> --from <dir>') && !/ -> |dry-run/.test(r.out),
+            (r) =>
+              r.code === 2 &&
+              r.out.includes('vp.mjs archive <ticket> --from <dir>') &&
+              !/ -> |dry-run/.test(r.out),
           ) &&
           snapshot(verify) === before &&
           fake.evidence().length === 0 &&
@@ -677,7 +744,12 @@ const cases = [
       } finally {
         rmSync(repo, { recursive: true, force: true });
       }
-      return r.code === 0 && /^!\[截图\.png\]\(https:\/\/raw\.githubusercontent\.com\/o\/r\/[0-9a-f]{40}\/docs\/verify\/T\/%E6%88%AA%E5%9B%BE\.png\)$/m.test(r.out);
+      return (
+        r.code === 0 &&
+        /^!\[截图\.png\]\(https:\/\/raw\.githubusercontent\.com\/o\/r\/[0-9a-f]{40}\/docs\/verify\/T\/%E6%88%AA%E5%9B%BE\.png\)$/m.test(
+          r.out,
+        )
+      );
     },
   ],
   [
@@ -686,7 +758,10 @@ const cases = [
       withFake({ x: { ...STUB, args: ['--expect=after'] } }, (fake) => {
         const keep = fake.run(['drive', 't', 'x', '--dry-run', '--', '--focus=hunkless']);
         const swap = fake.run(['drive', 't', 'x', '--dry-run', '--', '--expect=before']);
-        return /args --expect=after --focus=hunkless\n/.test(keep.out) && /args --expect=before\n/.test(swap.out);
+        return (
+          /args --expect=after --focus=hunkless\n/.test(keep.out) &&
+          /args --expect=before\n/.test(swap.out)
+        );
       }),
   ],
   [
@@ -719,7 +794,10 @@ const cases = [
         const probes = {
           a: ['// run setup-bad-seed.mjs first\n', '--expect=old optional'],
           b: ['', '[todoId] (optional; seed via setup-bad-seed.mjs)'],
-          c: ["import './setup-bad-seed.mjs';\n", '[todoId] (optional; seed via setup-other-seed.mjs)'],
+          c: [
+            "import './setup-bad-seed.mjs';\n",
+            '[todoId] (optional; seed via setup-other-seed.mjs)',
+          ],
           d: ['', 'needs setup-bad-seed.mjs; --expect=old optional'],
         };
         const cases = {};
@@ -728,7 +806,10 @@ const cases = [
           cases[name] = { ...STUB, script: `probe-${name}.mjs`, usage };
         }
         const registry = {
-          support: { 'setup-bad-seed.mjs': { kind: 'seed' }, 'setup-other-seed.mjs': { kind: 'seed' } },
+          support: {
+            'setup-bad-seed.mjs': { kind: 'seed' },
+            'setup-other-seed.mjs': { kind: 'seed' },
+          },
           features: { t: { recipe: null, cases } },
         };
         const got = seedDependents(registry, dir, dir).join(', ');
@@ -743,15 +824,18 @@ const cases = [
   [
     'cleanup reports the evidence root drive writes to',
     () =>
-      withFake({}, (fake) => {
-        const r = fake.run(['cleanup']);
-        return r.code === 0 && r.out.includes(`evidence-root ${fake.evidenceRoot}\n`);
-      }, { 'cleanup.mjs': 'console.log(`evidence-root ${process.env.VERIFY_EVIDENCE_DIR}`);\n' }),
+      withFake(
+        {},
+        (fake) => {
+          const r = fake.run(['cleanup']);
+          return r.code === 0 && r.out.includes(`evidence-root ${fake.evidenceRoot}\n`);
+        },
+        { 'cleanup.mjs': 'console.log(`evidence-root ${process.env.VERIFY_EVIDENCE_DIR}`);\n' },
+      ),
   ],
   [
     'with the temp dir inside a git repository, a fake skill writes nothing outside its own root',
     () => {
-
       const outer = tempDir('vp-selftest-outer-');
       const saved = process.env.TMPDIR;
       let fake;
@@ -837,7 +921,9 @@ const cases = [
         const cwd = join(fake.root, 'caller');
         mkdirSync(cwd);
         const r = fake.run(['drive', 't', 'x', '--dry-run', '--', '--out', 'create-task'], {}, cwd);
-        return r.code === 0 && r.out.includes(`args create-task --out ${join(cwd, 'create-task')}\n`);
+        return (
+          r.code === 0 && r.out.includes(`args create-task --out ${join(cwd, 'create-task')}\n`)
+        );
       }),
   ],
   [
@@ -846,7 +932,9 @@ const cases = [
       withFake({ x: JOURNEY }, (fake) => {
         const joined = fake.run(['drive', 't', 'x', '--dry-run', '--', '--out=rel/ev']);
         const bare = fake.run(['drive', 't', 'x', '--dry-run', '--', '--out']);
-        return [joined, bare].every((r) => r.code === 2 && r.out.includes('--out takes its directory as the next argument'));
+        return [joined, bare].every(
+          (r) => r.code === 2 && r.out.includes('--out takes its directory as the next argument'),
+        );
       }),
   ],
   [
@@ -855,7 +943,9 @@ const cases = [
       withFake({ x: { ...STUB, evidence: { writes: 'docs/verify/926/' } } }, (fake) => {
         const r = fake.run(['drive', 't', 'x', '--dry-run']);
         return (
-          r.code === 0 && /writes its evidence itself: docs\/verify\/926\//.test(r.out) && !r.out.includes('VERIFY_EVIDENCE_DIR=')
+          r.code === 0 &&
+          /writes its evidence itself: docs\/verify\/926\//.test(r.out) &&
+          !r.out.includes('VERIFY_EVIDENCE_DIR=')
         );
       }),
   ],
@@ -876,7 +966,12 @@ const cases = [
           const ev = join(fake.root, 'ev');
           stackRecord(fake.root, join(fake.root, '.claude', 'verify-run'));
           const r = fake.run(['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: ev });
-          return r.code === 1 && /doctor failed/.test(r.out) && !existsSync(ev) && fake.evidence().length === 0;
+          return (
+            r.code === 1 &&
+            /doctor failed/.test(r.out) &&
+            !existsSync(ev) &&
+            fake.evidence().length === 0
+          );
         },
         { 'doctor.mjs': 'process.exit(1);\n' },
       ),
@@ -884,7 +979,6 @@ const cases = [
   [
     'links prints sha-pinned raw links and refuses a ticket with no evidence',
     () => {
-
       const repo = tempDir('vp-selftest-git-');
       const g = gitAt(repo);
       let r = { code: null, out: '' };
@@ -925,13 +1019,15 @@ const cases = [
     () =>
       withFake({ x: STUB }, (fake) => {
         const r = fake.run(['drive', 't', 'x', '--dry-run']);
-        return r.code === 0 && new RegExp(`VERIFY_EVIDENCE_DIR=${fake.evidenceRoot}/\\d{8}-\\d{6}-t-x\\n`).test(r.out);
+        return (
+          r.code === 0 &&
+          new RegExp(`VERIFY_EVIDENCE_DIR=${fake.evidenceRoot}/\\d{8}-\\d{6}-t-x\\n`).test(r.out)
+        );
       }),
   ],
   [
     'a drive from a worktree puts its evidence under the main checkout, not the worktree',
     () => {
-
       const root = tempDir('vp-selftest-wt-');
       const main = join(root, 'main');
       const wt = join(main, '.claude', 'worktrees', 'wt');
@@ -958,7 +1054,10 @@ const cases = [
         mkdirSync(elsewhere);
         const tsx = fake.run(['drive', 't', 'tsx', '--dry-run']);
         const node = fake.run(['drive', 't', 'node', '--dry-run'], {}, elsewhere);
-        return tsx.out.includes(`runner tsx  cwd ${join(fake.root, 'pkg')}\n`) && node.out.includes(`runner node  cwd ${fake.root}\n`);
+        return (
+          tsx.out.includes(`runner tsx  cwd ${join(fake.root, 'pkg')}\n`) &&
+          node.out.includes(`runner node  cwd ${fake.root}\n`)
+        );
       }),
   ],
   [
@@ -968,7 +1067,12 @@ const cases = [
         stackRecord(fake.root, join(fake.root, '.claude', 'verify-run'));
         const r = fake.run(['drive', 't', 'x', '--dry-run']);
         const plain = fake.run(['drive', 't', 'y', '--dry-run']);
-        return r.code === 0 && /doctor first/.test(r.out) && plain.code === 0 && !/doctor first/.test(plain.out);
+        return (
+          r.code === 0 &&
+          /doctor first/.test(r.out) &&
+          plain.code === 0 &&
+          !/doctor first/.test(plain.out)
+        );
       }),
   ],
   [
@@ -983,7 +1087,14 @@ const cases = [
     'a stale case that also has a forced need names both in its refusal, and --force names them before running',
     () =>
       withFake(
-        { x: { ...STUB, status: 'stale', note: 'waits for a removed chip.', needs: ['real-llm', 'rewrites-evidence'] } },
+        {
+          x: {
+            ...STUB,
+            status: 'stale',
+            note: 'waits for a removed chip.',
+            needs: ['real-llm', 'rewrites-evidence'],
+          },
+        },
         (fake) => {
           const refused = fake.run(['drive', 't', 'x']);
           const before = fake.evidence().length;
@@ -1029,16 +1140,18 @@ const cases = [
   [
     'archive refuses to overwrite an archived directory and leaves the archive as it was',
     () => {
-
       const { root, src } = tempRoot();
       const archive = join(root, 'docs', 'verify', 'T');
       writeFileSync(join(archive, 'run-a', 'result.json'), '{"archived":true}\n');
       writeFileSync(join(src, 'run-a', 'shot.png'), 'x');
       const before = snapshot(archive);
       const one = vp(['archive', 'T', '--from', join(src, 'run-a')], { VERIFY_REPO_ROOT: root });
-      const mixed = vp(['archive', 'T', '--from', join(src, 'run-b'), '--from', join(src, 'run-a')], {
-        VERIFY_REPO_ROOT: root,
-      });
+      const mixed = vp(
+        ['archive', 'T', '--from', join(src, 'run-b'), '--from', join(src, 'run-a')],
+        {
+          VERIFY_REPO_ROOT: root,
+        },
+      );
       const after = snapshot(archive);
       rmSync(root, { recursive: true, force: true });
       return [one, mixed].every((r) => r.code === 1 && /add-only/.test(r.out)) && after === before;
@@ -1060,21 +1173,32 @@ const cases = [
     'archive --latest takes a positive integer only',
     () => {
       const { root } = tempRoot();
-      const runs = ['-1', '0', 'x'].map((n) => vp(['archive', 'T5', '--latest', n], { VERIFY_REPO_ROOT: root }));
+      const runs = ['-1', '0', 'x'].map((n) =>
+        vp(['archive', 'T5', '--latest', n], { VERIFY_REPO_ROOT: root }),
+      );
       const copied = existsSync(join(root, 'docs', 'verify', 'T5'));
       rmSync(root, { recursive: true, force: true });
-      return runs.every((r) => r.code === 2 && r.out.includes('--latest needs a positive integer\n')) && !copied;
+      return (
+        runs.every((r) => r.code === 2 && r.out.includes('--latest needs a positive integer\n')) &&
+        !copied
+      );
     },
   ],
   [
     'archive refuses --latest together with --from or VERIFY_EVIDENCE_DIR',
     () => {
       const { root, src } = tempRoot();
-      const a = vp(['archive', 'T7', '--from', join(src, 'run-b'), '--latest', '1'], { VERIFY_REPO_ROOT: root });
-      const b = vp(['archive', 'T7', '--latest', '1'], { VERIFY_REPO_ROOT: root, VERIFY_EVIDENCE_DIR: join(src, 'run-b') });
+      const a = vp(['archive', 'T7', '--from', join(src, 'run-b'), '--latest', '1'], {
+        VERIFY_REPO_ROOT: root,
+      });
+      const b = vp(['archive', 'T7', '--latest', '1'], {
+        VERIFY_REPO_ROOT: root,
+        VERIFY_EVIDENCE_DIR: join(src, 'run-b'),
+      });
       const copied = existsSync(join(root, 'docs', 'verify', 'T7'));
       rmSync(root, { recursive: true, force: true });
-      const refused = '--latest cannot be combined with --from or VERIFY_EVIDENCE_DIR; name one source\n';
+      const refused =
+        '--latest cannot be combined with --from or VERIFY_EVIDENCE_DIR; name one source\n';
       return [a, b].every((r) => r.code === 2 && r.out.includes(refused)) && !copied;
     },
   ],
@@ -1083,10 +1207,17 @@ const cases = [
     () => {
       const { root, src } = tempRoot();
       const stray = join(src, 'run-b');
-      const r = vp(['archive', 'T6', stray], { VERIFY_REPO_ROOT: root, VERIFY_EVIDENCE_DIR: join(src, 'run-a') });
+      const r = vp(['archive', 'T6', stray], {
+        VERIFY_REPO_ROOT: root,
+        VERIFY_EVIDENCE_DIR: join(src, 'run-a'),
+      });
       const copied = existsSync(join(root, 'docs', 'verify', 'T6'));
       rmSync(root, { recursive: true, force: true });
-      return r.code === 2 && r.out.includes(`unexpected argument(s) ${stray}: name a source with --from <dir>\n`) && !copied;
+      return (
+        r.code === 2 &&
+        r.out.includes(`unexpected argument(s) ${stray}: name a source with --from <dir>\n`) &&
+        !copied
+      );
     },
   ],
   [
@@ -1105,7 +1236,6 @@ const cases = [
     'archive --latest 1 copies the newest run only',
     () =>
       withFake({}, (fake) => {
-
         const now = Date.now() / 1000;
         for (const [name, age] of [
           ['run-a', 200],
@@ -1128,7 +1258,6 @@ const cases = [
   [
     'drive refuses an evidence directory inside docs/verify of any worktree of the repository',
     () => {
-
       const root = tempDir('vp-selftest-wts-');
       const main = join(root, 'main');
       const [p2, p3, other] = [join(root, 'p2'), join(root, 'p3'), join(root, 'other')];
@@ -1140,23 +1269,31 @@ const cases = [
         repoWithWorktrees(main, p2, p3);
         mkdirSync(other);
         gitAt(other)('init', '-q');
-        const script = installSkill(main, { x: STUB, out: { ...STUB, evidence: { flag: '--out' } } });
+        const script = installSkill(main, {
+          x: STUB,
+          out: { ...STUB, evidence: { flag: '--out' } },
+        });
         for (const wt of [p2, p3, other]) committedEvidence(wt);
         const before = [p2, p3, other].map((wt) => snapshot(join(wt, 'docs', 'verify')));
         const at = (cwd, args, env = {}) => vp(args, env, cwd, script);
         const inP2 = 'docs/verify/T/run-a';
         runs = [
-
           at(p2, ['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: inP2 }),
           at(p2, ['drive', 't', 'x', '--dry-run'], { VERIFY_EVIDENCE_DIR: inP2 }),
-          at(main, ['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: join(p3, 'docs', 'verify', 'T', 'run-new') }),
+          at(main, ['drive', 't', 'x'], {
+            VERIFY_EVIDENCE_DIR: join(p3, 'docs', 'verify', 'T', 'run-new'),
+          }),
           at(p2, ['drive', 't', 'out', '--', '--out', join(p3, 'docs', 'verify', 'T', 'run-a')]),
           at(p2, ['drive', 't', 'out', '--', '--out', 'docs/verify/T/run-b']),
 
           at(other, ['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: inP2 }),
         ];
-        beside = at(p2, ['drive', 't', 'x', '--dry-run'], { VERIFY_EVIDENCE_DIR: 'docs/verify-notes/run' });
-        unchanged = [p2, p3, other].every((wt, i) => snapshot(join(wt, 'docs', 'verify')) === before[i]);
+        beside = at(p2, ['drive', 't', 'x', '--dry-run'], {
+          VERIFY_EVIDENCE_DIR: 'docs/verify-notes/run',
+        });
+        unchanged = [p2, p3, other].every(
+          (wt, i) => snapshot(join(wt, 'docs', 'verify')) === before[i],
+        );
         const evidenceRoot = join(main, '.claude', 'verify-evidence');
         made = existsSync(evidenceRoot) ? readdirSync(evidenceRoot) : [];
       } finally {
@@ -1174,7 +1311,10 @@ const cases = [
     'a fresh-stack case runs only on a stack nothing was driven on since launch',
     () =>
       withFake(
-        { plain: { ...STUB, needs: ['stack'] }, fresh: { ...STUB, needs: ['stack', 'fresh-stack'] } },
+        {
+          plain: { ...STUB, needs: ['stack'] },
+          fresh: { ...STUB, needs: ['stack', 'fresh-stack'] },
+        },
         (fake) => {
           const stackAt = (name) => {
             const run = join(fake.root, name);
@@ -1219,9 +1359,13 @@ const cases = [
           fake.run(['drive', 't', 'glass', '--dry-run'], { VERIFY_RUN_DIR: run }),
           fake.run(['drive', 't', 'glass', '--force'], { VERIFY_RUN_DIR: run }),
         ];
-        const down = fake.run(['drive', 't', 'glass', '--dry-run'], { VERIFY_RUN_DIR: join(fake.root, 'none') });
+        const down = fake.run(['drive', 't', 'glass', '--dry-run'], {
+          VERIFY_RUN_DIR: join(fake.root, 'none'),
+        });
         return (
-          up.every((r) => r.code === 2 && r.out.includes(run) && r.out.includes('vp.mjs cleanup')) &&
+          up.every(
+            (r) => r.code === 2 && r.out.includes(run) && r.out.includes('vp.mjs cleanup'),
+          ) &&
           fake.evidence().length === 0 &&
           down.code === 0
         );
@@ -1234,8 +1378,10 @@ const cases = [
       for (const [feature, entry] of Object.entries(REGISTRY.features)) {
         for (const [name, c] of Object.entries(entry.cases)) {
           const usage = c.usage ?? '';
-          if (/fresh (DB|database|stack)/i.test(usage) && !c.needs.includes('fresh-stack')) missing.push(`${feature}/${name} fresh-stack`);
-          if (/starts and stops its own stack/.test(usage) && !c.needs.includes('own-stack')) missing.push(`${feature}/${name} own-stack`);
+          if (/fresh (DB|database|stack)/i.test(usage) && !c.needs.includes('fresh-stack'))
+            missing.push(`${feature}/${name} fresh-stack`);
+          if (/starts and stops its own stack/.test(usage) && !c.needs.includes('own-stack'))
+            missing.push(`${feature}/${name} own-stack`);
         }
       }
       if (missing.length > 0) console.log(`      missing: ${missing.join(', ')}`);
@@ -1271,7 +1417,13 @@ const cases = [
       const fake = fakeSkill({});
       try {
         const teamId = 'team-recorded';
-        const runCase = async ({ name, recordedStackId, listenerStackId, target, recordTeamId = teamId }) => {
+        const runCase = async ({
+          name,
+          recordedStackId,
+          listenerStackId,
+          target,
+          recordTeamId = teamId,
+        }) => {
           const dir = join(fake.root, name);
           mkdirSync(dir, { recursive: true });
           const deleteLog = join(dir, 'deletes.log');
@@ -1318,19 +1470,38 @@ const cases = [
         });
         const bad = [
           [foreign.result.code === 0, `foreign cleanup exit ${foreign.result.code}`],
-          [foreign.deletes.length === 0, `foreign deletes ${foreign.deletes.join(',') || '(none)'}`],
-          [foreign.result.out.includes('hc terminals: reap skipped'), 'foreign cleanup did not report a fail-closed skip'],
+          [
+            foreign.deletes.length === 0,
+            `foreign deletes ${foreign.deletes.join(',') || '(none)'}`,
+          ],
+          [
+            foreign.result.out.includes('hc terminals: reap skipped'),
+            'foreign cleanup did not report a fail-closed skip',
+          ],
           [correct.result.code === 0, `correct cleanup exit ${correct.result.code}`],
-          [correct.deletes.join(',') === 'owned-t1', `correct deletes ${correct.deletes.join(',') || '(none)'}`],
-          [correct.result.out.includes('hc terminals: reaped 1/1'), 'correct cleanup did not report the reap'],
+          [
+            correct.deletes.join(',') === 'owned-t1',
+            `correct deletes ${correct.deletes.join(',') || '(none)'}`,
+          ],
+          [
+            correct.result.out.includes('hc terminals: reaped 1/1'),
+            'correct cleanup did not report the reap',
+          ],
           [stale.result.code === 0, `stale cleanup exit ${stale.result.code}`],
           [stale.deletes.length === 0, `stale deletes ${stale.deletes.join(',') || '(none)'}`],
-          [stale.result.out.includes('hc terminals: reap skipped'), 'stale cleanup did not report a fail-closed skip'],
+          [
+            stale.result.out.includes('hc terminals: reap skipped'),
+            'stale cleanup did not report a fail-closed skip',
+          ],
         ].filter(([ok]) => !ok);
         for (const [, why] of bad) console.log(`      ${why}`);
         if (bad.length > 0) {
-          console.log(`      foreign output: ${foreign.result.out.trim().split('\n')[0] ?? '(empty)'}`);
-          console.log(`      correct output: ${correct.result.out.trim().split('\n')[0] ?? '(empty)'}`);
+          console.log(
+            `      foreign output: ${foreign.result.out.trim().split('\n')[0] ?? '(empty)'}`,
+          );
+          console.log(
+            `      correct output: ${correct.result.out.trim().split('\n')[0] ?? '(empty)'}`,
+          );
         }
         return bad.length === 0;
       } finally {
@@ -1354,15 +1525,51 @@ const cases = [
         { teamId, taskId: 'task-9', terminalTarget: 'tf' },
       ];
       const terminals = [
-        { address: 't1', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-1' } },
-        { address: 't2', state: 'live', labels: { cairn_team_id: 'other-team', cairn_task_id: 'task-2' } },
-        { address: 't3', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-other' } },
-        { address: 't3x', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-3' } },
-        { address: 't4', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-4' } },
-        { address: 't5/../x', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-5' } },
-        { address: 'tdup', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-6' } },
-        { address: 'mac/t9', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-8' } },
-        { address: 'tf', state: 'finished', labels: { cairn_team_id: teamId, cairn_task_id: 'task-9' } },
+        {
+          address: 't1',
+          state: 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-1' },
+        },
+        {
+          address: 't2',
+          state: 'live',
+          labels: { cairn_team_id: 'other-team', cairn_task_id: 'task-2' },
+        },
+        {
+          address: 't3',
+          state: 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-other' },
+        },
+        {
+          address: 't3x',
+          state: 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-3' },
+        },
+        {
+          address: 't4',
+          state: 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-4' },
+        },
+        {
+          address: 't5/../x',
+          state: 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-5' },
+        },
+        {
+          address: 'tdup',
+          state: 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-6' },
+        },
+        {
+          address: 'mac/t9',
+          state: 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-8' },
+        },
+        {
+          address: 'tf',
+          state: 'finished',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-9' },
+        },
       ];
       const match = terminalTargetsOwnedByRun({ bindings, terminals, teamId });
       const reasons = match.skipped.map((entry) => entry.reason).sort();
@@ -1432,7 +1639,12 @@ const cases = [
         targets: ['t1', 't2'],
         fetchImpl,
       });
-      return deleted.join(',') === 't1' && result.reaped === 1 && result.stillLive.length === 0 && result.skipped.length === 1;
+      return (
+        deleted.join(',') === 't1' &&
+        result.reaped === 1 &&
+        result.stillLive.length === 0 &&
+        result.skipped.length === 1
+      );
     },
   ],
   [
@@ -1478,20 +1690,35 @@ const cases = [
     () => {
       const scripts = GATE_SUPPORT.filter((name) => name !== 'vp-registry-gate.mjs');
       const none = runGate({ support: gateRegistry().support, features: {} }, scripts, {});
-      const empty = runGate({ support: gateRegistry().support, features: { t: { recipe: null, cases: {} } } }, scripts, {});
-      return [none, empty].every((r) => r.code === 1 && r.out.includes('vp-registry.json has no cases'));
+      const empty = runGate(
+        { support: gateRegistry().support, features: { t: { recipe: null, cases: {} } } },
+        scripts,
+        {},
+      );
+      return [none, empty].every(
+        (r) => r.code === 1 && r.out.includes('vp-registry.json has no cases'),
+      );
     },
   ],
   [
     'the registry gate: a case that writes into docs/verify needs rewrites-evidence',
     () => {
-      const writes = (needs, path) => gateRegistry({ w: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs`, needs, evidence: { writes: path } } });
+      const writes = (needs, path) =>
+        gateRegistry({
+          w: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs`, needs, evidence: { writes: path } },
+        });
       const bare = runGate(writes([], 'docs/verify/9/x.json'), GATE_SCRIPTS, GATE_MAPS);
-      const marked = runGate(writes(['rewrites-evidence'], 'docs/verify/9/x.json'), GATE_SCRIPTS, GATE_MAPS);
+      const marked = runGate(
+        writes(['rewrites-evidence'], 'docs/verify/9/x.json'),
+        GATE_SCRIPTS,
+        GATE_MAPS,
+      );
       const elsewhere = runGate(writes([], '.claude/verify-evidence/x/'), GATE_SCRIPTS, GATE_MAPS);
       return (
         bare.code === 1 &&
-        bare.out.includes('t/w: writes docs/verify/9/x.json inside docs/verify but does not need rewrites-evidence') &&
+        bare.out.includes(
+          't/w: writes docs/verify/9/x.json inside docs/verify but does not need rewrites-evidence',
+        ) &&
         marked.code === 0 &&
         elsewhere.code === 0
       );
@@ -1501,14 +1728,37 @@ const cases = [
     'the registry gate checks script paths, recipes, statuses and needs',
     () => {
       const runs = [
-        [gateRegistry({ gone: { ...STUB, script: `${GATE_DIR}drive-gone.mjs` } }), 't/gone: script .claude/skills/verify-cairn/scripts/drive-gone.mjs does not exist'],
-        [gateRegistry({}, { 'setup-gone-seed.mjs': { kind: 'seed', purpose: 'x' } }), 'support setup-gone-seed.mjs: no tracked file in scripts/'],
-        [{ ...gateRegistry(), features: { t: { ...gateRegistry().features.t, recipe: 'features/none.md' } } }, 't: recipe features/none.md does not exist'],
-        [gateRegistry({ s: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs`, status: 'current-ish' } }), 't/s: status current-ish is not current, stale or host-bound'],
-        [gateRegistry({ n: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs`, needs: ['rewrite-evidence'] } }), 't/n: unknown need rewrite-evidence'],
+        [
+          gateRegistry({ gone: { ...STUB, script: `${GATE_DIR}drive-gone.mjs` } }),
+          't/gone: script scripts/testing/verify-cairn/scripts/drive-gone.mjs does not exist',
+        ],
+        [
+          gateRegistry({}, { 'setup-gone-seed.mjs': { kind: 'seed', purpose: 'x' } }),
+          'support setup-gone-seed.mjs: no tracked file in scripts/',
+        ],
+        [
+          {
+            ...gateRegistry(),
+            features: { t: { ...gateRegistry().features.t, recipe: 'features/none.md' } },
+          },
+          't: recipe features/none.md does not exist',
+        ],
+        [
+          gateRegistry({
+            s: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs`, status: 'current-ish' },
+          }),
+          't/s: status current-ish is not current, stale or host-bound',
+        ],
+        [
+          gateRegistry({
+            n: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs`, needs: ['rewrite-evidence'] },
+          }),
+          't/n: unknown need rewrite-evidence',
+        ],
       ].map(([registry, message]) => [runGate(registry, GATE_SCRIPTS, GATE_MAPS), message]);
       const wrong = runs.filter(([r, message]) => r.code !== 1 || !r.out.includes(message));
-      for (const [r, message] of wrong) console.log(`      want "${message}", got exit ${r.code}: ${r.out.trim().split('\n')[0]}`);
+      for (const [r, message] of wrong)
+        console.log(`      want "${message}", got exit ${r.code}: ${r.out.trim().split('\n')[0]}`);
       return wrong.length === 0;
     },
   ],
@@ -1522,7 +1772,10 @@ const cases = [
 
       const single = {
         ...gateRegistry(),
-        features: { ...gateRegistry().features, u: { recipe: null, cases: { only: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs` } } } },
+        features: {
+          ...gateRegistry().features,
+          u: { recipe: null, cases: { only: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs` } } },
+        },
       };
       const fine = runGate(single, GATE_SCRIPTS, {
         't.md': `${GATE_MAPS['t.md']}- \`vp.mjs drive u\`, \`vp.mjs drive <feature> [case]\`, \`vp.mjs drive t <case>\`, \`vp.mjs drive u --dry-run\`\n`,
@@ -1541,7 +1794,11 @@ const cases = [
   [
     'the registry gate counts tracked files only: a .DS_Store or probe output left in scripts/ is not a script',
     () => {
-      const strays = [`${GATE_DIR}.DS_Store`, `${GATE_DIR}result-a0-live.json`, `${GATE_DIR}01-shot.png`];
+      const strays = [
+        `${GATE_DIR}.DS_Store`,
+        `${GATE_DIR}result-a0-live.json`,
+        `${GATE_DIR}01-shot.png`,
+      ];
       const clean = runGate(gateRegistry(), GATE_SCRIPTS, GATE_MAPS, strays);
       const tracked = runGate(gateRegistry(), [...GATE_SCRIPTS, '.DS_Store'], GATE_MAPS);
       return (
@@ -1555,25 +1812,38 @@ const cases = [
   [
     'the registry gate refuses a feature-only drive line for a feature with more than one case',
     () => {
-      const bare = runGate(gateRegistry(), GATE_SCRIPTS, { 't.md': `${GATE_MAPS['t.md']}- \`vp.mjs drive t\`\n` });
-      const flagged = runGate(gateRegistry(), GATE_SCRIPTS, { 't.md': `${GATE_MAPS['t.md']}- \`vp.mjs drive t --dry-run\`\n` });
+      const bare = runGate(gateRegistry(), GATE_SCRIPTS, {
+        't.md': `${GATE_MAPS['t.md']}- \`vp.mjs drive t\`\n`,
+      });
+      const flagged = runGate(gateRegistry(), GATE_SCRIPTS, {
+        't.md': `${GATE_MAPS['t.md']}- \`vp.mjs drive t --dry-run\`\n`,
+      });
       return [bare, flagged].every(
-        (r) => r.code === 1 && r.out.includes('features/t.md: vp.mjs drive t names no case, and t has 2 cases (legacy, named)'),
+        (r) =>
+          r.code === 1 &&
+          r.out.includes(
+            'features/t.md: vp.mjs drive t names no case, and t has 2 cases (legacy, named)',
+          ),
       );
     },
   ],
   [
     'the registry gate rejects ticket-named scripts outside scripts/ while allowing feature-named ones',
     () => {
-      const outside = '.claude/skills/verify-cairn/extra/drive-1500-new.mjs';
-      const featureNamed = '.claude/skills/verify-cairn/extra/drive-hotkeys-copy.mjs';
+      const outside = 'scripts/testing/verify-cairn/extra/drive-1500-new.mjs';
+      const featureNamed = 'scripts/testing/verify-cairn/extra/drive-hotkeys-copy.mjs';
       const registry = gateRegistry({
         ticket: { ...STUB, script: outside },
         feature: { ...STUB, script: featureNamed },
       });
       const r = runGate(registry, GATE_SCRIPTS, GATE_MAPS, [outside, featureNamed]);
       const bad = [
-        [r.code === 1 && r.out.includes(`t/ticket: ${outside} is named after a ticket`) && !r.out.includes('t/feature:'), 'new ticket script'],
+        [
+          r.code === 1 &&
+            r.out.includes(`t/ticket: ${outside} is named after a ticket`) &&
+            !r.out.includes('t/feature:'),
+          'new ticket script',
+        ],
       ].filter(([ok]) => !ok);
       for (const [, why] of bad) console.log(`      ${why}`);
       return bad.length === 0;
