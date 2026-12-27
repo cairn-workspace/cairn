@@ -24,7 +24,7 @@ import type {
 import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
 import { requestError } from "../lib/request-error";
 import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
-import { nshApiClient } from "./http";
+import { CONVERSATION_SEND_TIMEOUT_MS, nshApiClient } from "./http";
 
 export async function fetchMessages(
   host: HostConfig,
@@ -123,11 +123,11 @@ export function sendConversationMessage(
   conversationId: string,
   message: OutgoingMessage,
 ): Promise<unknown> {
-  return nshApiClient(host).conversations.send(conversationId, message);
+  return nshApiClient(host, { timeoutMs: CONVERSATION_SEND_TIMEOUT_MS }).conversations.send(conversationId, message);
 }
 
 export function startConversation(host: HostConfig, teamId: string, message: OutgoingMessage): Promise<unknown> {
-  return nshApiClient(host).chief.start(teamId, message);
+  return nshApiClient(host, { timeoutMs: CONVERSATION_SEND_TIMEOUT_MS }).chief.start(teamId, message);
 }
 
 export function stopChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
