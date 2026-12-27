@@ -107,10 +107,6 @@ export const serverConfigSchema = z.object({
     .nullable()
     .default(null),
   webrtcIceServers: z.array(iceServerConfigSchema).default([]),
-  pushDigestTimes: z
-    .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
-    .length(2)
-    .refine((times) => times[0] !== times[1]),
 });
 export type ServerConfig = z.infer<typeof serverConfigSchema>;
 
@@ -371,11 +367,6 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     trustedProxies: envTrustedProxies(),
     signalUrl,
     webrtcIceServers: envWebRtcIceServers(signalUrl),
-    pushDigestTimes: (() => {
-      const raw = envStr('CAIRN_PUSH_DIGEST_TIMES');
-      if (raw === null) return ['09:00', '18:00'];
-      return raw.split(',').map((slot) => slot.trim());
-    })(),
     ...overrides,
   });
 }

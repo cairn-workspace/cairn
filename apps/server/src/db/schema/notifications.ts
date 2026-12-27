@@ -191,19 +191,6 @@ export const notification = sqliteTable(
   ],
 );
 
-export const noticeMark = sqliteTable(
-  'notice_mark',
-  {
-    id: text('id').primaryKey(),
-    userId: text('userId').notNull(),
-    condition: text('condition').$type<'no_machine' | 'watchdog_flag'>().notNull(),
-    subjectId: text('subjectId').notNull(),
-    fingerprint: text('fingerprint').notNull(),
-    notedAt: epochMs('notedAt').notNull(),
-  },
-  (t) => [index('notice_mark_userId_condition_idx').on(t.userId, t.condition)],
-);
-
 export const pushSubscription = sqliteTable(
   'push_subscription',
   {
@@ -231,16 +218,6 @@ export const pushDelivery = sqliteTable('push_delivery', {
   alertStatus: text('alertStatus').$type<
     'pending' | 'sending' | 'received' | 'fallback-accepted' | 'undelivered'
   >(),
-});
-
-export const pushDigestItem = sqliteTable('push_digest_item', {
-  id: text('id').primaryKey(),
-  userId: text('userId').notNull(),
-  teamId: text('teamId').notNull(),
-  title: text('title').notNull(),
-  body: text('body').notNull(),
-  href: text('href').notNull(),
-  createdAt: epochMs('createdAt').notNull(),
 });
 
 export const actionJournal = sqliteTable(

@@ -8,19 +8,9 @@ vi.mock('web-push', { spy: true });
 
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
-import {
-  externalEffect,
-  pushDelivery,
-  pushDigestItem,
-  pushSubscription,
-} from '../src/db/schema.js';
+import { externalEffect, pushDelivery, pushSubscription } from '../src/db/schema.js';
 import { drainEffects, effectRegistry } from '../src/services/actions/external-effects.js';
-import {
-  pushToUserSafely,
-  queuePushDigest,
-  sendPushToUser,
-  sweepPushDigest,
-} from '../src/services/notifications/push.js';
+import { pushToUserSafely, sendPushToUser } from '../src/services/notifications/push.js';
 import {
   sendMustReachAlert,
   sweepPendingPushAlerts,
@@ -243,16 +233,6 @@ test.each(['empty', 'expired', 'network', 'misconfigured'])(
     }
   },
 );
-
-test('digest retains queued items when accepted and failed subscriptions are mixed', async () => {
-  const s = setup(2);
-  vi.spyOn(webpush, 'sendNotification')
-    .mockResolvedValueOnce(accepted)
-    .mockRejectedValueOnce(new Error('network'));
-  queuePushDigest(s.db, s.user.id, s.team.id, message);
-  await sweepPushDigest(s.db, s.keys);
-  expect(s.db.select().from(pushDigestItem).all()).toHaveLength(1);
-});
 
 test('receipt arriving after the deadline cannot suppress fallback when the event loop resumes late', async () => {
   const s = setup();

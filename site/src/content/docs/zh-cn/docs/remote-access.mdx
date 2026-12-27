@@ -47,7 +47,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 在要收通知的那台设备上打开 **设置 → 账号 → 推送通知**，选 **开启锁屏推送**，并允许通知。
 
 - **有问题要你回答**：立刻推送。
-- **其他的**，比如任务完成或失败：攒起来，每天服务端时间 09:00 和 18:00 各发一次。时间可以用 `CAIRN_PUSH_DIGEST_TIMES` 改。
+- **任务完成或失败**：不推送，在 Cairn 里看。
 - 你正开着 Cairn 在用时，那台设备不会收到推送。
 
 自己跑服务端的话，把 `CAIRN_WEB_ORIGIN` 设成手机上用的 `https://` 地址，通知里的链接才会打开对的地方。见[配置项](/zh-cn/docs/configuration/)。

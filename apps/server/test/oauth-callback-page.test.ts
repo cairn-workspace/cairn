@@ -2,17 +2,13 @@ import type { NotificationRecord } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
-import { pushDigestItem, todo } from '../src/db/schema.js';
+import { todo } from '../src/db/schema.js';
 import {
   notificationDeepLink,
   notificationDisplayText,
   notificationHref,
 } from '../src/services/notifications/notification-router.js';
-import {
-  buildPushPayload,
-  isSilencedTodoPush,
-  retireTodoPushState,
-} from '../src/services/notifications/push.js';
+import { buildPushPayload, isSilencedTodoPush } from '../src/services/notifications/push.js';
 import { completeMcpOAuthRelay } from '../src/services/providers/oauth.js';
 import { entityIdFromHref } from '../src/services/tasks/thread-presence.js';
 import { createTodo } from '../src/services/tasks/todos.js';
@@ -266,7 +262,7 @@ describe('notification-router cairn:// deep-link contract', () => {
     }
   });
 
-  test('push payload, silencing, digest retirement, and presence handle cairn:// deep links', async () => {
+  test('push payload, silencing and presence handle cairn:// deep links', async () => {
     const raw = buildPushPayload('https://cairn.example', {
       title: 'Done',
       body: 'Task finished',
@@ -295,21 +291,6 @@ describe('notification-router cairn:// deep-link contract', () => {
       s.db.update(todo).set({ archivedAt: now }).where(eq(todo.id, record.id)).run();
       const nativeHref = `cairn://todo/${record.id}`;
       expect(isSilencedTodoPush(s.db, s.team.id, nativeHref)).toBe(true);
-
-      s.db
-        .insert(pushDigestItem)
-        .values({
-          id: 'dig-dl-1',
-          userId: s.user.id,
-          teamId: s.team.id,
-          title: 'Archived task',
-          body: 'Done',
-          href: nativeHref,
-          createdAt: now,
-        })
-        .run();
-      retireTodoPushState(s.db, s.team.id, [record.id]);
-      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
     } finally {
       s.dispose();
     }
