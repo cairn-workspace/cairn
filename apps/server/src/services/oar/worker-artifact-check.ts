@@ -430,6 +430,6 @@ export function formatWorkerArtifactCheckLines(result: ArtifactCheckResult): str
     `已附产物（${result.classified.length}）：${list}`,
     '发现异常：',
     ...result.findings.map((line) => `- ${line}`),
-    '处理要求：不要把本次回执当作正常完工带过；若错误/无关产物已展示在对话里，必须用自然人话主动提醒用户（说明实际附了什么、与任务要什么不符、是否已补交或需要重出；不要向用户暴露 DEBUGTRACE 标签或内部编号），需要补交正确产物时用 steer_task。',
+    '处理要求：不要把本次回执当作正常完工带过；若错误/无关产物已展示在对话里，必须用自然人话主动提醒用户（说明实际附了什么、与任务要什么不符、是否已补交或需要重出；不要向用户暴露自检标签或内部编号），需要补交正确产物时用 steer_task。',
   ];
 }
