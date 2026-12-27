@@ -7,7 +7,7 @@ import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMc
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -122,32 +122,36 @@ export async function saveMemoryEdit(
   memoryId: string,
   content: string,
   title?: string,
-): Promise<boolean> {
+): Promise<HostActionResult> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
+  if (!host || !teamId) return { ok: false, error: t("storeModels.saveFailed", { message: "" }) };
   try {
     await patchMemory(host, teamId, memoryId, { title, content });
     await loadMemories();
-    return true;
+    return { ok: true };
   } catch (err) {
-    showToast(t("storeModels.saveFailed", { message: errorText(err) }));
-    return false;
+    return { ok: false, error: t("storeModels.saveFailed", { message: errorText(err) }) };
+  }
+}
+
+export async function removeMemoryResult(memoryId: string): Promise<HostActionResult> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { ok: false, error: t("storeSettings.deleteFailed", { message: "" }) };
+  try {
+    await deleteMemory(host, teamId, memoryId);
+    await loadMemories();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: t("storeSettings.deleteFailed", { message: errorText(err) }) };
   }
 }
 
 export async function removeMemory(memoryId: string): Promise<boolean> {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
-  try {
-    await deleteMemory(host, teamId, memoryId);
-    await loadMemories();
-    return true;
-  } catch (err) {
-    showToast(t("storeSettings.deleteFailed", { message: errorText(err) }));
-    return false;
-  }
+  const res = await removeMemoryResult(memoryId);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
 }
 
 export async function loadDailyUsage() {
@@ -548,16 +552,22 @@ async function waitForWechat(host: HostConfig, teamId: string, loginId: string) 
   }
 }
 
-export async function removeIm(id: string) {
-  if (await withHost(t("storeSettings.disconnectFailed"), (host, teamId) => deleteImConnection(host, teamId, id))) await loadSettingsSection("im", { force: true });
+export async function removeIm(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.disconnectFailed"), (host, teamId) => deleteImConnection(host, teamId, id));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
-export async function retryIm(id: string) {
-  if (await withHost(t("storeSettings.reconnectFailed"), (host, teamId) => reconnectIm(host, teamId, id))) await loadSettingsSection("im", { force: true });
+export async function retryIm(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.reconnectFailed"), (host, teamId) => reconnectIm(host, teamId, id));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
-export async function answerImRequest(id: string, decision: "approve" | "reject") {
-  if (await withHost(t("storeSettings.handleRequestFailed"), (host, teamId) => decideImRequest(host, teamId, id, decision))) await loadSettingsSection("im", { force: true });
+export async function answerImRequest(id: string, decision: "approve" | "reject"): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.handleRequestFailed"), (host, teamId) => decideImRequest(host, teamId, id, decision));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
 export async function openGlobalInstructions() {
