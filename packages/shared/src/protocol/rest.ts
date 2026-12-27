@@ -112,6 +112,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'build version, short commit, busy flag and host updater status',
   },
   {
+    method: 'GET',
+    path: '/api/server/drain-status',
+    note: 'exact zero-cooldown counts of active coordinator turns, worker sessions, and computer calls',
+  },
+  {
     method: 'POST',
     path: '/api/server/update',
     note: 'asks the host updater to update the server when safe',
