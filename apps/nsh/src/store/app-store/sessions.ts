@@ -19,7 +19,7 @@ import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
-import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs } from "./panels";
+import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
@@ -61,6 +61,7 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
     disposeAllTaskThreads();
     todoDetails.set({});
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
+    pruneVisitedRightTabs();
   }
   const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;
   showWorkspace(nextData);
