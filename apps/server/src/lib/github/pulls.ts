@@ -49,7 +49,7 @@ export interface GithubPullPage {
   pull: GithubPull | null;
 }
 
-export async function githubPull(
+async function githubPull(
   fetchImpl: FetchLike,
   token: string | null,
   owner: string,
