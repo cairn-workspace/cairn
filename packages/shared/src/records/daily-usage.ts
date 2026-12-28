@@ -15,6 +15,18 @@ const tokens = z.number().int().nonnegative();
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+export const outsideUsageHourSchema = z.object({
+  input: tokens,
+  output: tokens,
+  cacheRead: tokens,
+  cacheWrite: tokens,
+  costUsd: z.number().nonnegative().optional(),
+  thinking: tokens.optional(),
+  cacheWrite5m: tokens.optional(),
+  cacheWrite1h: tokens.optional(),
+});
+export type OutsideUsageHour = z.infer<typeof outsideUsageHourSchema>;
+
 export const outsideUsageRowSchema = z.object({
   tool: z.string().min(1).max(40),
   provider: z.string().min(1).max(60).optional(),
@@ -33,6 +45,10 @@ export const outsideUsageRowSchema = z.object({
   cacheWrite1h: tokens.optional(),
   speed: z.string().max(40).optional(),
   serviceTier: z.string().max(40).optional(),
+  /** Privacy-preserving session identity (sha256 of tool:sessionId); deduped across machines. */
+  originKey: z.string().min(1).max(80).optional(),
+  /** Epoch-ms hour-start buckets keyed by string; let the server fold hours into its own tz day. */
+  hours: z.record(z.string(), outsideUsageHourSchema).optional(),
 });
 export type OutsideUsageRow = z.infer<typeof outsideUsageRowSchema>;
 

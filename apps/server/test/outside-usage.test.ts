@@ -248,3 +248,83 @@ test('outside rows surface tool breakdown, thinking and cache TTL split, and com
   // Exact cost 1.25 plus opencode-go estimate ($0.15/M input, $0.6/M output) = 1.25 + 0.15 + 0.6.
   expect(day?.cost).toBeCloseTo(2.0, 6);
 });
+
+test('PR5 identical originKey on two machines is deduped keeping the larger machine, while distinct origins sum', () => {
+  const a = insertMachine(s, { name: 'Mac mini' });
+  const b = insertMachine(s, { name: 'MacBook' });
+  const common = row({
+    originKey: 'origin-shared-1',
+    input: 100,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+  });
+  storeOutsideUsage(s.db, a, [common], NOW);
+  storeOutsideUsage(s.db, b, [{ ...common, input: 150 }], NOW + 1_000);
+  storeOutsideUsage(
+    s.db,
+    a,
+    [
+      common,
+      row({
+        originKey: 'origin-only-a',
+        model: 'gpt-5-codex',
+        input: 40,
+        cacheRead: 0,
+        output: 0,
+        cacheWrite: 0,
+      }),
+    ],
+    NOW + 2_000,
+  );
+  const day = read().days.find((d) => d.date === '2026-12-19');
+  // Larger machine B's 150 for shared origin, plus A's 40 for origin-only-a = 190 (not 150+100+40=290).
+  expect(day?.outside).toBe(190);
+  expect(day?.machines).toEqual({ [b]: 150, [a]: 40 });
+});
+
+test('PR5 hour buckets fold into the query timezone local day even outside the host-day SQL window', () => {
+  const id = insertMachine(s, { name: 'Mac mini' });
+  // 2026-12-19T11:00Z is 2026-12-20 01:00 in UTC+14 (Pacific/Kiritimati).
+  const hourMs = Date.parse('2026-12-19T11:30:00Z');
+  storeOutsideUsage(
+    s.db,
+    id,
+    [
+      row({
+        date: '2026-12-19',
+        originKey: 'tz-origin-1',
+        input: 1000,
+        output: 500,
+        cacheRead: 0,
+        cacheWrite: 0,
+        hours: {
+          [String(Date.parse('2026-12-19T11:00:00Z'))]: {
+            input: 1000,
+            output: 500,
+            cacheRead: 0,
+            cacheWrite: 0,
+          },
+        },
+      }),
+    ],
+    NOW,
+  );
+  expect(hourMs).toBeGreaterThan(0);
+  // Window covering local 2026-12-20..21 only: host date 2026-12-19 is outside shown range.
+  const kiritimati = dailyUsage(s.db, s.team.id, {
+    days: 2,
+    tz: 'Pacific/Kiritimati',
+    now: Date.parse('2026-12-20T12:00:00Z'),
+  });
+  expect(kiritimati.days.map((d) => d.date)).toEqual(['2026-12-20']);
+  expect(kiritimati.days[0]?.outside).toBe(1500);
+  expect(kiritimati.days[0]?.input).toBe(1000);
+  // UTC query folds the same hour into 2026-12-19.
+  const utc = dailyUsage(s.db, s.team.id, {
+    days: 3,
+    tz: 'UTC',
+    now: Date.parse('2026-12-20T12:00:00Z'),
+  });
+  expect(utc.days.find((d) => d.date === '2026-12-19')?.outside).toBe(1500);
+});

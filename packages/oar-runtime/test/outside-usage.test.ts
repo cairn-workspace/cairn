@@ -11,10 +11,32 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { zstdCompressSync } from 'node:zlib';
+import type { OutsideUsageRow } from '@cairn/shared';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanOutsideUsage, usageProjectName } from '../src/usage/outside-usage.js';
 
 const AT = new Date(2026, 11, 19, 12).getTime();
+
+const stripSessionMeta = (rows: OutsideUsageRow[]): OutsideUsageRow[] => {
+  const folded = new Map<string, OutsideUsageRow>();
+  for (const { originKey: _o, hours: _h, ...rest } of rows) {
+    const key = JSON.stringify([rest.tool, rest.provider, rest.date, rest.model, rest.project]);
+    const acc = folded.get(key);
+    if (acc === undefined) {
+      folded.set(key, { ...rest });
+      continue;
+    }
+    acc.input += rest.input;
+    acc.output += rest.output;
+    acc.cacheRead += rest.cacheRead;
+    acc.cacheWrite += rest.cacheWrite;
+    for (const field of ['costUsd', 'thinking', 'cacheWrite5m', 'cacheWrite1h'] as const) {
+      const v = rest[field];
+      if (v !== undefined) acc[field] = (acc[field] ?? 0) + v;
+    }
+  }
+  return [...folded.values()];
+};
 const ISO = new Date(AT).toISOString();
 let home: string;
 beforeEach(() => {
@@ -110,7 +132,7 @@ test('each Claude reply counts once across copied logs, and runs Cairn started a
   put('.claude/projects/p/copy.jsonl', [claude('m1', 20, 'code/app')]);
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'claude',
       provider: 'claude',
@@ -168,7 +190,7 @@ test('Antigravity replies are read from their records and dated by the step they
   db.close();
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'antigravity',
       provider: 'antigravity',
@@ -227,7 +249,7 @@ test('Claude keeps the fullest snapshot per message id even when a smaller snaps
   ]);
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'claude',
       provider: 'claude',
@@ -256,7 +278,7 @@ test('Codex decompresses .jsonl.zst rollouts in sessions and archived_sessions w
   ]);
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'codex',
       provider: 'codex',
@@ -286,7 +308,7 @@ test('Codex picks token_usage_record over coexisting token_count and dedupes res
   ]);
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'codex',
       provider: 'codex',
@@ -349,7 +371,7 @@ test('OpenCode records data.model.providerID, skips zero-token auth-error rows, 
   db.close();
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'opencode',
       provider: 'opencode-go',
@@ -552,18 +574,19 @@ test('Claude cost-state adds per-model cost without double counting tokens, and 
       },
     },
   });
-  const msg = claude('m1', 50, 'code/app') as Record<string, unknown>;
-  (msg.message as { usage: Record<string, unknown> }).usage = {
-    ...(msg.message as { usage: Record<string, unknown> }).usage,
+  const raw = claude('m1', 50, 'code/app');
+  const usage: Record<string, unknown> = {
+    ...raw.message.usage,
     output_tokens_details: { thinking_tokens: 20 },
     cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 70 },
     speed: 'fast',
     service_tier: 'priority',
   };
+  const msg = { ...raw, sessionId: 'sess-1', message: { ...raw.message, usage } };
   put('.claude/projects/p/a.jsonl', [costState(1.25), msg, costState(2.5)]);
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'claude',
       provider: 'claude',
@@ -582,4 +605,72 @@ test('Claude cost-state adds per-model cost without double counting tokens, and 
       serviceTier: 'priority',
     },
   ]);
+});
+
+test('PR5 attribution resolves .herdr worktrees, commondir gitdir, jobs, single-segment dirs and ssh aliases', () => {
+  const name = (p: string) => usageProjectName(p, home);
+  // Deleted worktree under ~/.herdr/worktrees/<repo>/<branch> still folds into the repo.
+  expect(name(join(home, '.herdr/worktrees/cairn/fix-send-no-response/apps/web'))).toBe('cairn');
+  // Worktree nested inside a subdir with no repo should not become "src".
+  expect(name(join(home, 'scratch/src/.claude/worktrees/agent-abcdef123456'))).not.toBe('src');
+  // Claude job directory never uses its hex job id or blank name.
+  expect(name(join(home, '.claude/jobs/6b93ac47'))).toBe('claude-jobs');
+  // Parent directory under home (~/Code) is not blank.
+  expect(name(join(home, 'Code'))).toBe('Code');
+  expect(
+    usageProjectName(
+      join(home, '.claude/worktrees/agent-aac22310-59be-4e8e-8041-71c56da535bf'),
+      home,
+    ),
+  ).toBe('');
+  expect(usageProjectName(join(home, 'evals/eval-cli-work-foo-bar-669e48-BBEwmf'), home)).toBe(
+    'eval-workspaces',
+  );
+  expect(usageProjectName(join(home, 'swarm/swarm-runner-cpu-fix-ae288b19'), home)).toBe(
+    'swarm-tasks',
+  );
+  // gitdir file pointing at a linked worktree gitdir whose commondir points back to main .git
+  mkdirSync(join(home, 'repos/site/.git/worktrees/wt1'), { recursive: true });
+  writeFileSync(join(home, 'repos/site/.git/worktrees/wt1/commondir'), '../..\n');
+  mkdirSync(join(home, 'ext/wt1'), { recursive: true });
+  writeFileSync(
+    join(home, 'ext/wt1/.git'),
+    `gitdir: ${join(home, 'repos/site/.git/worktrees/wt1')}\n`,
+  );
+  expect(name(join(home, 'ext/wt1/src'))).toBe('site');
+  // Linked worktree outside userHome (/tmp style under a temp root) still resolves via .git
+  mkdirSync(join(home, 'outside-tmp/proj/.git'), { recursive: true });
+  expect(usageProjectName(join(home, 'outside-tmp/proj/sub'), home)).toBe('proj');
+  // ssh config Host alias prefix is stripped so remote transcript cwd resolves by path
+  mkdirSync(join(home, '.ssh'), { recursive: true });
+  writeFileSync(join(home, '.ssh/config'), 'Host macmini\n  HostName 127.0.0.1\n');
+  expect(name('dev@macmini:/srv/repos/remote-api/apps/server')).toBe('server');
+  expect(name('macmini:~/code/cairn')).toBe('cairn');
+});
+
+test('PR5 outside rows carry per-session originKey and exact hour buckets', async () => {
+  const s1 = (id: string, out: number, ts: string) => ({
+    ...(claude(id, out, 'code/app', ts) as Record<string, unknown>),
+    sessionId: 'sess-A',
+  });
+  const s2 = (id: string, out: number, ts: string) => ({
+    ...(claude(id, out, 'code/app', ts) as Record<string, unknown>),
+    sessionId: 'sess-B',
+  });
+  put('.claude/projects/p/a.jsonl', [
+    s1('m1', 100, '2026-12-19T03:15:00.000Z'),
+    s1('m2', 50, '2026-12-19T03:45:00.000Z'),
+    s1('m3', 70, '2026-12-19T05:05:00.000Z'),
+  ]);
+  put('.claude/projects/p/b.jsonl', [s2('m9', 200, '2026-12-19T03:20:00.000Z')]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  const keys = new Set(rows.map((r) => r.originKey));
+  expect(keys.size).toBe(2);
+  expect(rows.every((r) => typeof r.originKey === 'string' && r.originKey.length >= 16)).toBe(true);
+  const h1 = String(Date.parse('2026-12-19T03:00:00Z'));
+  const h2 = String(Date.parse('2026-12-19T05:00:00Z'));
+  const rowA = rows.find((r) => r.hours?.[h1]?.output === 150);
+  expect(rowA?.hours?.[h2]?.output).toBe(70);
+  expect(rowA?.hours?.[h1]?.input).toBe(20);
 });

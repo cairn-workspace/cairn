@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, readSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const OUTSIDE_USAGE_CACHE_VERSION = 2;
+export const OUTSIDE_USAGE_CACHE_VERSION = 3;
 
 export interface UsageCounts {
   readonly input: number;
@@ -32,6 +32,7 @@ export interface OutsideUsageRecord extends UsageCounts {
   readonly model: string;
   readonly folder: string;
   readonly provider: string;
+  readonly sessionId?: string;
   readonly costUsd?: number;
   readonly thinking?: number;
   readonly cacheWrite5m?: number;
@@ -61,6 +62,7 @@ CREATE TABLE usage_records (
   model TEXT NOT NULL,
   folder TEXT NOT NULL,
   provider TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
   input INTEGER NOT NULL,
   output INTEGER NOT NULL,
   cache_read INTEGER NOT NULL,
@@ -126,13 +128,13 @@ export class OutsideUsageCache {
     );
     this.putRecordStmt = this.db.prepare(
       `INSERT INTO usage_records (
-         tool, dedupe_key, file, at, model, folder, provider,
+         tool, dedupe_key, file, at, model, folder, provider, session_id,
          input, output, cache_read, cache_write,
          cost_usd, thinking, cache_write_5m, cache_write_1h, speed, service_tier
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(tool, dedupe_key) DO UPDATE SET
          file = excluded.file, at = excluded.at, model = excluded.model,
-         folder = excluded.folder, provider = excluded.provider,
+         folder = excluded.folder, provider = excluded.provider, session_id = excluded.session_id,
          input = excluded.input, output = excluded.output,
          cache_read = excluded.cache_read, cache_write = excluded.cache_write,
          cost_usd = excluded.cost_usd, thinking = excluded.thinking,
@@ -146,7 +148,7 @@ export class OutsideUsageCache {
                 OR (excluded.cost_usd = usage_records.cost_usd AND excluded.at > usage_records.at)))`,
     );
     this.rowsStmt = this.db.prepare(
-      `SELECT tool, dedupe_key AS dedupeKey, file, at, model, folder, provider,
+      `SELECT tool, dedupe_key AS dedupeKey, file, at, model, folder, provider, session_id AS sessionId,
          input, output, cache_read AS cacheRead, cache_write AS cacheWrite,
          cost_usd AS costUsd, thinking, cache_write_5m AS cacheWrite5m,
          cache_write_1h AS cacheWrite1h, speed, service_tier AS serviceTier
@@ -222,6 +224,7 @@ export class OutsideUsageCache {
       record.model,
       record.folder,
       record.provider,
+      record.sessionId ?? '',
       record.input,
       record.output,
       record.cacheRead,
@@ -245,6 +248,7 @@ export class OutsideUsageCache {
       model: String(row.model ?? ''),
       folder: String(row.folder ?? ''),
       provider: String(row.provider ?? ''),
+      sessionId: String(row.sessionId ?? ''),
       input: Number(row.input ?? 0),
       output: Number(row.output ?? 0),
       cacheRead: Number(row.cacheRead ?? 0),
