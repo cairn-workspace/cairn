@@ -1,14 +1,5 @@
-import {
-  createAnimatedValue,
-  Easing,
-  effect,
-  type JSX,
-  reduceMotion,
-  signal,
-  Text,
-  View,
-} from "nsh";
-import { Button, Collapsible } from "nsh/base";
+import { signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import { formatAccountSwitchSummaryMarkdown } from "../../../../packages/shared/src/records/account-policy";
 import type {
   AccountSwitchedContent,
@@ -33,7 +24,12 @@ import { BrandMark, Icon } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
 import { FILL, HOVER_FADE } from "../ui/surface-tokens";
 import { openTask } from "../ui/task-menu";
-import { CompactionSummaryDivider, SummaryMarkdownCard, SummaryToggleButton } from "./SummaryMarkdownDivider";
+import {
+  CompactionSummaryDivider,
+  RecapDisclosure,
+  SummaryMarkdownCard,
+  SummaryToggleButton,
+} from "./SummaryMarkdownDivider";
 
 const BAR_FILLS = ["bg-heat-4", "bg-heat-3", "bg-heat-2"] as const;
 
@@ -384,36 +380,6 @@ function UsageRecapCard(props: {
         </Button>
       </View>
     </View>
-  );
-}
-
-export function RecapDisclosure(props: { open: boolean; trigger: JSX.Element; content: JSX.Element }) {
-  const opacity = createAnimatedValue(props.open ? 1 : 0);
-  effect(() => {
-    const open = props.open;
-    if (reduceMotion()) {
-      opacity.set(open ? 1 : 0);
-      return;
-    }
-    void opacity.timing(open ? 1 : 0, {
-      duration: open ? 200 : 120,
-      delay: open ? 40 : 0,
-      easing: Easing.out(Easing.cubic),
-    });
-  });
-  return (
-    <Collapsible
-      class="w-full"
-      open={props.open}
-      reveal
-      content={
-        <View style={{ opacity }} class="pt-2.5">
-          {props.content}
-        </View>
-      }
-    >
-      {props.trigger}
-    </Collapsible>
   );
 }
 

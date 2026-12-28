@@ -1,5 +1,5 @@
-import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { createAnimatedValue, Easing, effect, type JSX, reduceMotion, signal, Text, View } from "nsh";
+import { Button, Collapsible } from "nsh/base";
 import { formatCompactionSummaryMarkdown } from "../../../../packages/shared/src/records/account-policy";
 import type { CompactionRowContent, CompactionSummaryView } from "../../../../packages/shared/src/records/message";
 import { fetchCompactionSummary } from "../api/cairn-client";
@@ -14,7 +14,36 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { MarkdownBody } from "../ui/markdown";
 import { FILL, HOVER_FADE } from "../ui/surface-tokens";
-import { RecapDisclosure } from "./QuotaRecapDivider";
+
+export function RecapDisclosure(props: { open: boolean; trigger: JSX.Element; content: JSX.Element }) {
+  const opacity = createAnimatedValue(props.open ? 1 : 0);
+  effect(() => {
+    const open = props.open;
+    if (reduceMotion()) {
+      opacity.set(open ? 1 : 0);
+      return;
+    }
+    void opacity.timing(open ? 1 : 0, {
+      duration: open ? 200 : 120,
+      delay: open ? 40 : 0,
+      easing: Easing.out(Easing.cubic),
+    });
+  });
+  return (
+    <Collapsible
+      class="w-full"
+      open={props.open}
+      reveal
+      content={
+        <View style={{ opacity }} class="pt-2.5">
+          {props.content}
+        </View>
+      }
+    >
+      {props.trigger}
+    </Collapsible>
+  );
+}
 
 export function SummaryToggleButton(props: { testID: string; open: boolean; label: string; onPress: () => void }) {
   return (
