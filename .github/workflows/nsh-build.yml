@@ -581,13 +581,15 @@ jobs:
           mkdir -p dist/previous-windows "$RUNNER_TEMP/previous-meta"
           ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)"
           SKIP_REASON=""
-          PREVIOUS_ZIP=""
+          PREVIOUS_ZIP=
+          PUBLISHED=""
+          PREVIOUS_VERSION=""
           if grep -qx 'latest.json' <<< "$ASSETS"; then
             gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir "$RUNNER_TEMP/previous-meta" --pattern latest.json
             PUBLISHED="$(node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d.version||""));' "$RUNNER_TEMP/previous-meta/latest.json")"
             test -n "$PUBLISHED"
             if [ "$PUBLISHED" = "$BUILD_VERSION" ]; then
-              SKIP_REASON="Published version $PUBLISHED equals candidate build version $BUILD_VERSION (re-publish); running candidate-only launch smoke"
+              SKIP_REASON="Published version $PUBLISHED equals candidate build version $BUILD_VERSION (re-publish); running candidate self-update positive control smoke"
             else
               gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir dist/previous-windows \
                 --pattern "Cairn-$PUBLISHED-windows-*.zip"
@@ -597,13 +599,15 @@ jobs:
               PREVIOUS_ZIP="${ZIPS[0]}"
             fi
           else
-            SKIP_REASON="Release tag $RELEASE_TAG has no published latest.json (first release on this channel); running candidate-only launch smoke"
+            SKIP_REASON="Release tag $RELEASE_TAG has no published latest.json (first release on this channel); running candidate self-update positive control smoke"
           fi
           if [ -z "$PREVIOUS_ZIP" ]; then
             test -n "$SKIP_REASON"
             echo "::notice::$SKIP_REASON"
+          else
+            PREVIOUS_VERSION="$PUBLISHED"
           fi
-          printf 'previous_zip=%s\nskip_reason=%s\n' "$PREVIOUS_ZIP" "$SKIP_REASON" >> "$GITHUB_OUTPUT"
+          printf 'previous_zip=%s\nskip_reason=%s\nprevious_version=%s\n' "$PREVIOUS_ZIP" "$SKIP_REASON" "$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Stamp release and run real Windows N-1 to N upgrade smoke
         shell: bash
@@ -613,6 +617,9 @@ jobs:
           CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
           PREVIOUS_ZIP: ${{ steps.previous.outputs.previous_zip }}
           SKIP_REASON: ${{ steps.previous.outputs.skip_reason }}
+          PREVIOUS_VERSION: ${{ steps.previous.outputs.previous_version }}
+          # First published build containing #7909 (canary run 52298220438, commit 4cb22511, BUILD_VERSION 0.1.9999)
+          WINDOWS_SELF_UPDATE_FLOOR: '0.1.9999'
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/nsh:$PATH"
@@ -635,6 +642,8 @@ jobs:
             node scripts/release/verify-windows-update-smoke.mjs \
               --candidate-zip "$CANDIDATE_ZIP" \
               --previous-zip "$PREVIOUS_ZIP" \
+              --previous-version "$PREVIOUS_VERSION" \
+              --require-previous-floor "$WINDOWS_SELF_UPDATE_FLOOR" \
               --key-file "$KEY_FILE" \
               --entry apps/nsh \
               --work-dir "$RUNNER_TEMP/win-upgrade-smoke" \
@@ -646,7 +655,7 @@ jobs:
               --key-file "$KEY_FILE" \
               --entry apps/nsh \
               --work-dir "$RUNNER_TEMP/win-upgrade-smoke" \
-              --mode candidate-only \
+              --synthetic-previous \
               --skip-reason "$SKIP_REASON"
           fi
 

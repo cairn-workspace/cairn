@@ -21,11 +21,14 @@ import {
   buildIsolatedChildEnv,
   buildTeardownTaskkillArgs,
   buildUiInvokePowerShell,
+  classifyUpgradeGateOutcome,
   compareInstallToExpected,
+  compareSemver,
   computeRelativeSha256Map,
   createLocalUpdateServer,
   detectCandidateVersion,
   executeSmoke,
+  extractVersionFromZipName,
   extractZip,
   findUpdaterConfigPath,
   intervalsCoverFull,
@@ -41,6 +44,7 @@ import {
   rewriteUpdaterConfigForLocalManifest,
   runOneInstallPath,
   runUiAutomationInvoke,
+  summarizeUiaOutput,
 } from './verify-windows-update-smoke.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -635,12 +639,20 @@ test('workflow and CI wiring includes pre-publish verify-windows-upgrade, cargo 
       `${file} release gate must use production signing key`,
     );
     assert.match(gate, /CAIRN_NSH_UPDATE_PRIVATE_KEY/);
+    assert.match(gate, /--require-previous-floor/);
+    assert.match(gate, /WINDOWS_SELF_UPDATE_FLOOR:\s*'0\.1\.9999'/);
+    assert.match(gate, /--synthetic-previous/);
+    assert.doesNotMatch(
+      gate,
+      /--mode\s+candidate-only/,
+      `${file} release gate must never fall back to launch-only candidate-only smoke`,
+    );
   }
 
   const ciText = readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
   const crossOs = extractJobBlock(ciText, 'cross-os');
   assert.match(crossOs, /cargo test --manifest-path apps\/nsh\/native\/Cargo\.toml --lib/);
-  assert.match(crossOs, /nsh test test\/app-update\.test\.ts/);
+  assert.match(crossOs, /nsh test test\/app-update\.test\.ts[^\n]*< \/dev\/null/);
 
   const changes = extractJobBlock(ciText, 'changes');
   const updaterMatch =
@@ -655,6 +667,253 @@ test('workflow and CI wiring includes pre-publish verify-windows-upgrade, cargo 
 
   const verifyCore = extractJobBlock(ciText, 'verify-core');
   assert.ok(verifyCore.includes('scripts/release/verify-windows-update-smoke.test.mjs'));
+});
+
+test('compareSemver and extractVersionFromZipName handle release versions precisely', () => {
+  assert.equal(compareSemver('0.1.9803', '0.1.9999'), -1);
+  assert.equal(compareSemver('0.1.9999', '0.1.9999'), 0);
+  assert.equal(compareSemver('0.1.10021', '0.1.9999'), 1);
+  assert.equal(compareSemver('0.1.9999', '0.1.9999-rc.1'), 1);
+  assert.equal(compareSemver('0.1.9999-rc.1', '0.1.9999-rc.2'), -1);
+  assert.equal(compareSemver('not-semver', '0.1.1'), null);
+  assert.equal(extractVersionFromZipName('Cairn-0.1.9803-windows-x86_64.zip'), '0.1.9803');
+  assert.equal(
+    extractVersionFromZipName('Cairn-0.1.9999-rc.1-windows-x86_64.zip'),
+    '0.1.9999-rc.1',
+  );
+  assert.equal(extractVersionFromZipName('other.zip'), '');
+});
+
+test('classifyUpgradeGateOutcome never masks candidate regressions or unverified baselines', () => {
+  assert.equal(
+    classifyUpgradeGateOutcome({
+      realPassed: true,
+      syntheticPassed: false,
+      previousVersion: '0.1.9803',
+      requirePreviousFloor: '0.1.9999',
+    }).code,
+    'real-upgrade-passed',
+  );
+  assert.equal(
+    classifyUpgradeGateOutcome({
+      realPassed: false,
+      syntheticPassed: false,
+      previousVersion: '0.1.9803',
+      requirePreviousFloor: '0.1.9999',
+    }).action,
+    'fail',
+  );
+  assert.equal(
+    classifyUpgradeGateOutcome({
+      realPassed: false,
+      syntheticPassed: false,
+      previousVersion: '0.1.9803',
+      requirePreviousFloor: '0.1.9999',
+    }).code,
+    'candidate-self-update-failed',
+  );
+  assert.equal(
+    classifyUpgradeGateOutcome({
+      realPassed: false,
+      syntheticPassed: true,
+      previousVersion: '0.1.9803',
+      requirePreviousFloor: '',
+    }).code,
+    'previous-upgrade-failed',
+  );
+  assert.equal(
+    classifyUpgradeGateOutcome({
+      realPassed: false,
+      syntheticPassed: true,
+      previousVersion: '',
+      requirePreviousFloor: '0.1.9999',
+    }).code,
+    'previous-version-unknown',
+  );
+  const postFloor = classifyUpgradeGateOutcome({
+    realPassed: false,
+    syntheticPassed: true,
+    previousVersion: '0.1.10021',
+    requirePreviousFloor: '0.1.9999',
+  });
+  assert.equal(postFloor.action, 'fail');
+  assert.equal(postFloor.code, 'post-floor-previous-failed');
+  const preFloor = classifyUpgradeGateOutcome({
+    realPassed: false,
+    syntheticPassed: true,
+    previousVersion: '0.1.9803',
+    requirePreviousFloor: '0.1.9999',
+  });
+  assert.equal(preFloor.action, 'pass');
+  assert.equal(preFloor.code, 'known-pre-floor-previous');
+  assert.ok(preFloor.warning?.includes('0.1.9999'));
+});
+
+test('parseSmokeArgs and summarizeUiaOutput validate floor flags and CRLF UIA logs', () => {
+  const base = ['--candidate-zip', '/tmp/c.zip', '--key-file', '/tmp/k', '--work-dir', '/tmp/w'];
+  const def = parseSmokeArgs([...base, '--previous-zip', '/tmp/p.zip']);
+  assert.equal(def.requirePreviousFloor, '');
+  assert.equal(def.previousVersion, '');
+  const withFloor = parseSmokeArgs([
+    ...base,
+    '--previous-zip',
+    '/tmp/p.zip',
+    '--previous-version',
+    '0.1.9803',
+    '--require-previous-floor',
+    '0.1.9999',
+  ]);
+  assert.equal(withFloor.previousVersion, '0.1.9803');
+  assert.equal(withFloor.requirePreviousFloor, '0.1.9999');
+  assert.throws(
+    () =>
+      parseSmokeArgs([...base, '--previous-zip', '/tmp/p.zip', '--require-previous-floor', 'abc']),
+    /Invalid --require-previous-floor semver/,
+  );
+  assert.throws(
+    () => parseSmokeArgs([...base, '--synthetic-previous', '--require-previous-floor', '0.1.9999']),
+    /applies to real --previous-zip/,
+  );
+
+  const uia = summarizeUiaOutput(
+    'PROGRESS|pairing-this-computer-btn\r\nPROGRESS|onboard-next-btn\r\nINVOKED|sidebar-update-btn|Button\r\n',
+  );
+  assert.equal(uia.detail, 'INVOKED|sidebar-update-btn|Button');
+  assert.deepEqual(uia.progressSteps, [
+    'PROGRESS|pairing-this-computer-btn',
+    'PROGRESS|onboard-next-btn',
+  ]);
+});
+
+test('executeSmoke floor policy runs positive control only on real failure and fails closed', async (t) => {
+  const dir = makeTempDir(t);
+  const archiveFile = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+  writeFileSync(archiveFile, Buffer.from('candidate-archive'));
+  writeFileSync(path.join(dir, 'key'), 'secret-key');
+
+  const makeDeps = ({ realPasses, positiveControlPasses }) => {
+    const calls = [];
+    return {
+      calls,
+      deps: {
+        extractZip: (_zip, destDir) => {
+          writeAppFixture(path.join(destDir, 'app'), 'new');
+        },
+        buildUpdateManifest: ({ manifestDir }) => {
+          mkdirSync(manifestDir, { recursive: true });
+          writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+          writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+        },
+        cleanupProcesses: async () => {},
+        runOneInstallPath: async ({ label, syntheticAppRoot, opts }) => {
+          const isPositive = Boolean(syntheticAppRoot);
+          calls.push({ label, isPositive, workDir: opts.workDir });
+          const ok = isPositive ? positiveControlPasses : realPasses;
+          return { passed: ok, label, checks: [], failureReason: ok ? null : 'simulated lock' };
+        },
+      },
+    };
+  };
+
+  const common = [
+    '--candidate-zip',
+    archiveFile,
+    '--previous-zip',
+    path.join(dir, 'Cairn-0.1.9803-windows-x86_64.zip'),
+    '--key-file',
+    path.join(dir, 'key'),
+  ];
+
+  // 1. Pre-floor N-1 fails + candidate positive control passes -> pass with explicit policy & audit trail.
+  const a = makeDeps({ realPasses: false, positiveControlPasses: true });
+  const sumA = await executeSmoke(
+    [
+      ...common,
+      '--previous-version',
+      '0.1.9803',
+      '--require-previous-floor',
+      '0.1.9999',
+      '--work-dir',
+      path.join(dir, 'wa'),
+    ],
+    a.deps,
+  );
+  assert.equal(sumA.passed, true);
+  assert.equal(sumA.policy.code, 'known-pre-floor-previous');
+  assert.equal(
+    sumA.results.every((r) => r.passed === false),
+    true,
+  );
+  assert.equal(sumA.positiveControl.passed, true);
+  assert.equal(a.calls.length, 4);
+  assert.equal(a.calls.filter((c) => c.isPositive).length, 2);
+  assert.ok(
+    a.calls.filter((c) => c.isPositive).every((c) => c.workDir.includes('positive-control')),
+  );
+  const diskA = JSON.parse(readFileSync(path.join(dir, 'wa', 'summary.json'), 'utf8'));
+  assert.equal(diskA.passed, true);
+  assert.equal(
+    diskA.results.some((r) => r.failureReason === 'simulated lock'),
+    true,
+  );
+
+  // 2. Post-floor N-1 fails even though positive control passes -> hard fail.
+  const b = makeDeps({ realPasses: false, positiveControlPasses: true });
+  const sumB = await executeSmoke(
+    [
+      ...common,
+      '--previous-version',
+      '0.1.10021',
+      '--require-previous-floor',
+      '0.1.9999',
+      '--work-dir',
+      path.join(dir, 'wb'),
+    ],
+    b.deps,
+  );
+  assert.equal(sumB.passed, false);
+  assert.equal(sumB.policy.code, 'post-floor-previous-failed');
+
+  // 3. Candidate mechanism broken too -> hard fail.
+  const c = makeDeps({ realPasses: false, positiveControlPasses: false });
+  const sumC = await executeSmoke(
+    [
+      ...common,
+      '--previous-version',
+      '0.1.9803',
+      '--require-previous-floor',
+      '0.1.9999',
+      '--work-dir',
+      path.join(dir, 'wc'),
+    ],
+    c.deps,
+  );
+  assert.equal(sumC.passed, false);
+  assert.equal(sumC.policy.code, 'candidate-self-update-failed');
+
+  // 4. Real upgrade passes -> no extra positive-control run.
+  const d = makeDeps({ realPasses: true, positiveControlPasses: true });
+  const sumD = await executeSmoke(
+    [
+      ...common,
+      '--previous-version',
+      '0.1.9803',
+      '--require-previous-floor',
+      '0.1.9999',
+      '--work-dir',
+      path.join(dir, 'wd'),
+    ],
+    d.deps,
+  );
+  assert.equal(sumD.passed, true);
+  assert.equal(sumD.policy, undefined);
+  assert.equal(d.calls.length, 2);
+
+  // 5. Without floor policy, real failure still blocks after running no fallback.
+  const e = makeDeps({ realPasses: false, positiveControlPasses: true });
+  const sumE = await executeSmoke([...common, '--work-dir', path.join(dir, 'we')], e.deps);
+  assert.equal(sumE.passed, false);
+  assert.equal(e.calls.length, 2);
 });
 
 test('resolveTarBinary pins Windows System32 bsdtar so MSYS GNU tar cannot shadow zip support', () => {

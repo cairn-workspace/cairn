@@ -508,9 +508,9 @@ export function listRelatedProcessesUnder(
   if (platform !== 'win32') return [];
   const resolved = path.resolve(rootDir).replace(/'/g, "''");
   const script =
-    `Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -and ` +
-    `$_.ExecutablePath.IndexOf('${resolved}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) ` +
-    `-or ($_.CommandLine -and $_.CommandLine.IndexOf('${resolved}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) } | ` +
+    `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ` +
+    `(($_.ExecutablePath -and $_.ExecutablePath.IndexOf('${resolved}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) ` +
+    `-or ($_.CommandLine -and $_.CommandLine.IndexOf('${resolved}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) } | ` +
     'Select-Object ProcessId, ExecutablePath | ConvertTo-Json -Compress';
   try {
     const result = runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
@@ -535,6 +535,19 @@ export function readLogTailSafe(filePath, maxChars = 4000) {
   } catch {
     return '';
   }
+}
+
+export function summarizeUiaOutput(stdout) {
+  const lines = String(stdout || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const invoked = lines.filter((line) => /^(INVOKED|DO_DEFAULT)\|/.test(line)).pop();
+  const progress = lines.filter((line) => line.startsWith('PROGRESS|'));
+  return {
+    detail: (invoked || lines[lines.length - 1] || 'UIA ok').slice(0, 300),
+    progressSteps: progress.slice(0, 20),
+  };
 }
 
 export async function gracefulCloseProcesses(pids, { timeoutMs = 60_000, deps = {} } = {}) {
@@ -767,6 +780,8 @@ export function parseSmokeArgs(argv) {
     workDir: '',
     mode: 'both',
     syntheticPrevious: false,
+    previousVersion: '',
+    requirePreviousFloor: '',
     skipReason: '',
     nshBin: 'nsh',
     repoRoot: process.cwd(),
@@ -806,6 +821,12 @@ export function parseSmokeArgs(argv) {
       case '--synthetic-previous':
         opts.syntheticPrevious = true;
         break;
+      case '--previous-version':
+        opts.previousVersion = take(flag).trim();
+        break;
+      case '--require-previous-floor':
+        opts.requirePreviousFloor = take(flag).trim();
+        break;
       case '--skip-reason':
         opts.skipReason = take(flag);
         break;
@@ -842,7 +863,124 @@ export function parseSmokeArgs(argv) {
   if (!Number.isFinite(opts.stageTimeoutMs) || opts.stageTimeoutMs <= 0) {
     throw new Error(`Invalid --stage-timeout-ms: ${opts.stageTimeoutMs}`);
   }
+  if (opts.previousVersion && compareSemver(opts.previousVersion, opts.previousVersion) === null) {
+    throw new Error(`Invalid --previous-version semver: ${opts.previousVersion}`);
+  }
+  if (
+    opts.requirePreviousFloor &&
+    compareSemver(opts.requirePreviousFloor, opts.requirePreviousFloor) === null
+  ) {
+    throw new Error(`Invalid --require-previous-floor semver: ${opts.requirePreviousFloor}`);
+  }
+  if (opts.syntheticPrevious && opts.requirePreviousFloor) {
+    throw new Error(
+      '--require-previous-floor applies to real --previous-zip runs, not --synthetic-previous',
+    );
+  }
   return opts;
+}
+
+export function compareSemver(a, b) {
+  const re = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+  const ma = re.exec(String(a || '').trim());
+  const mb = re.exec(String(b || '').trim());
+  if (!ma || !mb) return null;
+  for (const idx of [1, 2, 3]) {
+    const na = Number(ma[idx]);
+    const nb = Number(mb[idx]);
+    if (na !== nb) return na < nb ? -1 : 1;
+  }
+  const pa = ma[4];
+  const pb = mb[4];
+  if (!pa && !pb) return 0;
+  if (!pa) return 1;
+  if (!pb) return -1;
+  const sa = pa.split('.');
+  const sb = pb.split('.');
+  const len = Math.max(sa.length, sb.length);
+  for (let i = 0; i < len; i += 1) {
+    const xa = sa[i];
+    const xb = sb[i];
+    if (xa === undefined) return -1;
+    if (xb === undefined) return 1;
+    if (xa === xb) continue;
+    const na = /^\d+$/.test(xa);
+    const nb = /^\d+$/.test(xb);
+    if (na && nb) return Number(xa) < Number(xb) ? -1 : 1;
+    if (na) return -1;
+    if (nb) return 1;
+    return xa < xb ? -1 : 1;
+  }
+  return 0;
+}
+
+export function extractVersionFromZipName(zipPath) {
+  const base = path.basename(String(zipPath || ''));
+  const match =
+    /Cairn-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+?)?)(?:\+[0-9A-Za-z.-]+)?-windows(?:-|\.|$)/i.exec(base);
+  return match ? match[1] : '';
+}
+
+// Pure release policy separating a candidate regression from a known pre-fix N-1 baseline:
+// - Real N-1 -> N passing is always a pass.
+// - Real N-1 -> N failing NEVER passes unless candidate self-update positive control passes
+//   AND --require-previous-floor is set AND published N-1 is provably below that floor.
+// Everything else (candidate mechanism broken, version unknown, N-1 >= floor, floor unset) blocks.
+export function classifyUpgradeGateOutcome({
+  realPassed,
+  syntheticPassed,
+  previousVersion,
+  requirePreviousFloor,
+}) {
+  if (realPassed) {
+    return {
+      action: 'pass',
+      code: 'real-upgrade-passed',
+      warning: null,
+      reason: 'Real published N-1 to N upgrade passed both required paths.',
+    };
+  }
+  if (!syntheticPassed) {
+    return {
+      action: 'fail',
+      code: 'candidate-self-update-failed',
+      warning: null,
+      reason:
+        'Candidate self-update positive control failed as well; candidate updater is broken, blocking release.',
+    };
+  }
+  if (!requirePreviousFloor) {
+    return {
+      action: 'fail',
+      code: 'previous-upgrade-failed',
+      warning: null,
+      reason:
+        'Published N-1 to N upgrade failed and no --require-previous-floor policy is set; blocking release.',
+    };
+  }
+  const cmp = compareSemver(previousVersion, requirePreviousFloor);
+  if (cmp === null) {
+    return {
+      action: 'fail',
+      code: 'previous-version-unknown',
+      warning: null,
+      reason: `Published N-1 version "${previousVersion}" could not be verified against floor ${requirePreviousFloor}; failing closed.`,
+    };
+  }
+  if (cmp >= 0) {
+    return {
+      action: 'fail',
+      code: 'post-floor-previous-failed',
+      warning: null,
+      reason: `Published N-1 ${previousVersion} is at or above self-update floor ${requirePreviousFloor} but failed to upgrade to candidate; candidate regression suspected, blocking release.`,
+    };
+  }
+  return {
+    action: 'pass',
+    code: 'known-pre-floor-previous',
+    warning: `Published N-1 ${previousVersion} predates self-update floor ${requirePreviousFloor} and failed to self-update (legacy install-dir lock); candidate self-update positive control PASSED. Real N-1 to N becomes strictly blocking once published N-1 >= ${requirePreviousFloor}.`,
+    reason: `Known pre-floor N-1 (${previousVersion} < ${requirePreviousFloor}) failure with passing candidate positive control.`,
+  };
 }
 
 export function buildUpdateManifest({
@@ -990,8 +1128,8 @@ export async function runOneInstallPath({
 
   const timeouts = { ...DEFAULT_TIMEOUTS, ...(opts.timeouts ?? {}) };
   const appLogPath = path.join(baseDir, 'app.log');
+  const relatedFn = deps.listRelatedProcesses ?? listRelatedProcessesUnder;
   const collectDiagnostics = () => {
-    const relatedFn = deps.listRelatedProcesses ?? listRelatedProcessesUnder;
     let related = [];
     try {
       related = relatedFn(installDir);
@@ -1045,6 +1183,12 @@ export async function runOneInstallPath({
     }
 
     if (action === 'quit') {
+      let relatedProcessesBeforeClose = [];
+      try {
+        relatedProcessesBeforeClose = relatedFn(installDir);
+      } catch {
+        relatedProcessesBeforeClose = [];
+      }
       const closeResult = await closeProcs([started.pid], { timeoutMs: timeouts.quitExitMs });
       checks.push({
         name: 'graceful-quit-exited-without-force',
@@ -1062,7 +1206,11 @@ export async function runOneInstallPath({
         };
       }
       const afterQuit = compareInstallToExpected(installDir, expectedHashes);
-      checks.push({ name: 'on-disk-files-match-candidate-after-quit', ...afterQuit });
+      checks.push({
+        name: 'on-disk-files-match-candidate-after-quit',
+        ...afterQuit,
+        relatedProcessesBeforeClose,
+      });
       if (!afterQuit.ok) {
         return {
           passed: false,
@@ -1118,7 +1266,7 @@ export async function runOneInstallPath({
       checks.push({
         name: 'ui-invoke-restart-update',
         ok: true,
-        detail: String(uia).split('\n')[0],
+        ...summarizeUiaOutput(uia),
       });
     } catch (err) {
       const reason = String(err?.message || err).slice(0, 6000);
@@ -1323,16 +1471,22 @@ export async function executeSmoke(argv, deps = {}) {
           '0.0.1',
         );
       }
-      const runPathSafely = async (label, action) => {
+      if (opts.syntheticPrevious && opts.skipReason.trim()) {
+        summary.skippedNMinus1 = opts.skipReason;
+      }
+      const runPathSafely = async (label, action, overrides = {}) => {
         try {
           return await runPath({
             label,
             action,
-            opts,
+            opts: overrides.workDir ? { ...opts, workDir: overrides.workDir } : opts,
             server,
             expectedHashes,
             publicKey,
-            syntheticAppRoot,
+            syntheticAppRoot:
+              overrides.syntheticAppRoot !== undefined
+                ? overrides.syntheticAppRoot
+                : syntheticAppRoot,
             deps,
           });
         } catch (err) {
@@ -1352,14 +1506,102 @@ export async function executeSmoke(argv, deps = {}) {
       if (opts.mode === 'both' || opts.mode === 'manual') {
         summary.results.push(await runPathSafely('manual-restart', 'manual'));
       }
+      const realPassed = summary.results.length > 0 && summary.results.every((item) => item.passed);
+      const realFailureReason = realPassed
+        ? null
+        : summary.results
+            .filter((item) => !item.passed)
+            .map((item) => `${item.label}: ${item.failureReason || 'failed'}`)
+            .join('; ');
+      summary.passed = realPassed;
+      summary.failureReason = realFailureReason;
+
+      if (!realPassed && !opts.syntheticPrevious && opts.requirePreviousFloor) {
+        const previousVersion = opts.previousVersion || extractVersionFromZipName(opts.previousZip);
+        log(
+          `Published N-1 (${previousVersion || 'unknown'}) failed to upgrade; running candidate self-update positive control (floor=${opts.requirePreviousFloor})`,
+        );
+        const positiveControlRoot = prepareSyntheticPreviousAppRoot(
+          candidateAppRoot,
+          path.join(workDir, 'positive-control-source', 'app'),
+          '0.0.1',
+        );
+        const positiveWorkDir = path.join(workDir, 'positive-control');
+        const positiveControlResults = [];
+        if (opts.mode === 'both' || opts.mode === 'quit') {
+          positiveControlResults.push(
+            await runPathSafely('quit-to-install', 'quit', {
+              workDir: positiveWorkDir,
+              syntheticAppRoot: positiveControlRoot,
+            }),
+          );
+        }
+        if (opts.mode === 'both' || opts.mode === 'manual') {
+          positiveControlResults.push(
+            await runPathSafely('manual-restart', 'manual', {
+              workDir: positiveWorkDir,
+              syntheticAppRoot: positiveControlRoot,
+            }),
+          );
+        }
+        const syntheticPassed =
+          positiveControlResults.length > 0 && positiveControlResults.every((item) => item.passed);
+        const outcome = classifyUpgradeGateOutcome({
+          realPassed,
+          syntheticPassed,
+          previousVersion,
+          requirePreviousFloor: opts.requirePreviousFloor,
+        });
+        summary.positiveControl = { passed: syntheticPassed, results: positiveControlResults };
+        summary.policy = {
+          code: outcome.code,
+          previousVersion,
+          requirePreviousFloor: opts.requirePreviousFloor,
+          reason: outcome.reason,
+        };
+        summary.passed = outcome.action === 'pass';
+        summary.failureReason = summary.passed
+          ? null
+          : `${outcome.reason} Real N-1 failure: ${realFailureReason}`;
+        if (summary.passed) {
+          const flatWarning = outcome.warning.replace(/\r?\n/g, ' ');
+          log(`::warning title=Windows upgrade gate pre-floor N-1 warning::${flatWarning}`);
+          log(`POSITIVE CONTROL PASSED: ${outcome.reason}`);
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            const lines = [
+              '## Windows upgrade gate: pre-floor N-1 warning (policy non-blocking)',
+              '',
+              `> ${outcome.warning}`,
+              '',
+              `- Candidate version: \`${summary.toVersion}\``,
+              `- Published N-1 version: \`${previousVersion}\` (< floor \`${opts.requirePreviousFloor}\`)`,
+              `- Policy code: \`${outcome.code}\` (no workflow \`continue-on-error\`; policy decision inside script)`,
+              `- Positive control (candidate code self-update from 0.0.1): **${syntheticPassed ? 'PASS' : 'FAIL'}**`,
+              '',
+              '### Real published N-1 failures recorded (evidence retained)',
+              ...summary.results
+                .filter((item) => !item.passed)
+                .map((item) => `- **${item.label}**: ${item.failureReason}`),
+              '',
+            ].join('\n');
+            try {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines}\n`, 'utf8');
+            } catch (err) {
+              log(`could not write GITHUB_STEP_SUMMARY: ${err.message}`);
+            }
+          }
+        }
+      }
     }
     summary.httpRequests = server.requests.length;
-    summary.passed = summary.results.length > 0 && summary.results.every((item) => item.passed);
-    if (!summary.passed) {
-      summary.failureReason = summary.results
-        .filter((item) => !item.passed)
-        .map((item) => `${item.label}: ${item.failureReason || 'failed'}`)
-        .join('; ');
+    if (!summary.policy) {
+      summary.passed = summary.results.length > 0 && summary.results.every((item) => item.passed);
+      if (!summary.passed) {
+        summary.failureReason = summary.results
+          .filter((item) => !item.passed)
+          .map((item) => `${item.label}: ${item.failureReason || 'failed'}`)
+          .join('; ');
+      }
     }
   } catch (err) {
     summary.failureReason = String(err?.message || err);

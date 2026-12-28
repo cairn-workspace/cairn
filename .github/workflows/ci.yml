@@ -676,7 +676,8 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: bash
         working-directory: apps/nsh
-        run: nsh test test/app-update.test.ts --jobs 1
+        timeout-minutes: 5
+        run: nsh test test/app-update.test.ts --jobs 1 < /dev/null
       - name: Windows workspace-hooks test
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
