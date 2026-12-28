@@ -3,6 +3,7 @@ import {
   computeFeedbackFingerprint,
   feedbackVariantKey,
   normalizeForFeedbackFingerprint,
+  sha256HexText,
 } from '../src/feedback.js';
 
 describe('feedback fingerprint normalization', () => {
@@ -40,5 +41,53 @@ describe('feedback fingerprint normalization', () => {
     });
     expect(a).toMatch(/^fp_[0-9a-f]{16}$/);
     expect(a).toBe(b);
+  });
+
+  it('prefers a non-empty normalized errorSummary over message lines and ignores non-string summaries', async () => {
+    const expectedFor = async (basis: string) => `fp_${(await sha256HexText(basis)).slice(0, 16)}`;
+
+    const fromSummary = await computeFeedbackFingerprint({
+      message: 'user prose that must not be chosen',
+      errorSummary: '  HELPER_UNAVAILABLE  ',
+    });
+    expect(fromSummary).toBe(await expectedFor('helper_unavailable'));
+
+    const emptySummary = await computeFeedbackFingerprint({
+      message: 'MCP helper failed at 42',
+      errorSummary: '',
+    });
+    expect(emptySummary).toBe(await expectedFor('mcp helper failed at <n>'));
+    expect(emptySummary).not.toBe(await expectedFor('empty-report'));
+
+    const whitespaceSummary = await computeFeedbackFingerprint({
+      message: 'MCP helper failed at 42',
+      errorSummary: '    ',
+    });
+    expect(whitespaceSummary).toBe(await expectedFor('mcp helper failed at <n>'));
+
+    for (const nonString of [null, undefined, 42, { code: 'E1' }] as const) {
+      const fp = await computeFeedbackFingerprint({
+        message: 'MCP helper failed at 42',
+        errorSummary: nonString as unknown as string,
+      });
+      expect(fp).toBe(await expectedFor('mcp helper failed at <n>'));
+    }
+  });
+
+  it('picks the first non-empty normalized message line and falls back to empty-report only when all lines normalize empty', async () => {
+    const expectedFor = async (basis: string) => `fp_${(await sha256HexText(basis)).slice(0, 16)}`;
+
+    const leadingBlanks = await computeFeedbackFingerprint({
+      message: '   \r\n\t\nMCP helper failed at 12\nlater line ignored',
+      errorSummary: null,
+    });
+    expect(leadingBlanks).toBe(await expectedFor('mcp helper failed at <n>'));
+    expect(leadingBlanks).not.toBe(await expectedFor('empty-report'));
+
+    const allBlank = await computeFeedbackFingerprint({
+      message: '   \n\t \n',
+      errorSummary: undefined,
+    });
+    expect(allBlank).toBe(await expectedFor('empty-report'));
   });
 });
