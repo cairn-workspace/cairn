@@ -93,17 +93,65 @@ export function createQuestionSession(
   };
 }
 
-function PanelKeys(props: { session: QuestionSession; typing: boolean }) {
-  cleanup(keymap.bind({ escape: () => props.session.dismiss() }, { when: "always" }));
+export function isOptionVisuallyHighlighted(opts: {
+  multiSelect: boolean;
+  typing: boolean;
+  composerFocused?: boolean;
+  highlightedIndex: number;
+  optionIndex: number;
+}): boolean {
+  if (!opts.multiSelect && (opts.typing || opts.composerFocused)) return false;
+  return opts.highlightedIndex === opts.optionIndex;
+}
+
+function PanelKeys(props: {
+  session: QuestionSession;
+  typing: boolean;
+  onAnswer?: () => void;
+  onReturnToOptions?: () => void;
+}) {
+  cleanup(
+    keymap.bind(
+      {
+        escape: () => props.session.dismiss(),
+        enter: () => {
+          if (props.session.busy()) return;
+          if (props.onAnswer) props.onAnswer();
+          else props.session.submit("");
+        },
+      },
+      { when: "always" },
+    ),
+  );
   return (
     <If when={!props.typing}>
-      <OptionKeys session={props.session} />
+      <OptionKeys session={props.session} onReturnToOptions={props.onReturnToOptions} />
     </If>
   );
 }
 
-function OptionKeys(props: { session: QuestionSession }) {
-  cleanup(keymap.bind({ up: () => props.session.move(-1), down: () => props.session.move(1) }, { when: "always" }));
+function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () => void }) {
+  const bindings: Record<string, () => void> = {
+    up: () => {
+      props.onReturnToOptions?.();
+      props.session.move(-1);
+    },
+    down: () => {
+      props.onReturnToOptions?.();
+      props.session.move(1);
+    },
+  };
+  for (let n = 1; n <= 9; n += 1) {
+    const idx = n - 1;
+    bindings[String(n)] = () => {
+      const options = props.session.card.questions[props.session.step()]?.options ?? [];
+      if (idx < options.length) {
+        props.onReturnToOptions?.();
+        props.session.pick(idx);
+      }
+    };
+  }
+  cleanup(keymap.bind(bindings, { when: "always" }));
   return null;
 }
 
@@ -121,7 +169,7 @@ function PagerButton(props: { testID: string; icon: string; label: string; disab
   );
 }
 
-export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean }) {
+export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean; composerFocused?: boolean; onAnswer?: () => void; onReturnToOptions?: () => void }) {
   const open = signal(true);
   const card = () => props.session.card;
   const total = () => card().questions.length;
@@ -135,7 +183,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
       <If when={props.live}>
-        <PanelKeys session={props.session} typing={props.typing} />
+        <PanelKeys session={props.session} typing={props.typing} onAnswer={props.onAnswer} onReturnToOptions={props.onReturnToOptions} />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name={approval() ? "shield" : "help"} size={16} tone="fg" />
@@ -177,10 +225,30 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
             <Button
               testID={`question-option-${index() + 1}`}
               accessibilityLabel={option().label}
-              selected={prompt().multiSelect ? props.session.checked().includes(option().label) : props.session.highlighted() === index()}
+              selected={
+                prompt().multiSelect
+                  ? props.session.checked().includes(option().label)
+                  : isOptionVisuallyHighlighted({
+                      multiSelect: false,
+                      typing: props.typing,
+                      composerFocused: props.composerFocused,
+                      highlightedIndex: props.session.highlighted(),
+                      optionIndex: index(),
+                    })
+              }
               onPress={() => props.session.pick(index())}
               style={{ borderCurve: "continuous" }}
-              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${props.session.highlighted() === index() ? FILL.selected : FILL.idle}`}
+              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${
+                isOptionVisuallyHighlighted({
+                  multiSelect: Boolean(prompt().multiSelect),
+                  typing: props.typing,
+                  composerFocused: props.composerFocused,
+                  highlightedIndex: props.session.highlighted(),
+                  optionIndex: index(),
+                })
+                  ? FILL.selected
+                  : FILL.idle
+              }`}
             >
               <If when={prompt().multiSelect}>
                 <View

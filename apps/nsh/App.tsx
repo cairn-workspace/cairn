@@ -30,6 +30,7 @@ import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { handleWindowKeyDown, pasteToActiveShortcutTarget } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
@@ -261,6 +262,7 @@ function Workspace() {
   }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
+  cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "always" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
 
@@ -272,6 +274,8 @@ function Workspace() {
     <View
       testID="workspace-root"
       class="flex-1"
+      focusable
+      onKeyDown={handleWindowKeyDown}
       onLayout={(e) => rootSize.set(e.bounds.size)}
       style={zoomSurfaceStyle(appZoom())}
     >

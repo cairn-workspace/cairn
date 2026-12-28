@@ -64,6 +64,8 @@ const mentionNode = defineExtension({
 export interface ComposerEditorSession {
   editor: RichEditorSession;
   text: () => string;
+  focused: () => boolean;
+  setFocused: (next: boolean) => void;
   setText: (text: string) => void;
   sync: () => void;
 }
@@ -75,6 +77,7 @@ export function createComposerEditor(
   onRecallLast?: () => void,
 ): ComposerEditorSession {
   const text = signal("");
+  const focused = signal(false);
   const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter", "Mod-Enter"], (key) =>
     key === "Mod-Enter" ? (onQueue ?? onSubmit)() : onSubmit(),
   );
@@ -105,6 +108,8 @@ export function createComposerEditor(
   return {
     editor,
     text,
+    focused,
+    setFocused: (next) => focused.set(next),
     sync: () => {
       const next = syncDoc();
       if (!settingContent) onUserChange?.(next);
@@ -133,6 +138,8 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       autoFocus={props.autoFocus}
       accessibilityLabel={t("ui.composer.messageLabel")}
       onChange={props.session.sync}
+      onFocus={() => props.session.setFocused(true)}
+      onBlur={() => props.session.setFocused(false)}
       onPasteFiles={(e) => props.onPasteFiles(e.paste)}
       onContentSizeChange={(e) => contentHeight.set(Math.ceil(e.contentSize.height))}
       style={{ height: Math.min(MAX_TEXT_PX, Math.max(props.minHeight ?? LINE_PX, contentHeight())) }}
