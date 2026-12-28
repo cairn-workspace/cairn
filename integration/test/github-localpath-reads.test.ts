@@ -7,7 +7,6 @@ import { project } from '../../apps/server/src/db/schema.js';
 import { runGit } from '../../apps/server/src/lib/git.js';
 import type { FetchLike } from '../../apps/server/src/lib/github.js';
 import { readFiles } from '../../apps/server/src/services/projects/git.js';
-import { readFile } from '../../apps/server/src/services/projects/git-read-ops.js';
 import { H, registerChiefHarness } from '../../apps/server/test/chief-harness.js';
 
 registerChiefHarness();
@@ -149,13 +148,11 @@ describe('verified GitHub localPath reads', () => {
       githubFetch: api.impl,
       discloseLocalPath: true,
     };
-    expect(await readFile(repo, H.projectId, DOC)).toMatchObject({
-      path: DOC,
-      content: B_SOURCE,
+    expect(await readFiles(repo, H.projectId)).toMatchObject({
       commit: tip,
+      files: expect.arrayContaining([expect.objectContaining({ path: DOC })]),
     });
-    expect(await readFile(repo, H.projectId, DOC, 'main')).toMatchObject({ commit: tip });
-    expect(await readFiles(repo, H.projectId)).toMatchObject({ commit: tip });
+    expect(await readFiles(repo, H.projectId, 'main')).toMatchObject({ commit: tip });
     expect(api.calls).toEqual([]);
   });
 
@@ -177,9 +174,9 @@ describe('verified GitHub localPath reads', () => {
       discloseLocalPath: true,
     };
     for (const ref of [undefined, 'HEAD', 'main']) {
-      expect(await readFile(repo, H.projectId, DOC, ref)).toMatchObject({
-        content: B_SOURCE,
+      expect(await readFiles(repo, H.projectId, ref)).toMatchObject({
         commit: API_COMMIT,
+        files: expect.arrayContaining([expect.objectContaining({ path: DOC })]),
       });
     }
     for (const ref of [
@@ -190,7 +187,6 @@ describe('verified GitHub localPath reads', () => {
       'refs/remotes/origin/side',
       shaA,
     ]) {
-      await expect(readFile(repo, H.projectId, DOC, ref)).rejects.toMatchObject({ status: 404 });
       await expect(readFiles(repo, H.projectId, ref)).rejects.toMatchObject({ status: 404 });
     }
     expect(api.calls.length).toBeGreaterThan(0);
@@ -217,14 +213,14 @@ describe('verified GitHub localPath reads', () => {
       discloseLocalPath: true,
     };
     for (const ref of [undefined, 'HEAD', 'main', 'refs/remotes/origin/main', shaB]) {
-      expect(await readFile(repo, H.projectId, DOC, ref)).toMatchObject({
-        content: B_SOURCE,
+      expect(await readFiles(repo, H.projectId, ref)).toMatchObject({
         commit: shaB,
+        files: expect.arrayContaining([expect.objectContaining({ path: DOC })]),
       });
     }
     expect(api.calls).toEqual([]);
     for (const ref of ['v1', 'side', 'refs/remotes/origin/side', shaA]) {
-      await expect(readFile(repo, H.projectId, DOC, ref)).rejects.toMatchObject({ status: 404 });
+      await expect(readFiles(repo, H.projectId, ref)).rejects.toMatchObject({ status: 404 });
     }
     await gitOk(checkout, ['checkout', '-b', 'wip']);
     writeFileSync(join(checkout, 'wip.txt'), 'local only\n');
@@ -238,7 +234,7 @@ describe('verified GitHub localPath reads', () => {
       '-m',
       'wip',
     ]);
-    await expect(readFile(repo, H.projectId, DOC, 'wip')).rejects.toMatchObject({ status: 404 });
+    await expect(readFiles(repo, H.projectId, 'wip')).rejects.toMatchObject({ status: 404 });
     expect(api.calls.length).toBeGreaterThan(0);
   });
 
@@ -254,7 +250,7 @@ describe('verified GitHub localPath reads', () => {
       githubFetch: api.impl,
       discloseLocalPath: true,
     };
-    expect(await readFile(repo, H.projectId, DOC)).toMatchObject({ commit: API_COMMIT });
+    expect(await readFiles(repo, H.projectId)).toMatchObject({ commit: API_COMMIT });
     const staleAfterFailure = await cloneSource(b, 'stale-after-failure');
     await repointOrigin(staleAfterFailure, BOUND_URL, b);
     await fetchOrigin(staleAfterFailure);
@@ -263,7 +259,7 @@ describe('verified GitHub localPath reads', () => {
     });
     expect(failed.code).not.toBe(0);
     bind(staleAfterFailure);
-    expect(await readFile(repo, H.projectId, DOC)).toMatchObject({ commit: API_COMMIT });
+    expect(await readFiles(repo, H.projectId)).toMatchObject({ commit: API_COMMIT });
     expect(api.calls.length).toBeGreaterThan(0);
   });
 
@@ -281,7 +277,7 @@ describe('verified GitHub localPath reads', () => {
       discloseLocalPath: true,
     };
     bind(checkout, { githubRepo: 'fixture/other' });
-    await expect(readFile(repo, H.projectId, DOC, 'main')).rejects.toMatchObject({ status: 404 });
+    await expect(readFiles(repo, H.projectId, 'main')).rejects.toMatchObject({ status: 404 });
     expect(api.calls.length).toBeGreaterThan(0);
   });
 
@@ -298,7 +294,7 @@ describe('verified GitHub localPath reads', () => {
       githubFetch: api.impl,
       discloseLocalPath: true,
     };
-    expect(await readFile(repo, H.projectId, DOC)).toMatchObject({ commit: API_COMMIT });
+    expect(await readFiles(repo, H.projectId)).toMatchObject({ commit: API_COMMIT });
     expect(api.calls.length).toBeGreaterThan(0);
   });
 
@@ -328,9 +324,9 @@ describe('verified GitHub localPath reads', () => {
       githubFetch: api.impl,
       discloseLocalPath: true,
     };
-    expect(await readFile(repo, H.projectId, DOC)).toMatchObject({
-      content: B_SOURCE,
+    expect(await readFiles(repo, H.projectId)).toMatchObject({
       commit: shaB,
+      files: expect.arrayContaining([expect.objectContaining({ path: DOC })]),
     });
     expect(api.calls).toEqual([]);
   });
@@ -373,9 +369,9 @@ describe('verified GitHub localPath reads', () => {
       githubFetch: api.impl,
       discloseLocalPath: true,
     };
-    expect(await readFile(repo, H.projectId, DOC)).toMatchObject({
-      content: B_SOURCE,
+    expect(await readFiles(repo, H.projectId)).toMatchObject({
       commit: tip,
+      files: expect.arrayContaining([expect.objectContaining({ path: DOC })]),
     });
     expect(api.calls).toEqual([]);
   });

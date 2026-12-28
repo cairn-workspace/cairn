@@ -8,7 +8,6 @@ import { project } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { expandHomePath } from '../src/services/projects/git.js';
-import { readFile } from '../src/services/projects/git-read-ops.js';
 import { bootServer, req } from './helpers.js';
 
 const s = bootServer({
@@ -212,11 +211,6 @@ describe('retained local file mentions, branches and Coordinator document reads'
   test('a reachable non-main repository retains mentions, branches and document reads', async () => {
     const repo = await makeLocalRepo();
     const id = await createLocalProject(repo);
-
-    const file = await readFile(s, id, 'README.md');
-    expect(file.encoding).toBe('utf-8');
-    expect(file.content).toBe('# local-read-probe\n');
-    expect(file.size).toBe(Buffer.byteLength('# local-read-probe\n'));
 
     const branches = (await (await req(s.app, 'GET', `/api/projects/${id}/branches`)).json()) as {
       defaultBranch: string | null;

@@ -1,7 +1,6 @@
-import type { GithubRepoRef, ProjectFileResponse, ProjectFilesResponse } from '@cairn/shared';
+import type { GithubRepoRef, ProjectFilesResponse } from '@cairn/shared';
 import { z } from 'zod';
 import { HttpError, notFound } from './errors.js';
-import { looksBinary } from './git.js';
 import type { FetchLike } from './github.js';
 import { type GithubAccessTokenReason, githubAccessHint } from './github-access-hint.js';
 import { githubApiBaseUrl } from './github-api-base.js';
@@ -11,18 +10,6 @@ const FETCH_TIMEOUT_MS = 15_000;
 
 const commitSchema = z.object({ sha: z.string().min(1) });
 const commitListSchema = z.array(commitSchema);
-const contentsSchema = z.object({
-  type: z.string(),
-  size: z.number().int().nonnegative().optional(),
-  sha: z.string().min(1).optional(),
-  encoding: z.string().optional(),
-  content: z.string().optional(),
-});
-const blobSchema = z.object({
-  encoding: z.string(),
-  content: z.string(),
-  size: z.number().int().nonnegative(),
-});
 const treeSchema = z.object({
   truncated: z.boolean().optional(),
   tree: z.array(
@@ -49,10 +36,6 @@ function repositoryBaseUrl(reader: GithubRepoRead): string {
 
 function repositoryUrl(reader: GithubRepoRead, suffix: string): string {
   return `${repositoryBaseUrl(reader)}/${suffix}`;
-}
-
-function encodedPath(path: string): string {
-  return path.split('/').map(encodeURIComponent).join('/');
 }
 
 function accessHintFor(reader: GithubRepoRead, status: number): string {
@@ -199,77 +182,6 @@ async function resolveCommit(
     );
   }
   return commit.data.sha;
-}
-
-function toFileResponse(
-  path: string,
-  ref: string,
-  commit: string,
-  bytes: Buffer,
-): ProjectFileResponse {
-  const binary = looksBinary(bytes);
-  return {
-    ref,
-    commit,
-    path,
-    size: bytes.byteLength,
-    encoding: binary ? 'base64' : 'utf-8',
-    content: binary ? bytes.toString('base64') : new TextDecoder().decode(bytes),
-  };
-}
-
-async function readGithubProjectFileAtCommit(
-  reader: GithubRepoRead,
-  commit: string,
-  path: string,
-  ref: string,
-  options: { maxBytes?: number; signal?: AbortSignal } = {},
-): Promise<ProjectFileResponse> {
-  const contents = contentsSchema.safeParse(
-    await readJson(
-      reader,
-      repositoryUrl(reader, `contents/${encodedPath(path)}?ref=${encodeURIComponent(commit)}`),
-      `file ${path} at ref ${ref}`,
-      { signal: options.signal },
-    ),
-  );
-  if (!contents.success || contents.data.type !== 'file') {
-    throw notFound(`file ${path} at ref ${ref}`);
-  }
-  const { size, encoding, content, sha } = contents.data;
-  const missing = notFound(`file ${path} at ref ${ref}`);
-  if (size === undefined) throw missing;
-  if (options.maxBytes !== undefined && size > options.maxBytes) {
-    throw new HttpError(
-      413,
-      `repository document too large: ${size} bytes exceeds limit ${options.maxBytes}`,
-    );
-  }
-  if (encoding === 'base64' && content !== undefined) {
-    return toFileResponse(path, ref, commit, Buffer.from(content, 'base64'));
-  }
-  if (sha === undefined) throw missing;
-  const blob = blobSchema.safeParse(
-    await readJson(
-      reader,
-      repositoryUrl(reader, `git/blobs/${encodeURIComponent(sha)}`),
-      `file ${path} at ref ${ref}`,
-      { signal: options.signal },
-    ),
-  );
-  if (!blob.success || blob.data.encoding !== 'base64') throw missing;
-  return toFileResponse(path, ref, commit, Buffer.from(blob.data.content, 'base64'));
-}
-
-export async function readGithubProjectFile(
-  reader: GithubRepoRead,
-  path: string,
-  refParam: string | undefined,
-  options: { maxBytes?: number; signal?: AbortSignal } = {},
-): Promise<ProjectFileResponse> {
-  const ref = refParam ?? 'HEAD';
-  const commit = await resolveCommit(reader, refParam, options.signal);
-  return readGithubProjectFileAtCommit(reader, commit, path, ref, options);
 }
 
 export async function listGithubProjectFiles(

@@ -4,17 +4,15 @@ import {
   type GithubRepoRef,
   isPlainFolderExcluded,
   normalizedRepoRef,
-  type ProjectFileResponse,
   type ProjectFilesResponse,
 } from '@cairn/shared';
-import { isSafeRepoPath, looksBinary, runGit, systemGitOps } from '@cairn/shared/git';
+import { runGit, systemGitOps } from '@cairn/shared/git';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { eq } from 'drizzle-orm';
 import { project } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import type { FetchLike } from '../../lib/github.js';
 import type { GithubRepoRead } from '../../lib/github-repo-files.js';
-import { samePathOrInside } from '../../lib/local-source.js';
 import { githubAppRegistration } from '../integrations/github-app-registration.js';
 import { githubReadTokenAccess } from '../integrations/github-autonomous-token.js';
 import { refreshingGithubFetch } from '../integrations/github-connection.js';
@@ -247,42 +245,6 @@ export function listPlainFolderFiles(
   return { files, truncated: false };
 }
 
-export function readPlainFolderFile(
-  rootDir: string,
-  relPath: string,
-  ref: string,
-  options: { maxBytes?: number } = {},
-): ProjectFileResponse {
-  if (!isSafeRepoPath(relPath) || isPlainFolderExcluded(relPath, false)) {
-    throw notFound(`file ${relPath} at ref ${ref}`);
-  }
-  const realRoot = realpathSync(rootDir);
-  const full = join(realRoot, ...relPath.split('/'));
-  if (!existsSync(full)) throw notFound(`file ${relPath} at ref ${ref}`);
-  const realTarget = realpathSync(full);
-  if (!samePathOrInside(realTarget, realRoot) || realTarget === realRoot) {
-    throw notFound(`file ${relPath} at ref ${ref}`);
-  }
-  const st = statSync(realTarget);
-  if (!st.isFile()) throw notFound(`file ${relPath} at ref ${ref}`);
-  if (options.maxBytes !== undefined && st.size > options.maxBytes) {
-    throw new HttpError(
-      413,
-      `repository document too large: ${st.size} bytes exceeds limit ${options.maxBytes}`,
-    );
-  }
-  const content = readFileSync(realTarget);
-  const binary = looksBinary(content);
-  return {
-    ref,
-    commit: 'workspace',
-    path: relPath,
-    size: content.byteLength,
-    encoding: binary ? 'base64' : 'utf-8',
-    content: binary ? content.toString('base64') : new TextDecoder().decode(content),
-  };
-}
-
 export async function requireRepoReadDir(ctx: RepoReadCtx, projectId: string): Promise<string> {
   const row = projectRowOf(ctx, projectId);
   if (row.repoKind === 'hosted' && row.repoName !== null) {
@@ -442,15 +404,4 @@ export async function resolveCommitOr404(
   const commit = await resolveReadCommit(ctx, projectId, source, ref);
   if (commit === null) throw notFound(`ref ${ref}`);
   return commit;
-}
-
-export async function remoteDefaultRef(dir: string, message: string): Promise<string> {
-  const head = await runGit(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], {
-    cwd: dir,
-    timeoutMs: 15000,
-  });
-  const target = head.stdout.toString('utf8').trim();
-  if (head.code !== 0 || target === '') throw new HttpError(409, message);
-  if ((await systemGitOps.resolveCommit(dir, target)) === null) throw new HttpError(409, message);
-  return target;
 }

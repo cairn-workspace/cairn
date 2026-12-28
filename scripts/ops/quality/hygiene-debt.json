@@ -100,7 +100,6 @@
       "isCaptureTool"
     ],
     "apps/server/src/services/coordinator/coordinator-turns.ts": [
-      "CHIEF_ABANDONED_STEP_MS",
       "hasEarlierLiveChiefStep",
       "stopAbandonedChiefTurn",
       "waitingStepOf"
@@ -115,7 +114,6 @@
       "supersedePriorFailedTodos"
     ],
     "apps/server/src/services/coordinator/service.ts": [
-      "CHIEF_ABANDONED_STEP_MS",
       "COORDINATOR_THREAD_TITLE",
       "buildThreadHandoffMemo",
       "chiefMessageStored",
@@ -179,11 +177,6 @@
     "apps/server/src/services/memory/subdir-agents-lazyload.ts": ["withSubdirAgentsLazyLoad"],
     "apps/server/src/services/notifications/push.ts": ["pushToUserSafely"],
     "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
-    "apps/server/src/services/oar/turn-provenance.ts": [
-      "CHIEF_ABANDONED_STEP_MS",
-      "turnOriginOf",
-      "turnOriginOfStep"
-    ],
     "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [
       "setOarInputDeliveryTimeoutMsForTest"
     ],
@@ -194,8 +187,6 @@
       "askWorkerQuestion",
       "recordThreadReportLine"
     ],
-    "apps/server/src/services/projects/git-read-ops.ts": ["parseUnifiedDiff", "readFile"],
-    "apps/server/src/services/projects/project-instructions.ts": ["projectTurnContext"],
     "apps/server/src/services/providers/model-fallback.ts": ["effectiveModel"],
     "apps/server/src/services/providers/model-pick.ts": ["stoppedBuildModel"],
     "apps/server/src/services/providers/providers.ts": [
