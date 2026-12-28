@@ -129,7 +129,7 @@ export function SideChatTab(props: { scope?: string }) {
                 )}
               </If>
               <If when={!turn().loading && Boolean(turn().contextTruncated) && Boolean(turn().answer)}>
-                <Text testID="side-chat-truncated-note" class="text-[11px] leading-[15px] text-ink-tertiary">
+                <Text testID="side-chat-truncated-note" class="text-[11px] leading-[15px] text-muted-foreground">
                   {t("btw.truncatedFallback")}
                 </Text>
               </If>

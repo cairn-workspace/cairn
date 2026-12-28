@@ -273,11 +273,15 @@ test("/side-chat in ConversationPane opens RightPanel side-chat tab, supports mu
   expect(app.shows("side-chat-copy-btn")).toBe(false);
   expect(app.shows("side-chat-clear-btn")).toBe(false);
   expect(btwRequests).toHaveLength(2);
-  expect((btwRequests[1] as { stream?: boolean; history?: unknown[] }).stream).toBe(true);
-  expect((btwRequests[1] as { history?: unknown[] }).history).toEqual([
+  const secondPayload =
+    typeof btwRequests[1] === "string"
+      ? (JSON.parse(btwRequests[1]) as { stream?: boolean; history?: unknown[] })
+      : (btwRequests[1] as { stream?: boolean; history?: unknown[] });
+  expect(secondPayload.stream).toBe(true);
+  expect(secondPayload.history).toEqual([
     {
-      question: "Which file defines the auth callback?",
-      answer: "The auth callback is handled in `apps/server/src/routes/auth.ts`.",
+      question: "Which file owns OAuth callback parsing?",
+      answer: "The OAuth callback parser lives in `apps/server/src/routes/auth.ts` (read-only cache-safe check).",
     },
   ]);
   expect(normalMessages).toHaveLength(0);
@@ -379,8 +383,8 @@ test("RightPanel + NewTabMenu exposes Side Chat tab and bare /side-chat opens it
 test("SideChat streams SSE responses and shows fallback truncation indicator when contextTruncated is true", async () => {
   const btwCalls: Array<{ question?: string; stream?: boolean; history?: unknown[] }> = [];
   const app = await start({
-    "POST *api/teams/team-1/chief/threads/th-main/btw": (req) => {
-      const body = req.body as { question?: string; stream?: boolean; history?: unknown[] };
+    "POST *api/teams/*/chief/threads/*/btw": (req) => {
+      const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as { question?: string; stream?: boolean; history?: unknown[] };
       btwCalls.push(body);
       const ssePayload = [
         `data: ${JSON.stringify({ type: "delta", delta: "Streamed answer " })}`,
