@@ -11,6 +11,7 @@ import {
   outsideProjectId,
   outsideRowProvider,
   readOutsideUsage,
+  rowInUsageWindow,
 } from './outside-usage.js';
 import { catalogModelCost } from './provider-catalog.js';
 import { costFromRates, ratesForModel, type TokenCounts } from './token-usage-cost.js';
@@ -202,14 +203,26 @@ export function dailyUsage(
   });
   const shown = [...dates].sort();
   const outside = readOutsideUsage(db, teamId, shown[0] ?? '', shown.at(-1) ?? '');
-  const result = addOutsideUsage(cairnDays, outside, (row) => {
-    const rates = catalogModelCost(outsideRowProvider(row), row.model);
-    return rates === undefined ? 0 : costFromRates(row, rates).costTotal;
-  });
-  const outsideProviders = outsideModelProviders(outside);
+  const filteredOutside = {
+    ...outside,
+    rows: outside.rows.filter((row) => rowInUsageWindow(row, dates, tz)),
+  };
+  const result = addOutsideUsage(
+    cairnDays,
+    filteredOutside,
+    (row) => {
+      const rates = catalogModelCost(outsideRowProvider(row), row.model);
+      return rates === undefined ? 0 : costFromRates(row, rates).costTotal;
+    },
+    { tz, dates },
+  );
+  const outsideProviders = outsideModelProviders(filteredOutside);
   const projectIds = [...new Set(result.flatMap((day) => Object.keys(day.projects)))];
   const folders = new Map(
-    outside.rows.map((row) => [outsideProjectId(outside, row.project), row.project]),
+    filteredOutside.rows.map((row) => [
+      outsideProjectId(filteredOutside, row.project),
+      row.project,
+    ]),
   );
   return {
     days: result,

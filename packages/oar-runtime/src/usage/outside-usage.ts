@@ -1,13 +1,14 @@
+import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, type Stats, statSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import type { Readable } from 'node:stream';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createZstdDecompress } from 'node:zlib';
-import type { OutsideUsageRow } from '@cairn/shared';
+import type { OutsideUsageHour, OutsideUsageRow } from '@cairn/shared';
 import {
   fileGuardHash,
   OutsideUsageCache,
@@ -40,33 +41,147 @@ function hostDay(at: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
-function repositoryName(folder: string, userHome: string): string | undefined {
-  for (let dir = folder; dir !== userHome && dir !== dirname(dir); dir = dirname(dir)) {
+const GENERIC_DIR_NAMES = new Set([
+  'src',
+  'app',
+  'apps',
+  'packages',
+  'lib',
+  'server',
+  'client',
+  'web',
+]);
+
+function sshHostAliases(userHome: string): Set<string> {
+  const file = join(userHome, '.ssh', 'config');
+  const aliases = new Set<string>();
+  try {
+    if (!existsSync(file)) return aliases;
+    for (const rawLine of readFileSync(file, 'utf8').split('\n')) {
+      const line = rawLine.trim();
+      if (line === '' || line.startsWith('#')) continue;
+      const match = /^Host\s+(.+)$/i.exec(line);
+      if (match === null) continue;
+      for (const token of (match[1] ?? '').trim().split(/\s+/)) {
+        if (token !== '' && !token.includes('*') && !token.includes('?') && !token.startsWith('!'))
+          aliases.add(token);
+      }
+    }
+  } catch {
+    // Unreadable ssh config is ignored.
+  }
+  return aliases;
+}
+
+function normalizeFolder(folder: string, userHome: string): string {
+  if (folder.startsWith('~/')) return join(userHome, folder.slice(2));
+  const remote = /^(?:([^@/\s]+)@)?([A-Za-z0-9._-]+):(.+)$/.exec(folder);
+  if (remote !== null && sshHostAliases(userHome).has(remote[2] ?? '')) {
+    const rest = remote[3] ?? '';
+    return rest.startsWith('~/') ? join(userHome, rest.slice(2)) : rest;
+  }
+  return folder;
+}
+
+function safeRead(path: string): string {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function safeStat(path: string): Stats | undefined {
+  try {
+    return statSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Walk up from a directory to its repository name via .git dir, gitdir file and commondir link. */
+function repositoryName(folder: string): string | undefined {
+  for (let dir = folder, steps = 0; steps < 48; steps += 1) {
+    const parent = dirname(dir);
+    if (dir === '' || dir === parent) break;
     const git = join(dir, '.git');
-    if (!existsSync(git)) continue;
-    if (statSync(git).isDirectory()) return basename(dir);
-    const main = /^gitdir: (.+?)[\\/]\.git[\\/]worktrees[\\/]/.exec(readFileSync(git, 'utf8'))?.[1];
-    return basename(main ?? dir);
+    if (existsSync(git)) {
+      let commonGitDir = '';
+      const info = safeStat(git);
+      if (info?.isDirectory()) {
+        commonGitDir = git;
+      } else if (info?.isFile()) {
+        const target = /^gitdir:\s*(.+)$/m.exec(safeRead(git))?.[1]?.trim();
+        if (target) {
+          const gitDirAbs = isAbsolute(target) ? target : resolve(dir, target);
+          const commondirText = safeRead(join(gitDirAbs, 'commondir')).trim();
+          if (commondirText !== '')
+            commonGitDir = isAbsolute(commondirText)
+              ? commondirText
+              : resolve(gitDirAbs, commondirText);
+          else {
+            const match = /^(.*[/]\.git)(?:[/]worktrees[/].*)?$/.exec(gitDirAbs);
+            if (match !== null) commonGitDir = match[1] ?? '';
+          }
+        }
+      }
+      if (basename(commonGitDir) === '.git') return basename(dirname(commonGitDir));
+      if (commonGitDir !== '') return basename(commonGitDir);
+      return basename(dir);
+    }
+    dir = parent;
   }
   return undefined;
 }
 
-export function usageProjectName(folder: string, userHome: string): string {
+export function usageProjectName(rawFolder: string, userHome: string): string {
+  if (rawFolder === '') return '';
+  const folder = normalizeFolder(rawFolder, userHome);
   if (/com\.raycast/.test(folder)) return 'Raycast Agents';
-  const path = folder === '' ? '' : relative(userHome, folder);
-  if (path === '' || path.startsWith('..') || isAbsolute(path)) return '';
-  const parts = path.split(/[\\/]/);
-  const nested = parts.find((part) => /.-(worktrees|lanes)$/.test(part));
-  if (nested !== undefined) return nested.replace(/-(worktrees|lanes)$/, '');
-  const checkout = parts.findIndex(
-    (part, at) => part === '.claude' && parts[at + 1] === 'worktrees',
+  const repo = repositoryName(folder);
+  if (repo !== undefined) return repo;
+  const path = relative(userHome, folder);
+  if (path === '') return '';
+  const inHome = path !== '' && !path.startsWith('..') && !isAbsolute(path);
+  const parts = folder.split(/[/]/).filter(Boolean);
+  const under = inHome ? (path.split(/[/]/) as string[]) : parts;
+  if (under.includes('scratch-workspaces')) return 'scratch-workspaces';
+  if (under.some((part) => part.startsWith('eval-cli-work-'))) return 'eval-workspaces';
+  if (under.some((part) => /^swarm-.+-[0-9a-f]{6,}$/i.test(part))) return 'swarm-tasks';
+  if (under.includes('jobs') && under.includes('.claude')) return 'claude-jobs';
+  const herdrIdx = under.findIndex(
+    (part, i) =>
+      part === 'worktrees' &&
+      i > 0 &&
+      (under[i - 1] ?? '') !== '.claude' &&
+      (under[i - 1] ?? '').startsWith('.'),
   );
-  if (checkout > 0) return parts[checkout - 1] ?? '';
-  const repository = repositoryName(folder, userHome);
-  if (repository !== undefined) return repository;
-  const name = parts.at(-1) ?? '';
-  const generated = parts.at(-2) === 'workspaces' || /[0-9a-f]{16}/.test(name);
-  return parts.length < 2 || name.startsWith('.') || generated ? '' : name;
+  const herdrName = under[herdrIdx + 1];
+  if (herdrIdx > 0 && herdrName !== undefined) return herdrName;
+  const namedIdx = under.findIndex((part) => /.-(worktrees|lanes)$/.test(part));
+  const named = under[namedIdx];
+  if (namedIdx >= 0 && named !== undefined) return named.replace(/-(worktrees|lanes)$/, '');
+  const checkout = under.findIndex(
+    (part, at) => part === '.claude' && under[at + 1] === 'worktrees',
+  );
+  if (checkout > 0) {
+    const candidate = under[checkout - 1];
+    if (candidate !== undefined && !GENERIC_DIR_NAMES.has(candidate) && !candidate.startsWith('.'))
+      return candidate;
+  }
+  if (!inHome) {
+    if (/^\/(private\/)?tmp(\/|$)|^\/var\/folders\//.test(folder)) return '';
+    const name = parts.at(-1) ?? '';
+    return name !== '' && !name.startsWith('.') ? name : '';
+  }
+  const name = under.at(-1) ?? '';
+  const generated =
+    under.at(-2) === 'workspaces' ||
+    /[0-9a-f]{16}/i.test(name) ||
+    /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(name) ||
+    /^agent-[0-9a-f-]{8,}$/i.test(name);
+  const generic = name === 'worktrees' || name === 'worktree';
+  return under.length < 1 || name.startsWith('.') || generated || generic ? '' : name;
 }
 
 export function ownedByCairn(folder: string, cairnDirs: readonly string[]): boolean {
@@ -242,9 +357,11 @@ async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail
   const files = await recentFiles(join(scan.userHome, '.claude', 'projects'), '.jsonl', scan.since);
   for (const file of files) {
     try {
+      const fallbackSession = basename(file).replace(/\.jsonl$/, '');
       await scanAppendableFile('claude', file, cache, () => {
         let folder = '';
         let lastAt = 0;
+        let assistantSession = '';
         const costs = new Map<
           string,
           { sessionId: string; model: string; costUsd: number; startTime: number }
@@ -282,6 +399,7 @@ async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail
             if (id === '' || model === '' || model.startsWith('<') || !Number.isFinite(at)) return;
             folder = text(row?.cwd) || folder;
             lastAt = Math.max(lastAt, at);
+            assistantSession = text(row?.sessionId) || assistantSession || fallbackSession;
             const cacheCreation = record(usage.cache_creation);
             const details = record(usage.output_tokens_details);
             cache.putRecord({
@@ -292,6 +410,7 @@ async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail
               model,
               folder: text(row?.cwd),
               provider: 'claude',
+              sessionId: text(row?.sessionId) || fallbackSession,
               input: count(usage.input_tokens),
               output: count(usage.output_tokens),
               cacheRead: count(usage.cache_read_input_tokens),
@@ -315,6 +434,7 @@ async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail
                 model: entry.model,
                 folder,
                 provider: 'claude',
+                sessionId: assistantSession || entry.sessionId,
                 input: 0,
                 output: 0,
                 cacheRead: 0,
@@ -340,6 +460,7 @@ function codexCollector(
   let model = 'codex';
   let folder = '';
   let sessionId = '';
+  const fallbackSession = basename(file).replace(/\.jsonl(\.zst)?$/, '');
   let last = prev?.lastTotal ?? 0;
   let mode = prev?.mode ?? '';
   const records: OutsideUsageRecord[] = [];
@@ -368,6 +489,7 @@ function codexCollector(
           model: text(payload.model) || model,
           folder,
           provider: 'codex',
+          sessionId: sessionId || fallbackSession,
           ...codexCounts(record(payload.usage)),
         });
         return;
@@ -387,6 +509,7 @@ function codexCollector(
         model,
         folder,
         provider: 'codex',
+        sessionId: sessionId || fallbackSession,
         ...codexCounts(record(info.last_token_usage)),
       });
     },
@@ -480,7 +603,7 @@ async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): P
     withDatabase(path, (db) => {
       const rows = db
         .prepare(
-          `SELECT m.id AS id, m.time_created AS at, s.directory AS folder,
+          `SELECT m.id AS id, m.session_id AS sessionId, m.time_created AS at, s.directory AS folder,
             json_extract(m.data, '$.model.providerID') AS provider, json_extract(m.data, '$.model.id') AS model, json_extract(m.data, '$.tokens') AS tokens
           FROM session_message m JOIN session_v2 s ON s.id = m.session_id
           WHERE json_extract(m.data, '$.tokens.input') IS NOT NULL`,
@@ -498,6 +621,7 @@ async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): P
           at,
           model: text(row.model) || 'opencode',
           folder: text(row.folder),
+          sessionId: text(row.sessionId),
           provider: text(row.provider).trim() || 'opencode',
           input: count(tokens.input),
           output: count(tokens.output) + count(tokens.reasoning),
@@ -545,6 +669,7 @@ function agyFolder(db: DatabaseSync): string {
 
 function agyReplies(db: DatabaseSync, cache: OutsideUsageCache, file: string): void {
   const folder = agyFolder(db);
+  const sessionId = basename(file).replace(/\.db$/, '');
   const stepAt = db.prepare('SELECT metadata FROM steps WHERE idx = ?');
   for (const rawRow of db.prepare('SELECT rowid AS rid, data FROM gen_metadata').iterate()) {
     const row = rawRow as { rid?: unknown; data?: unknown };
@@ -565,6 +690,7 @@ function agyReplies(db: DatabaseSync, cache: OutsideUsageCache, file: string): v
       at,
       model: model ? Buffer.from(model).toString('utf8') : 'antigravity',
       folder,
+      sessionId,
       provider: 'antigravity',
       input: count(numberField(usage, AGY.input)),
       output: count(numberField(usage, AGY.output)),
@@ -638,30 +764,51 @@ export async function scanOutsideUsage(
       }
     }
     const sums = new Map<string, OutsideUsageRow>();
+    const hoursByKey = new Map<string, Map<number, OutsideUsageHour>>();
+    const minHourByKey = new Map<string, number>();
     const projects = new Map<string, string>();
     const speeds = new Map<string, Set<string>>();
     const tiers = new Map<string, Set<string>>();
+    const originFor = (entry: OutsideUsageRecord): string => {
+      const session =
+        entry.sessionId !== undefined && entry.sessionId !== ''
+          ? entry.sessionId
+          : `${entry.folder}:${hostDay(entry.at)}`;
+      return createHash('sha256').update(`${entry.tool}:${session}`).digest('hex').slice(0, 32);
+    };
     for (const entry of cache.rowsSince(scan.since)) {
       const { tool, provider, at, model, folder } = entry;
       if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) continue;
       const costUsd = entry.costUsd ?? 0;
       if (entry.input + entry.output + entry.cacheRead + entry.cacheWrite === 0 && !(costUsd > 0))
         continue;
-      const date = hostDay(at);
+      const originKey = originFor(entry);
       const project = projects.get(folder) ?? usageProjectName(folder, scan.userHome);
       projects.set(folder, project);
-      const key = JSON.stringify([tool, provider, date, model, project]);
+      const key = JSON.stringify([tool, provider, model, project, originKey]);
       const row = sums.get(key) ?? {
         tool,
         provider,
-        date,
         model,
         project,
+        originKey,
+        hours: {},
+        date: '',
         input: 0,
         output: 0,
         cacheRead: 0,
         cacheWrite: 0,
       };
+      const hourMs = Math.floor(at / 3_600_000) * 3_600_000;
+      const hours = hoursByKey.get(key) ?? new Map<number, OutsideUsageHour>();
+      const hour = hours.get(hourMs) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+      hours.set(hourMs, hour);
+      hoursByKey.set(key, hours);
+      minHourByKey.set(key, Math.min(minHourByKey.get(key) ?? hourMs, hourMs));
+      hour.input += entry.input;
+      hour.output += entry.output;
+      hour.cacheRead += entry.cacheRead;
+      hour.cacheWrite += entry.cacheWrite;
       row.input += entry.input;
       row.output += entry.output;
       row.cacheRead += entry.cacheRead;
@@ -669,10 +816,22 @@ export async function scanOutsideUsage(
       const thinking = entry.thinking ?? 0;
       const write5m = entry.cacheWrite5m ?? 0;
       const write1h = entry.cacheWrite1h ?? 0;
-      if (thinking > 0) row.thinking = (row.thinking ?? 0) + thinking;
-      if (write5m > 0) row.cacheWrite5m = (row.cacheWrite5m ?? 0) + write5m;
-      if (write1h > 0) row.cacheWrite1h = (row.cacheWrite1h ?? 0) + write1h;
-      if (costUsd > 0) row.costUsd = (row.costUsd ?? 0) + costUsd;
+      if (thinking > 0) {
+        hour.thinking = (hour.thinking ?? 0) + thinking;
+        row.thinking = (row.thinking ?? 0) + thinking;
+      }
+      if (write5m > 0) {
+        hour.cacheWrite5m = (hour.cacheWrite5m ?? 0) + write5m;
+        row.cacheWrite5m = (row.cacheWrite5m ?? 0) + write5m;
+      }
+      if (write1h > 0) {
+        hour.cacheWrite1h = (hour.cacheWrite1h ?? 0) + write1h;
+        row.cacheWrite1h = (row.cacheWrite1h ?? 0) + write1h;
+      }
+      if (costUsd > 0) {
+        hour.costUsd = (hour.costUsd ?? 0) + costUsd;
+        row.costUsd = (row.costUsd ?? 0) + costUsd;
+      }
       if (entry.speed !== undefined && entry.speed !== '') {
         const set = speeds.get(key) ?? new Set<string>();
         set.add(entry.speed);
@@ -690,6 +849,14 @@ export async function scanOutsideUsage(
       if (speed?.size === 1) row.speed = [...speed][0];
       const tier = tiers.get(key);
       if (tier?.size === 1) row.serviceTier = [...tier][0];
+      const minHour = minHourByKey.get(key);
+      if (minHour !== undefined) {
+        row.date = new Date(minHour).toISOString().slice(0, 10);
+        const hours = hoursByKey.get(key) ?? new Map<number, OutsideUsageHour>();
+        row.hours = Object.fromEntries(
+          [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([ms, h]) => [String(ms), h]),
+        );
+      }
     }
     return [...sums.values()];
   } finally {

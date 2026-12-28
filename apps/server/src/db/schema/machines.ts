@@ -19,6 +19,7 @@ import type {
   McpConnectorStatus,
   McpConnectorTool,
   McpConnectorTransport,
+  OutsideUsageHour,
   ProviderApi,
   ProviderCompat,
   ProviderModel,
@@ -97,9 +98,13 @@ export const outsideUsage = sqliteTable(
     cacheWrite1h: integer('cacheWrite1h'),
     speed: text('speed'),
     serviceTier: text('serviceTier'),
+    originKey: text('originKey').notNull().default(''),
+    hours: json<Record<string, OutsideUsageHour> | null>('hours'),
   },
   (t) => [
-    primaryKey({ columns: [t.machineId, t.tool, t.provider, t.date, t.model, t.project] }),
+    primaryKey({
+      columns: [t.machineId, t.tool, t.provider, t.date, t.model, t.project, t.originKey],
+    }),
     index('outside_usage_date_idx').on(t.date),
   ],
 );
