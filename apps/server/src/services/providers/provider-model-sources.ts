@@ -43,7 +43,9 @@ import {
   listProviders,
   type MachineRow,
   type ModelSource,
+  mapHarnessSourceModels,
   type ProviderRow,
+  pickAccountModels,
   readProviderOrder,
 } from './provider-harness-sources.js';
 import { toProviderRecord } from './provider-store.js';
@@ -269,13 +271,13 @@ export function listVendorModelSources(
       const capObj = caps?.[vendor] as { installed?: boolean; version?: string | null } | undefined;
       if ((slot?.accounts.length ?? 0) === 0 && capObj?.installed !== true) continue;
       emittedKeys.add(dedupKey);
-      const defaultModels: ModelSourceModel[] = [];
+      const fallbackModels = mapHarnessSourceModels(pickAccountModels(slot), vendor, teamId);
       accountFallbackSources.push({
         runtime,
         installed: capObj?.installed ?? true,
         hostname: row.name,
         machineId: row.id,
-        models: defaultModels,
+        models: fallbackModels,
         ...(typeof capObj?.version === 'string' ? { version: capObj.version } : {}),
       });
     }

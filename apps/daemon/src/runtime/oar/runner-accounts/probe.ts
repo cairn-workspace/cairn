@@ -18,6 +18,7 @@ import {
   type MachineAccountEntry,
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
+  type OarRuntimeModel,
 } from '@cairn/shared';
 import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import { heldAccountState } from './held-state.js';
@@ -159,6 +160,7 @@ export interface ProbeAccountContext {
   readonly lastProbedStates: Map<string, AccountState>;
   readonly lastLoggedStates: Map<string, string>;
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
+  readonly lastProbedModels?: Map<string, OarRuntimeModel[]>;
   readonly rateLimitTracker?: QuotaRateLimitTracker;
   readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
   readonly antigravityModelProbeCache?: AntigravityModelProbeCache;
@@ -538,6 +540,7 @@ export async function probeRunnerAccount(
           previousIdentity.toLowerCase() !== nextIdentity.toLowerCase();
         if (identityChanged) {
           ctx.lastProbedUsage.delete(accountKey);
+          ctx.lastProbedModels?.delete(accountKey);
           ctx.antigravityPlanCache.delete(`${meta.id}:${previousIdentity ?? ''}`);
         }
         if (plan === undefined && !identityChanged) plan = latestMeta.lastPlan;
@@ -736,6 +739,21 @@ export async function probeRunnerAccount(
     );
   }
 
+  if (ctx.lastProbedModels !== undefined && currentProbe) {
+    if (state === 'signed-out' || state === 'expired' || state === 'suspended') {
+      ctx.lastProbedModels.delete(accountKey);
+    } else if (modelProbe.models !== undefined && modelProbe.models.length > 0) {
+      ctx.lastProbedModels.set(accountKey, modelProbe.models);
+    }
+  }
+  const resolvedModels =
+    state !== 'signed-in' && state !== 'limited'
+      ? undefined
+      : modelProbe.models !== undefined && modelProbe.models.length > 0
+        ? modelProbe.models
+        : !identityChanged
+          ? ctx.lastProbedModels?.get(accountKey)
+          : undefined;
   const resolvedMeta = currentProbe ? (ctx.vendors[vendor].accounts[meta.id] ?? meta) : meta;
   return {
     id: resolvedMeta.id,
@@ -748,6 +766,9 @@ export async function probeRunnerAccount(
       : {}),
     ...(plan !== undefined ? { plan } : {}),
     ...(usage !== undefined ? { usage } : {}),
+    ...(resolvedModels !== undefined && resolvedModels.length > 0
+      ? { models: resolvedModels }
+      : {}),
     ...(probedLimitResets !== undefined ? { limitResets: probedLimitResets } : {}),
     paused: resolvedMeta.paused,
     ...(resolvedMeta.limitedUntil !== undefined ? { limitedUntil: resolvedMeta.limitedUntil } : {}),

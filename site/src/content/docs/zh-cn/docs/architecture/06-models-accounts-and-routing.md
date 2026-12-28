@@ -111,7 +111,7 @@ flowchart LR
 5. **流内被动观测（`observeUsage`）**：流帧携带结构化配额字段或官方额度耗尽提示文本时（`extractObservedAccountQuota` -> `extractAntigravityObservedQuota`），零额外进程直接更新缓存窗口。普通助手输出不携带剩余百分比，因此被动观测负责耗尽/精确 `resetsAt` 恢复而非每轮百分比。手动添加账号成功后的现有短暂 `quotaPending` 轮询保留，登录完自动出首次进度条。
 6. **惰性重置与缓存秒开展示**：`resetsAt <= now` 的窗口在服务端派单（`activeQuotaUsedPercentOrNull`、`limitedStateElapsed`）和前端 `quotaLines` 中均视为已重置（无 `resetsAt` 或 epoch 哨兵窗口保留）。当账号全部缓存窗口都已过期：Settings 与侧栏渲染固定槽位的 loading 骨架占位与标题行内联状态胶囊（槽位高度契约见 `09-clients-realtime-and-local-first.md`），侧栏与菜单栏绝不画过期红条或因过期缓存显示已达上限；菜单栏显示 `同步中` 或未过期周桶（`durationMs === 604_800_000`）最小周剩余（`周 N`），账号卡片下方不再渲染手动单账号刷新小图标行。
 7. **共享派发入口**：Coordinator 的 `dispatch_task` 与 `oarWorkerDispatchOf` 共用 `quotaWaitDispatchPorts`，确保两条入口的调度与等待语义完全一致。
-8. **零子进程发现与发布安全**：执行机能力上报对未变化的二进制使用 `ProviderCatalogCache` 预热，非核心与未登录运行时目录保持 `on_demand`（`catalogPolicy: 'core_when_logged_in'`），统一从 `runtimes` 清单派生 `antigravity`/`codexLogin`/`devin`，只对真正不完整的活动运行时调用 `probeOneRuntime`，绝不调用全局 `startProbe(true)` 或在后台探测失败时覆盖健康缓存（`05-oar-runtime-and-harnesses.md`）。
+8. **零子进程发现与发布安全**：执行机能力上报对未变化的二进制使用 `ProviderCatalogCache` 预热，非核心与未登录运行时目录保持 `on_demand`（`catalogPolicy: 'core_when_logged_in'`），统一从 `runtimes` 清单派生 `antigravity`/`codexLogin`/`devin`，只对真正不完整的活动运行时调用 `probeOneRuntime`，绝不调用全局 `startProbe(true)` 或在后台探测失败时覆盖健康缓存（`05-oar-runtime-and-harnesses.md`）。对于 `runtimes[].models` 缺失或为空的非 Claude 运行时（目录延迟到 `on_demand` 探测），`modelSources` 从 `sourceAccount` 选中的同一账号条目读取 `accounts[vendor].accounts[].models`（需为 `signed-in` 或 `limited`）补齐 `source.models`；`runtimes[].models` 非空时以其为准，Claude 规范目录保持不变，`accounts[vendor]` 兜底来源同样使用账号模型。
 
 ## 竞品对比与 Cairn 最佳实践
 

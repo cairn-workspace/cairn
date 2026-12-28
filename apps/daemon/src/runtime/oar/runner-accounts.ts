@@ -25,6 +25,7 @@ import {
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
   mergeAccountOrder,
+  type OarRuntimeModel,
   type QuotaGroup,
 } from '@cairn/shared';
 import {
@@ -171,6 +172,7 @@ export class RunnerAccountsManager {
   private readonly lastLoggedStates = new Map<string, string>();
   private readonly log: ((line: string) => void) | undefined;
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
+  private readonly lastProbedModels = new Map<string, OarRuntimeModel[]>();
   private readonly rateLimitTracker = new QuotaRateLimitTracker();
   private eventQuotaRefresher: EventQuotaRefresher | undefined;
   private readonly accountGenerations = new Map<string, number>();
@@ -363,6 +365,7 @@ export class RunnerAccountsManager {
     const accountKey = `${vendor}:${accountId}`;
     this.accountGenerations.set(accountKey, (this.accountGenerations.get(accountKey) ?? 0) + 1);
     this.lastProbedUsage.delete(accountKey);
+    this.lastProbedModels.delete(accountKey);
     this.lastProbedStates.delete(accountKey);
     this.rateLimitTracker.clear(accountKey);
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
@@ -737,6 +740,7 @@ export class RunnerAccountsManager {
       lastProbedStates: this.lastProbedStates,
       lastLoggedStates: this.lastLoggedStates,
       lastProbedUsage: this.lastProbedUsage,
+      lastProbedModels: this.lastProbedModels,
       rateLimitTracker: this.rateLimitTracker,
       antigravityPlanCache: this.antigravityPlanCache,
       antigravityModelProbeCache: this.antigravityModelProbeCache,
@@ -795,6 +799,7 @@ export class RunnerAccountsManager {
       hostMigrated: this.hostMigrated,
       lastProbedStates: this.lastProbedStates,
       lastProbedUsage: this.lastProbedUsage,
+      lastProbedModels: this.lastProbedModels,
       listVendorAccounts: (v) => this.listVendorAccounts(v),
       setActive: (v, id) => this.setActive(v, id),
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
