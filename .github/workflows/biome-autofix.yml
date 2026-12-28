@@ -3,6 +3,11 @@ name: biome-autofix
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - '**/*.mdx'
+      - '.github/**'
 
 permissions:
   contents: read
