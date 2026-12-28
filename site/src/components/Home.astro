@@ -9,7 +9,7 @@ import SiteHeader from './SiteHeader.astro';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/styles/tokens.css?raw';
 import homeTemplate from './home-template.html?raw';
-import { fallbackPackagesForChannel, fetchChannelReleases, renderPackagesHtml } from '../lib/desktop-releases.mjs';
+import { fallbackPackagesForChannel, fetchChannelRelease, renderPackagesHtml } from '../lib/desktop-releases.mjs';
 import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
 import type { Lang } from './copy';
 
@@ -36,7 +36,7 @@ const meta = zh
       description:
         'Talk to one assistant that runs your coding agents on the subscriptions and computers you already have. Review every change before it ships. Open source and self-hosted.',
     };
-const channelReleases = await fetchChannelReleases();
+const channelReleases = { stable: await fetchChannelRelease('stable') };
 const desktopPackages = channelReleases.stable.available
   ? channelReleases.stable.packages
   : fallbackPackagesForChannel('stable');

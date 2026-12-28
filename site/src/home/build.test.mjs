@@ -458,9 +458,11 @@ test('the browser sees the navigation opt-in inline before the header stylesheet
 
 test('every website control references a glyph from the native UI registry', async () => {
   const { GLYPHS } = await import('../../../apps/nsh/src/ui/glyph-registry.ts');
-  const { controlSymbols } = await import('../lib/site-icons.mjs');
+  const { controlSymbols, searchMasks } = await import('../lib/site-icons.mjs');
   const shared = controlSymbols(false);
   const all = controlSymbols(true);
+  assert.equal([...all.matchAll(/<symbol [^>]*fill="none"/g)].length, 12);
+  assert.ok(decodeURIComponent(searchMasks()).includes('fill="none"'));
   for (const name of ['search', 'download', 'globe', 'chevron-down', 'moon', 'sun']) {
     assert.ok(shared.includes(GLYPHS[name]), name);
   }
@@ -483,7 +485,12 @@ test('Both channels offer Windows and Apple silicon with Intel Mac on Stable', a
   const packages = FALLBACK_PACKAGES.map((pkg) => ({ ...pkg, available: true }));
   for (const channel of ['stable', 'canary']) {
     const release = { packages, available: true };
-    const control = createDownloadController({ initialReleases: { [channel]: release } });
+    const assets = ['darwin-arm64.dmg', 'darwin-x64.dmg', 'windows-x86_64-setup.exe'].map(suffix => ({
+      name: 'Cairn-0.1.1-' + suffix,
+      browser_download_url: 'https://example.com/' + suffix,
+    }));
+    const control = createDownloadController({ fetchImpl: async () => ({ ok: true, json: async () => ({ assets }) }) });
+    await control.selectChannel(channel);
     const offered = channel === 'stable' ? ['mac-arm64', 'win-x64', 'mac-x64'] : ['mac-arm64', 'win-x64'];
     for (const { system } of packages) {
       assert.equal(!!control.getPackage(channel, system), offered.includes(system));

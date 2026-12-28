@@ -195,9 +195,10 @@ test('Windows starts on Canary and keeps an explicit Stable selection', async ()
     stable: selectChannelRelease(STABLE_ASSETS, 'stable'),
   };
   for (const platform of ['win', 'mac', '']) {
-    const ctrl = createDownloadController({ platform, initialReleases, fetchImpl: async () => ({ ok: false }) });
+    const ctrl = createDownloadController({ platform, initialReleases, fetchImpl: async url => ({ ok: true, json: async () => ({ assets: url.includes('canary') ? CANARY_ASSETS : STABLE_ASSETS }) }) });
     assert.equal(ctrl.getState().channel, platform === 'win' ? 'canary' : 'stable');
     if (platform === 'win') {
+      await ctrl.selectChannel('canary');
       assert.match(ctrl.getPackage('canary', 'win-x64').url, /nsh-canary.*setup\.exe$/);
       await ctrl.selectChannel('stable');
       assert.equal(ctrl.getState().channel, 'stable');
@@ -225,7 +226,7 @@ test('Windows Canary has its own installer, versioned feedback and missing-build
 test('the hero follows the channel for every desktop, including missing builds', async () => {
   const ctrl = createDownloadController({
     initialReleases: { stable: selectChannelRelease(STABLE_ASSETS), canary: selectChannelRelease(CANARY_ASSETS, 'canary') },
-    fetchImpl: async () => ({ok:false}),
+    fetchImpl: async url => ({ok:true,json:async()=>({assets:url.includes('canary')?CANARY_ASSETS:STABLE_ASSETS})}),
   });
   for (const channel of ['stable', 'canary', 'stable']) {
     await ctrl.selectChannel(channel);
@@ -261,4 +262,30 @@ test('returning to a loaded channel ignores an aborted request from the other ch
   await loading;
   assert.equal(ctrl.getState().status, 'ready');
   assert.equal(ctrl.getState().error, null);
+});
+
+test('a pruned Windows Canary build is never offered before a live lookup or after a failed refresh', async () => {
+  const stale = CANARY_ASSETS.map(a=>({...a,name:a.name.replace(/0\.1\.\d+/, '0.1.10020'),browser_download_url:a.browser_download_url.replace(/0\.1\.\d+/, '0.1.10020')}));
+  const live = CANARY_ASSETS.map(a=>({...a,name:a.name.replace(/0\.1\.\d+/, '0.1.10042'),browser_download_url:a.browser_download_url.replace(/0\.1\.\d+/, '0.1.10042')}));
+  const ctrl = createDownloadController({
+    platform: 'win',
+    initialReleases: {canary: selectChannelRelease(stale,'canary')},
+    fetchImpl: async (_, options) => {
+      assert.equal(options.cache, 'no-store');
+      return online ? {ok:true,json:async()=>({assets:live})} : {ok:false,status:403};
+    },
+  });
+  let online = false;
+  assert.equal(ctrl.selectedPackage('win-x64'), null);
+  await ctrl.selectChannel('canary');
+  assert.equal(ctrl.getState().status, 'error');
+  assert.equal(ctrl.getState().release.available, false);
+  online = true;
+  await ctrl.retry();
+  assert.match(ctrl.selectedPackage('win-x64').url, /0\.1\.10042-windows/);
+  online = false;
+  await ctrl.retry();
+  assert.equal(ctrl.selectedPackage('win-x64'), null);
+  assert.equal(ctrl.selectedPackage('mac-arm64'), null);
+  assert.match(ctrl.getState().release.releasePageUrl,/nsh-canary$/);
 });

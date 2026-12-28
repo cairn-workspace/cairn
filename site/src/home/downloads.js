@@ -20,7 +20,7 @@ export function createDownloadController({
 } = {}) {
   const releases = {
     stable: initialReleases.stable ?? fallbackChannelRelease('stable'),
-    canary: initialReleases.canary ?? fallbackChannelRelease('canary'),
+    canary: fallbackChannelRelease('canary'),
   };
   const fetched = {
     stable: false,
@@ -48,6 +48,7 @@ export function createDownloadController({
   async function selectChannel(nextChannel, { forceRefresh = false } = {}) {
     const target = normalizeChannel(nextChannel);
     const shouldFetch = forceRefresh || !fetched[target];
+    if (target === channel && status === 'loading' && !forceRefresh) return snapshot();
     const mySeq = ++seq;
     channel = target;
     error = null;
@@ -64,12 +65,17 @@ export function createDownloadController({
 
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     activeAbort = controller;
+    if (target === 'canary') {
+      releases.canary = fallbackChannelRelease('canary');
+      fetched.canary = false;
+    }
     status = 'loading';
     emit();
 
     try {
       const res = await fetchImpl(CHANNEL_META[target].apiUrl, {
         headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
         signal: controller?.signal,
       });
       if (mySeq !== seq) return snapshot();

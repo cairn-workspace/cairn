@@ -248,14 +248,6 @@ export async function fetchChannelRelease(
   return load;
 }
 
-export async function fetchChannelReleases(options = {}) {
-  const [stable, canary] = await Promise.all([
-    fetchChannelRelease('stable', options),
-    fetchChannelRelease('canary', options),
-  ]);
-  return { stable, canary };
-}
-
 let cachedPackagesPromise = null;
 
 export async function fetchDesktopPackages({

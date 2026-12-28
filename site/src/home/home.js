@@ -109,7 +109,8 @@ function targets() {
     other.querySelector('use').setAttribute('href', allVersions ? '#ui-chevron-down' : '#ui-bird');
     $('.downloadPair .other').hidden = allVersions;
     const label = a.querySelector('span');
-    if (!chosen) label.textContent = L('Choose a version', '选择版本');
+    if (!chosen && windows && canary) label.textContent = L('Get Windows Canary', '获取 Windows Canary');
+    else if (!chosen) label.textContent = L('Choose a version', '选择版本');
     else if (windows) label.textContent = L('Download Windows ', '下载 Windows ') + downloadCtrl.getState().meta.labelEn;
     else label.textContent = canary ? L('Download Mac Canary', '下载 Mac Canary') : L('Download for Mac', '下载 Mac 版');
     if (!chosen) {
@@ -159,7 +160,9 @@ function renderVersions() {
   const retryBtn = $('#channel-retry');
   if (retryBtn) retryBtn.onclick = () => downloadCtrl.retry();
   packagesRoot.classList.toggle('windows-first', platform === 'win');
-  packagesRoot.innerHTML = buildPackagesMarkup({
+  packagesRoot.innerHTML = !state.release.available && (state.status === 'loading' || state.status === 'error')
+    ? ''
+    : buildPackagesMarkup({
     release: state.release,
     channel: ch,
     meta: state.meta,
@@ -411,14 +414,24 @@ if (moving()) trace($('.see-demo path'), 670, 1240);
 detect();
 schedule();
 marker();
-const releaseCheck=new IntersectionObserver(entries=>{
-  if (entries.some(entry=>entry.isIntersecting)){
-    releaseCheck.disconnect();
-    const state=downloadCtrl.getState();
-    if(state.status!=='loading')downloadCtrl.selectChannel(state.channel);
+if (platform === 'win') {
+  downloadCtrl.selectChannel('canary');
+} else {
+  const releaseCheck = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) {
+      releaseCheck.disconnect();
+      const state = downloadCtrl.getState();
+      if (state.status !== 'loading' && state.channel === 'stable') downloadCtrl.selectChannel('stable');
+    }
+  });
+  releaseCheck.observe($('#versions'));
+}
+document.addEventListener('visibilitychange', () => {
+  const state = downloadCtrl.getState();
+  if (!document.hidden && state.channel === 'canary' && state.status !== 'loading' && !install.open) {
+    downloadCtrl.retry();
   }
 });
-releaseCheck.observe($('#versions'));
 function followScroll() {
   art.invalidate();
   if (!raf && moving()) raf = requestAnimationFrame(tick);

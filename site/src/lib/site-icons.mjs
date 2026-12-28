@@ -6,7 +6,7 @@ const demo = ['bird', 'terminal', 'close', 'external-link', 'pause', 'play'];
 
 export function controlSymbols(home) {
   return (home ? shared.concat(demo) : shared)
-    .map((name) => `<symbol id="ui-${name}" viewBox="0 0 16 16">${GLYPHS[name]}</symbol>`)
+    .map((name) => `<symbol id="ui-${name}" viewBox="0 0 16 16" fill="none">${GLYPHS[name]}</symbol>`)
     .join('');
 }
 
@@ -19,7 +19,7 @@ export function brandImages(id) {
 export function searchMasks() {
   return ['search', 'clear']
     .map((name) => {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${GLYPHS[name]}</svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">${GLYPHS[name]}</svg>`;
       return `--field-${name}:url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
     })
     .join(';');
