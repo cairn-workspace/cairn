@@ -220,7 +220,7 @@ export class OutsideUsageCache {
   }
 
   rowsSince(since: number): OutsideUsageRecord[] {
-    const rows = this.rowsStmt.all(since) as unknown as RecordRow[];
+    const rows = this.rowsStmt.all(since) as RecordRow[];
     return rows.map((row) => ({ ...row }));
   }
 }
