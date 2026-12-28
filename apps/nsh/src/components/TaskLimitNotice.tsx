@@ -146,6 +146,7 @@ export function TaskLimitNotice(props: {
             <ModelPickerPopover
               open={() => pickerOpen()}
               onOpenChange={(open) => pickerOpen.set(open)}
+              placement="bottom"
               popoverTestID="task-limit-model-picker"
               triggerTestID="task-account-limit-model"
               offset={8}

@@ -150,6 +150,7 @@ export function ModelPickerPopover(props: {
   onOpenChange?: (open: boolean) => void;
   popoverTestID?: string;
   triggerTestID?: string;
+  placement?: "top" | "bottom";
   offset?: number;
   renderTrigger?: Parameters<typeof ModelPickerControl>[0]["renderTrigger"];
 }) {
@@ -166,7 +167,7 @@ export function ModelPickerPopover(props: {
       selectedEffort={selectedThinkingLevel() ?? null}
       thinkingLevels={currentModelMeta()?.thinkingLevels}
       thinkingDefault={currentModelMeta()?.thinkingDefault}
-      placement="top"
+      placement={props.placement ?? "top"}
       align="end"
       zoom={appZoom()}
       offset={props.offset ?? 14}
