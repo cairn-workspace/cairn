@@ -9,8 +9,10 @@ import {
   addOutsideUsage,
   outsideModelProviders,
   outsideProjectId,
+  outsideRowProvider,
   readOutsideUsage,
 } from './outside-usage.js';
+import { catalogModelCost } from './provider-catalog.js';
 import { costFromRates, ratesForModel, type TokenCounts } from './token-usage-cost.js';
 
 const SLOT_MS = 15 * 60_000;
@@ -200,7 +202,10 @@ export function dailyUsage(
   });
   const shown = [...dates].sort();
   const outside = readOutsideUsage(db, teamId, shown[0] ?? '', shown.at(-1) ?? '');
-  const result = addOutsideUsage(cairnDays, outside);
+  const result = addOutsideUsage(cairnDays, outside, (row) => {
+    const rates = catalogModelCost(outsideRowProvider(row), row.model);
+    return rates === undefined ? 0 : costFromRates(row, rates).costTotal;
+  });
   const outsideProviders = outsideModelProviders(outside);
   const projectIds = [...new Set(result.flatMap((day) => Object.keys(day.projects)))];
   const folders = new Map(

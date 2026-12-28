@@ -25,6 +25,14 @@ export const outsideUsageRowSchema = z.object({
   output: tokens,
   cacheRead: tokens,
   cacheWrite: tokens,
+  /** Exact reported cost (Claude cost-state); when absent the server estimates from catalog rates. */
+  costUsd: z.number().nonnegative().optional(),
+  /** Subset of output tokens spent on thinking (never added on top of output). */
+  thinking: tokens.optional(),
+  cacheWrite5m: tokens.optional(),
+  cacheWrite1h: tokens.optional(),
+  speed: z.string().max(40).optional(),
+  serviceTier: z.string().max(40).optional(),
 });
 export type OutsideUsageRow = z.infer<typeof outsideUsageRowSchema>;
 
@@ -47,6 +55,11 @@ export const dailyUsageDaySchema = z.object({
   models: z.record(z.string(), tokens),
   projects: z.record(z.string(), tokens),
   machines: z.record(z.string(), tokens),
+  /** Outside-Cairn tokens by tool id (claude, codex, opencode, antigravity, ...). */
+  tools: z.record(z.string(), tokens).optional(),
+  thinking: tokens.optional(),
+  cacheWrite5m: tokens.optional(),
+  cacheWrite1h: tokens.optional(),
   todos: z.array(z.string()),
   cost: z.number().nonnegative().nullable(),
 });

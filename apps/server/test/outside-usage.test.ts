@@ -51,7 +51,7 @@ test('usage two machines had outside Cairn joins the day, split by machine, mode
     models: { 'claude:claude-opus-5-5': 100, 'antigravity:gemini-4-neon': 100 },
     projects: { p1: 100, 'folder:notes': 100 },
     machines: { [linux]: 100, [laptop]: 100 },
-    cost: null,
+    cost: expect.any(Number),
   });
   expect(usage.machines.map((entry) => entry.name).sort()).toEqual(['MacBook', 'tw-dev']);
   expect(usage.projects.map((entry) => entry.name).sort()).toEqual(['Cairn', 'notes']);
@@ -208,4 +208,43 @@ test('legacy rows with empty provider fall back to tool and backfill on rescan',
       provider: 'opencode-go',
     },
   ]);
+});
+
+test('outside rows surface tool breakdown, thinking and cache TTL split, and combine exact cost-state USD with catalog estimates', () => {
+  const id = insertMachine(s, { name: 'MacBook' });
+  storeOutsideUsage(
+    s.db,
+    id,
+    [
+      row({
+        tool: 'claude',
+        input: 1000,
+        output: 500,
+        cacheRead: 2000,
+        cacheWrite: 1000,
+        costUsd: 1.25,
+        thinking: 200,
+        cacheWrite5m: 400,
+        cacheWrite1h: 600,
+      }),
+      row({
+        tool: 'opencode',
+        provider: 'opencode-go',
+        model: 'deepseek-v4.1-flash',
+        project: 'site',
+        input: 1_000_000,
+        output: 1_000_000,
+        cacheRead: 0,
+        cacheWrite: 0,
+      }),
+    ],
+    NOW,
+  );
+  const day = read().days[0];
+  expect(day?.tools).toEqual({ claude: 4500, opencode: 2_000_000 });
+  expect(day?.thinking).toBe(200);
+  expect(day?.cacheWrite5m).toBe(400);
+  expect(day?.cacheWrite1h).toBe(600);
+  // Exact cost 1.25 plus opencode-go estimate ($0.15/M input, $0.6/M output) = 1.25 + 0.15 + 0.6.
+  expect(day?.cost).toBeCloseTo(2.0, 6);
 });

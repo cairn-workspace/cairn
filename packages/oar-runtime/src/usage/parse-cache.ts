@@ -3,7 +3,7 @@ import { closeSync, mkdirSync, openSync, readSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const OUTSIDE_USAGE_CACHE_VERSION = 1;
+export const OUTSIDE_USAGE_CACHE_VERSION = 2;
 
 export interface UsageCounts {
   readonly input: number;
@@ -32,6 +32,12 @@ export interface OutsideUsageRecord extends UsageCounts {
   readonly model: string;
   readonly folder: string;
   readonly provider: string;
+  readonly costUsd?: number;
+  readonly thinking?: number;
+  readonly cacheWrite5m?: number;
+  readonly cacheWrite1h?: number;
+  readonly speed?: string;
+  readonly serviceTier?: string;
 }
 
 const SCHEMA = `
@@ -59,6 +65,12 @@ CREATE TABLE usage_records (
   output INTEGER NOT NULL,
   cache_read INTEGER NOT NULL,
   cache_write INTEGER NOT NULL,
+  cost_usd REAL NOT NULL DEFAULT 0,
+  thinking INTEGER NOT NULL DEFAULT 0,
+  cache_write_5m INTEGER NOT NULL DEFAULT 0,
+  cache_write_1h INTEGER NOT NULL DEFAULT 0,
+  speed TEXT NOT NULL DEFAULT '',
+  service_tier TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (tool, dedupe_key)
 );
 CREATE INDEX usage_records_tool_at ON usage_records (tool, at);
@@ -113,22 +125,31 @@ export class OutsideUsageCache {
       "DELETE FROM usage_records WHERE tool = ? AND file = ? AND dedupe_key LIKE 'count:%'",
     );
     this.putRecordStmt = this.db.prepare(
-      `INSERT INTO usage_records (tool, dedupe_key, file, at, model, folder, provider, input, output, cache_read, cache_write)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO usage_records (
+         tool, dedupe_key, file, at, model, folder, provider,
+         input, output, cache_read, cache_write,
+         cost_usd, thinking, cache_write_5m, cache_write_1h, speed, service_tier
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(tool, dedupe_key) DO UPDATE SET
          file = excluded.file, at = excluded.at, model = excluded.model,
          folder = excluded.folder, provider = excluded.provider,
          input = excluded.input, output = excluded.output,
-         cache_read = excluded.cache_read, cache_write = excluded.cache_write
+         cache_read = excluded.cache_read, cache_write = excluded.cache_write,
+         cost_usd = excluded.cost_usd, thinking = excluded.thinking,
+         cache_write_5m = excluded.cache_write_5m, cache_write_1h = excluded.cache_write_1h,
+         speed = excluded.speed, service_tier = excluded.service_tier
        WHERE (excluded.input + excluded.output + excluded.cache_read + excluded.cache_write)
                > (usage_records.input + usage_records.output + usage_records.cache_read + usage_records.cache_write)
           OR ((excluded.input + excluded.output + excluded.cache_read + excluded.cache_write)
                = (usage_records.input + usage_records.output + usage_records.cache_read + usage_records.cache_write)
-              AND excluded.at > usage_records.at)`,
+              AND (excluded.cost_usd > usage_records.cost_usd
+                OR (excluded.cost_usd = usage_records.cost_usd AND excluded.at > usage_records.at)))`,
     );
     this.rowsStmt = this.db.prepare(
       `SELECT tool, dedupe_key AS dedupeKey, file, at, model, folder, provider,
-         input, output, cache_read AS cacheRead, cache_write AS cacheWrite
+         input, output, cache_read AS cacheRead, cache_write AS cacheWrite,
+         cost_usd AS costUsd, thinking, cache_write_5m AS cacheWrite5m,
+         cache_write_1h AS cacheWrite1h, speed, service_tier AS serviceTier
        FROM usage_records WHERE at >= ? ORDER BY rowid`,
     );
   }
@@ -188,7 +209,11 @@ export class OutsideUsageCache {
   }
 
   putRecord(record: OutsideUsageRecord): void {
-    if (recordTotal(record) === 0 || record.dedupeKey === '') return;
+    if (
+      (recordTotal(record) === 0 && !(record.costUsd && record.costUsd > 0)) ||
+      record.dedupeKey === ''
+    )
+      return;
     this.putRecordStmt.run(
       record.tool,
       record.dedupeKey,
@@ -201,6 +226,12 @@ export class OutsideUsageCache {
       record.output,
       record.cacheRead,
       record.cacheWrite,
+      record.costUsd ?? 0,
+      record.thinking ?? 0,
+      record.cacheWrite5m ?? 0,
+      record.cacheWrite1h ?? 0,
+      record.speed ?? '',
+      record.serviceTier ?? '',
     );
   }
 
@@ -218,6 +249,12 @@ export class OutsideUsageCache {
       output: Number(row.output ?? 0),
       cacheRead: Number(row.cacheRead ?? 0),
       cacheWrite: Number(row.cacheWrite ?? 0),
+      costUsd: Number(row.costUsd ?? 0),
+      thinking: Number(row.thinking ?? 0),
+      cacheWrite5m: Number(row.cacheWrite5m ?? 0),
+      cacheWrite1h: Number(row.cacheWrite1h ?? 0),
+      speed: String(row.speed ?? ''),
+      serviceTier: String(row.serviceTier ?? ''),
     }));
   }
 }

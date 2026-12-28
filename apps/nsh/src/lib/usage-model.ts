@@ -63,6 +63,23 @@ export interface UsageSummary {
   providers: UsageProviderRank[];
   projects: UsageProjectRank[];
   machines: { id: string; tokens: number }[];
+  tools: { id: string; tokens: number }[];
+  thinking: number;
+  cacheWrite5m: number;
+  cacheWrite1h: number;
+}
+
+export function outsideToolLabel(tool: string): string {
+  const known: Record<string, string> = {
+    claude: "Claude Code",
+    codex: "Codex",
+    opencode: "OpenCode",
+    antigravity: "Antigravity",
+    devin: "Devin",
+    codebuddy: "CodeBuddy",
+    grok: "Grok",
+  };
+  return known[tool] ?? (tool ? tool.charAt(0).toUpperCase() + tool.slice(1) : tool);
 }
 
 export function localDay(ms: number = Date.now(), tz?: string): string {
@@ -245,6 +262,7 @@ export function usageSummary(
   const modelSums = new Map<string, number>();
   const rawProjectSums = new Map<string, number>();
   const machineSums = new Map<string, number>();
+  const toolSums = new Map<string, number>();
   const todoSet = new Set<string>();
 
   for (const d of days) {
@@ -256,6 +274,9 @@ export function usageSummary(
     }
     for (const [id, v] of Object.entries(d.machines ?? {})) {
       machineSums.set(id, (machineSums.get(id) ?? 0) + v);
+    }
+    for (const [tool, v] of Object.entries(d.tools ?? {})) {
+      if (v > 0) toolSums.set(tool, (toolSums.get(tool) ?? 0) + v);
     }
     for (const tid of d.todos ?? []) {
       if (tid) todoSet.add(tid);
@@ -312,7 +333,6 @@ export function usageSummary(
   if (rawCost !== null && rawCost > 0) {
     cost = rawCost;
     if (
-      outside > 0 ||
       pricedActiveDays.length < activeDays.length ||
       (total >= 1_000_000 && impliedUsdPerMillion < 0.005)
     ) {
@@ -344,6 +364,10 @@ export function usageSummary(
     providers,
     projects,
     machines: [...machineSums].map(([id, tokens]) => ({ id, tokens })).sort((a, b) => b.tokens - a.tokens),
+    tools: [...toolSums].map(([id, tokens]) => ({ id, tokens })).sort((a, b) => b.tokens - a.tokens),
+    thinking: sum((d) => d.thinking ?? 0),
+    cacheWrite5m: sum((d) => d.cacheWrite5m ?? 0),
+    cacheWrite1h: sum((d) => d.cacheWrite1h ?? 0),
   };
 }
 

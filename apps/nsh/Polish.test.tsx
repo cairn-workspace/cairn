@@ -6,7 +6,7 @@ import { composerDocText } from "./src/lib/composer-doc";
 import { fitImage } from "./src/lib/image-layout";
 import { machineSurfaces } from "./src/lib/machine-surfaces";
 import { splitMessageAttachments, splitQuote } from "./src/lib/message-attachments";
-import { usageSummary } from "./src/lib/usage-model";
+import { outsideToolLabel, usageSummary } from "./src/lib/usage-model";
 
 const WIDE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAYAAAD5PA/NAAAADklEQVR42mP8z8DwHwMSAAwCAgCNiQIGAAAAAElFTkSuQmCC";
 
@@ -320,4 +320,20 @@ test("outside usage attributes same model id to distinct source providers", () =
     { provider: "opencode-go", label: "OpenCode Go", tokens: 200 },
     { provider: "opencode", label: "OpenCode", tokens: 100 },
   ]);
+});
+
+test("usage outside breakdown surfaces tools, thinking, 5m/1h cache split and reported cost", () => {
+  const day = { coordinator: 0, tasks: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, models: {}, projects: {}, machines: {}, todos: [], cost: null };
+  const summary = usageSummary([
+    { ...day, date: "2026-12-20", outside: 1000, input: 600, output: 400, cost: 1.5, tools: { claude: 600, opencode: 400 }, thinking: 120, cacheWrite5m: 30, cacheWrite1h: 70 },
+    { ...day, date: "2026-12-21", outside: 500, input: 300, output: 200, cost: 0.5, tools: { claude: 500 }, thinking: 30 },
+  ], { today: "2026-12-21" });
+  expect(summary.tools).toEqual([{ id: "claude", tokens: 1100 }, { id: "opencode", tokens: 400 }]);
+  expect(summary.thinking).toBe(150);
+  expect(summary.cacheWrite5m).toBe(30);
+  expect(summary.cacheWrite1h).toBe(70);
+  expect(summary.cost).toBe(2);
+  expect(summary.costCoverage).toBe("full");
+  expect(outsideToolLabel("claude")).toBe("Claude Code");
+  expect(outsideToolLabel("codebuddy")).toBe("CodeBuddy");
 });
