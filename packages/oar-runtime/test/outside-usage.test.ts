@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { zstdCompressSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanOutsideUsage, usageProjectName } from '../src/usage/outside-usage.js';
 
@@ -62,6 +63,20 @@ async function scan(since = AT - 86_400_000) {
   return { rows, failed };
 }
 
+const codexRecord = (responseId: string, input: number, cached: number, output: number) => ({
+  timestamp: ISO,
+  type: 'token_usage_record',
+  payload: {
+    response_id: responseId,
+    usage: {
+      input_tokens: input,
+      cached_input_tokens: cached,
+      cache_write_input_tokens: 0,
+      output_tokens: output,
+    },
+  },
+});
+
 test('each Claude reply counts once across copied logs, and runs Cairn started are left out', async () => {
   put('.claude/projects/p/a.jsonl', [
     claude('m1', 1, 'code/app'),
@@ -98,6 +113,67 @@ test('Codex repeats of the same running total count once and cached input is spl
   expect(rows).toMatchObject([
     { tool: 'codex', model: 'gpt-6.3-astra', input: 70, output: 20, cacheRead: 60, cacheWrite: 0 },
   ]);
+});
+
+test('compressed Codex rollouts count once from their token usage records', async () => {
+  const write = (path: string, lines: unknown[]) => {
+    const file = join(home, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      zstdCompressSync(Buffer.from(lines.map((line) => JSON.stringify(line)).join('\n'))),
+    );
+  };
+  write('.codex/sessions/2026/12/r.jsonl.zst', [
+    { type: 'turn_context', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codexRecord('resp_1', 100, 60, 10),
+    codex(110, 100, 60, 10),
+    codexRecord('resp_2', 30, 0, 10),
+    codex(150, 30, 0, 10),
+  ]);
+  write('.codex/sessions/2026/12/s.jsonl.zst', [
+    { type: 'turn_context', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codexRecord('resp_3', 10, 0, 5),
+  ]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(rows).toEqual([
+    {
+      tool: 'codex',
+      date: '2026-12-19',
+      model: 'gpt-6.3-astra',
+      project: 'app',
+      input: 80,
+      output: 25,
+      cacheRead: 60,
+      cacheWrite: 0,
+    },
+  ]);
+});
+
+test('a fuller Claude snapshot wins for a message id in any read order', async () => {
+  put('.claude/projects/p/a.jsonl', [claude('m1', 20, 'code/app'), claude('m1', 2, 'code/app')]);
+  put('.claude/projects/p/z.jsonl', [claude('m1', 2, 'code/app')]);
+  const { rows } = await scan();
+  expect(rows).toEqual([
+    {
+      tool: 'claude',
+      date: '2026-12-19',
+      model: 'claude-opus-5-5',
+      project: 'app',
+      input: 10,
+      output: 20,
+      cacheRead: 7,
+      cacheWrite: 3,
+    },
+  ]);
+});
+
+test('an early subagent snapshot does not overwrite the final usage read from the session', async () => {
+  put('.claude/projects/p/session.jsonl', [claude('m1', 1829, 'code/app')]);
+  put('.claude/projects/p/session/subagents/agent-a.jsonl', [claude('m1', 2, 'code/app')]);
+  const { rows } = await scan();
+  expect(rows).toMatchObject([{ tool: 'claude', output: 1829 }]);
 });
 
 const varint = (n: number): number[] =>
