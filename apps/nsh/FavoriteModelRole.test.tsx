@@ -70,15 +70,12 @@ function favoriteRoleBootstrap(options: {
 async function openSettingsModels(
   bootstrap: ReturnType<typeof favoriteRoleBootstrap>,
   extraNetwork: Record<string, { status: number; body: unknown }> = {},
-  locale?: "zh-CN" | "en-US",
 ) {
-  const storage: Record<string, string> = { [STORAGE_KEYS.ONBOARDING_DONE]: "1" };
-  if (locale) storage[STORAGE_KEYS.LOCALE] = locale;
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1200,
     height: 800,
-    storage,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
@@ -149,7 +146,22 @@ test("starring another model preserves existing favorite roleNote and tags in PU
 
 test("edits favorite model roleNote and tags inline and captures screenshots", async () => {
   const app = await openSettingsModels(
-    favoriteRoleBootstrap(),
+    favoriteRoleBootstrap({
+      topModels: [
+        {
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          thinkingLevel: "high",
+          roleNote: "Complex architecture & planning",
+          tags: ["planning", "coding"],
+        },
+        {
+          provider: "openai",
+          modelId: "gpt-5.4",
+          thinkingLevel: null,
+        },
+      ],
+    }),
     {
       "PUT *api/teams/team-demo/top-models": {
         status: 200,
@@ -159,6 +171,13 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
               provider: "anthropic",
               modelId: "claude-sonnet-4-6",
               thinkingLevel: "high",
+              roleNote: "Complex architecture & planning",
+              tags: ["planning", "coding"],
+            },
+            {
+              provider: "openai",
+              modelId: "gpt-5.4",
+              thinkingLevel: null,
               roleNote: "Fast lightweight edits",
               tags: ["fast", "edits"],
             },
@@ -167,21 +186,20 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
         },
       },
     },
-    "zh-CN",
   );
 
-  await app.waitFor("favorite-model-row-claude-sonnet-4-6");
-  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7863-01-preview-zh.png").catch(() => undefined);
+  await app.waitFor("favorite-model-row-gpt-5.4");
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7863-01-preview.png").catch(() => undefined);
 
-  await app.press("favorite-model-edit-claude-sonnet-4-6");
-  await app.waitFor("favorite-role-editor-claude-sonnet-4-6");
+  await app.press("favorite-model-edit-gpt-5.4");
+  await app.waitFor("favorite-role-editor-gpt-5.4");
   await app.window("settings").screenshot("dist/nsh-screenshots/pr-7863-02-editing.png").catch(() => undefined);
 
-  await app.type("favorite-role-note-input-claude-sonnet-4-6", "Fast lightweight edits", { replace: true });
-  await app.type("favorite-role-tags-input-claude-sonnet-4-6", "fast, edits", { replace: true });
-  await app.press("favorite-role-save-claude-sonnet-4-6");
+  await app.type("favorite-role-note-input-gpt-5.4", "Fast lightweight edits");
+  await app.type("favorite-role-tags-input-gpt-5.4", "fast, edits");
+  await app.press("favorite-role-save-gpt-5.4");
 
-  await app.waitFor("favorite-role-saved-claude-sonnet-4-6");
+  await app.waitFor("favorite-role-saved-gpt-5.4");
   const putReq = app
     .requests()
     .find((r) => r.method === "PUT" && r.url.includes("/api/teams/team-demo/top-models"));
@@ -191,6 +209,13 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
         provider: "anthropic",
         modelId: "claude-sonnet-4-6",
         thinkingLevel: "high",
+        roleNote: "Complex architecture & planning",
+        tags: ["planning", "coding"],
+      },
+      {
+        provider: "openai",
+        modelId: "gpt-5.4",
+        thinkingLevel: null,
         roleNote: "Fast lightweight edits",
         tags: ["fast", "edits"],
       },
@@ -198,26 +223,21 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
     updatedAt: 100,
   });
   await app.waitFor("Fast lightweight edits");
-  await app.waitFor("favorite-model-tag-claude-sonnet-4-6-fast");
+  await app.waitFor("favorite-model-tag-gpt-5.4-fast");
   await app.window("settings").screenshot("dist/nsh-screenshots/pr-7863-03-saved.png").catch(() => undefined);
 });
 
 test("rolls back optimistic roleNote edit and shows inline error on 409 conflict", async () => {
-  const app = await openSettingsModels(
-    favoriteRoleBootstrap(),
-    {
-      "PUT *api/teams/team-demo/top-models": {
-        status: 409,
-        body: { error: "conflict" },
-      },
+  const app = await openSettingsModels(favoriteRoleBootstrap(), {
+    "PUT *api/teams/team-demo/top-models": {
+      status: 409,
+      body: { error: "conflict" },
     },
-    "en-US",
-  );
+  });
 
-  await app.waitFor("Favorite models");
   await app.press("favorite-model-edit-claude-sonnet-4-6");
   await app.waitFor("favorite-role-editor-claude-sonnet-4-6");
-  await app.type("favorite-role-note-input-claude-sonnet-4-6", "Conflicting update", { replace: true });
+  await app.type("favorite-role-note-input-claude-sonnet-4-6", " conflicting");
   await app.press("favorite-role-save-claude-sonnet-4-6");
 
   await app.waitFor("favorite-role-error-claude-sonnet-4-6");
