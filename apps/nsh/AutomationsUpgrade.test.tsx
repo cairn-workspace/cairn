@@ -80,11 +80,14 @@ test("automations lives in primary settings nav and supports project icons, minu
     await app.press("automation-project");
     await app.chooseMenuItem("cairn");
     expectedProject = "p1";
+  } catch {
+    expectedProject = null;
+  }
+  try {
     await app.press("automation-machine");
     await app.chooseMenuItem("MacBook Pro");
     expectedMachine = "m-online";
   } catch {
-    expectedProject = null;
     expectedMachine = null;
   }
   await app.press("automation-every-minutes");
