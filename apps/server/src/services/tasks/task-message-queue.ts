@@ -2,7 +2,7 @@ import { TASK_CLOSED } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, todo } from '../../db/schema.js';
-import { HttpError, taskArchived } from '../../lib/errors.js';
+import { HttpError } from '../../lib/errors.js';
 import {
   coalesceClientMessage,
   findClientMessage,
@@ -120,8 +120,3 @@ export function editQueuedMessage(
 ) {
   throw new HttpError(409, 'Queued message was already delivered');
 }
-
-export async function drainTaskMessageQueue(
-  _deps: BuildDeps,
-  _conversationId: string,
-): Promise<void> {}

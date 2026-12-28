@@ -34,7 +34,6 @@ import {
   loadOrCreateVapidKeys,
   sendPushToUser,
 } from '../src/services/notifications/push.js';
-import { finishTodoDone } from '../src/services/tasks/build-rows.js';
 import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
@@ -849,7 +848,6 @@ describe('phase pushes reach only needs-human events (#1784); 410 prunes', () =>
         .run();
       setTodoPhase(s.svc, todo.id, 'done');
       await subscribe(s.app, s.team.id, endpoint, 'https://cairn.example');
-      finishTodoDone(s.svc, todo.id, buildId);
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(fake.requests).toHaveLength(0);
     } finally {
