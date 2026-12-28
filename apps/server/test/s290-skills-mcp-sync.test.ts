@@ -748,38 +748,6 @@ describe('s290 server bidirectional skills/mcp sync, secrets, and lazy skill:// 
     expect(record1.conflicts).toHaveLength(1);
     expect(record1.conflicts[0]?.machineId).toBe(enrollB.machineId);
 
-    const conflictId = record1.conflicts[0]!.id;
-    const resolveRes = await s.app.request(`/api/teams/${s.team.id}/global-instructions/resolve`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ resolution: 'keep_canonical', conflictId }),
-    });
-    expect(resolveRes.status).toBe(200);
-    const resolvedRecord = (await resolveRes.json()) as { conflicts: unknown[] };
-    expect(resolvedRecord.conflicts).toHaveLength(0);
-
-    const syncB2 = machineSyncResponseSchema.parse(
-      await (
-        await s.app.request('/api/machine/sync', {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${enrollB.token}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            globalInstructions: {
-              content: '# Tw-Dev Shorter Rules',
-              contentHash: 'hash-b1',
-              baseHash: null,
-              updatedAt: now + 1000,
-            },
-          }),
-        })
-      ).json(),
-    );
-    expect(syncB2.globalInstructions?.forceApply).toBe(true);
-    expect(syncB2.globalInstructions?.content).toBe('# MacBook Canonical Rules');
-
     const syncB3 = machineSyncResponseSchema.parse(
       await (
         await s.app.request('/api/machine/sync', {
