@@ -9,6 +9,7 @@ import {
   machineAskBodySchema,
   mentionPieces,
   mentionsAsText,
+  normalizeQuestionAttachmentText,
   parseMentionLink,
   sanitizeAskUserQuestions,
 } from '../src/index.js';
@@ -135,5 +136,35 @@ describe('ask_user card attachment contract (#7807 PR 1)', () => {
     expect(cleaned[0]?.options[0]?.description).toBe(
       'Details in [Report](attachment:att-report) and Forged.',
     );
+  });
+
+  test('extractInlineAttachmentRefs and normalizeQuestionAttachmentText ignore empty targets and empty labels', () => {
+    expect(
+      extractInlineAttachmentRefs('See [empty](attachment:) and [valid](attachment:att-1)'),
+    ).toEqual(['att-1']);
+    expect(
+      normalizeQuestionAttachmentText(
+        'Keep [ok](attachment:att-1), drop [](attachment:att-1), ignore [blank](attachment:)',
+        (ref) => (ref === 'att-1' ? 'att-1' : null),
+      ),
+    ).toBe('Keep [ok](attachment:att-1), drop , ignore [blank](attachment:)');
+  });
+
+  test('sanitizeAskUserQuestions handles undefined descriptions and block-only option labels', () => {
+    const cleaned = sanitizeAskUserQuestions(
+      [
+        {
+          header: 'Pick',
+          question: 'Choose one',
+          options: [
+            { label: '![Preview](attachment:t1/preview.png)' },
+            { label: 'Plain option', description: 'Keep me' },
+          ],
+        },
+      ],
+      { resolveAttachment: () => null },
+    );
+    expect(cleaned[0]?.options[0]).toEqual({ label: 'Preview' });
+    expect(cleaned[0]?.options[1]).toEqual({ label: 'Plain option', description: 'Keep me' });
   });
 });
