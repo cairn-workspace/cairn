@@ -29,6 +29,7 @@ import type { HostToolsBridge, HttpHostToolsBridge } from './mcp.js';
 import { outputLimitStop } from './output-limit.js';
 import { ownedFirstTurnPromptGuidanceForRuntime } from './owned-capabilities.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
+import { RESUMED_HANDOFF_CONTINUE_PROMPT } from './resume-handoff-prompt.js';
 import type { RawEvent, VoyageRecorder } from './runtimes.js';
 import type { LazyStdioMcp } from './stdio-mcp-proxy.js';
 import { classifyOarFailureClass, type OarStreamRecordPart } from './stream-mapper.js';
@@ -445,11 +446,17 @@ export async function runOarWorkerSession(
               ...(promptImages !== undefined ? { images: promptImages } : {}),
               ...(input.promptOrigin !== undefined ? { origin: input.promptOrigin } : {}),
             };
-      const firstTurnPrompt = ownedFirstTurnPromptGuidanceForRuntime(
-        runtime,
-        input.prompt,
-        options.createClient === undefined,
-      );
+      const nativeSwitchResume =
+        bound.resumeDisposition === 'direct-resumed' &&
+        input.promptOrigin?.kind === 'automation' &&
+        input.promptOrigin.source === 'quota-switched';
+      const firstTurnPrompt = nativeSwitchResume
+        ? RESUMED_HANDOFF_CONTINUE_PROMPT
+        : ownedFirstTurnPromptGuidanceForRuntime(
+            runtime,
+            input.prompt,
+            options.createClient === undefined,
+          );
       const promptOutcome = await raceTerminal(
         session.prompt(firstTurnPrompt, promptOptions),
         terminalSeen,
