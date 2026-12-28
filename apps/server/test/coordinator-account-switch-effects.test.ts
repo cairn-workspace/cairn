@@ -262,7 +262,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     );
     expect(frames.map((frame) => frame.type)).not.toContain('machine.account.set_active');
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
-    expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-a');
+    expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-b');
   });
 
   test('with every account exhausted the owner sees a named quota state with the reset time and no turn is sent', async () => {

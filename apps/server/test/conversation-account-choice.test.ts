@@ -288,9 +288,9 @@ describe('a new conversation or task avoids an account that is nearly used up', 
     return [talk.kind === 'selected' ? talk.account.id : talk.kind, task];
   };
 
-  test('from 90 percent on, another account is used first', () => {
+  test('within the coordinator reserve floor, new workers move to another account while coordinator stays', () => {
     const pool = [account('acct-a', used(10, 92)), account('acct-b', used(10, 10))];
-    expect(pick(pool, SONNET)).toEqual(['acct-b', 'acct-b']);
+    expect(pick(pool, SONNET)).toEqual(['acct-a', 'acct-b']);
     expect(pick(pool, GEMINI)).toEqual(['acct-a', 'acct-a']);
   });
 
@@ -358,5 +358,5 @@ test('running out of Sonnet moves the Sonnet task and leaves an idle Gemini task
   expect(store.readSessionMetadata(sonnet)?.accountId).toBe('acct-b');
   expect(store.readSessionMetadata(gemini)?.accountId).toBe('acct-a');
   expect(frames.filter((f) => f.type === 'oar.worker' && f.sessionId === gemini)).toHaveLength(1);
-  expect(activeAccount()).toBe('acct-a');
+  expect(activeAccount()).toBe('acct-b');
 });
