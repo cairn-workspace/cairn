@@ -1,8 +1,9 @@
+import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../lib/right-tab-keepalive";
 import { MenuButton } from "../ui/menu-button";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
-import { cleanup, colorScheme, effect, lifecycle, platform, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, lifecycle, platform, signal, Text, View } from "nsh";
 import { resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
@@ -1054,11 +1055,19 @@ export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
 
 export function RightPanel() {
   const activeId = () => activeRightTabObj()?.id ?? "";
-  const mountedTabs = () => {
+  let keepAliveOrder: string[] = [];
+  const mountedTabs = computed(() => {
     const active = activeId();
     const visited = visitedRightTabIds();
-    return rightTabs().filter((t) => t.kind === "terminal" || t.id === active || visited.has(t.id));
-  };
+    const tabs = rightTabs();
+    keepAliveOrder = reconcileKeepAliveTabIds(keepAliveOrder, tabs, active || null);
+    const keepAliveSet = new Set(keepAliveOrder);
+    return tabs.filter((t) =>
+      isKeepAliveTabKind(t.kind)
+        ? keepAliveSet.has(t.id) || (t.kind === "terminal" && visited.size === 0)
+        : t.id === active || visited.has(t.id),
+    );
+  });
   return (
     <View
       testID="right-panel"
@@ -1070,7 +1079,7 @@ export function RightPanel() {
           {(tab) => {
             const isActive = () => rightOpen() && activeId() === tab().id;
             return (
-              <View class="flex-1" style={{ display: activeId() === tab().id ? "flex" : "none" }}>
+              <View testID={isKeepAliveTabKind(tab().kind) ? `right-keepalive-${tab().id}` : undefined} class="flex-1" style={{ display: activeId() === tab().id ? "flex" : "none" }}>
                 <RightTabBody tab={tab()} active={isActive()} />
               </View>
             );
