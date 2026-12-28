@@ -9,7 +9,7 @@ import { HttpError } from '../../lib/errors.js';
 // or tailnet connections after assertBrokerUrlSafe approves them.
 const directPrivateAgent = new Agent();
 
-export const OFFICIAL_SAAS_MCP_HOSTS = [
+const OFFICIAL_SAAS_MCP_HOSTS = [
   'mcp.linear.app',
   'mcp.stripe.com',
   'api.githubcopilot.com',
