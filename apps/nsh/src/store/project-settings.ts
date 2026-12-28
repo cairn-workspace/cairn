@@ -2,6 +2,7 @@ import { batch, signal } from "nsh";
 import { deleteProject, fetchAllProjects, patchProject, setProjectArchived } from "../api/projects-and-conversations";
 import type { CairnProject, PatchProjectInput, ProjectRepository } from "../api/types";
 import { t } from "../i18n";
+import { sortByTimestampDesc } from "../lib/recency-order";
 import { showToast } from "../lib/toast";
 import { activeView, bootstrapData, hostConfig, refreshBootstrapQuiet, selectView, settingsProjectId } from "./app-store";
 import type { HostActionResult } from "./app-store/state";
@@ -55,7 +56,13 @@ export async function loadArchivedProjects() {
   if (!host || !teamId) return;
   try {
     const all = await fetchAllProjects(host, teamId);
-    archivedProjects.set(all.filter((p) => p.archivedAt != null));
+    archivedProjects.set(
+      sortByTimestampDesc(
+        all.filter((p) => p.archivedAt != null),
+        (p) => p.archivedAt,
+        (p) => p.id,
+      ),
+    );
   } catch (err) {
     showToast(t("storeProjSet.loadArchivedFailed", { message: reason(err) }), { tone: "error" });
   }

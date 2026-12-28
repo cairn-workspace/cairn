@@ -16,6 +16,10 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Copy buttons turn into a checkmark without a toast (`CopyButton`, `src/ui/copy-button.tsx`); only menu items confirm a copy with one.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.
 - Tasks started by Coordinator render as one `TaskGroup` (`src/components/TaskGroup.tsx`) via `placeStartedTasks` (`src/lib/started-tasks.ts`); detail comes from `followTaskSteps` or `taskStanding` (`src/lib/task-standing.ts`). Context menu: `openTaskMenu` (`src/ui/task-menu.ts`).
+- Task rows (`TaskGroup`, `BranchLineRow`, `QuotaRecapDivider`) and task mentions (`MentionChip`/`SentMention`) show hover selection fill with `cursor: "default"`, never a pointing hand (`scripts/gates/nsh-surface-gate.test.mjs`).
+- Sidebar `Coordinator` row matches `ProjectRow`: hovering swaps `CairnMark` to `FoldChevron`, clicking toggles `foldedCoordinator`, and the row displays waiting dot and count badge.
+- Right-panel tabs activate synchronously on `onPressDown` with instant pill state snap (no `FILL.idle` fade lag), keep visited tabs mounted (`visitedRightTabIds`, `docs/tla/runtime/RightTabKeepAlive.tla`), forward `active` to live/interactive tabs, and skip redundant reload flashes on already-visited tabs.
+- Recent, resolved, and archived lists sort newest-first via `@cairn/shared/recency-order` (`src/lib/recency-order.ts`), with `up_next` as the sole ascending queue-order exception (`scripts/gates/recency-order-gate.mjs`).
 - A finished turn with any step beyond thinking is headed by its time (`turnTitle`) and opens straight to its steps; thoughts alone show as `Thought for …`; a running turn shows the step it is on (`stepLine`). The time runs from the turn's start to its answer in both `groupOarRecords` and `placeCoordinatorWork`.
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
 - Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
@@ -29,6 +33,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command`; its items and actions come from `src/lib/search-items.ts`, and an action with a shortcut is bound in `App.tsx` with `overFocused`, or the message box keeps the key.
 - Where messages go: clicks→toast, connection/key checks→`ConnectionTest`, load failure→inline retry, failed turn→divider, lost link→pill, approval→`NoticeCard`, question→answers, disk/update→sidebar foot cards, invalid field→beside it.
+- Notification vs warning banner: transient success or non-blocking action results use an auto-dismiss toast (`showToast`); persistent risks or conditions requiring user action use a warning banner that stays until resolved; fallible action errors needing retry use compact `InlineError`.
 - Motion takes Raycast Agents' durations and curves: `FoldChevron` for every fold arrow, `animateLayout("fold")` for what it folds, `Appear` for a step arriving in a running trace.
 
 ## Native Controls, Forms & References

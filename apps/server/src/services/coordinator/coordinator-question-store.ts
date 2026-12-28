@@ -15,7 +15,7 @@ import {
   TURN_ERROR_ID_PREFIX,
   uiText,
 } from '@cairn/shared';
-import { and, desc, eq, gt, isNull, like, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   chiefMessage,
@@ -57,6 +57,10 @@ export function proposalIdOfCard(content: AskUserQuestionContent): string | null
 
 export function isForwardedCard(content: AskUserQuestionContent): boolean {
   return content.forwardedFrom !== undefined;
+}
+
+function isMergeCard(content: AskUserQuestionContent): boolean {
+  return content.merge !== undefined;
 }
 
 export function askQuestionContentOf(content: unknown): AskUserQuestionContent | null {
@@ -116,11 +120,19 @@ export function questionNoticeText(questions: readonly AskUserQuestion[], locale
 export function pendingQuestionInThread(
   db: Db,
   threadId: string,
+  options?: { sinceCreatedAt?: number },
 ): { requestId: string; questions: AskUserQuestion[]; owned: string[] } | null {
+  const where =
+    options?.sinceCreatedAt === undefined
+      ? eq(chiefMessage.threadId, threadId)
+      : and(
+          eq(chiefMessage.threadId, threadId),
+          gte(chiefMessage.createdAt, options.sinceCreatedAt),
+        );
   const rows = db
     .select()
     .from(chiefMessage)
-    .where(eq(chiefMessage.threadId, threadId))
+    .where(where)
     .orderBy(desc(chiefMessage.createdAt))
     .all();
   for (const row of rows) {
@@ -274,6 +286,7 @@ function pendingSingleQuestions(
         !isOarWorkerCard(content) &&
         proposalIdOfCard(content) === null &&
         !isForwardedCard(content) &&
+        !isMergeCard(content) &&
         content.questions.length === 1
         ? [{ requestId: row.id, question, askedAt: row.createdAt }]
         : [];
@@ -339,7 +352,8 @@ function closableCard(row: { id: string; content: unknown }): AskUserQuestionCon
     content.status !== 'pending' ||
     isOarWorkerCard(content) ||
     proposalIdOfCard(content) !== null ||
-    isForwardedCard(content)
+    isForwardedCard(content) ||
+    isMergeCard(content)
     ? null
     : content;
 }
@@ -559,6 +573,34 @@ export function closeQuestionsOwnerWrotePast(db: Db): number {
   return closed;
 }
 
+export function closeMergeCardsForSession(
+  deps: StoreDeps,
+  sessionId: string,
+  reason: string,
+  cancelKind: AskUserCancelKind = 'task_ended',
+): number {
+  const rows = deps.db
+    .select()
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.role, 'assistant'), like(chiefMessage.content, `%${sessionId}%`)))
+    .all();
+  let closed = 0;
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (content?.status !== 'pending' || content.merge?.sessionId !== sessionId) continue;
+    writeQuestion(
+      deps.db,
+      row.threadId,
+      row.id,
+      { ...content, status: 'cancelled', cancelKind, cancelReason: reason },
+      nowMs(),
+    );
+    publishQuestion(deps, row.threadId, row.id);
+    closed += 1;
+  }
+  return closed;
+}
+
 export function cancelPendingQuestions(
   deps: StoreDeps,
   threadId: string,
@@ -577,6 +619,13 @@ export function cancelPendingQuestions(
     if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX) || proposalIdOfCard(content) !== null) continue;
     if (isOarWorkerCard(content)) continue;
     if (isForwardedCard(content)) continue;
+    if (isMergeCard(content)) {
+      if (content.parkedAt === undefined) {
+        writeQuestion(deps.db, threadId, row.id, { ...content, parkedAt: nowMs() }, row.createdAt);
+        publishQuestion(deps, threadId, row.id);
+      }
+      continue;
+    }
     if (!includeParked && content.parkedAt !== undefined) continue;
     const next: AskUserQuestionContent = {
       ...content,

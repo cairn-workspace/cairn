@@ -81,7 +81,8 @@ import { OfflineOutboxList } from "./OfflineOutboxList";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { TaskAppCards } from "./TaskApp";
-import { TaskPages } from "./TaskPages";
+import { anchorTaskArtifacts } from "../lib/task-artifact-anchors";
+import { PageCard } from "./MessageAttachments";
 import { TaskLimitNotice } from "./TaskLimitNotice";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
@@ -98,7 +99,7 @@ import {
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
-export function TaskThreadTab(props: { todoId: string }) {
+export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const todo = () => activeTodos().find((t) => t.id === props.todoId);
   effect(() => {
     void ensureTodoDetail(props.todoId);
@@ -126,6 +127,7 @@ export function TaskThreadTab(props: { todoId: string }) {
       : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
   );
   const taskDrawnPages = computed(() => drawnPagesOf(taskReplies()));
+  const anchoredArtifacts = computed(() => anchorTaskArtifacts(groupedOar(), thread().artifacts, taskReplies()));
   const taskRequest = () => (todo()?.spec ?? "").trim();
   const showBeforeLog = () => {
     const t = todo();
@@ -473,6 +475,13 @@ export function TaskThreadTab(props: { todoId: string }) {
                           coordinatorOrigin={taskOrigin()}
                         />
                         <TaskFirstRequestMeta show={() => group().isFirstUser} branch={checkoutBranch} />
+                        <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
+                          <View class="w-full gap-2 pr-6">
+                            <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
+                              {(page) => <PageCard part={page()} drawn />}
+                            </Each>
+                          </View>
+                        </If>
                       </View>
                     );
                   }}
@@ -497,7 +506,13 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <If when={thread().reconnecting}>
                   <TraceReconnecting />
                 </If>
-                <TaskPages items={thread().artifacts} replies={taskReplies} />
+                <If when={anchoredArtifacts().unanchored.length > 0}>
+                  <View class="w-full gap-2 pr-6">
+                    <Each of={anchoredArtifacts().unanchored} key={(page) => page.key}>
+                      {(page) => <PageCard part={page()} drawn />}
+                    </Each>
+                  </View>
+                </If>
                 <TaskAppCards todoIds={[props.todoId]} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
                 <TaskLimitNotice todo={todo} state={taskAccount} />
@@ -631,7 +646,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   {(session) => (
                     <Reveal open>
                       <View class="pb-2">
-                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} composerFocused={composer.editor.isFocused} live onAnswer={() => answerTaskQuestion(session())} onReturnToOptions={() => composer.editor.blur()} />
+                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} composerFocused={composer.editor.isFocused} live={props.active !== false} onAnswer={() => answerTaskQuestion(session())} onReturnToOptions={() => composer.editor.blur()} />
                       </View>
                     </Reveal>
                   )}

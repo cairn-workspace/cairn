@@ -5,7 +5,6 @@
     "POST /api/webhook/events/:source": "Other services send their events here."
   },
   "unused": [
-    "DELETE /api/remote/pairing/:id",
     "DELETE /api/server/host-migration/local-data",
     "DELETE /api/teams/:id/github/connection",
     "DELETE /api/teams/:id/github/connection/device/:attempt",
@@ -18,7 +17,6 @@
     "GET /api/attachments/:id/thumbnail",
     "GET /api/conversations/:id/messages/:messageId/file/raw",
     "GET /api/documents/:id/diff",
-    "GET /api/fs/list",
     "GET /api/machines/:id/mobile/capabilities",
     "GET /api/oar/coordinator/threads/:threadId/records",
     "GET /api/oar/runtimes/antigravity",
@@ -62,8 +60,6 @@
     "POST /api/mobile/sessions/:sessionId/frames",
     "POST /api/oar/sessions/:id/ship",
     "POST /api/oar/sessions/:id/side-question",
-    "POST /api/remote/tailnet/jobs/:id/cancel",
-    "POST /api/remote/tailnet/jobs/:id/retry",
     "POST /api/server/host-migration/export",
     "POST /api/server/update",
     "POST /api/teams/:id/account-syncs/:syncId/cancel",

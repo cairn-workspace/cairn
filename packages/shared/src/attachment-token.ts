@@ -76,6 +76,47 @@ export function renderAttachmentRefsToLabels(text: string): string {
   );
 }
 
+export function extractInlineAttachmentRefs(text: string): string[] {
+  const withoutImages = renderAttachmentTokensToLabels(text);
+  const refs: string[] = [];
+  const seen = new Set<string>();
+  replaceBracketLinks(
+    withoutImages,
+    INLINE_ATTACHMENT_LINK,
+    (link) => {
+      if (link.target !== '' && !seen.has(link.target)) {
+        seen.add(link.target);
+        refs.push(link.target);
+      }
+      return link.label;
+    },
+    (_label, target) => target !== '',
+  );
+  return refs;
+}
+
+export function normalizeQuestionAttachmentText(
+  text: string,
+  resolveAttachment?: (ref: string) => string | null,
+): string {
+  if (!resolveAttachment) return stripAttachmentTokensForQuestion(text);
+  const remainingLines = text.split(/\r?\n/).filter((line) => !ATTACHMENT_TOKEN_LINE.test(line));
+  const withoutImages = renderAttachmentTokensToLabels(remainingLines.join('\n'));
+  const normalized = replaceBracketLinks(
+    withoutImages,
+    INLINE_ATTACHMENT_LINK,
+    (link) => {
+      const resolvedId = resolveAttachment(link.target);
+      if (resolvedId && link.label !== '') {
+        return `[${link.label}](attachment:${resolvedId})`;
+      }
+      return link.label;
+    },
+    (_label, target) => target !== '',
+  );
+  return normalized.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function stripAttachmentTokensForQuestion(text: string): string {
   const remainingLines = text.split(/\r?\n/).filter((line) => !QUESTION_ATTACHMENT_LINE.test(line));
   return renderAttachmentRefsToLabels(remainingLines.join('\n'))

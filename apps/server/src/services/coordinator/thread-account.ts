@@ -85,9 +85,29 @@ export function bindTeamThreadsToAccount(
       (runtime) => accountVendorOfHarnessRuntime(runtime as HarnessRuntime) === input.vendor,
     );
     if (accountVendorOfHarnessRuntime(row.runtime) !== input.vendor) continue;
-    if (deps.store.readSessionMetadata(row.id)?.accountId === undefined) continue;
-    writeSessionAccount(deps.store, row.id, { accountId: input.accountId });
+    const meta = deps.store.readSessionMetadata(row.id);
+    if (meta?.accountId === undefined || meta.accountId === input.accountId) continue;
+    deps.store.writeSessionMetadata(row.id, {
+      ...meta,
+      nativeSessionAccountId: meta.nativeSessionAccountId ?? meta.accountId,
+      accountId: input.accountId,
+    });
   }
+}
+
+export function recordNativeSessionAccount(
+  store: OarStreamStore,
+  sessionId: string,
+  accountId: string | undefined,
+): void {
+  const meta = store.readSessionMetadata(sessionId) ?? {};
+  if (meta.nativeSessionAccountId === accountId) return;
+  if (accountId === undefined) {
+    const { nativeSessionAccountId: _removed, ...rest } = meta;
+    store.writeSessionMetadata(sessionId, rest);
+    return;
+  }
+  store.writeSessionMetadata(sessionId, { ...meta, nativeSessionAccountId: accountId });
 }
 
 export function owedHandoff(

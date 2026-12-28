@@ -9,10 +9,10 @@ import { formatAccountIdentity } from "../lib/format-account-identity";
 import { ClippedText } from "../ui/clipped-text";
 import { useFallibleAction } from "../ui/fallible-action";
 import { InlineActionFeedback, InlineError } from "../ui/feedback";
-import { Icon } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 import { Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { RefreshButton } from "../ui/refresh-button";
 import {
   accountLogin,
   beginAccountLogin,
@@ -23,6 +23,7 @@ import {
   refreshAccountQuota,
   SERVER_HOST_ID,
   serverAccountHost,
+  showToast,
 } from "../store/app-store";
 
 export const hostTitle = (host: CairnMachine) =>
@@ -175,10 +176,14 @@ export function AccountQuotaMetaRow(props: {
 
   const runRefresh = () => {
     if (!props.host.online) return;
-    void refreshAction.run(
-      () => refreshAccountQuota(props.host.id, props.vendor, props.account.id),
-      { fallbackError: t("accountParts.quotaRefreshFailed") },
-    );
+    void refreshAction
+      .run(
+        () => refreshAccountQuota(props.host.id, props.vendor, props.account.id),
+        { fallbackError: t("accountParts.quotaRefreshFailed") },
+      )
+      .then((ok) => {
+        if (ok) showToast(refreshAction.successMessage() ?? t("accountParts.quotaRefreshed"), { tone: "ok" });
+      });
   };
 
   const isLoading = () => refreshAction.pending() || quotaPending().has(props.account.id);
@@ -186,7 +191,7 @@ export function AccountQuotaMetaRow(props: {
   return (
     <If when={props.supportsQuota || props.quotas.length > 0}>
       <View testID={`account-quota-meta-${props.account.id}`} class="gap-1 pt-0.5">
-        <View class="min-h-[24px] flex-row items-center justify-between gap-2">
+        <View class="h-7 flex-row items-center justify-between gap-2">
           <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
             <If when={isLoading()}>
               <View
@@ -209,27 +214,16 @@ export function AccountQuotaMetaRow(props: {
                 {t("accountParts.quotaUnchecked")}
               </Text>
             </If>
-            <If when={!isLoading() && props.quotas.length > 0 && refreshAction.succeeded() && Boolean(refreshAction.successMessage())}>
-              <View
-                testID={`account-quota-success-${props.account.id}`}
-                role="status"
-                class="h-[18px] flex-row items-center gap-1"
-              >
-                <Icon name="check" size={12} tone="accent" />
-                <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {refreshAction.successMessage()}
-                </Text>
-              </View>
-            </If>
           </View>
-          <MacButton
-            testID={`account-quota-refresh-${props.account.id}`}
-            label={t("accountParts.quotaRefresh")}
-            busy={refreshAction.pending()}
-            disabled={!props.host.online || refreshAction.pending()}
-            class="w-[68px] shrink-0 justify-center"
-            onPress={runRefresh}
-          />
+          <NativeTooltip text={t("accountParts.quotaRefresh")}>
+            <RefreshButton
+              testID={`account-quota-refresh-${props.account.id}`}
+              accessibilityLabel={t("accountParts.quotaRefresh")}
+              loading={isLoading()}
+              disabled={!props.host.online}
+              onPress={runRefresh}
+            />
+          </NativeTooltip>
         </View>
         <InlineActionFeedback
           testID={`account-quota-feedback-${props.account.id}`}

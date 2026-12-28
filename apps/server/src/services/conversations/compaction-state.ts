@@ -107,7 +107,16 @@ export function compactionStateBlock(
       const ask = cardAskOf(row.content);
       if (ask !== null) return ask.waiting ? [ask] : [];
       const question = pendingQuestionOf(row.content);
-      return question?.status === 'pending' ? question.questions : [];
+      if (question?.status !== 'pending') return [];
+      const merge = question.merge;
+      if (merge !== undefined) {
+        const suffix = ` (merge confirmation open, sessionId=${merge.sessionId}, commit ${merge.headSha.slice(0, 7)})`;
+        return question.questions.map((item) => ({
+          header: item.header,
+          question: `${item.question}${suffix}`,
+        }));
+      }
+      return question.questions;
     })
     .slice(0, QUESTIONS_MAX);
   const lines: string[] = [];

@@ -264,7 +264,10 @@ describe('an account change is noted in the conversation it happened in', () => 
   });
 
   test('nothing is said when the user changed the model and the new one runs on another account', async () => {
-    const { say, notices } = boot([account('acct-a', used(10, 100)), account('acct-b')]);
+    const { say, notices } = boot([
+      account('acct-a', used(10, 100)),
+      account('acct-b', used(20, 10)),
+    ]);
     expect(await say('talk-1', GEMINI)).toBe('acct-a');
     expect(await say('talk-1', SONNET)).toBe('acct-b');
     expect(notices('talk-1')).toHaveLength(0);
@@ -358,5 +361,5 @@ test('running out of Sonnet moves the Sonnet task and leaves an idle Gemini task
   expect(store.readSessionMetadata(sonnet)?.accountId).toBe('acct-b');
   expect(store.readSessionMetadata(gemini)?.accountId).toBe('acct-a');
   expect(frames.filter((f) => f.type === 'oar.worker' && f.sessionId === gemini)).toHaveLength(1);
-  expect(activeAccount()).toBe('acct-a');
+  expect(activeAccount()).toBe('acct-b');
 });

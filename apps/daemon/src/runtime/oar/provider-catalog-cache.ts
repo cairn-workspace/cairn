@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { OarRuntimeInventoryEntry } from '@cairn/shared';
+import { isHarnessRuntime } from '@cairn/shared';
 
 export const PROVIDER_CATALOG_CACHE_VERSION = 1;
 
@@ -61,7 +62,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isValidEntry(value: unknown): value is ProviderCatalogCacheEntry {
   if (!isRecord(value)) return false;
-  if (typeof value.runtime !== 'string' || value.runtime.trim() === '') return false;
+  if (typeof value.runtime !== 'string' || !isHarnessRuntime(value.runtime)) return false;
   if (typeof value.command !== 'string' || value.command.trim() === '') return false;
   if (typeof value.fingerprint !== 'string' || value.fingerprint.trim() === '') return false;
   if (typeof value.cachedAt !== 'number' || !Number.isFinite(value.cachedAt)) return false;

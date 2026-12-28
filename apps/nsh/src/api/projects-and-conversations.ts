@@ -424,7 +424,7 @@ export async function fetchDesignPages(
     pages: {
       fileName: string;
       kind: string;
-      current: { id: string; seq: number; attachmentId: string };
+      current: { id: string; seq: number; attachmentId: string; createdAt?: number };
     }[];
   }>(id);
   return data.pages
@@ -434,6 +434,7 @@ export async function fetchDesignPages(
       fileName: page.fileName,
       attachmentId: page.current.attachmentId,
       seq: page.current.seq,
+      ...(typeof page.current.createdAt === "number" ? { createdAt: page.current.createdAt } : {}),
     }));
 }
 

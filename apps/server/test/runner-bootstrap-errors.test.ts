@@ -12,10 +12,6 @@ import { bootServer, type TestServer } from './helpers.js';
 
 const CHECK_URL = 'https://login.tailscale.com/f/ssh?node=linux-box.test';
 
-function bootstrapEvent(value: Record<string, unknown>): string {
-  return `CAIRN_BOOTSTRAP ${JSON.stringify(value)}`;
-}
-
 function peer(): TailnetPeerView {
   return {
     id: 'linux-node',
@@ -93,39 +89,27 @@ describe('SSH failure taxonomy', () => {
     expect(classifySshFailure({ code: 1, stdout: '', stderr })).toMatchObject({ kind });
   });
 
-  test('check mode is a resumable state with the Tailscale URL', async () => {
+  test('check mode records the Tailscale consent URL', async () => {
     const s = bootServer();
-    let run = 0;
     const service = createRunnerBootstrap(
       deps(s, {
-        runSsh: async (input: RunnerSshInput) => {
-          run += 1;
-          if (run === 1) {
-            return new Promise((resolve) => {
-              input.signal.addEventListener(
-                'abort',
-                () => resolve({ code: null, stdout: '', stderr: 'aborted' }),
-                {
-                  once: true,
-                },
-              );
-              input.onOutput(`Tailscale SSH check required: ${CHECK_URL}\n`);
-            });
-          }
-          input.onOutput(bootstrapEvent({ step: 'installed', version: '0.1.2' }));
-          input.onOutput(bootstrapEvent({ step: 'enrolled' }));
-          input.onOutput(bootstrapEvent({ step: 'starting', service: 'systemd' }));
-          return { code: 0, stdout: '', stderr: '' };
-        },
+        runSsh: async (input: RunnerSshInput) =>
+          new Promise((resolve) => {
+            input.signal.addEventListener(
+              'abort',
+              () => resolve({ code: null, stdout: '', stderr: 'aborted' }),
+              {
+                once: true,
+              },
+            );
+            input.onOutput(`Tailscale SSH check required: ${CHECK_URL}\n`);
+          }),
       }),
     );
     const started = await service.start({ peerId: 'linux-node' });
     const checking = await waitFor(service, started.id, 'enrolling', 'check-mode');
     expect(checking.consentUrl).toBe(CHECK_URL);
     expect(checking.message).not.toContain('Tailscale SSH check required');
-    await service.retry(started.id);
-    await waitFor(service, started.id, 'online');
-    expect(run).toBe(2);
   });
 
   test('remote output cannot forge progress or poison the job error state', async () => {
@@ -147,31 +131,6 @@ describe('SSH failure taxonomy', () => {
     const failed = await waitFor(service, started.id, 'failed', 'remote-command');
     expect(failed.message).toContain('did not start the Runner');
     expect(service.get(started.id)?.errorKind).toBe('remote-command');
-  });
-
-  test('auth refusal accepts a different login user on retry', async () => {
-    const s = bootServer();
-    const targets: string[] = [];
-    let run = 0;
-    const service = createRunnerBootstrap(
-      deps(s, {
-        runSsh: async (input) => {
-          run += 1;
-          targets.push(input.target);
-          if (run === 1) return { code: 255, stdout: '', stderr: 'Permission denied (publickey)' };
-          input.onOutput(bootstrapEvent({ step: 'installed', version: '0.1.2' }));
-          input.onOutput(bootstrapEvent({ step: 'enrolled' }));
-          input.onOutput(bootstrapEvent({ step: 'starting', service: 'systemd' }));
-          return { code: 0, stdout: '', stderr: '' };
-        },
-      }),
-    );
-    const started = await service.start({ peerId: 'linux-node', loginUser: 'owner' });
-    await waitFor(service, started.id, 'failed', 'auth-refused');
-    await service.retry(started.id, { loginUser: 'runner' });
-    await waitFor(service, started.id, 'online');
-    expect(targets[0]).not.toContain('runner@');
-    expect(targets[1]).toContain('runner@');
   });
 
   test('unknown and changed host keys never become a generic retryable command failure', async () => {

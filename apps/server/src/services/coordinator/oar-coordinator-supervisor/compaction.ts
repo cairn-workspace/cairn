@@ -32,6 +32,7 @@ import {
   runWithShadowTimeout,
   type ShadowCompactionInspection,
 } from '../shadow-compaction.js';
+import { recordNativeSessionAccount } from '../thread-account.js';
 import {
   buildColdStartHandoff,
   freezeMemoryPrefix,
@@ -161,6 +162,7 @@ export function applyReadyShadowSwap(
   const oldLive = managed.live;
   state.deps.store.replaceDispatchedSession(managed.sessionId, prepared.live.sessionId);
   carryHarnessSessions(state.deps.store, managed.sessionId, prepared.live.sessionId);
+  recordNativeSessionAccount(state.deps.store, prepared.live.sessionId, prepared.accountId);
   managed.live = prepared.live;
   managed.sessionId = prepared.live.sessionId;
   managed.pendingSystemPreamble = prepared.pendingSystemPreamble;

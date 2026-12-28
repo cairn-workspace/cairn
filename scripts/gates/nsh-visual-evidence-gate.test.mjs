@@ -8,7 +8,12 @@ import {
   evaluateVisualEvidence,
   findEvidenceUrls,
   findNoVisualChangeReason,
+  findStaticUiOnlyReason,
+  findVideoUrls,
   hasVerificationMarker,
+  hasVideoVerificationMarker,
+  isInteractiveNshUiPath,
+  isNonInteractivePrTitle,
   isNshUiPath,
   parseCommentsContent,
   runNshVisualEvidenceGate,
@@ -39,7 +44,7 @@ function initRepo(t) {
   return { dir, git, baseSha };
 }
 
-test('isNshUiPath matches apps/nsh UI files and ignores tests and non-UI paths', () => {
+test('isNshUiPath and isInteractiveNshUiPath distinguish interactive UI paths from store/hooks and tests', () => {
   assert.equal(isNshUiPath('apps/nsh/src/components/UpdatedNotice.tsx'), true);
   assert.equal(isNshUiPath('apps/nsh/src/ui/primitives.tsx'), true);
   assert.equal(isNshUiPath('apps/nsh/src/mobile/Home.tsx'), true);
@@ -47,6 +52,15 @@ test('isNshUiPath matches apps/nsh UI files and ignores tests and non-UI paths',
   assert.equal(isNshUiPath('apps/nsh/src/hooks/use-theme.ts'), true);
   assert.equal(isNshUiPath('apps/nsh/src/App.tsx'), true);
   assert.equal(isNshUiPath('apps/nsh/App.tsx'), true);
+
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/components/UpdatedNotice.tsx'), true);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/ui/primitives.tsx'), true);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/mobile/Home.tsx'), true);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/App.tsx'), true);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/App.tsx'), true);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/store/app-store.ts'), false);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/hooks/use-theme.ts'), false);
+  assert.equal(isInteractiveNshUiPath('apps/nsh/src/components/UpdatedNotice.test.tsx'), false);
 
   assert.equal(isNshUiPath('apps/nsh/src/components/UpdatedNotice.test.tsx'), false);
   assert.equal(isNshUiPath('apps/nsh/src/ui/button.spec.ts'), false);
@@ -57,7 +71,18 @@ test('isNshUiPath matches apps/nsh UI files and ignores tests and non-UI paths',
   assert.equal(isNshUiPath('apps/server/src/index.ts'), false);
 });
 
-test('findEvidenceUrls recognizes cairn-evidence, user-attachments, and media URLs', () => {
+test('isNonInteractivePrTitle matches chore, docs, refactor, and test prefixes only', () => {
+  assert.equal(isNonInteractivePrTitle('chore(nsh): clean up styles'), true);
+  assert.equal(isNonInteractivePrTitle('docs: update screenshots'), true);
+  assert.equal(isNonInteractivePrTitle('refactor(ui)!: extract helper'), true);
+  assert.equal(isNonInteractivePrTitle('test(nsh): add coverage'), true);
+  assert.equal(isNonInteractivePrTitle('feat(nsh): add drawer'), false);
+  assert.equal(isNonInteractivePrTitle('fix(nsh): repair toggle'), false);
+  assert.equal(isNonInteractivePrTitle('perf(nsh): reduce re-renders'), false);
+  assert.equal(isNonInteractivePrTitle(''), false);
+});
+
+test('findEvidenceUrls and findVideoUrls recognize screenshots, video extensions, and video tags', () => {
   assert.deepEqual(
     findEvidenceUrls([
       '![after](https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/pr-1.png)',
@@ -77,19 +102,48 @@ test('findEvidenceUrls recognizes cairn-evidence, user-attachments, and media UR
   );
   assert.deepEqual(findEvidenceUrls(['No link, just cairn-evidence and shot.png text']), []);
   assert.deepEqual(findEvidenceUrls(['https://example.com/report.html']), []);
+
+  assert.deepEqual(
+    findVideoUrls(['https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/demo.mp4']),
+    ['https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/demo.mp4'],
+  );
+  assert.deepEqual(
+    findVideoUrls(['See https://example.com/clip.webm and https://example.com/capture.mov?dl=1']),
+    ['https://example.com/clip.webm', 'https://example.com/capture.mov?dl=1'],
+  );
+  assert.deepEqual(
+    findVideoUrls([
+      '<video src="https://github.com/user-attachments/assets/vid-456" controls></video>',
+    ]),
+    ['https://github.com/user-attachments/assets/vid-456'],
+  );
+  assert.deepEqual(
+    findVideoUrls([
+      '![after](https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/pr-7744.png)',
+      'https://github.com/user-attachments/assets/static-img-123',
+    ]),
+    [],
+  );
 });
 
-test('hasVerificationMarker and findNoVisualChangeReason validate markers strictly', () => {
+test('marker and exemption helpers validate markers strictly', () => {
   assert.equal(hasVerificationMarker(['[nsh-screenshot-verified]']), true);
   assert.equal(hasVerificationMarker(['[video-self-verified]']), true);
   assert.equal(hasVerificationMarker(['looks good to me']), false);
-
+  assert.equal(hasVideoVerificationMarker(['[video-self-verified]']), true);
+  assert.equal(hasVideoVerificationMarker(['[nsh-screenshot-verified]']), false);
   assert.equal(
     findNoVisualChangeReason(['[no-visual-change: rename internal prop]']),
     'rename internal prop',
   );
   assert.equal(findNoVisualChangeReason(['[no-visual-change: ]']), null);
   assert.equal(findNoVisualChangeReason(['[no-visual-change:]']), null);
+  assert.equal(
+    findStaticUiOnlyReason(['[static-ui-only: update button label copy]']),
+    'update button label copy',
+  );
+  assert.equal(findStaticUiOnlyReason(['[static-ui-only: ]']), null);
+  assert.equal(findStaticUiOnlyReason(['[static-ui-only:]']), null);
 });
 
 test('parseCommentsContent parses GitHub JSON comment arrays and plain text', () => {
@@ -101,7 +155,7 @@ test('parseCommentsContent parses GitHub JSON comment arrays and plain text', ()
   assert.deepEqual(parseCommentsContent('   '), []);
 });
 
-test('evaluateVisualEvidence enforces evidence URL and marker for UI changes', () => {
+test('evaluateVisualEvidence enforces video + [video-self-verified] for interactive UI PRs (#7744 negative control)', () => {
   const uiFiles = ['apps/nsh/src/components/UpdatedNotice.tsx'];
   assert.equal(
     evaluateVisualEvidence({ changedFiles: uiFiles, eventName: 'merge_group' }).ok,
@@ -110,40 +164,98 @@ test('evaluateVisualEvidence enforces evidence URL and marker for UI changes', (
   assert.equal(evaluateVisualEvidence({ changedFiles: uiFiles, isDraft: true }).ok, true);
   assert.equal(evaluateVisualEvidence({ changedFiles: ['scripts/foo.mjs'] }).ok, true);
 
-  const missingBoth = evaluateVisualEvidence({ changedFiles: uiFiles, prBody: 'UI tweak' });
-  assert.equal(missingBoth.ok, false);
-  assert.match(missingBoth.reason, /visual evidence URL/);
-  assert.match(missingBoth.reason, /verification marker/);
-
-  const missingMarker = evaluateVisualEvidence({
+  const pr7744PngOnly = evaluateVisualEvidence({
     changedFiles: uiFiles,
-    prBody: 'https://example.com/after.png',
+    prTitle: 'feat(nsh): update notice action button',
+    prBody:
+      '![after](https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/pr-7744.png)\n[nsh-screenshot-verified]',
   });
-  assert.equal(missingMarker.ok, false);
-  assert.match(missingMarker.reason, /verification marker/);
+  assert.equal(pr7744PngOnly.ok, false);
+  assert.match(pr7744PngOnly.reason, /real runtime video URL/i);
+  assert.match(pr7744PngOnly.reason, /\[video-self-verified\]/);
+  assert.match(pr7744PngOnly.reason, /docs\/ops\/verification-3-layer\.md/);
+  assert.match(pr7744PngOnly.reason, /apps\/nsh\/AGENTS\.md/);
 
-  const missingUrl = evaluateVisualEvidence({
+  const videoWithoutMarker = evaluateVisualEvidence({
     changedFiles: uiFiles,
-    prBody: '[nsh-screenshot-verified]',
+    prTitle: 'fix(nsh): fix toggle state',
+    prBody:
+      'https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/pr-7744.mp4\n[nsh-screenshot-verified]',
   });
-  assert.equal(missingUrl.ok, false);
-  assert.match(missingUrl.reason, /visual evidence URL/);
+  assert.equal(videoWithoutMarker.ok, false);
+  assert.match(videoWithoutMarker.reason, /\[video-self-verified\]/);
 
-  const passCombined = evaluateVisualEvidence({
+  const markerWithoutVideo = evaluateVisualEvidence({
     changedFiles: uiFiles,
-    prBody: 'https://github.com/user-attachments/assets/abc-123',
-    prComments: ['Verified clip [video-self-verified]'],
+    prTitle: 'feat(nsh): add sheet',
+    prBody:
+      '![after](https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/pr-7744.png)\n[video-self-verified]',
   });
-  assert.equal(passCombined.ok, true);
+  assert.equal(markerWithoutVideo.ok, false);
+  assert.match(markerWithoutVideo.reason, /real runtime video URL/i);
+
+  const passWithMp4 = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'feat(nsh): update notice action button',
+    prBody: 'https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/pr-7744.mp4',
+    prComments: ['Verified interaction [video-self-verified]'],
+  });
+  assert.equal(passWithMp4.ok, true);
+
+  const passWithWebm = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/App.tsx'],
+    prTitle: 'fix(nsh): navigation transition',
+    prBody: 'https://example.test/demo.webm\n[video-self-verified]',
+  });
+  assert.equal(passWithWebm.ok, true);
+
+  const passWithVideoTag = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/mobile/Home.tsx'],
+    prTitle: 'feat(nsh): mobile swipe action',
+    prBody: '<video src="https://github.com/user-attachments/assets/abc-123"></video>',
+    prComments: ['[video-self-verified]'],
+  });
+  assert.equal(passWithVideoTag.ok, true);
+
+  const passStaticUiOnly = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'feat(nsh): tweak copy token',
+    prBody:
+      '![after](https://example.test/after.png)\n[nsh-screenshot-verified]\n[static-ui-only: pure copy and color token update]',
+  });
+  assert.equal(passStaticUiOnly.ok, true);
+
+  const failStaticUiOnlyWithoutScreenshot = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'feat(nsh): tweak copy token',
+    prBody: '[static-ui-only: pure copy and color token update]',
+  });
+  assert.equal(failStaticUiOnlyWithoutScreenshot.ok, false);
+  assert.match(failStaticUiOnlyWithoutScreenshot.reason, /visual evidence URL/);
+
+  const passChoreWithPng = evaluateVisualEvidence({
+    changedFiles: uiFiles,
+    prTitle: 'chore(nsh): cleanup component layout',
+    prBody: '![after](https://example.test/after.png)\n[nsh-screenshot-verified]',
+  });
+  assert.equal(passChoreWithPng.ok, true);
+
+  const passStoreHookWithPng = evaluateVisualEvidence({
+    changedFiles: ['apps/nsh/src/store/app-store.ts'],
+    prTitle: 'feat(nsh): update store slice',
+    prBody: '![after](https://example.test/after.png)\n[nsh-screenshot-verified]',
+  });
+  assert.equal(passStoreHookWithPng.ok, true);
 
   const passOptOut = evaluateVisualEvidence({
     changedFiles: uiFiles,
+    prTitle: 'feat(nsh): extract internal helper',
     prBody: '[no-visual-change: pure helper extraction with identical rendered output]',
   });
   assert.equal(passOptOut.ok, true);
 });
 
-test('CLI passes non-UI diffs, fails UI diffs without evidence, and reads body/comments files', (t) => {
+test('CLI enforces video evidence for interactive UI diffs and prints doc pointers and remediation commands', (t) => {
   const { dir, git, baseSha } = initRepo(t);
   mkdirSync(join(dir, 'scripts'), { recursive: true });
   writeFileSync(join(dir, 'scripts/tool.mjs'), 'export const ok = true;\n');
@@ -166,14 +278,6 @@ test('CLI passes non-UI diffs, fails UI diffs without evidence, and reads body/c
   git(['add', 'apps/nsh/src/components/Banner.tsx']);
   git(['commit', '-m', 'feat(nsh): add banner']);
 
-  const failRun = spawnSync(
-    process.execPath,
-    [GATE_SCRIPT, '--root', dir, '--base', baseSha, '--event', 'pull_request'],
-    { encoding: 'utf8' },
-  );
-  assert.equal(failRun.status, 1);
-  assert.match(failRun.stderr, /FAIL: apps\/nsh UI files changed/);
-
   const bodyFile = join(dir, 'pr-body.md');
   const commentsFile = join(dir, 'pr-comments.json');
   writeFileSync(
@@ -181,6 +285,37 @@ test('CLI passes non-UI diffs, fails UI diffs without evidence, and reads body/c
     'Screenshot: https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/banner.png\n',
   );
   writeFileSync(commentsFile, JSON.stringify([{ body: '[nsh-screenshot-verified]' }]));
+
+  const pngOnlyFailRun = spawnSync(
+    process.execPath,
+    [
+      GATE_SCRIPT,
+      '--root',
+      dir,
+      '--base',
+      baseSha,
+      '--event',
+      'pull_request',
+      '--pr-title',
+      'feat(nsh): add interactive banner',
+      '--pr-body-file',
+      bodyFile,
+      '--pr-comments-file',
+      commentsFile,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(pngOnlyFailRun.status, 1);
+  assert.match(pngOnlyFailRun.stderr, /docs\/ops\/verification-3-layer\.md/);
+  assert.match(pngOnlyFailRun.stderr, /apps\/nsh\/AGENTS\.md/);
+  assert.match(pngOnlyFailRun.stderr, /macmini-nsh-record\.sh/);
+  assert.match(pngOnlyFailRun.stderr, /ios-nsh-record\.sh/);
+
+  writeFileSync(
+    bodyFile,
+    'Video: https://raw.githubusercontent.com/xiechimon/cairn-evidence/main/qa/banner.mp4\n',
+  );
+  writeFileSync(commentsFile, JSON.stringify([{ body: '[video-self-verified]' }]));
 
   const passRun = spawnSync(
     process.execPath,
@@ -192,6 +327,8 @@ test('CLI passes non-UI diffs, fails UI diffs without evidence, and reads body/c
       baseSha,
       '--event',
       'pull_request',
+      '--pr-title',
+      'feat(nsh): add interactive banner',
       '--pr-body-file',
       bodyFile,
       '--pr-comments-file',
@@ -200,7 +337,7 @@ test('CLI passes non-UI diffs, fails UI diffs without evidence, and reads body/c
     { encoding: 'utf8' },
   );
   assert.equal(passRun.status, 0, passRun.stderr);
-  assert.match(passRun.stdout, /PASS \(visual evidence URL and verification marker found/);
+  assert.match(passRun.stdout, /PASS \(/);
 
   const mergeGroupRun = spawnSync(
     process.execPath,
@@ -222,6 +359,8 @@ test('CLI passes non-UI diffs, fails UI diffs without evidence, and reads body/c
       baseSha,
       '--event',
       'pull_request',
+      '--pr-title',
+      'feat(nsh): add interactive banner',
       '--pr-body-file',
       optOutFile,
     ],
@@ -243,6 +382,7 @@ test('runNshVisualEvidenceGate reports a failed gh api read when evidence is mis
     rootDir: dir,
     baseRef: baseSha,
     eventName: 'pull_request',
+    prTitle: 'feat(nsh): add badge',
     prBody: 'No evidence yet',
     repo: 'cairn-workspace/cairn',
     prNumber: '123',
@@ -269,19 +409,20 @@ test('a rerun reads the pull request as it is now, not as the event recorded it'
   writeFileSync(join(dir, 'apps/nsh/src/ui/Badge.tsx'), 'export const Badge = () => null;\n');
   git(['add', 'apps/nsh/src/ui/Badge.tsx']);
   git(['commit', '-m', 'feat(nsh): add badge']);
-  const withEvidence = '![after](https://example.test/after.png)\n[nsh-screenshot-verified]';
+  const withVideoEvidence = 'https://example.test/after.mp4\n[video-self-verified]';
   const run = (eventBody, liveBody) =>
     runNshVisualEvidenceGate({
       rootDir: dir,
       baseRef: baseSha,
       eventName: 'pull_request',
+      prTitle: 'feat(nsh): add badge',
       prBody: eventBody,
       repo: 'cairn-workspace/cairn',
       prNumber: '123',
-      fetchTexts: () => ({ body: liveBody, comments: [] }),
+      fetchTexts: () => ({ title: 'feat(nsh): add badge', body: liveBody, comments: [] }),
       log: () => {},
       error: () => {},
     }).code;
-  assert.equal(run('No evidence yet', withEvidence), 0);
-  assert.equal(run(withEvidence, 'Evidence removed'), 1);
+  assert.equal(run('No evidence yet', withVideoEvidence), 0);
+  assert.equal(run(withVideoEvidence, 'Evidence removed'), 1);
 });

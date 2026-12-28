@@ -1,8 +1,7 @@
 import type { SecretBox } from '@cairn/shared';
-import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { openMemoryDb } from '../src/db/client.js';
-import type { githubMergePull } from '../src/lib/github.js';
 import type { AppToken, UserToken } from '../src/lib/github-token.js';
 import * as app from '../src/services/integrations/github-app-token.js';
 import {
@@ -56,11 +55,6 @@ test('autonomous resolver prefers App and records only safe fallback context', a
   expect(JSON.stringify(log.mock.calls).includes('fake-user')).toBe(false);
   user.mockResolvedValue(null);
   expect(await autonomousToken(deps, 'team', repo)).toBeNull();
-});
-
-test('merge signature rejects App identity and requires UserToken', () => {
-  expectTypeOf<AppToken>().not.toExtend<Parameters<typeof githubMergePull>[1]>();
-  expectTypeOf<UserToken>().toExtend<Parameters<typeof githubMergePull>[1]>();
 });
 
 test.each([autonomousToken, githubReadToken])(

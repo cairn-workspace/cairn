@@ -11,6 +11,7 @@ import {
 import { stopOarWorker } from '../tasks/build-stop.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-ship.js';
+import { closeMergeCardsForSession } from './coordinator-question-store.js';
 import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
@@ -263,6 +264,12 @@ export async function handleShipTask(
     return { confirmationRequired: true, ...card };
   }
   const result = startOarSessionShip(dispatchDeps, targetSessionId, { ownerMessageId });
+  closeMergeCardsForSession(
+    { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+    targetSessionId,
+    'The merge has already started.',
+    'task_ended',
+  );
   if (!result.queued) reopenSteeredTodo(targetSessionId);
   restoreChiefWatchForWorkerSession(
     { db: deps.db },

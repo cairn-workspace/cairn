@@ -6,6 +6,7 @@ import {
 } from '../agent-text.js';
 import {
   isImageAttachmentExt,
+  normalizeQuestionAttachmentText,
   parseAttachmentTokenLines,
   renderAttachmentRefsToLabels,
   stripAttachmentTokensForQuestion,
@@ -146,6 +147,7 @@ export const compactionRowContentSchema = z.object({
   entries: z.number().int().nonnegative(),
   boundaryAt: z.number().int().nullable(),
   summary: compactionSummarySchema.optional(),
+  summaryText: z.string().min(1).optional(),
 });
 export type CompactionRowContent = z.infer<typeof compactionRowContentSchema>;
 
@@ -471,9 +473,20 @@ export function stripAllRecommendations(questions: readonly AskUserQuestion[]): 
   }));
 }
 
-export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]): AskUserQuestion[] {
+export interface SanitizeAskUserQuestionsOptions {
+  resolveAttachment?: (ref: string) => string | null;
+}
+
+export function sanitizeAskUserQuestions(
+  questions: readonly AskUserQuestion[],
+  options?: SanitizeAskUserQuestionsOptions,
+): AskUserQuestion[] {
+  const cleanText = (value: string) =>
+    options?.resolveAttachment
+      ? normalizeQuestionAttachmentText(value, options.resolveAttachment)
+      : stripAttachmentTokensForQuestion(value);
   return questions.map((question) => {
-    const cleanedQuestion = stripAttachmentTokensForQuestion(question.question);
+    const cleanedQuestion = cleanText(question.question);
     const fallbackQuestion =
       cleanedQuestion !== ''
         ? cleanedQuestion
@@ -483,13 +496,11 @@ export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]):
       question: fallbackQuestion,
       options: question.options.map((option, index) => {
         const cleanedLabel =
-          stripAttachmentTokensForQuestion(option.label) ||
+          cleanText(option.label) ||
           renderAttachmentRefsToLabels(option.label).trim() ||
           `${question.header} #${index + 1}`;
         const cleanedDescription =
-          option.description === undefined
-            ? undefined
-            : stripAttachmentTokensForQuestion(option.description);
+          option.description === undefined ? undefined : cleanText(option.description);
         const { description: _drop, ...rest } = option;
         return {
           ...rest,
@@ -502,6 +513,22 @@ export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]):
     };
   });
 }
+export const ASK_USER_CARD_MAX_ATTACHMENTS = 8;
+
+export const askUserAttachmentSchema = z.object({
+  attachmentId: z.string().min(1),
+  key: z.string().min(1),
+  label: z.string().min(1),
+  ext: z.string().min(1),
+  mimeType: z.string().min(1).optional(),
+  seq: z.number().int().positive().optional(),
+});
+export type AskUserAttachment = z.infer<typeof askUserAttachmentSchema>;
+
+export const askUserAttachmentIdsSchema = z
+  .array(z.string().min(1))
+  .max(ASK_USER_CARD_MAX_ATTACHMENTS);
+
 export const ASK_USER_ANSWER_MAX_ATTACHMENTS = 10;
 
 export const askUserAnswerAttachmentTokenSchema = z.string().refine(
@@ -615,6 +642,7 @@ export const askUserQuestionContentSchema = z.object({
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
   merge: mergeConfirmationSchema.optional(),
+  attachments: z.array(askUserAttachmentSchema).max(ASK_USER_CARD_MAX_ATTACHMENTS).optional(),
   todoId: z.string().min(1).optional(),
   forwardedFrom: z
     .object({
@@ -650,6 +678,7 @@ export const ASK_REQUEST_ID_PATTERN = /^ask-[0-9a-f][0-9a-f-]{7,63}$/;
 export const machineAskBodySchema = z.object({
   requestId: z.string().regex(ASK_REQUEST_ID_PATTERN),
   questions: z.array(askUserQuestionSchema).min(1).max(4),
+  attachmentIds: askUserAttachmentIdsSchema.optional(),
 });
 export type MachineAskBody = z.infer<typeof machineAskBodySchema>;
 
