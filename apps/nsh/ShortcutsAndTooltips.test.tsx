@@ -68,6 +68,7 @@ test("avatar menu shows unified KeyCaps for Settings and Keyboard Shortcuts and 
 
   await app.press("account-menu-shortcuts");
   await app.waitFor("shortcuts-sheet");
+  await app.waitUntil(() => !app.shows("account-menu-popover"));
   await app.waitUntil(() =>
     app.texts().some((txt) => txt.includes("放大 / 还原右侧面板") || txt.includes("Expand / restore right panel")),
   );
