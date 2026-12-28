@@ -197,6 +197,15 @@ export async function pasteClipboardToTarget(
   reader: ClipboardReader = Clipboard as unknown as ClipboardReader,
 ): Promise<"files" | "text" | "empty"> {
   target.focusComposer();
+  if (typeof reader.readText === "function") {
+    try {
+      const text = await reader.readText();
+      if (text) {
+        target.appendText(text);
+        return "text";
+      }
+    } catch {}
+  }
   if (target.pasteFiles && typeof reader.readImage === "function") {
     try {
       const img = await reader.readImage();
@@ -216,15 +225,6 @@ export async function pasteClipboardToTarget(
           });
           return "files";
         }
-      }
-    } catch {}
-  }
-  if (typeof reader.readText === "function") {
-    try {
-      const text = await reader.readText();
-      if (text) {
-        target.appendText(text);
-        return "text";
       }
     } catch {}
   }
