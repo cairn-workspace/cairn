@@ -392,16 +392,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/design/versions/{versionId}/page',
     note: 'the version HTML under the Open Design sandbox CSP; ?print=1 adds allow-modals and print()',
   },
-  {
-    method: 'GET',
-    path: '/api/attachments/{id}/document-preview',
-    note: 'docx, pptx, xlsx text sections (borrowed from Open Design)',
-  },
-  {
-    method: 'GET',
-    path: '/api/attachments/{id}/thumbnail',
-    note: 'JPEG of the first screen of a ready deliverable page, captured once by the desktop app; 404 without it',
-  },
   { method: 'POST', path: '/api/projects/{id}/archive', note: 'sets project.archivedAt' },
   { method: 'POST', path: '/api/projects/{id}/unarchive', note: 'clears project.archivedAt' },
   { method: 'GET', path: '/api/conversations/{id}/messages', note: 'chief 会话同族（r5 §3.6）' },

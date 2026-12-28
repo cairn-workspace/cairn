@@ -16796,16 +16796,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/design/versions/{versionId}/page",
   },
   {
-    "method": "GET",
-    "note": "docx, pptx, xlsx text sections (borrowed from Open Design)",
-    "path": "/api/attachments/{id}/document-preview",
-  },
-  {
-    "method": "GET",
-    "note": "JPEG of the first screen of a ready deliverable page, captured once by the desktop app; 404 without it",
-    "path": "/api/attachments/{id}/thumbnail",
-  },
-  {
     "method": "POST",
     "note": "sets project.archivedAt",
     "path": "/api/projects/{id}/archive",
