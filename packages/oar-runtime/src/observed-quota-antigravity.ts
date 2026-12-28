@@ -1,5 +1,11 @@
 import { antigravityQuotaGroupOfModel, type MachineAccountUsageWindow } from '@cairn/shared';
-import type { ObservedAccountQuota } from './observed-quota.js';
+
+interface AntigravityObservedQuota {
+  readonly vendor: 'antigravity';
+  readonly windows: readonly MachineAccountUsageWindow[];
+  readonly rateLimited?: boolean;
+  readonly plan?: string;
+}
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -46,10 +52,13 @@ function windowDuration(win: unknown, explicit: unknown): number | undefined {
 
 function cleanName(raw: unknown, winTag?: string): string {
   if (typeof raw === 'string') {
-    const cleaned = raw
-      .trim()
-      .replace(/(?:^|\s+)remaining$/iu, '')
-      .trim();
+    const trimmed = raw.trim();
+    const cut = trimmed.length - 'remaining'.length;
+    const cleaned =
+      trimmed.toLowerCase().endsWith('remaining') &&
+      (cut === 0 || /\s/.test(trimmed[cut - 1] ?? ''))
+        ? trimmed.slice(0, cut).trimEnd()
+        : trimmed;
     if (cleaned !== '') return cleaned;
   }
   return winTag !== undefined ? `${winTag} Limit` : 'Limit';
@@ -159,7 +168,7 @@ function findContainer(native: Record<string, unknown>): Record<string, unknown>
   return native;
 }
 
-function parseStructured(native: Record<string, unknown>): ObservedAccountQuota | null {
+function parseStructured(native: Record<string, unknown>): AntigravityObservedQuota | null {
   const c = findContainer(native);
   const windows: MachineAccountUsageWindow[] = [];
   let groupCount = 0;
@@ -241,7 +250,7 @@ function parseNotice(
   text: string,
   receivedAt: number | undefined,
   standalone: boolean,
-): ObservedAccountQuota | null {
+): AntigravityObservedQuota | null {
   const m = NOTICE_RE.exec(text);
   if (m === null) return null;
   if (standalone && text.trim() !== `⚠ ${m[0]}`) return null;
@@ -270,7 +279,7 @@ export function extractAntigravityObservedQuota(
   type: string,
   body: Record<string, unknown>,
   receivedAt?: number,
-): ObservedAccountQuota | null {
+): AntigravityObservedQuota | null {
   if (type === 'agent_message_chunk') {
     const events = Array.isArray(body.events) ? body.events : [];
     let text = '';
