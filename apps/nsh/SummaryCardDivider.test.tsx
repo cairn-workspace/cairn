@@ -93,7 +93,7 @@ async function openThreadWithDividers() {
       },
     },
   });
-  await app.waitFor("cairn");
+  await app.waitFor("account-switched-m-switch-1");
   return app;
 }
 
