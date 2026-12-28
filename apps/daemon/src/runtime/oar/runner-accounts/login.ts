@@ -111,7 +111,7 @@ export async function startRunnerLogin(
     return;
   }
 
-  if (!isFresh) {
+  if (!isFresh && accountVendorSignsInOncePerRunner(vendor)) {
     const meta = ctx.vendors[vendor].accounts[existingId];
     const host = await ctx.probeHostLogin(vendor);
     if (
