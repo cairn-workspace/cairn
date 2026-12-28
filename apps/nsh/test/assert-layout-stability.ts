@@ -49,6 +49,7 @@ export function assertZeroLayoutShift(
   tolerancePx = 1,
 ): void {
   const failures: string[] = [];
+  const fmt = (n: number) => String(Math.round(n * 100) / 100);
   for (const [id, prev] of Object.entries(before.siblings)) {
     const next = after.siblings[id];
     if (!next) {
@@ -58,7 +59,25 @@ export function assertZeroLayoutShift(
     const deltaY = Math.abs(next.y - prev.y);
     if (deltaY > tolerancePx) {
       failures.push(
-        `sibling "${id}" shifted vertically by ${deltaY}px (before y=${prev.y}, after y=${next.y}, max=${tolerancePx}px)`,
+        `sibling "${id}" shifted vertically by ${fmt(deltaY)}px (before y=${prev.y}, after y=${next.y}, max=${tolerancePx}px)`,
+      );
+    }
+    const deltaX = Math.abs(next.x - prev.x);
+    if (deltaX > tolerancePx) {
+      failures.push(
+        `sibling "${id}" shifted horizontally by ${fmt(deltaX)}px (before x=${prev.x}, after x=${next.x}, max=${tolerancePx}px)`,
+      );
+    }
+    const deltaH = Math.abs(next.height - prev.height);
+    if (deltaH > tolerancePx) {
+      failures.push(
+        `sibling "${id}" changed height by ${fmt(deltaH)}px (before height=${prev.height}, after height=${next.height}, max=${tolerancePx}px)`,
+      );
+    }
+    const deltaW = Math.abs(next.width - prev.width);
+    if (deltaW > tolerancePx) {
+      failures.push(
+        `sibling "${id}" changed width by ${fmt(deltaW)}px (before width=${prev.width}, after width=${next.width}, max=${tolerancePx}px)`,
       );
     }
   }
@@ -71,7 +90,25 @@ export function assertZeroLayoutShift(
     const deltaW = Math.abs(next.width - prev.width);
     if (deltaW > tolerancePx) {
       failures.push(
-        `action button "${id}" changed width by ${deltaW}px (before width=${prev.width}, after width=${next.width}, max=${tolerancePx}px)`,
+        `action button "${id}" changed width by ${fmt(deltaW)}px (before width=${prev.width}, after width=${next.width}, max=${tolerancePx}px)`,
+      );
+    }
+    const deltaX = Math.abs(next.x - prev.x);
+    if (deltaX > tolerancePx) {
+      failures.push(
+        `action button "${id}" shifted horizontally by ${fmt(deltaX)}px (before x=${prev.x}, after x=${next.x}, max=${tolerancePx}px)`,
+      );
+    }
+    const deltaY = Math.abs(next.y - prev.y);
+    if (deltaY > tolerancePx) {
+      failures.push(
+        `action button "${id}" shifted vertically by ${fmt(deltaY)}px (before y=${prev.y}, after y=${next.y}, max=${tolerancePx}px)`,
+      );
+    }
+    const deltaH = Math.abs(next.height - prev.height);
+    if (deltaH > tolerancePx) {
+      failures.push(
+        `action button "${id}" changed height by ${fmt(deltaH)}px (before height=${prev.height}, after height=${next.height}, max=${tolerancePx}px)`,
       );
     }
   }

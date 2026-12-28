@@ -1,6 +1,6 @@
 import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/api-key-batch";
 import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/client-api/types";
-import { accountLimitResetPath, accountLoginsRefreshPath } from "../../../../packages/shared/src/client-api/index";
+import { accountLimitResetPath, accountLoginsRefreshPath, accountQuotaEnsureFreshPath } from "../../../../packages/shared/src/client-api/index";
 import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
 import type { CompactionSummaryResponse } from "../../../../packages/shared/src/records/message";
 import type {
@@ -333,26 +333,18 @@ export async function probeLocalModels(kind: LocalServerKind, address: string, a
   }
 }
 
-export interface AccountQuotaRefreshResult {
-  ok: boolean;
-  retainedCache: boolean;
-  errorCode?: "rate_limited" | "timeout" | "probe_failed";
-  detail?: string;
-  usage?: MachineAccountEntry["usage"];
-}
+export type EnsureFreshQuotaTrigger =
+  | "panel_open"
+  | "workbench_visible"
+  | "tray_open"
+  | "manual_refresh";
 
-export function refreshMachineAccountQuota(
+export function ensureFreshMachineQuota(
   host: HostConfig,
   teamId: string,
-  machineId: string,
-  vendor: string,
-  accountId: string,
-): Promise<AccountQuotaRefreshResult> {
-  return cairnFetch(
-    host,
-    `${accountsPath(teamId, machineId)}/${encodeURIComponent(vendor)}/${encodeURIComponent(accountId)}/quota/refresh`,
-    { method: "POST" },
-  );
+  input: { trigger: EnsureFreshQuotaTrigger; machineIds?: string[] },
+): Promise<{ ok: true; dispatched: number; machineIds: string[] }> {
+  return cairnFetch(host, accountQuotaEnsureFreshPath(teamId), { method: "POST", body: input });
 }
 
 export function redeemLimitReset(

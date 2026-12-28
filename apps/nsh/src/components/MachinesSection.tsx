@@ -41,6 +41,7 @@ import {
   computers,
   connectLocalMcp,
   refreshBootstrapQuiet,
+  requestQuotaEnsureFresh,
   dropMachineAccount,
   hostConfig,
   loadSettingsSection,
@@ -140,6 +141,7 @@ const refreshing = signal(false);
 const refreshAll = async () => {
   refreshing.set(true);
   try {
+    requestQuotaEnsureFresh("manual", "manual_refresh");
     await refreshBootstrapQuiet();
   } finally {
     refreshing.set(false);

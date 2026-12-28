@@ -2,8 +2,8 @@ import { AccountMenu } from "./AccountMenu";
 import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
+import { cleanup, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { SidebarTaskTree } from "./SidebarTaskTree";
-import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
   CairnMachine,
@@ -12,7 +12,7 @@ import type {
 } from "../api/types";
 import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
-import { quotaLines } from "../lib/accounts";
+import { accountQuotaBodyHeightPx, accountQuotaSlotCount, accountQuotaStatusTagKey } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   appZoom,
@@ -24,7 +24,9 @@ import {
   foldedCoordinator,
   openNativeMenu,
   openSettings,
+  requestQuotaEnsureFresh,
   runnersPopoverOpen,
+  sidebarAccountsDetailOpen,
   searchOpen,
   appUpdatePhase,
   appUpdateProgress,
@@ -70,7 +72,7 @@ import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
-import { AccountQuotaMetaRow, addAccount, hasRemainingCachedQuota, QuotaRow } from "./AccountParts";
+import { AccountQuotaBodyContent, AccountStatusTag, addAccount } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
@@ -134,6 +136,14 @@ export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
 export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   const open = runnersPopoverOpen;
+  effect(() => {
+    const m = drilledMachine();
+    sidebarAccountsDetailOpen.set(Boolean(open() && m));
+    if (open() && m?.online) requestQuotaEnsureFresh("open", "panel_open", [m.id]);
+  });
+  cleanup(() => {
+    sidebarAccountsDetailOpen.set(false);
+  });
   const drillMachineId = signal<string | null>(null);
   const unmanagedOpen = signal(false);
   const machines = () => bootstrapData()?.machines ?? [];
@@ -392,9 +402,11 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                           <Each of={slot()?.accounts ?? []} key={(a) => a.id}>
                             {(acc) => {
                               const isCurrent = () => slot()?.activeAccountId === acc().id;
+                              const statusTagKey = () => accountQuotaStatusTagKey(acc());
                               return (
                                 <View class="gap-1">
                                   <Button
+                                    testID={`sidebar-account-btn-${acc().id}`}
                                     disabled={!m().online}
                                     onPress={() => {
                                       void switchMachineAccount(
@@ -409,44 +421,44 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                       isCurrent() ? FILL.selected : "hover:bg-foreground/[0.055]"
                                     }`}
                                   >
-                                    <View class="flex-1 min-w-0">
+                                    <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                                       <Text
-                                        class="text-[13px] font-medium text-foreground"
+                                        testID={`sidebar-account-name-${acc().id}`}
+                                        class="min-w-0 flex-1 text-[13px] font-medium text-foreground"
                                         style={{ numberOfLines: 1 }}
                                       >
                                         {acc().identity ?? acc().label ?? acc().id}
                                       </Text>
-                                      <Text
-                                        class="text-[12px] text-muted-foreground"
-                                        style={{ numberOfLines: 1 }}
-                                      >
-                                        {acc().plan ||
-                                          (acc().state === "signed-in"
-                                            ? t("sidebar.signedIn")
-                                            : acc().state === "limited" && !hasRemainingCachedQuota(quotaLines(acc()))
-                                              ? t("sidebar.exhausted")
-                                              : acc().state === "limited"
-                                                ? t("sidebar.signedIn")
-                                              : acc().state === "expired"
-                                                ? t("sidebar.loginExpired")
-                                                : t("sidebar.accountFallback"))}
-                                      </Text>
+                                      <If when={acc().plan}>
+                                        {(plan) => (
+                                          <Text
+                                            class="h-4 shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 text-[11px] leading-[16px] text-muted-foreground"
+                                            style={{ numberOfLines: 1 }}
+                                          >
+                                            {plan()}
+                                          </Text>
+                                        )}
+                                      </If>
                                     </View>
+                                    <If when={statusTagKey()}>
+                                      {(key) => <AccountStatusTag testID={`account-status-tag-${acc().id}`} label={t(key())} />}
+                                    </If>
                                     <If when={isCurrent()}>
                                       <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
-                                  <View class="px-2">
-                                    <Each of={quotaLines(acc())} key={(q) => q.id}>
-                                      {(q) => <QuotaRow line={q()} />}
-                                    </Each>
-                                    <AccountQuotaMetaRow
-                                      host={m()}
-                                      vendor={vendor()}
+                                  <View
+                                    testID={`sidebar-account-quota-${acc().id}`}
+                                    class="px-2"
+                                    style={{ height: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }}
+                                  >
+                                    <AccountQuotaBodyContent
                                       account={acc()}
-                                      quotas={quotaLines(acc())}
-                                      supportsQuota={true}
-                                      compact
+                                      accountId={acc().id}
+                                      vendor={vendor()}
+                                      hostId={m().id}
+                                      hostName={deviceName(m())}
+                                      barWidth={64}
                                     />
                                   </View>
                                 </View>

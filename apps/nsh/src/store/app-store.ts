@@ -89,6 +89,7 @@ export {
   settingsRequest,
   viewRequest,
   settingsSection,
+  sidebarAccountsDetailOpen,
   pendingAddProvider,
   settingsProjectId,
   settingsMachineId,
@@ -262,7 +263,6 @@ export {
   switchTaskSessionAccount,
   accountLogin,
   quotaPending,
-  refreshAccountQuota,
   importingAccounts,
   importDetectedAccounts,
   beginAccountLogin,
@@ -278,6 +278,7 @@ export {
   denyMachineEnrollment,
   dismissMachineEnrollment,
 } from "./app-store/machines";
+export { requestQuotaEnsureFresh } from "./app-store/quota-ensure";
 export type {
   LoginSheetWindow,
   AccountLogin,
