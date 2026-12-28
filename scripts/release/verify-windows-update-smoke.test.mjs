@@ -24,6 +24,7 @@ import {
   compareInstallToExpected,
   computeRelativeSha256Map,
   createLocalUpdateServer,
+  detectCandidateVersion,
   executeSmoke,
   extractZip,
   findUpdaterConfigPath,
@@ -33,6 +34,7 @@ import {
   parseHttpRange,
   parseSmokeArgs,
   parseWindowsProcessJson,
+  prepareStampedManifestEntry,
   resolveTarBinary,
   rewriteUpdaterConfigForLocalManifest,
   runOneInstallPath,
@@ -648,5 +650,153 @@ test('extractZip extracts a real .zip archive end-to-end on bsdtar hosts', (t) =
   assert.equal(
     JSON.parse(readFileSync(path.join(root, 'nsh', 'nsh-updater.json'), 'utf8')).version,
     '0.2.0',
+  );
+});
+
+test('detectCandidateVersion reads packaged version first and falls back to canonical zip name', (t) => {
+  const dir = makeTempDir(t);
+  const appRoot = path.join(dir, 'app');
+  mkdirSync(path.join(appRoot, 'nsh'), { recursive: true });
+  writeFileSync(path.join(appRoot, 'nsh', 'nsh.json'), '{"version":"0.1.10014"}');
+  writeFileSync(path.join(appRoot, 'nsh', 'app.json'), '{"version":"9.9.9"}');
+  assert.equal(
+    detectCandidateVersion({
+      candidateZip: path.join(dir, 'Cairn-0.1.99999-windows-x86_64.zip'),
+      candidateAppRoot: appRoot,
+    }),
+    '0.1.10014',
+  );
+
+  rmSync(path.join(appRoot, 'nsh', 'nsh.json'));
+  rmSync(path.join(appRoot, 'nsh', 'app.json'));
+  writeFileSync(path.join(appRoot, 'nsh', 'nsh-updater.json'), '{"version":"0.1.10014"}');
+  assert.equal(
+    detectCandidateVersion({
+      candidateZip: path.join(dir, 'Cairn-0.1.99999-windows-x86_64.zip'),
+      candidateAppRoot: appRoot,
+    }),
+    '0.1.10014',
+  );
+
+  assert.equal(
+    detectCandidateVersion({
+      candidateZip: path.join(dir, 'Cairn-0.1.10014-windows-x86_64.zip'),
+      candidateAppRoot: appRoot,
+    }),
+    '0.1.10014',
+  );
+  rmSync(path.join(appRoot, 'nsh', 'nsh-updater.json'));
+  assert.equal(
+    detectCandidateVersion({
+      candidateZip: path.join(dir, 'My-App-0.2.1-rc.1-windows-x86_64.zip'),
+      candidateAppRoot: appRoot,
+    }),
+    '0.2.1-rc.1',
+  );
+  assert.throws(
+    () =>
+      detectCandidateVersion({
+        candidateZip: path.join(dir, 'local.zip'),
+        candidateAppRoot: appRoot,
+      }),
+    /Cannot determine candidate version/,
+  );
+});
+
+test('prepareStampedManifestEntry stamps version into an isolated nsh.json without touching source', (t) => {
+  const dir = makeTempDir(t);
+  const entryDir = path.join(dir, 'repo-entry');
+  mkdirSync(entryDir, { recursive: true });
+  const sourceConfig = {
+    id: 'dev.cairn.nsh',
+    version: '0.1.0',
+    updater: { url: 'https://example.invalid/latest.json', publicKey: 'KEY' },
+  };
+  writeFileSync(path.join(entryDir, 'nsh.json'), JSON.stringify(sourceConfig));
+  const before = readFileSync(path.join(entryDir, 'nsh.json'), 'utf8');
+
+  const targetDir = path.join(dir, 'work', 'manifest-entry');
+  const stamped = prepareStampedManifestEntry({
+    entry: entryDir,
+    repoRoot: dir,
+    version: '0.1.10014',
+    targetDir,
+  });
+  assert.equal(stamped.entryDir, targetDir);
+  assert.equal(stamped.version, '0.1.10014');
+  assert.equal(readFileSync(path.join(entryDir, 'nsh.json'), 'utf8'), before);
+  const written = JSON.parse(readFileSync(path.join(targetDir, 'nsh.json'), 'utf8'));
+  assert.deepEqual(written, { ...sourceConfig, version: '0.1.10014' });
+});
+
+test('executeSmoke signs with stamped candidate-version entry and rejects manifest version drift', async (t) => {
+  const dir = makeTempDir(t);
+  const archiveFile = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+  writeFileSync(archiveFile, Buffer.from('candidate-archive'));
+  writeFileSync(path.join(dir, 'key'), 'secret-key');
+
+  let seenEntry = null;
+  const summary = await executeSmoke(
+    [
+      '--candidate-zip',
+      archiveFile,
+      '--key-file',
+      path.join(dir, 'key'),
+      '--work-dir',
+      path.join(dir, 'w-stamp'),
+      '--mode',
+      'candidate-only',
+      '--skip-reason',
+      'unit-test smoke of entry stamping',
+    ],
+    {
+      extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
+      buildUpdateManifest: ({ manifestDir, entry }) => {
+        seenEntry = entry;
+        const stamped = JSON.parse(readFileSync(path.join(entry, 'nsh.json'), 'utf8'));
+        assert.equal(stamped.version, '0.2.0');
+        assert.equal(stamped.id, 'dev.cairn.nsh');
+        writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+        writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+      },
+      cleanupProcesses: async () => {},
+      runCandidateOnlyCheck: async () => ({
+        passed: true,
+        label: 'candidate-only',
+        checks: [],
+        failureReason: null,
+      }),
+    },
+  );
+  assert.equal(summary.passed, true, JSON.stringify(summary));
+  assert.equal(summary.toVersion, '0.2.0');
+  assert.equal(seenEntry, path.join(dir, 'w-stamp', 'manifest-entry'));
+
+  const driftSummary = await executeSmoke(
+    [
+      '--candidate-zip',
+      archiveFile,
+      '--key-file',
+      path.join(dir, 'key'),
+      '--work-dir',
+      path.join(dir, 'w-drift'),
+      '--mode',
+      'candidate-only',
+      '--skip-reason',
+      'unit-test manifest version mismatch guard',
+    ],
+    {
+      extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
+      buildUpdateManifest: ({ manifestDir }) => {
+        writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.1.0"}');
+        writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+      },
+      cleanupProcesses: async () => {},
+    },
+  );
+  assert.equal(driftSummary.passed, false);
+  assert.match(
+    driftSummary.failureReason,
+    /latest\.json version 0\.1\.0 does not match candidate version 0\.2\.0/,
   );
 });

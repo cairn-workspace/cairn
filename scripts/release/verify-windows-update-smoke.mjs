@@ -779,6 +779,48 @@ export function readManifestVersion(manifestDir) {
   return manifest.version ?? 'unknown';
 }
 
+// `nsh update-manifest` requires the archive filename's version to equal the entry nsh.json
+// `version` and writes that same value into latest.json.version. Repo source nsh.json stays at
+// "0.1.0" until release stamping, so read the candidate's real version and stamp an isolated
+// copy of nsh.json inside workDir (never mutating repo source files).
+export function detectCandidateVersion({ candidateZip, candidateAppRoot }) {
+  const candidateFiles = [
+    path.join(candidateAppRoot, 'nsh', 'nsh.json'),
+    path.join(candidateAppRoot, 'nsh', 'app.json'),
+    path.join(candidateAppRoot, 'nsh', 'nsh-updater.json'),
+  ];
+  for (const file of candidateFiles) {
+    if (!fs.existsSync(file)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (typeof parsed.version === 'string' && parsed.version.trim() !== '') {
+        return parsed.version.trim();
+      }
+    } catch {
+      // Keep checking other version sources.
+    }
+  }
+  const base = path.basename(candidateZip);
+  const match = base.match(
+    /^.*-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-[a-z0-9]+-[a-z0-9_]+\.(?:zip|tar\.gz)$/i,
+  );
+  if (match) return match[1];
+  throw new Error(
+    `Cannot determine candidate version from packaged config in ${candidateAppRoot} or archive name ${base}`,
+  );
+}
+
+export function prepareStampedManifestEntry({ entry, repoRoot, version, targetDir }) {
+  const entryAbs = path.resolve(repoRoot, entry);
+  const nshJsonPath = fs.statSync(entryAbs).isFile() ? entryAbs : path.join(entryAbs, 'nsh.json');
+  const config = JSON.parse(fs.readFileSync(nshJsonPath, 'utf8'));
+  const nextConfig = { ...config, version };
+  fs.mkdirSync(targetDir, { recursive: true });
+  const targetFile = path.join(targetDir, 'nsh.json');
+  fs.writeFileSync(targetFile, `${JSON.stringify(nextConfig, null, 2)}\n`, 'utf8');
+  return { entryDir: targetDir, version, sourceConfigPath: nshJsonPath };
+}
+
 export async function runOneInstallPath({
   label,
   action,
@@ -1028,9 +1070,21 @@ export async function executeSmoke(argv, deps = {}) {
   try {
     const extract = deps.extractZip ?? extractZip;
     const buildManifest = deps.buildUpdateManifest ?? buildUpdateManifest;
+    const detectVersion = deps.detectCandidateVersion ?? detectCandidateVersion;
+    const stampEntry = deps.prepareManifestEntry ?? prepareStampedManifestEntry;
     const candidateExtractDir = path.join(workDir, 'candidate-reference');
     extract(opts.candidateZip, candidateExtractDir);
     const candidateAppRoot = locatePackagedAppRoot(candidateExtractDir);
+    const candidateVersion = detectVersion({
+      candidateZip: opts.candidateZip,
+      candidateAppRoot,
+    });
+    const stampedEntry = stampEntry({
+      entry: opts.entry,
+      repoRoot: opts.repoRoot,
+      version: candidateVersion,
+      targetDir: path.join(workDir, 'manifest-entry'),
+    });
     const expectedHashes = computeRelativeSha256Map(candidateAppRoot);
 
     const manifestDir = path.join(workDir, 'manifest');
@@ -1054,7 +1108,7 @@ export async function executeSmoke(argv, deps = {}) {
     buildManifest({
       candidateZip: opts.candidateZip,
       keyFile,
-      entry: opts.entry,
+      entry: stampedEntry.entryDir,
       manifestDir,
       notesFile,
       baseUrl: server.baseUrl,
@@ -1062,6 +1116,11 @@ export async function executeSmoke(argv, deps = {}) {
       repoRoot: opts.repoRoot,
     });
     summary.toVersion = readManifestVersion(manifestDir);
+    if (summary.toVersion !== candidateVersion) {
+      throw new Error(
+        `latest.json version ${summary.toVersion} does not match candidate version ${candidateVersion}`,
+      );
+    }
 
     if (opts.mode === 'candidate-only') {
       summary.skippedNMinus1 = opts.skipReason;
