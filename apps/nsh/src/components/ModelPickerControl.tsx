@@ -20,6 +20,7 @@ import { EntityHover } from "../ui/entity-hover";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import { LoadingLine, Skeleton, SkeletonRows } from "../ui/loading";
 import { modelMentionId } from "../ui/mention-icon";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton, SegmentedControl } from "../ui/option-row";
 import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
@@ -392,7 +393,7 @@ export function ModelPickerControl(props: {
             ) : (
             <NativeTooltip
               text={t("modelPicker.triggerTooltip")}
-              keys={["⇧", "⌘", "M"]}
+              keys={SHORTCUTS.switchModel.keys}
               disabled={props.tooltipDisabled ?? props.open}
               testID="tooltip-model-picker"
             >
