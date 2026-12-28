@@ -1,7 +1,11 @@
-import { parseStoredCapabilities, quotaWindowMetersModel } from '@cairn/shared';
+import {
+  type MachineStreamEvent,
+  parseStoredCapabilities,
+  quotaWindowMetersModel,
+} from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine } from '../../db/schema.js';
+import type { Db } from '../../db/types.js';
 import { isServerHostMachineId } from './server-host-accounts-types.js';
 
 export type EnsureFreshQuotaTrigger =
@@ -37,10 +41,24 @@ function hasAntigravityAccounts(
  * runner's gated EventQuotaRefresher. Never waits for a probe and never forces periodic polling:
  * offline, retired and server-host machines are skipped, and cached rows keep rendering immediately.
  */
-type QuotaEnsureHub = Pick<AppContext['machineHub'], 'isConnected' | 'sendToMachine'>;
+/**
+ * Narrow injected ports for quota ensure fan-out. Declared locally instead of referencing
+ * `context.ts` (`AppContext`): `context.ts` is the server composition root that transitively
+ * imports `worker-dispatch-core.ts`, which imports the pre-park probe at runtime. Even
+ * `import type` adds a dependency-cruiser edge, so referencing `AppContext` closes a cycle.
+ */
+export interface QuotaEnsureHub {
+  isConnected(machineId: string): boolean;
+  sendToMachine(machineId: string, ev: MachineStreamEvent): boolean;
+}
+
+export interface QuotaEnsureContext {
+  readonly db: Db;
+  readonly machineHub: QuotaEnsureHub;
+}
 
 export function ensureFreshAntigravityQuota(
-  ctx: Pick<AppContext, 'db'> & { readonly machineHub: QuotaEnsureHub },
+  ctx: QuotaEnsureContext,
   input: EnsureFreshAntigravityQuotaInput,
 ): EnsureFreshAntigravityQuotaResult {
   if (input.machineIds !== undefined && input.machineIds.length === 0) {
@@ -126,7 +144,7 @@ function scopedResetScore(windows: readonly QuotaWindowLike[], model: string | u
  * backoff and machine concurrency cap still apply on top.
  */
 export function schedulePreParkAntigravityQuotaProbe(
-  deps: { readonly db: AppContext['db']; readonly machineHub: QuotaEnsureHub },
+  deps: QuotaEnsureContext,
   input: { readonly teamId: string; readonly model?: string | undefined; readonly now?: number },
 ): PreParkQuotaProbeResult {
   const now = input.now ?? Date.now();
