@@ -31,7 +31,7 @@ afterEach(() => {
 
 describe('24-harness repo instruction native-skip vs conditional-backfill matrix (s266)', () => {
   it('declares nativeInstructionFiles on every single managed harness in OAR_HARNESS_CATALOG', () => {
-    expect(OAR_MANAGED_HARNESSES).toHaveLength(24);
+    expect(OAR_MANAGED_HARNESSES).toHaveLength(21);
     for (const descriptor of OAR_MANAGED_HARNESSES) {
       expect(Array.isArray(descriptor.nativeInstructionFiles)).toBe(true);
       for (const file of descriptor.nativeInstructionFiles) {
@@ -106,9 +106,9 @@ describe('24-harness repo instruction native-skip vs conditional-backfill matrix
 
     const files = inspectRepoInstructionFiles(repo);
     expect(files[0]?.realPath).toBe(realpathSync(join(repo, 'AGENTS.md')));
-    const cybionSelected = selectBackfillRepoInstructionFiles('cybion', files);
-    expect(cybionSelected).toHaveLength(1);
-    expect(cybionSelected[0]?.path).toBe('AGENTS.md');
+    const dimSelected = selectBackfillRepoInstructionFiles('dim', files);
+    expect(dimSelected).toHaveLength(1);
+    expect(dimSelected[0]?.path).toBe('AGENTS.md');
   });
 
   it('deduplicates by realPath even when contents differ and handles exact truncation boundary and direct formatting', () => {

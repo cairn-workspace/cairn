@@ -36,7 +36,7 @@ describe('s250 unified OAR harness registry', () => {
   test('one registry serves every managed harness the schema and catalog name', () => {
     const managed = OAR_MANAGED_HARNESSES.map((h) => h.id);
     const schema = harnessRuntimeSchema.options.filter((id) => id !== 'acp');
-    expect(OAR_HARNESS_RUNTIME_IDS).toHaveLength(24);
+    expect(OAR_HARNESS_RUNTIME_IDS).toHaveLength(21);
     expect([...OAR_HARNESS_RUNTIME_IDS].sort()).toEqual([...managed].sort());
     expect([...OAR_HARNESS_RUNTIME_IDS].sort()).toEqual([...schema].sort());
     const piRuntime = { id: 'pi' } as never;
@@ -226,7 +226,7 @@ describe('s250 ③ hot-switch controls degrade by session capabilities', () => {
 
   test('a runtime that cannot pick models and refuses MCP is marked unavailable', () => {
     const plan = planHarnessDegradations({
-      runtime: 'morph',
+      runtime: 'dim',
       supportsModelSelection: false,
       declaration: {
         sideQuestion: true,

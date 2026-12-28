@@ -132,13 +132,6 @@ export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
     ]),
     globalInstructionPaths: Object.freeze(['~/.factory/AGENTS.md']),
   }),
-  bottega: Object.freeze({
-    skillDirs: Object.freeze(['~/.bottega/skills', '.bottega/skills']),
-    mcpConfigPaths: Object.freeze([
-      Object.freeze({ path: '~/.bottega/mcp.json', format: 'json-mcpServers', scope: 'global' }),
-    ]),
-    globalInstructionPaths: Object.freeze(['~/.bottega/AGENTS.md']),
-  }),
   dsh: Object.freeze({
     skillDirs: Object.freeze(['~/.dsh/skills', '.dsh/skills']),
     mcpConfigPaths: Object.freeze([
@@ -152,20 +145,6 @@ export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
       Object.freeze({ path: '~/.muse/mcp.json', format: 'json-mcpServers', scope: 'global' }),
     ]),
     globalInstructionPaths: Object.freeze(['~/.muse/AGENTS.md']),
-  }),
-  morph: Object.freeze({
-    skillDirs: Object.freeze(['~/.morph/skills', '.morph/skills']),
-    mcpConfigPaths: Object.freeze([
-      Object.freeze({ path: '~/.morph/mcp.json', format: 'json-mcpServers', scope: 'global' }),
-    ]),
-    globalInstructionPaths: Object.freeze(['~/.morph/AGENTS.md']),
-  }),
-  cybion: Object.freeze({
-    skillDirs: Object.freeze(['~/.cybion/skills', '.cybion/skills']),
-    mcpConfigPaths: Object.freeze([
-      Object.freeze({ path: '~/.cybion/mcp.json', format: 'json-mcpServers', scope: 'global' }),
-    ]),
-    globalInstructionPaths: Object.freeze(['~/.cybion/AGENTS.md']),
   }),
   dim: Object.freeze({
     skillDirs: Object.freeze(['~/.dim/skills', '.dim/skills']),

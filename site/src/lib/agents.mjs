@@ -16,15 +16,12 @@ export const AGENTS = [
   { id: 'factory', name: 'Factory Droid', icon: 'factory-droid', site: 'https://factory.ai/product/cli' },
   { id: 'muse', name: 'Muse Code', icon: 'muse-code', site: 'https://dev.meta.ai/docs/muse-code' },
   { id: 'dsh', name: 'DeepSeek Harness', icon: 'dsh', site: 'https://github.com/deepseek-ai/deepseek-harness' },
-  { id: 'bottega', name: 'Bottega', icon: 'bottega', site: 'https://github.com/botiverse/bottega' },
 ];
 
 export const COMMUNITY_AGENTS = [
   { id: 'minimax-code', name: 'MiniMax Code', site: 'https://agent.minimax.io/' },
   { id: 'vibe', name: 'Mistral Vibe', site: 'https://mistral.ai/products/vibe' },
   { id: 'dim', name: 'Dim', site: 'https://dimagent.cn/' },
-  { id: 'morph', name: 'Morph', site: 'https://github.com/quailyquaily/mistermorph' },
-  { id: 'cybion', name: 'Cybion', site: 'https://cybion.ntnl.io/' },
   { id: 'bub', name: 'Bub', site: 'https://bub.build/' },
   { id: 'fx', name: 'fx', site: 'https://fx.sh/' },
   { id: 'oi', name: 'oi', site: 'https://github.com/egoist/oi' },
