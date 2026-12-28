@@ -15,7 +15,7 @@ async function openMenuAndSheet(app: Awaited<ReturnType<typeof open>>) {
 }
 
 test("feedback sheet submits through account menu with busy guard and settles with issue link", async () => {
-  const bodies: Array<{ reportId?: string; message?: string; includeLogs?: boolean }> = [];
+  const bodies: Array<{ reportId?: string; message?: string; includeLogs?: boolean; route?: string }> = [];
   const app = await open("./App.tsx", {
     platform: "macos",
     colorScheme: "light",
@@ -79,6 +79,9 @@ test("feedback sheet submits through account menu with busy guard and settles wi
   expect(bodies.length).toBe(1);
   expect(bodies[0]?.message).toBe("Windows MCP helper failed to start");
   expect(bodies[0]?.includeLogs).toBe(true);
+  expect(bodies[0]?.route).toContain("Cairn");
+  expect(bodies[0]?.route).toContain("macOS");
+  expect(bodies[0]?.route).toContain("Stable");
   expect(app.shows("feedback-settled")).toBe(false);
   assertZeroLayoutShift(formIdleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
 
@@ -346,4 +349,31 @@ test("transient 5xx probes outbox status and settles as queued instead of showin
   expect(app.texts().some((line) => line.includes("relay unavailable upstream"))).toBe(false);
   expect(app.texts().some((line) => line.includes(t("feedback.queuedTitle")))).toBe(true);
   expect(Math.abs(app.layout("feedback-sheet-confirm")!.y - beforeY)).toBeLessThanOrEqual(1);
+});
+
+test("Windows shows the submitted desktop environment even without logs", async () => {
+  const reports: Array<{ route?: string; includeLogs: boolean; message: string }> = [];
+  const app = await open("./App.tsx", {
+    platform: "windows", width: 980, height: 690, colorScheme: "light", storage: SIGNED_IN,
+    network: {
+      ...NETWORK,
+      "POST *api/feedback": (req) => {
+        reports.push(JSON.parse(String(req.body)));
+        return { status: 201, body: { ok: true, status: "queued" } };
+      },
+    },
+  });
+  await openMenuAndSheet(app);
+  expect(reports.length).toBe(0);
+  const context = app.texts().find(line => line.includes("Windows") && line.includes("Cairn"));
+  expect(context).toBeTruthy();
+  await app.press("feedback-include-logs");
+  await app.type("feedback-message", "Opening a task is slow");
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-settled");
+  expect(reports.length).toBe(1);
+  expect(reports[0]?.route).toBe(context);
+  expect(reports[0]?.includeLogs).toBe(false);
+  expect(reports[0]?.message).toBe("Opening a task is slow");
+  expect(reports[0]?.route?.includes("undefined")).toBe(false);
 });
