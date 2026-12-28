@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
-import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
+import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
 import { listTasks } from '../src/services/tasks/tasks.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, postProject } from './helpers.js';

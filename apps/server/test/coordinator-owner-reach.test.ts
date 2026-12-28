@@ -6,8 +6,7 @@ import { chief, chiefMessage, chiefThread, notification } from '../src/db/schema
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
-import { wakeFacts } from '../src/services/coordinator/service.js';
+import { settleWakePrompt, wakeFacts } from '../src/services/coordinator/prompts.js';
 import { RECURRENCE_NEXT } from '../src/services/memory/memory-corrections.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';

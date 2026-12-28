@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import type { ChiefWakeKind, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
 import {
   chiefIdFormat,
@@ -206,26 +205,6 @@ function scrubMailFenceContent(content: unknown): unknown {
 
 function scrubbedChiefContent(content: unknown): unknown {
   return JSON.parse(JSON.stringify(redactPostContent(scrubMailFenceContent(content)))) as unknown;
-}
-
-export function chiefMessageStored(
-  db: Db,
-  row: {
-    id: string;
-    threadId: string;
-    role: 'system' | 'user' | 'assistant';
-    content: unknown;
-    createdAt: number;
-  },
-): boolean {
-  const stored = db.select().from(chiefMessage).where(eq(chiefMessage.id, row.id)).get();
-  return (
-    stored !== undefined &&
-    stored.threadId === row.threadId &&
-    stored.role === row.role &&
-    stored.createdAt === row.createdAt &&
-    isDeepStrictEqual(stored.content, scrubbedChiefContent(row.content))
-  );
 }
 
 export type ChiefMessageWrite = {

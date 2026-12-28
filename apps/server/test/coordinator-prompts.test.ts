@@ -15,8 +15,7 @@ import {
 } from '../src/db/schema.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-tool-defs.js';
-import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
-import { wakeFacts } from '../src/services/coordinator/service.js';
+import { settleWakePrompt, wakeFacts } from '../src/services/coordinator/prompts.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { bootServer } from './helpers.js';
 
