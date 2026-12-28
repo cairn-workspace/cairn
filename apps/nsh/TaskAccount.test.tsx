@@ -135,7 +135,7 @@ test("does not render always-on top-bar TaskAccountPopover on active worker view
 
 test("shows slim single-row limit bar with 1-click switch and clears quotaWait immediately", async () => {
   const app = await openWorkerTask(
-    workerBootstrap({ phase: "waiting", quotaWait: { kind: "quota", providerId: "claude", probeAt: NOW + 3 * HOUR } }),
+    workerBootstrap({ phase: "waiting" }),
     {
       ...RATE_LIMITED_SESSION,
       "PUT *oar/sessions/sess-1/account": {
@@ -173,7 +173,8 @@ test("shows account MenuButton for 2+ spares and opens macOS-style model picker 
   await new Promise((r) => setTimeout(r, 400));
   await maybeShoot(app, "02-slim-limit-bar-multi-spare");
   await app.press("task-account-limit-model");
-  await app.waitFor("task-account-limit-model-popover");
+  await app.waitFor("task-limit-model-picker");
+  await app.waitFor("model-quota-badge-claude-sonnet-4-6");
   await new Promise((r) => setTimeout(r, 600));
   await maybeShoot(app, "03-model-picker-weekly-quota");
 });
