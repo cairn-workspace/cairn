@@ -14,15 +14,11 @@ import { HttpError, NotFoundError } from '../../lib/errors.js';
 import { normalizeTeamMachineIds } from '../machines/team-machines.js';
 import {
   DEFAULT_REFLEXION_STALE_MS,
-  distillReflexionCandidate,
   type EvaluateReflexionReplayOptions,
-  evaluateReflexionReplay,
-  gateAndPromoteReflexion,
   isReflexionSkillDir,
   type PruneReflexionOptions,
   type PruneReflexionOutcome,
   pruneReflexionSkillsWithArchiver,
-  REFLEXION_ORIGIN_MARKER,
   type ReflexionCandidate,
   type ReflexionDistillInput,
   type ReflexionGateOutcome,
@@ -55,15 +51,7 @@ export type {
   RunReflexionCycleInput,
   RunReflexionCycleOutcome,
 };
-export {
-  DEFAULT_REFLEXION_STALE_MS,
-  distillReflexionCandidate,
-  evaluateReflexionReplay,
-  gateAndPromoteReflexion,
-  isReflexionSkillDir,
-  REFLEXION_ORIGIN_MARKER,
-  runReflexionCycle,
-};
+export { DEFAULT_REFLEXION_STALE_MS, isReflexionSkillDir, runReflexionCycle };
 
 const ARCHIVE_SUFFIX_SEP = '@';
 

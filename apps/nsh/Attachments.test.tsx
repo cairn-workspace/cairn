@@ -10,7 +10,7 @@ type Network = Exclude<OpenOptions["network"], undefined | string>;
 const NOW = 1_766_480_000_000;
 const PICKED = ["report-q4.pdf", "landing-preview.html", "metrics.csv", "bundle.zip", "session-store.ts"];
 
-const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[] = []) => {
+const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[] = [], activeRun: unknown = null) => {
   const network: OpenOptions["network"] = {
     "GET *api/bootstrap": {
       status: 200,
@@ -24,7 +24,7 @@ const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[]
         coordinatorChief: { threadId: "chief-1" },
       },
     },
-    "GET *conversations/chief-1/messages*": () => ({ status: 200, body: { messages, records } }),
+    "GET *conversations/chief-1/messages*": () => ({ status: 200, body: { messages, records, activeRun } }),
     ...extra,
   };
   return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" }, network });
@@ -113,6 +113,16 @@ test("suggested replies go away once the conversation has moved on", async () =>
   const app = await start({}, suggested([{ id: "u2", role: "user", content: "算了", createdAt: NOW + 3 }]));
   await app.waitFor("text:算了");
   expect(app.shows("quick-reply-1")).toBe(false);
+});
+
+test("suggested replies stay visible while their own step is settling and hide for a newer step", async () => {
+  const settling = await start({}, suggested(), [], { stepId: "s1", phase: "running" });
+  await settling.waitFor("quick-reply-1");
+  expect(settling.shows("quick-reply-1")).toBe(true);
+
+  const newer = await start({}, suggested(), [], { stepId: "s2", phase: "running" });
+  await newer.waitFor("assistant-bubble");
+  expect(newer.shows("quick-reply-1")).toBe(false);
 });
 
 test("a reply says what it used only when its time is pointed at", async () => {
