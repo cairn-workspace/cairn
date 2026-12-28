@@ -1,29 +1,37 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { quotaResumeArmed, quotaResumeTime } from "../lib/task-standing";
 import { providerName } from "../lib/format";
+import { accountRemainingSummary, eligibleSpareAccounts } from "../lib/model-quota";
 import { accountDisplayName, type TaskAccountState } from "../lib/task-account";
+import { quotaResumeArmed, quotaResumeTime } from "../lib/task-standing";
 import {
   quotaResumeBusyTodoId,
-  selectView,
   switchingSessionAccount,
   switchTaskSessionAccount,
   toggleTodoQuotaResume,
 } from "../store/app-store";
-import { NoticeCard } from "../ui/notice-card";
-import { MacButton } from "../ui/primitives";
+import { Icon } from "../ui/icons";
+import { MenuButton } from "../ui/menu-button";
 import { FILL } from "../ui/surface-tokens";
-import { modelPickerOpen } from "./ConversationComposer";
+import { ModelPickerPopover } from "./ConversationComposer";
 import { triggerTaskAccountLogin } from "./TaskAccountControls";
 
-const limitedAccount = (state: TaskAccountState) => (state.accounts.length > 1 ? state.currentAccountLabel : state.vendorLabel);
+const limitedAccount = (state: TaskAccountState) =>
+  state.accounts.length > 1 ? state.currentAccountLabel : state.vendorLabel;
 
 function LineAction(props: { testID: string; label: string; disabled?: boolean; onPress: () => void }) {
   return (
-    <Button testID={props.testID} disabled={props.disabled} onPress={props.onPress} class={`h-6 shrink-0 justify-center rounded-[7px] px-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}>
-      <Text class={`text-[13px] font-medium ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}>{props.label}</Text>
+    <Button
+      testID={props.testID}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class={`h-6 shrink-0 justify-center rounded-[7px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
+    >
+      <Text class={`text-[12px] font-medium ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}>
+        {props.label}
+      </Text>
     </Button>
   );
 }
@@ -41,6 +49,7 @@ export function TaskLimitNotice(props: {
   todo: () => CairnTodo | null | undefined;
   state: () => TaskAccountState;
 }) {
+  const pickerOpen = signal(false);
   const st = () => props.state();
   const waiting = () => {
     const todo = props.todo();
@@ -48,13 +57,7 @@ export function TaskLimitNotice(props: {
   };
   const atLimit = () => st().status !== "unsupported" && st().rateLimited;
   const armed = () => quotaResumeArmed(waiting());
-  const nothingToDecide = () => st().switching || (armed() && st().status !== "switchable");
-  const pickModel = () => {
-    const todo = props.todo();
-    if (!todo) return;
-    selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
-    modelPickerOpen.set(true);
-  };
+  const spares = () => eligibleSpareAccounts(st().otherAccounts);
   const updating = () => waiting() !== null && quotaResumeBusyTodoId() === waiting()?.id;
 
   const title = () => {
@@ -67,78 +70,108 @@ export function TaskLimitNotice(props: {
     return time ? t("taskLimit.resetsAt", { limit, time }) : t("taskLimit.paused", { limit });
   };
 
+  const switchOne = (accountId: string, label: string) => {
+    const sessionId = st().sessionId;
+    if (sessionId) void switchTaskSessionAccount(sessionId, accountId, label);
+  };
+
+  const spareMenuItems = () =>
+    spares().map((account) => {
+      const name = accountDisplayName(account);
+      const rem = accountRemainingSummary(account);
+      return {
+        label: rem ? `${name} · ${rem}` : name,
+        onSelect: () => switchOne(account.id, name),
+      };
+    });
+
   return (
-    <>
-    <If when={(waiting() !== null || atLimit()) && nothingToDecide()}>
-      <View testID="task-limit-line" class="w-full flex-row flex-wrap items-center">
-        <Text testID="task-limit-line-title" class="shrink pr-1 text-[13px] text-muted-foreground">
+    <If when={waiting() !== null || atLimit()}>
+      <View
+        testID="task-account-limit-notice"
+        class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
+      >
+        <Icon name="info" size={14} tone="muted" />
+        <Text
+          testID="task-account-limit-title"
+          class="min-w-0 flex-1 text-[13px] text-foreground"
+          style={{ numberOfLines: 1 }}
+        >
           {title()}
         </Text>
         <If when={!st().switching}>
-          <LineAction testID="task-account-limit-model" label={t("taskAccount.swapModel")} onPress={pickModel} />
-          <LineAction
-            testID="task-quota-resume-cancel"
-            label={t("quotaResume.cancelLine")}
-            disabled={updating()}
-            onPress={() => void toggleTodoQuotaResume(waiting()!.id, false)}
-          />
+          <View class="shrink-0 flex-row items-center gap-1.5">
+            <If when={spares().length === 1}>
+              {() => {
+                const spare = spares()[0]!;
+                const name = accountDisplayName(spare);
+                return (
+                  <Button
+                    testID={`task-account-limit-switch-${spare.id}`}
+                    disabled={switchingSessionAccount() !== null}
+                    onPress={() => switchOne(spare.id, name)}
+                    class="h-6 shrink-0 flex-row items-center justify-center rounded-[7px] bg-foreground px-2.5 active:opacity-85"
+                  >
+                    <Text class="text-[12px] font-medium text-background">
+                      {switchingSessionAccount() === spare.id
+                        ? t("taskAccount.switching")
+                        : t("taskAccount.switchAccount")}
+                    </Text>
+                  </Button>
+                );
+              }}
+            </If>
+            <If when={spares().length >= 2}>
+              <MenuButton
+                testID="task-account-limit-switch-menu"
+                above
+                disabled={switchingSessionAccount() !== null}
+                accessibilityLabel={t("taskAccount.switchAccount")}
+                items={spareMenuItems}
+                class="h-6 shrink-0 flex-row items-center gap-1 rounded-[7px] bg-foreground px-2.5 active:opacity-85"
+              >
+                <Text class="text-[12px] font-medium text-background">
+                  {switchingSessionAccount() !== null ? t("taskAccount.switching") : t("taskAccount.switchAccount")}
+                </Text>
+                <Icon name="chevron-down" size={11} tone="bg" />
+              </MenuButton>
+            </If>
+            <If when={spares().length === 0 && st().status === "no-other-account" && st().canSignIn}>
+              <LineAction
+                testID="task-account-limit-login"
+                label={t("taskAccount.signInNew")}
+                onPress={() => triggerTaskAccountLogin(st())}
+              />
+            </If>
+            <ModelPickerPopover
+              open={() => pickerOpen()}
+              onOpenChange={(open) => pickerOpen.set(open)}
+              popoverTestID="task-limit-model-picker"
+              triggerTestID="task-account-limit-model"
+              offset={8}
+              renderTrigger={({ measure, toggle, warmAnchor }) => (
+                <Button
+                  testID="task-account-limit-model"
+                  onHover={warmAnchor}
+                  onPress={toggle}
+                  class={`h-6 shrink-0 flex-row items-center justify-center rounded-[7px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
+                >
+                  {measure}
+                  <Text class="text-[12px] font-medium text-foreground">{t("taskAccount.swapModel")}</Text>
+                </Button>
+              )}
+            />
+            <If when={armed()}>
+              <LineAction
+                testID="task-quota-resume-cancel"
+                label={t("quotaResume.cancelLine")}
+                disabled={updating()}
+                onPress={() => void toggleTodoQuotaResume(waiting()!.id, false)}
+              />
+            </If>
+          </View>
         </If>
       </View>
     </If>
-    <If when={(waiting() !== null || atLimit()) && !nothingToDecide()}>
-      <NoticeCard
-        testID="task-account-limit-notice"
-        titleTestID="task-account-limit-title"
-        tone="waiting"
-        title={title()}
-      >
-        <If when={st().status === "switchable"}>
-          <Each of={st().otherAccounts} key={(account) => account.id}>
-            {(account, index) => {
-              const label = () => accountDisplayName(account());
-              return (
-                <MacButton
-                  testID={`task-account-limit-switch-${account().id}`}
-                  variant={index() === 0 ? "primary" : "default"}
-                  label={switchingSessionAccount() === account().id ? t("taskAccount.switching") : t("taskAccount.switchTo", { label: label() })}
-                  disabled={switchingSessionAccount() !== null}
-                  onPress={() => {
-                    const sessionId = st().sessionId;
-                    if (sessionId) void switchTaskSessionAccount(sessionId, account().id, label());
-                  }}
-                />
-              );
-            }}
-          </Each>
-        </If>
-        <If when={waiting() !== null && !armed()}>
-          <MacButton
-            testID="task-quota-resume-enable"
-            variant={st().status === "switchable" ? "default" : "primary"}
-            label={t("quotaResume.enableButton")}
-            busy={updating()}
-            onPress={() => void toggleTodoQuotaResume(waiting()!.id, true)}
-          />
-        </If>
-        <If when={st().status === "no-other-account" && st().canSignIn}>
-          <MacButton
-            testID="task-account-limit-login"
-            variant={waiting() === null ? "primary" : "default"}
-            label={t("taskAccount.signInNew")}
-            onPress={() => triggerTaskAccountLogin(st())}
-          />
-        </If>
-        <MacButton testID="task-account-limit-model" label={t("taskAccount.swapModel")} onPress={pickModel} />
-        <If when={armed()}>
-          <MacButton
-            testID="task-quota-resume-cancel"
-            label={t("quotaResume.cancelButton")}
-            busy={updating()}
-            onPress={() => void toggleTodoQuotaResume(waiting()!.id, false)}
-          />
-        </If>
-      </NoticeCard>
-    </If>
-    </>
   );
 }
