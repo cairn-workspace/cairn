@@ -84,7 +84,8 @@
       "status": "used"
     },
     "runtime:bottegaRuntime": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:claudeRuntime": {
       "status": "used"
@@ -97,7 +98,7 @@
     },
     "runtime:createBottegaRuntime": {
       "status": "exempt",
-      "reason": "Cairn uses singleton bottegaRuntime directly without custom Bottega runtime overrides"
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:createBubRuntime": {
       "status": "used"
@@ -106,7 +107,8 @@
       "status": "used"
     },
     "runtime:createCybionRuntime": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:createDimRuntime": {
       "status": "used"
@@ -118,7 +120,8 @@
       "status": "used"
     },
     "runtime:createMorphRuntime": {
-      "status": "used"
+      "status": "exempt",
+      "reason": "Cairn only supports harnesses with per-session MCP support"
     },
     "runtime:createOiRuntime": {
       "status": "used"

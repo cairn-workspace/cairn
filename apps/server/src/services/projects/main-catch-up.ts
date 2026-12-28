@@ -233,7 +233,11 @@ async function markIfConflicting(deps: TestMergeDeps, sessionId: string): Promis
   if (tested.kind === 'landed') settleLandedWaitingMergeTodo(deps, sessionId);
 }
 
-export function settleLandedWaitingMergeTodo(deps: PublishDeps, sessionId: string): boolean {
+export function settleLandedWaitingMergeTodo(
+  deps: PublishDeps,
+  sessionId: string,
+  options?: { clearHasChanges?: boolean },
+): boolean {
   const shipState = deps.db
     .select({ ship: session.ship })
     .from(session)
@@ -249,7 +253,13 @@ export function settleLandedWaitingMergeTodo(deps: PublishDeps, sessionId: strin
   const at = nowMs();
   deps.db
     .update(todo)
-    .set({ phase: 'done', phaseAt: at, lastRunAt: at, v: linked.v + 1 })
+    .set({
+      phase: 'done',
+      phaseAt: at,
+      lastRunAt: at,
+      ...(options?.clearHasChanges === true ? { hasChanges: false } : {}),
+      v: linked.v + 1,
+    })
     .where(and(eq(todo.id, linked.id), eq(todo.phase, 'waiting_merge')))
     .run();
   const updated = getTodo(deps, linked.id);

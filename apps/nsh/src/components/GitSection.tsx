@@ -47,7 +47,7 @@ export function GitPageActions() {
   };
   return (
     <GlassPillGroup>
-      <GlassIconButton testID="git-refresh" icon="refresh" accessibilityLabel={t("git.refreshWorktrees")} loading={refreshing()} onPress={() => void refresh()} />
+      <GlassIconButton testID="git-refresh" icon="refresh" accessibilityLabel={t("git.refreshWorktrees")} tooltip={t("git.refreshWorktrees")} tooltipPlacement="bottom" loading={refreshing()} onPress={() => void refresh()} />
     </GlassPillGroup>
   );
 }

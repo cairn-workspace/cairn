@@ -21,6 +21,7 @@ import { GithubCodeSheet } from "./src/components/AppsSection";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ChangelogWindow, UpdatedNotice } from "./src/components/UpdatedNotice";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
+import { SHORTCUTS } from "./src/lib/shortcuts";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
@@ -30,6 +31,7 @@ import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { handleWindowKeyDown, pasteToActiveShortcutTarget } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
@@ -86,7 +88,9 @@ import {
   refreshNotificationPermission,
   settingsOpen,
   settingsSection,
+  runnersPopoverOpen,
   shortcutsOpen,
+  toggleRightExpanded,
   traceLocale,
   resetZoom,
   stepZoom,
@@ -216,14 +220,15 @@ function Workspace() {
     const next = () => switchRightTab(1);
     const previous = () => switchRightTab(-1);
     const bindings: Record<string, () => void> = {
-      "mod+f": openFind,
-      "mod+t": openNewTab,
-      "mod+shift+t": restoreRightTab,
-      "mod+shift+a": () => searchOpen.set("tabs"),
-      "ctrl+shift+`": () => setRightTab("terminal"),
+      [SHORTCUTS.findInChat.binding]: openFind,
+      [SHORTCUTS.newRightTab.binding]: openNewTab,
+      [SHORTCUTS.reopenRightTab.binding]: restoreRightTab,
+      [SHORTCUTS.searchTabs.binding]: () => searchOpen.set("tabs"),
+      [SHORTCUTS.tabTerminal.binding]: () => setRightTab("terminal"),
     };
     if (rightOpen()) {
-      bindings["mod+w"] = closeTabOrWindow;
+      bindings[SHORTCUTS.closeTab.binding] = closeTabOrWindow;
+      bindings[SHORTCUTS.toggleRightExpand.binding] = () => toggleRightExpanded();
       for (const key of ["mod+alt+right", "ctrl+tab", "mod+shift+]", "ctrl+pagedown"]) bindings[key] = next;
       for (const key of ["mod+alt+left", "ctrl+shift+tab", "mod+shift+[", "ctrl+pageup"]) bindings[key] = previous;
       for (let n = 1; n <= 9; n++) bindings[`mod+${n}`] = () => selectRightTabNumber(n);
@@ -232,35 +237,38 @@ function Workspace() {
   });
 
   const unbindKeys = keymap.bind({
-    "mod+,": () => openSettings(),
-    "mod+/": () => shortcutsOpen.update((v) => !v),
-    "mod+plus": () => stepZoom(1),
+    [SHORTCUTS.openSettings.binding]: () => openSettings(),
+    [SHORTCUTS.shortcutsHelp.binding]: () => shortcutsOpen.update((v) => !v),
+    [SHORTCUTS.zoomIn.binding]: () => stepZoom(1),
     "mod+shift+plus": () => stepZoom(1),
-    "mod+minus": () => stepZoom(-1),
-    "mod+0": resetZoom,
-    "mod+n": startNewConversation,
-    "mod+l": focusComposer,
-    "mod+alt+r": renameCurrentTask,
-    "mod+alt+up": () => stepTask(-1),
-    "mod+alt+down": () => stepTask(1),
-    "mod+[": goBack,
-    "mod+]": goForward,
-    "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
-    "mod+shift+c": copyLatestReply,
-    "mod+shift+k": () => void pickAndUploadFiles(),
-    "mod+shift+d": toggleVoiceInput,
-    "mod+shift+m": () => modelPickerOpen.update((v) => !v),
-    "mod+shift+s": () => toggleTrayPopover(null),
-    "mod+\\": () => toggleSidebar(),
-    "mod+.": () => toggleRightPanel(),
-    "alt+shift+mod+t": () => setRightTab("tasks"),
-    "alt+shift+mod+o": () => setRightTab("outputs"),
+    [SHORTCUTS.zoomOut.binding]: () => stepZoom(-1),
+    [SHORTCUTS.zoomReset.binding]: resetZoom,
+    [SHORTCUTS.newChat.binding]: startNewConversation,
+    [SHORTCUTS.focusComposer.binding]: focusComposer,
+    [SHORTCUTS.renameTask.binding]: renameCurrentTask,
+    [SHORTCUTS.prevTask.binding]: () => stepTask(-1),
+    [SHORTCUTS.nextTask.binding]: () => stepTask(1),
+    [SHORTCUTS.goBack.binding]: goBack,
+    [SHORTCUTS.goForward.binding]: goForward,
+    [SHORTCUTS.globalSearch.binding]: () => searchOpen.update((v) => (v ? false : "all")),
+    [SHORTCUTS.copyReply.binding]: copyLatestReply,
+    [SHORTCUTS.attachFiles.binding]: () => void pickAndUploadFiles(),
+    [SHORTCUTS.voiceInput.binding]: toggleVoiceInput,
+    [SHORTCUTS.switchModel.binding]: () => modelPickerOpen.update((v) => !v),
+    [SHORTCUTS.trayPanel.binding]: () => toggleTrayPopover(null),
+    [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
+    [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
+    [SHORTCUTS.openRunners.binding]: () => runnersPopoverOpen.update((v) => !v),
+    [SHORTCUTS.openWorktrees.binding]: () => openSettings("git"),
+    [SHORTCUTS.tabTasks.binding]: () => setRightTab("tasks"),
+    [SHORTCUTS.tabOutputs.binding]: () => setRightTab("outputs"),
     "alt+shift+mod+b": () => setRightTab("browser"),
-    "alt+shift+mod+c": () => setRightTab("computers"),
-    "alt+shift+mod+m": () => setRightTab("memory"),
+    [SHORTCUTS.tabComputers.binding]: () => setRightTab("computers"),
+    [SHORTCUTS.tabMemory.binding]: () => setRightTab("memory"),
   }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
+  cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "always" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
 
@@ -272,6 +280,8 @@ function Workspace() {
     <View
       testID="workspace-root"
       class="flex-1"
+      focusable
+      onKeyDown={handleWindowKeyDown}
       onLayout={(e) => rootSize.set(e.bounds.size)}
       style={zoomSurfaceStyle(appZoom())}
     >

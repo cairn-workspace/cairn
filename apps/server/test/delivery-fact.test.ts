@@ -70,10 +70,85 @@ describe('deliveryFact', () => {
       branch: 'cairn/task-x',
       headSha: SHA,
       ahead: 2,
-      files: [],
+      files: ['src/app.ts'],
       pushed: true,
       reason: null,
     };
     expect(factFor({ hasChanges: false, receipt }).text).toContain('work branch cairn/task-x');
+    const emptyReceipt = {
+      branch: 'cairn/task-empty',
+      headSha: SHA,
+      ahead: 2,
+      files: [],
+      reason: 'no_changes' as const,
+    };
+    expect(factFor({ hasChanges: false, receipt: emptyReceipt }).noChange).toBe(true);
+  });
+
+  test('classifies zero-file receipts vs protected commit_failed and file-list-unavailable receipts', () => {
+    expect(factFor({ hasChanges: false, receipt: null }).noChange).toBe(true);
+    expect(
+      factFor({
+        hasChanges: false,
+        receipt: {
+          branch: 'cairn/task-x',
+          headSha: SHA,
+          ahead: 1,
+          files: [],
+          reason: null,
+        },
+      }).noChange,
+    ).toBe(true);
+    expect(
+      factFor({
+        hasChanges: false,
+        receipt: {
+          branch: 'cairn/task-x',
+          headSha: SHA,
+          ahead: 0,
+          files: [],
+          reason: 'commit_failed',
+          detail: 'auto-commit failed: hook',
+        },
+      }).noChange,
+    ).toBe(true);
+    expect(
+      factFor({
+        hasChanges: false,
+        receipt: {
+          branch: 'cairn/task-x',
+          headSha: SHA,
+          ahead: 1,
+          files: [],
+          reason: 'commit_failed',
+        },
+      }).noChange,
+    ).toBeUndefined();
+    expect(
+      factFor({
+        hasChanges: false,
+        receipt: {
+          branch: 'cairn/task-x',
+          headSha: SHA,
+          ahead: 1,
+          files: [],
+          reason: null,
+          detail: 'file list unavailable: git diff failed',
+        },
+      }).noChange,
+    ).toBeUndefined();
+    expect(
+      factFor({
+        hasChanges: false,
+        receipt: {
+          branch: 'cairn/task-x',
+          headSha: SHA,
+          ahead: 1,
+          files: [],
+          reason: null,
+          detail: 'auto-commit failed: hook',
+        },
+      }).noChange,
+    ).toBeUndefined();
   });
 });

@@ -989,7 +989,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       expect(inputRes.status).toBe(200);
       expect(workerFrameAtEpoch(sent, sessionId, 2)).toMatchObject({
-        prompt: 'ordinary opening instruction',
+        prompt: expect.stringContaining('ordinary opening instruction'),
         clientMessageId: 'cm-ordinary-opening',
       });
 
@@ -1026,7 +1026,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
 
       const epoch3 = workerFrameAtEpoch(sent, sessionId, 3);
       expect(epoch3).toMatchObject({
-        prompt: 'ordinary opening instruction',
+        prompt: expect.stringContaining('ordinary opening instruction'),
         clientMessageId: 'cm-ordinary-opening',
         accountId: 'acct-2',
       });

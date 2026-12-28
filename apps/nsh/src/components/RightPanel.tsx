@@ -1,8 +1,9 @@
+import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../lib/right-tab-keepalive";
 import { MenuButton } from "../ui/menu-button";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
-import { cleanup, colorScheme, effect, lifecycle, platform, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, lifecycle, platform, signal, Text, View } from "nsh";
 import { resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
@@ -30,6 +31,7 @@ import {
 import { deviceName, machineActivity } from "../lib/format";
 import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { t } from "../i18n";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { DevicesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../lib/mobile-device";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
@@ -995,18 +997,25 @@ export function RightToolbar(props: { width: number }) {
                 active={annotating() === id()}
                 disabled={!readySurfaces().includes(id())}
                 accessibilityLabel={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+                tooltip={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+                tooltipPlacement="bottom"
+                tooltipTestID="tooltip-right-annotate"
                 onPress={() => annotating.set(annotating() === id() ? null : id())}
               />
             )}
           </If>
           <If when={runningApp()}>
-            {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} menu={() => appMenu(id())} />}
+            {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} tooltip={t("taskApp.more")} tooltipPlacement="bottom" tooltipTestID="tooltip-right-app-menu" menu={() => appMenu(id())} />}
           </If>
           <If when={rightOpen()}>
             <GlassIconButton
               testID="right-expand-btn"
               icon={rightExpanded() ? "minimize" : "maximize"}
               accessibilityLabel={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+              tooltip={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+              tooltipKeys={SHORTCUTS.toggleRightExpand.keys}
+              tooltipPlacement="bottom"
+              tooltipTestID="tooltip-right-expand"
               onPress={() => toggleRightExpanded()}
             />
           </If>
@@ -1015,6 +1024,10 @@ export function RightToolbar(props: { width: number }) {
             shown={rightSlide.shown}
             testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
             accessibilityLabel={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+            tooltip={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+            tooltipKeys={SHORTCUTS.toggleRightPanel.keys}
+            tooltipPlacement="bottom"
+            tooltipTestID="tooltip-right-toggle"
             onPress={toggleRightPanel}
           />
         </GlassPillGroup>
@@ -1042,11 +1055,19 @@ export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
 
 export function RightPanel() {
   const activeId = () => activeRightTabObj()?.id ?? "";
-  const mountedTabs = () => {
+  let keepAliveOrder: string[] = [];
+  const mountedTabs = computed(() => {
     const active = activeId();
     const visited = visitedRightTabIds();
-    return rightTabs().filter((t) => t.kind === "terminal" || t.id === active || visited.has(t.id));
-  };
+    const tabs = rightTabs();
+    keepAliveOrder = reconcileKeepAliveTabIds(keepAliveOrder, tabs, active || null);
+    const keepAliveSet = new Set(keepAliveOrder);
+    return tabs.filter((t) =>
+      isKeepAliveTabKind(t.kind)
+        ? keepAliveSet.has(t.id) || (t.kind === "terminal" && visited.size === 0)
+        : t.id === active || visited.has(t.id),
+    );
+  });
   return (
     <View
       testID="right-panel"
@@ -1058,7 +1079,7 @@ export function RightPanel() {
           {(tab) => {
             const isActive = () => rightOpen() && activeId() === tab().id;
             return (
-              <View class="flex-1" style={{ display: activeId() === tab().id ? "flex" : "none" }}>
+              <View testID={isKeepAliveTabKind(tab().kind) ? `right-keepalive-${tab().id}` : undefined} class="flex-1" style={{ display: activeId() === tab().id ? "flex" : "none" }}>
                 <RightTabBody tab={tab()} active={isActive()} />
               </View>
             );

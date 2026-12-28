@@ -418,7 +418,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
   });
 
   test('all 24 OAR harnesses run silent MEMORY.md flush BEFORE compaction on both native and handoff routes', async () => {
-    expect(OAR_MANAGED_HARNESSES.length).toBe(24);
+    expect(OAR_MANAGED_HARNESSES.length).toBe(21);
     const s = bootServer({});
     disposables.push(() => s.dispose());
 
