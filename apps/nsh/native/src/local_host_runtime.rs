@@ -396,6 +396,9 @@ mod tests {
             return;
         };
         let stop_path = PathBuf::from(stop_file);
+        if let Some(ready_file) = std::env::var_os("CAIRN_LHR_CHILD_READY") {
+            fs::write(ready_file, b"ready").unwrap();
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         while !stop_path.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(50));
@@ -406,6 +409,7 @@ mod tests {
     struct ChildGuard {
         child: std::process::Child,
         stop_file: PathBuf,
+        ready_file: PathBuf,
     }
 
     #[cfg(windows)]
@@ -415,30 +419,59 @@ mod tests {
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             while std::time::Instant::now() < deadline {
                 if matches!(self.child.try_wait(), Ok(Some(_))) {
+                    let _ = fs::remove_file(&self.ready_file);
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
             let _ = self.child.kill();
             let _ = self.child.wait();
+            let _ = fs::remove_file(&self.ready_file);
         }
     }
 
     #[cfg(windows)]
     fn spawn_holder(exe: &Path, cwd: &Path, tag: &str) -> ChildGuard {
-        let stop_file = cwd.join(format!(".stop-{tag}"));
+        let stop_file = std::env::temp_dir().join(format!(
+            "cairn-lhr-stop-{}-{tag}.flag",
+            std::process::id()
+        ));
+        let ready_file = std::env::temp_dir().join(format!(
+            "cairn-lhr-ready-{}-{tag}.flag",
+            std::process::id()
+        ));
         let _ = fs::remove_file(&stop_file);
+        let _ = fs::remove_file(&ready_file);
         let mut cmd = std::process::Command::new(exe);
-        cmd.args(["--exact", "tests::windows_child_hold_until_stopped"])
+        // Substring filter (no --exact) works both standalone (`tests::...`) and in `cargo test`
+        // (`local_host_runtime::tests::...`).
+        cmd.arg("windows_child_hold_until_stopped")
             .current_dir(cwd)
             .env("CAIRN_LHR_CHILD_STOP", &stop_file)
+            .env("CAIRN_LHR_CHILD_READY", &ready_file)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
         let child = cmd.spawn().expect("spawn holder child");
-        ChildGuard { child, stop_file }
+        let mut guard = ChildGuard {
+            child,
+            stop_file,
+            ready_file,
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !guard.ready_file.is_file() && std::time::Instant::now() < deadline {
+            if let Ok(Some(status)) = guard.child.try_wait() {
+                panic!("holder child exited before ready ({status}); tag={tag}");
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            guard.ready_file.is_file(),
+            "holder child did not report ready within 15s (tag={tag})"
+        );
+        guard
     }
 
     #[cfg(windows)]
@@ -447,6 +480,7 @@ mod tests {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::time::Instant::now() < deadline {
             if matches!(guard.child.try_wait(), Ok(Some(_))) {
+                let _ = fs::remove_file(&guard.ready_file);
                 return;
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -471,7 +505,6 @@ mod tests {
             &bundled.join("server"),
             "legacy",
         );
-        std::thread::sleep(Duration::from_millis(400));
         let probe = install_app.join(".old-local-host-probe");
         let lock_err = fs::rename(&bundled, &probe).unwrap_err();
         assert_eq!(
@@ -494,7 +527,6 @@ mod tests {
             &runtime_dir.join("server"),
             "server",
         );
-        std::thread::sleep(Duration::from_millis(300));
 
         // Simulate NSH's swap_entries: stage the next bundle beside <install>, rename each
         // existing top-level entry to .nsh-updater-old-<pid>-<name>, move staged entries into
