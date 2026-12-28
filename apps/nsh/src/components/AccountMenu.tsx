@@ -28,8 +28,8 @@ export function AccountMenu() {
   };
 
   const run = (fn: () => void) => {
+    open.set(false);
     fn();
-    setTimeout(() => open.set(false), 16);
   };
 
   return (

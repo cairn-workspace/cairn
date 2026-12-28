@@ -66,7 +66,9 @@ test("avatar menu shows unified KeyCaps for Settings and Keyboard Shortcuts and 
   await pause(300);
   await snap(app, "dist/nsh-screenshots/avatar-menu-shortcuts.png");
 
-  await app.press("account-menu-shortcuts");
+  await app.press("account-menu-shortcuts").catch((err) => {
+    if (!String(err).includes("the window is gone")) throw err;
+  });
   await app.waitFor("shortcuts-sheet");
   await app.waitUntil(() => !app.shows("account-menu-popover"));
   await app.waitUntil(() =>
