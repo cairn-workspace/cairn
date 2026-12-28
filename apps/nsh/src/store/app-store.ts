@@ -191,6 +191,7 @@ export {
   noteAppVersion,
   updatedTo,
   updatedMeta,
+  updatedNotesLoading,
   clearUpdatedNotice,
   changelogOpen,
   openChangelogWindow,

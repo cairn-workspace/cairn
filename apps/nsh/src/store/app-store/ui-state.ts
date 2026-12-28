@@ -223,6 +223,7 @@ export interface UpdatedReleaseMeta {
 
 export const updatedTo = signal<string | null>(null);
 export const updatedMeta = signal<UpdatedReleaseMeta | null>(null);
+export const updatedNotesLoading = signal(false);
 export const changelogOpen = signal(false);
 
 export function openChangelogWindow() {
@@ -278,6 +279,7 @@ async function readUpdatedMeta(): Promise<UpdatedReleaseMeta | null> {
 export function clearUpdatedNotice() {
   updatedTo.set(null);
   updatedMeta.set(null);
+  updatedNotesLoading.set(false);
 }
 
 export async function noteAppVersion(version = getAppVersionInfo().version) {
@@ -289,19 +291,28 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
     const matched = meta && meta.version === version ? meta : { version, notes: null };
     updatedMeta.set(matched);
     updatedTo.set(version);
-    if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0 || !nonEmptyNotes(matched.notesZh)) {
-      void fetchReleaseNotesBundleForVersion(configuredUpdaterManifestUrls(), version).then((bundle) => {
-        if (!bundle || updatedTo() !== version) return;
-        const notes = bundle.notes ?? matched.notes ?? null;
-        const notesZh = nonEmptyNotes(bundle.notesZh) ?? nonEmptyNotes(matched.notesZh);
-        const hydrated: UpdatedReleaseMeta = {
-          version,
-          notes,
-          ...(notesZh ? { notesZh } : {}),
-        };
-        saveUpdatedMeta(hydrated);
-        updatedMeta.set(hydrated);
-      });
+    const manifestUrls = configuredUpdaterManifestUrls();
+    if (
+      manifestUrls.length > 0 &&
+      (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0 || !nonEmptyNotes(matched.notesZh))
+    ) {
+      updatedNotesLoading.set(true);
+      void fetchReleaseNotesBundleForVersion(manifestUrls, version)
+        .then((bundle) => {
+          if (!bundle || updatedTo() !== version) return;
+          const notes = bundle.notes ?? matched.notes ?? null;
+          const notesZh = nonEmptyNotes(bundle.notesZh) ?? nonEmptyNotes(matched.notesZh);
+          const hydrated: UpdatedReleaseMeta = {
+            version,
+            notes,
+            ...(notesZh ? { notesZh } : {}),
+          };
+          saveUpdatedMeta(hydrated);
+          updatedMeta.set(hydrated);
+        })
+        .finally(() => {
+          if (updatedTo() === version) updatedNotesLoading.set(false);
+        });
     }
   }
   void Storage.setItem(APP_VERSION_KEY, version).catch(() => {});
@@ -343,6 +354,12 @@ const appUpdate = createAppUpdateController(
         { sources },
       );
       activeUpdateSource = res.source;
+      if (res.update && !nonEmptyNotes(res.update.notesZh)) {
+        const urls = res.source ? [res.source.url, ...configuredUpdaterManifestUrls()] : configuredUpdaterManifestUrls();
+        const bundle = await fetchReleaseNotesBundleForVersion(urls, res.update.version).catch(() => null);
+        const zh = nonEmptyNotes(bundle?.notesZh);
+        if (zh) return { ...res.update, notesZh: zh };
+      }
       return res.update;
     },
     download: async (onProgress, signal) => {
@@ -372,11 +389,26 @@ const appUpdate = createAppUpdateController(
     if (next.phase !== "failed") appUpdateManualFailure.set(false);
     if ((next.phase === "downloading" || next.phase === "ready") && next.version) {
       const notesZh = nonEmptyNotes(next.notesZh);
+      const targetVersion = next.version;
+      const fallbackNotes = next.notes ?? null;
       saveUpdatedMeta({
-        version: next.version,
-        notes: next.notes ?? null,
+        version: targetVersion,
+        notes: fallbackNotes,
         ...(notesZh ? { notesZh } : {}),
       });
+      if (!notesZh) {
+        void fetchReleaseNotesBundleForVersion(configuredUpdaterManifestUrls(), targetVersion)
+          .then((bundle) => {
+            const zh = nonEmptyNotes(bundle?.notesZh);
+            if (!zh) return;
+            saveUpdatedMeta({
+              version: targetVersion,
+              notes: bundle?.notes ?? fallbackNotes,
+              notesZh: zh,
+            });
+          })
+          .catch(() => {});
+      }
     }
     if (next.phase === "failed" && next.version !== null) appUpdateManualFailure.set(true);
     appUpdateState.set(next);
