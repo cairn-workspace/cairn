@@ -52,7 +52,7 @@ flowchart LR
 
 ## 4. Quota Refresh & 3-State UI Contract
 
-- **Paseo-aligned Antigravity manual mode**: Antigravity uses `refresh: "manual"` with no blind 60-minute background polling against Google endpoints. Claude and Codex retain passive OAR stream observation (`session.rawEvents()`) plus TTL/backoff refresh.
+- **Paseo-aligned Antigravity manual mode + passive stream observation**: Antigravity keeps `refresh: "manual"` with zero background HTTP polling against Google endpoints, while passively observing live OAR turn streams (`session.rawEvents()`) alongside Claude and Codex to update cached per-model-group quota snapshots (`remainingFraction`, `resetsAt`, and quota exhaustion notices) in real time without dirtying the prober or clobbering newer observations.
 - **Per-account force refresh**: Manual refresh bypasses TTL, backoff, and `manual` mode, deduplicates per-account while a probe is already in flight (single-flight), and preserves previously cached usage on both 429 and generic probe failures while surfacing the error state.
 - **Shared 3-state UI primitive**: `apps/nsh/src/ui/` exposes `useFallibleAction` / `InlineActionFeedback`, and `apps/nsh/src/components/AccountParts.tsx` provides `AccountQuotaMetaRow` wired identically in `ModelsSection.tsx` and `Sidebar.tsx` so loading, failure, and retry states stay consistent across surfaces.
 
