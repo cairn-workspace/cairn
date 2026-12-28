@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fd352bc3-e255-4c09-8306-d2f776bc12cb",
-  "prevId": "0403b53a-0e23-487e-b70e-4b64e9517297",
+  "id": "6f919f24-0c99-4e2c-87f8-2fc6920bbe8f",
+  "prevId": "34d0a1bd-6e99-42b0-bfe5-59cb2d65d886",
   "tables": {
     "step": {
       "name": "step",
