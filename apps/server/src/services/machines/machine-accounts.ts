@@ -510,8 +510,7 @@ export async function switchOarSessionAccount(
 
   const priorMeta = dispatchDeps.store.readSessionMetadata(row.id);
   const fromAccountId = priorMeta?.accountId?.trim();
-  const hasQuotaWait = sessionHasActiveQuotaWait(ctx, row.id);
-  if (fromAccountId === targetAccountId && !hasQuotaWait) {
+  if (fromAccountId === targetAccountId) {
     return {
       ok: true as const,
       restarted: false,
@@ -520,7 +519,7 @@ export async function switchOarSessionAccount(
   }
 
   if (!(ACTIVE_WORKER_STATUSES as readonly string[]).includes(row.status)) {
-    if (row.status === 'rate_limited' || hasQuotaWait) {
+    if (row.status === 'rate_limited' || sessionHasActiveQuotaWait(ctx, row.id)) {
       clearQuotaWaitOnManualAccountSwitch(ctx, row.id);
       await handoffOarSession(oarHandoffDepsOf(ctx), {
         sessionId: row.id,
