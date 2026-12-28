@@ -55,12 +55,16 @@ export async function computeFeedbackFingerprint(input: {
 
 function cleanSegment(value: unknown, fallback: string): string {
   if (typeof value !== 'string') return fallback;
-  const cleaned = value
+  const normalized = value
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 24);
+    .replace(/[^a-z0-9_-]+/g, '-');
+  // Linear scan instead of /^-+|-+$/g so long hyphen-heavy input cannot trigger polynomial backtracking.
+  let start = 0;
+  let end = normalized.length;
+  while (start < end && normalized.charCodeAt(start) === 45) start += 1;
+  while (end > start && normalized.charCodeAt(end - 1) === 45) end -= 1;
+  const cleaned = normalized.slice(start, Math.min(end, start + 24));
   return cleaned === '' ? fallback : cleaned;
 }
 
