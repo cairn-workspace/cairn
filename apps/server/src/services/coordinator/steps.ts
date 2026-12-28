@@ -53,11 +53,6 @@ export function wakeProvenance(wakeId: string): string {
   return `wake:${wakeId}`;
 }
 
-export function messageProvenance(turnPrompt: string | null): string {
-  if (parseChiefTrigger(turnPrompt) === 'user') return 'user';
-  return turnProvenance(turnPrompt) ?? 'wake';
-}
-
 export function enqueueChiefStep(
   deps: ChiefDeps,
   threadId: string,

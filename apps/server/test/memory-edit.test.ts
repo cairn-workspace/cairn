@@ -11,12 +11,9 @@ import {
   project,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { submitChiefMessage } from '../src/services/coordinator/messages.js';
 import { refuseRestrictedTurnTool } from '../src/services/coordinator/report-turn.js';
-import {
-  listChiefThreads,
-  retryFailedChiefTurns,
-  submitChiefMessage,
-} from '../src/services/coordinator/service.js';
+import { listChiefThreads, retryFailedChiefTurns } from '../src/services/coordinator/service.js';
 import { memoryDocumentVersion } from '../src/services/memory/memory.js';
 import { executeMemoryDocumentTool } from '../src/services/memory/memory-documents.js';
 import {

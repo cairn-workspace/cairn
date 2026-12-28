@@ -2,7 +2,10 @@ import { parseWorkerHandBack } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { handBackInstruction, WORKER_HAND_BACK_INSTRUCTIONS } from '../src/prompts/worker.js';
 import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
-import { handBackProvenance, isHandBackPrompt } from '../src/services/oar/turn-provenance.js';
+import {
+  HAND_BACK_PROVENANCE_PREFIX,
+  isHandBackPrompt,
+} from '../src/services/oar/turn-provenance.js';
 import { parseWorkerNeedsOwner } from '../src/services/oar/worker-hand-back.js';
 import { bootServer } from './helpers.js';
 
@@ -125,9 +128,9 @@ describe('worker hand-back', () => {
   });
 
   test('hand-back wakes carry their own provenance so their reply is shown', () => {
-    expect(isHandBackPrompt(`[wake:wake] provenance=${handBackProvenance('todo-1')}\nx`)).toBe(
-      true,
-    );
+    expect(
+      isHandBackPrompt(`[wake:wake] provenance=${`${HAND_BACK_PROVENANCE_PREFIX}todo-1`}\nx`),
+    ).toBe(true);
     expect(isHandBackPrompt('[wake:wake] provenance=todo:todo-1\nx')).toBe(false);
   });
 });

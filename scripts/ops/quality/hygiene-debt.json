@@ -13,10 +13,6 @@
     "apps/server/src/services/coordinator/agent-settings-control-plane.ts": [
       "resolveCoordinatorRuntimeIdentity"
     ],
-    "apps/server/src/services/coordinator/answer-delivery.ts": [
-      "receivesAnswers",
-      "undeliveredAnswers"
-    ],
     "apps/server/src/services/coordinator/coordinator-context.ts": [
       "DEFAULT_CONTEXT_WINDOW",
       "contextWindowOf",
@@ -38,14 +34,10 @@
       "stoppedCoordinatorTurns",
       "traceDeliveredSteer"
     ],
-    "apps/server/src/services/coordinator/coordinator-relay-responsiveness.ts": [
-      "clearRelayResponsivenessMany"
-    ],
     "apps/server/src/services/coordinator/coordinator-steps.ts": [
       "inOwnerLanguage",
       "recordReusedInstructions"
     ],
-    "apps/server/src/services/coordinator/coordinator-store.ts": ["chiefMessageStored"],
     "apps/server/src/services/coordinator/coordinator-turn-capture.ts": [
       "captureCoordinatorClaim",
       "capturePreCallWorld",
@@ -63,36 +55,6 @@
     ],
     "apps/server/src/services/coordinator/holding-updates.ts": ["clearSmartPresenceAndHolding"],
     "apps/server/src/services/coordinator/info-handoff.ts": ["storeInfoReport"],
-    "apps/server/src/services/coordinator/oar-coordinator-mcp-dispatch.ts": [
-      "supersedePriorFailedTodos"
-    ],
-    "apps/server/src/services/coordinator/service.ts": [
-      "COORDINATOR_THREAD_TITLE",
-      "buildThreadHandoffMemo",
-      "chiefMessageStored",
-      "chiefToolDefHashes",
-      "clearChiefWake",
-      "coordinatorRecordOf",
-      "creatingThreadIdOf",
-      "enqueueWorkerHandBackWake",
-      "messageProvenance",
-      "setChiefWake",
-      "submitChiefMessage",
-      "taskLink",
-      "toChiefThreadRecord",
-      "turnErrorOf",
-      "turnErrorRecordOf",
-      "upsertChiefMessage",
-      "wakeFacts",
-      "wakeProvenance",
-      "watchProvenance"
-    ],
-    "apps/server/src/services/coordinator/steps.ts": ["messageProvenance"],
-    "apps/server/src/services/coordinator/wakes.ts": [
-      "clearChiefWake",
-      "enqueueWorkerHandBackWake",
-      "setChiefWake"
-    ],
     "apps/server/src/services/integrations/github-connection.ts": [
       "githubTokenOrNull",
       "openGithubToken"

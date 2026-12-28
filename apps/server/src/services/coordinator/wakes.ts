@@ -13,7 +13,6 @@ import { build, chief, chiefMessage, message, project, schedule, todo } from '..
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import { enqueueCoalescedWorkerWake } from '../oar/oar-worker-wake-coalesce.js';
-import { handBackProvenance } from '../oar/turn-provenance.js';
 import { researchProjectId } from '../projects/projects.js';
 import { ensureAutomationChiefThread } from '../schedules/automation-conversation.js';
 import { scheduleFireStatePatch } from '../schedules/wake-tools.js';
@@ -338,26 +337,6 @@ function ownershipWakeThread(deps: ChiefDeps, todoRecord: TodoRecord): string {
   return coordinatorThreadRow(deps, ensureChief(deps, todoRecord.teamId)).id;
 }
 
-export function enqueueWorkerHandBackWake(
-  deps: ChiefDeps,
-  row: { id: string },
-  detail: { reason: string; followUp?: string },
-): string | null {
-  const record = getTodo(deps, row.id);
-  if (record === null) return null;
-  const threadId = ownershipWakeThread(deps, record);
-  const parts = [detail.reason];
-  if (detail.followUp) parts.push(`followUp: ${detail.followUp}`);
-  return enqueueChiefStep(deps, threadId, {
-    prompt: wakeFacts('hand_back', record, parts.filter(Boolean).join('; ')),
-    trigger: 'wake',
-    provenance: handBackProvenance(record.id),
-    ownerMessageIds: [],
-    turnOrigin: 'woken',
-    scopeProjectId: record.projectId,
-  });
-}
-
 export function enqueueOwnershipWake(
   deps: ChiefDeps,
   row: { id: string },
@@ -524,36 +503,6 @@ export function scheduleChiefThreadTurn(
     wakeCoordinator(outcome.threadId);
   }
   return outcome.kind;
-}
-
-export function setChiefWake(
-  deps: ChiefDeps,
-  teamId: string,
-  input: { at: number; note?: string; todoId?: string; threadId: string },
-): Record<string, unknown> {
-  const chiefRow = ensureChief(deps, teamId);
-  const wake = {
-    id: newRecordId(),
-    at: input.at,
-    note: input.note ?? null,
-    todoId: input.todoId ?? null,
-    threadId: input.threadId,
-    createdAt: nowMs(),
-  };
-  deps.db
-    .update(chief)
-    .set({ wakes: [...chiefRow.wakes, wake] })
-    .where(eq(chief.id, chiefRow.id))
-    .run();
-  return wake;
-}
-
-export function clearChiefWake(deps: ChiefDeps, teamId: string, wakeId: string): boolean {
-  const chiefRow = ensureChief(deps, teamId);
-  const next = chiefRow.wakes.filter((w) => w.id !== wakeId);
-  if (next.length === chiefRow.wakes.length) return false;
-  deps.db.update(chief).set({ wakes: next }).where(eq(chief.id, chiefRow.id)).run();
-  return true;
 }
 
 export function fireDueChiefWakes(deps: ChiefDeps, now: number): void {

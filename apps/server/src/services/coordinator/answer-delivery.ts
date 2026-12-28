@@ -1,11 +1,4 @@
-import {
-  type AskUserAnswer,
-  formatAskUserAnswerText,
-  isBuildStepKind,
-  type SteerAnswer,
-  type StepKind,
-  type TaskDecision,
-} from '@cairn/shared';
+import type { AskUserAnswer, TaskDecision } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -14,10 +7,6 @@ import {
   type WorkerQuestionRow,
   workerQuestionRows,
 } from '../oar/worker-question-store.js';
-
-export function receivesAnswers(kind: StepKind): boolean {
-  return kind === 'plan' || isBuildStepKind(kind);
-}
 
 function rowOf(db: Db, buildId: string, requestId: string): WorkerQuestionRow | null {
   return workerQuestionRows(db, buildId).find((row) => row.id === requestId) ?? null;
@@ -51,20 +40,4 @@ export function recordAnswer(
     row.createdAt,
   );
   return true;
-}
-
-function answerText(answers: readonly AskUserAnswer[] | null): string {
-  const texts = (answers ?? []).map((answer) => formatAskUserAnswerText(answer, ', '));
-  return [...new Set(texts)].join('\n');
-}
-
-export function undeliveredAnswers(db: Db, buildId: string): SteerAnswer[] {
-  return workerQuestionRows(db, buildId)
-    .filter((row) => row.content.status === 'answered' && row.content.deliveredAt === null)
-    .sort(
-      (a, b) =>
-        (a.content.answeredAt ?? a.createdAt) - (b.content.answeredAt ?? b.createdAt) ||
-        a.createdAt - b.createdAt,
-    )
-    .map((row) => ({ requestId: row.id, text: answerText(row.content.answers) }));
 }
