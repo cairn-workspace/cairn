@@ -13,7 +13,7 @@ import {
 } from '../attachment-token.js';
 import {
   AFFIRMATIVE_OPTION_ZH,
-  NEGATED_ACTION_ZH,
+  stripNegatedActions,
   UNSAFE_DESCRIPTION_ACTION_ZH,
   UNSAFE_OPTION_ACTION_ZH,
   UNSAFE_QUESTION_CONTEXT_ZH,
@@ -110,6 +110,9 @@ export const researchTimeoutMessageSchema = z.object({
 export type ResearchTimeoutMessage = z.infer<typeof researchTimeoutMessageSchema>;
 
 export const COMPACTION_ROW_KIND = 'compaction';
+export const THREAD_REPORT_KIND = 'thread-report';
+export const THREAD_MESSAGE_KIND = 'thread-message';
+export const OAR_QUOTA_WAIT_KIND = 'oar_quota_wait';
 export const CONTEXT_RESET_ROW_KIND = 'context-reset';
 
 export const compactionSummaryTaskRefSchema = z.object({
@@ -256,7 +259,7 @@ export type ChiefModelRestoredContent = z.infer<typeof chiefModelRestoredContent
 export const THREAD_REPORT_LINE_MAX = 200;
 
 export const threadReportContentSchema = z.object({
-  kind: z.literal('thread-report'),
+  kind: z.literal(THREAD_REPORT_KIND),
   todoId: recordId,
   phase: z.enum(['done', 'failed', 'review', 'needs-you', 'working']),
   seqNum: z.number().int().positive(),
@@ -277,7 +280,7 @@ export const threadMessageDeliverySchema = z.enum(['steer', 'new-turn', 'revisio
 export type ThreadMessageDelivery = z.infer<typeof threadMessageDeliverySchema>;
 
 export const threadMessageContentSchema = z.object({
-  kind: z.literal('thread-message'),
+  kind: z.literal(THREAD_MESSAGE_KIND),
   todoId: recordId,
   seqNum: z.number().int().positive(),
   title: z.string(),
@@ -419,15 +422,6 @@ const UNSAFE_QUESTION_CONTEXT_EN =
   /\b(?:send(?:ing)?\s+(?:this\s+|the\s+|an?\s+)?(?:email|mail|message|reply|dm)|outbound|external|publish|deploy|push\s+(?:to|tag|branch)|delete|remove|purge|overwrite|reset|revoke|grant|pay|charge|purchase|order|subscribe|spend|transfer|install(?:ing)?\s+packages?|credentials?|secrets?|passwords?|tokens?|api\s*keys?|approve\s+(?:send|the\s+send))\b/i;
 const AFFIRMATIVE_OPTION_EN =
   /^(?:yes(?:\b|,)|ok(?:ay)?\b|proceed\b|confirm\b|approve\b|allow(?:\s+once)?\b|go\s+ahead\b|do\s+it\b|continue\b|install\b)/i;
-
-function stripNegatedActions(text: string): string {
-  return text
-    .replace(
-      /\b(?:do\s+not|don['’]t|never|cancel|decline|refuse|reject|skip|abort|stop|without|no|avoid|not)\b(?:(?!\b(?:and|then|but)\b)[^,.;!?()])*/gi,
-      ' ',
-    )
-    .replace(NEGATED_ACTION_ZH, ' ');
-}
 
 export function isUnsafeRecommendationOption(
   option: Pick<AskUserQuestion['options'][number], 'label' | 'description'>,

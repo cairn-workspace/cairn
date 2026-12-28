@@ -10,6 +10,8 @@ import { asc, eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { chiefMessage } from '../src/db/schema.js';
 import { SUGGESTED_REPLIES_PROMPT } from '../src/prompts/coordinator.js';
+import { storeQuickReplies } from '../src/services/coordinator/coordinator-quick-replies.js';
+import { repliesInOwnerLanguage } from '../src/services/coordinator/coordinator-steps.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
@@ -248,6 +250,53 @@ describe('suggested replies at the end of a Coordinator answer', () => {
       },
     ];
     expect(liveQuickReplies(extraRows, { running: false })).toEqual(['就用方案一', '先列出风险']);
+  });
+
+  test('storeQuickReplies honors minCreatedAt so steered turns sort quick replies after bumped reply rows', () => {
+    const bumpedAt = Date.now() + 60_000;
+    const saved = storeQuickReplies({ db: H.s.db }, H.threadId, 'step-steer-ts', ['继续'], {
+      minCreatedAt: bumpedAt,
+    });
+    expect(saved).toEqual(['继续']);
+    const row = H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, 'quick-replies-step-steer-ts'))
+      .get();
+    expect(row?.createdAt).toBeGreaterThanOrEqual(bumpedAt);
+  });
+
+  test('repliesInOwnerLanguage keeps Chinese replies for mixed-language technical messages and short English follow-ups', () => {
+    const now = Date.now();
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'u-mixed-1',
+        threadId: H.threadId,
+        role: 'user',
+        origin: 'user',
+        content: '看一下 PR #7848 的 CI status 和 vitest-light failure log 详情',
+        createdAt: now,
+      })
+      .run();
+    expect(repliesInOwnerLanguage(H.s.db, H.threadId, ['继续排查', 'Run tests'])).toEqual([
+      '继续排查',
+    ]);
+
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'u-short-en-2',
+        threadId: H.threadId,
+        role: 'user',
+        origin: 'user',
+        content: 'ok',
+        createdAt: now + 1000,
+      })
+      .run();
+    expect(repliesInOwnerLanguage(H.s.db, H.threadId, ['继续排查', 'Run tests'])).toEqual([
+      '继续排查',
+    ]);
   });
 
   test('logs a structured warning when all suggested replies are dropped by filtering', async () => {
