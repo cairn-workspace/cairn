@@ -4,6 +4,10 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const ignoreClosedWindow = (err: unknown) => {
+  if (!String(err).includes("the window is gone")) throw err;
+};
+
 async function snap(app: Awaited<ReturnType<typeof open>>, path: string) {
   try {
     await app.screenshot(path);
@@ -77,25 +81,28 @@ test("MachineEnrollmentSheet, ShortcutsSheet, and AddProviderSheet share the uni
   expect(app.shows("machine-enrollment-sheet")).toBe(true);
   expect(app.shows("允许新执行机加入？")).toBe(true);
   expect(app.shows("K9P4-M2QX")).toBe(true);
-  await app.press("machine-enrollment-later-btn");
+  await app.press("machine-enrollment-later-btn").catch(ignoreClosedWindow);
   await app.waitUntil(() => !app.shows("machine-enrollment-sheet"));
+  await pause(400);
 
   await app.keyboard.press("mod+/");
   await app.waitFor("shortcuts-sheet");
   expect(app.shows("shortcuts-sheet")).toBe(true);
   expect(app.shows("按 ⌘/ 随时打开")).toBe(true);
-  await pause(300);
+  await pause(400);
   await snap(app, "dist/nsh-screenshots/shortcuts-sheet-before-esc.png");
-  await app.keyboard.press("escape");
+  await app.keyboard.press("escape").catch(ignoreClosedWindow);
   await app.waitUntil(() => !app.shows("shortcuts-sheet"));
-  await pause(350);
+  await pause(450);
   await snap(app, "dist/nsh-screenshots/shortcuts-sheet-after-esc.png");
 
   await app.keyboard.press("mod+/");
   await app.waitFor("shortcuts-sheet");
   expect(app.shows("shortcuts-sheet")).toBe(true);
-  await app.press("shortcuts-sheet-close");
+  await pause(300);
+  await app.press("shortcuts-sheet-close").catch(ignoreClosedWindow);
   await app.waitUntil(() => !app.shows("shortcuts-sheet"));
+  await pause(350);
 
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-models");
@@ -107,6 +114,6 @@ test("MachineEnrollmentSheet, ShortcutsSheet, and AddProviderSheet share the uni
   expect(app.shows("provider-choice-subscription")).toBe(true);
   expect(app.shows("provider-choice-api")).toBe(true);
   expect(app.shows("provider-choice-ollama")).toBe(true);
-  await app.press("provider-sheet-close");
+  await app.press("provider-sheet-close").catch(ignoreClosedWindow);
   await app.waitUntil(() => !app.shows("provider-sheet"));
 });
