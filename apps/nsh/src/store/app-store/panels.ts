@@ -13,7 +13,7 @@ import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -458,7 +458,10 @@ export async function openAttachment(item: Attachment, among: readonly Attachmen
   mediaViewer.set({ items, index: Math.max(0, items.findIndex((i) => i.attachmentId === item.attachmentId)) });
 }
 
+const MARKDOWN_PANEL_MIN_WIDTH = 480;
+
 function openOutputPreview(item: OutputPreviewItem, index?: number) {
+  const needsWideMarkdown = !isPhone && item.markdown !== undefined && rightWidth() < MARKDOWN_PANEL_MIN_WIDTH;
   const existing = rightTabs().find((t) => t.kind === "output-preview" && t.outputItem?.id === item.id);
   if (existing) {
     batch(() => {
@@ -469,12 +472,16 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
       ) {
         replaceOutputPreview(existing.id, item);
       }
+      if (needsWideMarkdown) rightWidth.set(MARKDOWN_PANEL_MIN_WIDTH);
       activeRightTabId.set(existing.id);
       rightOpen.set(true);
     });
     return;
   }
-  insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
+  batch(() => {
+    if (needsWideMarkdown) rightWidth.set(MARKDOWN_PANEL_MIN_WIDTH);
+    insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
+  });
 }
 
 export function openTaskApp(todoId: string, index?: number) {

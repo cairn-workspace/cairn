@@ -123,6 +123,10 @@ function createFixture(card: Record<string, unknown>, extraMessages: Record<stri
       status: 200,
       body: "plain text line 1\nplain text line 2",
     },
+    "GET *api/oar/sessions?kind=*": {
+      status: 200,
+      body: { sessions: [] },
+    },
     "GET *api/oar/sessions/oar-sess-1/records*": {
       status: 200,
       body: {
@@ -220,9 +224,12 @@ test("dual-view task card attributes the task in main view, opens TaskThreadTab,
   await snap(app, "after-main-card");
   await recordAudit("Main Coordinator View", "Attributed task QuestionPanel", "question-open-task", "visible", "PASS: shows task title and Open task button");
 
-  // Open the Markdown attachment in RightPanel and verify native MarkdownBody preview
+  // Open the Markdown attachment in RightPanel and verify native MarkdownBody preview & comfortable width
   await app.press("reply-file-att-plan-md");
   await app.waitFor("markdown-preview-pane");
+  await app.wait(300);
+  const mdWidth = app.layout("markdown-preview-pane")?.width ?? 0;
+  expect(mdWidth >= 475).toBe(true);
   expect(app.shows("markdown-preview-body")).toBe(true);
   expect(app.shows("markdown-preview-copy")).toBe(true);
   expect(app.shows("outputs-webview-container")).toBe(false);

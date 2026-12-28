@@ -1,4 +1,5 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
+import type { TextViewStyles } from "nsh/base";
 import { t } from "../i18n";
 import { isPhone } from "../lib/phone";
 import { CopyButton } from "../ui/copy-button";
@@ -8,11 +9,27 @@ import { READING } from "../ui/surface-tokens";
 import { TopBarScroll } from "../ui/top-bar";
 import { MEASURE } from "../ui/typography-tokens";
 
+const NARROW_PANE_PX = 460;
+
+const NARROW_MARKDOWN_STYLES: TextViewStyles = {
+  tableCell: { fontSize: 12, lineHeight: 17, paddingHorizontal: 8, paddingVertical: 6 },
+  tableHeaderCell: { fontSize: 12, lineHeight: 17, paddingHorizontal: 8, paddingVertical: 6, fontWeight: "600" },
+  codeBlockCode: { fontSize: 12, lineHeight: 18 },
+};
+
 export function MarkdownPreviewPane(props: { title: string; markdown: string }) {
+  const paneWidth = signal(0);
+  const narrow = () => isPhone || (paneWidth() > 0 && paneWidth() < NARROW_PANE_PX);
   const empty = () => props.markdown.trim().length === 0;
   return (
-    <View testID="markdown-preview-pane" class="flex-1">
-      <TopBarScroll surface="panel" contentClass={isPhone ? "grow px-4 py-4 gap-3" : "grow px-6 py-5 gap-4"}>
+    <View
+      testID="markdown-preview-pane"
+      class="flex-1"
+      onLayout={(e) => {
+        if (e.bounds.size.width > 0) paneWidth.set(e.bounds.size.width);
+      }}
+    >
+      <TopBarScroll surface="panel" contentClass={narrow() ? "grow px-4 py-4 gap-3" : "grow px-6 py-5 gap-4"}>
         <View class={`w-full self-center ${MEASURE.conversation} gap-3`}>
           <View class="flex-row items-center justify-between gap-2 border-b-[0.5px] border-border pb-2.5">
             <Text
@@ -39,6 +56,8 @@ export function MarkdownPreviewPane(props: { title: string; markdown: string }) 
             <MarkdownBody
               testID="markdown-preview-body"
               markdown={props.markdown}
+              compact={narrow()}
+              styles={narrow() ? NARROW_MARKDOWN_STYLES : undefined}
               class={READING}
             />
           </If>
