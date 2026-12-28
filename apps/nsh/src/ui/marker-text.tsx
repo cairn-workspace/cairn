@@ -1,5 +1,6 @@
 import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, createMotion, Easing, effect, reduceMotion, signal, Text, type TextLayoutLine, token, untracked, View } from "nsh";
 import { STROKE_BLEED, type StrokeBox, strokeBoxes, strokeShape } from "../lib/marker-stroke";
+import { panelResizing } from "../lib/panel-drag-collapse";
 import { TEXT_SELECTION_CLASS, textSelectionStyle } from "./surface-tokens";
 
 export interface MarkerRun {
@@ -14,6 +15,10 @@ const DRAW_AFTER_MS = 200;
 const DRAW_PX_PER_MS = 1.1;
 const FADE_MS = 320;
 const PEN = Easing.bezier(0.35, 0.1, 0.25, 1);
+
+export function strokeKey(index: number, scheme: string): string {
+  return `${index}:${scheme}`;
+}
 
 function paint(cx: CanvasRenderingContext2D, box: StrokeBox, seed: number, ink: string) {
   const { top, end, bottom, start } = strokeShape(box.width, box.height, seed);
@@ -37,9 +42,9 @@ function paint(cx: CanvasRenderingContext2D, box: StrokeBox, seed: number, ink: 
   cx.fill();
 }
 
-function Stroke(props: { box: StrokeBox; seed: number; after: number }) {
+function Stroke(props: { box: StrokeBox; seed: number; after: number; instant: boolean }) {
   const width = () => props.box.width + STROKE_BLEED * 2;
-  const still = untracked(() => reduceMotion());
+  const still = untracked(() => reduceMotion() || props.instant);
   const away = untracked(width);
   const cover = createMotion({ initial: { translateX: still ? 0 : -away } });
   const hold = createMotion({ initial: { translateX: still ? 0 : away } });
@@ -76,7 +81,23 @@ export function MarkerText(props: { runs: MarkerRun[]; on: boolean; class: strin
   const tail = signal<TextLayoutLine[]>([]);
   const start = () => props.runs.findIndex((run) => run.marked);
   const end = () => props.runs.findLastIndex((run) => run.marked) + 1;
-  const boxes = computed(() => (tail().length === 0 || (start() > 0 && head().length === 0) ? [] : strokeBoxes(all(), start() > 0 ? head() : [], tail())));
+  const liveBoxes = computed(() => (tail().length === 0 || (start() > 0 && head().length === 0) ? [] : strokeBoxes(all(), start() > 0 ? head() : [], tail())));
+  const frozenBoxes = signal<StrokeBox[] | null>(null);
+  let hasEntered = false;
+  effect(() => {
+    const resizing = panelResizing();
+    if (resizing) {
+      if (untracked(frozenBoxes) === null) frozenBoxes.set(untracked(liveBoxes));
+      return;
+    }
+    if (untracked(frozenBoxes) !== null) frozenBoxes.set(null);
+    if (liveBoxes().length > 0 && !hasEntered) {
+      queueMicrotask(() => {
+        hasEntered = true;
+      });
+    }
+  });
+  const boxes = () => frozenBoxes() ?? liveBoxes();
   const began = untracked(() => props.on);
   const shown = signal(began);
   let shownFor = began;
@@ -100,8 +121,8 @@ export function MarkerText(props: { runs: MarkerRun[]; on: boolean; class: strin
           <Text class={props.class} style={{ position: "absolute", left: 0, right: 0, top: 0 }} onTextLayout={(e) => tail.set(e.lines)}><Runs runs={props.runs.slice(0, end())} /></Text>
         </View>
         <View testID="marker" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, pointerEvents: "none", opacity: ink.opacity }}>
-          <Each of={boxes()} key={(box, index) => `${index}:${Math.round(box.x)}:${Math.round(box.width)}:${colorScheme()}`}>
-            {(box, index) => <Stroke box={box()} seed={index() + 1} after={before(index())} />}
+          <Each of={boxes()} key={(_box, index) => strokeKey(index, colorScheme())}>
+            {(box, index) => <Stroke box={box()} seed={index() + 1} after={before(index())} instant={hasEntered} />}
           </Each>
         </View>
       </If>

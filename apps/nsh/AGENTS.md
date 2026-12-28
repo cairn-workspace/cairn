@@ -28,6 +28,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Async lists (`src/lib/async-list-state.ts`): `SkeletonRows`/`LoadingLine` while loading, empty only once settled. Cached bootstrap shows `StartPage`/`暂无项目` (`StartupAndModelsSync.test.tsx`).
 - `isUnconnectedVendorSource`/`isNonRunnableModelSource` (`src/lib/accounts.ts`) gate model lists/choice on `runnable`.
 - Sidebar and right panel animate only via `src/ui/panel-slide.ts` (200 ms, Raycast Agents curves); edge controls move as its `rider`. Never call `animateLayout()` for panel toggles.
+- During active sidebar/right-panel drag resize (`panelResizing()` in `src/lib/panel-drag-collapse.ts`), freeze entrance animations and coalesce `MarkerText` / `<Canvas>` redraws so highlights stay persistent without replaying or redraw-storming; dragging either panel past `minSize` applies damped resistance and auto-collapses past the threshold while preserving the last expanded width.
 - Buttons inside a toolbar capsule are `TOOLBAR_BUTTON` (28 pt in a 36 pt capsule): 4 pt on every side, no gap.
 - A form's `PopUpButton` is as wide as its value, at the right edge; the row's hint explains the value.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
