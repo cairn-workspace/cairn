@@ -12,7 +12,6 @@ export {
   upsertChiefMessage,
   watchProvenance,
 } from './coordinator-store.js';
-export { CHIEF_ABANDONED_STEP_MS } from './coordinator-turns.js';
 export {
   coordinatorRecordOf,
   extractText,

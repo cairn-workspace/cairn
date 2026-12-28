@@ -6,7 +6,7 @@ import {
   listMemoryEntries,
   saveMemoryEntry,
 } from '../src/services/memory/memory.js';
-import { projectTurnContext } from '../src/services/projects/project-instructions.js';
+import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -195,19 +195,19 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
       threadId: 'chief-1',
     });
     expect(
-      projectTurnContext(s.db, {
+      projectTurnContextTraced(s.db, {
         teamId: s.team.id,
         agentId: 'planner',
         projectId: 'proj-1',
-      }),
+      })?.text ?? null,
     ).not.toContain('project scratch');
     expect(
-      projectTurnContext(s.db, {
+      projectTurnContextTraced(s.db, {
         teamId: s.team.id,
         agentId: 'planner',
         projectId: 'proj-1',
         threadId: 'chief-1',
-      }),
+      })?.text ?? null,
     ).toContain('project scratch');
   });
 
