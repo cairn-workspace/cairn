@@ -11,7 +11,7 @@ import type {
 } from "../api/types";
 import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
-import { accountQuotaStatusTagKey, quotaLines, showQuotaSyncingPlaceholder } from "../lib/accounts";
+import { accountQuotaStatusTagKey, QUOTA_BODY_SIDEBAR_HEIGHT_PX } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   activeTaskTodo,
@@ -75,7 +75,7 @@ import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
-import { AccountStatusTag, addAccount, QuotaRow, QuotaSyncingBlock } from "./AccountParts";
+import { AccountQuotaBodyContent, AccountStatusTag, addAccount } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
@@ -406,7 +406,6 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                             {(acc) => {
                               const isCurrent = () => slot()?.activeAccountId === acc().id;
                               const statusTagKey = () => accountQuotaStatusTagKey(acc());
-                              const showSyncing = () => showQuotaSyncingPlaceholder(acc(), true);
                               return (
                                 <View class="gap-1">
                                   <Button
@@ -451,16 +450,20 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                       <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
-                                  <If when={quotaLines(acc()).length > 0 || showSyncing()}>
-                                    <View testID={`sidebar-account-quota-${acc().id}`} class="px-2">
-                                      <Each of={quotaLines(acc())} key={(q) => q.id}>
-                                        {(q) => <QuotaRow line={q()} />}
-                                      </Each>
-                                      <If when={showSyncing()}>
-                                        <QuotaSyncingBlock accountId={acc().id} />
-                                      </If>
-                                    </View>
-                                  </If>
+                                  <View
+                                    testID={`sidebar-account-quota-${acc().id}`}
+                                    class="px-2"
+                                    style={{ height: QUOTA_BODY_SIDEBAR_HEIGHT_PX }}
+                                  >
+                                    <AccountQuotaBodyContent
+                                      account={acc()}
+                                      accountId={acc().id}
+                                      vendor={vendor()}
+                                      hostId={m().id}
+                                      hostName={deviceName(m())}
+                                      barWidth={64}
+                                    />
+                                  </View>
                                 </View>
                               );
                             }}

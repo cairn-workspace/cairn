@@ -17,8 +17,7 @@ import {
   connectedAccountsOnHosts,
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
-  quotaLines,
-  showQuotaSyncingPlaceholder,
+  QUOTA_BODY_MODELS_HEIGHT_PX,
   sourceOfVendor,
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
@@ -63,7 +62,15 @@ import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { AccountStatusTag, accountDisplayHosts, DetectedAccountImportRow, hostTitle, QuotaRow, QuotaSyncingBlock, removeAccount, signInItems } from "./AccountParts";
+import {
+  AccountQuotaBodyContent,
+  AccountStatusTag,
+  accountDisplayHosts,
+  DetectedAccountImportRow,
+  hostTitle,
+  removeAccount,
+  signInItems,
+} from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -286,9 +293,7 @@ function AccountRow(props: {
   onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
   const info = () => accountDisplay(props.account, props.vendor);
-  const quotas = () => quotaLines(props.account);
   const statusTagKey = () => accountQuotaStatusTagKey(props.account);
-  const showSyncing = () => showQuotaSyncingPlaceholder(props.account, info().supportsQuota);
   return (
     <ReorderableRow
       group={`account-order:${props.host.id}:${props.vendor}`}
@@ -333,11 +338,6 @@ function AccountRow(props: {
               </Text>
             </If>
           </View>
-          <If when={!info().supportsQuota && quotas().length === 0}>
-            <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {t("models.quotaUnsupported")}
-            </Text>
-          </If>
         </View>
         <If when={statusTagKey()}>
           {(key) => <AccountStatusTag testID={`account-status-tag-${props.account.id}`} label={t(key())} />}
@@ -390,16 +390,22 @@ function AccountRow(props: {
           ]}
         />
       </View>
-      <If when={quotas().length > 0 || showSyncing()}>
-        <View testID={`account-quota-body-${props.account.id}`} class="flex-col gap-1">
-          <Each of={quotas()} key={(q) => q.id}>
-            {(q) => <QuotaRow line={q()} barWidth={72} />}
-          </Each>
-          <If when={showSyncing()}>
-            <QuotaSyncingBlock accountId={props.account.id} barWidth={72} gapClass="gap-1" />
-          </If>
-        </View>
-      </If>
+      <View
+        testID={`account-quota-body-${props.account.id}`}
+        class="flex-col"
+        style={{ height: QUOTA_BODY_MODELS_HEIGHT_PX }}
+      >
+        <AccountQuotaBodyContent
+          account={props.account}
+          accountId={props.account.id}
+          vendor={props.vendor}
+          hostId={props.host.id}
+          hostName={hostTitle(props.host)}
+          supportsQuota={info().supportsQuota}
+          barWidth={72}
+          gapClass="gap-1"
+        />
+      </View>
       <LimitResetRow host={props.host} vendor={props.vendor} account={props.account} name={info().primary} />
     </ReorderableRow>
   );

@@ -45,6 +45,7 @@ export const zhCNAccounts = {
   "accountParts.remove": "移除",
   "accountParts.quotaLeft": "{left}%",
   "accountParts.quotaSyncing": "同步额度中…",
+  "accountParts.quotaReauthHint": "重新登录后自动同步剩余额度",
 
   "models.unselected": "未选择",
   "models.defaultConflict": "别处刚改过默认模型，已显示最新的，请再选一次",

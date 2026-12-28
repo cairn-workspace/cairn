@@ -224,6 +224,74 @@ export function accountQuotaStatusTagKey(account: MachineAccountEntry, now: numb
   return null;
 }
 
+// Single numeric source of truth for the fixed-height quota slot in both UI surfaces.
+// Card slot = 2 rows + 1 inner gap = 40px; sidebar slot = 2 rows (no inner gap) = 36px.
+export const QUOTA_ROW_HEIGHT_PX = 18;
+export const QUOTA_STACK_GAP_PX = 4;
+export const QUOTA_BODY_MODELS_HEIGHT_PX = 2 * QUOTA_ROW_HEIGHT_PX + QUOTA_STACK_GAP_PX;
+export const QUOTA_BODY_SIDEBAR_HEIGHT_PX = 2 * QUOTA_ROW_HEIGHT_PX;
+
+export type AccountQuotaSlot =
+  | { kind: "line"; line: QuotaLine }
+  | { kind: "placeholder" };
+
+export type AccountQuotaBodyModel =
+  | { kind: "unsupported" }
+  | { kind: "syncing" }
+  | { kind: "auth" }
+  | {
+      kind: "rows";
+      slot0: AccountQuotaSlot;
+      slot1: AccountQuotaSlot;
+      allLines: readonly QuotaLine[];
+    };
+
+/**
+ * Pure, mutually exclusive view-model for the fixed-height quota slot shared by
+ * Models settings and the sidebar drill-down. Invariants:
+ * - `rows`: exactly two fixed-height slots (`slot0`/`slot1`) plus `allLines` for hover breakdown.
+ *   A short window (5h) owns row 0 when present; weekly stays in row 1 so an expiring 5h window
+ *   leaves a spacer in row 0 instead of shifting "weekly" up or dropping body height.
+ * - `auth`: auth-trouble state with no visible non-expired windows; renders a static re-login
+ *   affordance in the same fixed box (never a spinner that fakes probing).
+ * - `syncing`: non-auth account without visible windows (never checked, unknown, or all cached
+ *   windows past `resetsAt`); renders the fixed two-row loading placeholder in the same box.
+ */
+export function accountQuotaBodyModel(
+  account: MachineAccountEntry,
+  supportsQuota = true,
+  now: number = Date.now(),
+): AccountQuotaBodyModel {
+  if (!supportsQuota) return { kind: "unsupported" };
+  const lines = quotaLines(account, now);
+  if (lines.length > 0) {
+    const weeklyIds = new Set<string>();
+    (account.usage?.windows ?? []).forEach((w, i) => {
+      if (typeof w.usedPercent !== "number" || hasResetPassed(w, now)) return;
+      if (w.durationMs === SEVEN_DAY_MS) weeklyIds.add(w.id ?? w.name ?? String(i));
+    });
+    const shortLines = lines.filter((l) => !weeklyIds.has(l.id));
+    const weeklyLines = lines.filter((l) => weeklyIds.has(l.id));
+
+    const primaryShort = shortLines[0];
+    const primaryWeekly = weeklyLines[0];
+    let slot0: AccountQuotaSlot = { kind: "placeholder" };
+    let slot1: AccountQuotaSlot = { kind: "placeholder" };
+    if (primaryShort) {
+      slot0 = { kind: "line", line: primaryShort };
+      const secondLine = primaryWeekly ?? shortLines[1];
+      if (secondLine) slot1 = { kind: "line", line: secondLine };
+    } else if (primaryWeekly) {
+      slot1 = { kind: "line", line: primaryWeekly };
+    }
+    return { kind: "rows", slot0, slot1, allLines: lines };
+  }
+  if (account.state && QUOTA_AUTH_TROUBLE_STATES.has(account.state)) {
+    return { kind: "auth" };
+  }
+  return { kind: "syncing" };
+}
+
 export function showQuotaSyncingPlaceholder(
   account: MachineAccountEntry,
   supportsQuota = true,

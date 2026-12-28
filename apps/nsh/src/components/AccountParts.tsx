@@ -1,9 +1,15 @@
 import { Text, View } from "nsh";
-import { AlertDialog } from "nsh/base";
+import { AlertDialog, Button } from "nsh/base";
 import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
-import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
+import {
+  accountQuotaBodyModel,
+  accountTitle,
+  canSignIn,
+  QUOTA_ROW_HEIGHT_PX,
+  type QuotaLine,
+} from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
 import { ClippedText } from "../ui/clipped-text";
@@ -144,7 +150,7 @@ export function QuotaSyncingBlock(props: { accountId: string; barWidth?: number;
       accessibilityLabel={t("accountParts.quotaSyncing")}
       class={`flex-col ${props.gapClass ?? ""}`}
     >
-      <View class="h-[18px] flex-row items-center gap-2">
+      <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
         <View testID={`account-quota-pending-${props.accountId}`} class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <Spinner size={11} />
           <ShimmerText class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -153,7 +159,7 @@ export function QuotaSyncingBlock(props: { accountId: string; barWidth?: number;
         </View>
         <QuotaSkeletonColumns barWidth={width()} />
       </View>
-      <View class="h-[18px] flex-row items-center gap-2">
+      <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
         <View class="min-w-0 flex-1 flex-row items-center">
           <Skeleton width={34} height={7} radius={3.5} />
         </View>
@@ -166,11 +172,11 @@ export function QuotaSyncingBlock(props: { accountId: string; barWidth?: number;
 export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
   const width = () => props.barWidth ?? 64;
   return (
-    <View class="h-[18px] flex-row items-center gap-2">
+    <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
       <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.line.label}
       </Text>
-      <View class="h-1.5 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
+      <View class="h-1.5 shrink-0 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
         <View
           style={{ width: (width() * props.line.left) / 100 }}
           class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
@@ -194,6 +200,127 @@ export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
         </If>
       </View>
     </View>
+  );
+}
+
+export function AccountQuotaBodyContent(props: {
+  account: MachineAccountEntry;
+  accountId: string;
+  vendor: string;
+  hostId: string;
+  hostName: string;
+  supportsQuota?: boolean;
+  barWidth?: number;
+  gapClass?: string;
+  window?: LoginSheetWindow;
+}) {
+  const model = () => accountQuotaBodyModel(props.account, props.supportsQuota ?? true);
+  const kind = () => model().kind;
+  const rowsModel = () => {
+    const m = model();
+    return m.kind === "rows" ? m : null;
+  };
+  const tooltipText = () => {
+    const m = model();
+    if (m.kind !== "rows") return "";
+    return m.allLines
+      .map(
+        (l) =>
+          `${l.label}: ${t("accountParts.quotaLeft", { left: l.leftText })}${l.reset ? ` · ${l.reset}` : ""}`,
+      )
+      .join("\n");
+  };
+  const relogin = () => {
+    void beginAccountLogin({
+      hostId: props.hostId,
+      hostName: props.hostName,
+      vendor: props.vendor,
+      window: props.window ?? "settings",
+      accountId: props.accountId,
+    });
+  };
+  const slotLine = (index: 0 | 1): QuotaLine | undefined => {
+    const m = rowsModel();
+    if (!m) return undefined;
+    const slot = index === 0 ? m.slot0 : m.slot1;
+    return slot.kind === "line" ? slot.line : undefined;
+  };
+
+  return (
+    <NativeTooltip text={tooltipText()} disabled={tooltipText() === ""}>
+      <View class="flex-col">
+        <If when={kind() === "rows"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <If when={slotLine(0)}>
+              {(line) => (
+                <View testID={`account-quota-slot-0-${props.accountId}`}>
+                  <QuotaRow line={line()} barWidth={props.barWidth} />
+                </View>
+              )}
+            </If>
+            <If when={slotLine(0) === undefined}>
+              <View
+                testID={`account-quota-slot-empty-0-${props.accountId}`}
+                class="shrink-0"
+                style={{ height: QUOTA_ROW_HEIGHT_PX }}
+              />
+            </If>
+            <If when={slotLine(1)}>
+              {(line) => (
+                <View testID={`account-quota-slot-1-${props.accountId}`}>
+                  <QuotaRow line={line()} barWidth={props.barWidth} />
+                </View>
+              )}
+            </If>
+            <If when={slotLine(1) === undefined}>
+              <View
+                testID={`account-quota-slot-empty-1-${props.accountId}`}
+                class="shrink-0"
+                style={{ height: QUOTA_ROW_HEIGHT_PX }}
+              />
+            </If>
+          </View>
+        </If>
+        <If when={kind() === "syncing"}>
+          <QuotaSyncingBlock
+            accountId={props.accountId}
+            barWidth={props.barWidth}
+            gapClass={props.gapClass}
+          />
+        </If>
+        <If when={kind() === "auth"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+              <Button
+                testID={`account-quota-relogin-${props.accountId}`}
+                onPress={relogin}
+                class="shrink-0 flex-row items-center rounded-[4px] px-1.5 -ml-1.5 hover:bg-foreground/[0.055]"
+                style={{ height: QUOTA_ROW_HEIGHT_PX }}
+              >
+                <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
+                  {t("models.actionRelogin")}
+                </Text>
+              </Button>
+            </View>
+            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+              <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {t("accountParts.quotaReauthHint")}
+              </Text>
+            </View>
+          </View>
+        </If>
+        <If when={kind() === "unsupported"}>
+          <View class={`flex-col ${props.gapClass ?? ""}`}>
+            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+              <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {t("models.quotaUnsupported")}
+              </Text>
+            </View>
+            <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />
+          </View>
+        </If>
+      </View>
+    </NativeTooltip>
   );
 }
 
