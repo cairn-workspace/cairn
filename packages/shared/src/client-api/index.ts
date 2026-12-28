@@ -43,5 +43,6 @@ export {
   type OutgoingMessageInput,
   oarApprovalPath,
   oarRecordPath,
+  providerBatchImportPath,
   tracingPath,
 } from './types.js';

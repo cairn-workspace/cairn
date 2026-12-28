@@ -1,3 +1,4 @@
+import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../../packages/shared/src/api-key-batch";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/records/model-display";
 import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
@@ -14,7 +15,7 @@ import {
 import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
 import { toggleFavoriteModelList, updateFavoriteModelMeta } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
-import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
@@ -35,6 +36,28 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
   } catch (err) {
     showToast(t("storeModels.saveFailed", { message: errorText(err) }));
     return false;
+  } finally {
+    providerSaving.set(false);
+  }
+}
+
+export async function batchImportProvidersFromOnboarding(
+  input: BatchImportApiKeysRequest,
+): Promise<BatchImportApiKeysResponse | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    showToast(t("storeModels.connectBeforeSave"));
+    return null;
+  }
+  providerSaving.set(true);
+  try {
+    const res = await batchImportCairnProviders(host, teamId, input);
+    if (res.summary.added > 0) void sessionBridge.refreshBootstrapQuiet();
+    return res;
+  } catch (err) {
+    showToast(t("storeModels.saveFailed", { message: errorText(err) }));
+    return null;
   } finally {
     providerSaving.set(false);
   }
