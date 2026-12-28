@@ -300,15 +300,6 @@ function chosenModel(body: PickModelBody): TopModel {
   return { provider: body.provider, modelId: body.modelId, thinkingLevel: body.thinkingLevel };
 }
 
-export function chiefModelChoices(
-  deps: ChiefDeps,
-  teamId: string,
-  threadId: string,
-): UsableFavorite[] {
-  const stopped = stoppedChiefTurn(deps, teamId, threadId);
-  return stopped === null ? [] : usableFavorites(deps.db, stopped);
-}
-
 export function rerunProviderFailedChiefTurn(
   deps: ChiefDeps,
   teamId: string,

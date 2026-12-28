@@ -372,11 +372,6 @@ export function repliesInOwnerLanguage(
   return replies.filter((reply) => inScript(owner, reply));
 }
 
-export function latestChiefMemoryUsage(_db: Db, _teamId: string) {
-  // Per-turn memory traces lived in the dropped step side tables.
-  return null;
-}
-
 export function finishCoordinatorTurn(
   deps: MachineDeps,
   stepRow: StepRow,

@@ -3,7 +3,6 @@ import {
   askUserQuestionContentSchema,
   MEMORY_CORRECTION_WORDS_MAX_CHARS,
   MEMORY_INDEX_TITLE,
-  type MemoryCorrectionsResponse,
   memoryToolParamsSchemas,
   type StepKind,
   type StepPromptOrigin,
@@ -45,7 +44,6 @@ type StepRow = {
   sessionId: string | null;
 };
 
-const LISTED_MAX = 200;
 const NOT_RECORDED = 'correction not recorded. The memory write itself was applied.';
 export function hasCheckPointerText(text: string): boolean {
   const lastClose = text.lastIndexOf(')');
@@ -534,16 +532,4 @@ export function executeMemoryToolForStep(
       ...(next === undefined ? {} : { next }),
     };
   });
-}
-
-export function listMemoryCorrections(db: Db, teamId: string): MemoryCorrectionsResponse {
-  const corrections = db
-    .select()
-    .from(memoryCorrection)
-    .where(eq(memoryCorrection.teamId, teamId))
-    .orderBy(desc(memoryCorrection.createdAt), sql`rowid desc`)
-    .limit(LISTED_MAX)
-    .all()
-    .map(({ teamId: _team, ...record }) => record);
-  return { corrections };
 }
