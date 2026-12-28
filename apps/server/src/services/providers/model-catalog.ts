@@ -134,6 +134,7 @@ const RUNTIME_PROVIDER_LABELS: Record<string, string> = {
   ...MODEL_SOURCE_RUNTIME_LABELS,
   pi: 'Cairn',
   gemini: 'Gemini',
+  'opencode-go': 'OpenCode Go',
 };
 
 export function resolveTeamModelEntry(

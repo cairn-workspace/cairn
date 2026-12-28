@@ -96,8 +96,10 @@ function addTo(acc: TokenCounts, row: TokenCounts) {
   for (const type of TYPES) acc[type] += row[type];
 }
 
-function modelLabels(db: Db, teamId: string, keys: readonly string[]): DailyUsageModel[] {
-  const catalog = loadTeamModelCatalog(db, teamId, { includeBuiltins: false });
+function modelLabels(
+  catalog: ReturnType<typeof loadTeamModelCatalog>,
+  keys: readonly string[],
+): DailyUsageModel[] {
   return keys.map((key) => {
     const resolved = resolveTeamModelEntry(catalog, key, null, { formatFallback: false });
     return {
@@ -181,7 +183,14 @@ export function dailyUsage(
   });
   const shown = [...dates].sort();
   const outside = readOutsideUsage(db, teamId, shown[0] ?? '', shown.at(-1) ?? '');
-  const result = addOutsideUsage(cairnDays, outside, modelKeys);
+  const catalog = loadTeamModelCatalog(db, teamId, { includeBuiltins: false });
+  const cairnKeys = new Set(modelKeys);
+  const outsideKey = (provider: string, model: string): string => {
+    if (!cairnKeys.has(model)) return `${provider}/${model}`;
+    const resolved = resolveTeamModelEntry(catalog, model, null, { formatFallback: false });
+    return resolved.provider === provider ? model : `${provider}/${model}`;
+  };
+  const result = addOutsideUsage(cairnDays, outside, outsideKey);
   const projectIds = [...new Set(result.flatMap((day) => Object.keys(day.projects)))];
   const folders = new Map(
     outside.rows.map((row) => [outsideProjectId(outside, row.project), row.project]),
@@ -189,8 +198,7 @@ export function dailyUsage(
   return {
     days: result,
     models: modelLabels(
-      db,
-      teamId,
+      catalog,
       [...new Set(result.flatMap((day) => Object.keys(day.models)))].sort(),
     ),
     projects: [

@@ -33,3 +33,11 @@ test("Kiro CLI resolves to its official mark and display name for ACP and bare k
   expect(providerName("acp:kiro")).toBe("Kiro CLI");
   expect(providerName("kiro")).toBe("Kiro CLI");
 });
+
+test("a provider label spelled with a space or a bare vendor key still gets its display name", () => {
+  expect(providerName("claude code")).toBe("Claude Code");
+  expect(providerName("opencode-go")).toBe("OpenCode Go");
+  expect(providerName("opencode")).toBe("OpenCode");
+  expect(providerName("google")).toBe("Google");
+  expect(providerName("deepseek")).toBe("DeepSeek");
+});

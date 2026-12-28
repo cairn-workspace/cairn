@@ -48,14 +48,17 @@ test('usage two machines had outside Cairn joins the day, split by machine, mode
     outside: 200,
     input: 20,
     cacheRead: 160,
-    models: { 'claude-opus-5-5': 100, 'gemini-4-neon': 100 },
+    models: { 'antigravity/gemini-4-neon': 100, 'claude-code/claude-opus-5-5': 100 },
     projects: { p1: 100, 'folder:notes': 100 },
     machines: { [linux]: 100, [laptop]: 100 },
     cost: null,
   });
   expect(usage.machines.map((entry) => entry.name).sort()).toEqual(['MacBook', 'tw-dev']);
   expect(usage.projects.map((entry) => entry.name).sort()).toEqual(['Cairn', 'notes']);
-  expect(usage.models.map((entry) => entry.key)).toEqual(['claude-opus-5-5', 'gemini-4-neon']);
+  expect(usage.models).toEqual([
+    { key: 'antigravity/gemini-4-neon', name: 'gemini-4-neon', provider: 'Antigravity' },
+    { key: 'claude-code/claude-opus-5-5', name: 'claude-opus-5-5', provider: 'Claude Code' },
+  ]);
 });
 
 test('a later report replaces the day, but one that lost pruned logs does not shrink it', () => {
@@ -85,4 +88,32 @@ test('the runner route stores its own machine rows, and another team does not se
   expect(read().days[0]?.machines).toEqual({ [id]: 100 });
   expect(dailyUsage(s.db, 'other-team', { days: 30, tz: 'UTC', now: NOW }).days).toEqual([]);
   expect(s.db.select().from(machine).all()).toHaveLength(1);
+});
+
+test('outside rows keep the provider that served them apart even for the same model', () => {
+  const id = insertMachine(s, { name: 'tw-dev' });
+  storeOutsideUsage(s.db, id, [
+    row({ tool: 'opencode', provider: 'opencode-go', model: 'deepseek-v4.1-flash' }),
+    row({ tool: 'opencode', provider: 'opencode', model: 'deepseek-v4.1-flash' }),
+    row({ tool: 'codex', model: 'gpt-6.1-sol', output: 10 }),
+  ]);
+  const usage = read();
+  expect(usage.days[0]?.models).toEqual({
+    'codex/gpt-6.1-sol': 105,
+    'opencode-go/deepseek-v4.1-flash': 100,
+    'opencode/deepseek-v4.1-flash': 100,
+  });
+  expect(usage.models).toEqual([
+    { key: 'codex/gpt-6.1-sol', name: 'gpt-6.1-sol', provider: 'Codex' },
+    {
+      key: 'opencode-go/deepseek-v4.1-flash',
+      name: 'deepseek-v4.1-flash',
+      provider: 'OpenCode Go',
+    },
+    {
+      key: 'opencode/deepseek-v4.1-flash',
+      name: 'deepseek-v4.1-flash',
+      provider: 'OpenCode',
+    },
+  ]);
 });

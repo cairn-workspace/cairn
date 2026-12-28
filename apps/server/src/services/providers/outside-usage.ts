@@ -1,20 +1,28 @@
-import type { DailyUsage, DailyUsageDay, OutsideUsageRow } from '@cairn/shared';
+import {
+  type DailyUsage,
+  type DailyUsageDay,
+  type OutsideUsageRow,
+  outsideUsageProvider,
+} from '@cairn/shared';
 import { and, eq, gte, isNull, lte } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, outsideUsage, project } from '../../db/schema.js';
 
-const rowTokens = (row: Omit<OutsideUsageRow, 'tool' | 'date' | 'model' | 'project'>) =>
-  row.input + row.output + row.cacheRead + row.cacheWrite;
+type Counted = Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
+type StoredRow = OutsideUsageRow & { provider: string };
+
+const rowTokens = (row: Counted) => row.input + row.output + row.cacheRead + row.cacheWrite;
 
 export function storeOutsideUsage(
   db: Db,
   machineId: string,
   rows: readonly OutsideUsageRow[],
 ): void {
-  const reported = new Map<string, OutsideUsageRow[]>();
+  const reported = new Map<string, StoredRow[]>();
   for (const row of rows) {
-    const key = `${row.tool} ${row.date}`;
-    reported.set(key, [...(reported.get(key) ?? []), row]);
+    const stored: StoredRow = { ...row, provider: outsideUsageProvider(row) };
+    const key = `${stored.tool} ${stored.date}`;
+    reported.set(key, [...(reported.get(key) ?? []), stored]);
   }
   db.transaction((tx) => {
     for (const group of reported.values()) {
@@ -26,7 +34,7 @@ export function storeOutsideUsage(
         eq(outsideUsage.date, first.date),
       );
       const stored = tx.select().from(outsideUsage).where(sameDay).all();
-      const total = (list: readonly OutsideUsageRow[]) =>
+      const total = (list: readonly Counted[]) =>
         list.reduce((sum, row) => sum + rowTokens(row), 0);
       if (total(group) < total(stored)) continue;
       tx.delete(outsideUsage).where(sameDay).run();
@@ -77,14 +85,10 @@ export function outsideProjectId(window: OutsideUsageWindow, name: string): stri
   return window.projectIds.get(name.toLowerCase()) ?? `folder:${name}`;
 }
 
-export function outsideModelKey(cairnKeys: readonly string[], model: string): string {
-  return cairnKeys.find((key) => key.split(/[/:]/).includes(model)) ?? model;
-}
-
 export function addOutsideUsage(
   days: readonly DailyUsageDay[],
   window: OutsideUsageWindow,
-  cairnKeys: readonly string[],
+  keyFor: (provider: string, model: string) => string,
 ): DailyUsageDay[] {
   const byDate = new Map(days.map((day) => [day.date, structuredClone(day)]));
   for (const row of window.rows) {
@@ -112,7 +116,7 @@ export function addOutsideUsage(
     day.output += row.output;
     day.cacheRead += row.cacheRead;
     day.cacheWrite += row.cacheWrite;
-    add(day.models, outsideModelKey(cairnKeys, row.model));
+    add(day.models, keyFor(outsideUsageProvider(row), row.model));
     add(day.projects, outsideProjectId(window, row.project));
     add(day.machines, row.machineId);
     byDate.set(row.date, day);

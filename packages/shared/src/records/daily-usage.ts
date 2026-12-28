@@ -17,6 +17,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const outsideUsageRowSchema = z.object({
   tool: z.string().min(1).max(40),
+  provider: z.string().min(1).max(60).optional(),
   date,
   model: z.string().min(1).max(200),
   project: z.string().max(200),
@@ -26,6 +27,17 @@ export const outsideUsageRowSchema = z.object({
   cacheWrite: tokens,
 });
 export type OutsideUsageRow = z.infer<typeof outsideUsageRowSchema>;
+
+/**
+ * The provider that served an outside row. Runners report the real source
+ * (`opencode-go` and `opencode` for OpenCode, `claude-code` for Claude Code);
+ * rows from runners that predate the field fall back to the tool they came from.
+ */
+export function outsideUsageProvider(row: Pick<OutsideUsageRow, 'tool' | 'provider'>): string {
+  if (row.provider !== undefined && row.provider.trim() !== '') return row.provider.trim();
+  if (row.tool === 'claude') return 'claude-code';
+  return row.tool;
+}
 
 export const machineOutsideUsageBodySchema = z.object({
   rows: z.array(outsideUsageRowSchema).max(50_000),

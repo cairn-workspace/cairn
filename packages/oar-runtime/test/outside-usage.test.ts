@@ -105,6 +105,7 @@ test('each Claude reply counts once across copied logs, and runs Cairn started a
   expect(rows).toEqual([
     {
       tool: 'claude',
+      provider: 'claude-code',
       date: '2026-12-19',
       model: 'claude-opus-5-5',
       project: 'app',
@@ -162,6 +163,7 @@ test('Antigravity replies are read from their records and dated by the step they
   expect(rows).toEqual([
     {
       tool: 'antigravity',
+      provider: 'antigravity',
       date: '2026-12-19',
       model: 'gemini-4-neon',
       project: 'app',
@@ -169,6 +171,70 @@ test('Antigravity replies are read from their records and dated by the step they
       output: 40,
       cacheRead: 9_000,
       cacheWrite: 0,
+    },
+  ]);
+});
+
+test('OpenCode rows keep the provider that served each message', async () => {
+  const dir = join(home, '.local/share/opencode');
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, 'opencode.db'));
+  db.exec(`CREATE TABLE session_v2 (id text PRIMARY KEY, directory text);
+    CREATE TABLE session_message (session_id text, time_created integer, data text)`);
+  db.prepare('INSERT INTO session_v2 VALUES (?, ?)').run('s1', join(home, 'code/app'));
+  const usage = { input: 100, output: 20, reasoning: 5, cache: { read: 40, write: 10 } };
+  const insert = db.prepare('INSERT INTO session_message VALUES (?, ?, ?)');
+  insert.run(
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'deepseek-v4.1-flash', providerID: 'opencode-go' },
+      tokens: usage,
+    }),
+  );
+  insert.run(
+    's1',
+    AT,
+    JSON.stringify({ model: { id: 'deepseek-v4.1-flash', providerID: 'opencode' }, tokens: usage }),
+  );
+  insert.run('s1', AT, JSON.stringify({ model: { id: 'mystery' }, tokens: usage }));
+  db.close();
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  const sortKey = (row: { provider?: string; model: string }) => `${row.provider} ${row.model}`;
+  expect([...rows].sort((a, b) => sortKey(a).localeCompare(sortKey(b)))).toEqual([
+    {
+      tool: 'opencode',
+      provider: 'opencode',
+      date: '2026-12-19',
+      model: 'deepseek-v4.1-flash',
+      project: 'app',
+      input: 100,
+      output: 25,
+      cacheRead: 40,
+      cacheWrite: 10,
+    },
+    {
+      tool: 'opencode',
+      provider: 'opencode',
+      date: '2026-12-19',
+      model: 'mystery',
+      project: 'app',
+      input: 100,
+      output: 25,
+      cacheRead: 40,
+      cacheWrite: 10,
+    },
+    {
+      tool: 'opencode',
+      provider: 'opencode-go',
+      date: '2026-12-19',
+      model: 'deepseek-v4.1-flash',
+      project: 'app',
+      input: 100,
+      output: 25,
+      cacheRead: 40,
+      cacheWrite: 10,
     },
   ]);
 });
@@ -220,6 +286,7 @@ test('Claude keeps the fullest snapshot per message id even when a smaller snaps
   expect(rows).toEqual([
     {
       tool: 'claude',
+      provider: 'claude-code',
       date: '2026-12-19',
       model: 'claude-opus-5-5',
       project: 'app',
@@ -248,6 +315,7 @@ test('Codex decompresses .jsonl.zst rollouts in sessions and archived_sessions w
   expect(rows).toEqual([
     {
       tool: 'codex',
+      provider: 'codex',
       date: '2026-12-19',
       model: 'gpt-6.3-astra',
       project: 'app',
@@ -277,6 +345,7 @@ test('Codex picks token_usage_record over coexisting token_count and dedupes res
   expect(rows).toEqual([
     {
       tool: 'codex',
+      provider: 'codex',
       date: '2026-12-19',
       model: 'gpt-6.3-astra',
       project: 'app',

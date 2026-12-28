@@ -79,6 +79,15 @@ flowchart LR
   - Expands via native `Collapsible` (`reveal`) with smooth opacity timing that honors `reduceMotion()`, placing inner spacing inside the collapsible content so collapsed rows add zero extra vertical gap.
   - Separates the identity/copy row from the wrapping metadata row, renders exhausted accounts as independent rounded tiles for clean multi-row wrapping on minimum-width windows, and aligns `%` columns across clickable task rows (marked with `chevron-right`) and non-clickable Coordinator rows.
 
+## Token Usage Attribution
+
+Daily usage sums two sources: Cairn's own `token_usage` / `chief_turn_usage` rows, and outside CLI rows that runners scan from Claude Code, Codex, OpenCode, and Antigravity stores. Outside rows are attributed to the **source that served them** (`claude-code`, `codex`, `antigravity`, or OpenCode's `model.providerID` such as `opencode-go` and `opencode`), never to a model vendor guessed from the model id.
+
+- **Runner reports the source**: `packages/oar-runtime/src/usage/outside-usage.ts` stamps every row with a `provider` — fixed per scanner (`claude-code`, `codex`, `antigravity`) and read from `$.model.providerID` for OpenCode. `outsideUsageRowSchema` keeps `provider` optional; rows from runners that predate it fall back through `outsideUsageProvider()` (tool `claude` → `claude-code`, otherwise the tool).
+- **Storage key includes provider**: `outside_usage` stores `provider` as part of its primary key `(machineId, tool, provider, date, model, project)`, so two providers serving the same model id (for example `opencode-go/deepseek-v4.1-flash` and `opencode/deepseek-v4.1-flash`) never overwrite each other. The migration backfills existing rows from `tool`.
+- **Qualified model keys**: `addOutsideUsage()` in `apps/server/src/services/providers/outside-usage.ts` keys outside tokens as `provider/model`. A bare Cairn model key is reused only when `resolveTeamModelEntry` resolves that key to the same provider; otherwise the qualified key keeps the token split intact. `usage-daily.ts` (`modelLabels`) resolves providers from the full key through `model-catalog.ts`, where `opencode-go` maps to the `OpenCode Go` label.
+- **Client labels**: `apps/nsh/src/lib/format.ts` `providerName()` maps lowercase provider keys, including a label lowercased with spaces (`claude code`), to display names (`Claude Code`, `OpenCode Go`, `Google`, `DeepSeek`); `SourceMark` draws the source mark from the same key.
+
 ## Single Source of Truth Contracts
 
 | Concern | Canonical Modules | Invariant |
@@ -89,7 +98,7 @@ flowchart LR
 | Limit classification & parking | `apps/server/src/services/providers/quota-classifier.ts`, `quota-wait.ts`, `apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | Parked sessions stay visibly `building` rather than failing destructively; live presence heals stale limit rows |
 | Exhaustion usage recap | `apps/server/src/services/providers/quota-usage-recap.ts`, `packages/shared/src/records/runner-accounts.ts`, `apps/nsh/src/components/QuotaRecapDivider.tsx` | Pure-SQL rolling five-hour per-`accountId` summary with zero extra model tokens and zero-shift native disclosure |
 | Routing rules & defaults | `apps/server/src/services/providers/routing-rules.ts`, `routing-defaults.ts`, `model-routing.ts`, `model-fallback.ts`, `model-pick.ts` | Replaces retired legacy Agent routing; binds project/task roles to machines and models |
-| Token usage accounting | `apps/server/src/services/providers/token-usage-cost.ts`, `usage-daily.ts`, `outside-usage.ts` | Records token totals and account attribution for daily usage charts and outside CLI tracking |
+| Token usage accounting | `apps/server/src/services/providers/token-usage-cost.ts`, `usage-daily.ts`, `outside-usage.ts`, `packages/oar-runtime/src/usage/outside-usage.ts` | Records token totals and account attribution for daily usage charts and outside CLI tracking; outside rows carry the provider that served them and keep providers apart per model |
 
 ## Multi-Account Precedence & Quota Refresh
 

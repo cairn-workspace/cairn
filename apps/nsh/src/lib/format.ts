@@ -572,6 +572,8 @@ const providerNames: Record<string, string> = {
   dsh: "DSH",
   anthropic: "Anthropic",
   openai: "OpenAI",
+  google: "Google",
+  deepseek: "DeepSeek",
 };
 const effortKeys: Record<string, I18nKey> = {
   auto: "format.effort.auto",
@@ -591,7 +593,8 @@ export const effortName = (level: string | null) => {
 
 export function providerName(key: string, label?: string) {
   if (key === "doubao" || key === "acp:doubao") return t("format.provider.doubao");
-  return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
+  const known = (name: string) => providerNames[name] ?? ACCOUNT_VENDOR_NAMES[name as AccountVendor];
+  return known(key) ?? known(key.toLowerCase().replace(/\s+/g, "-")) ?? label ?? key;
 }
 
 export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";

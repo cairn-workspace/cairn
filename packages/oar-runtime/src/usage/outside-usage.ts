@@ -17,7 +17,14 @@ export interface OutsideUsageScan {
 }
 
 type Counts = Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
-type Add = (tool: string, at: number, model: string, folder: string, counts: Counts) => void;
+type Add = (
+  tool: string,
+  provider: string,
+  at: number,
+  model: string,
+  folder: string,
+  counts: Counts,
+) => void;
 
 function hostDay(at: number): string {
   const d = new Date(at);
@@ -168,7 +175,7 @@ async function scanClaude(scan: OutsideUsageScan, add: Add): Promise<void> {
       ]);
     });
   }
-  for (const reply of replies.values()) add('claude', ...reply);
+  for (const reply of replies.values()) add('claude', 'claude-code', ...reply);
 }
 
 async function scanCodex(scan: OutsideUsageScan, add: Add): Promise<void> {
@@ -235,11 +242,11 @@ async function scanCodex(scan: OutsideUsageScan, add: Add): Promise<void> {
       for (const [key, entry] of fileCounts) {
         if (seenCounts.has(key)) continue;
         seenCounts.add(key);
-        add('codex', ...entry);
+        add('codex', 'codex', ...entry);
       }
     }
   }
-  for (const entry of recordsById.values()) add('codex', ...entry);
+  for (const entry of recordsById.values()) add('codex', 'codex', ...entry);
 }
 
 function withDatabase(path: string, read: (db: DatabaseSync) => void): void {
@@ -258,7 +265,9 @@ function scanOpenCode(scan: OutsideUsageScan, add: Add): void {
     const rows = db
       .prepare(
         `SELECT m.time_created AS at, s.directory AS folder,
-          json_extract(m.data, '$.model.id') AS model, json_extract(m.data, '$.tokens') AS tokens
+          json_extract(m.data, '$.model.id') AS model,
+          json_extract(m.data, '$.model.providerID') AS provider,
+          json_extract(m.data, '$.tokens') AS tokens
         FROM session_message m JOIN session_v2 s ON s.id = m.session_id
         WHERE m.time_created >= ? AND json_extract(m.data, '$.tokens.input') IS NOT NULL`,
       )
@@ -266,12 +275,19 @@ function scanOpenCode(scan: OutsideUsageScan, add: Add): void {
     for (const row of rows) {
       const tokens = record(parsed(text(row.tokens)));
       const cache = record(tokens.cache);
-      add('opencode', Number(row.at), text(row.model) || 'opencode', text(row.folder), {
-        input: count(tokens.input),
-        output: count(tokens.output) + count(tokens.reasoning),
-        cacheRead: count(cache.read),
-        cacheWrite: count(cache.write),
-      });
+      add(
+        'opencode',
+        text(row.provider) || 'opencode',
+        Number(row.at),
+        text(row.model) || 'opencode',
+        text(row.folder),
+        {
+          input: count(tokens.input),
+          output: count(tokens.output) + count(tokens.reasoning),
+          cacheRead: count(cache.read),
+          cacheWrite: count(cache.write),
+        },
+      );
     }
   });
 }
@@ -300,12 +316,19 @@ function agyReplies(db: DatabaseSync, since: number, add: Add): void {
     const at = created === undefined ? 0 : (numberField(created, 1) ?? 0) * 1000;
     if (at < since) continue;
     const model = bytesField(reply, AGY.model);
-    add('antigravity', at, model ? Buffer.from(model).toString('utf8') : 'antigravity', folder, {
-      input: count(numberField(usage, AGY.input)),
-      output: count(numberField(usage, AGY.output)),
-      cacheRead: count(numberField(usage, AGY.cacheRead)),
-      cacheWrite: 0,
-    });
+    add(
+      'antigravity',
+      'antigravity',
+      at,
+      model ? Buffer.from(model).toString('utf8') : 'antigravity',
+      folder,
+      {
+        input: count(numberField(usage, AGY.input)),
+        output: count(numberField(usage, AGY.output)),
+        cacheRead: count(numberField(usage, AGY.cacheRead)),
+        cacheWrite: 0,
+      },
+    );
   }
 }
 
@@ -330,15 +353,16 @@ export async function scanOutsideUsage(
 ): Promise<OutsideUsageRow[]> {
   const sums = new Map<string, OutsideUsageRow>();
   const projects = new Map<string, string>();
-  const add: Add = (tool, at, model, folder, counts) => {
+  const add: Add = (tool, provider, at, model, folder, counts) => {
     if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) return;
     if (counts.input + counts.output + counts.cacheRead + counts.cacheWrite === 0) return;
     const date = hostDay(at);
     const project = projects.get(folder) ?? usageProjectName(folder, scan.userHome);
     projects.set(folder, project);
-    const key = JSON.stringify([tool, date, model, project]);
+    const key = JSON.stringify([tool, provider, date, model, project]);
     const row = sums.get(key) ?? {
       tool,
+      provider,
       date,
       model,
       project,
