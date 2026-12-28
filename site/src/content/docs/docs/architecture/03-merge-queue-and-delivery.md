@@ -55,3 +55,4 @@ sequenceDiagram
 ## Related Decisions
 
 - [Landing runbook](https://github.com/cairn-workspace/cairn/blob/main/docs/ops/landing.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](/docs/architecture/17-session-continuity-and-context-lifecycle/)

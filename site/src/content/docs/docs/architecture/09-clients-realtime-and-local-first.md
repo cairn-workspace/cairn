@@ -31,7 +31,7 @@ The React SPA and Tauri wrapper have been retired in favor of `apps/nsh`.
 ## Native Client (`apps/nsh`)
 
 - **Architecture**: Rust host crate (`apps/nsh/native`) paired with reactive TSX views (`apps/nsh/App.tsx`, `apps/nsh/src/api/`, `apps/nsh/src/lib/`, `apps/nsh/src/store/`).
-- **This Computer (`apps/nsh/src/api/this-computer.ts`)**: Starts and stops the local embedded server or local Runner when `runsTasksHere` is enabled; quit and sign-out clean it up.
+- **This Computer & detached local host (`apps/nsh/src/api/this-computer.ts`, `apps/nsh/native/src/local_host.rs`)**: Reads `desktop-host.runtime.json` (honoring `CAIRN_DESKTOP_DATA_DIR`), validates PID, `/health`, bearer token, and `appDataDir`, and reattaches via `POST /host/attach` so app restarts or upgrades never interrupt active work (`restartPendingOnIdle` defers version swaps while busy; stale runtime files trigger a clean relaunch); explicit `stopThisComputer()` still stops the local host.
 - **Host migration (`apps/server/src/services/system/host-migration.ts`, `apps/nsh/src/lib/machine-handoff.ts`)**: Lets users start locally on their desktop and move their data and Runner enrollment to an always-on server later.
 - **Self-updater (`apps/nsh/src/lib/app-update.ts`, `apps/nsh/src/store/app-store.ts`)**: Downloads updates in the background and installs on quit unless the user clicks restart; UI never imports `nsh/updater` directly.
 - **Offline cache & live link (`apps/nsh/src/lib/offline-cache.ts`, `apps/nsh/src/lib/live-link.ts`)**: Recovers gracefully from network blips and avoids hammering offline servers.

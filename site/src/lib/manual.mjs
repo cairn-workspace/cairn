@@ -95,6 +95,7 @@ const architectureGroupSections = [
       ['14. Events and state catalog', '14. 领域事件与状态目录', 'docs/architecture/14-domain-events-and-state-catalog'],
       ['15. Contributor guide', '15. 贡献者与工程指南', 'docs/architecture/15-contributor-engineering-guide'],
       ['16. Agent settings control plane', '16. Agent 设置控制面', 'docs/architecture/16-agent-settings-control-plane'],
+      ['17. Session continuity & handoff', '17. 会话连续性与交接', 'docs/architecture/17-session-continuity-and-context-lifecycle'],
     ],
   },
 ];

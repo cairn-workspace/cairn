@@ -105,3 +105,4 @@ Before the first transcript record arrives, Runners report progress using `OAR_P
 - [02. Coordinator, Tasks & Helper Orchestration](./02-coordinator-and-tasks.md)
 - [12. Protocol Contracts, Wire Schemas & Performance Budgets](./12-protocol-contracts-and-schemas.md)
 - [13. Failure Modes, Recovery & FMEA Matrix](./13-failure-modes-and-fmea.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](./17-session-continuity-and-context-lifecycle.md)

@@ -31,12 +31,21 @@ Enforced by CI:
 | `lifecycle.ts` | Session start, follow-up, steer, stop, and teardown orchestration |
 | `stream-mapper.ts`, `record-pump.ts` | Maps vendor stream events into canonical Cairn `StreamRecord` items |
 | `harness-registry.ts`, `harness-config-locations.ts`, `harness-fallback.ts` | Discovers installed harnesses, resolves config paths across OSes, and handles fallback routing |
-| `managed-install.ts` | Installs and verifies pinned harness versions without requiring manual global installs |
+| `managed-install.ts` | Installs and verifies pinned harness versions without requiring manual global installs; gates eager startup model probing to `CORE_STARTUP_CATALOG_RUNTIMES` when `catalogPolicy: 'core_when_logged_in'` is set |
+| `runtime-probe-singleflight.ts` | Coalesces concurrent `installation`, `authStatus`, and `listModels` probes per runtime and env scope |
 | `account-env.ts`, `provider-auth.ts`, `credentials.ts` | Constructs isolated per-account environment variables and auth checks |
 | `mcp.ts`, `mcp-bridge.ts`, `stdio-mcp-proxy.ts` | Exposes Cairn control-plane tools and bridges user-configured stdio/HTTP MCP servers |
 | `mcp-result-gate.ts` | Enforces 8 KB response caps with lossless JMESPath filtering, line/substring slicing, `offset`/`nextOffset` chunking, and a 3-strike futility circuit breaker |
 | `mcp-tool-economy.ts` | Keeps tool schemas and payload footprints compact to protect model context windows |
 | `repo-instructions.ts`, `tui-handoff.ts` | Loads repository `AGENTS.md` / instruction files and supports handing sessions back to interactive TUIs |
+
+## Capability Discovery Invariants
+
+Runner capability discovery follows Paseo (`getpaseo/paseo`: `provider-snapshot-manager.ts`, `provider-catalog-cache.ts`, `provider-refresh-schedule.ts`, `provider-manifest.ts`) and Pi (`ModelRegistry` zero-subprocess startup) rather than concurrency-capped cold spawns:
+
+1. **Single probe owner (no duplicate cold-spawns)**: `apps/daemon/src/runtime/oar/presence-capabilities.ts` derives `antigravity`, `codexLogin`, and `devin` from the unified `runtimes` inventory when `probeRuntimes` is the owner (or when hydrated from cache) instead of running separate `probeAntigravity` / `probeCodex` / `probeDevin` probes in parallel with `probeAllManagedRuntimes`. `probeInstalledSkills` goes through `singleFlightRuntimeProbe`, and `apps/daemon/src/runtime/oar/runner-accounts/host-login.ts` shares the same single-flight probe keys and host discovery cache so startup never spawns a redundant third copy of each CLI.
+2. **Zero-subprocess disk hydration and `on_demand` catalogs for heavy or unused CLIs**: On startup, `ProviderCatalogCache` (`apps/daemon/src/runtime/oar/provider-catalog-cache.ts`) hydrates entries whose binary fingerprints still match with zero subprocesses. For non-core or heavy runtimes (outside `CORE_STARTUP_CATALOG_RUNTIMES`: `claude`, `codex`, `antigravity`, `opencode`, `pi`) and logged-out runtimes, `probeManagedRuntime` with `catalogPolicy: 'core_when_logged_in'` checks installation and auth cheaply and defers catalog refresh to `on_demand` instead of spawning live ACP servers (which can boot user MCP servers such as `@browsermcp/mcp` or `@playwright/mcp`).
+3. **No global 15s `startProbe(true)` retry storm**: `scheduleIncompleteRetry` never calls `startProbe(true)` (`forceRefresh = true`) to bypass `ProviderCatalogCache` across every runtime. `presenceProbeIncomplete` excludes logged-out or unavailable `devin`, `unsupported` auth reasons (such as `minimax-code`), runner-only vendors, and non-core `on_demand` runtimes without models. When an active runtime is genuinely incomplete, retry calls `probeOneRuntime` only for that runtime. Background refresh uses `ProviderRefreshSchedule` (30-minute staggered single-provider refresh) with Paseo's `decidePublication` rule so background failures or timeouts never overwrite an existing good cached entry.
 
 ## The 8 KB MCP Result Gate
 
@@ -46,7 +55,22 @@ Unbounded tool outputs silently degrade coding-agent reasoning and burn context 
 2. **Lossless drill-down**: Callers can pass JMESPath expressions, line ranges, substring searches, or `offset` / `nextOffset` cursors to inspect any slice without losing bytes.
 3. **3-strike futility circuit breaker**: If an agent repeats ineffective queries against the same large output three times, the gate halts the loop with an explicit corrective message.
 
+## Harness-Aware 3-Tier MCP Tool Loading & Role-Scoped Naming
+
+Every harness in `OAR_HARNESS_CATALOG` (`packages/shared/src/oar-harnesses.ts`) declares its `mcpLoadingTier`, eliminating heuristic guesswork and double lazy-loading:
+
+1. **Type A (`native_always_load`, Claude Code)**: `buildEconomyToolsList` emits all permitted tools and tags L1 built-in tools (`alwaysLoad: true`) with `_meta["anthropic/alwaysLoad"]: true`, propagated end-to-end across both the stdio Unix-socket bridge and the HTTP bridge (`@botiverse/oar/mcp` `serveMcpTools`). `oarWorkerSessionOptions` sets `ENABLE_TOOL_SEARCH=true` when L2 deferred Connector tools exist and omits it when zero L2 tools are mounted.
+2. **Type B (`native_lazy_list`, Antigravity)**: `buildEconomyToolsList` emits a flat permitted tools list without `mcp_search_tools` / `mcp_call_tool` so Antigravity's native lazy list is never wrapped in a second search layer, falling back to `mcp_search_tools` only above the safety ceiling (`DEFAULT_LAZY_LIST_SAFETY_CEILING = 200`).
+3. **Type C (`eager_needs_search`, all other MCP-capable harnesses)**: `buildEconomyToolsList` deterministically lists all L1 built-in tools (`alwaysLoad: true`) directly and places L2 deferred Connector tools behind `mcp_search_tools` / `mcp_call_tool` whenever `>= 1` L2 tool exists (emitting zero search meta-tools when zero L2 tools exist).
+
+Role-scoped Cairn MCP server names (`cairn-coordinator`, `cairn-worker`, `cairn-helper`, `cairn-helper-ro`, plus legacy `cairn`) are centralized in `CAIRN_MCP_SERVER_NAMES` and `isCairnMcpServerName()` in `packages/shared/src/tool-call.ts` so trace parsers and tool-call unwrappers recognize every role surface from one SSOT.
+
 ## Related Decisions
 
 - [06. Models, Accounts, Quota & Routing](/docs/architecture/06-models-accounts-and-routing/)
 - [07. Storage, Memory, AutoDream & Skills](/docs/architecture/07-storage-memory-and-skills/)
+- [17. Session Continuity, Context Lifecycle & Handoff](/docs/architecture/17-session-continuity-and-context-lifecycle/)
+
+## Per-Session MCP Support Invariant
+
+Every Cairn-managed harness in `OAR_HARNESS_CATALOG` must support per-session MCP server attachment (`mcpServers`). Harnesses that refuse `mcpServers` are excluded from Cairn rather than maintained under a separate non-MCP tier. Rolling-upgrade guards filter retired runtime entries out of `machine.capabilities` (`runtimes`/`harnesses`), daemon `ProviderCatalogCache`, and historical session control routes.

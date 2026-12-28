@@ -60,6 +60,7 @@ flowchart TD
 4. **Isolated task workspaces**: Every task run owns one `conversationId`, one branch, and one git worktree (with CoW/dependency template reuse where supported).
 5. **Redacted secret boundaries**: Secrets remain encrypted with `secretbox.key` on the server and are delivered only through audited per-step channels.
 6. **Ratchet-enforced hygiene**: Import cycles, file-line hotspots, type escapes, source comments, OAR boundaries, magic constants, docs paths, and Mermaid diagrams are guarded in CI.
+7. **Session continuity & truthful handoff**: Native resume shares one option-stripping path, handoffs carry typed causes without silent blank fallbacks or unpointed truncation, and worktree cleanup never deletes active native session storage ([17](./docs/architecture/17-session-continuity-and-context-lifecycle.md)).
 
 ## Deep dives
 
@@ -81,6 +82,7 @@ flowchart TD
 14. [14. Domain Events & State Transition Catalog](./docs/architecture/14-domain-events-and-state-catalog.md)
 15. [15. Contributor & Local Engineering Guide](./docs/architecture/15-contributor-engineering-guide.md)
 16. [16. Agent Settings Control Plane](./docs/architecture/16-agent-settings-control-plane.md)
+17. [17. Session Continuity, Context Lifecycle & Handoff](./docs/architecture/17-session-continuity-and-context-lifecycle.md)
 
 ## Where to read next
 

@@ -44,3 +44,4 @@ flowchart LR
 - [03. Merge Queue & Delivery Pipeline](./03-merge-queue-and-delivery.md)
 - [10. Security, Formal Verification & Operations](./10-security-verification-and-operations.md)
 - [12. Protocol Contracts, Wire Schemas & Performance Budgets](./12-protocol-contracts-and-schemas.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](./17-session-continuity-and-context-lifecycle.md)

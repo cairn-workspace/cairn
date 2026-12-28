@@ -109,3 +109,4 @@ Cairn 将 13 个规范会话状态（`OAR_SESSION_STATUS_VALUES`）划分为以�
 - [02. Coordinator、任务与助手编排](/zh-cn/docs/architecture/02-coordinator-and-tasks/)
 - [12. 协议契约、线协议 Schema 与性能预算](/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/)
 - [13. 故障模式与恢复矩阵（FMEA）](/zh-cn/docs/architecture/13-failure-modes-and-fmea/)
+- [17. 会话连续性、上下文生命周期与交接](/zh-cn/docs/architecture/17-session-continuity-and-context-lifecycle/)

@@ -66,6 +66,7 @@ Role-scoped Cairn MCP server names (`cairn-coordinator`, `cairn-worker`, `cairn-
 
 - [06. Models, Accounts, Quota & Routing](./06-models-accounts-and-routing.md)
 - [07. Storage, Memory, AutoDream & Skills](./07-storage-memory-and-skills.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](./17-session-continuity-and-context-lifecycle.md)
 
 ## Per-Session MCP Support Invariant
 

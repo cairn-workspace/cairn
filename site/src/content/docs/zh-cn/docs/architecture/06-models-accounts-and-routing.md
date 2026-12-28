@@ -130,3 +130,4 @@ flowchart LR
 - [02. Coordinator、任务与助手编排](/zh-cn/docs/architecture/02-coordinator-and-tasks/)
 - [04. 执行机 Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
 - [11. Agent ADE 架构对比](/zh-cn/docs/architecture/11-agent-ade-comparison/)
+- [17. 会话连续性、上下文生命周期与交接](/zh-cn/docs/architecture/17-session-continuity-and-context-lifecycle/)

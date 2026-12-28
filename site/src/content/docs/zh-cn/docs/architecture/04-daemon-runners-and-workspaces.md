@@ -48,3 +48,4 @@ flowchart TD
 ## 相关决策
 
 - [05. OAR 运行时与 Harness 边界](/zh-cn/docs/architecture/05-oar-runtime-and-harnesses/)
+- [17. 会话连续性、上下文生命周期与交接](/zh-cn/docs/architecture/17-session-continuity-and-context-lifecycle/)

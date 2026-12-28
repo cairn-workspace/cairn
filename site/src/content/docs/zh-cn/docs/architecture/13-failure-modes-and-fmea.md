@@ -47,3 +47,4 @@ flowchart LR
 - [03. 合并队列与交付闭环](/zh-cn/docs/architecture/03-merge-queue-and-delivery/)
 - [10. 安全边界、形式化验证与运维](/zh-cn/docs/architecture/10-security-verification-and-operations/)
 - [12. 协议契约、线协议 Schema 与性能预算](/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/)
+- [17. 会话连续性、上下文生命周期与交接](/zh-cn/docs/architecture/17-session-continuity-and-context-lifecycle/)

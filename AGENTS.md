@@ -12,6 +12,7 @@ Run `git fetch origin main` and read `AGENTS.md` and any linked docs from `origi
 |---|---|
 | Architecture or design discussions | `docs/architecture/`, `docs/ops/verify-stack.md`, `docs/ops/verification-3-layer.md` |
 | Account routing, quota refresh, or pool rotation | `docs/ops/account-routing-playbook.md`, `docs/architecture/06-models-accounts-and-routing.md` |
+| Session resume, handoff, compaction, context budgeting, or worktree/session reclaim | `docs/architecture/17-session-continuity-and-context-lifecycle.md` |
 | `apps/server/` | `apps/server/AGENTS.md` |
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the OAR adapter seam: `scripts/gates/oar-boundary-gate.mjs`) |
 | System boundaries, daemon probing/lifecycle, coordinator/merge queue, protocols, storage, or `docs/architecture/` | `ARCHITECTURE.md` and the owning `docs/architecture/<N>-*.md` first |

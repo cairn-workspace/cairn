@@ -46,3 +46,7 @@ sequenceDiagram
 4. **停止/归档自动解阻塞**：会话停止、归档或释放时触发 `endMergeOfStoppedSession`、`settleStoppedMerge` 与 `advanceMergeQueues`，队列永不卡死。
 5. **TLA+ 形式化背书**：仓库自身的合并门禁模型沉淀在 `docs/tla/merge-gate/`（`MergeGate.tla`、`LocalLanding.tla`），并由 `scripts/ops/landing/land.mjs` 执行。
 
+## 相关决策
+
+- [17. 会话连续性、上下文生命周期与交接](/zh-cn/docs/architecture/17-session-continuity-and-context-lifecycle/)
+

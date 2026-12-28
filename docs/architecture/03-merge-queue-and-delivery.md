@@ -52,3 +52,4 @@ sequenceDiagram
 ## Related Decisions
 
 - [Landing runbook](../ops/landing.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](./17-session-continuity-and-context-lifecycle.md)

@@ -55,3 +55,4 @@ When `Cairn.app` runs a local `desktop-host`, its lifecycle is decoupled from th
 ## Related Decisions
 
 - [05. OAR Runtime & Harness Boundary](./05-oar-runtime-and-harnesses.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](./17-session-continuity-and-context-lifecycle.md)

@@ -81,3 +81,4 @@ stateDiagram-v2
 
 - [03. Merge Queue & Delivery Pipeline](./03-merge-queue-and-delivery.md)
 - [05. OAR Runtime & Harness Boundary](./05-oar-runtime-and-harnesses.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](./17-session-continuity-and-context-lifecycle.md)

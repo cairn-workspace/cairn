@@ -1,6 +1,6 @@
 ---
 title: Architecture Overview
-description: Fifteen deep-dive engineering guides covering Cairn's control plane, Runners, OAR seam, protocols, FMEA, state catalog, contributor workflow, and Agent ADE comparison.
+description: Seventeen deep-dive engineering guides covering Cairn's control plane, Runners, OAR seam, protocols, FMEA, state catalog, contributor workflow, session continuity, and Agent ADE comparison.
 ---
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -17,7 +17,7 @@ flowchart LR
   Runner --> Worktrees["Git Worktrees + CoW"]
 ```
 
-## Deep dives (01–16)
+## Deep dives (01–17)
 
 <CardGrid>
   <LinkCard title="01. System Overview & Topology" description="C4 context, container boundaries, and deployment modes." href="/docs/architecture/01-system-overview/" />
@@ -36,5 +36,6 @@ flowchart LR
   <LinkCard title="14. Events & State Catalog" description="Todo.phase, OarSessionStatus groups, secondary enums, and SSE events." href="/docs/architecture/14-domain-events-and-state-catalog/" />
   <LinkCard title="15. Contributor Guide" description="Local setup, test taxonomy, 18 CI gates/ratchets, and landing rules." href="/docs/architecture/15-contributor-engineering-guide/" />
   <LinkCard title="16. Agent Settings Control Plane" description="CAIRN_API_OPS agentPolicy SSOT, 4 permission groups, 3-tier risk isolation, and Prompt-Cache-safe runtime context." href="/docs/architecture/16-agent-settings-control-plane/" />
+  <LinkCard title="17. Session Continuity, Context Lifecycle & Handoff" description="4-plane separation, 4-level continuity ladder, typed truthful handoffs, pointered context budgets, and prompt-cache policy." href="/docs/architecture/17-session-continuity-and-context-lifecycle/" />
 </CardGrid>
 

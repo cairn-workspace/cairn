@@ -50,3 +50,4 @@ CI 静态护栏：
 
 - [06. 模型、账号、限额与路由调度](/zh-cn/docs/architecture/06-models-accounts-and-routing/)
 - [07. 存储模型、记忆、AutoDream 与技能](/zh-cn/docs/architecture/07-storage-memory-and-skills/)
+- [17. 会话连续性、上下文生命周期与交接](/zh-cn/docs/architecture/17-session-continuity-and-context-lifecycle/)

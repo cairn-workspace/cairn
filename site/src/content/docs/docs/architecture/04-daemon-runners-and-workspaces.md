@@ -46,6 +46,16 @@ Every run gets an isolated directory under `<CAIRN_HOME>/workspaces/<conversatio
 - **Sleep prevention**: `apps/daemon/src/task-sleep-prevention.ts` keeps laptops awake while active worker tasks run.
 - **Diagnostics**: `cairn-runner doctor` (`apps/daemon/src/doctor.ts`) verifies runtime availability, git health, disk headroom, and server reachability.
 
+## Detached Local Desktop-Host Lifecycle
+
+When `Cairn.app` runs a local `desktop-host`, its lifecycle is decoupled from the desktop UI process so closing, restarting, or upgrading the app never interrupts in-flight coordinator turns, worker sessions, or computer calls (formally modeled in `docs/tla/runtime/LocalDesktopHostLifecycle.tla`):
+
+- **Zero-cooldown drain status**: `GET /api/server/drain-status` returns exact integer counts `{ coordinatorTurns, workerSessions, computerCalls, total }` without the 5-minute `QUIET_AFTER_ACTIVITY_MS` cooldown used by `GET /api/server/version`.
+- **Combined in-flight accounting**: `desktop-host` sums `localServerInFlight` (from `/api/server/drain-status`) and `runnerInFlight` (reported by the local runner over Node IPC `{ type: 'in_flight', count }`, with an atomic `runner-drain-status.json` fallback), covering both bundled-server and remote-runner modes.
+- **Drain vs. immediate idle exit**: On parent UI exit, `desktop-host` shuts down immediately when `total === 0`, or transitions to `parent_exited_draining` when `total > 0` and exits cleanly as soon as active work reaches `0` unless a client reattaches via `POST /host/attach`.
+- **Explicit stop**: `stopThisComputer()` remains an explicit shutdown path independent of parent-exit draining.
+
 ## Related Decisions
 
 - [05. OAR Runtime & Harness Boundary](/docs/architecture/05-oar-runtime-and-harnesses/)
+- [17. Session Continuity, Context Lifecycle & Handoff](/docs/architecture/17-session-continuity-and-context-lifecycle/)

@@ -134,3 +134,4 @@ When the server machine also runs local harnesses or signs in through OAuth/devi
 - [02. Coordinator, Tasks & Helper Orchestration](./02-coordinator-and-tasks.md)
 - [04. Daemon Runners & Worktree Workspaces](./04-daemon-runners-and-workspaces.md)
 - [11. Agent ADE Architecture Comparison](./11-agent-ade-comparison.md)
+- [17. Session Continuity, Context Lifecycle & Handoff](./17-session-continuity-and-context-lifecycle.md)
