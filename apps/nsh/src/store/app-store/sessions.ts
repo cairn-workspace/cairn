@@ -13,7 +13,7 @@ import { isAvailable, Window } from "nsh/desktop";
 import { connectTeamStream, fetchBootstrapIfChanged, followStreamConversations, reportNotificationDeliveryFailed } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
-import { applyIncomingStreamMessage } from "../../lib/thread-ledger";
+import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
@@ -362,12 +362,19 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
           if (buf.convId === conversationId) buf.items.push(incoming);
         }
         const incomingText = extractMessageText(incoming.content);
-        messages.update((prev) => applyIncomingStreamMessage(prev, incoming, tombstonesFor(conversationId)));
+        let nextMessages: CairnMessage[] = [];
+        messages.update((prev) => {
+          nextMessages = applyIncomingStreamMessage(prev, incoming, tombstonesFor(conversationId));
+          return nextMessages;
+        });
         if (incoming.role === "assistant" && incomingText.trim().length > 0) {
           advanceLatestAssistantMessage(draftScopeForView(activeView()), incoming.id);
           liveActivity.set("");
           liveStreamThinking.set(false);
           liveStreamText.set("");
+        }
+        if (ev.runSettled === true && shouldClearActiveRunOnSettledMessage(activeRun(), nextMessages, incoming)) {
+          activeRun.set(null);
         }
       } else if (type === "step") {
         const step = ev.step as { status?: string } | undefined;
