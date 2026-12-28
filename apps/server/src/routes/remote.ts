@@ -1,7 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import {
-  feedbackSubmitBodySchema,
   LOCAL_PROOF_PATH,
   LOCAL_PROOF_PREFIX,
   localProofBodySchema,
@@ -37,7 +36,6 @@ import {
   pairFromGrant,
   revokePairedDevice,
 } from '../services/machines/paired-devices.js';
-import { submitFeedbackReport } from '../services/system/feedback.js';
 import { createPasswordAttempts } from '../services/system/owner-password.js';
 import { jsonBody, zodJson } from './helpers.js';
 
@@ -54,9 +52,6 @@ export function createRemoteRoutes(ctx: AppContext) {
     }
   };
 
-  const FEEDBACK_WINDOW_MS = 60_000;
-  const FEEDBACK_MAX_PER_WINDOW = 10;
-  const feedbackHits = new Map<string, number[]>();
   const pairAttempts = createPasswordAttempts();
   const tailscaleServeReader = createCachedTailscaleServeReader(
     remote?.tailscaleServeStatus ?? readTailscaleServeStatus,
@@ -209,27 +204,6 @@ export function createRemoteRoutes(ctx: AppContext) {
         },
         201,
       );
-    })
-    .post('/api/feedback', zodJson(feedbackSubmitBodySchema), async (c) => {
-      c.header('cache-control', 'no-store');
-      const callerKey = pairedDeviceIdOf(c) ?? ctx.user.id;
-      const now = Date.now();
-      const recent = (feedbackHits.get(callerKey) ?? []).filter(
-        (ts) => now - ts < FEEDBACK_WINDOW_MS,
-      );
-      if (recent.length >= FEEDBACK_MAX_PER_WINDOW) {
-        return c.json({ error: 'too many feedback submissions' }, 429);
-      }
-      const body = c.req.valid('json');
-      recent.push(now);
-      feedbackHits.set(callerKey, recent);
-      const result = await submitFeedbackReport({
-        body,
-        homeDir: ctx.homeDir,
-        dataDir: ctx.dataDir ?? ctx.homeDir,
-        extraSecrets: typeof ctx.authToken === 'string' ? [ctx.authToken] : [],
-      });
-      return c.json(result, 201);
     })
     .post('/api/remote/pair', async (c) => {
       c.header('cache-control', 'no-store');

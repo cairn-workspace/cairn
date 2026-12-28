@@ -59,6 +59,7 @@ const SCHEMA_TABLES = [
   'stream_checkpoint',
   'worker_usage_minute',
   'helper_report',
+  'feedback_report',
   'team_global_instructions',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
 
