@@ -12,7 +12,8 @@
 \* Mut selects the implementation ("none") or a negative control:
 \*   "threadReportHides"      silent system row hides live quick replies
 \*   "missingRunningStepId"   liveQuickReplies omits runningStepId while settling
-\*   "staleTimestampOnSteer"  storeQuickReplies uses bare clock < replyCreatedAt
+\*   "staleTimestampOnSteer"    storeQuickReplies uses bare clock < replyCreatedAt
+\*   "staleRunSettledClearsNewer" stale runSettled clears a newer running step
 
 EXTENDS Naturals
 
@@ -21,12 +22,12 @@ CONSTANT Mut, MaxStep, MaxClock
 VARIABLES
   clock, step, running, runningStep, replyStored, replyTs,
   qrStored, qrStep, qrTs, silentRowAfterQr,
-  visibleAfterSilent, visibleWhileSettling
+  visibleAfterSilent, visibleWhileSettling, staleRunSettledBroken
 
 vars == <<
   clock, step, running, runningStep, replyStored, replyTs,
   qrStored, qrStep, qrTs, silentRowAfterQr,
-  visibleAfterSilent, visibleWhileSettling
+  visibleAfterSilent, visibleWhileSettling, staleRunSettledBroken
 >>
 
 ComputeVisible(isRunning, rStep, hasQr, qStep, silentAfter) ==
@@ -48,6 +49,7 @@ Init ==
   /\ silentRowAfterQr = FALSE
   /\ visibleAfterSilent = TRUE
   /\ visibleWhileSettling = TRUE
+  /\ staleRunSettledBroken = FALSE
 
 SteerBumpsReplyAndStoresQr ==
   /\ running
@@ -61,20 +63,33 @@ SteerBumpsReplyAndStoresQr ==
         /\ qrStep' = step
         /\ qrTs' = storedQrTs
         /\ visibleWhileSettling' = ComputeVisible(TRUE, runningStep, TRUE, step, silentRowAfterQr)
-        /\ UNCHANGED <<clock, step, running, runningStep, silentRowAfterQr, visibleAfterSilent>>
+        /\ UNCHANGED <<clock, step, running, runningStep, silentRowAfterQr, visibleAfterSilent, staleRunSettledBroken>>
 
 SilentSystemRowArrives ==
   /\ qrStored
   /\ ~silentRowAfterQr
   /\ silentRowAfterQr' = TRUE
   /\ visibleAfterSilent' = ComputeVisible(FALSE, 0, qrStored, qrStep, TRUE)
-  /\ UNCHANGED <<clock, step, running, runningStep, replyStored, replyTs, qrStored, qrStep, qrTs, visibleWhileSettling>>
+  /\ UNCHANGED <<clock, step, running, runningStep, replyStored, replyTs, qrStored, qrStep, qrTs, visibleWhileSettling, staleRunSettledBroken>>
 
 SettleRun ==
   /\ running
   /\ replyStored
   /\ running' = FALSE
   /\ runningStep' = 0
+  /\ UNCHANGED <<clock, step, replyStored, replyTs, qrStored, qrStep, qrTs, silentRowAfterQr, visibleAfterSilent, visibleWhileSettling, staleRunSettledBroken>>
+
+ReceiveStaleRunSettled ==
+  /\ running
+  /\ step > 1
+  /\ ~staleRunSettledBroken
+  /\ IF Mut = "staleRunSettledClearsNewer"
+       THEN /\ running' = FALSE
+            /\ runningStep' = 0
+            /\ staleRunSettledBroken' = TRUE
+       ELSE /\ running' = running
+            /\ runningStep' = runningStep
+            /\ staleRunSettledBroken' = FALSE
   /\ UNCHANGED <<clock, step, replyStored, replyTs, qrStored, qrStep, qrTs, silentRowAfterQr, visibleAfterSilent, visibleWhileSettling>>
 
 StartNextStep ==
@@ -93,11 +108,13 @@ StartNextStep ==
   /\ silentRowAfterQr' = FALSE
   /\ visibleAfterSilent' = TRUE
   /\ visibleWhileSettling' = TRUE
+  /\ UNCHANGED <<staleRunSettledBroken>>
 
 Next ==
   \/ SteerBumpsReplyAndStoresQr
   \/ SilentSystemRowArrives
   \/ SettleRun
+  \/ ReceiveStaleRunSettled
   \/ StartNextStep
 
 Spec == Init /\ [][Next]_vars
@@ -115,6 +132,7 @@ TypeOK ==
   /\ silentRowAfterQr \in BOOLEAN
   /\ visibleAfterSilent \in BOOLEAN
   /\ visibleWhileSettling \in BOOLEAN
+  /\ staleRunSettledBroken \in BOOLEAN
 
 LiveVisibleAfterSilentSystem ==
   (qrStored /\ silentRowAfterQr) => visibleAfterSilent
@@ -124,4 +142,7 @@ LiveVisibleDuringOwnStepSettling ==
 
 QuickRepliesOrderedAfterReply ==
   (replyStored /\ qrStored) => qrTs >= replyTs
+
+ActiveRunSurvivesStaleRunSettled ==
+  ~staleRunSettledBroken
 ====

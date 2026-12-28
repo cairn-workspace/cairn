@@ -314,4 +314,16 @@ describe('suggested replies at the end of a Coordinator answer', () => {
       'coordinator suggested replies dropped after filtering',
     );
   });
+
+  test('preserves mark and all replies across fenced odd backticks, repeated sanitization, and undone-state checks', async () => {
+    const body = "```ts\nif (ch === '`') return;\n```\n\n<mark>要不要一起修掉？</mark>\n\n";
+    const turn = await runTurn([
+      ...say(
+        `${body}<replies>["排查 \`<mark>\` 和 \`<replies>\`","检查测试覆盖率","看看未合并的 PR"]</replies>`,
+      ),
+      ended(),
+    ]);
+    expect(turn.answers).toEqual([[{ type: 'text', text: body.trimEnd() }]]);
+    expect(turn.replies).toEqual(['排查 <mark> 和 <replies>', '检查测试覆盖率', '看看未合并的 PR']);
+  });
 });

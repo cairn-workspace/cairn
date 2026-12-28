@@ -15,6 +15,7 @@ import {
   THREAD_MESSAGE_KIND,
   THREAD_REPORT_KIND,
 } from './message.js';
+import { ACCOUNT_SWITCHED_KIND } from './runner-accounts.js';
 
 export const QUICK_REPLIES_KIND = 'quick_replies';
 export const QUICK_REPLIES_ROW_ID_PREFIX = 'quick-replies-';
@@ -44,6 +45,9 @@ const NUMERIC_TAG = /^.[v]?\d[\d.]*.$/i;
 const BARE_X_SLOT = /(?<![\p{L}\p{N}_])x{3,}(?![\p{L}\p{N}_])/iu;
 
 const INLINE_CODE_SPAN = /`[^`\n]+`/g;
+const KNOWN_MARKUP_TAG = /^<(?:mark|replies|noop\s*\/?)>$/i;
+const UNDONE_STATE_CHECK_ZH =
+  /(?:没|没有|未)(?:被|能|自动)?(?:删除|删掉|删了|合并|关闭|归档|撤销|回滚|丢弃|覆盖|清空|重置|卸载)/g;
 const NON_DESTRUCTIVE_COVERAGE_ZH = /(?:测试|用例|单测|逻辑|检查|规则|方案|范围|全)覆盖/g;
 const INVESTIGATIVE_ZH =
   /(?:看看|看下|查看|查一下|检查|排查|分析|解释|说明|列出|了解)(?:一下|下)?(?:为什么|为何|怎么|是不是|是否|哪|谁|.*?(?:原因|冲突|记录|历史|问题))[^，。；,.!?]*/g;
@@ -53,11 +57,14 @@ const INVESTIGATIVE_EN =
 function hasFillInSlot(text: string): boolean {
   const unquoted = text.replace(INLINE_CODE_SPAN, ' ');
   if (BARE_X_SLOT.test(unquoted)) return true;
-  return (unquoted.match(SLOT_PAIRS) ?? []).some((slot) => !NUMERIC_TAG.test(slot));
+  return (unquoted.match(SLOT_PAIRS) ?? []).some(
+    (slot) => !NUMERIC_TAG.test(slot) && !KNOWN_MARKUP_TAG.test(slot),
+  );
 }
 
 function isIrreversibleReply(text: string): boolean {
   const effective = stripNegatedActions(text)
+    .replace(UNDONE_STATE_CHECK_ZH, ' ')
     .replace(NON_DESTRUCTIVE_COVERAGE_ZH, ' ')
     .replace(INVESTIGATIVE_ZH, ' ')
     .replace(INVESTIGATIVE_EN, ' ');
@@ -154,6 +161,7 @@ function hasReplyText(content: unknown): boolean {
 }
 
 const SILENT_SYSTEM_KINDS = new Set<unknown>([
+  ACCOUNT_SWITCHED_KIND,
   SKILL_INJECTION_CHECK_KIND,
   CHIEF_DIGEST_KIND,
   CHIEF_MODEL_RESTORED_KIND,

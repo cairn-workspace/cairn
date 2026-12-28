@@ -86,6 +86,26 @@ describe('sanitizeQuickReplies', () => {
       replies: ['继续看 README'],
     });
     expect(sanitizeQuickReplies(['删掉吧']).ok).toBe(false);
+    expect(sanitizeQuickReplies(['合并 PR']).ok).toBe(false);
+    expect(sanitizeQuickReplies(['删除旧文件']).ok).toBe(false);
+    expect(sanitizeQuickReplies(['取消订阅']).ok).toBe(false);
+  });
+
+  it('keeps sanitization idempotent for known markup tags and allows undone-state checks', () => {
+    const first = sanitizeQuickReplies(['排查 `<mark>` 和 `<replies>`']);
+    expect(first).toEqual({ ok: true, replies: ['排查 <mark> 和 <replies>'] });
+    if (first.ok) {
+      expect(sanitizeQuickReplies(first.replies)).toEqual(first);
+    }
+    expect(sanitizeQuickReplies(['排查 <mark> 和 <replies>'])).toEqual({
+      ok: true,
+      replies: ['排查 <mark> 和 <replies>'],
+    });
+    expect(sanitizeQuickReplies(['看看未合并的 PR', '确认下为什么没删除干净'])).toEqual({
+      ok: true,
+      replies: ['看看未合并的 PR', '确认下为什么没删除干净'],
+    });
+    expect(sanitizeQuickReplies(['Deploy <branch>']).ok).toBe(false);
   });
 
   it('drops empties and case-insensitive duplicates', () => {
@@ -368,7 +388,7 @@ describe('liveQuickReplies lifecycle', () => {
     ).toEqual([]);
   });
 
-  it('preserves live replies after compaction, thread-message, and oar_quota_wait system rows', () => {
+  it('preserves live replies after compaction, thread-message, oar_quota_wait, and account_switched system rows', () => {
     const extraSilent: QuickRepliesRow[] = [
       {
         id: 'compact-1',
@@ -384,6 +404,20 @@ describe('liveQuickReplies lifecycle', () => {
         id: 'qwait-1',
         role: 'system',
         content: JSON.stringify({ kind: 'oar_quota_wait', status: 'waiting' }),
+      },
+      {
+        id: 'account-switched-1',
+        role: 'system',
+        content: JSON.stringify({
+          kind: 'account_switched',
+          machineId: 'm1',
+          machineName: 'Mac mini',
+          vendor: 'antigravity',
+          fromLabel: 'acct-a',
+          toLabel: 'acct-b',
+          automatic: true,
+          moved: 1,
+        }),
       },
     ];
     expect(liveQuickReplies([...TURN, ...extraSilent], idle)).toEqual([

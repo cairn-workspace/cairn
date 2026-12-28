@@ -1,4 +1,4 @@
-import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, createMotion, Easing, effect, reduceMotion, signal, Text, type TextLayoutLine, token, untracked, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, createMotion, Easing, effect, linkedSignal, reduceMotion, signal, Text, type TextLayoutLine, token, untracked, View } from "nsh";
 import { STROKE_BLEED, type StrokeBox, strokeBoxes, strokeShape } from "../lib/marker-stroke";
 import { TEXT_SELECTION_CLASS, textSelectionStyle } from "./surface-tokens";
 
@@ -78,16 +78,19 @@ export function MarkerText(props: { runs: MarkerRun[]; on: boolean; class: strin
   const end = () => props.runs.findLastIndex((run) => run.marked) + 1;
   const boxes = computed(() => (tail().length === 0 || (start() > 0 && head().length === 0) ? [] : strokeBoxes(all(), start() > 0 ? head() : [], tail())));
   const began = untracked(() => props.on);
-  const shown = signal(began);
   let shownFor = began;
-  const ink = createMotion({ initial: { opacity: 1 } });
+  let fadeSeq = 0;
+  const shown = linkedSignal(() => props.on || shownFor);
+  const ink = createMotion({ initial: { opacity: began ? 1 : 0 } });
   effect(() => {
-    if (!began || props.on === shownFor) return;
+    if (props.on === shownFor) return;
     shownFor = props.on;
-    if (shownFor) shown.set(true);
+    const seq = ++fadeSeq;
     void ink
       .play({ duration: FADE_MS, easing: Easing.ease, keyframes: { opacity: shownFor ? [0, 1] : [1, 0] } })
-      .then(() => shownFor || shown.set(false));
+      .then(() => {
+        if (seq === fadeSeq && !shownFor) shown.set(false);
+      });
   });
   const before = (index: number) => boxes().slice(0, index).reduce((sum, box) => sum + box.width / DRAW_PX_PER_MS, DRAW_AFTER_MS);
   return (
