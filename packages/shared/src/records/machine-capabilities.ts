@@ -9,7 +9,7 @@ export * from './account-limit-resets.js';
 
 import { z } from 'zod';
 import { httpsUrlSchema } from '../external-url.js';
-import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
+import { oarRuntimeInventoryEntrySchema, oarRuntimeModelSchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { quotaRenewedSinceHold } from '../quota-renewal.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
@@ -446,6 +446,7 @@ export const machineAccountEntrySchema = z.object({
   plan: z.string().min(1).max(64).optional(),
   weight: accountWeightSchema.optional(),
   usage: machineAccountUsageSchema.optional(),
+  models: z.array(oarRuntimeModelSchema).max(500).optional(),
   limitResets: machineAccountLimitResetsSchema.optional(),
   paused: z.boolean(),
   limitedUntil: z.number().int().nonnegative().optional(),
@@ -812,6 +813,9 @@ function mergeReportedAccountEntry(
     ...(groupHolds !== undefined ? { groupHolds } : {}),
     ...(base.usage === undefined && previous.usage !== undefined && base.state !== 'suspended'
       ? { usage: previous.usage }
+      : {}),
+    ...(base.models === undefined && previous.models !== undefined && base.state !== 'suspended'
+      ? { models: previous.models }
       : {}),
   };
   if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {

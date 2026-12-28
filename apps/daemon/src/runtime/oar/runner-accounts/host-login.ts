@@ -22,6 +22,7 @@ import {
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
   type MachineVendorAccounts,
+  type OarRuntimeModel,
 } from '@cairn/shared';
 import {
   type CodebuddyAccountProbeResult,
@@ -85,6 +86,7 @@ export interface HostLoginContext {
   readonly hostMigrated: Set<RunnerAccountVendor>;
   readonly lastProbedStates?: ReadonlyMap<string, AccountState>;
   readonly lastProbedUsage?: ReadonlyMap<string, ProbedUsageRecord>;
+  readonly lastProbedModels?: ReadonlyMap<string, OarRuntimeModel[]>;
   listVendorAccounts(vendor: RunnerAccountVendor): StoredAccountMeta[];
   setActive(vendor: RunnerAccountVendor, accountId: string): boolean;
   resetAccountProbeCache(vendor: RunnerAccountVendor, accountId: string): void;
@@ -550,6 +552,7 @@ function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
             : (ctx.lastProbedStates?.get(accountKey) ??
               (meta.lastIdentity !== undefined ? 'signed-in' : 'unknown'));
         const cachedUsage = ctx.lastProbedUsage?.get(accountKey)?.usage;
+        const cachedModels = ctx.lastProbedModels?.get(accountKey);
         return {
           id: meta.id,
           label: meta.label,
@@ -563,6 +566,11 @@ function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
             : {}),
           ...(meta.lastPlan !== undefined ? { plan: meta.lastPlan } : {}),
           ...(cachedUsage !== undefined ? { usage: cloneUsage(cachedUsage) } : {}),
+          ...((state === 'signed-in' || state === 'limited') &&
+          cachedModels !== undefined &&
+          cachedModels.length > 0
+            ? { models: cachedModels }
+            : {}),
           paused: meta.paused,
           ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
           ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
