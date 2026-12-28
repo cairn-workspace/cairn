@@ -5,19 +5,6 @@ export {
   parseMaybeJson,
 } from './github/client.js';
 export type {
-  GithubConditionalOpts,
-  GithubPageOpts,
-  GithubRawFailure,
-  GithubRawOpts,
-  GithubRawResult,
-} from './github/gate-raw.js';
-export {
-  githubBranchRaw,
-  githubBranchRulesRaw,
-  githubCheckRunsRaw,
-  githubCombinedStatusRaw,
-} from './github/gate-raw.js';
-export type {
   OAuthExchangeInput,
   OAuthRefreshInput,
   OAuthTokenExchange,
