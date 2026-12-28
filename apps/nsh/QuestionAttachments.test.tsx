@@ -82,7 +82,7 @@ test("inline HTML chip opens RightPanel while keeping QuestionPanel open, and fo
   await app.waitFor("question-attachment-att-notes");
   expect(app.shows("question-attachment-att-html")).toBe(false);
 
-  await app.press("open-mention-att-html");
+  await app.press("id:question-panel >> open-mention-att-html");
   await app.waitFor("right-panel");
   expect(app.shows("question-panel")).toBe(true);
   await app.screenshot("dist/nsh-screenshots/pr-7807-01-card-and-preview.png").catch(() => undefined);
@@ -130,11 +130,11 @@ test("multi-attachment strip expands +N overflow and Esc in MediaViewer never di
   await app.waitFor("question-attachments-more");
   expect(app.shows("question-attachment-att-4")).toBe(false);
 
-  await app.press("question-attachments-more");
+  await app.press("id:question-panel >> question-attachments-more");
   await app.waitFor("question-attachment-att-4");
   await app.screenshot("dist/nsh-screenshots/pr-7807-03-multi-expanded.png").catch(() => undefined);
 
-  await app.press("question-attachment-att-img");
+  await app.press("id:question-panel >> question-attachment-att-img");
   await app.waitFor("media-viewer");
   await app.keyboard.press("Escape");
   await app.waitUntil(() => !app.shows("media-viewer"));
@@ -169,13 +169,13 @@ test("settled receipt retains clickable attachment chips and 404 preview error d
   );
 
   await app.waitFor("question-panel");
-  await app.press("open-mention-att-404");
+  await app.press("id:question-panel >> open-mention-att-404");
   await app.wait(250);
   expect(app.shows("question-panel")).toBe(true);
 
   await app.press("question-option-1");
   await app.waitFor("question-receipt-ask-1");
-  await app.waitFor("open-mention-att-404");
-  await app.waitFor("question-attachment-att-log");
+  await app.waitFor("id:question-receipt-ask-1 >> open-mention-att-404");
+  await app.waitFor("id:question-receipt-ask-1 >> question-attachment-att-log");
   await app.screenshot("dist/nsh-screenshots/pr-7807-04-settled-receipt.png").catch(() => undefined);
 });
