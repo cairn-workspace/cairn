@@ -5,11 +5,11 @@ import { barTop, footRoom } from "../lib/phone";
 import { withLatinSpaces } from "../lib/task-standing";
 import {
   activeTaskTodo,
-  activeTodos,
   activeView,
   bootstrapData,
   closePhoneDrawer,
   connectionState,
+  coordinatorTodos,
   createProjectOpen,
   currentMachine,
   DEFAULT_PROJECT_GROUP,
@@ -39,7 +39,6 @@ export function PhoneDrawer(props: { width: number }) {
   const userName = () => user()?.displayName ?? user()?.name ?? user()?.email ?? "Cairn";
   const userEmail = () => user()?.email ?? "";
   const isCoord = () => activeView().kind === "coordinator";
-  const coordinatorTodos = () => activeTodos().filter((item) => !item.projectId);
   const groups = () => groupedProjects().filter((group) => group.projects.length > 0);
   const waitingProjectIds = () =>
     new Set(

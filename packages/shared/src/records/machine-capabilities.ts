@@ -619,8 +619,24 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
   const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
-  const harnesses = machineCapabilitiesSchema.shape.harnesses.safeParse(rec.harnesses);
-  const runtimes = machineCapabilitiesSchema.shape.runtimes.safeParse(rec.runtimes);
+  const harnesses = Array.isArray(rec.harnesses)
+    ? {
+        success: true as const,
+        data: rec.harnesses.flatMap((item) => {
+          const parsed = harnessCapabilityMatrixSchema.safeParse(item);
+          return parsed.success ? [parsed.data] : [];
+        }),
+      }
+    : machineCapabilitiesSchema.shape.harnesses.safeParse(rec.harnesses);
+  const runtimes = Array.isArray(rec.runtimes)
+    ? {
+        success: true as const,
+        data: rec.runtimes.flatMap((item) => {
+          const parsed = oarRuntimeInventoryEntrySchema.safeParse(item);
+          return parsed.success ? [parsed.data] : [];
+        }),
+      }
+    : machineCapabilitiesSchema.shape.runtimes.safeParse(rec.runtimes);
   const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
   const probeSpawnsLastHour = machineCapabilitiesSchema.shape.probeSpawnsLastHour.safeParse(
     rec.probeSpawnsLastHour,

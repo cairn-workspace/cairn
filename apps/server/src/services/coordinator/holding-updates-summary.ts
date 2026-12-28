@@ -3,6 +3,8 @@ import {
   type HoldingUpdatesReason,
   MARK_CLOSE,
   MARK_OPEN,
+  REPLIES_TAIL_CLOSE,
+  REPLIES_TAIL_OPEN,
   type ThreadReportContent,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -53,7 +55,7 @@ export function formatHeldUpdatesSummary(input: {
   const refClause = refs ? ` (${refs})` : '';
   const markClause =
     needsYou > 0
-      ? ` Wrap the sentence needing the owner decision in ${MARK_OPEN}...${MARK_CLOSE}.`
+      ? ` Wrap the sentence needing the owner decision in ${MARK_OPEN}...${MARK_CLOSE} and append a ${REPLIES_TAIL_OPEN}[...]${REPLIES_TAIL_CLOSE} tail matching that choice.`
       : '';
   if (ordered.length >= 4) {
     return `[holding_updates:summary reason=${input.reason} total=${ordered.length} done=${done} failed=${failed} still_working=${working} needs_you=${needsYou}] Deliver compact heading-free status lines in priority order (Needs you, Failed, Done, Still working in the owner's language, omitting empty groups), embedding every task via its [title](todo:id) link${refClause} with no markdown ## section headings.${markClause}`;

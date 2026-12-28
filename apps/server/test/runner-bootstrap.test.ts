@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
-import { machine, runnerBootstrapJob } from '../src/db/schema.js';
+import { machine } from '../src/db/schema.js';
 import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import type { TailnetPeerView } from '../src/services/machines/runner-bootstrap.js';
 import {
@@ -163,69 +163,7 @@ describe('runner bootstrap jobs', () => {
     await waitFor(service, first.id, (job) => job.status === 'failed');
   });
 
-  test('retry reuses the claimed enrollment and installed versioned CLI', async () => {
-    const s = bootServer();
-    let run = 0;
-    const scripts: string[] = [];
-    const service = createRunnerBootstrap(
-      deps(s, {
-        runSsh: async (input) => {
-          run += 1;
-          scripts.push(input.script);
-          if (run === 1) {
-            input.onOutput(
-              bootstrapEvent({
-                step: 'installed',
-                version: '0.1.2',
-                path: '~/.cairn/versions/0.1.2',
-              }),
-            );
-            input.onOutput(bootstrapEvent({ step: 'enrolled' }));
-            input.onOutput(bootstrapEvent({ step: 'starting', service: 'systemd' }));
-            return { code: 1, stdout: '', stderr: 'systemd-run failed' };
-          }
-          return successfulRun(input);
-        },
-      }),
-    );
-    const first = await service.start({ peerId: 'linux-node' });
-    const failed = await waitFor(service, first.id, (job) => job.status === 'failed');
-    expect(failed.errorKind).toBe('remote-command');
-    const retried = await service.retry(first.id);
-    const online = await waitFor(service, retried.id, (job) => job.status === 'online');
-    expect(online.enrollmentId).toBe(failed.enrollmentId);
-    expect(scripts).toHaveLength(2);
-    expect(scripts[1]).toContain('machine.json');
-    expect(scripts[1]).toContain('versions');
-    expect(s.ctx.enrollments.size).toBe(1);
-  });
-
-  test('retry mints a new enrollment after the old credential expires', async () => {
-    const s = bootServer();
-    let run = 0;
-    const service = createRunnerBootstrap(
-      deps(s, {
-        runSsh: async (input) => {
-          run += 1;
-          if (run === 1) return { code: 1, stdout: '', stderr: 'network unreachable' };
-          return successfulRun(input);
-        },
-      }),
-    );
-    const first = await service.start({ peerId: 'linux-node' });
-    const failed = await waitFor(service, first.id, (job) => job.status === 'failed');
-    s.db
-      .update(runnerBootstrapJob)
-      .set({ enrollmentExpiresAt: Date.now() - 1 })
-      .where(eq(runnerBootstrapJob.id, first.id))
-      .run();
-    const retried = await service.retry(first.id);
-    const online = await waitFor(service, retried.id, (job) => job.status === 'online');
-    expect(online.enrollmentId).not.toBe(failed.enrollmentId);
-    expect(s.ctx.enrollments.size).toBe(2);
-  });
-
-  test('a server restart marks an active job interrupted and retryable', async () => {
+  test('a server restart marks an active job interrupted', async () => {
     const s = bootServer();
     const release = deferred<RunnerSshResult>();
     const firstService = createRunnerBootstrap(deps(s, { runSsh: async () => release.promise }));
@@ -235,8 +173,6 @@ describe('runner bootstrap jobs', () => {
       status: 'interrupted',
       errorKind: 'interrupted',
     });
-    const retried = await restarted.retry(started.id);
-    await waitFor(restarted, retried.id, (job) => job.status === 'online');
     release.resolve({ code: null, stdout: '', stderr: 'disconnected' });
   });
 
@@ -295,28 +231,5 @@ describe('runner bootstrap jobs', () => {
     await waitFor(service, started.id, (job) => job.status === 'online');
     expect(seen.input?.transport).toBe('ssh');
     expect(seen.input?.target).toContain('100.64.0.2');
-  });
-
-  test('cancel aborts the SSH run and leaves a retryable job', async () => {
-    const s = bootServer();
-    let runs = 0;
-    const service = createRunnerBootstrap(
-      deps(s, {
-        runSsh: async (input) => {
-          runs += 1;
-          if (runs > 1) return successfulRun(input);
-          return new Promise<RunnerSshResult>((resolve) => {
-            const aborted = () => resolve({ code: null, stdout: '', stderr: 'aborted' });
-            if (input.signal.aborted) aborted();
-            else input.signal.addEventListener('abort', aborted, { once: true });
-          });
-        },
-      }),
-    );
-    const started = await service.start({ peerId: 'linux-node' });
-    await service.cancel(started.id);
-    expect(service.get(started.id)).toMatchObject({ status: 'cancelled', errorKind: 'cancelled' });
-    await service.retry(started.id);
-    await waitFor(service, started.id, (job) => job.status === 'online');
   });
 });

@@ -10,13 +10,8 @@ import { chromium } from '@playwright/test';
 import { openDbWithHandle } from '../../apps/server/src/db/client.js';
 import { build, project, todo } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
-import {
-  type FetchLike,
-  githubMergePull,
-  githubUserRepos,
-} from '../../apps/server/src/lib/github.js';
+import { type FetchLike, githubUserRepos } from '../../apps/server/src/lib/github.js';
 import { githubPrFeedback } from '../../apps/server/src/lib/github-feedback.js';
-import type { UserToken } from '../../apps/server/src/lib/github-token.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { upsertGithubConnection } from '../../apps/server/src/services/integrations/github-connection.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
@@ -199,19 +194,23 @@ export async function runGithubEmulatorCase() {
         (repo) => repo.fullName === 'octo/demo',
       ),
     );
-    const merge = await githubMergePull(
-      wire,
-      'emulate-local-token' as UserToken,
-      'octo',
-      'demo',
-      number,
-      {
-        sha,
-        commitTitle: 'D109 evidence',
-        commitMessage: 'Local only',
+    const mergeResponse = await wire(`${base}/repos/octo/demo/pulls/${number}/merge`, {
+      method: 'PUT',
+      headers: {
+        authorization: 'Bearer emulate-local-token',
+        'content-type': 'application/json',
       },
-    );
-    assert.equal(merge.kind, 'merged');
+      body: JSON.stringify({
+        sha,
+        merge_method: 'squash',
+        commit_title: 'D109 evidence',
+        commit_message: 'Local only',
+      }),
+    });
+    assert.equal(mergeResponse.ok, true);
+    const mergePayload = (await mergeResponse.json()) as { merged?: unknown; sha?: unknown };
+    assert.equal(mergePayload.merged, true);
+    assert.equal(typeof mergePayload.sha, 'string');
     const result = {
       provider: 'GitHub emulator (emulate.dev)',
       version: '0.13.0',

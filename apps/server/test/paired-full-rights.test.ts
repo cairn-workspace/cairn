@@ -185,7 +185,6 @@ describe('paired devices hold full owner rights', () => {
         ['PUT', `/api/teams/${s.team.id}/top-models`, { models: [] }],
         ['GET', '/api/actions/journal'],
         ['GET', '/api/actions/proposals'],
-        ['GET', '/api/fs/list'],
         ['POST', `/api/teams/${s.team.id}/mail/accounts`, {}],
       ];
 

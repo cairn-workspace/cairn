@@ -18364,8 +18364,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -18715,8 +18716,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -19066,8 +19068,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -19417,8 +19420,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -19768,8 +19772,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -20119,8 +20124,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -20470,8 +20476,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -20821,8 +20828,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -21172,8 +21180,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -21523,8 +21532,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -21874,8 +21884,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -22225,8 +22236,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -22576,8 +22588,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -22927,8 +22940,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -23278,8 +23292,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -23629,8 +23644,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },
@@ -23980,8 +23996,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     },
                     "routingMode": {
                       "enum": [
+                        "balanced",
                         "order",
-                        "weight",
+                        "manual",
                       ],
                       "type": "string",
                     },

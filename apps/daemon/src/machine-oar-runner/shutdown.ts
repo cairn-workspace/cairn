@@ -30,6 +30,7 @@ export function createRunnerLifecycle(options: {
   readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   readonly isRelaysIdle: () => boolean;
   readonly onDisposeStart: () => void;
+  readonly stopMemoryHold?: () => void;
 }): OarMachineRunnerHandle {
   let selfUpdateExitCode: number | null = null;
   if (options.selfUpdate !== undefined) {
@@ -66,9 +67,16 @@ export function createRunnerLifecycle(options: {
     get selfUpdateExitCode() {
       return selfUpdateExitCode;
     },
-    dispose(reason: MachineGoodbyeReason = 'closed') {
+    dispose(
+      reason: MachineGoodbyeReason = 'closed',
+      disposeOptions?: { readonly force?: boolean },
+    ) {
+      if (disposeOptions?.force === true && disposing !== undefined) {
+        void options.stream.dispose({ force: true });
+      }
       disposing ??= (async () => {
         options.onDisposeStart();
+        options.stopMemoryHold?.();
         options.provisionAbort.abort();
         const connectionId = options.presence.clearActiveConnectionId();
         options.presence.stopPresenceTimer();
@@ -79,7 +87,7 @@ export function createRunnerLifecycle(options: {
             .offline({ connectionId, reason }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
             .catch(() => {});
         }
-        await options.stream.dispose();
+        await options.stream.dispose(disposeOptions);
         await options.taskApps.dispose();
         options.portAllocator.releaseAll();
         options.keepAwakeStop();

@@ -433,7 +433,7 @@ describe('Gate 3: workspace handoff', () => {
       runEpoch: 2,
       machineId,
       status: 'opening',
-      summaryKind: 'compaction_model',
+      summaryKind: 'native',
     });
     expect(body.brief).toContain('MOCKED HANDOFF BRIEF');
 

@@ -62,9 +62,12 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   const mounted = untracked(() => props.computerId);
   cleanup(() => disconnectComputer(mounted));
   effect(() => {
-    if (props.active === false && untracked(() => Boolean(session()?.leaseId))) {
-      void connectComputer(props.computerId, false).catch(() => {});
-    }
+    if (props.active !== false) return;
+    untracked(() => {
+      if (Boolean(session()?.leaseId) || asked() === true) {
+        void connectComputer(props.computerId, false).catch(() => {});
+      }
+    });
   });
   const pane = signal({ width: 420, height: 680 });
   const stage = computed<Stage>(() => computeComputerStage(pane().width, pane().height, ratio()));

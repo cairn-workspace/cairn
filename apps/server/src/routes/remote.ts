@@ -9,7 +9,6 @@ import {
   REMOTE_DESCRIPTOR_VERSION,
   type RemoteDescriptor,
   type TailscaleAccess,
-  tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
 import { buildRelayPairingLink } from '@cairn/shared/e2ee-relay';
@@ -37,7 +36,6 @@ import {
   listPairingGrants,
   pairFromGrant,
   revokePairedDevice,
-  revokePairingGrant,
 } from '../services/machines/paired-devices.js';
 import { submitFeedbackReport } from '../services/system/feedback.js';
 import { createPasswordAttempts } from '../services/system/owner-password.js';
@@ -174,21 +172,6 @@ export function createRemoteRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       return c.json(await r.runnerBootstrap.start(body), 201);
     })
-    .post('/api/remote/tailnet/jobs/:id/retry', async (c) => {
-      const r = reqRemote();
-      requireTokenAuthEnabled();
-      c.header('cache-control', 'no-store');
-      if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
-      const body = parseWith(tailnetBootstrapRetryBodySchema, (await jsonBody(c)) ?? {}, 'body');
-      return c.json(await r.runnerBootstrap.retry(c.req.param('id'), body));
-    })
-    .post('/api/remote/tailnet/jobs/:id/cancel', async (c) => {
-      const r = reqRemote();
-      requireTokenAuthEnabled();
-      c.header('cache-control', 'no-store');
-      if (r.runnerBootstrap === undefined) throw new HttpError(404, 'runner bootstrap unavailable');
-      return c.json(await r.runnerBootstrap.cancel(c.req.param('id')));
-    })
     .get('/api/remote/pairing', (c) => {
       requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
@@ -226,13 +209,6 @@ export function createRemoteRoutes(ctx: AppContext) {
         },
         201,
       );
-    })
-    .delete('/api/remote/pairing/:id', (c) => {
-      requireTokenAuthEnabled();
-      if (!revokePairingGrant(ctx.db, c.req.param('id'))) {
-        throw new HttpError(404, 'pairing code not found');
-      }
-      return c.body(null, 204);
     })
     .post('/api/feedback', zodJson(feedbackSubmitBodySchema), async (c) => {
       c.header('cache-control', 'no-store');

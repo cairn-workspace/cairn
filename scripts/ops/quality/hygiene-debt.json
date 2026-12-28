@@ -15,38 +15,18 @@
     "apps/server/src/lib/github-token.ts": ["githubUnattributedCounts"],
     "apps/server/src/lib/github.ts": [
       "GithubRateLimitedError",
-      "WRITE_AUTHOR_ASSOCIATIONS",
-      "githubBranchPulls",
       "githubBranchRaw",
       "githubBranchRulesRaw",
       "githubCheckRunsRaw",
       "githubCombinedStatusRaw",
-      "githubListIssues",
-      "githubListPulls",
-      "githubListWorkflowRuns",
-      "githubMergePull",
       "githubPull",
-      "hasPullFields",
-      "isFullSha",
-      "isOwnPull"
+      "isFullSha"
     ],
     "apps/server/src/lib/github/gate-raw.ts": [
       "githubBranchRaw",
       "githubBranchRulesRaw",
       "githubCheckRunsRaw",
       "githubCombinedStatusRaw"
-    ],
-    "apps/server/src/lib/github/pulls.ts": [
-      "WRITE_AUTHOR_ASSOCIATIONS",
-      "githubBranchPulls",
-      "githubMergePull",
-      "hasPullFields",
-      "isOwnPull"
-    ],
-    "apps/server/src/lib/github/repos-and-lists.ts": [
-      "githubListIssues",
-      "githubListPulls",
-      "githubListWorkflowRuns"
     ],
     "apps/server/src/lib/keys.ts": ["newDeviceId"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
@@ -187,27 +167,6 @@
       "askWorkerQuestion",
       "recordThreadReportLine"
     ],
-    "apps/server/src/services/providers/model-fallback.ts": ["effectiveModel"],
-    "apps/server/src/services/providers/model-pick.ts": ["stoppedBuildModel"],
-    "apps/server/src/services/providers/providers.ts": [
-      "listAcpSources",
-      "listAntigravitySources",
-      "listCatalogOarHarnessSources",
-      "listClaudeCodeSources",
-      "listDevinSources",
-      "listProviders",
-      "markProviderModelTextOnly",
-      "providerPresets",
-      "readProviderOrder",
-      "taskModelCandidates",
-      "toProviderRecord"
-    ],
-    "apps/server/src/services/providers/quota-wait.ts": [
-      "applyQuotaWaitStep",
-      "parkedStepCondition",
-      "publishStepRow"
-    ],
-    "apps/server/src/services/providers/top-models.ts": ["isTopModelMember"],
     "apps/server/src/services/tasks/active-records.ts": ["activeProjectRows"],
     "apps/server/src/services/tasks/build-delivery.ts": ["buildRunsSession", "restoreFailedReview"],
     "apps/server/src/services/tasks/build-lookups.ts": [
