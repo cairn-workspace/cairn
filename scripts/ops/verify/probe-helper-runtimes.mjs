@@ -56,7 +56,6 @@ const RUNTIME_ENTRIES = [
   ['qoder', () => oar.qoderRuntime],
   ['codebuddy', () => oar.codebuddyRuntime],
   ['factory', () => oar.factoryRuntime],
-  ['bottega', () => oar.bottegaRuntime],
   ['dsh', () => oar.dshRuntime],
 ];
 
