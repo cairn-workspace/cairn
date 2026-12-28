@@ -1,13 +1,14 @@
 import type { GitReceipt } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { session, todo } from '../../db/schema.js';
+import { chiefMessage, session, todo } from '../../db/schema.js';
 import {
   evaluateWorkerArtifactCheck,
   listSessionDeliverables,
   requestTextOfTodo,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../oar/worker-artifact-check.js';
+import { askQuestionContentOf } from './coordinator-question-store.js';
 import {
   baseBranchOf,
   type DeliveryFact,
@@ -65,12 +66,33 @@ function headlineWorker(phase: string): string {
   return `The Worker ended; the task is in state ${phase}, which is not done.`;
 }
 
+function pendingMergeCardId(
+  db: Db,
+  threadId: string | undefined,
+  sessionId: string,
+  headSha: string | undefined,
+): string | null {
+  if (threadId === undefined || sessionId === '') return null;
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'assistant')))
+    .all();
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (content?.status !== 'pending' || content.merge?.sessionId !== sessionId) continue;
+    if (headSha === undefined || content.merge.headSha === headSha) return row.id;
+  }
+  return null;
+}
+
 function closingInstruction(
   phase: string,
   landed: boolean,
   artifactWarn: boolean,
   sessionId: string,
   mergeRequest: string | null,
+  existingMergeCardId: string | null = null,
 ): string {
   const warnPrefix = artifactWarn
     ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file. If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use steer_task if the right file is still missing. `
@@ -82,6 +104,9 @@ function closingInstruction(
     return 'The merge succeeded. Confirm it in one short sentence with the branch and commit, or the PR link; the user has already read what changed. If the Worker reported a CI or go-live result, add it as reported, including a failure or a result it could not get.';
   }
   if (phase === 'waiting_merge') {
+    if (mergeRequest === null && existingMergeCardId !== null) {
+      return `${warnPrefix}A merge confirmation card (${existingMergeCardId}) for this task version (sessionId=${sessionId}) is already open for the user in this conversation. Do NOT call ask_user again. If you have already reported this task to the user, reply with exact \`<noop/>\`.`;
+    }
     const report = `${warnPrefix}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If evidence is missing or temporary files are left, call steer_task to have this session add or clean them and end the turn with \`<noop/>\`. Once the work holds up, tell the user in 1–2 plain sentences what changed and the main check result. ${TASK_LINK_FIRST} If the Worker attached a report, point to it; a change of a few lines has none. Name the risk when the change touches data migration, sign-in, permissions or deletion. `;
     if (mergeRequest !== null) {
       return `${report}Then call ship_task (sessionId=${sessionId}): the user already asked for the merge (their words: ${JSON.stringify(mergeRequest.slice(0, MERGE_REQUEST_EXCERPT))}). The merge starts with that call, so describe it as started. If your check found a problem, or the user has since asked to wait, tell the user that instead of calling ship_task.`;
@@ -153,12 +178,22 @@ export function renderWakeState(
               hasChanges: row.hasChanges,
             }).status === 'warn';
           const mergeRequest = recordedMergeRequest(db, meta?.threadId, row.mergeRequestMessageId);
+          const existingMergeCardId =
+            row.phase === 'waiting_merge'
+              ? pendingMergeCardId(
+                  db,
+                  meta?.threadId,
+                  sessionId ?? '',
+                  data.receipt?.headSha ?? undefined,
+                )
+              : null;
           return closingInstruction(
             row.phase,
             delivery.landed,
             artifactWarn,
             sessionId ?? '',
             mergeRequest?.text ?? null,
+            existingMergeCardId,
           );
         }
         return `${delivery.text}${delivery.suffix}`;

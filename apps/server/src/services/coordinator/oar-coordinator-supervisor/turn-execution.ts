@@ -708,11 +708,14 @@ export async function executeTurn(
         await managed.live.waitForIdle();
       }
 
+      const hasTurnProgress = (): boolean =>
+        sealedSegments.length > 0 ||
+        assistantText.trim() !== '' ||
+        sawToolCall ||
+        toolOrder.length > 0;
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
         quotaFailure !== undefined &&
         managed.accountId !== undefined &&
         state.deps.hub !== undefined &&
@@ -748,22 +751,24 @@ export async function executeTurn(
               sessionId: managed.sessionId,
             },
           );
-          await reopenFreshSession(state, managed);
-          resetTurn();
-          quotaFailure = undefined;
-          nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
-            handoff: { since: null },
-            includeMemoryTail: false,
-          }).text;
-          continue;
+          if (!hasTurnProgress()) {
+            await reopenFreshSession(state, managed);
+            resetTurn();
+            quotaFailure = undefined;
+            nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+              handoff: { since: null },
+              includeMemoryTail: false,
+            }).text;
+            continue;
+          }
+          break;
         }
         terminalError = coordinatorAccountsExhaustedMessage(settled);
       }
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
+        !hasTurnProgress() &&
         isContextOverflowError(terminalError)
       ) {
         const route = await compactAfterOverflow(state, managed);
@@ -779,8 +784,7 @@ export async function executeTurn(
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
+        !hasTurnProgress() &&
         isThinkingSignatureMismatchError(terminalError)
       ) {
         state.deps.logger?.warn?.(
@@ -815,8 +819,7 @@ export async function executeTurn(
       if (
         attempt === 0 &&
         terminalStatus === 'failed' &&
-        sealedSegments.length === 0 &&
-        assistantText.trim() === '' &&
+        !hasTurnProgress() &&
         isAcpHistoryOnlySessionError(terminalError)
       ) {
         state.deps.logger?.warn?.(

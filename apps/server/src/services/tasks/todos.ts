@@ -38,7 +38,10 @@ import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
 import { insertGateAnnouncement } from '../conversations/transcript.js';
-import { closeTaskCardsForSession } from '../coordinator/coordinator-question-store.js';
+import {
+  closeMergeCardsForSession,
+  closeTaskCardsForSession,
+} from '../coordinator/coordinator-question-store.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
 import { userTokenOrNull } from '../integrations/github-connection.js';
 import {
@@ -595,6 +598,7 @@ export function setTodoPhase(
         includeParked: true,
         cancelKind: 'task_ended',
       });
+      closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
     }
     txDeps.db
       .update(todo)
