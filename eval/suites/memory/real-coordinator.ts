@@ -13,8 +13,10 @@ import {
   startCoordinator,
 } from '../../../apps/server/src/services/coordinator/index.js';
 import { extractText } from '../../../apps/server/src/services/coordinator/service.js';
-import { writeMemoryDocumentAtomic } from '../../../apps/server/src/services/memory/memory-files.js';
-import { reconcileMemoryFts } from '../../../apps/server/src/services/memory/memory-index.js';
+import {
+  reconcileMemoryFts,
+  writeMemoryDocumentAtomic,
+} from '../../../apps/server/src/services/memory/memory-files.js';
 import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { toolIsErrorFromPayload } from '../../../apps/server/src/services/oar/run-timeline.js';
 import {
