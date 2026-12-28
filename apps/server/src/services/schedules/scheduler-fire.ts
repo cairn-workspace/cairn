@@ -480,6 +480,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       worker.machineId !== null &&
       machineHub !== undefined &&
       (INPUT_ACCEPTING_OAR_WORKER_STATUSES as readonly string[]).includes(worker.status) &&
+      (row.machineId === null || worker.machineId === row.machineId) &&
       machineHub.isConnected(worker.machineId);
     if (buildId !== null && !freshAtConfirm && workerLive) {
       if (worker === undefined || worker.machineId === null || machineHub === undefined) {
@@ -503,7 +504,8 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       });
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
-      const targetMachineId = todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
+      const targetMachineId =
+        row.machineId ?? todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
       const dispatched = await dispatchOarWorker(oar, {
         prompt,
         ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),

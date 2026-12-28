@@ -24,6 +24,7 @@ export const schedule = sqliteTable(
     projectId: text('projectId'),
     todoId: text('todoId'),
     chiefThreadId: text('chiefThreadId'),
+    machineId: text('machineId'),
     kind: text('kind').$type<ScheduleKind>().notNull(),
     cron: text('cron'),
     prompt: text('prompt').notNull().default(''),

@@ -293,7 +293,7 @@ describe('repeating schedule waits while conversation is busy and coalesces miss
         teamId: s.team.id,
         chiefThreadId: threadId,
         kind: 'cron',
-        cron: '* * * * *',
+        cron: '*/5 * * * *',
         tz: 'UTC',
         prompt: `Fuzz ${seed}`,
         createdBy: s.user.id,
