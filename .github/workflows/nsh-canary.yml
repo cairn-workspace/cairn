@@ -379,8 +379,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev dpkg-dev
 
+      - name: Checkout workflow release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .ci-release-tools
+          sparse-checkout: |
+            scripts/release/install-appimagetool.mjs
+          sparse-checkout-cone-mode: false
+
       - name: Install appimagetool (sha256-verified)
-        run: node scripts/release/install-appimagetool.mjs --dest "$RUNNER_TEMP/appimagetool" >> "$GITHUB_PATH"
+        run: |
+          set -euo pipefail
+          node .ci-release-tools/scripts/release/install-appimagetool.mjs --dest "$RUNNER_TEMP/appimagetool" >> "$GITHUB_PATH"
+          rm -rf .ci-release-tools
 
       - name: Cache nsh Rust build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
