@@ -613,6 +613,7 @@ export async function connectOarMachineRunner(
       scan: scanOutsideUsage,
       report: (rows, signal) => client.outsideUsage?.(rows, signal) ?? Promise.resolve(),
       signal: provisionSignal,
+      statePath: join(options.paths.home, 'outside-usage-report.json'),
       log: (line) => options.logger.machine(line),
     });
   }

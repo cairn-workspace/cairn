@@ -79,6 +79,13 @@ flowchart LR
   - Expands via native `Collapsible` (`reveal`) with smooth opacity timing that honors `reduceMotion()`, placing inner spacing inside the collapsible content so collapsed rows add zero extra vertical gap.
   - Separates the identity/copy row from the wrapping metadata row, renders exhausted accounts as independent rounded tiles for clean multi-row wrapping on minimum-width windows, and aligns `%` columns across clickable task rows (marked with `chevron-right`) and non-clickable Coordinator rows.
 
+### Outside usage incremental parse cache (#7858)
+
+- **Persistent cache (`packages/oar-runtime/src/usage/parse-cache.ts`)**: the daemon-private SQLite file (`<daemon home>/outside-usage-cache.db`) holds `file_state` (tool, path, ino, size, mtime, committed byte `offset`, 64-byte `guard_hash` before that offset, parser `mode`, Codex `last_total`) and `usage_records` (`tool` + `dedupe_key` primary key, file, at, model, folder, provider, counts). Daily totals are always recomputed from records (`rowsSince`), never stored as truth; a `PRAGMA user_version` mismatch recreates the schema.
+- **Appendable JSONL (Claude, Codex `.jsonl`)**: each file commits records and file state in one transaction. A file whose `(ino, size, mtime)` fingerprint is unchanged is skipped; if the file shrank or the guard hash before the saved offset changed, its records are reset and it is re-read from byte 0; otherwise reading resumes at the last committed newline. An unterminated trailing line is parsed best-effort without advancing `offset`, so it is read again once its newline arrives. Files modified within the last 2 s are read but their state is not saved, leaving them to be re-read on the next pass. A failed file transaction rolls back and keeps its previous state for retry.
+- **Non-appendable stores (Codex `.jsonl.zst`, OpenCode `opencode.db`, Antigravity `*.db`)**: skipped when their fingerprint is unchanged; on change the file's records are deleted and rebuilt wholesale inside one transaction. Codex switches per file from cumulative `token_count` deltas (`count:${sessionId}:${timestamp}:${total}`) to `token_usage_record.response_id` once a record exists, dropping the cumulative rows for that file.
+- **Missed-day backfill (`apps/daemon/src/usage/outside-usage-reports.ts`)**: the daemon remembers `{ lastReportedAt }` in `<daemon home>/outside-usage-report.json` after each successful report and starts the incremental 30-minute scan from `min(midnightDaysAgo(1), startOfDay(lastReportedAt))`, so days missed while offline or unreachable are reported again.
+
 ## Single Source of Truth Contracts
 
 | Concern | Canonical Modules | Invariant |
@@ -89,7 +96,7 @@ flowchart LR
 | Limit classification & parking | `apps/server/src/services/providers/quota-classifier.ts`, `quota-wait.ts`, `apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | Parked sessions stay visibly `building` rather than failing destructively; live presence heals stale limit rows |
 | Exhaustion usage recap | `apps/server/src/services/providers/quota-usage-recap.ts`, `packages/shared/src/records/runner-accounts.ts`, `apps/nsh/src/components/QuotaRecapDivider.tsx` | Pure-SQL rolling five-hour per-`accountId` summary with zero extra model tokens and zero-shift native disclosure |
 | Routing rules & defaults | `apps/server/src/services/providers/routing-rules.ts`, `routing-defaults.ts`, `model-routing.ts`, `model-fallback.ts`, `model-pick.ts` | Replaces retired legacy Agent routing; binds project/task roles to machines and models |
-| Token usage accounting | `apps/server/src/services/providers/token-usage-cost.ts`, `usage-daily.ts`, `outside-usage.ts` | Records token totals and account attribution for daily usage charts and outside CLI tracking |
+| Token usage accounting | `apps/server/src/services/providers/token-usage-cost.ts`, `usage-daily.ts`, `outside-usage.ts`; `packages/oar-runtime/src/usage/parse-cache.ts`, `apps/daemon/src/usage/outside-usage-reports.ts` | Records token totals and account attribution for daily usage charts and outside CLI tracking; scans reuse the daemon-private parse cache and backfill missed days |
 
 ## Multi-Account Precedence & Quota Refresh
 

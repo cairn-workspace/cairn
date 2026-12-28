@@ -202,6 +202,7 @@ export function foregroundRunnerOptions(
           args: nodeCliArgv(process.argv[1] ?? '', [OUTSIDE_USAGE_COMMAND]),
         },
         cairnDirs: [input.paths.home, input.paths.workspacesDir],
+        cachePath: join(input.paths.home, 'outside-usage-cache.db'),
         since,
         signal,
         log: (line) => input.logger.machine(line),

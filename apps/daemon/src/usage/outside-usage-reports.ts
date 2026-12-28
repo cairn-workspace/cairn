@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { DAILY_USAGE_MAX_DAYS, type OutsideUsageRow } from '@cairn/shared';
 
 export const OUTSIDE_USAGE_FIRST_DELAY_MS = 2 * 60_000;
@@ -8,6 +10,8 @@ export interface OutsideUsageReportsOptions {
   readonly report: (rows: OutsideUsageRow[], signal: AbortSignal) => Promise<void>;
   readonly signal: AbortSignal;
   readonly log: (line: string) => void;
+  /** Daemon-private file remembering when the last report reached the server. */
+  readonly statePath?: string;
 }
 
 function midnightDaysAgo(days: number): number {
@@ -17,9 +21,39 @@ function midnightDaysAgo(days: number): number {
   return at.getTime();
 }
 
+function startOfDay(at: number): number {
+  const day = new Date(at);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
+}
+
+function readLastReportedAt(path: string | undefined): number | undefined {
+  if (path === undefined) return undefined;
+  try {
+    const value = (JSON.parse(readFileSync(path, 'utf8')) as { lastReportedAt?: unknown })
+      .lastReportedAt;
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeLastReportedAt(path: string | undefined, at: number): void {
+  if (path === undefined) return;
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    const temp = `${path}.tmp`;
+    writeFileSync(temp, JSON.stringify({ lastReportedAt: at }));
+    renameSync(temp, path);
+  } catch {
+    void 0;
+  }
+}
+
 export function startOutsideUsageReports(options: OutsideUsageReportsOptions): void {
   let backlog: OutsideUsageRow[] | null = null;
   let historySent = false;
+  let lastReportedAt = readLastReportedAt(options.statePath);
   let lastSent = '';
   const pass = async (): Promise<void> => {
     try {
@@ -29,10 +63,18 @@ export function startOutsideUsageReports(options: OutsideUsageReportsOptions): v
         backlog = null;
         historySent = true;
       }
-      const rows = await options.scan(midnightDaysAgo(1), options.signal);
+      // Start from the last day a report reached the server (or yesterday when
+      // unknown), so days missed while the daemon was offline are backfilled.
+      const since =
+        lastReportedAt === undefined
+          ? midnightDaysAgo(1)
+          : Math.min(midnightDaysAgo(1), startOfDay(lastReportedAt));
+      const rows = await options.scan(since, options.signal);
       const state = JSON.stringify(rows);
       if (state !== lastSent) await options.report(rows, options.signal);
       lastSent = state;
+      lastReportedAt = Date.now();
+      writeLastReportedAt(options.statePath, lastReportedAt);
     } catch (error) {
       if (options.signal.aborted) return;
       options.log(
