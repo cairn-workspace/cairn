@@ -40,6 +40,7 @@ import { drawnPagesOf } from "../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
+import { questionCardOf } from "../lib/pending-question";
 import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
 import { firstPendingQuestion, quickAnswersOf } from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -635,6 +636,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
+      const asked = questionCardOf(m.content);
+      if (asked) {
+        return asked.questions.map((q, idx) => ({
+          key: `question-${asked.requestId}-${idx}`,
+          text: plainFindText(withLatinSpaces(q.question)),
+        }));
+      }
       return isCardMessage(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
