@@ -111,6 +111,7 @@ export {
   currentProject,
   currentMachine,
   currentConversationId,
+  runnersPopoverOpen,
   shortcutsOpen,
   trayPopoverOpen,
   trayPopoverAnchor,

@@ -115,7 +115,7 @@ export function SideChatTab(props: { scope?: string }) {
               <View class="items-end">
                 <UserBubble text={turn().question} at={turn().createdAt} />
               </View>
-              <If when={turn().loading}>
+              <If when={turn().loading && !turn().answer}>
                 <LoadingLine testID="side-chat-loading" label={t("btw.thinking")} />
               </If>
               <If when={turn().answer}>
@@ -127,6 +127,11 @@ export function SideChatTab(props: { scope?: string }) {
                     drawnPages={turnPages()}
                   />
                 )}
+              </If>
+              <If when={!turn().loading && Boolean(turn().contextTruncated) && Boolean(turn().answer)}>
+                <Text testID="side-chat-truncated-note" class="text-[11px] leading-[15px] text-muted-foreground">
+                  {t("btw.truncatedFallback")}
+                </Text>
               </If>
               <If when={turn().error}>
                 {(err) => (

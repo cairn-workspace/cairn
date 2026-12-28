@@ -18,6 +18,10 @@ import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../services/actions/action-proposals.js';
 import {
+  bindWorkerQuestionAttachments,
+  resolveQuestionAttachments,
+} from '../../services/conversations/question-attachments.js';
+import {
   chiefQuestionWakeups,
   publishQuestion,
   readQuestion,
@@ -168,6 +172,14 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
     const cardCreatedAt =
       surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
+    const resolvedAttachments = resolveQuestionAttachments({
+      db: ctx.db,
+      teamId: runner.teamId,
+      questions: body.questions,
+      ...(body.attachmentIds !== undefined ? { explicitAttachmentIds: body.attachmentIds } : {}),
+      sessionId: bound.id,
+      includeSessionDeliverables: true,
+    });
     const forwarded = forwardOarQuestion(controlDeps, {
       teamId: runner.teamId,
       sessionId: bound.id,
@@ -176,10 +188,16 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       record: {
         kind: 'ask_user',
         requestId: body.requestId,
-        questions: redactSecrets(body.questions).value as typeof body.questions,
+        questions: resolvedAttachments.questions,
         ...(body.provenance !== undefined ? { provenance: body.provenance } : {}),
         ...(body.askedFor !== undefined ? { askedFor: body.askedFor } : {}),
       },
+    });
+    bindWorkerQuestionAttachments(controlDeps, {
+      threadId: forwarded.threadId,
+      requestId: forwarded.requestId,
+      resolved: resolvedAttachments,
+      createdAt: cardCreatedAt,
     });
     await store.updateSessionStatus({
       sessionId: bound.id,

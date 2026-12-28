@@ -3,6 +3,7 @@ import {
   ASK_USER_ANSWER_MAX_ATTACHMENTS,
   ASK_USER_QUESTION_KIND,
   type AskUserAnswer,
+  type AskUserAttachment,
   type AskUserQuestion,
   type AskUserQuestionContent,
   askUserAnswerAttachmentTokenSchema,
@@ -61,6 +62,8 @@ export function createOrGetQuestion(
     askedFor: string[];
     projectId?: string | null;
     merge?: MergeConfirmation;
+    attachments?: AskUserAttachment[];
+    skipSanitize?: boolean;
     parked?: boolean;
   },
 ): { content: AskUserQuestionContent; created: boolean } {
@@ -70,7 +73,7 @@ export function createOrGetQuestion(
   const existing = readQuestion(deps.db, input.threadId, input.requestId);
   if (existing !== null) return { content: existing, created: false };
   const questions =
-    input.merge !== undefined
+    input.merge !== undefined || input.skipSanitize === true
       ? input.questions
       : sanitizeAskUserQuestions(stripUnsafeRecommendations(input.questions));
   const content: AskUserQuestionContent = {
@@ -82,6 +85,9 @@ export function createOrGetQuestion(
     ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     askedFor: input.askedFor,
     ...(input.merge !== undefined ? { merge: input.merge } : {}),
+    ...(input.attachments && input.attachments.length > 0
+      ? { attachments: input.attachments }
+      : {}),
     ...(input.parked === true ? { parkedAt: nowMs() } : {}),
   };
   if (input.merge !== undefined) {

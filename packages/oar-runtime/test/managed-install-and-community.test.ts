@@ -16,7 +16,6 @@ import {
   type ManagedRuntimeLike,
   probeAllManagedRuntimes,
   probeManagedRuntime,
-  resolveDefaultCybionRuntime,
 } from '../src/index.js';
 
 function makeStubRuntime(
@@ -77,15 +76,13 @@ function makeStubRuntime(
 }
 
 describe('s157b: community runtimes and Cairn-managed install/probe', () => {
-  it('registers all 24 managed runtimes (16 built-in + 8 /community) plus acp', () => {
+  it('registers all 21 managed runtimes (15 built-in + 6 /community) plus acp', () => {
     expect(OAR_MANAGED_HARNESSES.map((h) => h.id)).toEqual(
       expect.arrayContaining([
         'claude',
         'codex',
         'codebuddy',
         'muse',
-        'morph',
-        'cybion',
         'dim',
         'bub',
         'minimax-code',
@@ -94,9 +91,7 @@ describe('s157b: community runtimes and Cairn-managed install/probe', () => {
         'oi',
       ]),
     );
-    expect(OAR_MANAGED_HARNESSES).toHaveLength(24);
-    expect(OAR_HARNESS_CATALOG.morph.community).toBe(true);
-    expect(OAR_HARNESS_CATALOG.cybion.community).toBe(true);
+    expect(OAR_MANAGED_HARNESSES).toHaveLength(21);
     expect(OAR_HARNESS_CATALOG.dim.community).toBe(true);
     expect(OAR_HARNESS_CATALOG.acp.id).toBe('acp');
     expect(normalizeManagedUpdateRuntime('claude-code')).toBe('claude');
@@ -105,7 +100,7 @@ describe('s157b: community runtimes and Cairn-managed install/probe', () => {
     expect(ACP_PUBLIC_REGISTRY_PRESETS.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('resolves all 18 managed runtimes including /community (morph, cybion, dim) without throwing', async () => {
+  it('resolves all 21 managed runtimes including /community (dim) without throwing', async () => {
     for (const descriptor of OAR_MANAGED_HARNESSES) {
       const id = descriptor.id as OarManagedHarnessRuntime;
       const rt = getManagedOarRuntime(id);
@@ -113,9 +108,6 @@ describe('s157b: community runtimes and Cairn-managed install/probe', () => {
       const client = createOarRuntimeClientFor(id);
       expect(client).toBeDefined();
     }
-    const unconfiguredCybion = resolveDefaultCybionRuntime({});
-    const snap = await unconfiguredCybion.installation?.();
-    expect(snap?.kind).toBe('unsupported');
   });
 
   it('installManagedRuntime calls OAR install() for not_found runtimes and re-probes to available', async () => {
@@ -179,7 +171,7 @@ describe('s157b: community runtimes and Cairn-managed install/probe', () => {
       });
     }
     const entries = await probeAllManagedRuntimes({ runtimes: overrides, now: () => 42 });
-    expect(entries).toHaveLength(25);
+    expect(entries).toHaveLength(22);
     expect(
       entries.every((e) => e.installState === 'available' && e.authState === 'logged_in'),
     ).toBe(true);

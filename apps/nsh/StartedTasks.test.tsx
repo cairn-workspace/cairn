@@ -229,5 +229,5 @@ test("every task phase has a label in Chinese", () => {
 
 test("every agent Cairn manages has its own logo on a task row, except the three that publish none", () => {
   const bare = OAR_MANAGED_HARNESSES.map(({ id }) => id).filter((id) => !hasEngineMark(id));
-  expect(bare.sort()).toEqual(["cybion", "dim", "morph"]);
+  expect(bare.sort()).toEqual(["dim"]);
 });

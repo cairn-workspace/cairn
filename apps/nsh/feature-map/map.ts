@@ -289,6 +289,10 @@ export const FEATURES: readonly Feature[] = [
     use: "Choose what the tab shows. The + button lists the same kinds as a menu.", code: ["src/components/RightPanel.tsx"],
   },
   {
+    id: "account-menu", title: "Account menu", enter: [{ press: "open-settings-btn" }], shows: "account-menu-popover",
+    use: "Avatar menu in the sidebar footer with Settings, Shortcuts (⌘/), Documentation, Onboarding, and Changelog.", code: ["src/components/AccountMenu.tsx", "src/components/Sidebar.tsx"],
+  },
+  {
     id: "shortcuts", title: "快捷键", enter: [{ key: "mod+/" }], shows: "shortcuts-sheet",
     use: "Every keyboard shortcut.", code: ["src/components/ShortcutsSheet.tsx"],
   },

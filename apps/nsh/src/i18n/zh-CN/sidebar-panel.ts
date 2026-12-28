@@ -107,6 +107,7 @@ export const zhCNSidebarPanel = {
   "taskAccount.hostOfflineDetail": "当前仍保持账号 {label} 不变，待执行机恢复在线后再试。",
   "taskAccount.noOtherAccounts": "{host} 上暂无其他可用的 {vendor} 账号，无法直接切换。",
   "taskAccount.signInOnHost": "在这台机器上登录账号",
+  "taskAccount.switchAccount": "换号继续",
   "taskAccount.switchTo": "换到 {label} 继续",
   "taskAccount.signInNew": "登录账号",
   "taskAccount.swapModel": "换模型",

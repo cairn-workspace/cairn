@@ -312,6 +312,7 @@ export function errorText(err: unknown): string {
 export const serverAccounts = signal<Record<string, MachineVendorAccounts> | null>(null);
 
 export const shortcutsOpen = signal(false);
+export const runnersPopoverOpen = signal(false);
 
 type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
 

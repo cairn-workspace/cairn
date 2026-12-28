@@ -87,7 +87,6 @@
     "POST /api/teams/:id/notifications/:entityId/read",
     "POST /api/teams/:id/notifications/:entityId/unread",
     "POST /api/teams/:id/push/subscriptions",
-    "POST /api/teams/:id/web-search/query",
     "POST /api/teams/:team/machines/runner-update-all",
     "POST /api/threads/:id/design/:fileName/versions",
     "POST /api/todos/:id/design/:fileName/versions",

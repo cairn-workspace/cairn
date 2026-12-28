@@ -46,11 +46,6 @@ export const RUNTIME_FAKE_LOGIN_MATRIX: Readonly<
     fakeOAuthVendor: 'generic',
     loginMode: 'fake-oauth-verified',
   },
-  bottega: {
-    wireProtocol: 'openai',
-    fakeOAuthVendor: null,
-    loginMode: 'api-key-only',
-  },
   cursor: {
     wireProtocol: 'openai',
     fakeOAuthVendor: null,
@@ -90,16 +85,6 @@ export const RUNTIME_FAKE_LOGIN_MATRIX: Readonly<
     wireProtocol: 'openai',
     fakeOAuthVendor: 'generic',
     loginMode: 'fake-oauth-verified',
-  },
-  morph: {
-    wireProtocol: 'openai',
-    fakeOAuthVendor: null,
-    loginMode: 'api-key-only',
-  },
-  cybion: {
-    wireProtocol: 'openai',
-    fakeOAuthVendor: null,
-    loginMode: 'api-key-only',
   },
   dim: {
     wireProtocol: 'openai',

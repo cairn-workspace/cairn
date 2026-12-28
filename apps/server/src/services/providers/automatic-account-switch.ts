@@ -59,7 +59,11 @@ import {
   resolveSessionFromAccountId,
   suspendAccountOnProviderVerdict,
 } from './automatic-account-switch-records.js';
-import { type QuotaWaitDeps, releaseOarQuotaWaitForHandoff } from './quota-wait.js';
+import {
+  isQuotaOrRateLimitError,
+  type QuotaWaitDeps,
+  releaseOarQuotaWaitForHandoff,
+} from './quota-wait.js';
 
 export {
   accountVendorOfHarnessRuntime,
@@ -293,11 +297,35 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
 
   if (pending === undefined) {
     if (
-      input.reportedStatus !== 'rate_limited' ||
+      (input.reportedStatus !== 'rate_limited' && input.reportedStatus !== 'failed') ||
       input.row.machineId === null ||
       !isTeamAutomaticAccountSwitchingEnabled(ctx, input.row.teamId)
     ) {
       return null;
+    }
+    let failedPayload: Record<string, unknown> = {};
+    let failedKind: 'quota' | 'model_mismatch' = 'quota';
+    if (input.reportedStatus === 'failed') {
+      const recs = input.store.readAll(input.row.id);
+      let matched = false;
+      for (let i = recs.length - 1; i >= 0; i -= 1) {
+        const rec = recs[i];
+        if (rec?.kind !== 'error' || !rec.payload || typeof rec.payload !== 'object') continue;
+        const p = rec.payload as Record<string, unknown>;
+        if (isModelConfirmationMismatchError(p)) {
+          failedPayload = p;
+          failedKind = 'model_mismatch';
+          matched = true;
+          break;
+        }
+        if (isQuotaOrRateLimitError(p)) {
+          failedPayload = p;
+          failedKind = 'quota';
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) return null;
     }
     const vendor = accountVendorOfHarnessRuntime(input.row.runtime);
     if (vendor === null) return null;
@@ -333,7 +361,11 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       ),
       baselineSettingDisableSeq: currentSettingDisableSeq(input.row.teamId),
       resetsAt: null,
-      errorPayload: { failure: 'rate_limited', reason: 'rate limited' },
+      errorPayload:
+        Object.keys(failedPayload).length > 0
+          ? failedPayload
+          : { failure: 'rate_limited', reason: 'rate limited' },
+      failoverKind: failedKind,
     };
   }
 

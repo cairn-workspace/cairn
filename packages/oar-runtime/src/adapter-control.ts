@@ -207,13 +207,19 @@ export class OarWorkerControl {
   private readonly terminalDeferred = controlDeferred<OarWorkerControlTerminal>();
   readonly terminal = this.terminalDeferred.promise;
   private warmIdleValue = false;
+  private warmIdleSinceValue: number | undefined;
 
   get warmIdle(): boolean {
     return this.warmIdleValue;
   }
 
+  get warmIdleSince(): number | undefined {
+    return this.warmIdleSinceValue;
+  }
+
   setWarmIdle(warm: boolean): void {
     this.warmIdleValue = warm;
+    this.warmIdleSinceValue = warm ? Date.now() : undefined;
   }
 
   private warmForbiddenValue = false;

@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { openOarRuntimeSession } from '@cairn/oar-runtime';
 import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
 import { ProcessTree, SESSION_TREE_ENV } from '../../process-tree.js';
 import type { OarWorkerLifecycleAdapterOptions, OarWorkerReopenContext } from './worker-adapter.js';
@@ -22,6 +23,16 @@ const LEGACY_SPOOL_SUFFIX = '.unacked.json';
 const SPOOL_SUFFIX = '.unacked.jsonl';
 export const ORPHAN_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const COMPACT_SLACK_LINES = 64;
+export const DEFAULT_IDLE_SESSION_TIMEOUT_MS = 5 * 60 * 1000;
+
+export function resolveIdleSessionTimeoutMs(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw = env.CAIRN_IDLE_SESSION_TIMEOUT_MS?.trim();
+  if (raw === undefined || raw === '') return DEFAULT_IDLE_SESSION_TIMEOUT_MS;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : DEFAULT_IDLE_SESSION_TIMEOUT_MS;
+}
 
 function snapshotPath(directory: string, sessionId: string): string {
   return join(directory, `worker-${encodeURIComponent(sessionId)}.json`);
@@ -97,6 +108,8 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
   const directory = join(homeDir, 'oar', 'lifecycle');
   sweepOrphanSpools(directory, Date.now());
   const spoolLines = new Map<string, number>();
+  const spoolPresent = new Set<string>();
+  const legacyRemoved = new Set<string>();
   let directoryReady = false;
   const ensureDirOnce = (): void => {
     if (directoryReady) return;
@@ -146,13 +159,23 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
     return [];
   };
   const removeSpool = (sessionId: string): void => {
-    rmSync(spoolPath(directory, sessionId), { force: true });
-    rmSync(legacySpoolPath(directory, sessionId), { force: true });
+    if (spoolPresent.has(sessionId) || existsSync(spoolPath(directory, sessionId))) {
+      rmSync(spoolPath(directory, sessionId), { force: true });
+      spoolPresent.delete(sessionId);
+    }
+    if (!legacyRemoved.has(sessionId)) {
+      rmSync(legacySpoolPath(directory, sessionId), { force: true });
+      legacyRemoved.add(sessionId);
+    }
   };
   const rewriteSpool = (sessionId: string, records: readonly OarBufferedRecord[]): void => {
-    ensurePrivateDir(directory);
+    ensureDirOnce();
     writePrivateFile(spoolPath(directory, sessionId), encodeLines(records));
-    rmSync(legacySpoolPath(directory, sessionId), { force: true });
+    spoolPresent.add(sessionId);
+    if (!legacyRemoved.has(sessionId)) {
+      rmSync(legacySpoolPath(directory, sessionId), { force: true });
+      legacyRemoved.add(sessionId);
+    }
     spoolLines.set(sessionId, records.length);
   };
   return {
@@ -169,7 +192,7 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
       }
     },
     persist(state) {
-      ensurePrivateDir(directory);
+      ensureDirOnce();
       writePrivateFile(snapshotPath(directory, state.sessionId), JSON.stringify(state));
     },
     unackedBufferFor: readSpool,
@@ -185,10 +208,18 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
             }
           }
           appendFileSync(spoolPath(directory, sessionId), encodeLines(records), { mode: 0o600 });
+          spoolPresent.add(sessionId);
           spoolLines.set(sessionId, (spoolLines.get(sessionId) ?? 0) + records.length);
         },
         trim(remaining) {
           if (remaining.length === 0) {
+            if (
+              spoolLines.get(sessionId) === 0 &&
+              !spoolPresent.has(sessionId) &&
+              legacyRemoved.has(sessionId)
+            ) {
+              return;
+            }
             removeSpool(sessionId);
             spoolLines.set(sessionId, 0);
             return;
@@ -213,18 +244,38 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
  * native process teardown; a crash mid-dispose is recovered from the `cleanupPending` phase
  * plus `reopenSession` on re-entry).
  */
-export function productionOarLifecycleOptions(homeDir: string): OarWorkerLifecycleAdapterOptions {
+export function productionOarLifecycleOptions(
+  homeDir: string,
+  options?: {
+    readonly keepaliveTtlMs?: number;
+    readonly env?: Readonly<Record<string, string | undefined>>;
+  },
+): OarWorkerLifecycleAdapterOptions {
   const store = createOarLifecycleStore(homeDir);
   return {
+    keepaliveTtlMs: options?.keepaliveTtlMs ?? resolveIdleSessionTimeoutMs(options?.env),
     persist: store.persist,
     stateForSession: store.persistedStateFor,
     unackedBufferFor: store.unackedBufferFor,
     unackedSpoolFor: store.unackedSpoolFor,
     reopenSession: (nativeSessionId: string, context: OarWorkerReopenContext) =>
-      context.client.openSession(context.installation, {
-        ...context.sessionOptions,
-        resume: nativeSessionId,
-      }),
+      openOarRuntimeSession(
+        context.client,
+        context.installation,
+        {
+          ...context.sessionOptions,
+          resume: nativeSessionId,
+        },
+        (parts) => {
+          context.onLifecycleDrop?.(parts);
+        },
+        {
+          ...(context.allowRefusedDisallowedTools !== undefined
+            ? { allowRefusedDisallowedTools: context.allowRefusedDisallowedTools }
+            : {}),
+          ...(context.retry !== undefined ? { retry: context.retry } : {}),
+        },
+      ),
     cleanupDescendants: async (nativeSessionId: string) => {
       // Kill descendants carrying this session marker. Use a dummy root pid so we don't
       // signal our own process group; marker scan finds the real holders.

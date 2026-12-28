@@ -1,12 +1,16 @@
 import {
   type AskUserAnswer,
+  type AskUserAttachment,
   type AskUserQuestion,
   type AskUserQuestionContent,
   type Locale,
   type MergeConfirmation,
   serverText,
 } from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
+import { todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { shipPlanOf, startOarSessionShip } from './task-ship.js';
@@ -14,37 +18,55 @@ import { shipPlanOf, startOarSessionShip } from './task-ship.js';
 export interface MergeCard {
   questions: AskUserQuestion[];
   merge: MergeConfirmation;
+  attachments?: AskUserAttachment[];
 }
 
 export function mergeCardOf(
   deps: OarWorkerDispatchDeps,
-  input: { sessionId: string; question: string; locale: Locale },
+  input: { sessionId: string; question: string; locale: Locale; attachmentIds?: readonly string[] },
 ): MergeCard {
   const plan = shipPlanOf(deps, input.sessionId, 'merge-card');
   const text = (key: Parameters<typeof serverText>[1], vars?: Record<string, string | number>) =>
     serverText(input.locale, key, vars);
   const option = text('merge_card_merge');
+  const rawQuestions: AskUserQuestion[] = [
+    {
+      header: text('merge_card_header'),
+      question: input.question,
+      options: [
+        {
+          label: option,
+          description: text('merge_card_facts', {
+            target: plan.targetBranch,
+            sha: plan.headSha.slice(0, 7),
+            files: plan.fileCount,
+          }),
+          recommended: true,
+        },
+        ...(plan.repoKind === 'github' ? [{ label: text('merge_card_pull_request') }] : []),
+        { label: text('merge_card_revise') },
+      ],
+    },
+  ];
+  const todoRow = deps.db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, deps.teamId)))
+    .get();
+  const resolved = resolveQuestionAttachments({
+    db: deps.db,
+    teamId: deps.teamId,
+    questions: rawQuestions,
+    ...(input.attachmentIds !== undefined ? { explicitAttachmentIds: input.attachmentIds } : {}),
+    sessionId: input.sessionId,
+    todoId: todoRow?.id ?? null,
+    includeSessionDeliverables: true,
+    stripUnsafe: false,
+  });
   return {
-    questions: [
-      {
-        header: text('merge_card_header'),
-        question: input.question,
-        options: [
-          {
-            label: option,
-            description: text('merge_card_facts', {
-              target: plan.targetBranch,
-              sha: plan.headSha.slice(0, 7),
-              files: plan.fileCount,
-            }),
-            recommended: true,
-          },
-          ...(plan.repoKind === 'github' ? [{ label: text('merge_card_pull_request') }] : []),
-          { label: text('merge_card_revise') },
-        ],
-      },
-    ],
+    questions: resolved.questions,
     merge: { sessionId: input.sessionId, headSha: plan.headSha, option },
+    ...(resolved.attachments.length > 0 ? { attachments: resolved.attachments } : {}),
   };
 }
 

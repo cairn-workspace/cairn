@@ -24,6 +24,7 @@ import {
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { leaveMergeQueue } from '../tasks/merge-queue.js';
+import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {
   OarWorkerDispatchDeps,
@@ -380,8 +381,50 @@ async function resumeSettledSessionWithFollowup(
   );
   const runtimeChanged = plan.event.runtime !== fresh.runtime;
   const runnerChanged = runner !== fresh.machineId;
+  const priorAccountId = priorMetaForShip?.accountId;
+  const nextAccountId = plan.event.accountId;
+  const accountChanged =
+    priorAccountId !== nextAccountId &&
+    (priorAccountId !== undefined || nextAccountId !== undefined);
   const priorHistoryOnly =
     fresh.status === 'failed' && epochFailure(deps.store, fresh.id, fresh.runEpoch).historyOnly;
+  const hasPriorConversationHistory = deps.store.readAll(fresh.id).some((record) => {
+    if (record.kind === 'assistant' || record.kind === 'question' || record.kind === 'approval') {
+      return true;
+    }
+    if (record.kind === 'tool') {
+      const payload = record.payload;
+      return !(
+        typeof payload === 'object' &&
+        payload !== null &&
+        (payload as Record<string, unknown>).type === 'git_receipt'
+      );
+    }
+    if (record.kind !== 'user') return false;
+    const payload = record.payload;
+    if (typeof payload === 'object' && payload !== null) {
+      const msgId = (payload as Record<string, unknown>).clientMessageId;
+      if (msgId === followup.clientMessageId) return false;
+    }
+    return true;
+  });
+  const needsContinuationHandoff =
+    !isShipFollowup &&
+    hasPriorConversationHistory &&
+    (runtimeChanged ||
+      runnerChanged ||
+      accountChanged ||
+      priorHistoryOnly ||
+      fresh.runtimeSessionId === null);
+  let dispatchEvent = plan.event;
+  if (needsContinuationHandoff) {
+    const facts = await collectHandoffFacts({ store: deps.store }, { sessionId: fresh.id });
+    const brief = deterministicHandoffBrief(facts);
+    dispatchEvent = {
+      ...plan.event,
+      prompt: `${brief}\n\nNew follow-up instruction from owner:\n${followup.text}`,
+    };
+  }
   let claimLost = false;
   deps.db.transaction(
     () => {
@@ -394,7 +437,7 @@ async function resumeSettledSessionWithFollowup(
         .set({
           status: 'opening',
           runtime: plan.event.runtime,
-          ...(runtimeChanged || runnerChanged || priorHistoryOnly
+          ...(runtimeChanged || runnerChanged || accountChanged || priorHistoryOnly
             ? { runtimeSessionId: null }
             : {}),
           runEpoch: nextEpoch,
@@ -432,7 +475,7 @@ async function resumeSettledSessionWithFollowup(
   }
   plan.recordMetadata();
   preserveContinuationPrompt(deps, fresh.id, priorMetaForShip?.prompt);
-  deps.machineHub.sendToMachine(runner, plan.event);
+  deps.machineHub.sendToMachine(runner, dispatchEvent);
   return { ok: true };
 }
 

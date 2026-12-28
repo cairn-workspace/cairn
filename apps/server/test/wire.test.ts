@@ -156,7 +156,6 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{id}/web-search',
   'PUT /api/teams/{id}/web-search',
   'POST /api/teams/{id}/web-search/test',
-  'POST /api/teams/{id}/web-search/query',
   'GET /api/remote/descriptor',
   'POST /api/remote/local-proof',
   'GET /api/remote/tailscale',

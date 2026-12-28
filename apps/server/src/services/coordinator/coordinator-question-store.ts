@@ -10,6 +10,7 @@ import {
   type AskUserQuestionContent,
   askUserQuestionContentSchema,
   type Locale,
+  mentionsAsText,
   resolveAskUserCancelKind,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   TURN_ERROR_ID_PREFIX,
@@ -106,13 +107,11 @@ export function readQuestion(
 export function questionNoticeText(questions: readonly AskUserQuestion[], locale: Locale): string {
   return questions
     .map((question) => {
-      const options = question.options.map((option) => option.label).join(' / ');
+      const plain = mentionsAsText(question.question);
+      const options = question.options.map((option) => mentionsAsText(option.label)).join(' / ');
       return options.length > 0
-        ? uiText(locale, 'misc.question.with_options', {
-            question: question.question,
-            options,
-          })
-        : question.question;
+        ? uiText(locale, 'misc.question.with_options', { question: plain, options })
+        : plain;
     })
     .join('\n');
 }

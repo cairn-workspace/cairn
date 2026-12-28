@@ -57,6 +57,8 @@ export interface WorkerPersistedState {
    * this marker is durable means re-entry must run the idempotent descendant cleanup again.
    */
   readonly cleanupPending?: boolean;
+  readonly runtime?: string;
+  readonly accountId?: string | null;
 }
 
 export interface WorkerLifecycleTransition {
@@ -101,6 +103,8 @@ export interface OarWorkerLifecycleOptions {
   /** Persisted epoch-local oarSeq high-water mark; prevents a restarted epoch replaying from 0. */
   readonly initialNextOarSeq?: number;
   readonly initialCleanupPending?: boolean;
+  readonly runtime?: string;
+  readonly accountId?: string | null;
   /** Kills the native session's descendants; invoked exactly once on dispose. */
   readonly cleanupDescendants?: (nativeSessionId: string) => Promise<void> | void;
   /** Reopens the persisted native session on resume when no handle is supplied. */
@@ -130,6 +134,8 @@ export class OarWorkerLifecycle {
   private readonly unackedSpool: OarUnackedSpool | undefined;
   private readonly onTransition: ((transition: WorkerLifecycleTransition) => void) | undefined;
   private readonly sessionId: string;
+  private readonly runtime: string | undefined;
+  private readonly accountId: string | null | undefined;
   private nativeId: string;
 
   private session: WorkerSessionHandle;
@@ -148,6 +154,8 @@ export class OarWorkerLifecycle {
 
   constructor(options: OarWorkerLifecycleOptions) {
     this.sessionId = options.sessionId;
+    this.runtime = options.runtime;
+    this.accountId = options.accountId;
     this.session = options.handle;
     this.nativeId = options.initialNativeSessionId ?? options.handle.nativeSessionId;
     this.keepaliveTtlMs = options.keepaliveTtlMs ?? DEFAULT_KEEPALIVE_TTL_MS;
@@ -165,7 +173,7 @@ export class OarWorkerLifecycle {
       .sort((a, b) => a.globalSeq - b.globalSeq);
     this.nextGlobalSeq =
       Math.max(this.ackedGlobalSeq, ...this.buffer.map((record) => record.globalSeq)) + 1;
-    this.unackedSpool?.trim(this.buffer);
+    if ((options.unackedBuffer?.length ?? 0) > 0) this.unackedSpool?.trim(this.buffer);
     // After every record in an epoch has been acked the buffer is empty, so the persisted
     // high-water mark is what keeps oarSeq from restarting at 0.
     // The snapshot is only written on ack and phase changes, so records spooled since then hold
@@ -368,6 +376,7 @@ export class OarWorkerLifecycle {
         `ack watermark regressed from ${this.ackedGlobalSeq} to ${lastAckedGlobalSeq}`,
       );
     }
+    if (lastAckedGlobalSeq === this.ackedGlobalSeq && this.buffer.length === 0) return;
     this.ackedGlobalSeq = lastAckedGlobalSeq;
     this.buffer = this.buffer.filter((record) => record.globalSeq > lastAckedGlobalSeq);
     // Snapshot first: a crash before the trim leaves acked lines in the spool that the
@@ -394,6 +403,8 @@ export class OarWorkerLifecycle {
       nextOarSeq: this.nextOarSeq,
       phase: this.lifecyclePhase,
       cleanupPending: this.cleanupPending,
+      ...(this.runtime !== undefined ? { runtime: this.runtime } : {}),
+      ...(this.accountId !== undefined ? { accountId: this.accountId } : {}),
     };
   }
 
