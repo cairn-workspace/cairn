@@ -22,9 +22,8 @@ import { lastSentConversationText, lastSentOarText } from "../lib/composer-recal
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
-import { answerFor } from "../lib/pending-question";
+import { answerFor, pendingQuestionsForTask } from "../lib/pending-question";
 import { approvalCard } from "../lib/approval";
-import { pendingQuestionsForTask } from "../lib/pending-question";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
@@ -390,7 +389,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   });
 
   const canSend = () => composer.text().trim().length > 0;
-  const overlayOpen = () => Boolean(settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
+  const overlayOpen = () => Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
   const focusTaskComposer = () => {
     if (!helper()) composer.editor.focus();
   };
@@ -411,6 +410,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       focusComposer: focusTaskComposer,
       appendText: appendTaskComposer,
       activeQuestion: () => {
+        if (props.active === false) return null;
         const session = taskQuestion();
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
@@ -422,7 +422,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         return {
           busy: session.busy(),
           typing: typed.trim().length > 0,
-          canDismiss: session.canDismiss(),
+          canDismiss: session.canDismiss() || session.reviseLabel() !== null,
           canSubmit,
           optionCount: prompt.options.length,
           answer: () => answerTaskQuestion(session),

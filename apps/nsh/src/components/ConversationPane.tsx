@@ -880,7 +880,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         return {
           busy: session.busy(),
           typing: typed.trim().length > 0,
-          canDismiss: session.canDismiss(),
+          canDismiss: session.canDismiss() || session.reviseLabel() !== null,
           canSubmit,
           optionCount: prompt.options.length,
           answer: () => answerWithDraft(session),

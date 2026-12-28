@@ -727,3 +727,151 @@ test("very long task title truncates on one line without squeezing queue count o
   expect(app.shows("question-queue-count")).toBe(true);
   expect(app.shows("question-collapse")).toBe(true);
 });
+
+test("inactive visited TaskThreadTab does not hijack window shortcuts when switched to another right tab", async () => {
+  const answersSent: { url: string; body: Record<string, unknown> }[] = [];
+  const cards: Record<string, Record<string, unknown>> = {
+    "ask-main": {
+      kind: "ask_user_question",
+      requestId: "ask-main",
+      status: "pending",
+      questions: [
+        {
+          header: "主方案",
+          question: "主对话应该选哪个方案？",
+          options: [
+            { label: "主方案 A", recommended: true, description: "保留主对话当前方案" },
+            { label: "主方案 B", description: "切换到备选方案" },
+          ],
+        },
+      ],
+      answers: null,
+    },
+    "ask-task-only": {
+      kind: "ask_user_question",
+      requestId: "ask-task-only",
+      status: "pending",
+      todoId: TODO_ID,
+      askedFor: [`oar-question-session:${SESSION_ID}`],
+      questions: [
+        {
+          header: "任务项",
+          question: "隐藏任务页应该选哪个选项？",
+          options: [
+            { label: "任务一", recommended: true, description: "任务默认选项" },
+            { label: "任务二", description: "任务备选选项" },
+          ],
+        },
+      ],
+      answers: null,
+    },
+  };
+  const todo = {
+    id: TODO_ID,
+    title: "任务完成判定与双端拍板方案",
+    projectId: "proj-1",
+    section: "needs_input",
+    phase: "needs_input",
+    mode: "plan",
+    oarSessionId: SESSION_ID,
+    latestBuildId: "build-worker-1",
+    seqNum: 42,
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": () => ({
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "zh" },
+          projects: [{ id: "proj-1", name: "cairn" }],
+          todos: [todo],
+          tasks: {
+            entries: [
+              {
+                kind: "todo",
+                ...todo,
+                ...(cards["ask-task-only"]!.status === "pending"
+                  ? {
+                      question: {
+                        requestId: "ask-task-only",
+                        threadId: CHIEF_THREAD,
+                        projectId: "proj-1",
+                        text: "隐藏任务页应该选哪个选项？",
+                        content: cards["ask-task-only"],
+                      },
+                    }
+                  : {}),
+              },
+            ],
+          },
+          machines: [{ id: "m1", name: "Mac mini", online: true }],
+          chiefThreads: [{ id: CHIEF_THREAD, projectId: null }],
+          coordinatorChief: { threadId: CHIEF_THREAD },
+        },
+      }),
+      "GET *conversations/chief-1/messages*": () => ({
+        status: 200,
+        body: {
+          messages: [
+            {
+              id: "a0",
+              role: "assistant",
+              content: "release-checklist-v2",
+              createdAt: 1000,
+            },
+            {
+              id: "ask-main",
+              role: "assistant",
+              content: JSON.stringify(cards["ask-main"]),
+              createdAt: 2000,
+            },
+          ],
+        },
+      }),
+      "GET *api/oar/sessions?kind=*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions/oar-sess-1/records*": { status: 200, body: { records: [], hasMore: false } },
+      "GET *api/oar/sessions/oar-sess-1": { status: 200, body: { id: SESSION_ID, status: "warm_idle", runtime: "antigravity" } },
+      "GET *api/todos/todo-plan-1": { status: 200, body: { ...todo, session: { id: SESSION_ID, status: "warm_idle" } } },
+      "POST *questions/*/answer": (req) => {
+        const match = /questions\/([^/]+)\/answer/.exec(req.url);
+        const id = match?.[1] ?? "";
+        const body = JSON.parse(String(req.body)) as Record<string, unknown>;
+        answersSent.push({ url: req.url, body });
+        if (cards[id]) cards[id] = { ...cards[id]!, status: "answered", answers: body.answers };
+        return { status: 200, body: cards[id] ?? {} };
+      },
+    },
+  });
+
+  await app.waitFor("question-panel");
+  await app.press("worker-row-todo-plan-1");
+  await app.waitFor(`id:task-thread-tab-${TODO_ID} >> question-panel`);
+
+  await app.keyboard.press("mod+t");
+  await app.waitFor("new-tab-page");
+  await app.press("question-option-1");
+  await app.waitUntil(() => !app.shows("question-panel"));
+
+  await app.keyboard.press("mod+shift+c");
+  await app.waitUntil(() => app.clipboard() === "release-checklist-v2");
+  await app.keyboard.press("mod+v");
+  await app.wait(300);
+
+  expect(app.value("composer-input") ?? "").toContain("release-checklist-v2");
+  expect(answersSent.length).toBe(1);
+  expect(answersSent[0]!.url).toContain(`/threads/${CHIEF_THREAD}/questions/ask-main/answer`);
+
+  await app.press(`right-task-tab-${TODO_ID}`);
+  await app.waitFor(`id:task-thread-tab-${TODO_ID} >> question-panel`);
+  await app.press(`id:task-thread-tab-${TODO_ID} >> question-option-2`);
+  await app.waitUntil(() => answersSent.length === 2);
+  expect(answersSent[1]!.url).toContain(`/threads/${CHIEF_THREAD}/questions/ask-task-only/answer`);
+  expect(answersSent[1]!.body).toEqual({
+    answers: [{ header: "任务项", choices: ["任务二"] }],
+  });
+});
