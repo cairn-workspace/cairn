@@ -63,7 +63,6 @@ export interface OarTranscriptProps {
   earlierLoading: () => boolean;
   earlierError: () => string | null;
   onRetryEarlier: () => void;
-  showBeforeLog: () => boolean;
   selectionSource: string;
   onQuoteSelection: (text: string) => void;
   onSelectionRefresh?: () => void;
@@ -213,13 +212,6 @@ export function OarTranscript(props: OarTranscriptProps) {
         </If>
         {props.helperNode}
       </View>
-
-      <TaskBeforeLogSection
-        show={props.showBeforeLog}
-        request={props.taskRequest}
-        origin={props.taskOrigin}
-        todo={props.todo}
-      />
     </>
   );
 }
@@ -242,55 +234,62 @@ interface ConversationOarTranscriptProps {
 }
 
 export function ConversationOarTranscript(props: ConversationOarTranscriptProps) {
+  const showBeforeLog = () =>
+    Boolean(
+      activeView().kind === "worker" &&
+        currentTodo() &&
+        ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
+          (props.isOarView() &&
+            !helperView() &&
+            !oarLoading() &&
+            !oarError() &&
+            props.groupedOar().length === 0 &&
+            props.unechoedInputs().length === 0 &&
+            Boolean(preparingLabel(currentTodo()?.execution?.preparing)))),
+    );
   return (
-    <If when={props.isOarView()}>
-      <OarTranscript
+    <>
+      <If when={props.isOarView()}>
+        <OarTranscript
+          todo={currentTodo}
+          groupedOar={props.groupedOar}
+          taskOrigin={props.taskOrigin}
+          checkoutBranch={props.checkoutBranch}
+          unechoedInputs={props.unechoedInputs}
+          queuedOarInputs={props.queuedOarInputs}
+          offlineWorkerMessages={props.offlineWorkerMessages}
+          artifacts={artifacts}
+          taskReplies={props.taskReplies}
+          drawnPages={props.drawnPages}
+          taskAccount={props.taskAccount}
+          taskRequest={props.taskRequest}
+          recordsLoading={oarLoading}
+          recordsError={oarError}
+          earlierLoading={earlierLoading}
+          earlierError={earlierError}
+          onRetryEarlier={props.onRetryEarlier}
+          selectionSource="main"
+          onQuoteSelection={props.onQuoteSelection}
+          onAssistantView={props.onAssistantView}
+          helperShown={() => Boolean(helperView())}
+          helperNode={<HelperTrace onAssistantView={props.onAssistantView} />}
+          handoffNode={<MachineHandoffBanner />}
+          onSendQueued={(q) => {
+            const sid = currentTodo()?.oarSessionId;
+            if (sid) void sendQueuedOarInput(sid, q);
+          }}
+          onWithdrawQueued={(id) => {
+            const sid = currentTodo()?.oarSessionId;
+            if (sid) void withdrawQueuedOarInput(sid, id);
+          }}
+        />
+      </If>
+      <TaskBeforeLogSection
+        show={showBeforeLog}
+        request={props.taskRequest}
+        origin={props.taskOrigin}
         todo={currentTodo}
-        groupedOar={props.groupedOar}
-        taskOrigin={props.taskOrigin}
-        checkoutBranch={props.checkoutBranch}
-        unechoedInputs={props.unechoedInputs}
-        queuedOarInputs={props.queuedOarInputs}
-        offlineWorkerMessages={props.offlineWorkerMessages}
-        artifacts={artifacts}
-        taskReplies={props.taskReplies}
-        drawnPages={props.drawnPages}
-        taskAccount={props.taskAccount}
-        taskRequest={props.taskRequest}
-        recordsLoading={oarLoading}
-        recordsError={oarError}
-        earlierLoading={earlierLoading}
-        earlierError={earlierError}
-        onRetryEarlier={props.onRetryEarlier}
-        showBeforeLog={() =>
-          Boolean(
-            activeView().kind === "worker" &&
-              currentTodo() &&
-              ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
-                (props.isOarView() &&
-                  !helperView() &&
-                  !oarLoading() &&
-                  !oarError() &&
-                  props.groupedOar().length === 0 &&
-                  props.unechoedInputs().length === 0 &&
-                  Boolean(preparingLabel(currentTodo()?.execution?.preparing)))),
-          )
-        }
-        selectionSource="main"
-        onQuoteSelection={props.onQuoteSelection}
-        onAssistantView={props.onAssistantView}
-        helperShown={() => Boolean(helperView())}
-        helperNode={<HelperTrace onAssistantView={props.onAssistantView} />}
-        handoffNode={<MachineHandoffBanner />}
-        onSendQueued={(q) => {
-          const sid = currentTodo()?.oarSessionId;
-          if (sid) void sendQueuedOarInput(sid, q);
-        }}
-        onWithdrawQueued={(id) => {
-          const sid = currentTodo()?.oarSessionId;
-          if (sid) void withdrawQueuedOarInput(sid, id);
-        }}
       />
-    </If>
+    </>
   );
 }

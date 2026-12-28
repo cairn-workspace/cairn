@@ -105,7 +105,7 @@ import {
   TaskThreadHelperTrace,
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
-import { coordinatorOriginProps } from "./TaskOriginLink";
+import { TaskBeforeLogSection, coordinatorOriginProps } from "./TaskOriginLink";
 import { WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
@@ -524,7 +524,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                 contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
                 contentStyle={{ paddingTop: 8 }}
               >
-                <If when={helper() || isOar() || showBeforeLog()}>
+                <If when={helper() || isOar()}>
                   <OarTranscript
                     todo={todo}
                     groupedOar={groupedOar}
@@ -544,7 +544,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     earlierLoading={() => !helper() && isOar() && thread().earlierLoading}
                     earlierError={() => (!helper() && isOar() ? thread().earlierError : null)}
                     onRetryEarlier={() => triggerEarlierLoad(true)}
-                    showBeforeLog={showBeforeLog}
                     selectionSource={selectionSource}
                     onQuoteSelection={(text) => handleQuote({ msgId: "menu", text })}
                     onSelectionRefresh={() => void pane.refresh()}
@@ -565,6 +564,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     handoffNode={<TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />}
                     onSendQueued={(q) => void sendQueuedTaskThreadInput(props.todoId, q)}
                     onWithdrawQueued={(id) => void withdrawQueuedTaskThreadInput(props.todoId, id)}
+                  />
+                </If>
+
+                <If when={!helper() && showBeforeLog()}>
+                  <TaskBeforeLogSection
+                    show={() => !helper() && showBeforeLog()}
+                    request={taskRequest}
+                    origin={taskOrigin}
+                    todo={todo}
                   />
                 </If>
 
