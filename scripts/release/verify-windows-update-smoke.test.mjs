@@ -105,7 +105,7 @@ test('rewriteUpdaterConfigForLocalManifest redirects every updater URL to loopba
   assert.equal(next.channels.canary, 'http://127.0.0.1:49152/latest.json');
   assert.equal(next.publicKey, baseConfig.publicKey);
   assert.equal(next.channels.custom, 'https://mirror.example.com/latest.json');
-  assert.equal(baseConfig.url.includes('github.com'), true, 'input config is not mutated');
+  assert.equal(new URL(baseConfig.url).hostname, 'github.com', 'input config is not mutated');
   assert.throws(
     () => rewriteUpdaterConfigForLocalManifest(baseConfig, 'https://github.com/'),
     /non-loopback/,

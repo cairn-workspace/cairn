@@ -637,6 +637,19 @@ export function runUiAutomationInvoke({
   }
 }
 
+const activeAppChildren = new Set();
+
+function closeTrackedAppChildren() {
+  for (const child of activeAppChildren) {
+    try {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    } catch {
+      // Process may already have exited.
+    }
+  }
+  activeAppChildren.clear();
+}
+
 export function launchApp(exePath, { workDir, logPath }) {
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
   const logFd = fs.openSync(logPath, 'a');
@@ -648,7 +661,8 @@ export function launchApp(exePath, { workDir, logPath }) {
     detached: false,
   });
   fs.closeSync(logFd);
-  child.unref();
+  activeAppChildren.add(child);
+  child.on('exit', () => activeAppChildren.delete(child));
   child.on('error', (err) => log(`child ${exePath} error: ${err.message}`));
   return { pid: child.pid, exePath };
 }
@@ -1171,6 +1185,7 @@ export async function executeSmoke(argv, deps = {}) {
     if (server) await server.close();
     if (deps.cleanupProcesses) await deps.cleanupProcesses(workDir);
     else await cleanupProcessesInside(workDir);
+    closeTrackedAppChildren();
   }
 
   fs.writeFileSync(
