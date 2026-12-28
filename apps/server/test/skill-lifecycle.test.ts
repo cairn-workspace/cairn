@@ -6,9 +6,6 @@ import { HttpError } from '../src/lib/errors.js';
 import * as skillLifecycle from '../src/services/integrations/skill-lifecycle.js';
 import {
   archiveSkill,
-  distillReflexionCandidate,
-  evaluateReflexionReplay,
-  gateAndPromoteReflexion,
   listArchivedSkills,
   pruneReflexionSkills,
   recordSkillUses,
@@ -23,6 +20,11 @@ import {
   scanLocalSkills,
   updateLocalSkill,
 } from '../src/services/integrations/skills.js';
+import {
+  distillReflexionCandidate,
+  evaluateReflexionReplay,
+  gateAndPromoteReflexion,
+} from '../src/services/memory/reflexion.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

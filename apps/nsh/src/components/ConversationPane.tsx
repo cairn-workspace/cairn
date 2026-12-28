@@ -21,7 +21,9 @@ import { t } from "../i18n";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import {
   accountSwitchedHeadline,
+  compactionHeadline,
   extractAccountSwitchedNotice,
+  extractCompactionNotice,
   extractMessageText,
   extractQuotaExhaustedNotice,
   isPureSystemNoise,
@@ -637,6 +639,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
+      const compaction = extractCompactionNotice(m.content);
+      if (compaction) return replyFindBlocks(m.id, compactionHeadline());
       const asked = questionCardOf(m.content);
       if (asked) {
         return asked.questions.map((q, idx) => ({
@@ -660,6 +664,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
+          const compaction = extractCompactionNotice(m.content);
+          if (compaction) return [{ from: "agent", text: compactionHeadline() }];
           return isCardMessage(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 

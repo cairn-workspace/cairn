@@ -285,3 +285,39 @@ test("usage outside Cairn counts in the totals and splits by computer", () => {
 test("an offline machine offers nothing to open", () => {
   expect(machineSurfaces({ id: "m", name: "M", online: false } as never, [])).toEqual([]);
 });
+
+test("outside usage attributes same model id to distinct source providers", () => {
+  const day = { coordinator: 0, tasks: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, todos: [], cost: null };
+  const summary = usageSummary(
+    [
+      {
+        ...day,
+        date: "2026-12-21",
+        outside: 1100,
+        models: {
+          "claude:claude-opus-5-5": 300,
+          "antigravity:claude-opus-5-5": 500,
+          "opencode-go:deepseek-v4.1-flash": 200,
+          "opencode:hungerg-free": 100,
+        },
+        projects: { "folder:app": 1100 },
+        machines: { m1: 1100 },
+      },
+    ],
+    {
+      models: [
+        { key: "claude:claude-opus-5-5", name: "claude-opus-5-5", provider: "claude" },
+        { key: "antigravity:claude-opus-5-5", name: "claude-opus-5-5", provider: "antigravity" },
+        { key: "opencode-go:deepseek-v4.1-flash", name: "deepseek-v4.1-flash", provider: "opencode-go" },
+        { key: "opencode:hungerg-free", name: "hungerg-free", provider: "opencode" },
+      ],
+      today: "2026-12-21",
+    },
+  );
+  expect(summary.providers).toEqual([
+    { provider: "antigravity", label: "Antigravity", tokens: 500 },
+    { provider: "claude", label: "Claude", tokens: 300 },
+    { provider: "opencode-go", label: "OpenCode Go", tokens: 200 },
+    { provider: "opencode", label: "OpenCode", tokens: 100 },
+  ]);
+});

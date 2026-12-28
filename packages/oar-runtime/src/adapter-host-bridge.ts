@@ -52,6 +52,7 @@ export async function setupAdapterHostBridge(params: {
     };
   }
 
+  let currentStdioTools: HostToolDefinition[] = [];
   const live: OarWorkerHostToolsLive = {
     runEpoch: getRunEpoch,
     isClosed: () => options.control?.closed === true,
@@ -61,6 +62,7 @@ export async function setupAdapterHostBridge(params: {
     onDispose: (cleanup) => {
       hostToolsCleanups.push(cleanup);
     },
+    getStdioMcpTools: () => currentStdioTools,
   };
   const baseTools = (await bridgeOptions.createTools?.(input, live)) ?? bridgeOptions.tools ?? [];
   const stdioSpecs =
@@ -82,6 +84,7 @@ export async function setupAdapterHostBridge(params: {
     ),
   );
   const extraTools = stdioMcpServers.flatMap((server) => server.tools);
+  currentStdioTools = extraTools;
   const hostTools = extraTools.length > 0 ? [...baseTools, ...extraTools] : baseTools;
   const bridgeInstructions =
     bridgeOptions.instructions ??
@@ -142,6 +145,7 @@ export async function setupAdapterHostBridge(params: {
       });
       if (failed.size > 0) options.onMcpStartupFailure?.(failed);
       if (discovered.length > 0) {
+        currentStdioTools = [...currentStdioTools, ...discovered];
         void bridge.setTools([...hostTools, ...discovered]).catch(() => {});
       }
     });

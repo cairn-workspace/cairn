@@ -84,6 +84,13 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "quotaRecap.resetAt": "{prefix}resets {time}",
   "quotaRecap.viewUsage": "View usage",
   "quotaRecap.turnUsage": "Turn usage",
+  "quotaRecap.summaryToggle": "Summary",
+  "quotaRecap.copySummaryText": "Copy summary",
+  "quotaRecap.windowCompactUsed": "{hours}h used {tokens}",
+  "quotaRecap.compactionLoading": "Loading summary…",
+  "quotaRecap.compactionEmpty": "No summary content available for this compaction.",
+  "quotaRecap.compactionLoadFailed": "Could not load compaction summary",
+  "quotaRecap.compactionMessagesCount": "{count} messages compacted",
 
   "renameTask.title": "Rename task",
   "renameTask.save": "Save",

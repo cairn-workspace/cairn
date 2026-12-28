@@ -22,7 +22,6 @@ import {
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
 import {
-  isFavoriteModel,
   isModelUnavailable,
   pickFallbackAvailableModel,
   projectsWithModelOverride,
@@ -48,9 +47,8 @@ import {
   showToast,
   switchMachineAccount,
   testModelConnection,
-  toggleFavoriteModel,
 } from "../store/app-store";
-import { automaticSwitching, setAutomaticSwitching } from "../store/account-switching";
+import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { ClippedText } from "../ui/clipped-text";
 import { EmptyLine } from "../ui/feedback";
@@ -62,6 +60,7 @@ import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
 import { accountDisplayHosts, AccountQuotaMetaRow, DetectedAccountImportRow, hasRemainingCachedQuota, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { FavoriteModelsGroup } from "./FavoriteModelsGroup";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -402,26 +401,6 @@ function AccountRow(props: {
   );
 }
 
-function AutomaticSwitching() {
-  return (
-    <If when={automaticSwitching() !== null}>
-      <SettingsGroup>
-        <SettingsRow
-          label={t("models.autoSwitchLabel")}
-          description={t("models.autoSwitchDesc")}
-        >
-          <ToggleSwitch
-            testID="auto-switch-toggle"
-            accessibilityLabel={t("models.autoSwitchA11y")}
-            checked={Boolean(automaticSwitching())}
-            onChange={(on) => void setAutomaticSwitching(on)}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-    </If>
-  );
-}
-
 function VendorAccounts(props: { vendor: string }) {
   const held = () => accountsOnHosts(accountDisplayHosts(), props.vendor);
   const offers = () => signInItems(props.vendor, "settings");
@@ -484,6 +463,9 @@ function VendorAccounts(props: { vendor: string }) {
           </View>
         )}
       </Each>
+      <View class="pt-1.5">
+        <MultiAccountPolicyRow vendor={props.vendor} />
+      </View>
     </View>
   );
 }
@@ -681,6 +663,7 @@ export function ModelsSection() {
   return (
     <View class="gap-5">
       <DefaultModel onAddProvider={() => adding.set(true)} />
+      <FavoriteModelsGroup />
       <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
@@ -798,7 +781,6 @@ export function ModelsSection() {
           </If>
         </View>
       </View>
-      <AutomaticSwitching />
       <AddProviderSheet open={adding()} onClose={() => adding.set(false)} onAdded={(providerId) => picked.set(providerId)} />
       <RenameAccountSheet />
     </View>

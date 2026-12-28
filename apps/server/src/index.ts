@@ -50,11 +50,6 @@ import {
   effectRegistry,
   reconcileEffects,
 } from './services/actions/external-effects.js';
-import {
-  capturePageOver,
-  createPageThumbnails,
-  parentPortOf,
-} from './services/conversations/page-thumbnails.js';
 import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
@@ -337,11 +332,6 @@ setImRuntime(im.runtime, db);
 registerNotificationDelivery(db, vapidKeys);
 const ownerChannel = ownerChannelFromEnv(process.env);
 listenOwnerChannel(ownerChannel);
-const desktopPort = parentPortOf(process);
-const pageThumbnails = createPageThumbnails({
-  attachmentsDir,
-  capture: desktopPort === undefined ? undefined : capturePageOver(desktopPort),
-});
 
 const isTestMode = process.env.NODE_ENV === 'test' || process.env.VITEST !== undefined;
 const releaseWatcher = createReleaseWatcher({
@@ -408,7 +398,6 @@ const ctx: AppContext = {
     return workspacesDirOf();
   },
   attachmentsDir,
-  pageThumbnails,
   deployRecordPath: deployRecordPathOf(config),
   releaseWatcher,
   skillsDir: config.skillsDir,

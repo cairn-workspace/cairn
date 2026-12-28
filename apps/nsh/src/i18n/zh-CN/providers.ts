@@ -82,6 +82,13 @@ export const zhCNProviders = {
   "quotaRecap.resetAt": "{prefix}{time} 重置",
   "quotaRecap.viewUsage": "查看用量",
   "quotaRecap.turnUsage": "本轮用量",
+  "quotaRecap.summaryToggle": "摘要",
+  "quotaRecap.copySummaryText": "复制摘要",
+  "quotaRecap.windowCompactUsed": "{hours}h 已用 {tokens}",
+  "quotaRecap.compactionLoading": "正在加载摘要…",
+  "quotaRecap.compactionEmpty": "本次压缩暂无可展示的摘要内容。",
+  "quotaRecap.compactionLoadFailed": "无法加载压缩摘要",
+  "quotaRecap.compactionMessagesCount": "已压缩 {count} 条消息",
 
   "renameTask.title": "重命名任务",
   "renameTask.save": "保存",

@@ -7,7 +7,7 @@ const ONE_PIXEL_PNG_BASE64 =
 
 function makeQuestionApp(
   card: Record<string, unknown>,
-  extraNetwork: NonNullable<OpenOptions["network"]> = {},
+  extraNetwork: Exclude<NonNullable<OpenOptions["network"]>, (...args: never[]) => unknown> = {},
 ) {
   let currentCard = { ...card };
   const network: OpenOptions["network"] = {

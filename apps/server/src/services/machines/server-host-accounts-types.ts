@@ -5,6 +5,7 @@ import type {
 } from '@botiverse/oar';
 import {
   type AccountLoginPayload,
+  type AccountRoutingMode,
   type AccountVendor,
   PROVIDER_PRESET_LABELS,
   type ProviderApi,
@@ -110,6 +111,7 @@ export interface StoredVendorState {
   readonly activeAccountId: string | null;
   readonly order: readonly string[];
   readonly accounts: Readonly<Record<string, StoredAccountMeta>>;
+  readonly routingMode?: AccountRoutingMode;
 }
 
 export interface PersistedServerAccountsFile {
