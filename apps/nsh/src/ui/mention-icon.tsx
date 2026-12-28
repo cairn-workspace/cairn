@@ -1,7 +1,7 @@
 import type { CairnTodo } from "../api/types";
 import type { Mention } from "../lib/mentions";
 import type { ThreadReportItem } from "../lib/reported-tasks";
-import { activeProjects, activeTodos, bootstrapData, connectedApps } from "../store/app-store";
+import { activeProjects, bootstrapData, connectedApps, findTodo } from "../store/app-store";
 import { AppMark, Icon, type IconSize, MachineMark, ModelMark, ProjectMark } from "./icons";
 import { TaskSign } from "./state-sign";
 
@@ -15,9 +15,9 @@ function modelOf(id: string) {
 }
 
 export const machineOf = (id: string) => bootstrapData()?.machines.find((machine) => machine.id === id);
-export const todoOf = (id: string) => activeTodos().find((todo) => todo.id === id);
+export const todoOf = (id: string) => findTodo(id);
 export const resolveTodo = (id: string, todos?: readonly CairnTodo[]) =>
-  todos?.find((todo) => todo.id === id) ?? todoOf(id) ?? activeTodos().find((todo) => todo.id === id);
+  todos?.find((todo) => todo.id === id) ?? todoOf(id);
 export const skillOf = (id: string) => bootstrapData()?.skills?.find((skill) => skill.id === id);
 export const appOf = (slug: string) => connectedApps().find((app) => app.slug === slug);
 export const projectOf = (id: string) => activeProjects().find((project) => project.id === id);

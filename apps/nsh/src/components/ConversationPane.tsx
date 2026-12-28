@@ -67,6 +67,7 @@ import {
 import {
   activeRun,
   activeTodos,
+  archivedTodos,
   activeView,
   bootstrapData,
   connectionState,
@@ -557,7 +558,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const coordinatorWorkBefore = computed(() => coordinatorWork().before, { equals: placedWorkMapEqual });
   const coordinatorWorkTrailing = computed(() => coordinatorWork().trailing);
   const startedTasks = computed(() =>
-    placeStartedTasks(nonNoiseMessages(), activeTodos(), coordinatorFolded()),
+    placeStartedTasks(nonNoiseMessages(), [...activeTodos(), ...archivedTodos()], coordinatorFolded()),
   );
   const reportedTasks = computed(() =>
     placeReportedTasks(

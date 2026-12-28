@@ -144,7 +144,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           title: {
             type: 'string',
             description:
-              'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
+              'Required for every new task: one short sentence (at most 50 characters, in the owner’s language) saying what the task does, naming the concrete issue or work (never a generic verb like "排查并修复", never the owner’s message cut short). Only a task continued from todoId, sourceTodoId or supersedesTodoId may omit it (it keeps that task’s title).',
           },
           briefing: {
             type: 'string',

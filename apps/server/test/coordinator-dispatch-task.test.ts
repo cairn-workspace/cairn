@@ -7,6 +7,7 @@ import {
   chiefMessage as chiefMessageTable,
   chiefThread as chiefThreadTable,
   coordinatorInput as coordinatorInputTable,
+  oarSessionFollowup as followupTable,
   machine as machineTable,
   project as projectTable,
   session as sessionTable,
@@ -22,7 +23,11 @@ afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
 
-function dispatchTool(s: TestServer, extra: { threadId?: string; turnId?: string } = {}) {
+function coordinatorTool(
+  name: string,
+  s: TestServer,
+  extra: { threadId?: string; turnId?: string } = {},
+) {
   const tools = buildCoordinatorMcpTools({
     ...(extra.threadId ? { threadId: extra.threadId } : {}),
     ...(extra.turnId !== undefined ? { turnId: () => extra.turnId ?? null } : {}),
@@ -36,11 +41,14 @@ function dispatchTool(s: TestServer, extra: { threadId?: string; turnId?: string
     sessionId: 'coord-session-dispatch-task',
     attachmentsDir: s.attachmentsDir,
   });
-  const tool = tools.find((entry) => entry.name === 'dispatch_task');
-  if (tool === undefined) throw new Error('dispatch_task is not offered');
+  const tool = tools.find((entry) => entry.name === name);
+  if (tool === undefined) throw new Error(`${name} is not offered`);
   return async (args: Record<string, unknown>) =>
     (await tool.invoke(args)) as Record<string, unknown>;
 }
+
+const dispatchTool = (s: TestServer, extra: { threadId?: string; turnId?: string } = {}) =>
+  coordinatorTool('dispatch_task', s, extra);
 
 function machineEvents(s: TestServer, machineId: string) {
   const events: unknown[] = [];
@@ -430,6 +438,64 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     expect(meta?.grantedAttachmentIds ?? []).not.toContain('spoofed-coord-att');
   });
 
+  test('a new task from the owner’s words without a title is refused, so it is never named after the message cut short', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-task' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-title-runner' });
+    const events = machineEvents(s, machineId);
+    const threadId = 'chief-title-required';
+    const now = Date.now();
+    const ownerText =
+      '还有一个问题：已完成并归档的 Thread 在首页里没法被点击进去，这也是一个 Bug。用 Sonnet 5.5 去修。';
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: threadId,
+        chiefId: 'chief-1',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 't',
+        sessionId: 'sess-chief-title',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(chiefMessageTable)
+      .values({
+        id: 'msg-owner-title',
+        threadId,
+        role: 'user',
+        content: { kind: 'text', text: ownerText },
+        createdAt: now,
+      })
+      .run();
+    s.db
+      .insert(coordinatorInputTable)
+      .values({
+        id: 'input-title',
+        threadId,
+        stepId: 'step-title',
+        kind: 'initial',
+        state: 'pending',
+        content: ownerText,
+        ownerMessageIds: ['msg-owner-title'],
+        createdAt: now,
+      })
+      .run();
+    const dispatch = dispatchTool(s, { threadId });
+
+    await expect(dispatch({ machineId })).rejects.toThrow(/needs `title`/);
+    await expect(dispatch({ machineId, start: false })).rejects.toThrow(/needs `title`/);
+    expect(todoRows(s)).toHaveLength(0);
+    expect(sessionRows(s)).toHaveLength(0);
+    expect(events).toHaveLength(0);
+
+    const body = await dispatch({ machineId, title: '修复已归档 Thread 首页无法点击' });
+    expect(body).toMatchObject({ title: '修复已归档 Thread 首页无法点击' });
+  });
+
   test('an explicit model applies to that task only and never edits the owner 常用模型', async () => {
     const s = bootServer({ authToken: 'owner-token-dispatch-model' });
     disposables.push(() => s.dispose());
@@ -484,5 +550,37 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     expect(second.todoId).toBe(first.todoId);
     expect(todoRows(s)).toHaveLength(1);
     expect(sessionRows(s)).toHaveLength(1);
+  });
+  test('steering the same words twice in one Coordinator turn reaches the Worker once', async () => {
+    const s = bootServer({ authToken: 'owner-token-steer-dup' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'steer-runner' });
+    machineEvents(s, machineId);
+    const dispatched = await dispatchTool(s)({
+      title: 'Steer target',
+      prompt: 'Keep working.',
+      machineId,
+    });
+    const steer = coordinatorTool('steer_task', s, {
+      threadId: 'chief-steer-dup',
+      turnId: 'turn-1',
+    });
+    const args = { sessionId: dispatched.workerSessionId, text: 'Also cover the dark theme.' };
+
+    await Promise.all([steer(args), steer({ ...args }), steer({ ...args })]);
+    const followups = () =>
+      s.db
+        .select()
+        .from(followupTable)
+        .where(eq(followupTable.sessionId, String(dispatched.workerSessionId)))
+        .all();
+    expect(followups()).toHaveLength(1);
+
+    const nextTurn = coordinatorTool('steer_task', s, {
+      threadId: 'chief-steer-dup',
+      turnId: 'turn-2',
+    });
+    await nextTurn(args);
+    expect(followups()).toHaveLength(2);
   });
 });

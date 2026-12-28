@@ -81,6 +81,19 @@ export async function handleDispatchTask(
   return dispatched;
 }
 
+/**
+ * A new task started from the owner's own words stores those words verbatim, so its title can
+ * only come from the Coordinator. Without one the task would be named after the first 50
+ * characters of the message.
+ */
+function requireSummaryTitle(title: string | undefined): void {
+  if (title !== undefined) return;
+  throw new HttpError(
+    400,
+    "dispatch_task needs `title` for a new task: one short sentence (at most 50 characters, in the owner's language) that says what the task does. Call dispatch_task again with it.",
+  );
+}
+
 async function dispatchTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
@@ -177,6 +190,7 @@ async function dispatchTask(
       ? turnRequest
       : undefined;
     if (substantiveTurnRequest !== undefined) {
+      requireSummaryTitle(title);
       const mergedOrigin: DispatchOrigin =
         rawBriefing !== undefined
           ? {
@@ -322,6 +336,7 @@ async function dispatchTask(
     inheritedDecisions = resolved.inheritedDecisions;
     inheritedUserSpecAttachmentIds = resolved.inheritedUserSpecAttachmentIds;
   } else if (substantiveTurnRequest !== undefined) {
+    requireSummaryTitle(title);
     finalOrigin =
       rawBriefing !== undefined
         ? { ...turnOrigin, request: { ...substantiveTurnRequest, briefing: rawBriefing } }

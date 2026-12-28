@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { serverText } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, session, todo } from '../../db/schema.js';
@@ -158,7 +159,17 @@ export async function handleSteerTask(
     targetSessionId,
     explicitOwnerMessageIds,
   );
-  const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
+  // Inside a Coordinator turn the id comes from the turn and the forwarded text, so a repeated
+  // or parallel steer of the same words reaches the Worker once (the relay keeps one follow-up
+  // per client message id). Without a turn each call is its own message.
+  const turnId = deps.turnId?.() ?? null;
+  const inputClientMessageId =
+    clientMessageId ??
+    `steer-followup-${row.id}-${
+      turnId !== null
+        ? createHash('sha256').update(`${turnId}\n${steerForward.text}`).digest('hex').slice(0, 20)
+        : newRecordId()
+    }`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
     dispatchDeps,

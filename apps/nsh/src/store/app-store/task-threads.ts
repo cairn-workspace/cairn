@@ -30,7 +30,7 @@ import { phrase } from "../../lib/phrase";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
-import { activeTodos, errorText, hostConfig, sessionBridge } from "./state";
+import { errorText, findTodo, hostConfig, sessionBridge } from "./state";
 
 export interface TaskThreadHelperView {
   session: ChildSession;
@@ -158,7 +158,7 @@ function scheduleThreadChildrenRefresh(host: HostConfig, todoId: string) {
   const timer = setTimeout(() => {
     threadChildrenTimers.delete(todoId);
     const cur = taskThreads()[todoId];
-    const todo = activeTodos().find((t) => t.id === todoId);
+    const todo = findTodo(todoId);
     const sid = todo?.oarSessionId;
     const req = threadRequests.get(todoId);
     if (cur && sid && req !== undefined) void loadThreadChildren(host, todoId, sid, req, true);
@@ -173,7 +173,7 @@ async function loadThreadChildren(host: HostConfig, todoId: string, parent: stri
       "/api/oar/sessions?kind=helper&limit=1000",
     );
     if (threadRequests.get(todoId) !== request || !Array.isArray(sessions)) return;
-    if (activeTodos().find((t) => t.id === todoId)?.oarSessionId !== parent) return;
+    if (findTodo(todoId)?.oarSessionId !== parent) return;
     const children = childrenOf(parent, sessions);
     patchThread(todoId, (prev) => {
       const view = prev.helperView;
@@ -182,7 +182,7 @@ async function loadThreadChildren(host: HostConfig, todoId: string, parent: stri
       return { ...prev, helperSessions: children, helperView: nextHelperView };
     });
   } catch {
-    if (!quiet && threadRequests.get(todoId) === request && activeTodos().find((t) => t.id === todoId)?.oarSessionId === parent) {
+    if (!quiet && threadRequests.get(todoId) === request && findTodo(todoId)?.oarSessionId === parent) {
       showToast(t("storeOar.helpersListFailed"));
     }
   }
@@ -227,7 +227,7 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
 export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: boolean }): Promise<void> {
   const host = hostConfig();
   if (!host) return;
-  const todo = activeTodos().find((t) => t.id === todoId);
+  const todo = findTodo(todoId);
   const current = taskThreads()[todoId];
 
   if (todo?.oarSessionId) {
@@ -269,7 +269,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
         fetchDesignPages(host, "todos", todoId).catch(() => []),
       ]);
       if (threadRequests.get(todoId) !== request) return;
-      if (activeTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
+      if (findTodo(todoId)?.oarSessionId !== sid) return;
       const echoed = new Set(res.records.map((r) => r.payload?.clientMessageId));
       patchThread(todoId, (prev) => ({
         ...prev,
@@ -384,7 +384,7 @@ export async function loadEarlierTaskThreadRecords(todoId: string): Promise<void
 
 export async function inspectTaskThreadHelper(todoId: string, session: ChildSession): Promise<void> {
   const host = hostConfig();
-  const todo = activeTodos().find((t) => t.id === todoId);
+  const todo = findTodo(todoId);
   if (!host || session.kind !== "helper" || !session.parentSessionId || session.parentSessionId !== todo?.oarSessionId) {
     return;
   }
@@ -497,7 +497,7 @@ export async function runTaskThreadMachineHandoff(
     patchThread(todoId, (prev) => ({ ...prev, handoffBusyMachineId: null }));
     showToast(getLocale().startsWith("zh") ? joinWords(t("storeOar.handoffPrefix"), target.name, t("storeOar.handoffSuffix")) : `${t("storeOar.handoffPrefix")} ${target.name} ${t("storeOar.handoffSuffix")}`);
     await sessionBridge.refreshBootstrapQuiet();
-    if (activeTodos().find((t) => t.id === todoId)?.oarSessionId === sessionId) {
+    if (findTodo(todoId)?.oarSessionId === sessionId) {
       await ensureTaskThreadLoaded(todoId, { force: true });
     }
     return true;
@@ -505,7 +505,7 @@ export async function runTaskThreadMachineHandoff(
     const message = formatHandoffError(target.name, err);
     patchThread(todoId, (prev) => ({ ...prev, handoffBusyMachineId: null, handoffError: message }));
     showToast(message);
-    void loadTaskThreadHandoffTargets(todoId, sessionId, activeTodos().find((t) => t.id === todoId)?.execution?.machineId);
+    void loadTaskThreadHandoffTargets(todoId, sessionId, findTodo(todoId)?.execution?.machineId);
     return false;
   }
 }
@@ -534,7 +534,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
   if (taskThreads()[todoId]?.sending) return false;
   patchThread(todoId, (prev) => ({ ...prev, sending: true }));
   try {
-    const todo = activeTodos().find((t) => t.id === todoId);
+    const todo = findTodo(todoId);
     const workerScope = { kind: "worker" as const, todoId, oarSessionId: todo?.oarSessionId ?? null };
     if (hasPendingOutboxForScope(host, workerScope)) {
       enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: workerScope, content, arrival });
@@ -605,7 +605,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
 export async function stopTaskThreadRun(todoId: string): Promise<void> {
   const host = hostConfig();
   if (!host) return;
-  const sid = activeTodos().find((t) => t.id === todoId)?.oarSessionId;
+  const sid = findTodo(todoId)?.oarSessionId;
   if (!sid) return;
   try {
     await stopOarSession(host, sid);
@@ -630,7 +630,7 @@ export function updateTaskThreadSession(sessionId: string, session: CairnOarSess
 
 export function syncOpenTaskThreads(todoIds: readonly string[]): void {
   for (const todoId of todoIds) {
-    const todo = activeTodos().find((t) => t.id === todoId);
+    const todo = findTodo(todoId);
     const cur = taskThreads()[todoId];
     if (!todo) continue;
     if (todo.oarSessionId && todo.oarSessionId !== cur?.sessionId) {
@@ -655,7 +655,7 @@ export async function sendQueuedTaskThreadInput(
   item: Pick<OarQueuedInput, "clientMessageId" | "text">,
 ): Promise<void> {
   const host = hostConfig();
-  const sessionId = activeTodos().find((t) => t.id === todoId)?.oarSessionId;
+  const sessionId = findTodo(todoId)?.oarSessionId;
   if (!host || !sessionId) return;
   patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== item.clientMessageId));
   patchThread(todoId, (prev) => ({
@@ -678,7 +678,7 @@ export async function sendQueuedTaskThreadInput(
 
 export async function withdrawQueuedTaskThreadInput(todoId: string, clientMessageId: string): Promise<void> {
   const host = hostConfig();
-  const sessionId = activeTodos().find((t) => t.id === todoId)?.oarSessionId;
+  const sessionId = findTodo(todoId)?.oarSessionId;
   if (!host || !sessionId) return;
   patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== clientMessageId));
   try {

@@ -106,6 +106,8 @@ export {
   providerOrderOverride,
   activeProjects,
   activeTodos,
+  archivedTodos,
+  findTodo,
   viewKeyOf,
   currentTodo,
   currentProject,

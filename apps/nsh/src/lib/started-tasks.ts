@@ -21,7 +21,7 @@ const startedBy = (msg: CairnMessage): string | null => {
 export const startedIn = (messages: readonly CairnMessage[]): string[] => messages.flatMap((msg) => startedBy(msg) ?? []);
 
 export function placeStartedTasks(messages: CairnMessage[], todos: CairnTodo[], folded: ReadonlySet<string>): PlacedTasks {
-  const known = new Map(todos.filter((t) => !t.archivedAt).map((t) => [t.id, t]));
+  const known = new Map(todos.map((t) => [t.id, t]));
   const before = new Map<string, CairnTodo[]>();
   const calls = new Set<string>();
   let waiting: CairnTodo[] = [];

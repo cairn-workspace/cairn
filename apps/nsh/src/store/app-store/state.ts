@@ -267,6 +267,18 @@ export function activeTodos(): CairnTodo[] {
   return all.filter((t) => !t.archivedAt).map((t) => withTodoDetail(t, details[t.id]));
 }
 
+/** Tasks put away. The server sends them apart from `todos`, and a thread opened from a link or a card still has to show them. */
+export function archivedTodos(): CairnTodo[] {
+  const all = bootstrapData()?.archivedTodos ?? [];
+  const details = todoDetails();
+  return all.map((t) => withTodoDetail(t, details[t.id]));
+}
+
+/** One task by id, archived ones included, for every place that follows a link or a card to a task. */
+export function findTodo(id: string): CairnTodo | undefined {
+  return activeTodos().find((t) => t.id === id) ?? archivedTodos().find((t) => t.id === id);
+}
+
 export function viewKeyOf(v: ActiveView): string {
   return v.kind === "worker" ? `w:${v.todoId}` : v.kind === "project" ? `p:${v.projectId}` : "coord";
 }
@@ -274,7 +286,7 @@ export function viewKeyOf(v: ActiveView): string {
 export function currentTodo(): CairnTodo | null {
   const v = activeView();
   if (v.kind !== "worker") return null;
-  return activeTodos().find((t) => t.id === v.todoId) ?? null;
+  return findTodo(v.todoId) ?? null;
 }
 
 export function currentProject(): CairnProject | null {
@@ -301,7 +313,7 @@ export function currentConversationId(): string | null {
   if (v.kind === "project") {
     return boot.chiefThreads.find((t) => t.projectId === v.projectId)?.id ?? null;
   }
-  const todo = activeTodos().find((t) => t.id === v.todoId);
+  const todo = findTodo(v.todoId);
   return todo?.latestBuildId ?? null;
 }
 

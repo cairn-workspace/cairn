@@ -43,7 +43,7 @@ import {
   readySurfaces,
   runsHere,
   taskAppOf,
-  activeTodos,
+  findTodo,
   activeView,
   activeTaskTodo,
   activateRightTab,
@@ -354,7 +354,7 @@ function ComputerLiveTab(props: { tab: RightPanelTab; active?: boolean }) {
 function BrowserTab(props: { active?: boolean }) {
   const viewedSession = () => {
     const view = activeView();
-    return view.kind === "worker" ? activeTodos().find((t) => t.id === view.todoId)?.oarSessionId : null;
+    return view.kind === "worker" ? findTodo(view.todoId)?.oarSessionId : null;
   };
   const browser = () => browserToShow(computers(), viewedSession());
   const loadingFirst = () => computersLoading() && computers().length === 0;
@@ -801,7 +801,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   const dropEdge = signal<"before" | "after" | null>(null);
   const taskTodo = () =>
     props.tab.kind === "task-thread" && props.tab.todoId
-      ? activeTodos().find((t) => t.id === props.tab.todoId)
+      ? findTodo(props.tab.todoId)
       : undefined;
   const tabTitle = () => taskTodo()?.title ?? props.tab.title;
   const taskRuntime = () => taskTodo()?.execution?.runtime;

@@ -47,7 +47,9 @@ const start = (messages: unknown[], todos: unknown[], network: Record<string, Ro
           teamId: "team-demo",
           user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
           projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" }],
-          todos, machines: [],
+          todos: todos.filter((item) => !(item as { archivedAt?: number }).archivedAt),
+          archivedTodos: todos.filter((item) => (item as { archivedAt?: number }).archivedAt),
+          machines: [],
           chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
           coordinatorChief: { threadId: "coord-1", chief: {} },
         },
@@ -186,7 +188,7 @@ test("the task panel and the open task say the same as the row in the conversati
   expect(app.shows("task-state")).toBe(false);
 });
 
-test("only tasks that were really created and still exist are listed, each once", () => {
+test("only tasks that were really created and still exist are listed, each once, archived ones too", () => {
   const todos = [todo("t1", "甲"), todo("t2", "乙", { archivedAt: 9 }), todo("t3", "丙")] as CairnTodo[];
   const placed = placeStartedTasks(
     [
@@ -202,8 +204,17 @@ test("only tasks that were really created and still exist are listed, each once"
     todos,
     new Set(),
   );
-  expect([...placed.before].map(([id, tasks]) => [id, tasks.map((t) => t.id)])).toEqual([["b", ["t1"]]]);
+  expect([...placed.before].map(([id, tasks]) => [id, tasks.map((t) => t.id)])).toEqual([["b", ["t1", "t2"]]]);
   expect(placed.trailing.map((t) => t.id)).toEqual(["t3"]);
+});
+
+test("a finished task that was archived still shows in the conversation and opens its thread", async () => {
+  const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { phase: "done", archivedAt: 9 })]);
+  await app.waitFor("started-task-t2");
+  await app.press("started-task-t2");
+  await app.waitFor("task-thread-tab-t2");
+  expect(app.shows("text:写更新日志")).toBe(true);
+  expect(app.shows("text:它可能已被归档或删除。")).toBe(false);
 });
 
 test("words said between two started tasks do not split them into two groups", () => {
