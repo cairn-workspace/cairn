@@ -30,6 +30,62 @@ pub(crate) fn runtime_root_dir(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join(RUNTIME_ROOT_NAME)
 }
 
+fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn hash_file(hash: &mut u64, path: &Path) -> io::Result<()> {
+    let bytes = fs::read(path)?;
+    *hash = fnv1a_update(*hash, path.to_string_lossy().as_bytes());
+    *hash = fnv1a_update(*hash, &(bytes.len() as u64).to_le_bytes());
+    *hash = fnv1a_update(*hash, &bytes);
+    Ok(())
+}
+
+fn hash_metadata(hash: &mut u64, path: &Path) {
+    if let Ok(meta) = fs::metadata(path) {
+        let modified_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        *hash = fnv1a_update(*hash, &meta.len().to_le_bytes());
+        *hash = fnv1a_update(*hash, &modified_nanos.to_le_bytes());
+    }
+}
+
+/// Directory name `<sanitized_label>-<fingerprint>` for a bundled `local-host` payload.
+///
+/// Includes a hash of the server/runner bundles so two desktop builds that share the
+/// daemon `package.json` version (`0.2.3`) still get distinct runtime directories and
+/// never reuse stale local-host code after an app update.
+pub(crate) fn runtime_dir_name(bundled_dir: &Path, version_label: &str) -> io::Result<String> {
+    let cli = bundled_dir.join("runner").join("dist").join("cli.mjs");
+    let index = bundled_dir.join("server").join("dist").join("index.mjs");
+    if !cli.is_file() || !index.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "bundled local-host payload is incomplete",
+        ));
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    hash_file(&mut hash, &bundled_dir.join("runner").join("package.json"))?;
+    hash_file(&mut hash, &cli)?;
+    hash_file(&mut hash, &index)?;
+    hash_metadata(&mut hash, &bundled_dir.join("cairn-host.exe"));
+    hash_metadata(&mut hash, &bundled_dir.join("node"));
+    Ok(format!(
+        "{}-{:016x}",
+        sanitize_version_dir_name(version_label),
+        hash
+    ))
+}
+
 fn is_complete_runtime(dir: &Path, version_dir_name: &str) -> bool {
     let Ok(marker) = fs::read_to_string(dir.join(COMPLETE_MARKER)) else {
         return false;
@@ -99,10 +155,10 @@ pub(crate) fn prune_other_runtime_dirs(root: &Path, keep: &Path) {
 pub(crate) fn prepare_windows_runtime_dir(
     bundled_dir: &Path,
     root: &Path,
-    version: &str,
+    version_label: &str,
 ) -> io::Result<PathBuf> {
     fs::create_dir_all(root)?;
-    let version_dir_name = sanitize_version_dir_name(version);
+    let version_dir_name = runtime_dir_name(bundled_dir, version_label)?;
     let target = root.join(&version_dir_name);
     if is_complete_runtime(&target, &version_dir_name) {
         prune_other_runtime_dirs(root, &target);
@@ -207,6 +263,10 @@ mod tests {
         assert_eq!(sanitize_version_dir_name("../escape"), "bundled");
     }
 
+    fn dir_name_of(path: &Path) -> String {
+        path.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
     #[test]
     fn materialized_runtime_is_reused_without_recopy_and_old_sibling_removed() {
         let temp = TempDir::new("reuse");
@@ -217,8 +277,13 @@ mod tests {
         write_bundle(&v2_bundle, "1.1.0");
 
         let dir_v1 = prepare_windows_runtime_dir(&v1_bundle, &root, "1.0.0").unwrap();
-        assert_eq!(dir_v1, root.join("1.0.0"));
-        assert!(is_complete_runtime(&dir_v1, "1.0.0"));
+        assert!(dir_v1.starts_with(&root));
+        assert!(dir_v1
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("1.0.0-"));
+        assert!(is_complete_runtime(&dir_v1, &dir_name_of(&dir_v1)));
 
         fs::write(dir_v1.join("runtime-state.log"), "live state").unwrap();
         let dir_v1_again = prepare_windows_runtime_dir(&v1_bundle, &root, "1.0.0").unwrap();
@@ -230,12 +295,47 @@ mod tests {
         );
 
         let dir_v2 = prepare_windows_runtime_dir(&v2_bundle, &root, "1.1.0").unwrap();
-        assert_eq!(dir_v2, root.join("1.1.0"));
-        assert!(is_complete_runtime(&dir_v2, "1.1.0"));
+        assert_ne!(dir_v2, dir_v1);
+        assert!(is_complete_runtime(&dir_v2, &dir_name_of(&dir_v2)));
         assert!(
             !dir_v1.exists(),
             "old version dir is retired once no process locks it"
         );
+    }
+
+    #[test]
+    fn changed_bundle_with_unchanged_package_version_gets_fresh_runtime_dir() {
+        let temp = TempDir::new("fingerprint");
+        let root = temp.path().join("local-host-runtime");
+        // Real packaging copies apps/daemon/package.json verbatim (version stays 0.2.3).
+        let bundle = temp.path().join("bundled-local-host");
+        write_bundle(&bundle, "0.2.3");
+
+        let dir_a = prepare_windows_runtime_dir(&bundle, &root, "0.2.3").unwrap();
+        fs::write(
+            bundle.join("runner/dist/cli.mjs"),
+            "// runner build B (daemon version unchanged)\n",
+        )
+        .unwrap();
+        fs::write(
+            bundle.join("server/dist/index.mjs"),
+            "// server build B (daemon version unchanged)\n",
+        )
+        .unwrap();
+
+        let dir_b = prepare_windows_runtime_dir(&bundle, &root, "0.2.3").unwrap();
+        assert_ne!(
+            dir_a, dir_b,
+            "new local-host build must not reuse old runtime dir just because package.json version did not bump"
+        );
+        assert_eq!(
+            fs::read_to_string(dir_b.join("runner/dist/cli.mjs")).unwrap(),
+            "// runner build B (daemon version unchanged)\n"
+        );
+        assert!(!dir_a.exists(), "unlocked previous runtime retired");
+
+        let incomplete = prepare_windows_runtime_dir(&bundle.join("missing"), &root, "0.2.3");
+        assert_eq!(incomplete.unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 
     #[test]
@@ -244,13 +344,14 @@ mod tests {
         let bundle = temp.path().join("bundle");
         write_bundle(&bundle, "2.0.0");
         let root = temp.path().join("local-host-runtime");
-        let target = root.join("2.0.0");
+        let target_name = runtime_dir_name(&bundle, "2.0.0").unwrap();
+        let target = root.join(&target_name);
         fs::create_dir_all(&target).unwrap();
         fs::write(target.join("partial-file.tmp"), "cut off").unwrap();
 
         let prepared = prepare_windows_runtime_dir(&bundle, &root, "2.0.0").unwrap();
         assert_eq!(prepared, target);
-        assert!(is_complete_runtime(&prepared, "2.0.0"));
+        assert!(is_complete_runtime(&prepared, &target_name));
         assert!(!prepared.join("partial-file.tmp").exists());
         assert_eq!(
             fs::read(prepared.join("cairn-host.exe")).unwrap(),
@@ -402,7 +503,18 @@ mod tests {
             .parent()
             .unwrap()
             .join(".staging-Cairn");
-        write_bundle(&staging_app.join("local-host"), "1.2.4");
+        // Keep runner/package.json version unchanged (0.2.3-like) while changing bundle code.
+        write_bundle(&staging_app.join("local-host"), "1.2.3");
+        fs::write(
+            staging_app.join("local-host/runner/dist/cli.mjs"),
+            "// runner v1.2.4 app build\n",
+        )
+        .unwrap();
+        fs::write(
+            staging_app.join("local-host/server/dist/index.mjs"),
+            "// server v1.2.4 app build\n",
+        )
+        .unwrap();
         fs::write(staging_app.join("Cairn.exe"), b"app-exe-v2").unwrap();
 
         let old_prefix = format!(".nsh-updater-old-{}-", std::process::id());
@@ -431,9 +543,10 @@ mod tests {
         }
 
         assert_eq!(fs::read(install_app.join("Cairn.exe")).unwrap(), b"app-exe-v2");
-        let installed_pkg =
-            fs::read_to_string(install_app.join("local-host/runner/package.json")).unwrap();
-        assert!(installed_pkg.contains("1.2.4"));
+        assert_eq!(
+            fs::read_to_string(install_app.join("local-host/runner/dist/cli.mjs")).unwrap(),
+            "// runner v1.2.4 app build\n"
+        );
         assert!(host_child.child.try_wait().unwrap().is_none(), "host stays running");
         assert!(
             server_child.child.try_wait().unwrap().is_none(),
@@ -441,17 +554,21 @@ mod tests {
         );
         assert!(runtime_dir.join("runner/dist/cli.mjs").is_file());
 
-        // Next launch materializes 1.2.4 from the updated bundle. Pruning 1.2.3 while the old
-        // children still run from it must fail at rename and leave 1.2.3 completely intact.
+        // Next launch materializes the updated bundle (package.json version still 1.2.3).
+        // Pruning the old runtime while children still run from it must fail at rename and
+        // leave every file in it intact.
         let dir_v2 =
-            prepare_windows_runtime_dir(&install_app.join("local-host"), &runtime_root, "1.2.4")
+            prepare_windows_runtime_dir(&install_app.join("local-host"), &runtime_root, "1.2.3")
                 .unwrap();
-        assert_eq!(dir_v2, runtime_root.join("1.2.4"));
-        assert!(dir_v2.join("runner/dist/cli.mjs").is_file());
+        assert_ne!(dir_v2, runtime_dir);
+        assert_eq!(
+            fs::read_to_string(dir_v2.join("runner/dist/cli.mjs")).unwrap(),
+            "// runner v1.2.4 app build\n"
+        );
         prune_other_runtime_dirs(&runtime_root, &dir_v2);
         assert!(runtime_dir.join(".materialized").is_file());
         assert!(runtime_dir.join("cairn-host.exe").is_file());
-        assert!(runtime_dir.join("server/server.mjs").is_file());
+        assert!(runtime_dir.join("server/dist/index.mjs").is_file());
 
         stop_and_wait(&mut host_child);
         stop_and_wait(&mut server_child);
