@@ -94,6 +94,7 @@ export {
 export * from './observed-quota.js';
 export * from './output-limit.js';
 export * from './owned-capabilities.js';
+export { probeSafeEnv } from './probe-env.js';
 export * from './provider-auth.js';
 export type { OarAppendRecords, OarPumpSleep, OarStreamRecordPumpOptions } from './record-pump.js';
 export * from './record-pump.js';
