@@ -2605,6 +2605,13 @@
       "when": 1798470404722,
       "tag": "0379_outside_usage_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 380,
+      "version": "6",
+      "when": 1798471584583,
+      "tag": "0380_outside_usage_origin_hours",
+      "breakpoints": true
     }
   ]
 }
