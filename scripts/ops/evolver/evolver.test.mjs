@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { createGhIssueAdapter } from './issues.mjs';
 import {
   buildEvalBugIssues,
   buildFailureMap,
@@ -193,5 +194,40 @@ describe('Phase 5 Evolver loop invariants', () => {
     assert.equal(map[0].why, 'stale_fact');
     assert.equal(map[0].count, 1);
     assert.deepEqual(map[0].caseIds, ['mem-ku-01']);
+  });
+
+  it('ensures missing labels and retries gh issue create when eval-bug label is not found', async () => {
+    const calls = [];
+    let createAttempts = 0;
+    const adapter = createGhIssueAdapter('cairn-workspace/cairn', async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (args[0] === 'issue' && args[1] === 'create') {
+        createAttempts += 1;
+        if (createAttempts === 1) {
+          const err = new Error('Command failed');
+          err.stderr = "could not add label: 'eval-bug' not found\n";
+          throw err;
+        }
+        return { stdout: 'https://github.com/cairn-workspace/cairn/issues/9999\n', stderr: '' };
+      }
+      if (args[0] === 'label' && args[1] === 'create') {
+        return { stdout: '', stderr: '' };
+      }
+      throw new Error(`unexpected call: ${cmd} ${args.join(' ')}`);
+    });
+
+    const created = await adapter.createIssue({
+      title: '[eval-bug] memory/knowledge-update: missing_expected_fact (5 cases)',
+      body: 'body',
+      labels: ['eval-bug'],
+    });
+    assert.deepEqual(created, { number: 9999 });
+    assert.equal(createAttempts, 2);
+    assert.equal(
+      calls.some(
+        ([, args]) => args[0] === 'label' && args[1] === 'create' && args[2] === 'eval-bug',
+      ),
+      true,
+    );
   });
 });
