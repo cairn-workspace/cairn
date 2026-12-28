@@ -3,8 +3,13 @@ import { and, eq, gte, isNull, lte } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, outsideUsage, project } from '../../db/schema.js';
 
-const rowTokens = (row: Omit<OutsideUsageRow, 'tool' | 'date' | 'model' | 'project'>) =>
+const rowTokens = (row: Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>) =>
   row.input + row.output + row.cacheRead + row.cacheWrite;
+
+export function outsideRowProvider(row: Pick<OutsideUsageRow, 'tool' | 'provider'>): string {
+  const provider = row.provider?.trim();
+  return provider !== undefined && provider !== '' ? provider : row.tool;
+}
 
 export function storeOutsideUsage(
   db: Db,
@@ -26,13 +31,14 @@ export function storeOutsideUsage(
         eq(outsideUsage.date, first.date),
       );
       const stored = tx.select().from(outsideUsage).where(sameDay).all();
-      const total = (list: readonly OutsideUsageRow[]) =>
-        list.reduce((sum, row) => sum + rowTokens(row), 0);
+      const total = (
+        list: readonly Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>[],
+      ) => list.reduce((sum, row) => sum + rowTokens(row), 0);
       if (total(group) < total(stored)) continue;
       tx.delete(outsideUsage).where(sameDay).run();
       for (const row of group) {
         tx.insert(outsideUsage)
-          .values({ machineId, ...row })
+          .values({ machineId, ...row, provider: outsideRowProvider(row) })
           .onConflictDoNothing()
           .run();
       }
@@ -77,14 +83,26 @@ export function outsideProjectId(window: OutsideUsageWindow, name: string): stri
   return window.projectIds.get(name.toLowerCase()) ?? `folder:${name}`;
 }
 
-export function outsideModelKey(cairnKeys: readonly string[], model: string): string {
-  return cairnKeys.find((key) => key.split(/[/:]/).includes(model)) ?? model;
+export function outsideModelKey(provider: string, model: string): string {
+  const trimmed = model.trim();
+  if (trimmed.startsWith(`${provider}:`)) return trimmed;
+  if (trimmed.startsWith(`${provider}/`))
+    return `${provider}:${trimmed.slice(provider.length + 1)}`;
+  return `${provider}:${trimmed}`;
+}
+
+export function outsideModelProviders(window: OutsideUsageWindow): Map<string, string> {
+  const providers = new Map<string, string>();
+  for (const row of window.rows) {
+    const provider = outsideRowProvider(row);
+    providers.set(outsideModelKey(provider, row.model), provider);
+  }
+  return providers;
 }
 
 export function addOutsideUsage(
   days: readonly DailyUsageDay[],
   window: OutsideUsageWindow,
-  cairnKeys: readonly string[],
 ): DailyUsageDay[] {
   const byDate = new Map(days.map((day) => [day.date, structuredClone(day)]));
   for (const row of window.rows) {
@@ -112,7 +130,7 @@ export function addOutsideUsage(
     day.output += row.output;
     day.cacheRead += row.cacheRead;
     day.cacheWrite += row.cacheWrite;
-    add(day.models, outsideModelKey(cairnKeys, row.model));
+    add(day.models, outsideModelKey(outsideRowProvider(row), row.model));
     add(day.projects, outsideProjectId(window, row.project));
     add(day.machines, row.machineId);
     byDate.set(row.date, day);

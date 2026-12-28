@@ -470,7 +470,7 @@ export function SectionCard(props: { title?: string; children?: JSX.Element; cla
   );
 }
 
-function treeConnectorUri(isLast: boolean, height: number): string {
+export function treeConnectorUri(isLast: boolean, height: number): string {
   const stroke = token("tree-line");
   const mid = height / 2;
   const d = isLast ? `M 8 0 V ${mid - 6} Q 8 ${mid} 14 ${mid} H 16` : `M 8 0 V ${height} M 8 ${mid} H 16`;

@@ -433,10 +433,12 @@ function syncAntigravityStoreSurface(
     join(store, 'skills'),
     'dir',
   );
-  const hostAntigravityDir = join(effectiveHostHome, '.gemini', 'antigravity');
-  if (existsSync(hostAntigravityDir)) {
-    ensureSymlink(hostAntigravityDir, join(store, 'antigravity'), 'dir');
-  }
+  const legacyAntigravityLink = join(store, 'antigravity');
+  try {
+    if (lstatSync(legacyAntigravityLink).isSymbolicLink()) {
+      unlinkSync(legacyAntigravityLink);
+    }
+  } catch {}
   linkFirstExisting(
     [
       join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),

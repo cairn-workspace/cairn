@@ -302,13 +302,23 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
           }}
         </Each>
         </View>
-  
+
+        <If when={props.suggestedReplies().length > 0 && !props.question()}>
+          <ReplyChips
+            testID="quick-replies"
+            itemID="quick-reply"
+            label={t("convPane.suggestedReplies")}
+            replies={props.suggestedReplies()}
+            disabled={props.sendingReply() || sendingMessage()}
+            keyed={props.draft().trim().length === 0 && !modelPickerOpen()}
+            onPick={props.onPickSuggested}
+          />
+        </If>
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
         <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>
           <TaskGroup tasks={props.startedTasks().trailing} />
         </If>
-        <HoldingWorkTrace />
         <If when={props.reportedTasks().trailing.length > 0}>
           <View class={props.startedTasks().trailing.length > 0 ? "pt-4" : ""}>
             <ReportedTaskGroup reports={props.reportedTasks().trailing} />
@@ -334,17 +344,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
           </View>
         </If>
         <OwnBrowserSetupPanel messages={messages()} onSend={(text) => void submitMessage(text)} />
-        <If when={props.suggestedReplies().length > 0 && !props.question()}>
-          <ReplyChips
-            testID="quick-replies"
-            itemID="quick-reply"
-            label={t("convPane.suggestedReplies")}
-            replies={props.suggestedReplies()}
-            disabled={props.sendingReply() || sendingMessage()}
-            keyed={props.draft().trim().length === 0 && !modelPickerOpen()}
-            onPick={props.onPickSuggested}
-          />
-        </If>
+        <HoldingWorkTrace />
       </View>
     </If>
   );

@@ -6,14 +6,15 @@ import type {
   MachineVendorAccounts,
   HostConfig,
 } from "./types";
+import type { TopModelEntry } from "../lib/model-settings";
 import { cairnFetch } from "./http";
 
 export function putTopModels(
   host: HostConfig,
   teamId: string,
-  models: readonly { provider: string; modelId: string; thinkingLevel: string | null }[],
+  models: readonly TopModelEntry[],
   updatedAt: number | null,
-): Promise<{ models: { provider: string; modelId: string; thinkingLevel: string | null }[] | null; updatedAt: number | null }> {
+): Promise<{ models: TopModelEntry[] | null; updatedAt: number | null }> {
   const cleanOrigin = host.url.replace(/\/+$/, "");
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
     method: "PUT",
@@ -196,7 +197,7 @@ export function testSubscriptionModel(
 export function updateTopModels(
   host: HostConfig,
   teamId: string,
-  models: { provider: string; modelId: string; thinkingLevel?: string | null }[],
+  models: TopModelEntry[],
 ): Promise<unknown> {
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
     method: "PUT",

@@ -2,6 +2,7 @@ import { AccountMenu } from "./AccountMenu";
 import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
+import { SidebarTaskTree } from "./SidebarTaskTree";
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
@@ -14,7 +15,6 @@ import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
-  activeTaskTodo,
   appZoom,
   activeView,
   bootstrapData,
@@ -22,7 +22,6 @@ import {
   coordinatorTodos,
   currentMachine,
   foldedCoordinator,
-  isTodoManualUnread,
   openNativeMenu,
   openSettings,
   runnersPopoverOpen,
@@ -57,7 +56,6 @@ import {
 import { Spinner } from "../ui/loading";
 import { type AppUpdatePhase, appUpdateTooltip } from "../lib/app-update";
 import {
-  BranchLineRow,
   PanelToggleButton,
   TOOLBAR_BUTTON,
   NativePopover,
@@ -68,7 +66,6 @@ import {
   MacButton,
   StatusDot,
 } from "../ui/primitives";
-import { withLatinSpaces } from "../lib/task-standing";
 import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
@@ -779,26 +776,14 @@ export function Sidebar() {
               </Text>
             </If>
           </View>
-          <If when={!folded() && coordinatorTodos().length > 0}>
-            <View class="pl-2 gap-0">
-              <Each of={coordinatorTodos()} key={(w) => w.id}>
-                {(w, idx) => (
-                  <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
-                    <BranchLineRow
-                      todo={w()}
-                      testID={`worker-row-${w().id}`}
-                      isLast={idx() === coordinatorTodos().length - 1}
-                      title={withLatinSpaces(w().title)}
-                      active={activeTaskTodo()?.id === w().id}
-                      unread={isTodoManualUnread(w().id)}
-                      unreadTestID={`worker-unread-dot-${w().id}`}
-                      onPress={() => openTask(w())}
-                      onContextMenu={(e) => openTaskMenu(w(), e)}
-                    />
-                  </EntityHover>
-                )}
-              </Each>
-            </View>
+          <If when={!folded()}>
+            <SidebarTaskTree
+              scopeKey="coordinator"
+              todos={coordinatorTodos()}
+              variant="desktop"
+              onSelectTask={(w) => openTask(w)}
+              onContextMenuTask={(w, e) => openTaskMenu(w, e)}
+            />
           </If>
         </View>
 

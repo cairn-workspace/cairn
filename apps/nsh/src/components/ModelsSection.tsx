@@ -22,7 +22,6 @@ import {
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
 import {
-  isFavoriteModel,
   isModelUnavailable,
   pickFallbackAvailableModel,
   projectsWithModelOverride,
@@ -48,7 +47,6 @@ import {
   showToast,
   switchMachineAccount,
   testModelConnection,
-  toggleFavoriteModel,
 } from "../store/app-store";
 import { automaticSwitching, setAutomaticSwitching } from "../store/account-switching";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
@@ -62,6 +60,7 @@ import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
 import { accountDisplayHosts, AccountQuotaMetaRow, DetectedAccountImportRow, hasRemainingCachedQuota, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { FavoriteModelsGroup } from "./FavoriteModelsGroup";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -681,6 +680,7 @@ export function ModelsSection() {
   return (
     <View class="gap-5">
       <DefaultModel onAddProvider={() => adding.set(true)} />
+      <FavoriteModelsGroup />
       <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>

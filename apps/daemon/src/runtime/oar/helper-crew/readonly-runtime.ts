@@ -6,8 +6,10 @@ import {
   verifierDisallowedToolsForRuntime,
 } from '@cairn/oar-runtime';
 import type { HarnessRuntime } from '@cairn/shared';
+import { type HelperMcpMountConfig, startHelperMcpBridge } from './mcp-mount.js';
 import {
   type CallHelperInput,
+  DEFAULT_HELPER_WORKSPACE_MODE,
   type HelperSpawnOptions,
   type HelperWorkspaceMode,
   SHARED_READONLY_ENV_KEY,
@@ -27,6 +29,8 @@ export function isRejectedSendResult(
 export function wrapRuntimesForReadOnlyHelpers(
   innerRuntimes: NonNullable<SubagentsOptions['runtimes']>,
   envForRuntime?: (runtime: string) => Readonly<Record<string, string>> | undefined,
+  helperMcp?: HelperMcpMountConfig,
+  onHelperMcpCleanup?: (cleanup: () => Promise<void> | void) => void,
 ): NonNullable<SubagentsOptions['runtimes']> {
   return {
     get(id: string): Runtime | undefined {
@@ -37,6 +41,7 @@ export function wrapRuntimesForReadOnlyHelpers(
         async session(installation, sessionOpts) {
           const rawEnv = sessionOpts.env;
           const isSharedReadOnly = rawEnv?.[SHARED_READONLY_ENV_KEY] === '1';
+          const helperDepth = Number(rawEnv?.CAIRN_HELPER_DEPTH ?? '1');
           const runtimeEnv = envForRuntime?.(id);
           const cleanedEnv: Record<string, string | null> | undefined =
             rawEnv !== undefined || runtimeEnv !== undefined
@@ -45,12 +50,49 @@ export function wrapRuntimesForReadOnlyHelpers(
           if (cleanedEnv !== undefined) {
             delete cleanedEnv[SHARED_READONLY_ENV_KEY];
           }
+          const mounted =
+            helperMcp !== undefined && helperDepth === 1
+              ? await startHelperMcpBridge({
+                  runtime: id as HarnessRuntime,
+                  workspaceMode: isSharedReadOnly ? 'shared' : DEFAULT_HELPER_WORKSPACE_MODE,
+                  tools: helperMcp.getTools(),
+                  directory: helperMcp.directory,
+                  runnerCommand: helperMcp.runnerCommand,
+                  ...(helperMcp.runnerArgs !== undefined
+                    ? { runnerArgs: helperMcp.runnerArgs }
+                    : {}),
+                  ...(helperMcp.secretNames !== undefined
+                    ? { secretNames: helperMcp.secretNames }
+                    : {}),
+                  ...(helperMcp.forceStdioBridge !== undefined
+                    ? { forceStdioBridge: helperMcp.forceStdioBridge }
+                    : {}),
+                })
+              : undefined;
+          if (mounted !== undefined) {
+            onHelperMcpCleanup?.(mounted.close);
+          }
+          const mergedEnv: Record<string, string | null> | undefined =
+            mounted !== undefined && Object.keys(mounted.extraEnv).length > 0
+              ? { ...cleanedEnv, ...mounted.extraEnv }
+              : cleanedEnv;
           const baseOpts = {
             ...sessionOpts,
-            ...(cleanedEnv !== undefined ? { env: cleanedEnv } : {}),
+            ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
+            ...(mounted !== undefined
+              ? { mcpServers: [...(sessionOpts.mcpServers ?? []), mounted.server] }
+              : {}),
+          };
+          const openWithCleanup = async (opts: typeof baseOpts) => {
+            try {
+              return await inner.session(installation, opts);
+            } catch (error) {
+              if (mounted !== undefined) await mounted.close().catch(() => {});
+              throw error;
+            }
           };
           if (!isSharedReadOnly) {
-            return inner.session(installation, baseOpts);
+            return openWithCleanup(baseOpts);
           }
           const plan = verifierDisallowedToolsForRuntime(
             id as HarnessRuntime,
@@ -58,7 +100,7 @@ export function wrapRuntimesForReadOnlyHelpers(
             true,
           );
           if (plan.disallowedTools === undefined || plan.disallowedTools.length === 0) {
-            return inner.session(installation, baseOpts);
+            return openWithCleanup(baseOpts);
           }
           try {
             return await inner.session(installation, {
@@ -67,8 +109,9 @@ export function wrapRuntimesForReadOnlyHelpers(
             });
           } catch (error) {
             if (error instanceof UnsupportedOptionError && error.option === 'disallowedTools') {
-              return inner.session(installation, baseOpts);
+              return openWithCleanup(baseOpts);
             }
+            if (mounted !== undefined) await mounted.close().catch(() => {});
             throw error;
           }
         },

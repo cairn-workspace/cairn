@@ -381,7 +381,8 @@ export class RunnerAccountsManager {
     const sharedLogin = Object.keys(this.syncedTokenEnv(vendor, accountId)).length > 0;
     const singleOsUserVendor = accountVendorSignsInOncePerRunner(vendor);
     const hostLogin = meta.system === true || singleOsUserVendor;
-    const signsOut = !sharedLogin && (singleOsUserVendor || scope.everywhere === true);
+    const signsOut =
+      !sharedLogin && vendor !== 'antigravity' && (singleOsUserVendor || scope.everywhere === true);
     const { [accountId]: _removed, ...restAccounts } = before.accounts;
     const nextOrder = before.order.filter((id) => id !== accountId);
     this.vendors[vendor] = {
@@ -510,7 +511,7 @@ export class RunnerAccountsManager {
   }
 
   private accountLaunchEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
-    return this.vendors[vendor].accounts[accountId]?.system === true
+    return vendor !== 'antigravity' && this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
       : {
           ...accountEnvFor(this.home, vendor, accountId, this.accountEnvOptions()),
@@ -519,7 +520,7 @@ export class RunnerAccountsManager {
   }
 
   private accountProbeEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
-    return this.vendors[vendor].accounts[accountId]?.system === true
+    return vendor !== 'antigravity' && this.vendors[vendor].accounts[accountId]?.system === true
       ? {}
       : {
           ...accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions()),
