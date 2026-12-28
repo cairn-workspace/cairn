@@ -75,6 +75,7 @@ import {
   tasksBySection,
   toggleRightExpanded,
   toggleRightPanel,
+  visitedRightTabIds,
 } from "../store/app-store";
 import { ComputerLive } from "./ComputerLive";
 import { MobileLiveTab } from "./MobileLiveTab";
@@ -294,7 +295,7 @@ function OutputsTab() {
       <If when={artifactStatus() === "ready" && empty()}>
         <EmptyState title={t("rightPanel.emptyOutputsTitle")} detail={t("rightPanel.emptyOutputsDetail")} />
       </If>
-      <View testID="outputs-list" class="gap-6" onLayout={(e) => width.set(Math.round(e.bounds.size.width))}>
+      <View testID="outputs-list" class="gap-6" onLayout={(e) => { const next = Math.round(e.bounds.size.width); if (next > 0) width.set(next); }}>
         <Each of={width() > 0 ? sections() : []} key={(section) => section.type}>
           {(section) => {
             const type = section().type;
@@ -326,13 +327,13 @@ function OutputsTab() {
   );
 }
 
-function OutputPreviewTab(props: { tab: RightPanelTab }) {
+function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }) {
   const loaded = signal(false);
   return (
     <If when={props.tab.outputItem}>
       {(art) => (
         <View testID="outputs-webview-container" class="flex-1">
-          <AnnotatedPage testID="sandbox-webview" attachmentId={art().artifact.attachmentId} html={art().html} onLoad={() => loaded.set(true)} />
+          <AnnotatedPage testID="sandbox-webview" attachmentId={art().artifact.attachmentId} html={art().html} active={props.active} onLoad={() => loaded.set(true)} />
           <If when={!loaded()}>
             <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
               <Spinner size={18} />
@@ -344,11 +345,11 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
   );
 }
 
-function ComputerLiveTab(props: { tab: RightPanelTab }) {
-  return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} />;
+function ComputerLiveTab(props: { tab: RightPanelTab; active?: boolean }) {
+  return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} active={props.active} />;
 }
 
-function BrowserTab() {
+function BrowserTab(props: { active?: boolean }) {
   const viewedSession = () => {
     const view = activeView();
     return view.kind === "worker" ? activeTodos().find((t) => t.id === view.todoId)?.oarSessionId : null;
@@ -369,7 +370,7 @@ function BrowserTab() {
         </View>
       </If>
       <Each of={browser() ? [browser()!.id] : []} key={(id) => id}>
-        {(id) => <ComputerLive computerId={id()} />}
+        {(id) => <ComputerLive computerId={id()} active={props.active} />}
       </Each>
     </View>
   );
@@ -856,13 +857,15 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       onContextMenu={(e) => openNativeMenu(tabMenu(), e.pagePosition)}
       class={`group h-7 flex-row items-center rounded-full data-dragging:opacity-40 ${
         props.iconOnly ? "w-8 shrink-0 justify-center" : "flex-1 min-w-0"
-      } ${props.active ? `${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"}` : FILL.idle}`}
+      } ${props.active ? `${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"}` : "hover:bg-foreground/[0.055]"}`}
       style={props.active ? { ...SURFACE_PRESETS.thumb, borderCurve: "continuous" } : undefined}
     >
       <Button
         testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
         accessibilityLabel={tabTitle()}
+        onPressDown={() => activateRightTab(props.tab.id)}
         onPress={() => activateRightTab(props.tab.id)}
+        style={{ cursor: "default" }}
         class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
           props.iconOnly ? "px-0" : "gap-1 px-6"
         } ${dimmedBehind()}`}
@@ -876,7 +879,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         <If when={!props.iconOnly}>
           <Text
             class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
-            style={{ numberOfLines: 1 }}
+            style={{ numberOfLines: 1, cursor: "default" }}
           >
             {tabTitle()}
           </Text>
@@ -1020,26 +1023,30 @@ export function RightToolbar(props: { width: number; slideWidth?: number }) {
   );
 }
 
-export function RightTabBody(props: { tab: RightPanelTab }) {
+export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
   const kind = props.tab.kind;
   if (kind === "new-tab") return <NewTabPage />;
   if (kind === "tasks") return <TasksTab />;
   if (kind === "outputs") return <OutputsTab />;
-  if (kind === "app") return props.tab.todoId ? <TaskAppTab todoId={props.tab.todoId} /> : null;
-  if (kind === "output-preview") return <OutputPreviewTab tab={props.tab} />;
-  if (kind === "browser") return <BrowserTab />;
+  if (kind === "app") return props.tab.todoId ? <TaskAppTab todoId={props.tab.todoId} active={props.active} /> : null;
+  if (kind === "output-preview") return <OutputPreviewTab tab={props.tab} active={props.active} />;
+  if (kind === "browser") return <BrowserTab active={props.active} />;
   if (kind === "computers") return <ComputersTab />;
-  if (kind === "computer-live") return <ComputerLiveTab tab={props.tab} />;
+  if (kind === "computer-live") return <ComputerLiveTab tab={props.tab} active={props.active} />;
+  if (kind === "mobile-live") return props.tab.mobileDevice ? <MobileLiveTab device={props.tab.mobileDevice} initialControl={props.tab.mobileInitialControl} active={props.active} /> : null;
   if (kind === "terminal") return <TerminalTab tab={props.tab} />;
   if (kind === "memory") return <MemoryPanel />;
   if (kind === "side-chat") return <SideChatTab scope={props.tab.sideChatScope} />;
-  return props.tab.todoId ? <TaskThreadTab todoId={props.tab.todoId} /> : null;
+  return props.tab.todoId ? <TaskThreadTab todoId={props.tab.todoId} active={props.active} /> : null;
 }
 
 export function RightPanel() {
-  const activeTab = () => activeRightTabObj();
-  const kindIs = (kind: RightPanelTabKind) => activeTab()?.kind === kind;
-  const terminals = () => rightTabs().filter((t) => t.kind === "terminal");
+  const activeId = () => activeRightTabObj()?.id ?? "";
+  const mountedTabs = () => {
+    const active = activeId();
+    const visited = visitedRightTabIds();
+    return rightTabs().filter((t) => t.kind === "terminal" || t.id === active || visited.has(t.id));
+  };
   return (
     <View
       testID="right-panel"
@@ -1047,18 +1054,15 @@ export function RightPanel() {
     >
       <TopBar />
       <View class="flex-1">
-        <Each of={activeTab() && !kindIs("terminal") ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <RightTabBody tab={tab()} />}
-        </Each>
-        <Each of={kindIs("mobile-live") && activeTab()?.mobileDevice ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <MobileLiveTab device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
-        </Each>
-        <Each of={terminals()} key={(t) => t.id}>
-          {(tab) => (
-            <View class="flex-1" style={{ display: activeRightTabId() === tab().id ? "flex" : "none" }}>
-              <TerminalTab tab={tab()} />
-            </View>
-          )}
+        <Each of={mountedTabs()} key={(t) => t.id}>
+          {(tab) => {
+            const isActive = () => rightOpen() && activeId() === tab().id;
+            return (
+              <View class="flex-1" style={{ display: activeId() === tab().id ? "flex" : "none" }}>
+                <RightTabBody tab={tab()} active={isActive()} />
+              </View>
+            );
+          }}
         </Each>
       </View>
     </View>

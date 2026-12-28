@@ -213,6 +213,7 @@ function cardOf(entity: Entity, report?: ThreadReportItem, todos?: readonly Cair
       };
     }
     case "agent":
+    case "attachment":
       return { rows: [] };
   }
 }

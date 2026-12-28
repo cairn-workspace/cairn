@@ -52,17 +52,11 @@ function discovery(): TailnetDiscovery {
 function fakeBootstrap() {
   const discover = vi.fn(async () => discovery());
   const start = vi.fn(async () => job());
-  const retry = vi.fn(async () => job());
-  const cancel = vi.fn(async () => ({
-    ...job(),
-    status: 'cancelled' as const,
-    errorKind: 'cancelled' as const,
-  }));
   const get = vi.fn((id: string) => {
     if (id !== 'job-1') throw new HttpError(404, 'bootstrap job not found');
     return job();
   });
-  return { discover, start, retry, cancel, get } satisfies RunnerBootstrap;
+  return { discover, start, get } satisfies RunnerBootstrap;
 }
 
 describe('owner-only tailnet discovery and bootstrap routes', () => {
@@ -83,7 +77,7 @@ describe('owner-only tailnet discovery and bootstrap routes', () => {
     expect(await response.json()).toEqual(discovery());
   });
 
-  test('start, retry and cancel validate their wire bodies', async () => {
+  test('start validates its wire body', async () => {
     const bootstrap = fakeBootstrap();
     const s = bootServer({ authToken: TOKEN, remote: { runnerBootstrap: bootstrap } });
     const start = await s.app.request('/api/remote/tailnet/jobs', {
@@ -100,21 +94,6 @@ describe('owner-only tailnet discovery and bootstrap routes', () => {
       body: JSON.stringify({ peerId: '' }),
     });
     expect(invalid.status).toBe(400);
-
-    const retry = await s.app.request('/api/remote/tailnet/jobs/job-1/retry', {
-      method: 'POST',
-      headers: { ...bearer, 'content-type': 'application/json' },
-      body: JSON.stringify({ loginUser: 'runner' }),
-    });
-    expect(retry.status).toBe(200);
-    expect(bootstrap.retry).toHaveBeenCalledWith('job-1', { loginUser: 'runner' });
-
-    const cancel = await s.app.request('/api/remote/tailnet/jobs/job-1/cancel', {
-      method: 'POST',
-      headers: bearer,
-    });
-    expect(cancel.status).toBe(200);
-    expect(await cancel.json()).toMatchObject({ status: 'cancelled' });
   });
 
   test('a missing bootstrap service is an honest 404', async () => {

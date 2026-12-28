@@ -99,20 +99,21 @@ function ConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
         const task = taskOf(props.item);
         if (task) openTask(task);
       }}
-      class={`w-full rounded-[8px] px-2 py-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+      style={{ cursor: "default" }}
+      class={`w-full rounded-[8px] px-2 py-1.5 ${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`}
     >
       <View class="w-full gap-1.5">
         <View class="flex-row items-center justify-between gap-2.5">
           <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
             <Text
               class="shrink text-[13px] font-medium text-foreground"
-              style={{ numberOfLines: 1 }}
+              style={{ numberOfLines: 1, cursor: "default" }}
             >
               {props.item.title}
             </Text>
             <If when={props.item.model}>
               {(model) => (
-                <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1, cursor: "default" }}>
                   {model()}
                 </Text>
               )}

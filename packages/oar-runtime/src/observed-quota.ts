@@ -1,7 +1,8 @@
 import type { RawEvent } from '@botiverse/oar';
 import type { HarnessRuntime, MachineAccountUsageWindow } from '@cairn/shared';
+import { extractAntigravityObservedQuota } from './observed-quota-antigravity.js';
 
-export type ObservedQuotaVendor = 'claude' | 'codex';
+export type ObservedQuotaVendor = 'claude' | 'codex' | 'antigravity';
 
 export interface ObservedAccountQuota {
   readonly vendor: ObservedQuotaVendor;
@@ -233,8 +234,12 @@ export function extractObservedAccountQuota(
   const body = asRecord(record.body);
   if (body === null) return null;
   const type = asTrimmedText(body.type, 128);
+  if (type === undefined) return null;
+  if (runtime === 'antigravity') {
+    return extractAntigravityObservedQuota(type, body, record.receivedAt);
+  }
   const native = asRecord(body.native);
-  if (type === undefined || native === null) return null;
+  if (native === null) return null;
 
   if (runtime === 'claude' && type === 'rate_limit_event') {
     return extractClaudeObservedQuota(native);

@@ -19,16 +19,17 @@ import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
-import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs } from "./panels";
+import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 import { showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { advanceLatestAssistantMessage, onSessionSwitch } from "../../lib/reply-ui/memory";
+import { createOarWsMultiplexer, type OarWsMultiplexer, registerHostOarMultiplexer, unregisterHostOarMultiplexer } from "../../lib/oar-ws-multiplexer";
 import { FOLLOW_RETRY_MS, activeFetchBuffers, lastLiveWriteByConv, bootstrapEtagByHost, tombstonesByConv, sessionSyncState, noteLiveWrite, tombstonesFor } from "./session-sync-state";
 
-let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
+let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; mux: OarWsMultiplexer; teamId: string; url: string } | null = null;
 
 let streamConnectionId: string | null = null;
 
@@ -61,6 +62,7 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
     disposeAllTaskThreads();
     todoDetails.set({});
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
+    pruneVisitedRightTabs();
   }
   const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;
   showWorkspace(nextData);
@@ -286,6 +288,7 @@ export function stopLiveStream() {
     teamRefreshTimer = null;
   }
   if (activeStream) {
+    unregisterHostOarMultiplexer(activeStream.url, activeStream.mux);
     activeStream.link.close();
     activeStream.close();
     activeStream = null;
@@ -295,7 +298,6 @@ export function stopLiveStream() {
 }
 
 export function ensureLiveStream(host: HostConfig, teamId: string) {
-  if (!isAvailable) return;
   bindNativeNotifications();
   if (activeStream && activeStream.teamId === teamId && activeStream.url === host.url) {
     void syncFollowedConversation();
@@ -303,11 +305,30 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
   }
   stopLiveStream();
   const link = createLiveLink(() => void sessionBridge.connect(hostConfig() ?? undefined));
-  const handle = connectTeamStream(host, teamId, {
+  let wsOpen = false;
+  let handle: ReturnType<typeof connectTeamStream> | null = null;
+  const mux = createOarWsMultiplexer({
+    isConnected: () => wsOpen,
+    send: (frame) => handle?.send(frame) ?? false,
+    reconnectNow: () => handle?.reconnectNow(),
+  });
+  registerHostOarMultiplexer(host.url, mux);
+  handle = connectTeamStream(host, teamId, {
     onStatus: (connected) => {
+      wsOpen = connected;
       if (activeStream?.link !== link) return;
       streamConnected.set(connected);
       link.status(connected);
+      if (connected) mux.handleConnected();
+      else mux.handleDisconnected();
+    },
+    onOarRecords: (sessionId, records) => {
+      if (activeStream?.link !== link) return;
+      mux.handleOarRecords(sessionId, records);
+    },
+    onOarExpired: (sessionId) => {
+      if (activeStream?.link !== link) return;
+      mux.handleOarExpired(sessionId);
     },
     onHello: (connId) => {
       streamConnectionId = connId;
@@ -379,7 +400,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
   });
-  activeStream = { ...handle, link, teamId, url: host.url };
+  activeStream = { ...handle, link, mux, teamId, url: host.url };
 }
 
 const viewBackStack = signal<ActiveView[]>([]);

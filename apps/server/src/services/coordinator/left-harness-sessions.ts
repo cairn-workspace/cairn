@@ -11,6 +11,7 @@ export function coordinatorHarnessKey(runtime: string, model: string | undefined
 export interface HarnessChange {
   readonly key: string;
   readonly switched: boolean;
+  readonly accountChanged: boolean;
   readonly left: { readonly key: string; readonly session: LeftHarnessSession } | null;
   readonly returnTo: LeftHarnessSession | null;
 }
@@ -60,10 +61,13 @@ export function planHarnessChange(
 ): HarnessChange {
   const key = coordinatorHarnessKey(input.runtime, input.model);
   const meta = deps.store.readSessionMetadata(input.sessionId) ?? {};
+  const nativeOwnerAccountId = meta.nativeSessionAccountId ?? meta.accountId;
+  const accountChanged =
+    input.nativeSessionId !== undefined && nativeOwnerAccountId !== input.accountId;
   const previous = meta.harnessKey ?? input.storedRuntime;
   const switched =
     meta.harnessKey === undefined ? input.storedRuntime !== input.runtime : previous !== key;
-  if (!switched) return { key, switched, left: null, returnTo: null };
+  if (!switched) return { key, switched, accountChanged, left: null, returnTo: null };
   const seenUntil =
     meta.handoffOwed === true ? meta.handoffSince : lastReplyAt(deps.db, input.threadId);
   const left =
@@ -73,14 +77,14 @@ export function planHarnessChange(
           key: previous,
           session: {
             nativeSessionId: input.nativeSessionId,
-            ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
+            ...(nativeOwnerAccountId !== undefined ? { accountId: nativeOwnerAccountId } : {}),
             seenUntil,
           },
         };
   const known = meta.leftHarnessSessions?.[key];
   const usable =
     known !== undefined && known.accountId === input.accountId && isWarm(known, deps.now);
-  return { key, switched, left, returnTo: usable ? known : null };
+  return { key, switched, accountChanged, left, returnTo: usable ? known : null };
 }
 
 export function recordHarnessOpened(

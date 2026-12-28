@@ -159,6 +159,7 @@ export const oarSessionStreamMetadataSchema = z.object({
   pendingAccountSwitchEpoch: z.number().int().nonnegative().optional(),
   pendingAccountSwitchToId: z.string().min(1).max(64).optional(),
   accountId: z.string().optional(),
+  nativeSessionAccountId: z.string().optional(),
   appendSystemPrompt: z
     .object({
       present: z.boolean(),

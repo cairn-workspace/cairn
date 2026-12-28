@@ -514,6 +514,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   }
 
   // 6. Restart and resume the rate-limited session (plus any idle/parked sibling sessions on fromAccountId).
+  let primarySummary: string | undefined;
   const restartSessionOnNewAccount = async (
     targetRow: SessionRow,
     settledEpoch: number,
@@ -530,6 +531,8 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       { sessionId: targetRow.id },
     );
     const continuationPrompt = handoff.brief;
+    if (targetRow.id === currentRow.id && primarySummary === undefined)
+      primarySummary = handoff.brief;
     const nextEpoch = settledEpoch + 1;
 
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
@@ -706,6 +709,15 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       fromAccountId,
       machineRow,
       nextAccount,
+      ...(primarySummary !== undefined ? { summary: primarySummary } : {}),
+      ...(quotaScope.model !== undefined ? { limitedModel: quotaScope.model } : {}),
+      ...(typeof pending.errorPayload.reason === 'string' &&
+      pending.errorPayload.reason.trim() !== ''
+        ? { limitReason: pending.errorPayload.reason.trim().slice(0, 300) }
+        : typeof pending.errorPayload.message === 'string' &&
+            pending.errorPayload.message.trim() !== ''
+          ? { limitReason: pending.errorPayload.message.trim().slice(0, 300) }
+          : {}),
     });
   } catch (err) {
     ctx.logger?.warn({ err, machineId: machineRow.id }, 'failed to write account_switched notice');

@@ -164,10 +164,16 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
     /ops_tests=false\n\s+if printf '%s\\n' "\$changed" \| grep -qE '\^\(scripts\/\|\\\.github\/\|package\\\.json\$\|pnpm-lock\\\.yaml\$\|AGENTS\\\.md\$\|docs\/tla\/\)'; then/,
     'ops tests are chosen by the changed files alone: in a pull request as in the queue, and for a change to AGENTS.md or docs/tla too',
   );
-  for (const job of ['ops-tests', 'vitest-integration', 'pack-smoke']) {
+  for (const job of ['ops-tests', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
   }
+  const integrationBlock =
+    ci.split('\n  vitest-integration:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    integrationBlock,
+    /if: \(needs\.changes\.outputs\.heavy == 'true' && needs\.changes\.outputs\.needs-integration != 'false'\) \|\| needs\.changes\.outputs\.pr-integration == 'true'/,
+  );
   const checkBlock = ci.split('\n  check:')[1] ?? '';
   assert.match(
     checkBlock,
@@ -175,9 +181,13 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.match(
     checkBlock,
-    /pull request: verify-core \+ vitest-light \+ ops-tests \+ native-client only/,
+    /pull request: verify-core \+ vitest-light \+ ops-tests \+ native-client \+ pr-integration only/,
   );
-  assert.match(checkBlock, /\[ "\$result" = skipped \]/);
+  assert.match(
+    checkBlock,
+    /case "\$VITEST_INTEGRATION_RESULT\/\$PR_INTEGRATION_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
+  assert.match(checkBlock, /\[ "\$PACK_SMOKE_RESULT" = skipped \]/);
   const onPullRequest = checkBlock.slice(0, checkBlock.indexOf('exit 0'));
   assert.match(
     onPullRequest,

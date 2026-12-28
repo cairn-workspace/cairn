@@ -34,6 +34,8 @@ export interface BuildQuotaRecapInput {
   readonly nextAccount?: MachineAccountEntry | null;
   readonly windowHours?: number;
   readonly now?: number;
+  readonly limitedModel?: string;
+  readonly limitReason?: string;
 }
 
 interface ConsumerAccum {
@@ -205,6 +207,12 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
       topConsumers: [],
       ...(nextAccountLabel !== undefined ? { nextAccountLabel } : {}),
       ...(nextAccountLeftPercent !== undefined ? { nextAccountLeftPercent } : {}),
+      ...(input.limitedModel !== undefined && input.limitedModel.trim() !== ''
+        ? { limitedModel: input.limitedModel.trim() }
+        : {}),
+      ...(input.limitReason !== undefined && input.limitReason.trim() !== ''
+        ? { limitReason: input.limitReason.trim() }
+        : {}),
     };
   }
 
@@ -365,6 +373,12 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
     topConsumers,
     ...(nextAccountLabel !== undefined ? { nextAccountLabel } : {}),
     ...(nextAccountLeftPercent !== undefined ? { nextAccountLeftPercent } : {}),
+    ...(input.limitedModel !== undefined && input.limitedModel.trim() !== ''
+      ? { limitedModel: input.limitedModel.trim() }
+      : {}),
+    ...(input.limitReason !== undefined && input.limitReason.trim() !== ''
+      ? { limitReason: input.limitReason.trim() }
+      : {}),
   };
 }
 

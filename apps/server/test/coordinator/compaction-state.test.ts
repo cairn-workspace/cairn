@@ -1,9 +1,10 @@
-import { COMPACTION_ROW_KIND, type CompactionSummary } from '@cairn/shared';
+import { ASK_USER_QUESTION_KIND, COMPACTION_ROW_KIND, type CompactionSummary } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { chiefMessage } from '../../src/db/schema.js';
 import {
   compactionMarkerOf,
+  compactionStateBlock,
   saveCompactionSummary,
 } from '../../src/services/conversations/compaction-state.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
@@ -95,4 +96,61 @@ test('saveCompactionSummary updates valid marker rows and rejects missing or non
     .where(eq(chiefMessage.id, 'valid-marker-row'))
     .get();
   expect(compactionMarkerOf(saved?.content)?.summary).toEqual(SAMPLE_SUMMARY);
+});
+
+test('compactionStateBlock annotates pending merge cards, includes pending normal questions, and skips non-pending cards', () => {
+  H.s.db
+    .insert(chiefMessage)
+    .values([
+      {
+        id: 'merge-card-pending',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'merge-card-pending',
+          status: 'pending',
+          questions: [{ header: 'Merge', question: 'Merge to main?', options: [] }],
+          answers: null,
+          merge: { sessionId: 'worker-sess-merge-1', headSha: 'abcdef1234567890', option: 'Merge' },
+        }),
+        createdAt: BASE + 30,
+      },
+      {
+        id: 'normal-card-pending',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'normal-card-pending',
+          status: 'pending',
+          questions: [{ header: 'Color', question: 'Pick color?', options: [] }],
+          answers: null,
+        }),
+        createdAt: BASE + 20,
+      },
+      {
+        id: 'answered-card',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'answered-card',
+          status: 'answered',
+          questions: [{ header: 'Done', question: 'Already done?', options: [] }],
+          answers: [{ header: 'Done', text: 'yes' }],
+        }),
+        createdAt: BASE + 10,
+      },
+    ])
+    .run();
+
+  const block = compactionStateBlock(H.s.db, { teamId: H.teamId, threadId: H.threadId });
+  expect(block).not.toBeNull();
+  expect(block).toContain(
+    '"Merge" Merge to main? (merge confirmation open, sessionId=worker-sess-merge-1, commit abcdef1)',
+  );
+  expect(block).toContain('"Color" Pick color?');
+  expect(block).not.toContain('Pick color? (merge confirmation open');
+  expect(block).not.toContain('Already done?');
 });

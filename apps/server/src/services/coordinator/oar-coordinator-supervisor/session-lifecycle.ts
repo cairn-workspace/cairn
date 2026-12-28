@@ -53,6 +53,7 @@ import {
   boundThreadAccount,
   noteHandoffOwed,
   owedHandoff,
+  recordNativeSessionAccount,
   threadAccountId,
   threadSessionId,
 } from '../thread-account.js';
@@ -552,7 +553,7 @@ export async function openManagedSession(
         : {}),
       ...(change.returnTo !== null
         ? { resumeNativeSessionId: change.returnTo.nativeSessionId }
-        : change.switched
+        : change.switched || change.accountChanged
           ? { forceFreshNativeSession: true }
           : {}),
       onRawEvent: (record) => {
@@ -585,7 +586,10 @@ export async function openManagedSession(
       change,
       returned ? change.returnTo.seenUntil : null,
     );
-    if (live.recoveredFreshNative === true || (change.switched && !returned)) {
+    if (
+      live.recoveredFreshNative === true ||
+      ((change.switched || change.accountChanged) && !returned)
+    ) {
       noteHandoffOwed(state.deps.store, sessionId, true);
     }
     if (account.kind === 'selected') {
@@ -595,6 +599,11 @@ export async function openManagedSession(
         { vendor: account.vendor, account: account.account, model: wireModel, sessionId },
       );
     }
+    recordNativeSessionAccount(
+      state.deps.store,
+      sessionId,
+      account.kind === 'selected' ? account.account.id : undefined,
+    );
     const activeManaged: ManagedThreadSession = {
       teamId: input.teamId,
       threadId: input.threadId,
@@ -797,6 +806,7 @@ export async function reopenFreshSession(
     await disposeManagedSession(state, managed.threadId, managed).catch(() => undefined);
     throw error;
   }
+  recordNativeSessionAccount(state.deps.store, managed.sessionId, managed.accountId);
   managed.pendingSystemPreamble = systemPreambleOf(managed.live, appendSystemPrompt);
   managed.compactDue = false;
   oweHandoff(state, managed);
