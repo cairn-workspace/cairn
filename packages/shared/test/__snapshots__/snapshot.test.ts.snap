@@ -9861,6 +9861,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           ],
           "type": "string",
         },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
@@ -9939,6 +9950,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "const": "cron",
           "type": "string",
         },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
@@ -10015,6 +10037,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "kind": {
           "const": "event",
           "type": "string",
+        },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
@@ -10331,6 +10364,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "kind": {
           "const": "webhook",
           "type": "string",
+        },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
@@ -27062,6 +27106,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
       ],
     },
     "lastTriggerKey": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
+    "machineId": {
       "type": [
         "string",
         "null",
