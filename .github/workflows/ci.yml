@@ -201,6 +201,12 @@ jobs:
       - name: Native client storage keys gate
         if: needs.changes.outputs.has-code != 'false'
         run: node --test scripts/gates/nsh-storage-keys-gate.test.mjs
+      - name: Native client bundled sound assets gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: node --test scripts/gates/nsh-bundled-sound-asset-gate.test.mjs
+      - name: Native client editing keymaps gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: node --test scripts/gates/nsh-cmdv-paste-gate.test.mjs
       - name: Files are shown by one set of components
         if: needs.changes.outputs.has-code != 'false'
         run: node --test scripts/gates/nsh-file-card-gate.test.mjs
