@@ -346,6 +346,10 @@ export function coordinatorTodos(): CairnTodo[] {
   return sortTodosByRecencyDesc(activeTodos().filter((item) => !item.projectId));
 }
 
+export function sidebarTodosForProject(projectId: string): CairnTodo[] {
+  return sortTodosByRecencyDesc(activeTodos().filter((t) => t.projectId === projectId));
+}
+
 export function todosForProject(projectId: string): CairnTodo[] {
   return sortTodosByRecencyDesc(
     activeTodos().filter(

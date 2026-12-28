@@ -56,6 +56,8 @@ test("desktop tasks panel, coordinator sidebar, project sidebar, and mentions so
     },
   });
 
+  await app.waitFor("sidebar-completed-toggle-coordinator");
+  await app.press("sidebar-completed-toggle-coordinator");
   await app.waitFor("worker-row-coord-new");
   await app.waitFor("worker-row-work-new");
 

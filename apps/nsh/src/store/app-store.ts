@@ -364,6 +364,7 @@ export {
   updateProjectGitSettings,
   groupedProjects,
   coordinatorTodos,
+  sidebarTodosForProject,
   todosForProject,
   createNewProject,
   createNewProjectResult,

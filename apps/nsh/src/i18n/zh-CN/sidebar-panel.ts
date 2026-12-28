@@ -57,6 +57,7 @@ export const zhCNSidebarPanel = {
   "sidebar.collapse": "收起侧边栏",
   "sidebar.expand": "展开侧边栏",
   "sidebar.openCoordinator": "打开总管对话",
+  "sidebar.completedCount": "已完成 · {count}",
   "sidebar.viewRunners": "查看执行机与账号",
   "sidebar.runnersHeading": "执行机",
   "sidebar.onlineRatio": "{online}/{total} 在线",
