@@ -122,7 +122,7 @@ function loadDesignSeqs(db: Db, teamId: string, ids: readonly string[]): Map<str
     .all();
   for (const row of rows) {
     const prev = seqById.get(row.attachmentId);
-    if (prev !== undefined || row.seq > prev) seqById.set(row.attachmentId, row.seq);
+    if (prev === undefined || row.seq > prev) seqById.set(row.attachmentId, row.seq);
   }
   return seqById;
 }
