@@ -1,10 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine, schedule, todo } from '../src/db/schema.js';
+import { machine, project, schedule, session, todo } from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { createScheduleRunner } from '../src/services/schedules/scheduler-fire.js';
 import { createSchedule, updateSchedule } from '../src/services/schedules/schedules.js';
-import { bootServer, req, type TestServer } from './helpers.js';
+import { bootServer, readyMachine, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
 function boot() {
@@ -21,13 +22,14 @@ function seedMachine(s: TestServer, id: string, name: string, teamId = s.team.id
   const now = Date.now();
   s.db
     .insert(machine)
-    .values({
-      id,
-      teamId,
-      name,
-      online: true,
-      lastSeenAt: now,
-    })
+    .values(
+      readyMachine({
+        id,
+        teamId,
+        name,
+        lastSeenAt: now,
+      }),
+    )
     .run();
 }
 
@@ -112,27 +114,28 @@ describe('schedule 5-minute cadence minimum and optional machineId (#7915)', () 
     expect(list.find((r) => r.id === created.id)?.machineId).toBeNull();
   });
 
-  test('dispatches todo schedule to explicit machineId and leaves machineId unset when null (auto)', async () => {
+  test('dispatches todo schedule to explicit machineId and falls back to auto when null', async () => {
     const s = boot();
+    seedMachine(s, 'mach-auto', 'Auto Runner');
     seedMachine(s, 'mach-explicit', 'MacBook Pro');
+    s.machineHub.subscribeMachine(s.team.id, 'mach-auto', () => {});
+    s.machineHub.subscribeMachine(s.team.id, 'mach-explicit', () => {});
     const projRes = await req(s.app, 'POST', '/api/projects', { name: 'AutoProj' });
     const proj = (await projRes.json()) as { id: string };
+    s.db
+      .update(project)
+      .set({ localPath: '/tmp/sched-machine-repo' })
+      .where(eq(project.id, proj.id))
+      .run();
     const todoRes = await req(s.app, 'POST', `/api/projects/${proj.id}/todos`, {
       title: 'Scheduled task',
       spec: 'Run check',
     });
     const task = (await todoRes.json()) as { id: string };
 
-    const dispatchedCalls: Array<{ machineId?: string }> = [];
-    const fakeOar = {
-      dispatch: async (input: { machineId?: string }) => {
-        dispatchedCalls.push({ machineId: input.machineId });
-        return { workerSessionId: `worker-${dispatchedCalls.length}` };
-      },
-    };
     const runner = createScheduleRunner({
       ...s.svc,
-      oarWorkers: () => fakeOar as never,
+      oarWorkers: () => oarWorkerDispatchOf(s.ctx),
     });
 
     const explicit = createSchedule(s.svc, {
@@ -146,8 +149,19 @@ describe('schedule 5-minute cadence minimum and optional machineId (#7915)', () 
     });
     const explicitRow = s.db.select().from(schedule).where(eq(schedule.id, explicit.id)).get()!;
     await runner.runSchedule(explicitRow, Date.now() + 60_000);
-    expect(dispatchedCalls[0]?.machineId).toBe('mach-explicit');
+    const workersAfterExplicit = s.db
+      .select()
+      .from(session)
+      .where(eq(session.kind, 'worker'))
+      .all();
+    expect(workersAfterExplicit).toHaveLength(1);
+    expect(workersAfterExplicit[0]?.machineId).toBe('mach-explicit');
 
+    s.db
+      .update(session)
+      .set({ status: 'completed' })
+      .where(eq(session.id, workersAfterExplicit[0]!.id))
+      .run();
     s.db.update(todo).set({ latestBuildId: null }).where(eq(todo.id, task.id)).run();
     updateSchedule(s.svc, explicit.id, {
       teamId: s.team.id,
@@ -157,6 +171,8 @@ describe('schedule 5-minute cadence minimum and optional machineId (#7915)', () 
     });
     const autoRow = s.db.select().from(schedule).where(eq(schedule.id, explicit.id)).get()!;
     await runner.runSchedule(autoRow, Date.now() + 120_000);
-    expect(dispatchedCalls[1]?.machineId).toBeUndefined();
+    const workersAfterAuto = s.db.select().from(session).where(eq(session.kind, 'worker')).all();
+    expect(workersAfterAuto).toHaveLength(2);
+    expect(workersAfterAuto[1]?.machineId).toBeTruthy();
   });
 });
