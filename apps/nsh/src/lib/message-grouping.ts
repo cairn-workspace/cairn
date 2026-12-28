@@ -75,6 +75,49 @@ export interface OarGroupableEntry {
   kind: string;
   sender?: string;
   at?: TimestampInput;
+  durationMs?: number;
+  state?: string;
+}
+
+const RESPONSE_CONTINUATION_KINDS = new Set(["work", "assistant", "approval", "question", "error"]);
+
+function entryEndMs(entry: Pick<OarGroupableEntry, "kind" | "at" | "durationMs">): number | null {
+  const startMs = toMs(entry.at);
+  if (startMs === null) return null;
+  if (entry.kind === "work" && typeof entry.durationMs === "number" && Number.isFinite(entry.durationMs) && entry.durationMs > 0) {
+    return startMs + entry.durationMs;
+  }
+  return startMs;
+}
+
+/**
+ * Turn-based time section boundary for OAR transcripts:
+ * - Never split a user turn from its work trace (duration trace) or reply/approval/question/error.
+ * - Never split a work trace (duration trace) from the reply/outcome of the same turn.
+ * - Measure the gap before the next turn from when the previous entry ENDED (start + durationMs for work).
+ */
+export function shouldShowTurnTimeDivider(
+  prev: OarGroupableEntry | null | undefined,
+  curr: OarGroupableEntry | null | undefined,
+): boolean {
+  if (!prev || !curr) return false;
+  if (prev.kind === "user" && RESPONSE_CONTINUATION_KINDS.has(curr.kind)) return false;
+  if (RESPONSE_CONTINUATION_KINDS.has(prev.kind) && RESPONSE_CONTINUATION_KINDS.has(curr.kind)) return false;
+  if (prev.kind === "work" && prev.state === "active") return false;
+  return shouldShowTimeDivider(entryEndMs(prev), curr.at);
+}
+
+/**
+ * Turn-based time section boundary for chief/legacy message lists:
+ * Never insert a divider between a user prompt and its assistant reply (even if the turn took > 5m).
+ */
+export function shouldShowChiefTimeDivider(
+  prev: { role?: string | null; at?: TimestampInput } | null | undefined,
+  curr: { role?: string | null; at?: TimestampInput } | null | undefined,
+): boolean {
+  if (!prev || !curr) return false;
+  if (prev.role === "user" && curr.role === "assistant") return false;
+  return shouldShowTimeDivider(prev.at, curr.at);
 }
 
 export function oarEntryGroupState(
@@ -107,7 +150,7 @@ export function oarEntryGroupState(
   return {
     isFirstUser,
     isCoordinator: role === "coordinator",
-    showDivider: shouldShowTimeDivider(prev?.at, entry?.at),
+    showDivider: shouldShowTurnTimeDivider(prev, entry),
     groupedPrev: isGroupedUserPair(
       prev ? { role: roleOf(prev, idx - 1)!, at: prev.at } : null,
       entry ? { role: role!, at: entry.at } : null,

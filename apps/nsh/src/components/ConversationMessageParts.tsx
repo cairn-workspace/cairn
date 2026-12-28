@@ -22,6 +22,7 @@ import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { draftScopeForView } from "../lib/composer-drafts";
 import { createReplyUiActions } from "../lib/reply-ui/cairn-host";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
+import { TranscriptQuoteContext } from "../lib/transcript-quote";
 import { activeView } from "../store/app-store";
 import { type TaskOrigin } from "../lib/task-origin";
 import { readableReply } from "../lib/reply-ui/readable";
@@ -86,6 +87,7 @@ function ReplyText(props: {
   reports?: ReadonlyMap<string, ThreadReportItem>;
   todos?: readonly CairnTodo[];
 }) {
+  const quoteHandler = TranscriptQuoteContext();
   return (
     <FindableText
       findKey={props.findKey}
@@ -97,7 +99,11 @@ function ReplyText(props: {
       selectable
       contextMenu={textViewMenu()}
       onContextMenuSelect={(e) => {
-        if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: withoutMarks(props.text).slice(0, 200) });
+        if (e.id === "quote") {
+          const snippet = { msgId: props.msgId, text: withoutMarks(props.text).slice(0, 200) };
+          if (quoteHandler) quoteHandler.onQuote(snippet);
+          else quotedSnippet.set(snippet);
+        }
       }}
       class={REPLY_TEXT}
     />

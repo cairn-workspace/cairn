@@ -755,6 +755,9 @@
       "Spinner",
       "TaskSkeletonRows"
     ],
+    "src/ui/markdown.tsx": [
+      "MarkdownBody"
+    ],
     "src/ui/marker-text.tsx": [
       "MarkerText"
     ],
