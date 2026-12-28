@@ -38,7 +38,6 @@ const start = (messages: unknown[], todos: unknown[], network: Record<string, Ro
   const ws = createFakeTeamWs(network);
   return open("./App.tsx", {
     platform: "macos", width: 1280, height: 820,
-    modules: ws.modules,
     network: {
       ...ws.network,
       ...network,

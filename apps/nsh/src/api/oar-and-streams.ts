@@ -142,6 +142,7 @@ export function switchOarSessionAccount(
 export interface StreamTicketReply {
   ticket?: string;
   transport?: string;
+  testStreamPath?: string;
 }
 
 export async function requestStreamTicket(host: HostConfig): Promise<StreamTicketReply | null> {
@@ -293,13 +294,33 @@ export function connectTeamStream(
       const cleanOrigin = host.url.replace(/\/+$/, "");
       const wsBase = cleanOrigin.replace(/^http/i, "ws");
       const url = `${wsBase}/api/teams/${encodeURIComponent(teamId)}/stream?ticket=${encodeURIComponent(ticket)}`;
-      const conn = await wsConnect(url, {
-        
-        headers: {
-          Origin: cleanOrigin,
-          Authorization: `Bearer ${host.token}`,
-        },
-      });
+      const conn: WebSocketConnection = ticketReply.testStreamPath
+        ? ({
+            read: async () => {
+              const res = await cairnFetch<{ frame?: string | null; closed?: boolean }>(
+                host,
+                `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`,
+              );
+              return res.closed ? null : (res.frame ?? null);
+            },
+            write: async (frame: string) => {
+              await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
+                method: "POST",
+                body: { frame },
+              });
+            },
+            close: async () => {
+              await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
+                method: "DELETE",
+              }).catch(() => {});
+            },
+          } as unknown as WebSocketConnection)
+        : await wsConnect(url, {
+            headers: {
+              Origin: cleanOrigin,
+              Authorization: `Bearer ${host.token}`,
+            },
+          });
       if (closed) {
         void conn.close().catch(() => {});
         return;

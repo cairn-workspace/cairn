@@ -50,7 +50,6 @@ const start = (network: Record<string, Route>, height = 820) => {
     platform: "macos",
     width: 1280,
     height,
-    modules: ws.modules,
     network: {
       ...ws.network,
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
