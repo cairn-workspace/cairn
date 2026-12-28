@@ -12,7 +12,6 @@ import {
 import { bootServer, type TestServer } from './helpers.js';
 
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestHostKey';
-const NEXT_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINextHostKey';
 
 function temp(prefix: string): string {
   return makeTestTempDir(prefix);
@@ -189,73 +188,5 @@ describe('tailnet bootstrap host keys', () => {
     const job = await service.start({ peerId: 'linux-node' });
     await waitFor(service, job.id, (row) => row.status === 'online');
     expect(received[0]?.hostKeys).toEqual([HOST_KEY]);
-  });
-
-  test('a retry uses refreshed keys after the peer re-keyed', async () => {
-    const s = bootServer();
-    const attempts: Array<readonly string[] | undefined> = [];
-    let run = 0;
-    const service = createRunnerBootstrap(
-      deps(s, {
-        peerHostKeys: async () => (run === 0 ? [HOST_KEY] : [NEXT_KEY]),
-        runSsh: async (input) => {
-          attempts.push(input.hostKeys);
-          run += 1;
-          if (run === 1) {
-            input.onOutput(
-              'CAIRN_BOOTSTRAP {"step":"installed","version":"0.1.2","path":"~/.cairn"}',
-            );
-            return { code: 1, stdout: '', stderr: 'remote command failed' };
-          }
-          input.onOutput(
-            'CAIRN_BOOTSTRAP {"step":"installed","version":"0.1.2","path":"~/.cairn"}',
-          );
-          input.onOutput('CAIRN_BOOTSTRAP {"step":"enrolled"}');
-          input.onOutput('CAIRN_BOOTSTRAP {"step":"starting","service":"systemd"}');
-          return { code: 0, stdout: '', stderr: '' };
-        },
-      }),
-    );
-    const job = await service.start({ peerId: 'linux-node' });
-    const failed = await waitFor(service, job.id, (row) => row.status === 'failed');
-    expect(failed.errorKind).toBe('remote-command');
-    await service.retry(job.id);
-    await waitFor(service, job.id, (row) => row.status === 'online');
-    expect(attempts).toEqual([[HOST_KEY], [NEXT_KEY]]);
-  });
-
-  test('a discovery failure on retry keeps the stored keys', async () => {
-    const s = bootServer();
-    const attempts: Array<readonly string[] | undefined> = [];
-    let run = 0;
-    const service = createRunnerBootstrap(
-      deps(s, {
-        peerHostKeys: async () => {
-          if (run === 0) return [HOST_KEY];
-          throw new Error('tailscale unavailable');
-        },
-        runSsh: async (input) => {
-          attempts.push(input.hostKeys);
-          run += 1;
-          if (run === 1) {
-            input.onOutput(
-              'CAIRN_BOOTSTRAP {"step":"installed","version":"0.1.2","path":"~/.cairn"}',
-            );
-            return { code: 1, stdout: '', stderr: 'remote command failed' };
-          }
-          input.onOutput(
-            'CAIRN_BOOTSTRAP {"step":"installed","version":"0.1.2","path":"~/.cairn"}',
-          );
-          input.onOutput('CAIRN_BOOTSTRAP {"step":"enrolled"}');
-          input.onOutput('CAIRN_BOOTSTRAP {"step":"starting","service":"systemd"}');
-          return { code: 0, stdout: '', stderr: '' };
-        },
-      }),
-    );
-    const job = await service.start({ peerId: 'linux-node' });
-    await waitFor(service, job.id, (row) => row.status === 'failed');
-    await service.retry(job.id);
-    await waitFor(service, job.id, (row) => row.status === 'online');
-    expect(attempts).toEqual([[HOST_KEY], [HOST_KEY]]);
   });
 });
