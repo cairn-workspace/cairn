@@ -60,7 +60,7 @@ export function checkNshMarkdownSingleSource(repoRoot = DEFAULT_REPO_ROOT) {
   return {
     ok: false,
     violations,
-    message: `[nsh-markdown-single-source-gate] FAIL (${violations.length} raw <TextView> usage(s) outside ${ALLOWED_MARKDOWN_FILE}; use MarkdownBody instead):\n${details}`,
+    message: `[nsh-markdown-single-source-gate] FAIL (${violations.length} raw <TextView> usage(s) outside ${ALLOWED_MARKDOWN_FILE}; use MarkdownBody instead; see apps/nsh/AGENTS.md; re-run \`node scripts/gates/nsh-markdown-single-source-gate.mjs\`):\n${details}`,
   };
 }
 

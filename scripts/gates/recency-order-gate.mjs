@@ -219,7 +219,7 @@ export function checkRecencyOrder(repoRoot = DEFAULT_REPO_ROOT, opts = {}) {
     scope,
     violations,
     scannedFiles,
-    message: `${scope.line}\n[recency-order-gate] FAIL (${violations.length} violation(s); use @cairn/shared/recency-order or apps/nsh/src/lib/recency-order.ts descending helpers):\n${details}`,
+    message: `${scope.line}\n[recency-order-gate] FAIL (${violations.length} violation(s); use @cairn/shared/recency-order or apps/nsh/src/lib/recency-order.ts descending helpers; see apps/nsh/AGENTS.md; re-run \`node scripts/gates/recency-order-gate.mjs\`):\n${details}`,
   };
 }
 
