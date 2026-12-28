@@ -31,9 +31,20 @@ export const DEFAULT_FEEDBACK_ENDPOINT = FEEDBACK_ENDPOINT;
 
 type FeedbackRow = typeof feedbackReport.$inferSelect;
 
+export type FeedbackErrorCode = 'payload_too_large' | 'delivery_failed' | 'rejected';
+
 export interface SubmitFeedbackResult {
   httpStatus: 201 | 422;
-  body: FeedbackSubmitResponse | { error: string; reportId: string; status: 'rejected' };
+  body:
+    | FeedbackSubmitResponse
+    | { error: string; code: FeedbackErrorCode; reportId: string; status: 'rejected' };
+}
+
+function classifyFeedbackError(lastError: string | null): FeedbackErrorCode {
+  const text = lastError ?? '';
+  if (/http 413|payload too large/i.test(text)) return 'payload_too_large';
+  if (text.startsWith('delivery retries exhausted')) return 'delivery_failed';
+  return 'rejected';
 }
 
 function warnFeedbackError(context: string, err: unknown, ignoreMissing = false): void {
@@ -343,6 +354,7 @@ function submitResultFromRow(row: FeedbackRow): SubmitFeedbackResult {
       httpStatus: 422,
       body: {
         error: row.lastError ?? 'Feedback report rejected',
+        code: classifyFeedbackError(row.lastError),
         reportId: row.id,
         status: 'rejected',
       },

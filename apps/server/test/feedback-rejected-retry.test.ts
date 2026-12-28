@@ -70,6 +70,7 @@ describe('feedback rejected report retry semantics', () => {
     const first = await post(s, body);
     expect(first.status).toBe(422);
     expect(first.json.status).toBe('rejected');
+    expect(first.json.code).toBe('payload_too_large');
 
     const second = await post(s, body);
     expect(second.status).toBe(201);
@@ -134,6 +135,7 @@ describe('feedback rejected report retry semantics', () => {
       reportId: 'rep-bind-000001',
     });
     expect(first.status).toBe(422);
+    expect(first.json.code).toBe('payload_too_large');
 
     const replay = await post(s, {
       message: 'Different text under same key',

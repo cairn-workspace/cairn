@@ -178,8 +178,14 @@ describe('feedback sanitization', () => {
       }),
     });
     expect(res.status).toBe(422);
-    const errBody = (await res.json()) as { error?: string; reportId?: string; status?: string };
+    const errBody = (await res.json()) as {
+      error?: string;
+      code?: string;
+      reportId?: string;
+      status?: string;
+    };
     expect(errBody.status).toBe('rejected');
+    expect(errBody.code).toBe('payload_too_large');
     expect(errBody.error).toContain('413');
     expect(errBody.reportId).toBe('rej-case-0001');
   });
