@@ -275,7 +275,7 @@ test("renders account_switched divider and expands top 3 usage recap with zero l
   ]);
 
   await app.waitFor("account-switched-sw-1");
-  expect(app.texts().join(" ")).toContain("已从 alice-work 切至 alice-backup（2 个任务继续）");
+  expect(app.texts().join(" ")).toContain("已从 alice-work 切到 alice-backup · 2 个任务继续");
 
   const collapsedCard = app.layout("recap-card-sw-1");
   expect(collapsedCard === null || collapsedCard.height === 0).toBe(true);

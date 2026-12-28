@@ -29,7 +29,6 @@ import { getLocale, t } from "../i18n";
 import { bootstrapData, openSettings } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { EventDivider } from "../ui/event-divider";
-import { FoldChevron } from "../ui/fold-chevron";
 import { BrandMark, Icon } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
 import { FILL, HOVER_FADE } from "../ui/surface-tokens";
@@ -388,25 +387,6 @@ function UsageRecapCard(props: {
   );
 }
 
-function RecapToggleButton(props: { testID: string; open: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityState={{ expanded: props.open }}
-      onPress={props.onPress}
-      style={{ borderCurve: "continuous" }}
-      class={`h-6 flex-row items-center gap-1 rounded-[7px] pl-2 pr-1.5 ${HOVER_FADE} ${
-        props.open
-          ? "bg-foreground/[0.085] hover:bg-foreground/[0.12] active:bg-foreground/[0.14]"
-          : "bg-foreground/[0.05] hover:bg-foreground/[0.085] active:bg-foreground/[0.12]"
-      }`}
-    >
-      <Text class="text-[13px] font-medium text-foreground">{t("quotaRecap.turnUsage")}</Text>
-      <FoldChevron open={props.open} ms={150} size={12} />
-    </Button>
-  );
-}
-
 export function RecapDisclosure(props: { open: boolean; trigger: JSX.Element; content: JSX.Element }) {
   const opacity = createAnimatedValue(props.open ? 1 : 0);
   effect(() => {
@@ -515,11 +495,12 @@ export function QuotaExhaustedDivider(props: { id: string; notice: QuotaExhauste
             <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] font-medium text-status-waiting">
               {headline()}
             </Text>
-            <RecapToggleButton
+            <SummaryToggleButton
               testID={`recap-toggle-${props.id}`}
               open={open()}
               onPress={() => open.set(!open())}
-            />
+              label={t("quotaRecap.turnUsage")}
+/>
           </EventDivider>
         }
         content={
