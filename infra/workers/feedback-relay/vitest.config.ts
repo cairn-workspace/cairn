@@ -1,0 +1,16 @@
+import { defineConfig } from 'vitest/config';
+import {
+  assertLocalTestRunAllowed,
+  testRunWorkers,
+} from '../../../scripts/testing/test-admission.mjs';
+
+assertLocalTestRunAllowed();
+const workers = await testRunWorkers();
+
+export default defineConfig({
+  test: {
+    fsModuleCache: true,
+    maxWorkers: workers,
+    testTimeout: 20_000,
+  },
+});
