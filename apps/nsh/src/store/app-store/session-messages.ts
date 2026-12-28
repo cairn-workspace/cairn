@@ -185,6 +185,14 @@ async function deliverMessage(
   const host = hostConfig();
   if (!host) return false;
 
+  const takenAttachments = pendingAttachments();
+  const restoreAttachments = () => {
+    if (takenAttachments.length > 0 && pendingAttachments().length === 0) {
+      pendingAttachments.set(takenAttachments);
+    }
+  };
+  if (takenAttachments.length > 0) pendingAttachments.set([]);
+
   const v = activeView();
   notePresenceActivity();
   sendingMessage.set(true);
@@ -195,7 +203,6 @@ async function deliverMessage(
       if (hasPendingOutboxForScope(host, workerScope)) {
         enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: workerScope, content, arrival, noteIds });
         void flushOfflineOutboxForHost(host);
-        pendingAttachments.set([]);
         return true;
       }
       if (todo?.oarSessionId) {
@@ -211,13 +218,11 @@ async function deliverMessage(
             patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
             if (isOfflineRetryableError(err)) {
               enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-              pendingAttachments.set([]);
               return true;
             }
             throw err;
           }
           refreshCurrentOarSession(host);
-          pendingAttachments.set([]);
           return true;
         }
         pendingInputs.update((prev) => [...prev, { sessionId, id: cid, text: content }]);
@@ -227,12 +232,10 @@ async function deliverMessage(
           pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
           if (isOfflineRetryableError(err)) {
             enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-            pendingAttachments.set([]);
             return true;
           }
           throw err;
         }
-        pendingAttachments.set([]);
         return true;
       }
       const fallbackCid = newClientMessageId();
@@ -241,19 +244,20 @@ async function deliverMessage(
       } catch (err) {
         if (isOfflineRetryableError(err)) {
           enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: null }, content, arrival, noteIds, error: errorText(err) });
-          pendingAttachments.set([]);
           return true;
         }
         throw err;
       }
-      pendingAttachments.set([]);
       setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 
     const convId = currentConversationId();
     const teamId = bootstrapData()?.teamId;
-    if (!teamId) return false;
+    if (!teamId) {
+      restoreAttachments();
+      return false;
+    }
     const convScope = {
       kind: "conversation" as const,
       conversationId: convId ?? null,
@@ -271,7 +275,6 @@ async function deliverMessage(
         noteIds,
       });
       void flushOfflineOutboxForHost(host);
-      pendingAttachments.set([]);
       return true;
     }
     const clientMessageId = newClientMessageId();
@@ -327,7 +330,6 @@ async function deliverMessage(
           noteIds,
           error: errorText(err),
         });
-        pendingAttachments.set([]);
         return true;
       }
       throw err;
@@ -350,7 +352,6 @@ async function deliverMessage(
         patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
       }
     }
-    pendingAttachments.set([]);
     if (!convId) {
       await refreshBootstrapQuiet();
       await syncFollowedConversation();
@@ -362,6 +363,7 @@ async function deliverMessage(
     }
     return true;
   } catch (err) {
+    restoreAttachments();
     if (needsModel(err)) {
       modelNeededOpen.set(true);
     } else {

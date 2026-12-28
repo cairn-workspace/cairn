@@ -25,8 +25,9 @@ export function askOarBtw(
   host: HostConfig,
   sessionId: string,
   question: string,
+  model?: string,
 ): Promise<BtwSideQuestionResult> {
-  return nshApiClient(host).oar.btw<BtwSideQuestionResult>(sessionId, question);
+  return nshApiClient(host).oar.btw<BtwSideQuestionResult>(sessionId, question, model);
 }
 
 export function askChiefBtw(
@@ -34,14 +35,16 @@ export function askChiefBtw(
   teamId: string,
   threadId: string,
   question: string,
+  model?: string,
 ): Promise<BtwSideQuestionResult> {
-  return nshApiClient(host).chief.btw<BtwSideQuestionResult>(teamId, threadId, question);
+  return nshApiClient(host).chief.btw<BtwSideQuestionResult>(teamId, threadId, question, model);
 }
 
 export function askTodoBtw(
   host: HostConfig,
   todoId: string,
   question: string,
+  model?: string,
 ): Promise<BtwSideQuestionResult> {
-  return nshApiClient(host).todos.btw<BtwSideQuestionResult>(todoId, question);
+  return nshApiClient(host).todos.btw<BtwSideQuestionResult>(todoId, question, model);
 }

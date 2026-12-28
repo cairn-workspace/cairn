@@ -625,14 +625,6 @@ export function WorkTraceDisclosure(props: {
   );
 }
 
-export function TraceReconnecting() {
-  return (
-    <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
-      {traceText().reconnecting}
-    </Text>
-  );
-}
-
 export function CheckoutBranchRow(props: { branch: string }) {
   return (
     <View testID="task-checkout-branch" class="flex-row items-center gap-2 py-2">

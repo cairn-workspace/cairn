@@ -15,6 +15,7 @@ import {
   currentTodo,
   errorText,
   hostConfig,
+  type ModelChoiceView,
 } from "./state";
 
 export interface SideChatTurn {
@@ -43,6 +44,23 @@ export interface BtwCardEntry {
 }
 
 export const btwCards = signal<Record<string, BtwCardEntry | undefined>>({});
+const sideChatModelOverrides = signal<Record<string, ModelChoiceView | undefined>>({});
+
+export function sideChatModelOverrideOf(scope: string): ModelChoiceView | null {
+  return sideChatModelOverrides()[scope] ?? null;
+}
+
+export function setSideChatModelOverride(scope: string, model: ModelChoiceView | null): void {
+  sideChatModelOverrides.update((all) => {
+    if (!model) {
+      if (!(scope in all)) return all;
+      const next = { ...all };
+      delete next[scope];
+      return next;
+    }
+    return { ...all, [scope]: model };
+  });
+}
 
 let nextBtwSeq = 1;
 
@@ -151,7 +169,7 @@ async function runBtwRequest(
   }
 }
 
-export async function askBtwForConversation(scope: string, question: string): Promise<boolean> {
+export async function askBtwForConversation(scope: string, question: string, model?: string): Promise<boolean> {
   const trimmed = question.trim();
   if (!trimmed) {
     openSideChat(scope);
@@ -162,16 +180,17 @@ export async function askBtwForConversation(scope: string, question: string): Pr
     showToast(t("btw.notConnected"));
     return false;
   }
+  const chosenModel = model ?? sideChatModelOverrides()[scope]?.modelId;
   const view = activeView();
   if (view.kind === "worker") {
     const todo = currentTodo();
     if (todo?.oarSessionId) {
       const sid = todo.oarSessionId;
-      return runBtwRequest(scope, trimmed, () => askOarBtw(host, sid, trimmed));
+      return runBtwRequest(scope, trimmed, () => askOarBtw(host, sid, trimmed, chosenModel));
     }
     if (todo) {
       const tid = todo.id;
-      return runBtwRequest(scope, trimmed, () => askTodoBtw(host, tid, trimmed));
+      return runBtwRequest(scope, trimmed, () => askTodoBtw(host, tid, trimmed, chosenModel));
     }
   }
   const teamId = bootstrapData()?.teamId;
@@ -180,10 +199,10 @@ export async function askBtwForConversation(scope: string, question: string): Pr
     showToast(t("btw.noActiveThread"));
     return false;
   }
-  return runBtwRequest(scope, trimmed, () => askChiefBtw(host, teamId, threadId, trimmed));
+  return runBtwRequest(scope, trimmed, () => askChiefBtw(host, teamId, threadId, trimmed, chosenModel));
 }
 
-export async function askBtwForTaskThread(todoId: string, question: string): Promise<boolean> {
+export async function askBtwForTaskThread(todoId: string, question: string, model?: string): Promise<boolean> {
   const trimmed = question.trim();
   const scope = `todo:${todoId}`;
   if (!trimmed) {
@@ -195,17 +214,18 @@ export async function askBtwForTaskThread(todoId: string, question: string): Pro
     showToast(t("btw.notConnected"));
     return false;
   }
+  const chosenModel = model ?? sideChatModelOverrides()[scope]?.modelId;
   const todo = activeTodos().find((item) => item.id === todoId);
   if (todo?.oarSessionId) {
     const sid = todo.oarSessionId;
-    return runBtwRequest(scope, trimmed, () => askOarBtw(host, sid, trimmed));
+    return runBtwRequest(scope, trimmed, () => askOarBtw(host, sid, trimmed, chosenModel));
   }
-  return runBtwRequest(scope, trimmed, () => askTodoBtw(host, todoId, trimmed));
+  return runBtwRequest(scope, trimmed, () => askTodoBtw(host, todoId, trimmed, chosenModel));
 }
 
-export async function askBtwForScope(scope: string, question: string): Promise<boolean> {
+export async function askBtwForScope(scope: string, question: string, model?: string): Promise<boolean> {
   if (scope.startsWith("todo:")) {
-    return askBtwForTaskThread(scope.slice("todo:".length), question);
+    return askBtwForTaskThread(scope.slice("todo:".length), question, model);
   }
-  return askBtwForConversation(scope, question);
+  return askBtwForConversation(scope, question, model);
 }

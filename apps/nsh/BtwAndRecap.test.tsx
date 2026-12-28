@@ -164,7 +164,7 @@ const start = (extraNetwork: Record<string, Route> = {}) => {
   });
 };
 
-test("TaskThreadTab omits bottom Recap banner and renders unified + composer with zero bottom Claude/model pills", async () => {
+test("TaskThreadTab omits bottom Recap banner and renders unified + composer with task model picker and zero legacy task-account pill", async () => {
   const app = await start();
   await app.waitFor("started-task-t-sleep");
 
@@ -172,6 +172,7 @@ test("TaskThreadTab omits bottom Recap banner and renders unified + composer wit
   await app.waitFor("task-thread-tab-t-sleep");
   await app.waitFor("task-thread-composer-bar");
   await app.waitFor("task-thread-menu-btn");
+  await app.waitFor("task-model-picker-trigger");
 
   const allTexts = app.texts();
   const texts = allTexts.join(" ");
@@ -180,7 +181,7 @@ test("TaskThreadTab omits bottom Recap banner and renders unified + composer wit
   expect(texts).not.toContain("Sleeping");
   expect(texts).not.toContain("Evicted");
   expect(texts).not.toContain("已休眠");
-  expect(texts).not.toContain("claude-sonnet-4-6");
+  expect(app.shows("task-model-picker-trigger")).toBe(true);
   expect(app.shows("task-account-trigger")).toBe(false);
 
   const composerBox = app.layout("task-thread-composer-bar")!;

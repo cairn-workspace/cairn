@@ -77,6 +77,10 @@ export function openRecordStream(
       if (state === "open") connected();
       if (state === "reconnecting") interrupted();
     },
+    onHeartbeat: () => {
+      if (closed) return;
+      heard();
+    },
     onEvent: ({ data }) => {
       if (closed) return;
       heard();

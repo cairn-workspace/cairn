@@ -349,20 +349,26 @@ test("a stream that ends and is back at once does not tell the owner that update
   expect(warned).toBe(false);
 });
 
-test("an outage that lasts tells the owner, and the notice leaves once updates are back", async () => {
+test("an outage that lasts never shows an inline trace-reconnecting banner and resumes receiving records when back", async () => {
   let opens = 0;
   let down = true;
   const app = await start({
     "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "user", { text: "检查任务甲" })),
     "GET *api/oar/sessions/oar-1/events*": () => {
       opens += 1;
-      return down && opens > 1 ? { status: 503, body: {} } : sse([{ body: "data: \n\n", delay: 50 }], opens > 1);
+      if (opens === 1) return sse([{ body: "data: \n\n", delay: 50 }], false);
+      return down
+        ? { status: 503, body: {} }
+        : sse([{ body: frame(rec("oar-1", 2, "assistant", { text: "断线恢复后的消息" })), delay: 50 }], true);
     },
   });
   await app.press("worker-row-t1");
-  await app.waitFor("trace-reconnecting", { timeout: 8000 });
+  await app.waitFor("检查任务甲");
+  await app.waitUntil(() => opens >= 2, { timeout: 6000 });
+  expect(app.shows("trace-reconnecting")).toBe(false);
   down = false;
-  await app.waitUntil(() => !app.shows("trace-reconnecting"), { timeout: 12000 });
+  await app.waitFor("断线恢复后的消息", { timeout: 8000 });
+  expect(app.shows("trace-reconnecting")).toBe(false);
 });
 
 test("the trace speaks the language the owner chose for the account, and switches with it", async () => {
@@ -389,24 +395,39 @@ test("the trace speaks the language the owner chose for the account, and switche
   expect(app.shows("Run Command")).toBe(true);
 });
 
-test("earlier records of a long session load on request, back to its first message", async () => {
+test("earlier records of a long session auto-load on scroll near top without a manual button", async () => {
   const asked: string[] = [];
+  let releaseOlder: (() => void) | null = null;
+  const longFiller = Array.from({ length: 24 }, (_, i) => `最近的回复第 ${i + 1} 段用于撑满视口。`).join("\n\n");
   const app = await start({
-    "GET *api/oar/sessions/oar-1/records*": (req) => {
+    "GET *api/oar/sessions/oar-1/records*": async (req) => {
       const before = new URL(req.url).searchParams.get("beforeSeq");
-      if (before) asked.push(before);
-      return before
-        ? page(rec("oar-1", 1, "user", { control: "prompt", text: "最初的要求" }), rec("oar-1", 2, "assistant", { text: "第一次回复" }))
-        : page(rec("oar-1", 3, "user", { control: "prompt", text: "后来的要求" }), rec("oar-1", 4, "assistant", { text: "最近的回复" }));
+      if (before) {
+        asked.push(before);
+        await new Promise<void>((resolve) => {
+          releaseOlder = resolve;
+        });
+        return page(
+          rec("oar-1", 1, "user", { control: "prompt", text: "最初的要求" }),
+          rec("oar-1", 2, "assistant", { text: "第一次回复" }),
+        );
+      }
+      return page(
+        rec("oar-1", 3, "user", { control: "prompt", text: "后来的要求" }),
+        rec("oar-1", 4, "assistant", { text: longFiller }),
+      );
     },
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("最近的回复");
+  await app.waitFor("最近的回复第 1 段用于撑满视口。");
+  expect(app.shows("load-earlier-records")).toBe(false);
   expect(app.shows("最初的要求")).toBe(false);
-  await app.press("load-earlier-records");
-  await app.waitFor("最初的要求");
-  expect(app.shows("最近的回复")).toBe(true);
+  await app.scroll("conversation-scroll", -2000);
+  await app.waitFor("earlier-records-loading", { timeout: 5000 });
+  expect(releaseOlder).not.toBeNull();
+  releaseOlder?.();
+  await app.waitFor("最初的要求", { timeout: 5000 });
   expect(app.shows("load-earlier-records")).toBe(false);
   expect(asked).toEqual(["3"]);
 });

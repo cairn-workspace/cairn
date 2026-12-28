@@ -1,0 +1,328 @@
+import { expect, test } from "nsh/test";
+import { workspaceCheckoutStreamPayload } from "../../../packages/shared/src/records/stream-workspace-checkout";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/records/stream";
+import {
+  oarEntryGroupState,
+  shouldShowChiefTimeDivider,
+  shouldShowTurnTimeDivider,
+} from "../src/lib/message-grouping";
+import {
+  AUTO_LOAD_TOP_PX,
+  computePrependScrollOffset,
+  computeReplyTopScrollTarget,
+  createTranscriptScrollState,
+  shouldAutoLoadEarlier,
+} from "../src/lib/transcript-follow";
+import { groupOarRecords, taskCheckoutBranch } from "../src/lib/work-trace";
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("workspace_checkout ok is filtered from work turns and feeds taskCheckoutBranch before git_receipt; failed turns into error", () => {
+  const okCheckout = workspaceCheckoutStreamPayload({
+    branch: "cairn/task-abc",
+    baseBranch: "main",
+    cwd: "/tmp/ws/task-abc",
+    status: "ok",
+    reason: null,
+  });
+  const records = [
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 1,
+      globalSeq: 1,
+      at: 1000,
+      kind: "tool" as const,
+      payload: okCheckout,
+    },
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 2,
+      globalSeq: 2,
+      at: 2000,
+      kind: "user" as const,
+      payload: { text: "审查 Cairn 评测系统", origin: "coordinator" },
+    },
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 3,
+      globalSeq: 3,
+      at: 3000,
+      kind: "tool" as const,
+      payload: {
+        type: GIT_RECEIPT_STREAM_TYPE,
+        name: "git_receipt",
+        stage: "ended",
+        result: "ok",
+        output: {
+          branch: "fallback/branch",
+          headSha: "1111111111111111111111111111111111111111",
+          ahead: 1,
+          files: ["a.ts"],
+          pushed: false,
+          reason: null,
+        },
+      },
+    },
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 4,
+      globalSeq: 4,
+      at: 4000,
+      kind: "assistant" as const,
+      payload: { text: "已完成初步检查。" },
+    },
+  ];
+  const grouped = groupOarRecords(records, false);
+  expect(grouped.map((g) => g.kind)).toEqual(["user", "assistant"]);
+  expect(taskCheckoutBranch(records)).toBe("cairn/task-abc");
+
+  const failedCheckout = workspaceCheckoutStreamPayload({
+    branch: "cairn/task-bad",
+    baseBranch: "main",
+    cwd: null,
+    status: "failed",
+    reason: "repository not found",
+  });
+  const failedGrouped = groupOarRecords(
+    [
+      {
+        sessionId: "s2",
+        runEpoch: 1,
+        oarSeq: 1,
+        globalSeq: 1,
+        at: 1000,
+        kind: "tool",
+        payload: failedCheckout,
+      },
+    ],
+    false,
+  );
+  expect(failedGrouped.map((g) => g.kind)).toEqual(["error"]);
+  expect(failedGrouped[0]?.text).toBe("repository not found");
+});
+
+test("turn-based time dividers never split user -> work(用时) -> assistant and measure next gap from work end", () => {
+  const base = new Date(2026, 11, 28, 9, 25, 0, 0).getTime();
+  const entries = [
+    { kind: "user", sender: "coordinator", at: base },
+    { kind: "work", at: base + 2_000, durationMs: 8 * 60_000 },
+    { kind: "assistant", at: base + 8 * 60_000 + 3_000 },
+    { kind: "user", at: base + 9 * 60_000 },
+    { kind: "work", at: base + 9 * 60_000 + 1_000, durationMs: 6 * 60_000 },
+    { kind: "user", at: base + 16 * 60_000 },
+    { kind: "user", at: base + 25 * 60_000 },
+  ];
+  expect(entries.map((_, i) => oarEntryGroupState(entries, i, true).showDivider)).toEqual([
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+  ]);
+  expect(shouldShowTurnTimeDivider(entries[1], entries[2])).toBe(false);
+  expect(
+    shouldShowChiefTimeDivider(
+      { role: "user", at: base },
+      { role: "assistant", at: base + 10 * 60_000 },
+    ),
+  ).toBe(false);
+  expect(
+    shouldShowChiefTimeDivider(
+      { role: "assistant", at: base },
+      { role: "user", at: base + 6 * 60_000 },
+    ),
+  ).toBe(true);
+});
+
+test("scroll helpers compute top-of-reply target, prepend anchor, and auto-load gating", () => {
+  expect(
+    computeReplyTopScrollTarget({
+      replyContentY: 1200,
+      topInset: 64,
+      contentHeight: 2400,
+      viewportHeight: 600,
+    }),
+  ).toBe(1136);
+  expect(
+    computeReplyTopScrollTarget({
+      replyContentY: 500,
+      topInset: 64,
+      contentHeight: 800,
+      viewportHeight: 600,
+    }),
+  ).toBe(200);
+  expect(
+    computePrependScrollOffset({
+      prevOffsetY: 40,
+      prevContentHeight: 1200,
+      nextContentHeight: 1900,
+    }),
+  ).toBe(740);
+  expect(
+    shouldAutoLoadEarlier({
+      hasEarlier: true,
+      loading: false,
+      hasError: false,
+      offsetY: AUTO_LOAD_TOP_PX - 10,
+      moved: -12,
+      settling: false,
+      contentHeight: 1200,
+      viewportHeight: 600,
+    }),
+  ).toBe(true);
+  expect(
+    shouldAutoLoadEarlier({
+      hasEarlier: true,
+      loading: true,
+      hasError: false,
+      offsetY: 0,
+      moved: -10,
+      settling: false,
+      contentHeight: 1200,
+      viewportHeight: 600,
+    }),
+  ).toBe(false);
+  expect(
+    shouldAutoLoadEarlier({
+      hasEarlier: true,
+      loading: false,
+      hasError: true,
+      offsetY: 0,
+      moved: -10,
+      settling: false,
+      contentHeight: 1200,
+      viewportHeight: 600,
+    }),
+  ).toBe(false);
+});
+
+test("seeded randomized interleaving preserves scroll invariants with two isolated sibling controllers", () => {
+  const rand = mulberry32(20261228);
+  const ctrlA = createTranscriptScrollState("top-of-reply");
+  const ctrlB = createTranscriptScrollState("bottom");
+
+  let earlierLoadingA = false;
+  let earlierErrorA = false;
+  let replySeq = 0;
+
+  // Snapshot B before mutating A to confirm sibling isolation
+  const bInitial = ctrlB.snapshot();
+  ctrlA.onTraceHold();
+  expect(ctrlA.snapshot().held).toBe(true);
+  expect(ctrlA.snapshot().pinned).toBe(false);
+  expect(ctrlB.snapshot()).toEqual(bInitial);
+
+  ctrlA.reset({ pinned: true, held: false });
+  ctrlA.noteContentHeight(1600);
+
+  for (let step = 0; step < 300; step++) {
+    const action = Math.floor(rand() * 9);
+    const snapA = ctrlA.snapshot();
+    if (action === 0) {
+      const nextY = Math.max(0, snapA.lastOffsetY - 120);
+      const res = ctrlA.onScroll({
+        offsetY: nextY,
+        viewportHeight: 600,
+        contentHeight: Math.max(1200, snapA.lastContentHeight || 1600),
+        farFromLatest: true,
+        hasEarlier: true,
+        earlierLoading: earlierLoadingA,
+        earlierError: earlierErrorA,
+        running: rand() > 0.5,
+      });
+      if (earlierLoadingA || earlierErrorA) {
+        expect(res.triggerAutoLoad).toBe(false);
+      }
+      if (res.triggerAutoLoad) {
+        earlierLoadingA = true;
+        ctrlA.beginEarlierPrepend();
+      }
+    } else if (action === 1) {
+      const ch = Math.max(1200, snapA.lastContentHeight || 1600);
+      ctrlA.onScroll({
+        offsetY: ch - 600,
+        viewportHeight: 600,
+        contentHeight: ch,
+        farFromLatest: false,
+        hasEarlier: true,
+        earlierLoading: earlierLoadingA,
+        earlierError: earlierErrorA,
+        running: false,
+      });
+    } else if (action === 2 && earlierLoadingA) {
+      const anchor = ctrlA.snapshot().prependAnchor;
+      const delta = 300;
+      if (anchor) {
+        const nextOffset = ctrlA.consumeEarlierPrepend(anchor.prevContentHeight + delta);
+        if (nextOffset !== null) {
+          expect(nextOffset).toBe(anchor.prevOffsetY + delta);
+        }
+      }
+      earlierLoadingA = false;
+      earlierErrorA = false;
+    } else if (action === 3 && earlierLoadingA) {
+      ctrlA.cancelEarlierPrepend();
+      earlierLoadingA = false;
+      earlierErrorA = true;
+    } else if (action === 4 && earlierErrorA) {
+      earlierErrorA = false;
+      earlierLoadingA = true;
+      ctrlA.beginEarlierPrepend();
+    } else if (action === 5) {
+      ctrlA.onTraceHold();
+      const heldSnap = ctrlA.snapshot();
+      expect(heldSnap.held).toBe(true);
+      expect(heldSnap.pinned).toBe(false);
+      expect(
+        ctrlA.shouldFollowBottomLayout({
+          running: true,
+          composerResized: false,
+          widthResized: false,
+          moved: 50,
+        }),
+      ).toBe(false);
+    } else if (action === 6) {
+      replySeq += 1;
+      const wasHeld = ctrlA.snapshot().held;
+      const wasPinned = ctrlA.snapshot().pinned;
+      const { shouldAnchorReplyTop } = ctrlA.onReplyKey(`reply-${replySeq}`);
+      if (wasHeld || !wasPinned) {
+        expect(shouldAnchorReplyTop).toBe(false);
+      }
+    } else if (action === 7) {
+      ctrlA.onSend();
+      expect(ctrlA.snapshot().pinned).toBe(true);
+      expect(ctrlA.snapshot().held).toBe(false);
+    } else {
+      // top-of-reply controller must never force bottom layout follow
+      expect(
+        ctrlA.shouldFollowBottomLayout({
+          running: true,
+          composerResized: true,
+          widthResized: true,
+          moved: 80,
+        }),
+      ).toBe(false);
+    }
+
+    // Sibling B remains strictly isolated throughout A's mutations
+    expect(ctrlB.snapshot().mode).toBe("bottom");
+    expect(ctrlB.snapshot().pinned).toBe(true);
+    expect(ctrlB.snapshot().held).toBe(false);
+  }
+});
