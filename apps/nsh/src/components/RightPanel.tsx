@@ -908,7 +908,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   );
 }
 
-export function RightToolbar(props: { width: number }) {
+export function RightToolbar(props: { width: number; slideWidth?: number }) {
   const windowRightInset = () => hostWindow().titleBar().right;
   const tabSpace = () => props.width - 20 - windowRightInset() - toolbarWidth() - TRACK_CHROME_PX;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
@@ -942,7 +942,7 @@ export function RightToolbar(props: { width: number }) {
             right: 10 + windowRightInset() + toolbarWidth(),
             width: Math.max(0, props.width - 20 - windowRightInset() - toolbarWidth()),
             opacity: rightSlide.fade(),
-            ...rightSlide.panel(props.width),
+            ...rightSlide.panel(props.slideWidth ?? props.width),
           }}
           class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
@@ -1043,10 +1043,10 @@ export function RightPanel() {
   return (
     <View
       testID="right-panel"
-      class={`flex-1 border-l-[0.5px] border-border ${rightSlide.leaving() ? "" : "bg-panel"}`}
+      class="flex-1 border-l-[0.5px] border-border bg-panel"
     >
       <TopBar />
-      <View class="flex-1" style={{ opacity: rightSlide.leaving() ? 0 : 1 }}>
+      <View class="flex-1">
         <Each of={activeTab() && !kindIs("terminal") ? [activeTab()!] : []} key={(t) => t.id}>
           {(tab) => <RightTabBody tab={tab()} />}
         </Each>

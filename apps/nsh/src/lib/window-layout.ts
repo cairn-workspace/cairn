@@ -123,3 +123,52 @@ export function modelsSplitLayout(containerWidth: number, isPhone: boolean): Mod
     containerWidth >= 560 ? 188 : Math.max(148, Math.min(188, Math.round(containerWidth * 0.33)));
   return { stacked: false, providerListWidth };
 }
+
+export interface RightPanelTargetGeometryInput {
+  readonly containerWidth: number;
+  readonly sidebarOpen: boolean;
+  readonly sidebarWidth: number;
+  readonly rightWidth: number;
+  readonly rightExpanded: boolean;
+  readonly dividerPx: number;
+  readonly collapsedActionsReserve: number;
+  readonly laidOutRailWidth: number;
+}
+
+export interface RightPanelTargetGeometry {
+  readonly panelWidth: number;
+  readonly toolbarWidth: number;
+}
+
+export function rightPanelTargetGeometry(
+  input: RightPanelTargetGeometryInput,
+): RightPanelTargetGeometry {
+  const safeContainer = Number.isFinite(input.containerWidth) ? input.containerWidth : 0;
+  let panelWidth: number;
+  if (input.rightExpanded && safeContainer > 0) {
+    const sidebarAllowance = input.sidebarOpen
+      ? Math.max(0, input.sidebarWidth) + Math.max(0, input.dividerPx)
+      : 0;
+    panelWidth = Math.max(0, Math.round(safeContainer - sidebarAllowance));
+  } else if (safeContainer > 0) {
+    const bounds = mainWindowPanelBounds(safeContainer, {
+      sidebarVisible: input.sidebarOpen,
+      rightVisible: true,
+    });
+    const clampedRight = Math.max(bounds.rightMin, Math.min(bounds.rightMax, input.rightWidth));
+    const sidebarAllowance = input.sidebarOpen
+      ? Math.max(0, input.sidebarWidth) + Math.max(0, input.dividerPx)
+      : 0;
+    const maxAllowed = Math.max(
+      0,
+      Math.round(safeContainer - sidebarAllowance - bounds.centerMin - Math.max(0, input.dividerPx)),
+    );
+    panelWidth = maxAllowed > 0 ? Math.min(clampedRight, maxAllowed) : clampedRight;
+  } else {
+    panelWidth = Math.max(0, input.laidOutRailWidth > 0 ? input.laidOutRailWidth : input.rightWidth);
+  }
+  const reserve =
+    input.rightExpanded && !input.sidebarOpen ? Math.max(0, input.collapsedActionsReserve) : 0;
+  const toolbarWidth = Math.max(0, panelWidth - reserve);
+  return { panelWidth, toolbarWidth };
+}

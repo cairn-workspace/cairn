@@ -1,5 +1,7 @@
 import { type LayoutAnimationConfig, LayoutAnimation, reduceMotion } from "nsh";
 
+export const PANEL_SLIDE_MS = 180;
+
 const MOVES = {
   spring: {
     duration: 300,
