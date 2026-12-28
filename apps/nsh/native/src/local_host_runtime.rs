@@ -395,19 +395,45 @@ mod tests {
         );
         std::thread::sleep(Duration::from_millis(300));
 
-        // NSH swap_entries renames each top-level entry in <install>; every one must succeed.
+        // Simulate NSH's swap_entries: stage the next bundle beside <install>, rename each
+        // existing top-level entry to .nsh-updater-old-<pid>-<name>, move staged entries into
+        // their original paths, then remove the old entries.
+        let staging_app = install_app
+            .parent()
+            .unwrap()
+            .join(".staging-Cairn");
+        write_bundle(&staging_app.join("local-host"), "1.2.4");
+        fs::write(staging_app.join("Cairn.exe"), b"app-exe-v2").unwrap();
+
+        let old_prefix = format!(".nsh-updater-old-{}-", std::process::id());
         for entry in fs::read_dir(&install_app).unwrap() {
-            let entry = entry.unwrap();
-            let to = install_app.join(format!(
-                ".swapped-{}",
-                entry.file_name().to_string_lossy()
-            ));
-            fs::rename(entry.path(), &to)
-                .expect("app-dir entries rename cleanly while host runs outside install dir");
-            if entry.file_name() == "local-host" {
-                fs::create_dir_all(&to).unwrap();
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let to = install_app.join(format!("{old_prefix}{name}"));
+            fs::rename(&path, &to)
+                .expect("old app-dir entry renames while host runs outside install dir");
+        }
+        for entry in fs::read_dir(&staging_app).unwrap() {
+            let path = entry.unwrap().path();
+            fs::rename(&path, install_app.join(path.file_name().unwrap()))
+                .expect("staged app-dir entry moves into install dir");
+        }
+        fs::remove_dir_all(&staging_app).unwrap();
+        for entry in fs::read_dir(&install_app).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().unwrap().to_string_lossy().starts_with(&old_prefix) {
+                if path.is_dir() {
+                    fs::remove_dir_all(&path).unwrap();
+                } else {
+                    fs::remove_file(&path).unwrap();
+                }
             }
         }
+
+        assert_eq!(fs::read(install_app.join("Cairn.exe")).unwrap(), b"app-exe-v2");
+        let installed_pkg =
+            fs::read_to_string(install_app.join("local-host/runner/package.json")).unwrap();
+        assert!(installed_pkg.contains("1.2.4"));
         assert!(host_child.child.try_wait().unwrap().is_none(), "host stays running");
         assert!(
             server_child.child.try_wait().unwrap().is_none(),
@@ -415,13 +441,17 @@ mod tests {
         );
         assert!(runtime_dir.join("runner/dist/cli.mjs").is_file());
 
-        // Materializing a new version retires the old runtime only after old children exit.
-        let v2_bundle = temp.path().join("bundle-1.2.4");
-        write_bundle(&v2_bundle, "1.2.4");
-        fs::copy(&test_exe, v2_bundle.join("cairn-host.exe")).unwrap();
-        let dir_v2 = prepare_windows_runtime_dir(&v2_bundle, &runtime_root, "1.2.4").unwrap();
+        // Next launch materializes 1.2.4 from the updated bundle. Pruning 1.2.3 while the old
+        // children still run from it must fail at rename and leave 1.2.3 completely intact.
+        let dir_v2 =
+            prepare_windows_runtime_dir(&install_app.join("local-host"), &runtime_root, "1.2.4")
+                .unwrap();
         assert_eq!(dir_v2, runtime_root.join("1.2.4"));
         assert!(dir_v2.join("runner/dist/cli.mjs").is_file());
+        prune_other_runtime_dirs(&runtime_root, &dir_v2);
+        assert!(runtime_dir.join(".materialized").is_file());
+        assert!(runtime_dir.join("cairn-host.exe").is_file());
+        assert!(runtime_dir.join("server/server.mjs").is_file());
 
         stop_and_wait(&mut host_child);
         stop_and_wait(&mut server_child);
