@@ -92,6 +92,9 @@ export interface OarWorkerReopenContext {
   readonly installation: AvailableInstallation;
   readonly sessionOptions: SessionOptions;
   readonly input: OarWorkerRunInput;
+  readonly onLifecycleDrop?: (parts: readonly OarStreamRecordPart[]) => void;
+  readonly allowRefusedDisallowedTools?: boolean;
+  readonly retry?: TransientOpenRetryOptions;
 }
 
 export interface OarWorkerLifecycleAdapterOptions {

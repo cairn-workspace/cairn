@@ -63,6 +63,7 @@ import {
   failureTextOf,
   gitReceiptHasChanges,
   hasUnmergedRepoChanges,
+  isZeroFileNoChangeReceipt,
   joinAssistantText,
   latestGitReceiptEntry,
   linkedTodo,
@@ -236,6 +237,13 @@ async function syncOarWorkerTodoStatusInner(
     deps.db
       .update(todo)
       .set({ hasChanges: true, v: currentRecord.v + 1 })
+      .where(eq(todo.id, currentRecord.id))
+      .run();
+    currentRecord = getTodo(deps, currentRecord.id) ?? currentRecord;
+  } else if (isZeroFileNoChangeReceipt(gitReceipt) && currentRecord.hasChanges) {
+    deps.db
+      .update(todo)
+      .set({ hasChanges: false, v: currentRecord.v + 1 })
       .where(eq(todo.id, currentRecord.id))
       .run();
     currentRecord = getTodo(deps, currentRecord.id) ?? currentRecord;

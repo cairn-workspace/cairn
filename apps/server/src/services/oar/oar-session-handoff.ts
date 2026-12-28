@@ -134,8 +134,43 @@ const HANDOFF_BRIEF_SCAFFOLD_CHARS =
 
 function payloadText(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null) return null;
-  const candidate = (payload as Record<string, unknown>).text;
-  return typeof candidate === 'string' && candidate.trim() !== '' ? candidate : null;
+  const entry = payload as Record<string, unknown>;
+  for (const candidate of [entry.text, entry.input]) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') return candidate;
+  }
+  return null;
+}
+
+function mergeAdjacentAssistantRecords(records: readonly StreamRecord[]): StreamRecord[] {
+  const merged: StreamRecord[] = [];
+  for (const record of records) {
+    const prev = merged.at(-1);
+    if (record.kind === 'assistant' && prev?.kind === 'assistant') {
+      const prevPayload = prev.payload;
+      const nextPayload = record.payload;
+      const prevText =
+        typeof prevPayload === 'object' &&
+        prevPayload !== null &&
+        typeof (prevPayload as Record<string, unknown>).text === 'string'
+          ? ((prevPayload as Record<string, unknown>).text as string)
+          : null;
+      const nextText =
+        typeof nextPayload === 'object' &&
+        nextPayload !== null &&
+        typeof (nextPayload as Record<string, unknown>).text === 'string'
+          ? ((nextPayload as Record<string, unknown>).text as string)
+          : null;
+      if (prevText !== null && nextText !== null) {
+        merged[merged.length - 1] = {
+          ...prev,
+          payload: { ...(prevPayload as Record<string, unknown>), text: prevText + nextText },
+        };
+        continue;
+      }
+    }
+    merged.push(record);
+  }
+  return merged;
 }
 
 function clip(text: string, max = TAIL_LINE_MAX_CHARS): string {
@@ -213,7 +248,7 @@ async function collectHandoffFacts(
   const goal = historyExcerpt(rawGoal, 6_000, 'goal clipped');
   const stepLines: string[] = [];
   let budget = TAIL_TOTAL_MAX_CHARS;
-  for (const record of records.slice(-TAIL_RECORD_WINDOW)) {
+  for (const record of mergeAdjacentAssistantRecords(records).slice(-TAIL_RECORD_WINDOW)) {
     const line = stepLineOf(record);
     if (line === null || budget <= 0) continue;
     const clipped = line.length > budget ? `${line.slice(0, budget - 1)}…` : line;

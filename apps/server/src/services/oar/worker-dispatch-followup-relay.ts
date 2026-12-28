@@ -24,6 +24,7 @@ import {
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import { leaveMergeQueue } from '../tasks/merge-queue.js';
+import { buildWorkerHandoffContinuationBrief } from './oar-session-handoff.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {
   OarWorkerDispatchDeps,
@@ -380,8 +381,31 @@ async function resumeSettledSessionWithFollowup(
   );
   const runtimeChanged = plan.event.runtime !== fresh.runtime;
   const runnerChanged = runner !== fresh.machineId;
+  const priorAccountId = priorMetaForShip?.accountId;
+  const nextAccountId = plan.event.accountId;
+  const accountChanged =
+    priorAccountId !== nextAccountId &&
+    (priorAccountId !== undefined || nextAccountId !== undefined);
   const priorHistoryOnly =
     fresh.status === 'failed' && epochFailure(deps.store, fresh.id, fresh.runEpoch).historyOnly;
+  const needsContinuationHandoff =
+    !isShipFollowup &&
+    (runtimeChanged ||
+      runnerChanged ||
+      accountChanged ||
+      priorHistoryOnly ||
+      fresh.runtimeSessionId === null);
+  let dispatchEvent = plan.event;
+  if (needsContinuationHandoff) {
+    const { brief } = await buildWorkerHandoffContinuationBrief(
+      { db: deps.db, store: deps.store, teamId: deps.teamId, logger: deps.logger },
+      { sessionId: fresh.id },
+    );
+    dispatchEvent = {
+      ...plan.event,
+      prompt: `${brief}\n\nNew follow-up instruction from owner:\n${followup.text}`,
+    };
+  }
   let claimLost = false;
   deps.db.transaction(
     () => {
@@ -394,7 +418,7 @@ async function resumeSettledSessionWithFollowup(
         .set({
           status: 'opening',
           runtime: plan.event.runtime,
-          ...(runtimeChanged || runnerChanged || priorHistoryOnly
+          ...(runtimeChanged || runnerChanged || accountChanged || priorHistoryOnly
             ? { runtimeSessionId: null }
             : {}),
           runEpoch: nextEpoch,
@@ -432,7 +456,7 @@ async function resumeSettledSessionWithFollowup(
   }
   plan.recordMetadata();
   preserveContinuationPrompt(deps, fresh.id, priorMetaForShip?.prompt);
-  deps.machineHub.sendToMachine(runner, plan.event);
+  deps.machineHub.sendToMachine(runner, dispatchEvent);
   return { ok: true };
 }
 
