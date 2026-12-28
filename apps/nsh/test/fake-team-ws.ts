@@ -102,7 +102,7 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
         openConn(ticket);
         return { status: 200, body: { ticket, testStreamPath: TEST_STREAM_PATH } };
       },
-      "GET *api/teams/test-ws-stream*": async (req: StubRequest): Promise<StubResponse> => {
+      "GET *api/teams/test-ws-stream*": (req: StubRequest): StubResponse => {
         const conn = conns.get(ticketOf(req));
         if (!conn) return { status: 200, body: { closed: true } };
         if (conn.queue.length > 0) {
@@ -110,10 +110,7 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
           return { status: 200, body: frame === null ? { closed: true } : { frame } };
         }
         if (conn.closed) return { status: 200, body: { closed: true } };
-        const frame = await new Promise<string | null>((resolve) => {
-          conn.waiter = resolve;
-        });
-        return { status: 200, body: frame === null ? { closed: true } : { frame } };
+        return { status: 200, body: { empty: true } };
       },
       "POST *api/teams/test-ws-stream*": async (req: StubRequest): Promise<StubResponse> => {
         const conn = conns.get(ticketOf(req));

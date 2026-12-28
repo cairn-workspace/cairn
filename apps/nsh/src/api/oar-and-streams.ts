@@ -295,26 +295,38 @@ export function connectTeamStream(
       const wsBase = cleanOrigin.replace(/^http/i, "ws");
       const url = `${wsBase}/api/teams/${encodeURIComponent(teamId)}/stream?ticket=${encodeURIComponent(ticket)}`;
       const conn: WebSocketConnection = ticketReply.testStreamPath
-        ? ({
-            read: async () => {
-              const res = await cairnFetch<{ frame?: string | null; closed?: boolean }>(
-                host,
-                `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`,
-              );
-              return res.closed ? null : (res.frame ?? null);
-            },
-            write: async (frame: string) => {
-              await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
-                method: "POST",
-                body: { frame },
-              });
-            },
-            close: async () => {
-              await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
-                method: "DELETE",
-              }).catch(() => {});
-            },
-          } as unknown as WebSocketConnection)
+        ? (() => {
+            let localClosed = false;
+            return {
+              read: async () => {
+                while (!localClosed && !closed) {
+                  const res = await cairnFetch<{ frame?: string | null; closed?: boolean; empty?: boolean }>(
+                    host,
+                    `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`,
+                  );
+                  if (res.closed) return null;
+                  if (res.empty) {
+                    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+                    continue;
+                  }
+                  return res.frame ?? null;
+                }
+                return null;
+              },
+              write: async (frame: string) => {
+                await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
+                  method: "POST",
+                  body: { frame },
+                });
+              },
+              close: async () => {
+                localClosed = true;
+                await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
+                  method: "DELETE",
+                }).catch(() => {});
+              },
+            } as unknown as WebSocketConnection;
+          })()
         : await wsConnect(url, {
             headers: {
               Origin: cleanOrigin,
