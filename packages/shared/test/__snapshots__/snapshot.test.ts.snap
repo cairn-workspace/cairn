@@ -16705,10 +16705,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
-    "path": "/api/projects/{id}/builds",
-  },
-  {
-    "method": "GET",
     "path": "/api/todos",
     "query": [
       "teamId",
@@ -16824,11 +16820,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "PUT",
     "note": "设定团队流连接订阅的会话集合，见 protocol/sse.ts",
     "path": "/api/streams/{connectionId}/conversations",
-  },
-  {
-    "method": "GET",
-    "note": "plan.md unified diff（02 §4.2/r5 §4）",
-    "path": "/api/documents/{id}/diff",
   },
   {
     "method": "GET",
