@@ -2,7 +2,6 @@
   "clones": [],
   "unusedExports": {
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
-    "apps/server/src/lib/github-feedback.ts": ["filterGithubFeedbackByOwner", "githubPrFeedback"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
     "apps/server/src/runtime-otel.ts": ["emitCompactionSpan", "flushRuntimeOtel"],
@@ -37,12 +36,6 @@
     "apps/server/src/services/coordinator/coordinator-steps.ts": [
       "inOwnerLanguage",
       "recordReusedInstructions"
-    ],
-    "apps/server/src/services/coordinator/coordinator-turn-capture.ts": [
-      "captureCoordinatorClaim",
-      "capturePreCallWorld",
-      "captureToolResult",
-      "isCaptureTool"
     ],
     "apps/server/src/services/coordinator/coordinator-turns.ts": [
       "hasEarlierLiveChiefStep",

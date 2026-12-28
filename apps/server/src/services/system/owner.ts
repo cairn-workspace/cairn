@@ -24,7 +24,6 @@ export {
   type CoordinatorReason,
   type Ownership,
   ownershipHandoffEventId,
-  ownershipOf,
   ownershipsOf,
   sectionOf,
   TASKS_RECENT_MS,
