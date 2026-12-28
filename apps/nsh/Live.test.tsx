@@ -420,10 +420,11 @@ test("earlier records of a long session auto-load on scroll near top without a m
   });
   await app.press("worker-row-t1");
   await app.waitFor("最近的回复第 1 段用于撑满视口。");
+  await app.wait(300);
   expect(app.shows("load-earlier-records")).toBe(false);
   expect(app.shows("最初的要求")).toBe(false);
   await app.scroll("task-thread-scroll-t1", 600);
-  await app.wait(100);
+  await app.wait(150);
   await app.scroll("task-thread-scroll-t1", -2000);
   await app.waitFor("earlier-records-loading", { timeout: 5000 });
   await app.waitFor("最初的要求", { timeout: 5000 });

@@ -155,8 +155,8 @@ export function SideChatTab(props: { scope?: string }) {
 
   effect(() => {
     const list = turns();
-    const latestWithAnswer = list.findLast((turn) => Boolean(turn.answer));
-    const key = latestWithAnswer ? `side-chat-${latestWithAnswer.id}` : null;
+    const lastTurn = list.at(-1);
+    const key = lastTurn?.answer ? `side-chat-${lastTurn.id}` : null;
     const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(key);
     if (shouldAnchorReplyTop && key) {
       clearTimeout(replyAnchorTimer);

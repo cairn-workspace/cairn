@@ -381,7 +381,11 @@ export function SelectionCommentOverlay(props: {
   effect(() => {
     const sel = selectionQuote();
     if (sel && sel.source === source()) {
-      commentTarget.set(sel);
+      if (untracked(commentTarget) !== sel) {
+        queueMicrotask(() => {
+          if (untracked(selectionQuote) === sel) commentTarget.set(sel);
+        });
+      }
       cleanup(
         keymap.bind(
           "mod+c",
@@ -393,7 +397,13 @@ export function SelectionCommentOverlay(props: {
       );
       return;
     }
-    if (untracked(note).trim().length === 0) commentTarget.set(null);
+    if (untracked(note).trim().length === 0 && untracked(commentTarget) !== null) {
+      queueMicrotask(() => {
+        if (untracked(note).trim().length === 0 && untracked(selectionQuote)?.source !== source()) {
+          commentTarget.set(null);
+        }
+      });
+    }
   });
 
   return (

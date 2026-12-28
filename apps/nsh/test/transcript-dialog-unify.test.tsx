@@ -11,6 +11,7 @@ import {
   computePrependScrollOffset,
   computeReplyTopScrollTarget,
   createTranscriptScrollState,
+  latestTurnReplyKey,
   shouldAutoLoadEarlier,
 } from "../src/lib/transcript-follow";
 import { groupOarRecords, taskCheckoutBranch } from "../src/lib/work-trace";
@@ -223,6 +224,76 @@ test("top-of-reply keeps re-anchoring while streaming reply grows until settled,
     running: true,
   });
   expect(ctrlManual.noteContentHeight(1800).pendingReplyKey).toBeNull();
+});
+
+test("latestTurnReplyKey never re-anchors an earlier turn reply after a turn-2 send", () => {
+  expect(
+    latestTurnReplyKey(
+      [
+        { kind: "user", key: "user-1" },
+        { kind: "assistant", key: "assistant-1" },
+      ],
+      false,
+    ),
+  ).toBe("assistant-1");
+  expect(
+    latestTurnReplyKey(
+      [
+        { kind: "user", key: "user-1" },
+        { kind: "assistant", key: "assistant-1" },
+      ],
+      true,
+    ),
+  ).toBeNull();
+  expect(
+    latestTurnReplyKey(
+      [
+        { kind: "user", key: "user-1" },
+        { kind: "assistant", key: "assistant-1" },
+        { kind: "user", key: "user-2" },
+      ],
+      false,
+    ),
+  ).toBeNull();
+  expect(
+    latestTurnReplyKey(
+      [
+        { kind: "user", key: "user-1" },
+        { kind: "assistant", key: "assistant-1" },
+        { kind: "user", key: "user-2" },
+        { kind: "work", key: "work-2" },
+      ],
+      false,
+    ),
+  ).toBeNull();
+  expect(
+    latestTurnReplyKey(
+      [
+        { kind: "user", key: "user-1" },
+        { kind: "assistant", key: "assistant-1" },
+        { kind: "user", key: "user-2" },
+        { kind: "work", key: "work-2" },
+        { kind: "assistant", key: "assistant-2" },
+      ],
+      false,
+    ),
+  ).toBe("assistant-2");
+
+  // Controller must not re-anchor assistant-1 after onSend(), then anchors assistant-2 once it arrives
+  const ctrl = createTranscriptScrollState("top-of-reply");
+  const turn1Items = [
+    { kind: "user", key: "user-1" },
+    { kind: "assistant", key: "assistant-1" },
+  ];
+  expect(ctrl.onReplyKey(latestTurnReplyKey(turn1Items, false)).shouldAnchorReplyTop).toBe(true);
+  ctrl.onSend();
+  expect(ctrl.onReplyKey(latestTurnReplyKey(turn1Items, true)).shouldAnchorReplyTop).toBe(false);
+  expect(ctrl.snapshot().anchoredReplyKey).toBeNull();
+  const turn2Pending = [...turn1Items, { kind: "user", key: "user-2" }, { kind: "work", key: "work-2" }];
+  expect(ctrl.onReplyKey(latestTurnReplyKey(turn2Pending, false)).shouldAnchorReplyTop).toBe(false);
+  const turn2Replied = [...turn2Pending, { kind: "assistant", key: "assistant-2" }];
+  expect(ctrl.onReplyKey(latestTurnReplyKey(turn2Replied, false)).shouldAnchorReplyTop).toBe(true);
+  expect(ctrl.snapshot().anchoredReplyKey).toBe("assistant-2");
 });
 
 test("scroll helpers compute top-of-reply target, prepend anchor, and auto-load gating", () => {

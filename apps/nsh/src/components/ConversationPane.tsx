@@ -57,6 +57,7 @@ import {
   createTranscriptScrollState,
   endOffset,
   footUnderDock,
+  latestTurnReplyKey,
   registerTranscriptMediaLoad,
 } from "../lib/transcript-follow";
 import { scrollReplyTopIntoView } from "../lib/transcript-pane";
@@ -532,12 +533,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }
     if (nextMode === "top-of-reply") {
       const items = view ? groupOarRecords(view.records, view.session.status === "active") : groupedOar();
-      const latestAssistant = items.findLast((item) => item.kind === "assistant");
-      const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(latestAssistant?.key ?? null);
-      if (shouldAnchorReplyTop && latestAssistant) {
+      const latestKey = latestTurnReplyKey(items, !view && unechoedInputs().length > 0);
+      const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(latestKey);
+      if (shouldAnchorReplyTop && latestKey) {
         clearTimeout(replyAnchorTimer);
-        replyAnchorTimer = setTimeout(() => void anchorReplyTop(latestAssistant.key), 60);
-      } else if (!latestAssistant && items.length > 0 && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+        replyAnchorTimer = setTimeout(() => void anchorReplyTop(latestKey), 60);
+      } else if (!latestKey && items.length > 0 && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
         clearTimeout(followTimer);
         followTimer = setTimeout(() => {
           const snap = scrollCtrl.snapshot();

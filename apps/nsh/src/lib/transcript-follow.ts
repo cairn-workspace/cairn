@@ -75,6 +75,19 @@ export function computeReplyTopScrollTarget(state: {
   return Math.min(replyTopY, maxScrollY);
 }
 
+export function latestTurnReplyKey(
+  items: readonly { kind: string; key: string }[],
+  hasPendingUserInput = false,
+): string | null {
+  if (hasPendingUserInput) return null;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (item.kind === "user") return null;
+    if (item.kind === "assistant") return item.key;
+  }
+  return null;
+}
+
 export interface EarlierPrependAnchor {
   readonly prevOffsetY: number;
   readonly prevContentHeight: number;

@@ -29,6 +29,7 @@ import { preparingLabel } from "../lib/task-standing";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
   createTranscriptScrollState,
+  latestTurnReplyKey,
 } from "../lib/transcript-follow";
 import {
   createSelectionHandlers,
@@ -366,15 +367,18 @@ export function TaskThreadTab(props: { todoId: string }) {
     if (view) {
       const items = groupOarRecords(view.records, view.session.status === "active");
       hasItems = items.length > 0;
-      latestAssistantKey = items.findLast((item) => item.kind === "assistant")?.key ?? null;
+      latestAssistantKey = latestTurnReplyKey(items, false);
     } else if (isOar()) {
       const items = groupedOar();
       hasItems = items.length > 0 || unechoedInputs().length > 0;
-      latestAssistantKey = items.findLast((item) => item.kind === "assistant")?.key ?? null;
+      latestAssistantKey = latestTurnReplyKey(items, unechoedInputs().length > 0);
     } else {
       const list = visibleMessages();
       hasItems = list.length > 0;
-      latestAssistantKey = list.findLast((m) => m.role === "assistant")?.id ?? null;
+      latestAssistantKey = latestTurnReplyKey(
+        list.map((m) => ({ kind: m.role, key: m.id })),
+        false,
+      );
     }
     const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(latestAssistantKey);
     if (shouldAnchorReplyTop && latestAssistantKey) {
