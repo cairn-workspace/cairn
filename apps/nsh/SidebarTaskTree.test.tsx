@@ -64,6 +64,7 @@ test("unified sidebar task tree collapses completed tasks by default across Coor
   await app.waitFor("worker-row-coord-work");
   await app.waitFor("worker-row-coord-wait");
   await app.waitFor("worker-row-p1-work");
+  await app.press("project-fold-p2");
   await app.waitFor("worker-row-p2-work");
   await app.waitFor("sidebar-completed-toggle-coordinator");
   await app.waitFor("sidebar-completed-toggle-p1");
