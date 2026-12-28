@@ -12,6 +12,8 @@ import {
   withoutWatchBlocks,
 } from '../oar/oar-worker-wake-coalesce.js';
 import { wakeCoordinator } from './coordinator-context.js';
+import { askQuestionContentOf } from './coordinator-question-store.js';
+import { CHIEF_MSG_ID_PREFIX } from './coordinator-rows.js';
 import type { ChiefDeps } from './coordinator-store.js';
 import {
   getChiefThread,
@@ -206,18 +208,52 @@ function deleteTurnErrors(db: Db, threadId: string, failed: readonly FailedTurn[
     .run();
 }
 
+function isPureWatchWake(turn: FailedTurn): boolean {
+  return (
+    turn.ownerMessageIds.length === 0 &&
+    turn.steerContents.length === 0 &&
+    isWatchWake(turn.initialContent)
+  );
+}
+
+function watchWakeAlreadyDelivered(db: Db, threadId: string, stepId: string): boolean {
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'assistant')))
+    .all();
+  const replyId = `${CHIEF_MSG_ID_PREFIX}${stepId}`;
+  const segPrefix = `${replyId}-seg-`;
+  for (const row of rows) {
+    if (row.id === replyId || row.id.startsWith(segPrefix)) return true;
+    const card = askQuestionContentOf(row.content);
+    if (
+      card !== null &&
+      (card.status === 'pending' || card.status === 'answered') &&
+      (card.askedFor ?? []).includes(stepId)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function requeueMissedWorkerWakes(db: Db, threadId: string, endedStepId: string): number {
   const missed = failedTurnsSinceLastRun(db, threadId, { endedStepId }).filter((turn) =>
     isWatchWake(turn.initialContent),
   );
   if (missed.length === 0) return 0;
+  const delivered = missed.filter(
+    (turn) => isPureWatchWake(turn) && watchWakeAlreadyDelivered(db, threadId, turn.stepId),
+  );
+  const undelivered = missed.filter((turn) => !delivered.includes(turn));
   const ended = db
     .select({ content: coordinatorInput.content })
     .from(coordinatorInput)
     .where(and(eq(coordinatorInput.stepId, endedStepId), eq(coordinatorInput.kind, 'initial')))
     .get();
   const covered = new Set(watchWakeProvenances(ended?.content ?? ''));
-  const unseen = missed.flatMap((turn) => {
+  const unseen = undelivered.flatMap((turn) => {
     const content = withoutWatchBlocks(turn.initialContent, covered);
     return content === null
       ? []
@@ -230,13 +266,13 @@ export function requeueMissedWorkerWakes(db: Db, threadId: string, endedStepId: 
           },
         ];
   });
-  const pureWatchOnly = missed.filter(
+  const pureWatchOnly = undelivered.filter(
     (turn) => turn.ownerMessageIds.length === 0 && turn.steerContents.length === 0,
   );
   const requeued = unseen.length === 0 ? [] : requeuedTurns(unseen);
   const now = nowMs();
   queueTurns(db, threadId, requeued, now);
-  deleteTurnErrors(db, threadId, pureWatchOnly);
+  deleteTurnErrors(db, threadId, [...pureWatchOnly, ...delivered]);
   return requeued.length;
 }
 
@@ -245,14 +281,19 @@ export function requeueParkedTurnsAhead(db: Db, threadId: string, headStepId: st
     (turn) => turnErrorRecordOf(db, turn.stepId)?.error.block !== undefined,
   );
   if (parked.length === 0) return 0;
+  const replayable = parked.filter(
+    (turn) => !(isPureWatchWake(turn) && watchWakeAlreadyDelivered(db, threadId, turn.stepId)),
+  );
   const head = db
     .select({ createdAt: coordinatorInput.createdAt })
     .from(coordinatorInput)
     .where(and(eq(coordinatorInput.stepId, headStepId), eq(coordinatorInput.kind, 'initial')))
     .get();
   if (head === undefined) return 0;
-  const turns = requeuedTurns(parked);
-  queueTurns(db, threadId, turns, head.createdAt - turns.length);
+  const turns = replayable.length === 0 ? [] : requeuedTurns(replayable);
+  if (turns.length > 0) {
+    queueTurns(db, threadId, turns, head.createdAt - turns.length);
+  }
   deleteTurnErrors(db, threadId, parked);
   return turns.length;
 }
@@ -275,21 +316,30 @@ export function retryFailedChiefTurns(
     if (failed.length === 0) {
       throw new HttpError(409, 'no failed Coordinator turn to retry', 'conflict');
     }
-    for (const turn of failed) {
+    const replayable = failed.filter(
+      (turn) => !(isPureWatchWake(turn) && watchWakeAlreadyDelivered(tx, threadId, turn.stepId)),
+    );
+    for (const turn of replayable) {
       if (turn.projectId !== null) requireUnarchivedProject(tx, turn.projectId);
     }
     const now = nowMs();
-    queueTurns(tx, threadId, requeuedTurns(failed), now);
+    if (replayable.length > 0) {
+      queueTurns(tx, threadId, requeuedTurns(replayable), now);
+    }
     deleteTurnErrors(tx, threadId, failed);
-    tx.update(chiefThread)
-      .set({ activeRun: { phase: 'chief' } satisfies ActiveRun, updatedAt: now })
-      .where(eq(chiefThread.id, threadId))
-      .run();
+    if (replayable.length > 0) {
+      tx.update(chiefThread)
+        .set({ activeRun: { phase: 'chief' } satisfies ActiveRun, updatedAt: now })
+        .where(eq(chiefThread.id, threadId))
+        .run();
+    }
     const fresh = getChiefThread({ db: tx }, threadId);
     if (!fresh) throw new Error('chief thread missing after retry');
-    return { retried: failed.length, thread: toLiveChiefThreadRecord(tx, teamId, fresh) };
+    return { retried: replayable.length, thread: toLiveChiefThreadRecord(tx, teamId, fresh) };
   });
   deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
-  wakeCoordinator(threadId);
+  if (result.retried > 0) {
+    wakeCoordinator(threadId);
+  }
   return result;
 }
