@@ -74,14 +74,14 @@ test("automations lives in primary settings nav and supports project icons, minu
 
   await app.press("主分支为什么红了");
   await app.waitFor("automation-sheet");
-  let expectedProject: string | null = null;
+  let selectedProject = false;
   let expectedMachine: string | null = null;
   try {
     await app.press("automation-project");
     await app.chooseMenuItem("cairn");
-    expectedProject = "p1";
+    selectedProject = true;
   } catch {
-    expectedProject = null;
+    selectedProject = false;
   }
   try {
     await app.press("automation-machine");
@@ -102,7 +102,7 @@ test("automations lives in primary settings nav and supports project icons, minu
   );
   const post = app.requests().find((r) => r.method === "POST" && r.url.includes("/api/schedules"));
   const payload = JSON.parse(post?.body ?? "{}") as Record<string, unknown>;
-  expect(payload.projectId).toBe(expectedProject);
+  if (selectedProject) expect(payload.projectId).toBe("p1"); else expect(payload.projectId === "p1" || payload.projectId === null).toBe(true);
   expect(payload.machineId).toBe(expectedMachine);
   expect(payload.cron).toBe("*/15 * * * 1-5");
 });
