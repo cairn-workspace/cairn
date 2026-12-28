@@ -832,7 +832,18 @@ export function prepareStampedManifestEntry({ entry, repoRoot, version, targetDi
   fs.mkdirSync(targetDir, { recursive: true });
   const targetFile = path.join(targetDir, 'nsh.json');
   fs.writeFileSync(targetFile, `${JSON.stringify(nextConfig, null, 2)}\n`, 'utf8');
-  return { entryDir: targetDir, version, sourceConfigPath: nshJsonPath };
+  const entryPath = path.join(targetDir, 'App.tsx');
+  fs.writeFileSync(
+    entryPath,
+    '// Manifest-only entry placeholder; nsh update-manifest only reads sibling nsh.json.\nexport {};\n',
+    'utf8',
+  );
+  return {
+    entryDir: targetDir,
+    entryPath,
+    version,
+    sourceConfigPath: nshJsonPath,
+  };
 }
 
 export async function runOneInstallPath({
@@ -1122,7 +1133,7 @@ export async function executeSmoke(argv, deps = {}) {
     buildManifest({
       candidateZip: opts.candidateZip,
       keyFile,
-      entry: stampedEntry.entryDir,
+      entry: path.resolve(stampedEntry.entryPath),
       manifestDir,
       notesFile,
       baseUrl: server.baseUrl,

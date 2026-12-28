@@ -727,6 +727,8 @@ test('prepareStampedManifestEntry stamps version into an isolated nsh.json witho
   assert.equal(readFileSync(path.join(entryDir, 'nsh.json'), 'utf8'), before);
   const written = JSON.parse(readFileSync(path.join(targetDir, 'nsh.json'), 'utf8'));
   assert.deepEqual(written, { ...sourceConfig, version: '0.1.10014' });
+  assert.equal(stamped.entryPath, path.join(targetDir, 'App.tsx'));
+  assert.equal(statSync(stamped.entryPath).isFile(), true);
 });
 
 test('executeSmoke signs with stamped candidate-version entry and rejects manifest version drift', async (t) => {
@@ -753,7 +755,9 @@ test('executeSmoke signs with stamped candidate-version entry and rejects manife
       extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
       buildUpdateManifest: ({ manifestDir, entry }) => {
         seenEntry = entry;
-        const stamped = JSON.parse(readFileSync(path.join(entry, 'nsh.json'), 'utf8'));
+        const stamped = JSON.parse(
+          readFileSync(path.join(path.dirname(entry), 'nsh.json'), 'utf8'),
+        );
         assert.equal(stamped.version, '0.2.0');
         assert.equal(stamped.id, 'dev.cairn.nsh');
         writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
@@ -770,7 +774,7 @@ test('executeSmoke signs with stamped candidate-version entry and rejects manife
   );
   assert.equal(summary.passed, true, JSON.stringify(summary));
   assert.equal(summary.toVersion, '0.2.0');
-  assert.equal(seenEntry, path.join(dir, 'w-stamp', 'manifest-entry'));
+  assert.equal(seenEntry, path.join(dir, 'w-stamp', 'manifest-entry', 'App.tsx'));
 
   const driftSummary = await executeSmoke(
     [
