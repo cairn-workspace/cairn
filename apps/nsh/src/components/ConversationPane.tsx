@@ -422,9 +422,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   });
 
   const sendingReply = signal(false);
-  const suggestedReplies = computed(() => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow() })), {
-    equals: (a, b) => a.join("\n") === b.join("\n"),
-  });
+  const runningStepId = () => {
+    const run = activeRun();
+    return run && typeof run === "object" && "stepId" in run && typeof (run as { stepId?: unknown }).stepId === "string"
+      ? (run as { stepId: string }).stepId
+      : null;
+  };
+  const suggestedReplies = computed(
+    () => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow(), runningStepId: runningStepId() })),
+    {
+      equals: (a, b) => a.join("\n") === b.join("\n"),
+    },
+  );
   const sendSuggested = async (index: number) => {
     const text = suggestedReplies()[index];
     if (!text || sendingReply()) return;
