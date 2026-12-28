@@ -34,32 +34,6 @@ export interface OutsideUsageRecord extends UsageCounts {
   readonly provider: string;
 }
 
-interface StateRow {
-  tool: string;
-  path: string;
-  ino: number;
-  size: number;
-  mtime: number;
-  offset: number;
-  guardHash: string;
-  mode: string;
-  lastTotal: number;
-}
-
-interface RecordRow {
-  tool: string;
-  dedupeKey: string;
-  file: string;
-  at: number;
-  model: string;
-  folder: string;
-  provider: string;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-}
-
 const SCHEMA = `
 CREATE TABLE file_state (
   tool TEXT NOT NULL,
@@ -176,8 +150,19 @@ export class OutsideUsageCache {
   }
 
   fileState(tool: string, path: string): OutsideUsageFileState | null {
-    const row = this.stateStmt.get(tool, path) as StateRow | undefined;
-    return row ?? null;
+    const row: Record<string, unknown> | undefined = this.stateStmt.get(tool, path);
+    if (row === undefined) return null;
+    return {
+      tool: String(row.tool ?? ''),
+      path: String(row.path ?? ''),
+      ino: Number(row.ino ?? 0),
+      size: Number(row.size ?? 0),
+      mtime: Number(row.mtime ?? 0),
+      offset: Number(row.offset ?? 0),
+      guardHash: String(row.guardHash ?? ''),
+      mode: String(row.mode ?? ''),
+      lastTotal: Number(row.lastTotal ?? 0),
+    };
   }
 
   saveFileState(state: OutsideUsageFileState): void {
@@ -220,8 +205,20 @@ export class OutsideUsageCache {
   }
 
   rowsSince(since: number): OutsideUsageRecord[] {
-    const rows = this.rowsStmt.all(since) as RecordRow[];
-    return rows.map((row) => ({ ...row }));
+    const rows: Record<string, unknown>[] = this.rowsStmt.all(since);
+    return rows.map((row) => ({
+      tool: String(row.tool ?? ''),
+      dedupeKey: String(row.dedupeKey ?? ''),
+      file: String(row.file ?? ''),
+      at: Number(row.at ?? 0),
+      model: String(row.model ?? ''),
+      folder: String(row.folder ?? ''),
+      provider: String(row.provider ?? ''),
+      input: Number(row.input ?? 0),
+      output: Number(row.output ?? 0),
+      cacheRead: Number(row.cacheRead ?? 0),
+      cacheWrite: Number(row.cacheWrite ?? 0),
+    }));
   }
 }
 
