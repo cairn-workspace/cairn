@@ -1,4 +1,4 @@
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { isInlineAttachment, isInlineImageAttachment, servedAttachmentMime } from '@cairn/shared';
 import { type Context, Hono } from 'hono';
@@ -9,13 +9,8 @@ import { HttpError } from '../lib/errors.js';
 import {
   grantUpload as grantAttachmentUpload,
   readAttachment,
-  requireAttachmentRow,
   uploadFile as uploadAttachmentFile,
 } from '../services/conversations/attachments.js';
-import {
-  buildDocumentPreview,
-  DocumentPreviewError,
-} from '../services/conversations/document-preview.js';
 import {
   normalizePreviewWidth,
   readOrCreateImagePreview,
@@ -186,39 +181,5 @@ export function createUploadRoutes(ctx: AppContext) {
       );
       return c.json(out, 201);
     })
-    .get('/api/attachments/:id', serveAttachment)
-    .get('/api/attachments/:id/document-preview', (c) => {
-      const { row, absPath } = readAttachment(
-        {
-          db: ctx.db,
-          secretBox: ctx.secretBox,
-          attachmentsDir: ctx.attachmentsDir,
-          userId: ctx.user.id,
-          teamId: ctx.team.id,
-        },
-        c.req.param('id'),
-      );
-      try {
-        return c.json(buildDocumentPreview({ name: row.fileName, buffer: readFileSync(absPath) }));
-      } catch (error) {
-        if (error instanceof DocumentPreviewError)
-          throw new HttpError(error.statusCode, error.message);
-        throw error;
-      }
-    })
-    .get('/api/attachments/:id/thumbnail', async (c) => {
-      const row = requireAttachmentRow(ctx.db, ctx.team.id, c.req.param('id'));
-      const image = (await ctx.pageThumbnails?.thumbnail(row)) ?? null;
-      if (image === null) throw new HttpError(404, 'no thumbnail for this attachment');
-      return new Response(new Uint8Array(image), {
-        status: 200,
-        headers: {
-          'content-type': 'image/jpeg',
-          'content-length': String(image.length),
-          'cache-control': 'private, max-age=86400',
-          'x-content-type-options': 'nosniff',
-          'content-security-policy': "sandbox; default-src 'none'",
-        },
-      });
-    });
+    .get('/api/attachments/:id', serveAttachment);
 }

@@ -18,16 +18,16 @@ describe('progressive host account discovery', () => {
     const home = mkdtempSync(join(tmpdir(), 'cairn-progressive-probe-'));
     tempDirs.push(home);
     const unavailable: RunnerAccountRuntime = { installation: async () => ({ kind: 'not_found' }) };
-    const fastClaude: RunnerAccountRuntime = {
+    const fastCodebuddy: RunnerAccountRuntime = {
       installation: async () => ({
         kind: 'available',
         via: 'executable',
-        command: '/usr/local/bin/claude',
+        command: '/usr/local/bin/codebuddy',
         version: '2.1.0',
       }),
       authStatus: async () => ({ kind: 'logged_in', source: 'mock', account: { email: 'a@b.c' } }),
     };
-    const slowAntigravity: RunnerAccountRuntime = {
+    const slowCursor: RunnerAccountRuntime = {
       installation: async () => {
         await new Promise((resolve) => setTimeout(resolve, 600));
         return { kind: 'not_found' };
@@ -39,17 +39,19 @@ describe('progressive host account discovery', () => {
       probeTimeoutMs: 5_000,
       usageProbeTimeoutMs: 10_000,
       runtimes: {
-        claude: fastClaude,
+        claude: unavailable,
         codex: unavailable,
         devin: unavailable,
         opencode: unavailable,
-        antigravity: slowAntigravity,
+        antigravity: unavailable,
+        codebuddy: fastCodebuddy,
+        cursor: slowCursor,
       },
     });
 
     let notifiedEarly = false;
     manager.watch(() => {
-      if (manager.cachedSnapshot().claude?.detected?.identity === 'a@b.c') {
+      if (manager.cachedSnapshot().codebuddy?.detected?.identity === 'a@b.c') {
         notifiedEarly = true;
       }
     });
@@ -57,7 +59,7 @@ describe('progressive host account discovery', () => {
     const fullPromise = manager.snapshot();
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(notifiedEarly).toBe(true);
-    expect(manager.cachedSnapshot().claude?.detected?.identity).toBe('a@b.c');
+    expect(manager.cachedSnapshot().codebuddy?.detected?.identity).toBe('a@b.c');
     await fullPromise;
   });
 

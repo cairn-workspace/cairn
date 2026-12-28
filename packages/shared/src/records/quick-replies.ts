@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { IRREVERSIBLE_ACTION } from '../chinese-detection-patterns.js';
+import { IRREVERSIBLE_ACTION, stripNegatedActions } from '../chinese-detection-patterns.js';
 import { TOOL_NAMES } from '../protocol/tool-names.js';
 import { SKILL_INJECTION_CHECK_KIND } from '../skill-injection-check.js';
 import { isChiefReplyId, isChiefStepReplyId } from './chief-reply-ids.js';
@@ -7,7 +7,13 @@ import {
   ASK_USER_QUESTION_KIND,
   CHIEF_DIGEST_KIND,
   CHIEF_MODEL_FALLBACK_KIND,
+  CHIEF_MODEL_RESTORED_KIND,
+  CHIEF_TURN_MACHINE_KIND,
+  COMPACTION_ROW_KIND,
+  OAR_QUOTA_WAIT_KIND,
   REPORT_ACK_KIND,
+  THREAD_MESSAGE_KIND,
+  THREAD_REPORT_KIND,
 } from './message.js';
 
 export const QUICK_REPLIES_KIND = 'quick_replies';
@@ -37,9 +43,25 @@ const SLOT_PAIRS =
 const NUMERIC_TAG = /^.[v]?\d[\d.]*.$/i;
 const BARE_X_SLOT = /(?<![\p{L}\p{N}_])x{3,}(?![\p{L}\p{N}_])/iu;
 
+const INLINE_CODE_SPAN = /`[^`\n]+`/g;
+const NON_DESTRUCTIVE_COVERAGE_ZH = /(?:测试|用例|单测|逻辑|检查|规则|方案|范围|全)覆盖/g;
+const INVESTIGATIVE_ZH =
+  /(?:看看|看下|查看|查一下|检查|排查|分析|解释|说明|列出|了解)(?:一下|下)?(?:为什么|为何|怎么|是不是|是否|哪|谁|.*?(?:原因|冲突|记录|历史|问题))[^，。；,.!?]*/g;
+const INVESTIGATIVE_EN =
+  /\b(?:check|inspect|explain|list|show|view|find|diagnose|investigate|see|review)\b(?:\s+(?:why|how|what|whether|the|this|that|recent|latest|any))?[^,.;!?]*/gi;
+
 function hasFillInSlot(text: string): boolean {
-  if (BARE_X_SLOT.test(text)) return true;
-  return (text.match(SLOT_PAIRS) ?? []).some((slot) => !NUMERIC_TAG.test(slot));
+  const unquoted = text.replace(INLINE_CODE_SPAN, ' ');
+  if (BARE_X_SLOT.test(unquoted)) return true;
+  return (unquoted.match(SLOT_PAIRS) ?? []).some((slot) => !NUMERIC_TAG.test(slot));
+}
+
+function isIrreversibleReply(text: string): boolean {
+  const effective = stripNegatedActions(text)
+    .replace(NON_DESTRUCTIVE_COVERAGE_ZH, ' ')
+    .replace(INVESTIGATIVE_ZH, ' ')
+    .replace(INVESTIGATIVE_EN, ' ');
+  return IRREVERSIBLE_ACTION.test(effective);
 }
 
 export type QuickRepliesSanitized =
@@ -59,16 +81,18 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
     if (typeof item !== 'string') {
       return { ok: false, problem: `replies[${index}] is not a string` };
     }
-    const text = item
+    const preCode = item
       .replace(/\p{Cc}+/gu, ' ')
       .replace(/^\s*(?:[-*+]|\d+[.)]|#{1,6}|>)\s+/, '')
-      .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+      .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1');
+    if (hasFillInSlot(preCode)) continue;
+    const text = preCode
       .replace(/`+/g, '')
       .replace(/(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1/g, '$2')
       .replace(/(^|[^\p{L}\p{N}_*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\p{L}\p{N}_*])/gu, '$1$2')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!/[\p{L}\p{N}]/u.test(text) || hasFillInSlot(text)) continue;
+    if (!/[\p{L}\p{N}]/u.test(text)) continue;
     const length = [...text].length;
     if (length > QUICK_REPLY_MAX_CHARS) {
       return {
@@ -77,7 +101,7 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
       };
     }
     const key = text.toLocaleLowerCase();
-    if (seen.has(key) || IRREVERSIBLE_ACTION.test(text)) continue;
+    if (seen.has(key) || isIrreversibleReply(text)) continue;
     seen.add(key);
     replies.push(text);
   }
@@ -132,7 +156,13 @@ function hasReplyText(content: unknown): boolean {
 const SILENT_SYSTEM_KINDS = new Set<unknown>([
   SKILL_INJECTION_CHECK_KIND,
   CHIEF_DIGEST_KIND,
+  CHIEF_MODEL_RESTORED_KIND,
+  CHIEF_TURN_MACHINE_KIND,
+  COMPACTION_ROW_KIND,
+  OAR_QUOTA_WAIT_KIND,
   REPORT_ACK_KIND,
+  THREAD_MESSAGE_KIND,
+  THREAD_REPORT_KIND,
 ]);
 
 function isSilentSystemRow(row: QuickRepliesRow): boolean {
@@ -159,7 +189,6 @@ export function liveQuickReplies(
   rows: readonly QuickRepliesRow[],
   state: { running: boolean; runningStepId?: string | null },
 ): string[] {
-  if (rows.some(isPendingQuestion)) return [];
   const at = rows.findLastIndex(
     (row) =>
       row.role === 'system' &&
@@ -175,6 +204,7 @@ export function liveQuickReplies(
   if (after.some((row) => isLaterTurnReply(row, content.data.stepId))) return [];
   const turnStart = rows.slice(0, at).findLastIndex((row) => row.role === 'user');
   const turnRows = rows.slice(turnStart + 1);
+  if (turnRows.some(isPendingQuestion)) return [];
   const answered = turnRows.some((row) => row.role === 'assistant' && hasReplyText(row.content));
   return answered ? content.data.replies : [];
 }

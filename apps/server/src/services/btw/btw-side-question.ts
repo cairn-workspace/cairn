@@ -3,8 +3,6 @@ import {
   extractTextBlocks,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
-  redactSecrets,
-  type StreamRecord,
 } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -19,6 +17,19 @@ import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { createLightweightModels } from '../providers/lightweight-model.js';
 import { requireTeamTodo } from '../tasks/tool-guards.js';
+import {
+  type BtwContextWindow,
+  type BtwDeltaCallback,
+  type BtwHistoryTurn,
+  emitAnswerChunks,
+  formatIsolatedPrompt,
+  formatNativeQuestionWithHistory,
+  sanitizeBtwHistory,
+  transcriptSnapshotFromMessageRows,
+  transcriptSnapshotFromOarRecords,
+} from './btw-format.js';
+
+export type { BtwContextWindow, BtwDeltaCallback, BtwHistoryTurn } from './btw-format.js';
 
 export interface BtwServiceContext {
   readonly db: Db;
@@ -44,6 +55,8 @@ export interface BtwUsage {
 export interface BtwIsolatedAnswerRequest {
   readonly question: string;
   readonly transcript: string;
+  readonly history?: readonly BtwHistoryTurn[];
+  readonly onDelta?: BtwDeltaCallback;
   readonly model?: string;
   readonly toolsDisabled: true;
   readonly systemPrompt: string;
@@ -60,6 +73,13 @@ export type BtwIsolatedAnswerFn = (
   request: BtwIsolatedAnswerRequest,
 ) => Promise<BtwIsolatedAnswerResult>;
 
+export interface BtwSideQuestionInput {
+  readonly question: string;
+  readonly model?: string;
+  readonly history?: readonly BtwHistoryTurn[];
+  readonly onDelta?: BtwDeltaCallback;
+}
+
 export interface BtwSideQuestionResponse {
   readonly ok: boolean;
   readonly question: string;
@@ -69,80 +89,13 @@ export interface BtwSideQuestionResponse {
   readonly cacheSafe: true;
   readonly toolsDisabled: true;
   readonly persisted: false;
+  readonly contextTruncated?: boolean;
+  readonly contextWindow?: BtwContextWindow;
   readonly runtime?: string;
   readonly usage?: BtwUsage;
 }
 
-const MAX_TRANSCRIPT_TURNS = 24;
-const MAX_TRANSCRIPT_CHARS = 24_000;
 const ISOLATED_BTW_TIMEOUT_MS = 25_000;
-
-function payloadText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.map(payloadText).join('');
-  if (value !== null && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    for (const key of ['text', 'content', 'message']) {
-      const text = payloadText(record[key]);
-      if (text !== '') return text;
-    }
-  }
-  return '';
-}
-
-function sanitizeTranscriptChunk(raw: unknown): string {
-  const text = payloadText(raw).trim();
-  if (text === '') return '';
-  return String(redactSecrets(text).value ?? '').trim();
-}
-
-function formatTranscriptLines(entries: ReadonlyArray<{ role: string; text: string }>): string {
-  const recent = entries.slice(-MAX_TRANSCRIPT_TURNS);
-  const lines: string[] = [];
-  let budget = MAX_TRANSCRIPT_CHARS;
-  for (let i = recent.length - 1; i >= 0; i -= 1) {
-    const entry = recent[i];
-    if (!entry) continue;
-    const line = `${entry.role}: ${entry.text}`;
-    if (line.length > budget) {
-      if (lines.length === 0) {
-        lines.unshift(line.slice(0, Math.max(0, budget)));
-      }
-      break;
-    }
-    lines.unshift(line);
-    budget -= line.length + 1;
-  }
-  return lines.join('\n');
-}
-
-function transcriptFromOarRecords(records: readonly StreamRecord[]): string {
-  const entries: Array<{ role: string; text: string }> = [];
-  for (const record of records) {
-    if (record.kind !== 'user' && record.kind !== 'assistant') continue;
-    const text = sanitizeTranscriptChunk(record.payload);
-    if (text === '') continue;
-    entries.push({ role: record.kind === 'user' ? 'User' : 'Assistant', text });
-  }
-  return formatTranscriptLines(entries);
-}
-
-function transcriptFromMessageRows(
-  rows: ReadonlyArray<{ role: string; content: unknown }>,
-  header?: string,
-): string {
-  const entries: Array<{ role: string; text: string }> = [];
-  if (header && header.trim() !== '') {
-    entries.push({ role: 'Task', text: String(redactSecrets(header.trim()).value ?? '') });
-  }
-  for (const row of rows) {
-    if (row.role !== 'user' && row.role !== 'assistant') continue;
-    const text = sanitizeTranscriptChunk(row.content);
-    if (text === '') continue;
-    entries.push({ role: row.role === 'user' ? 'User' : 'Assistant', text });
-  }
-  return formatTranscriptLines(entries);
-}
 
 function runtimeSupportsNativeSideQuestion(runtimeId: string | null | undefined): boolean {
   if (!runtimeId || runtimeId === 'acp') return false;
@@ -202,14 +155,27 @@ async function runIsolatedZeroToolAnswer(
   input: {
     readonly question: string;
     readonly transcript: string;
+    readonly history: readonly BtwHistoryTurn[];
+    readonly onDelta?: BtwDeltaCallback;
     readonly model?: string;
     readonly projectId?: string | null;
     readonly threadId?: string | null;
   },
 ): Promise<{ ok: true; answer: string; usage?: BtwUsage } | { ok: false; error: string }> {
+  let emittedDelta = false;
+  const wrappedOnDelta: BtwDeltaCallback | undefined = input.onDelta
+    ? (delta) => {
+        if (delta !== '') {
+          emittedDelta = true;
+          input.onDelta?.(delta);
+        }
+      }
+    : undefined;
   const request: BtwIsolatedAnswerRequest = {
     question: input.question,
     transcript: input.transcript,
+    ...(input.history.length > 0 ? { history: input.history } : {}),
+    ...(wrappedOnDelta !== undefined ? { onDelta: wrappedOnDelta } : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     toolsDisabled: true,
     systemPrompt: ISOLATED_BTW_SYSTEM_PROMPT,
@@ -223,6 +189,7 @@ async function runIsolatedZeroToolAnswer(
       const answer = res.answer.trim();
       if (answer === '')
         return { ok: false, error: 'isolated side question returned empty answer' };
+      if (!emittedDelta) emitAnswerChunks(answer, input.onDelta);
       return {
         ok: true,
         answer,
@@ -255,10 +222,7 @@ async function runIsolatedZeroToolAnswer(
     if (resolvedModel === undefined) {
       return { ok: false, error: `isolated model ${route.provider}/${route.modelId} unavailable` };
     }
-    const promptText =
-      input.transcript.trim() === ''
-        ? `Side question:\n${input.question}`
-        : `Conversation snapshot (read-only):\n${input.transcript}\n\nSide question:\n${input.question}`;
+    const promptText = formatIsolatedPrompt(input.transcript, input.history, input.question);
     const reply = await lightweight.models.completeSimple(
       resolvedModel,
       {
@@ -277,6 +241,7 @@ async function runIsolatedZeroToolAnswer(
     if (answer === '') {
       return { ok: false, error: 'isolated side question returned empty answer' };
     }
+    emitAnswerChunks(answer, input.onDelta);
     const usage = parseUsage(reply.usage);
     return {
       ok: true,
@@ -300,11 +265,12 @@ export type DispatchWorkerControlFn = (
 export async function askOarSessionBtw(
   ctx: BtwServiceContext,
   sessionId: string,
-  input: { readonly question: string; readonly model?: string },
+  input: BtwSideQuestionInput,
   dispatchControl?: DispatchWorkerControlFn,
 ): Promise<BtwSideQuestionResponse> {
   const row = ctx.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+  const history = sanitizeBtwHistory(input.history);
 
   const canTryNative =
     dispatchControl !== undefined &&
@@ -321,7 +287,7 @@ export async function askOarSessionBtw(
         sessionId,
         {
           action: 'sideQuestion',
-          question: input.question,
+          question: formatNativeQuestionWithHistory(input.question, history),
           ...(input.model !== undefined ? { model: input.model } : {}),
         },
         45_000,
@@ -330,6 +296,7 @@ export async function askOarSessionBtw(
         | { kind?: string; answer?: string; usage?: unknown }
         | undefined;
       if (controlRes.ok && inner?.kind === 'ok' && typeof inner.answer === 'string') {
+        emitAnswerChunks(inner.answer, input.onDelta);
         const usage = parseUsage(inner.usage);
         return {
           ok: true,
@@ -339,64 +306,70 @@ export async function askOarSessionBtw(
           cacheSafe: true,
           toolsDisabled: true,
           persisted: false,
+          contextTruncated: false,
           runtime: row.runtime,
           ...(usage !== undefined ? { usage } : {}),
         };
       }
-    } catch {
-      // Fall through to cache-safe isolated read-only call without touching main transcript.
-    }
+    } catch {}
   }
 
-  const transcript = transcriptFromOarRecords(ctx.store.readAll(sessionId));
+  const snapshot = transcriptSnapshotFromOarRecords(ctx.store.readAll(sessionId));
   const fallback = await runIsolatedZeroToolAnswer(ctx, {
     question: input.question,
-    transcript,
+    transcript: snapshot.text,
+    history,
+    ...(input.onDelta !== undefined ? { onDelta: input.onDelta } : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     projectId: row.projectId,
     threadId: row.parentChiefThreadId,
   });
-  if (fallback.ok) {
-    return {
-      ok: true,
-      question: input.question,
-      answer: fallback.answer,
-      mode: 'isolated_read_only',
-      cacheSafe: true,
-      toolsDisabled: true,
-      persisted: false,
-      runtime: row.runtime,
-      ...(fallback.usage !== undefined ? { usage: fallback.usage } : {}),
-    };
-  }
-  return {
-    ok: false,
-    question: input.question,
-    error: fallback.error,
-    mode: 'isolated_read_only',
-    cacheSafe: true,
-    toolsDisabled: true,
-    persisted: false,
-    runtime: row.runtime,
-  };
+  return fallback.ok
+    ? {
+        ok: true,
+        question: input.question,
+        answer: fallback.answer,
+        mode: 'isolated_read_only',
+        cacheSafe: true,
+        toolsDisabled: true,
+        persisted: false,
+        contextTruncated: snapshot.truncated,
+        contextWindow: snapshot.window,
+        runtime: row.runtime,
+        ...(fallback.usage !== undefined ? { usage: fallback.usage } : {}),
+      }
+    : {
+        ok: false,
+        question: input.question,
+        error: fallback.error,
+        mode: 'isolated_read_only',
+        cacheSafe: true,
+        toolsDisabled: true,
+        persisted: false,
+        contextTruncated: snapshot.truncated,
+        contextWindow: snapshot.window,
+        runtime: row.runtime,
+      };
 }
 
 export async function askChiefThreadBtw(
   ctx: BtwServiceContext,
   teamId: string,
   threadId: string,
-  input: { readonly question: string; readonly model?: string },
+  input: BtwSideQuestionInput,
 ): Promise<BtwSideQuestionResponse> {
   const row = ctx.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   if (row === undefined || row.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
+  const history = sanitizeBtwHistory(input.history);
 
   if (ctx.oarCoordinatorSupervisor?.hasSession(threadId)) {
     const native = await ctx.oarCoordinatorSupervisor.askSideQuestion(
       threadId,
-      input.question,
+      formatNativeQuestionWithHistory(input.question, history),
       input.model,
     );
     if (native.kind === 'ok') {
+      emitAnswerChunks(native.answer, input.onDelta);
       const usage = parseUsage(native.usage);
       return {
         ok: true,
@@ -406,6 +379,7 @@ export async function askChiefThreadBtw(
         cacheSafe: true,
         toolsDisabled: true,
         persisted: false,
+        contextTruncated: false,
         ...(usage !== undefined ? { usage } : {}),
       };
     }
@@ -417,41 +391,46 @@ export async function askChiefThreadBtw(
     .where(eq(chiefMessage.threadId, threadId))
     .orderBy(asc(chiefMessage.createdAt))
     .all();
-  const transcript = transcriptFromMessageRows(rows);
+  const snapshot = transcriptSnapshotFromMessageRows(rows);
   const fallback = await runIsolatedZeroToolAnswer(ctx, {
     question: input.question,
-    transcript,
+    transcript: snapshot.text,
+    history,
+    ...(input.onDelta !== undefined ? { onDelta: input.onDelta } : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     projectId: row.projectId,
     threadId,
   });
-  if (fallback.ok) {
-    return {
-      ok: true,
-      question: input.question,
-      answer: fallback.answer,
-      mode: 'isolated_read_only',
-      cacheSafe: true,
-      toolsDisabled: true,
-      persisted: false,
-      ...(fallback.usage !== undefined ? { usage: fallback.usage } : {}),
-    };
-  }
-  return {
-    ok: false,
-    question: input.question,
-    error: fallback.error,
-    mode: 'isolated_read_only',
-    cacheSafe: true,
-    toolsDisabled: true,
-    persisted: false,
-  };
+  return fallback.ok
+    ? {
+        ok: true,
+        question: input.question,
+        answer: fallback.answer,
+        mode: 'isolated_read_only',
+        cacheSafe: true,
+        toolsDisabled: true,
+        persisted: false,
+        contextTruncated: snapshot.truncated,
+        contextWindow: snapshot.window,
+        ...(fallback.usage !== undefined ? { usage: fallback.usage } : {}),
+      }
+    : {
+        ok: false,
+        question: input.question,
+        error: fallback.error,
+        mode: 'isolated_read_only',
+        cacheSafe: true,
+        toolsDisabled: true,
+        persisted: false,
+        contextTruncated: snapshot.truncated,
+        contextWindow: snapshot.window,
+      };
 }
 
 export async function askTodoBtw(
   ctx: BtwServiceContext,
   todoId: string,
-  input: { readonly question: string; readonly model?: string },
+  input: BtwSideQuestionInput,
   dispatchControl?: DispatchWorkerControlFn,
 ): Promise<BtwSideQuestionResponse> {
   const row = requireTeamTodo(ctx.db, todoId, ctx.team.id);
@@ -466,6 +445,7 @@ export async function askTodoBtw(
     }
   }
 
+  const history = sanitizeBtwHistory(input.history);
   const rows = row.latestBuildId
     ? ctx.db
         .select({ role: messageTable.role, content: messageTable.content })
@@ -475,32 +455,37 @@ export async function askTodoBtw(
         .all()
     : [];
   const header = [row.title, row.spec].filter((part) => part && part.trim() !== '').join(' — ');
-  const transcript = transcriptFromMessageRows(rows, header);
+  const snapshot = transcriptSnapshotFromMessageRows(rows, header);
   const fallback = await runIsolatedZeroToolAnswer(ctx, {
     question: input.question,
-    transcript,
+    transcript: snapshot.text,
+    history,
+    ...(input.onDelta !== undefined ? { onDelta: input.onDelta } : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     projectId: row.projectId,
   });
-  if (fallback.ok) {
-    return {
-      ok: true,
-      question: input.question,
-      answer: fallback.answer,
-      mode: 'isolated_read_only',
-      cacheSafe: true,
-      toolsDisabled: true,
-      persisted: false,
-      ...(fallback.usage !== undefined ? { usage: fallback.usage } : {}),
-    };
-  }
-  return {
-    ok: false,
-    question: input.question,
-    error: fallback.error,
-    mode: 'isolated_read_only',
-    cacheSafe: true,
-    toolsDisabled: true,
-    persisted: false,
-  };
+  return fallback.ok
+    ? {
+        ok: true,
+        question: input.question,
+        answer: fallback.answer,
+        mode: 'isolated_read_only',
+        cacheSafe: true,
+        toolsDisabled: true,
+        persisted: false,
+        contextTruncated: snapshot.truncated,
+        contextWindow: snapshot.window,
+        ...(fallback.usage !== undefined ? { usage: fallback.usage } : {}),
+      }
+    : {
+        ok: false,
+        question: input.question,
+        error: fallback.error,
+        mode: 'isolated_read_only',
+        cacheSafe: true,
+        toolsDisabled: true,
+        persisted: false,
+        contextTruncated: snapshot.truncated,
+        contextWindow: snapshot.window,
+      };
 }

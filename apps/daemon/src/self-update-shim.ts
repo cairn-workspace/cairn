@@ -224,6 +224,7 @@ export async function runBootstrapShim(opts: {
           env: {
             ...opts.env,
             [ENV_VARS.home]: opts.cairnHome,
+            [ENV_VARS.parentPid]: String(process.pid),
             [BOOTSTRAP_ENV.role]: BOOTSTRAP_SUPERVISOR_ROLE,
             [BOOTSTRAP_ENV.attempt]: attemptId,
             [BOOTSTRAP_ENV.id]: choice.id,
@@ -237,9 +238,13 @@ export async function runBootstrapShim(opts: {
           const gap = tickAt - lastTickAt;
           lastTickAt = tickAt;
           if (gap <= WATCH_STALL_MS) observedMs += gap;
-          if (timedOut || bootstrapConfirmedFor(opts.cairnHome, attemptId)) return;
+          if (timedOut || bootstrapConfirmedFor(opts.cairnHome, attemptId)) {
+            clearInterval(watchTimer);
+            return;
+          }
           if (observedMs >= deadlineMs) {
             timedOut = true;
+            clearInterval(watchTimer);
             child.kill('SIGTERM');
             setTimeout(() => child.kill('SIGKILL'), graceMs).unref?.();
           }

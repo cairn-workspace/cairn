@@ -6,7 +6,7 @@ import type {
   UserRecord,
 } from '@cairn/shared';
 import { AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS, isChiefSideThreadId } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, project, schedule, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
@@ -173,6 +173,7 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
     .select()
     .from(schedule)
     .where(and(eq(schedule.teamId, teamId), outsideArchivedProject(deps.db, schedule.projectId)))
+    .orderBy(desc(schedule.lastRunAt), desc(schedule.createdAt), asc(schedule.id))
     .all();
   if (rows.length === 0) return [];
 

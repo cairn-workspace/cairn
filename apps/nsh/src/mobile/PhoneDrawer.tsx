@@ -2,14 +2,12 @@ import { colorScheme, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { barTop, footRoom } from "../lib/phone";
-import { withLatinSpaces } from "../lib/task-standing";
 import {
-  activeTaskTodo,
-  activeTodos,
   activeView,
   bootstrapData,
   closePhoneDrawer,
   connectionState,
+  coordinatorTodos,
   createProjectOpen,
   currentMachine,
   DEFAULT_PROJECT_GROUP,
@@ -20,7 +18,7 @@ import {
   selectView,
   sessionsSheetOpen,
   tasksBySection,
-  todosForProject,
+  sidebarTodosForProject,
   toggleGroupFold,
 } from "../store/app-store";
 import { AccountFace } from "../ui/account-face";
@@ -29,6 +27,7 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { CairnMark, Icon, machineIconName, ProjectMark } from "../ui/icons";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
+import { SidebarTaskTree } from "../components/SidebarTaskTree";
 import { openTask } from "../ui/task-menu";
 
 const HIT_PX = 44;
@@ -39,7 +38,6 @@ export function PhoneDrawer(props: { width: number }) {
   const userName = () => user()?.displayName ?? user()?.name ?? user()?.email ?? "Cairn";
   const userEmail = () => user()?.email ?? "";
   const isCoord = () => activeView().kind === "coordinator";
-  const coordinatorTodos = () => activeTodos().filter((item) => !item.projectId);
   const groups = () => groupedProjects().filter((group) => group.projects.length > 0);
   const waitingProjectIds = () =>
     new Set(
@@ -156,32 +154,13 @@ export function PhoneDrawer(props: { width: number }) {
               <StatusDot tone="error" size={6} />
             </If>
           </Button>
-          <If when={coordinatorTodos().length > 0}>
-            <View class="gap-0.5 pl-4">
-              <Each of={coordinatorTodos()} key={(w) => w.id}>
-                {(w) => {
-                  const selected = () => activeTaskTodo()?.id === w().id;
-                  return (
-                    <Button
-                      testID={`phone-drawer-worker-${w().id}`}
-                      accessibilityLabel={w().title}
-                      onPress={() => openCoordinatorTask(w())}
-                      class={`min-h-[44px] flex-row items-center gap-2 rounded-[12px] px-3 ${
-                        selected() ? FILL.selected : FILL.idle
-                      }`}
-                    >
-                      <Text
-                        class="min-w-0 flex-1 text-[14px]"
-                        style={{ color: secondaryInk(), numberOfLines: 1 }}
-                      >
-                        {withLatinSpaces(w().title)}
-                      </Text>
-                    </Button>
-                  );
-                }}
-              </Each>
-            </View>
-          </If>
+          <SidebarTaskTree
+            scopeKey="coordinator"
+            todos={coordinatorTodos()}
+            variant="mobile"
+            secondaryInk={secondaryInk()}
+            onSelectTask={openCoordinatorTask}
+          />
         </View>
 
         <Each of={groups()} key={(g) => g.name}>
@@ -220,39 +199,49 @@ export function PhoneDrawer(props: { width: number }) {
                 <If when={!folded()}>
                   <Each of={group().projects} key={(p) => p.id}>
                     {(project) => {
-                      const count = () => todosForProject(project().id).length;
+                      const projectTodos = () => sidebarTodosForProject(project().id);
+                      const count = () => projectTodos().length;
                       const isSelected = () => {
                         const v = activeView();
                         return v.kind === "project" && v.projectId === project().id;
                       };
                       return (
-                        <Button
-                          testID={`phone-drawer-project-${project().id}`}
-                          accessibilityLabel={project().name}
-                          onPress={() => openProject(project().id)}
-                          class={`min-h-[44px] flex-row items-center gap-2.5 rounded-[12px] pl-4 pr-3 ${
-                            isSelected() ? FILL.selected : "active:bg-foreground/[0.06]"
-                          }`}
-                        >
-                          <ProjectMark project={project()} size={16} tone="muted" />
-                          <Text
-                            class="min-w-0 flex-1 text-[15px]"
-                            style={{ color: primaryInk(), numberOfLines: 1 }}
+                        <View class="gap-0.5">
+                          <Button
+                            testID={`phone-drawer-project-${project().id}`}
+                            accessibilityLabel={project().name}
+                            onPress={() => openProject(project().id)}
+                            class={`min-h-[44px] flex-row items-center gap-2.5 rounded-[12px] pl-4 pr-3 ${
+                              isSelected() ? FILL.selected : "active:bg-foreground/[0.06]"
+                            }`}
                           >
-                            {project().name}
-                          </Text>
-                          <If when={waitingProjectIds().has(project().id)}>
-                            <StatusDot tone="waiting" size={6} />
-                          </If>
-                          <If when={count() > 0}>
+                            <ProjectMark project={project()} size={16} tone="muted" />
                             <Text
-                              class="text-[12px] font-medium tabular-nums"
-                              style={{ color: secondaryInk(), numberOfLines: 1 }}
+                              class="min-w-0 flex-1 text-[15px]"
+                              style={{ color: primaryInk(), numberOfLines: 1 }}
                             >
-                              {count()}
+                              {project().name}
                             </Text>
-                          </If>
-                        </Button>
+                            <If when={waitingProjectIds().has(project().id)}>
+                              <StatusDot tone="waiting" size={6} />
+                            </If>
+                            <If when={count() > 0}>
+                              <Text
+                                class="text-[12px] font-medium tabular-nums"
+                                style={{ color: secondaryInk(), numberOfLines: 1 }}
+                              >
+                                {count()}
+                              </Text>
+                            </If>
+                          </Button>
+                          <SidebarTaskTree
+                            scopeKey={project().id}
+                            todos={projectTodos()}
+                            variant="mobile"
+                            secondaryInk={secondaryInk()}
+                            onSelectTask={openCoordinatorTask}
+                          />
+                        </View>
                       );
                     }}
                   </Each>

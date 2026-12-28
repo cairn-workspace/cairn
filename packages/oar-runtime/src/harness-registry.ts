@@ -7,14 +7,12 @@ import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { readCodebuddyAccountUsage } from './codebuddy-usage.js';
 import {
   antigravityRuntime,
-  bottegaRuntime,
   bubRuntime,
   claudeRuntime,
   codebuddyRuntime,
   codexRuntime,
   createPiRuntime,
   cursorRuntime,
-  cybionRuntime,
   devinRuntime,
   dimRuntime,
   dshRuntime,
@@ -23,7 +21,6 @@ import {
   grokRuntime,
   kimiRuntime,
   minimaxCodeRuntime,
-  morphRuntime,
   museRuntime,
   oiRuntime,
   opencodeRuntime,
@@ -40,7 +37,6 @@ export const OAR_CREDENTIAL_STORE_PATCHES: Readonly<
   Partial<Record<StaticHarnessRuntime, readonly CredentialStore[]>>
 > = Object.freeze({
   antigravity: Object.freeze([
-    Object.freeze({ kind: 'keychain' as const }),
     Object.freeze({
       kind: 'file' as const,
       directoryEnv: 'GEMINI_HOME',
@@ -74,13 +70,11 @@ const codebuddyWithUsageRuntime: Runtime = {
 
 const STATIC_HARNESS_RUNTIMES: Readonly<Record<StaticHarnessRuntime, Runtime>> = Object.freeze({
   antigravity: antigravityPerAccountRuntime,
-  bottega: bottegaRuntime,
   bub: bubRuntime,
   claude: claudeRuntime,
   codebuddy: codebuddyWithUsageRuntime,
   codex: codexRuntime,
   cursor: cursorRuntime,
-  cybion: cybionRuntime,
   devin: devinRuntime,
   dim: dimRuntime,
   dsh: dshRuntime,
@@ -89,7 +83,6 @@ const STATIC_HARNESS_RUNTIMES: Readonly<Record<StaticHarnessRuntime, Runtime>> =
   grok: grokRuntime,
   kimi: kimiRuntime,
   'minimax-code': minimaxCodeRuntime,
-  morph: morphRuntime,
   muse: museRuntime,
   oi: oiRuntime,
   opencode: opencodeRuntime,

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { zstdCompressSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanOutsideUsage, usageProjectName } from '../src/usage/outside-usage.js';
 
@@ -20,6 +21,34 @@ function put(path: string, lines: unknown[]): void {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n'));
 }
+
+function putZst(path: string, lines: unknown[]): void {
+  const file = join(home, path);
+  mkdirSync(dirname(file), { recursive: true });
+  const body = Buffer.from(lines.map((line) => JSON.stringify(line)).join('\n'), 'utf8');
+  writeFileSync(file, zstdCompressSync(body));
+}
+
+const codexRecord = (
+  responseId: string,
+  input: number,
+  cached: number,
+  output: number,
+  model?: string,
+  timestamp = ISO,
+) => ({
+  timestamp,
+  type: 'token_usage_record',
+  payload: {
+    response_id: responseId,
+    ...(model !== undefined ? { model } : {}),
+    usage: {
+      input_tokens: input,
+      cached_input_tokens: cached,
+      output_tokens: output,
+    },
+  },
+});
 
 const claude = (id: string, output: number, cwd: string, timestamp = ISO) => ({
   cwd: join(home, cwd),
@@ -175,4 +204,86 @@ test('a folder inside a repository or its linked checkout is named after the rep
   expect(usageProjectName(join(home, 'code/site/apps/web'), home)).toBe('site');
   expect(usageProjectName(join(home, 'trees/fix-header/src'), home)).toBe('site');
   expect(usageProjectName('', home)).toBe('');
+});
+
+test('Claude keeps the fullest snapshot per message id even when a smaller snapshot is read later across files', async () => {
+  put('.claude/projects/p/a-main.jsonl', [
+    claude('m-cross', 1829, 'code/app', new Date(AT + 5_000).toISOString()),
+    claude('m-tie', 40, 'code/app', new Date(AT + 1_000).toISOString()),
+  ]);
+  put('.claude/projects/p/subagents/z-early.jsonl', [
+    claude('m-cross', 2, 'code/app', new Date(AT + 1_000).toISOString()),
+    claude('m-tie', 40, 'code/app', new Date(AT + 10_000).toISOString()),
+  ]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(rows).toEqual([
+    {
+      tool: 'claude',
+      date: '2026-12-19',
+      model: 'claude-opus-5-5',
+      project: 'app',
+      input: 20,
+      output: 1869,
+      cacheRead: 14,
+      cacheWrite: 6,
+    },
+  ]);
+});
+
+test('Codex decompresses .jsonl.zst rollouts in sessions and archived_sessions with token_count fallback', async () => {
+  putZst('.codex/sessions/2026/rollout-a.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codex(200, 180, 100, 20),
+  ]);
+  putZst('.codex/archived_sessions/2026/rollout-b.jsonl.zst', [
+    { type: 'turn_context', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codex(350, 120, 20, 30),
+  ]);
+  putZst('.codex/sessions/2026/rollout-empty.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+  ]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(rows).toEqual([
+    {
+      tool: 'codex',
+      date: '2026-12-19',
+      model: 'gpt-6.3-astra',
+      project: 'app',
+      input: 180,
+      output: 50,
+      cacheRead: 120,
+      cacheWrite: 0,
+    },
+  ]);
+});
+
+test('Codex picks token_usage_record over coexisting token_count and dedupes response_id across files', async () => {
+  putZst('.codex/sessions/2026/both.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codexRecord('resp-1', 500, 300, 80, 'gpt-6.3-astra'),
+    codex(580, 500, 300, 80),
+    codexRecord('resp-2', 200, 50, 25),
+    codex(805, 200, 50, 25),
+  ]);
+  putZst('.codex/archived_sessions/2026/both-copy.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codexRecord('resp-1', 500, 300, 10, 'gpt-6.3-astra'),
+    codex(510, 500, 300, 10),
+  ]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(rows).toEqual([
+    {
+      tool: 'codex',
+      date: '2026-12-19',
+      model: 'gpt-6.3-astra',
+      project: 'app',
+      input: 350,
+      output: 105,
+      cacheRead: 350,
+      cacheWrite: 0,
+    },
+  ]);
 });

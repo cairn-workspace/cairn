@@ -14,6 +14,7 @@ import {
   type TodoSection,
   tasksQuerySchema,
 } from '@cairn/shared';
+import { sortArchivedTodosDesc, sortByTimestampDesc } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
 import type { Db } from '../../db/client.js';
@@ -68,7 +69,15 @@ export function listTeamProjects(
       ),
     )
     .all();
-  return rows.map((r) => toProjectRecord(r, origin));
+  const records = rows.map((r) => toProjectRecord(r, origin));
+  if (!opts.includeArchived) return records;
+  const active = records.filter((r) => r.archivedAt == null);
+  const archived = sortByTimestampDesc(
+    records.filter((r) => r.archivedAt != null),
+    (r) => r.archivedAt,
+    (r) => r.id,
+  );
+  return [...active, ...archived];
 }
 
 function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRunningThread[]> {
@@ -376,7 +385,7 @@ export async function buildBootstrapPayload(
     }),
   );
   const responseTodos = skeleton ? todos.map(trimTodoForSkeleton) : todos;
-  const responseArchivedTodos = skeleton ? [] : archivedTodos;
+  const responseArchivedTodos = skeleton ? [] : sortArchivedTodosDesc(archivedTodos);
   const responseTasks: TasksQuery = skeleton
     ? {
         entries: rawTasks.entries.map<TasksQuery['entries'][number]>((entry) =>

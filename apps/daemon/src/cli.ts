@@ -237,6 +237,9 @@ export interface ForegroundRunDeps {
   readonly connectRunner?: typeof connectOarMachineRunner;
   readonly exitProcess?: (code: number) => void;
   readonly lockWaitMs?: number;
+  readonly shutdownTimeoutMs?: number;
+  readonly watchParent?: typeof watchParentProcess;
+  readonly getPpid?: () => number;
 }
 
 export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps): Promise<void> {
@@ -287,16 +290,30 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
     const onInt = () => stopSignal();
     process.on('SIGTERM', onTerm);
     process.on('SIGINT', onInt);
-    const parentPid = parentPidFromEnv(process.env);
+    const readPpid = deps?.getPpid ?? (() => process.ppid);
+    const initialPpid = readPpid();
+    const envParentPid = parentPidFromEnv(process.env);
+    const parentPid =
+      envParentPid ?? (opts.managedByDesktop && initialPpid > 1 ? initialPpid : null);
+    let parentDead = false;
+    const watchParent = deps?.watchParent ?? watchParentProcess;
     const stopParentWatch =
       parentPid === null
         ? () => {}
-        : watchParentProcess({ pid: parentPid, onDead: () => stopSignal() });
+        : watchParent({
+            pid: parentPid,
+            getPpid: readPpid,
+            onDead: () => {
+              parentDead = true;
+              stopSignal();
+            },
+          });
     const keepalive = setInterval(() => {}, 60_000);
     keepalive.unref?.();
     let runner: Awaited<ReturnType<typeof connectOarMachineRunner>> | undefined;
     let runnerOptions: OarMachineRunnerOptions | undefined;
     let swapExitCode: number | null = null;
+    let shutdownTimedOut = false;
     try {
       logger.machine(`connecting runner to ${config.serverUrl}`);
       try {
@@ -329,16 +346,39 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
       }
     } finally {
       stopController.abort();
-      if (runner !== undefined) {
-        await runner.dispose();
-      } else if (runnerOptions !== undefined) {
-        await runnerOptions.desktop?.close().catch(() => {});
-        await runnerOptions.machineTools.close?.().catch(() => {});
+      const shutdownTimeoutMs = deps?.shutdownTimeoutMs ?? SHUTDOWN_FORCE_EXIT_MS;
+      const runCleanup = async () => {
+        if (runner !== undefined) {
+          await runner.dispose('closed', parentDead ? { force: true } : undefined);
+        } else if (runnerOptions !== undefined) {
+          await runnerOptions.desktop?.close().catch(() => {});
+          await runnerOptions.machineTools.close?.().catch(() => {});
+        }
+      };
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          runCleanup(),
+          new Promise<void>((resolve) => {
+            timeoutHandle = setTimeout(() => {
+              shutdownTimedOut = true;
+              resolve();
+            }, shutdownTimeoutMs);
+            timeoutHandle.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
       }
       clearInterval(keepalive);
       process.off('SIGTERM', onTerm);
       process.off('SIGINT', onInt);
       stopParentWatch();
+    }
+    if (shutdownTimedOut) {
+      releaseRunnerLock(config.home);
+      (deps?.exitProcess ?? process.exit)(1);
+      return;
     }
     if (swapExitCode !== null) {
       releaseRunnerLock(config.home);
@@ -351,6 +391,7 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
 }
 
 const RUNNER_LOCK_WAIT_MS = 45_000;
+const SHUTDOWN_FORCE_EXIT_MS = 10_000;
 
 export function buildProgram(): Command {
   const program = new Command();

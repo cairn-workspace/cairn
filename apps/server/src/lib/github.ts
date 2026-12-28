@@ -1,7 +1,6 @@
 export type { FetchLike } from './fetch-type.js';
 export {
   createOctokit,
-  GithubRateLimitedError,
   paginateOctokit,
   parseMaybeJson,
 } from './github/client.js';
@@ -28,10 +27,8 @@ export {
   refreshOAuthAccessToken,
 } from './github/oauth.js';
 export type {
-  GithubBranchPull,
   GithubCheckRun,
   GithubCheckRunsPage,
-  GithubMergeResult,
   GithubPull,
   GithubPullPage,
   GithubPullPanel,
@@ -39,34 +36,17 @@ export type {
   GithubPullState,
 } from './github/pulls.js';
 export {
-  githubBranchPulls,
   githubCommitCheckRuns,
-  githubMergePull,
-  githubPull,
   githubPullPanel,
   githubPullState,
-  hasPullFields,
-  isFullSha,
-  isOwnPull,
-  WRITE_AUTHOR_ASSOCIATIONS,
 } from './github/pulls.js';
 export type {
   GithubAppRepoList,
-  GithubIssueListEntry,
-  GithubIssueSummary,
-  GithubLabel,
-  GithubListFailure,
-  GithubListResult,
-  GithubPullListEntry,
   GithubRepoProbe,
   GithubUserRepo,
-  GithubWorkflowRunEntry,
 } from './github/repos-and-lists.js';
 export {
   githubAppUserRepos,
-  githubListIssues,
-  githubListPulls,
-  githubListWorkflowRuns,
   githubRepoReachable,
   githubUserHasInstallation,
   githubUserIdentity,

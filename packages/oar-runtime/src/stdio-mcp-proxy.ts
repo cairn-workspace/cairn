@@ -151,6 +151,7 @@ export class DetachedStdioTransport implements Transport {
             this.onmessage?.(message);
           } catch (err) {
             this.onerror?.(err instanceof Error ? err : new Error(String(err)));
+            break;
           }
         }
       });

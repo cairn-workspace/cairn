@@ -25,6 +25,7 @@ import {
   isRepoYamlSchedule,
   isWebhookSchedule,
 } from "../lib/automation-ledger";
+import { sortByTimestampDesc } from "../lib/recency-order";
 import {
   activeProjects,
   bootstrapData,
@@ -397,7 +398,12 @@ function AutomationSheet() {
 
 export function AutomationsSection() {
   const matches = (text: string) => text.toLowerCase().includes(settingsQuery().trim().toLowerCase());
-  const mine = () => schedules().filter((s) => matches(`${s.prompt} ${s.todo?.title ?? ""} ${s.thread?.projectName ?? ""}`));
+  const mine = () =>
+    sortByTimestampDesc(
+      schedules().filter((s) => matches(`${s.prompt} ${s.todo?.title ?? ""} ${s.thread?.projectName ?? ""}`)),
+      (s) => s.lastRunAt ?? s.createdAt,
+      (s) => s.id,
+    );
   const templates = () => AUTOMATION_TEMPLATES.filter((t) => matches(`${t.title} ${t.prompt}`));
   const expanded = () => showAllTemplates() || settingsQuery().trim().length > 0;
   const groups = () =>

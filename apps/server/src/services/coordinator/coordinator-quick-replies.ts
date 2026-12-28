@@ -11,13 +11,33 @@ import { repliesInOwnerLanguage } from './coordinator-steps.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 
 export function storeQuickReplies(
-  deps: { db: Db; convHub?: ConversationStreamHub },
+  deps: {
+    db: Db;
+    convHub?: ConversationStreamHub;
+    logger?: { warn(obj: Record<string, unknown>, msg: string): void };
+  },
   threadId: string,
   stepId: string,
   replies: readonly string[],
+  options?: { minCreatedAt?: number },
 ): string[] {
-  const sanitized = sanitizeQuickReplies(repliesInOwnerLanguage(deps.db, threadId, replies));
-  if (!sanitized.ok) return [];
+  const inOwnerLanguage = repliesInOwnerLanguage(deps.db, threadId, replies);
+  const sanitized = sanitizeQuickReplies(inOwnerLanguage);
+  if (!sanitized.ok) {
+    if (replies.length > 0) {
+      deps.logger?.warn(
+        {
+          threadId,
+          stepId,
+          rawCount: replies.length,
+          afterLanguageCount: inOwnerLanguage.length,
+          reason: inOwnerLanguage.length === 0 ? 'language_filtered' : sanitized.problem,
+        },
+        'coordinator suggested replies dropped after filtering',
+      );
+    }
+    return [];
+  }
   const row = {
     id: quickRepliesRowId(stepId),
     role: 'system' as const,
@@ -26,7 +46,7 @@ export function storeQuickReplies(
       stepId,
       replies: sanitized.replies,
     } satisfies QuickRepliesContent),
-    createdAt: nowMs(),
+    createdAt: Math.max(nowMs(), options?.minCreatedAt ?? 0),
   };
   const stored = upsertChiefMessage(deps.db, { ...row, threadId });
   deps.convHub?.publishMessage(threadId, stored);

@@ -1826,6 +1826,17 @@ ${handBackText}`,
         pushed: true,
         reason: null,
       }),
+    ).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'abc1234',
+        ahead: 1,
+        files: [],
+        pushed: true,
+        reason: null,
+        detail: 'file list unavailable: git diff failed',
+      }),
     ).toBe(true);
     expect(
       gitReceiptHasChanges({

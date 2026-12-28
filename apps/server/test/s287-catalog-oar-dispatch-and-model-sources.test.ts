@@ -190,9 +190,7 @@ describe('s287 catalog OAR harness discovery, availability, and worker/coordinat
         expect(select()?.id).toBe(machineId);
       }
     }
-    expect(catalogRuntimes.filter((runtime) => workerToolsRefusal(runtime) !== null)).toContain(
-      'bottega',
-    );
+    expect(catalogRuntimes.filter((runtime) => workerToolsRefusal(runtime) !== null)).toEqual([]);
   });
 
   it('openCoordinatorOarSession ensures standard CLI paths (Homebrew) before probing installation', async () => {

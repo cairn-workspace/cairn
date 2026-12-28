@@ -152,7 +152,8 @@ test("TasksTab, SearchPalette, and stepTask all open task-thread tabs in RightPa
   await app.waitFor("task-thread-tab-t1");
   expect(app.shows("主对话保持在线，两个任务已经并行派发。")).toBe(true);
 
-  await app.keyboard.press("mod+alt+down");
+  // Newest-first sidebar order is [t2 (seqNum 13), t1 (seqNum 12)], so Up walks from t1 to t2.
+  await app.keyboard.press("mod+alt+up");
   await app.waitFor("task-thread-tab-t2");
   expect(app.count("right-pill-task-thread")).toBe(2);
   expect(app.shows("主对话保持在线，两个任务已经并行派发。")).toBe(true);

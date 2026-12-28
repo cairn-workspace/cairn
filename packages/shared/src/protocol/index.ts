@@ -12,7 +12,6 @@ export * from './computer-tools.js';
 export * from './coordinator-workspace.js';
 export * from './disk-cleanup-wire.js';
 export * from './executor.js';
-export * from './fs-list.js';
 export * from './fs-pick.js';
 export * from './headers.js';
 export * from './local-host.js';

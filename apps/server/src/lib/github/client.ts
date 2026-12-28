@@ -203,7 +203,7 @@ export function headerSeconds(headers: HeaderBag | undefined, name: string): num
   return /^\d+$/.test(v) ? Number(v) : null;
 }
 
-export class GithubRateLimitedError extends Error {
+class GithubRateLimitedError extends Error {
   constructor(
     url: string,
     readonly status: number,
@@ -334,8 +334,4 @@ export function repoPath(owner: string, repo: string): string {
 
 export function optString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
-}
-
-export function loginOf(user: unknown): string | null {
-  return optString((user as { login?: unknown } | null | undefined)?.login);
 }

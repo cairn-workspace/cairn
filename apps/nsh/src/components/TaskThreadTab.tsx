@@ -21,7 +21,8 @@ import { ComposerDraftManager } from "../lib/composer-drafts";
 import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
-import { handleTypeToFocus } from "../lib/type-to-focus";
+import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
+import { answerFor } from "../lib/pending-question";
 import { approvalCard } from "../lib/approval";
 import { pendingQuestionsForTask } from "../lib/pending-question";
 import { drawnPagesOf } from "../lib/message-attachments";
@@ -102,7 +103,7 @@ import {
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
-export function TaskThreadTab(props: { todoId: string }) {
+export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const todo = () => activeTodos().find((t) => t.id === props.todoId);
   effect(() => {
     void ensureTodoDetail(props.todoId);
@@ -399,23 +400,51 @@ export function TaskThreadTab(props: { todoId: string }) {
     composer.editor.focus();
   };
 
+  const shortcutTargetId = `task-thread:${props.todoId}`;
+  cleanup(
+    registerShortcutTarget({
+      id: shortcutTargetId,
+      kind: "task-thread",
+      isOverlayOpen: overlayOpen,
+      hasTextSelection: () => false,
+      isComposerFocused: () => composer.editor.isFocused,
+      focusComposer: focusTaskComposer,
+      appendText: appendTaskComposer,
+      activeQuestion: () => {
+        const session = taskQuestion();
+        if (!session) return null;
+        const prompt = session.card.questions[session.step()]!;
+        const typed = composer.text();
+        const canSubmit = Boolean(
+          session.reviseLabel() !== null ||
+            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+        );
+        return {
+          busy: session.busy(),
+          typing: typed.trim().length > 0,
+          canDismiss: session.canDismiss(),
+          canSubmit,
+          optionCount: prompt.options.length,
+          answer: () => answerTaskQuestion(session),
+          dismiss: () => session.dismiss(),
+          move: (by) => {
+            composer.editor.blur();
+            session.move(by);
+          },
+          pick: (idx) => {
+            composer.editor.blur();
+            session.pick(idx);
+          },
+        };
+      },
+    }),
+  );
+
   return (
     <View
       testID={`task-thread-tab-${props.todoId}`}
       focusable
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !overlayOpen()) {
-          focusTaskComposer();
-          return;
-        }
-        handleTypeToFocus(e, {
-          overlayOpen: overlayOpen(),
-          hasTextSelection: false,
-          composerFocused: composer.editor.isFocused,
-          focusComposer: focusTaskComposer,
-          appendText: appendTaskComposer,
-        });
-      }}
+      onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
       class="flex-1"
     >
       <If when={!todo()}>
@@ -657,7 +686,16 @@ export function TaskThreadTab(props: { todoId: string }) {
                   {(session) => (
                     <Reveal open>
                       <View class="pb-2">
-                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live inTaskView queuedCount={taskQueuedCount()} />
+                        <QuestionPanel
+                          session={session()}
+                          typing={composer.text().trim().length > 0}
+                          composerFocused={composer.editor.isFocused}
+                          live={props.active !== false}
+                          inTaskView
+                          queuedCount={taskQueuedCount()}
+                          onAnswer={() => answerTaskQuestion(session())}
+                          onReturnToOptions={() => composer.editor.blur()}
+                        />
                       </View>
                     </Reveal>
                   )}

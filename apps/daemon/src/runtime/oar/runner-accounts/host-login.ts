@@ -1,11 +1,17 @@
 import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
 import {
+  accountDirFor,
+  antigravityOwnStoreDir,
+  createAntigravityOwnStore,
+  ensureDir0700,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
   probeCodexLocalAuth,
+  readAntigravityHostTokenPayload,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
 import {
@@ -138,6 +144,7 @@ export function adoptVendorAccountAsSystemLogin(
   vendor: RunnerAccountVendor,
   accountId: string,
 ): void {
+  if (!accountVendorSignsInOncePerRunner(vendor)) return;
   const cur = ctx.vendors[vendor];
   const meta = cur.accounts[accountId];
   if (meta === undefined) return;
@@ -158,6 +165,7 @@ export async function migrateVendorCopiesToSystemLogin(
 ): Promise<void> {
   if (ctx.hostMigrated.has(vendor)) return;
   ctx.hostMigrated.add(vendor);
+  if (!accountVendorSignsInOncePerRunner(vendor)) return;
   const accounts = ctx.listVendorAccounts(vendor);
   for (const meta of accounts) {
     if (meta.system === true) removeAccountDirInsideStore(ctx.home, vendor, meta.id);
@@ -357,7 +365,7 @@ export async function detectVendorHostLogin(
   vendor: RunnerAccountVendor,
   installation?: unknown,
 ): Promise<{ identity?: string } | null> {
-  if (ctx.disableHostProbes) return null;
+  if (ctx.disableHostProbes || !accountVendorSignsInOncePerRunner(vendor)) return null;
   const accounts = ctx.listVendorAccounts(vendor);
   const hostLoginHeld =
     accounts.some((meta) => meta.system === true) ||
@@ -426,6 +434,67 @@ export async function importVendorHostLogin(
   vendor: RunnerAccountVendor,
 ): Promise<string | null> {
   if (ctx.disableHostProbes) return null;
+  if (!accountVendorSignsInOncePerRunner(vendor)) {
+    const agyPayload =
+      vendor === 'antigravity'
+        ? readAntigravityHostTokenPayload(
+            baseVendorProbeEnv('antigravity', process.env, ctx.platform),
+            {
+              platform: ctx.platform,
+              allowDefaultKeychain: true,
+            },
+          )
+        : null;
+    const host =
+      agyPayload !== null
+        ? agyPayload.email !== undefined
+          ? { identity: agyPayload.email }
+          : {}
+        : ctx.hostLoginOf(vendor, await ctx.probeHostLogin(vendor));
+    if (host === null) return null;
+    const cur = ctx.vendors[vendor];
+    const existing = cur.order
+      .map((id) => cur.accounts[id])
+      .find(
+        (meta) =>
+          meta !== undefined && meta.system !== true && isHostLogin(vendor, host.identity, meta),
+      );
+    const accountId = existing?.id ?? `acct_${randomBytes(6).toString('hex')}`;
+    ensureDir0700(accountDirFor(ctx.home, vendor, accountId));
+    if (vendor === 'antigravity') {
+      createAntigravityOwnStore(ctx.home, accountId);
+      if (agyPayload !== null) {
+        const cliDir = join(
+          antigravityOwnStoreDir(accountDirFor(ctx.home, 'antigravity', accountId)),
+          'antigravity-cli',
+        );
+        mkdirSync(cliDir, { recursive: true, mode: 0o700 });
+        writeFileSync(join(cliDir, 'antigravity-oauth-token'), agyPayload.raw, {
+          encoding: 'utf8',
+          mode: 0o600,
+        });
+      }
+    }
+    if (existing === undefined) {
+      const meta: StoredAccountMeta = {
+        id: accountId,
+        label: host.identity ?? ACCOUNT_VENDOR_NAMES[vendor],
+        paused: false,
+        ...(host.identity !== undefined ? { lastIdentity: host.identity } : {}),
+      };
+      ctx.vendors[vendor] = {
+        activeAccountId: cur.activeAccountId ?? accountId,
+        order: [...cur.order, accountId],
+        accounts: { ...cur.accounts, [accountId]: meta },
+      };
+    }
+    ctx.hostLogins.delete(vendor);
+    ctx.resetAccountProbeCache(vendor, accountId);
+    ctx.saveState();
+    emitPostImportVendorSnapshot(ctx, vendor, accountId);
+    ctx.notifyChange();
+    return accountId;
+  }
   const host = ctx.hostLoginOf(vendor, await ctx.probeHostLogin(vendor));
   if (host === null) return null;
   const cur = ctx.vendors[vendor];

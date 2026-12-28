@@ -1,3 +1,4 @@
+import { UnsupportedOptionError } from '@botiverse/oar';
 import { isFastModeServiceTier } from '@cairn/shared';
 import { runBestEffort } from './adapter-cleanup.js';
 import {
@@ -10,6 +11,7 @@ import {
   classifyOarSessionError,
   type OarWorkerAdapterOptions,
   type OarWorkerRunInput,
+  OPTIONAL_REFUSABLE_OPTIONS,
   openOarRuntimeSession,
   retryTransientRuntimeOpen,
   type TransientOpenRetryOptions,
@@ -35,6 +37,7 @@ export async function openAndBindAdapterLifecycle(params: {
   readonly rawInput: OarWorkerRunInput;
   readonly options: OarWorkerAdapterOptions;
   readonly mcpServers: readonly McpServer[];
+  readonly hasDeferredMcpTools?: boolean;
   readonly openDropParts: OarStreamRecordPart[];
   readonly onWarmDisposed: () => void;
   readonly onOpenedSession: (session: OarRuntimeSession) => void;
@@ -52,6 +55,7 @@ export async function openAndBindAdapterLifecycle(params: {
     rawInput,
     options,
     mcpServers,
+    hasDeferredMcpTools,
     openDropParts,
     onWarmDisposed,
     onOpenedSession,
@@ -113,6 +117,7 @@ export async function openAndBindAdapterLifecycle(params: {
       ...(ownedPromptGuidance !== undefined ? { ownedPromptGuidance } : {}),
       ...(effectiveDisallowed !== undefined ? { disallowedTools: effectiveDisallowed } : {}),
       runtime,
+      ...(hasDeferredMcpTools !== undefined ? { hasDeferredMcpTools } : {}),
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
       onOpenStep: (step) => {
         openDropParts.push({
@@ -165,8 +170,64 @@ export async function openAndBindAdapterLifecycle(params: {
     persistedState !== undefined &&
     (persistedState.phase === 'disposed' || persistedState.cleanupPending === true) &&
     initialEpoch > persistedState.runEpoch;
+  const currentAccountId = rawInput.accountId ?? null;
+  const persistedContextMatches =
+    persistedState !== undefined &&
+    (persistedState.runtime === undefined || persistedState.runtime === runtime) &&
+    (persistedState.accountId === undefined || persistedState.accountId === currentAccountId);
   const canDirectResumeDisposed =
-    isNewEpochAfterDisposed && persistedState.nativeSessionId !== '' && reopenSession !== undefined;
+    isNewEpochAfterDisposed &&
+    persistedContextMatches &&
+    persistedState.nativeSessionId !== '' &&
+    reopenSession !== undefined;
+  const reopenWithOptionStrip = async (nativeSessionId: string): Promise<OarRuntimeSession> => {
+    if (reopenSession === undefined) {
+      throw new Error('reopenSession is unavailable');
+    }
+    let currentOptions = sessionOptions;
+    for (;;) {
+      try {
+        return await retryTransientRuntimeOpen(
+          () =>
+            reopenSession(nativeSessionId, {
+              client,
+              installation,
+              sessionOptions: currentOptions,
+              input: rawInput,
+              onLifecycleDrop: (parts) => {
+                openDropParts.push(...parts);
+              },
+              allowRefusedDisallowedTools,
+              retry: openRetryOptions,
+            }),
+          openRetryOptions,
+        );
+      } catch (error) {
+        if (!(error instanceof UnsupportedOptionError)) throw error;
+        const option = error.option;
+        const isRefusable =
+          OPTIONAL_REFUSABLE_OPTIONS.has(option) ||
+          (allowRefusedDisallowedTools && option === 'disallowedTools');
+        if (!isRefusable || !(option in currentOptions)) {
+          throw error;
+        }
+        openDropParts.push({
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: {
+            event:
+              option === 'appendSystemPrompt'
+                ? 'append_system_prompt_unsupported'
+                : 'session_option_unsupported',
+            option,
+            reason: error.message,
+          },
+        });
+        const { [option as keyof typeof currentOptions]: _dropped, ...rest } = currentOptions;
+        currentOptions = rest as typeof currentOptions;
+      }
+    }
+  };
 
   let preCleanedDisposedDescendants = false;
   if (
@@ -205,16 +266,7 @@ export async function openAndBindAdapterLifecycle(params: {
   let coldFallbackForNewEpoch = false;
   if (canDirectResumeDisposed) {
     try {
-      openedSession = await retryTransientRuntimeOpen(
-        () =>
-          reopenSession(persistedState.nativeSessionId, {
-            client,
-            installation,
-            sessionOptions,
-            input: rawInput,
-          }),
-        openRetryOptions,
-      );
+      openedSession = await reopenWithOptionStrip(persistedState.nativeSessionId);
       resumedSession = openedSession;
       directResumed = true;
     } catch (resumeError) {
@@ -237,7 +289,7 @@ export async function openAndBindAdapterLifecycle(params: {
     }
   } else {
     openedSession = await openWithFallback();
-    if (isNewEpochAfterDisposed && reopenSession === undefined) {
+    if (isNewEpochAfterDisposed && (reopenSession === undefined || !persistedContextMatches)) {
       coldFallbackForNewEpoch = true;
     }
   }
@@ -262,19 +314,12 @@ export async function openAndBindAdapterLifecycle(params: {
     ),
     ...(initialEpoch !== undefined ? { initialEpoch } : {}),
     sessionId: rawInput.sessionId,
+    runtime,
+    accountId: currentAccountId,
     ...(reopenSession !== undefined
       ? {
           reopenSession: async (nativeSessionId: string) => {
-            const resumed = await retryTransientRuntimeOpen(
-              () =>
-                reopenSession(nativeSessionId, {
-                  client,
-                  installation,
-                  sessionOptions,
-                  input: rawInput,
-                }),
-              openRetryOptions,
-            );
+            const resumed = await reopenWithOptionStrip(nativeSessionId);
             resumedSession = resumed;
             return resumed;
           },

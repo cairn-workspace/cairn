@@ -10,7 +10,7 @@ import {
   type SessionOptions,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { mcpConnectorUrlSchema } from '@cairn/shared';
+import { CAIRN_COORDINATOR_MCP_SERVER_NAME, mcpConnectorUrlSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../../apps/daemon/src/cli.js';
@@ -291,7 +291,7 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
     cleanups.push(() => mount.close());
 
     expect(mount.mcpServers).toHaveLength(1);
-    expect(mount.mcpServers[0]?.name).toBe(CAIRN_MCP_SERVER_NAME);
+    expect(mount.mcpServers[0]?.name).toBe(CAIRN_COORDINATOR_MCP_SERVER_NAME);
 
     const peer = await connectBridgePeer(mount.bridge.socketPath, 'claude-code');
     const listed = await peer.listTools();

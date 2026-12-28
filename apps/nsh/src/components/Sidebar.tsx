@@ -1,6 +1,8 @@
-import { MenuButton } from "../ui/menu-button";
+import { AccountMenu } from "./AccountMenu";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
+import { SidebarTaskTree } from "./SidebarTaskTree";
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
@@ -8,26 +10,22 @@ import type {
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
-import { openCairnDocs } from "../lib/docs-links";
 import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
-  activeTaskTodo,
-  activeTodos,
   appZoom,
   activeView,
   bootstrapData,
   connectionState,
+  coordinatorTodos,
   currentMachine,
-  isTodoManualUnread,
-  openChangelogWindow,
-  openOnboarding,
-  isDevelopmentBuild,
+  foldedCoordinator,
+  openNativeMenu,
   openSettings,
+  runnersPopoverOpen,
   searchOpen,
-  traceLocale,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSidebarFailed,
@@ -40,6 +38,8 @@ import {
   switchMachineAccount,
   sidebarOpen,
   sidebarLaidWidth,
+  todoSection,
+  toggleCoordinatorFold,
   toggleSidebar,
 } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -56,7 +56,6 @@ import {
 import { Spinner } from "../ui/loading";
 import { type AppUpdatePhase, appUpdateTooltip } from "../lib/app-update";
 import {
-  BranchLineRow,
   PanelToggleButton,
   TOOLBAR_BUTTON,
   NativePopover,
@@ -67,11 +66,9 @@ import {
   MacButton,
   StatusDot,
 } from "../ui/primitives";
-import { withLatinSpaces } from "../lib/task-standing";
-import { openTask, openTaskMenu } from "../ui/task-menu";
+import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
-import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { AccountQuotaMetaRow, addAccount, hasRemainingCachedQuota, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
@@ -136,7 +133,7 @@ const SIDEBAR_ACTIONS_INSET = 10;
 export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
 export function TopActionsCapsule(props: { windowButtons?: boolean }) {
-  const open = signal(false);
+  const open = runnersPopoverOpen;
   const drillMachineId = signal<string | null>(null);
   const unmanagedOpen = signal(false);
   const machines = () => bootstrapData()?.machines ?? [];
@@ -165,6 +162,10 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
             shown={sidebarSlide.shown}
             testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
             accessibilityLabel={sidebarOpen() ? t("sidebar.collapse") : t("sidebar.expand")}
+            tooltip={sidebarOpen() ? t("sidebar.collapse") : t("sidebar.expand")}
+            tooltipKeys={SHORTCUTS.toggleSidebar.keys}
+            tooltipPlacement="bottom"
+            tooltipTestID="tooltip-sidebar-toggle"
             onPress={toggleSidebar}
           />
         </GlassPillGroup>
@@ -197,30 +198,24 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
         align="start"
         offset={8}
         trigger={({ measure, toggle, warmAnchor }) => (
-          <NativePressButton
-            testID="place-menu-trigger"
-            active={open()}
-            onHover={warmAnchor}
-            onPressDown={toggle}
-            accessibilityLabel={t("sidebar.viewRunners")}
-            class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
-          >
-            {measure}
-            <View class={`relative items-center justify-center ${dimmedBehind()}`}>
-              <Icon
-                name={machineIconName(active())}
-                size={TOOLBAR_ICON_SIZE}
-               
-                tone={active()?.online ? "fg" : "muted"}
-              />
-              <If when={anyAttention()}>
-                <View
-                  class="h-1.5 w-1.5 rounded-full bg-status-waiting"
-                  style={{ position: "absolute", top: -1, right: -2 }}
-                />
-              </If>
-            </View>
-          </NativePressButton>
+          <NativeTooltip text={t("sidebar.viewRunners")} keys={SHORTCUTS.openRunners.keys} disabled={open()} placement="bottom" testID="tooltip-runners">
+            <NativePressButton
+              testID="place-menu-trigger"
+              active={open()}
+              onHover={warmAnchor}
+              onPressDown={toggle}
+              accessibilityLabel={t("sidebar.viewRunners")}
+              class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
+            >
+              {measure}
+              <View class={`relative items-center justify-center ${dimmedBehind()}`}>
+                <Icon name={machineIconName(active())} size={TOOLBAR_ICON_SIZE} tone={active()?.online ? "fg" : "muted"} />
+                <If when={anyAttention()}>
+                  <View class="h-1.5 w-1.5 rounded-full bg-status-waiting" style={{ position: "absolute", top: -1, right: -2 }} />
+                </If>
+              </View>
+            </NativePressButton>
+          </NativeTooltip>
         )}
       >
         <View class="p-2">
@@ -545,39 +540,16 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
             testID="sidebar-search-btn"
             icon="search"
             accessibilityLabel={t("sidebar.searchLabel")}
+            tooltip={t("sidebar.searchLabel")}
+            tooltipKeys={SHORTCUTS.globalSearch.keys}
+            tooltipPlacement="bottom"
+            tooltipTestID="tooltip-sidebar-search"
             onPress={() => searchOpen.set("tasks")}
           />
         </If>
       </GlassPillGroup>
       </View>
     </>
-  );
-}
-
-function AccountMenu() {
-  const userName = () => {
-    const u = bootstrapData()?.user;
-    return u?.displayName ?? u?.name ?? u?.email ?? "Cairn";
-  };
-
-  return (
-    <MenuButton
-      testID="open-settings-btn"
-      above
-      accessibilityLabel={t("sidebar.accountMenuLabel")}
-      items={() => [
-        { label: t("sidebar.settings"), symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings() },
-        { label: t("sidebar.docs"), symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
-        ...(isDevelopmentBuild() ? [{ label: t("sidebar.onboarding"), symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
-        { label: t("sidebar.changelog"), symbol: "doc.text", onSelect: () => openChangelogWindow() },
-      ]}
-      class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-    >
-      <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
-      <Text class="shrink min-w-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-        {userName()}
-      </Text>
-    </MenuButton>
   );
 }
 
@@ -699,8 +671,40 @@ function UsageButton() {
 }
 
 export function Sidebar() {
+  const hovered = signal(false);
   const isCoord = () => activeView().kind === "coordinator";
-  const coordinatorTodos = () => activeTodos().filter((item) => !item.projectId);
+  const folded = () => foldedCoordinator();
+  const hasWaiting = () => coordinatorTodos().some((item) => todoSection(item) === "needs_input");
+  const openCoordinatorContextMenu = (at: { x: number; y: number }) => {
+    openNativeMenu(
+      [
+        {
+          label: t("sidebar.openCoordinator"),
+          symbol: "bubble.left",
+          onSelect: () => selectView({ kind: "coordinator" }),
+        },
+        {
+          label: folded() ? t("sidebarProjects.expandTasks") : t("sidebarProjects.collapseTasks"),
+          symbol: folded() ? "chevron.down" : "chevron.right",
+          onSelect: () => toggleCoordinatorFold(),
+        },
+        { type: "separator" },
+        {
+          label: t("sidebarProjects.copyLink"),
+          symbol: "link",
+          onSelect: () => copyThreadLink({ kind: "coordinator" }),
+        },
+        {
+          label: t("sidebarProjects.refresh"),
+          symbol: "arrow.clockwise",
+          onSelect: () => {
+            void refreshBootstrapQuiet();
+          },
+        },
+      ],
+      at,
+    );
+  };
 
   return (
     <View
@@ -714,48 +718,72 @@ export function Sidebar() {
 
       <TopBarScroll surface="translucent" contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
         <View class="gap-0.5">
-          <EntityHover entity={{ kind: "coordinator", id: "coordinator", label: "Coordinator" }} placement="right">
+          <View
+            testID="coordinator-row"
+            onMouseEnter={() => hovered.set(true)}
+            onMouseLeave={() => hovered.set(false)}
+            onContextMenu={(e) => openCoordinatorContextMenu(e.pagePosition)}
+            class={`h-8 flex-row items-center rounded-[10px] px-1.5 gap-1 ${
+              isCoord() ? FILL.selected : "hover:bg-foreground/[0.055]"
+            }`}
+          >
             <Button
-              testID="nav-coordinator"
-              onPressDown={() => selectView({ kind: "coordinator" })}
-              onPress={() => selectView({ kind: "coordinator" })}
-              class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
-                isCoord() ? FILL.selected : FILL.idle
-              }`}
+              testID="coordinator-fold"
+              accessibilityLabel={folded() ? t("sidebarProjects.expandNamed", { name: "Coordinator" }) : t("sidebarProjects.collapseNamed", { name: "Coordinator" })}
+              onPress={() => toggleCoordinatorFold()}
+              class="h-6 w-6 items-center justify-center"
             >
-              <CairnMark size={16} tone="fg" />
-              <Text
-                class={`flex-1 text-[13px] ${
-                  isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
-                }`}
-              >
-                Coordinator
-              </Text>
-              <If when={connectionState() === "error"}>
-                <StatusDot tone="error" size={6} />
+              <If when={hovered()}>
+                <FoldChevron open={!folded()} />
+              </If>
+              <If when={!hovered()}>
+                <CairnMark size={16} tone="fg" />
               </If>
             </Button>
-          </EntityHover>
-          <If when={coordinatorTodos().length > 0}>
-            <View class="pl-2 gap-0">
-              <Each of={coordinatorTodos()} key={(w) => w.id}>
-                {(w, idx) => (
-                  <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
-                    <BranchLineRow
-                      todo={w()}
-                      testID={`worker-row-${w().id}`}
-                      isLast={idx() === coordinatorTodos().length - 1}
-                      title={withLatinSpaces(w().title)}
-                      active={activeTaskTodo()?.id === w().id}
-                      unread={isTodoManualUnread(w().id)}
-                      unreadTestID={`worker-unread-dot-${w().id}`}
-                      onPress={() => openTask(w())}
-                      onContextMenu={(e) => openTaskMenu(w(), e)}
-                    />
-                  </EntityHover>
-                )}
-              </Each>
-            </View>
+            <EntityHover entity={{ kind: "coordinator", id: "coordinator", label: "Coordinator" }} placement="right" class="flex-1">
+              <Button
+                testID="nav-coordinator"
+                onPressDown={() => selectView({ kind: "coordinator" })}
+                onPress={() => selectView({ kind: "coordinator" })}
+                onContextMenu={(e) => openCoordinatorContextMenu(e.pagePosition)}
+                class="flex-1 h-7 justify-center"
+              >
+                <Text
+                  class={`text-[13px] ${
+                    isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+                  }`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  Coordinator
+                </Text>
+              </Button>
+            </EntityHover>
+            <If when={connectionState() === "error"}>
+              <StatusDot tone="error" size={6} />
+            </If>
+            <If when={connectionState() !== "error" && hasWaiting()}>
+              <View testID="coordinator-waiting-dot">
+                <StatusDot tone="waiting" size={6} />
+              </View>
+            </If>
+            <If when={coordinatorTodos().length > 0}>
+              <Text
+                testID="coordinator-task-count"
+                class="pr-1.5 font-mono text-[12px] text-muted-foreground"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
+                {coordinatorTodos().length}
+              </Text>
+            </If>
+          </View>
+          <If when={!folded()}>
+            <SidebarTaskTree
+              scopeKey="coordinator"
+              todos={coordinatorTodos()}
+              variant="desktop"
+              onSelectTask={(w) => openTask(w)}
+              onContextMenuTask={(w, e) => openTaskMenu(w, e)}
+            />
           </If>
         </View>
 

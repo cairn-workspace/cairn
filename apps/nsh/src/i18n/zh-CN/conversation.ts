@@ -63,6 +63,7 @@ export const zhCNConversation = {
   "btw.notConnected": "尚未连接到服务器",
   "btw.noActiveThread": "当前没有可打开侧边对话的会话",
   "btw.failedFallback": "暂时无法回答这个插问",
+  "btw.truncatedFallback": "基于最近 24 轮 / 24 KB 上下文快照回答",
 
   "composer.selectModel": "选择模型",
   "composer.sendLabel": "发送消息",

@@ -6,13 +6,14 @@ import {
 } from '../agent-text.js';
 import {
   isImageAttachmentExt,
+  normalizeQuestionAttachmentText,
   parseAttachmentTokenLines,
   renderAttachmentRefsToLabels,
   stripAttachmentTokensForQuestion,
 } from '../attachment-token.js';
 import {
   AFFIRMATIVE_OPTION_ZH,
-  NEGATED_ACTION_ZH,
+  stripNegatedActions,
   UNSAFE_DESCRIPTION_ACTION_ZH,
   UNSAFE_OPTION_ACTION_ZH,
   UNSAFE_QUESTION_CONTEXT_ZH,
@@ -109,6 +110,9 @@ export const researchTimeoutMessageSchema = z.object({
 export type ResearchTimeoutMessage = z.infer<typeof researchTimeoutMessageSchema>;
 
 export const COMPACTION_ROW_KIND = 'compaction';
+export const THREAD_REPORT_KIND = 'thread-report';
+export const THREAD_MESSAGE_KIND = 'thread-message';
+export const OAR_QUOTA_WAIT_KIND = 'oar_quota_wait';
 export const CONTEXT_RESET_ROW_KIND = 'context-reset';
 
 export const compactionSummaryTaskRefSchema = z.object({
@@ -146,6 +150,7 @@ export const compactionRowContentSchema = z.object({
   entries: z.number().int().nonnegative(),
   boundaryAt: z.number().int().nullable(),
   summary: compactionSummarySchema.optional(),
+  summaryText: z.string().min(1).optional(),
 });
 export type CompactionRowContent = z.infer<typeof compactionRowContentSchema>;
 
@@ -254,7 +259,7 @@ export type ChiefModelRestoredContent = z.infer<typeof chiefModelRestoredContent
 export const THREAD_REPORT_LINE_MAX = 200;
 
 export const threadReportContentSchema = z.object({
-  kind: z.literal('thread-report'),
+  kind: z.literal(THREAD_REPORT_KIND),
   todoId: recordId,
   phase: z.enum(['done', 'failed', 'review', 'needs-you', 'working']),
   seqNum: z.number().int().positive(),
@@ -275,7 +280,7 @@ export const threadMessageDeliverySchema = z.enum(['steer', 'new-turn', 'revisio
 export type ThreadMessageDelivery = z.infer<typeof threadMessageDeliverySchema>;
 
 export const threadMessageContentSchema = z.object({
-  kind: z.literal('thread-message'),
+  kind: z.literal(THREAD_MESSAGE_KIND),
   todoId: recordId,
   seqNum: z.number().int().positive(),
   title: z.string(),
@@ -418,15 +423,6 @@ const UNSAFE_QUESTION_CONTEXT_EN =
 const AFFIRMATIVE_OPTION_EN =
   /^(?:yes(?:\b|,)|ok(?:ay)?\b|proceed\b|confirm\b|approve\b|allow(?:\s+once)?\b|go\s+ahead\b|do\s+it\b|continue\b|install\b)/i;
 
-function stripNegatedActions(text: string): string {
-  return text
-    .replace(
-      /\b(?:do\s+not|don['’]t|never|cancel|decline|refuse|reject|skip|abort|stop|without|no|avoid|not)\b(?:(?!\b(?:and|then|but)\b)[^,.;!?()])*/gi,
-      ' ',
-    )
-    .replace(NEGATED_ACTION_ZH, ' ');
-}
-
 export function isUnsafeRecommendationOption(
   option: Pick<AskUserQuestion['options'][number], 'label' | 'description'>,
   context: Pick<AskUserQuestion, 'header' | 'question'>,
@@ -471,9 +467,20 @@ export function stripAllRecommendations(questions: readonly AskUserQuestion[]): 
   }));
 }
 
-export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]): AskUserQuestion[] {
+export interface SanitizeAskUserQuestionsOptions {
+  resolveAttachment?: (ref: string) => string | null;
+}
+
+export function sanitizeAskUserQuestions(
+  questions: readonly AskUserQuestion[],
+  options?: SanitizeAskUserQuestionsOptions,
+): AskUserQuestion[] {
+  const cleanText = (value: string) =>
+    options?.resolveAttachment
+      ? normalizeQuestionAttachmentText(value, options.resolveAttachment)
+      : stripAttachmentTokensForQuestion(value);
   return questions.map((question) => {
-    const cleanedQuestion = stripAttachmentTokensForQuestion(question.question);
+    const cleanedQuestion = cleanText(question.question);
     const fallbackQuestion =
       cleanedQuestion !== ''
         ? cleanedQuestion
@@ -483,13 +490,11 @@ export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]):
       question: fallbackQuestion,
       options: question.options.map((option, index) => {
         const cleanedLabel =
-          stripAttachmentTokensForQuestion(option.label) ||
+          cleanText(option.label) ||
           renderAttachmentRefsToLabels(option.label).trim() ||
           `${question.header} #${index + 1}`;
         const cleanedDescription =
-          option.description === undefined
-            ? undefined
-            : stripAttachmentTokensForQuestion(option.description);
+          option.description === undefined ? undefined : cleanText(option.description);
         const { description: _drop, ...rest } = option;
         return {
           ...rest,
@@ -502,6 +507,22 @@ export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]):
     };
   });
 }
+export const ASK_USER_CARD_MAX_ATTACHMENTS = 8;
+
+export const askUserAttachmentSchema = z.object({
+  attachmentId: z.string().min(1),
+  key: z.string().min(1),
+  label: z.string().min(1),
+  ext: z.string().min(1),
+  mimeType: z.string().min(1).optional(),
+  seq: z.number().int().positive().optional(),
+});
+export type AskUserAttachment = z.infer<typeof askUserAttachmentSchema>;
+
+export const askUserAttachmentIdsSchema = z
+  .array(z.string().min(1))
+  .max(ASK_USER_CARD_MAX_ATTACHMENTS);
+
 export const ASK_USER_ANSWER_MAX_ATTACHMENTS = 10;
 
 export const askUserAnswerAttachmentTokenSchema = z.string().refine(
@@ -615,6 +636,7 @@ export const askUserQuestionContentSchema = z.object({
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
   merge: mergeConfirmationSchema.optional(),
+  attachments: z.array(askUserAttachmentSchema).max(ASK_USER_CARD_MAX_ATTACHMENTS).optional(),
   todoId: z.string().min(1).optional(),
   forwardedFrom: z
     .object({
@@ -650,6 +672,7 @@ export const ASK_REQUEST_ID_PATTERN = /^ask-[0-9a-f][0-9a-f-]{7,63}$/;
 export const machineAskBodySchema = z.object({
   requestId: z.string().regex(ASK_REQUEST_ID_PATTERN),
   questions: z.array(askUserQuestionSchema).min(1).max(4),
+  attachmentIds: askUserAttachmentIdsSchema.optional(),
 });
 export type MachineAskBody = z.infer<typeof machineAskBodySchema>;
 

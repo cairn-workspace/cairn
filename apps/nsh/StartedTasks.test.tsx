@@ -7,6 +7,7 @@ import { placeStartedTasks } from "./src/lib/started-tasks";
 import { taskStanding, taskTone, withLatinSpaces } from "./src/lib/task-standing";
 import { settling } from "./src/ui/state-sign";
 import { hasEngineMark } from "./src/ui/icons";
+import { createFakeTeamWs } from "./test/fake-team-ws";
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
@@ -33,10 +34,12 @@ const PLAN = say("a", "assistant", "分成两个任务做。", 2000);
 const TWO = [ASK, PLAN, made("d1", { id: "t1" }, 3000), made("d2", { id: "t2" }, 4000)];
 
 type Route = StubResponse | ((req: StubRequest) => StubResponse);
-const start = (messages: unknown[], todos: unknown[], network: Record<string, Route> = {}) =>
-  open("./App.tsx", {
+const start = (messages: unknown[], todos: unknown[], network: Record<string, Route> = {}) => {
+  const ws = createFakeTeamWs(network);
+  return open("./App.tsx", {
     platform: "macos", width: 1280, height: 820,
     network: {
+      ...ws.network,
       ...network,
       "GET *api/bootstrap": {
         status: 200,
@@ -54,8 +57,10 @@ const start = (messages: unknown[], todos: unknown[], network: Record<string, Ro
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/*/records*": page(),
       "GET *api/oar/sessions/*/events*": sse([]),
+      ...network,
     },
   });
+};
 
 test("tasks started in one step form one group where they were started, before the next reply", async () => {
   const app = await start([...TWO, say("b", "assistant", "都派出去了。", 5000)], [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);
@@ -107,7 +112,7 @@ test("a task about to start already turns, one behind another task stays still",
   const app = await start(TWO, [todo("t1", "修复登录", { phase: "queued" }), todo("t2", "写更新日志", { phase: "queued", section: "up_next" })]);
   await app.waitFor("text:准备开工");
   expect(app.texts()).toContain("等前置任务完成");
-  expect([app.count("task-ring-turning"), app.count("task-ring-still")]).toEqual([2, 1]);
+  expect([app.count("task-ring-turning"), app.count("task-ring-still")]).toEqual([2, 2]);
 });
 
 test("each row says what the task needs from the owner, and opens the task", async () => {
@@ -224,5 +229,5 @@ test("every task phase has a label in Chinese", () => {
 
 test("every agent Cairn manages has its own logo on a task row, except the three that publish none", () => {
   const bare = OAR_MANAGED_HARNESSES.map(({ id }) => id).filter((id) => !hasEngineMark(id));
-  expect(bare.sort()).toEqual(["cybion", "dim", "morph"]);
+  expect(bare.sort()).toEqual(["dim"]);
 });

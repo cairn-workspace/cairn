@@ -52,7 +52,21 @@ Unbounded tool outputs silently degrade coding-agent reasoning and burn context 
 2. **Lossless drill-down**: Callers can pass JMESPath expressions, line ranges, substring searches, or `offset` / `nextOffset` cursors to inspect any slice without losing bytes.
 3. **3-strike futility circuit breaker**: If an agent repeats ineffective queries against the same large output three times, the gate halts the loop with an explicit corrective message.
 
+## Harness-Aware 3-Tier MCP Tool Loading & Role-Scoped Naming
+
+Every harness in `OAR_HARNESS_CATALOG` (`packages/shared/src/oar-harnesses.ts`) declares its `mcpLoadingTier`, eliminating heuristic guesswork and double lazy-loading:
+
+1. **Type A (`native_always_load`, Claude Code)**: `buildEconomyToolsList` emits all permitted tools and tags L1 built-in tools (`alwaysLoad: true`) with `_meta["anthropic/alwaysLoad"]: true`, propagated end-to-end across both the stdio Unix-socket bridge and the HTTP bridge (`@botiverse/oar/mcp` `serveMcpTools`). `oarWorkerSessionOptions` sets `ENABLE_TOOL_SEARCH=true` when L2 deferred Connector tools exist and omits it when zero L2 tools are mounted.
+2. **Type B (`native_lazy_list`, Antigravity)**: `buildEconomyToolsList` emits a flat permitted tools list without `mcp_search_tools` / `mcp_call_tool` so Antigravity's native lazy list is never wrapped in a second search layer, falling back to `mcp_search_tools` only above the safety ceiling (`DEFAULT_LAZY_LIST_SAFETY_CEILING = 200`).
+3. **Type C (`eager_needs_search`, all other MCP-capable harnesses)**: `buildEconomyToolsList` deterministically lists all L1 built-in tools (`alwaysLoad: true`) directly and places L2 deferred Connector tools behind `mcp_search_tools` / `mcp_call_tool` whenever `>= 1` L2 tool exists (emitting zero search meta-tools when zero L2 tools exist).
+
+Role-scoped Cairn MCP server names (`cairn-coordinator`, `cairn-worker`, `cairn-helper`, `cairn-helper-ro`, plus legacy `cairn`) are centralized in `CAIRN_MCP_SERVER_NAMES` and `isCairnMcpServerName()` in `packages/shared/src/tool-call.ts` so trace parsers and tool-call unwrappers recognize every role surface from one SSOT.
+
 ## Related Decisions
 
 - [06. Models, Accounts, Quota & Routing](./06-models-accounts-and-routing.md)
 - [07. Storage, Memory, AutoDream & Skills](./07-storage-memory-and-skills.md)
+
+## Per-Session MCP Support Invariant
+
+Every Cairn-managed harness in `OAR_HARNESS_CATALOG` must support per-session MCP server attachment (`mcpServers`). Harnesses that refuse `mcpServers` are excluded from Cairn rather than maintained under a separate non-MCP tier. Rolling-upgrade guards filter retired runtime entries out of `machine.capabilities` (`runtimes`/`harnesses`), daemon `ProviderCatalogCache`, and historical session control routes.

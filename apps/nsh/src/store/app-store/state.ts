@@ -120,6 +120,8 @@ export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
 
 export const foldedProjects = signal<Record<string, boolean>>({});
 
+export const foldedCoordinator = signal(false);
+
 export const foldedGroups = signal<Record<string, boolean>>({});
 
 export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
@@ -139,6 +141,8 @@ export const rightWidth = signal(336);
 export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: t("storePanels.tab.tasks") }]);
 
 export const activeRightTabId = signal<string>("tab-tasks");
+
+export const visitedRightTabIds = signal<ReadonlySet<string>>(new Set());
 
 export const pendingAttachments = signal<PendingAttachment[]>([]);
 
@@ -308,6 +312,7 @@ export function errorText(err: unknown): string {
 export const serverAccounts = signal<Record<string, MachineVendorAccounts> | null>(null);
 
 export const shortcutsOpen = signal(false);
+export const runnersPopoverOpen = signal(false);
 
 type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
 

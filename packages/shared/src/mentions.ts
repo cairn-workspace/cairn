@@ -6,6 +6,7 @@ export const MENTION_KINDS = [
   'app',
   'todo',
   'agent',
+  'attachment',
 ] as const;
 export type MentionKind = (typeof MENTION_KINDS)[number];
 
@@ -75,6 +76,12 @@ export function mentionsIn(text: string, kind: MentionKind): Mention[] {
 
 export function mentionsAsText(text: string): string {
   return mentionPieces(text)
-    .map((piece) => ('text' in piece ? piece.text : `@${piece.mention.label}`))
+    .map((piece) =>
+      'text' in piece
+        ? piece.text
+        : piece.mention.kind === 'attachment'
+          ? piece.mention.label
+          : `@${piece.mention.label}`,
+    )
     .join('');
 }

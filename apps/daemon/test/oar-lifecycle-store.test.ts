@@ -21,7 +21,10 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-const { createOarLifecycleStore } = await import('../src/runtime/oar/lifecycle-store.js');
+const { UnsupportedOptionError } = await import('@botiverse/oar');
+const { createOarLifecycleStore, productionOarLifecycleOptions } = await import(
+  '../src/runtime/oar/lifecycle-store.js'
+);
 const { OarWorkerLifecycle } = await import('../src/runtime/oar/worker-lifecycle.js');
 
 const dirs: string[] = [];
@@ -262,5 +265,62 @@ describe('OAR unacked spool', () => {
       7, 8,
     ]);
     expect(existsSync(join(dir, 'worker-legacy-append.unacked.json'))).toBe(false);
+  });
+
+  test('persists runtime and accountId and strips refusable options on production reopenSession', async () => {
+    const home = tempHome();
+    const store = createOarLifecycleStore(home);
+    store.persist({
+      sessionId: 'sess-meta',
+      nativeSessionId: 'nat-1',
+      runEpoch: 1,
+      lastAckedGlobalSeq: 2,
+      nextOarSeq: 3,
+      phase: 'disposed',
+      cleanupPending: false,
+      runtime: 'claude',
+      accountId: 'acct-1',
+    });
+    const restarted = createOarLifecycleStore(home);
+    expect(restarted.persistedStateFor('sess-meta')).toMatchObject({
+      runtime: 'claude',
+      accountId: 'acct-1',
+    });
+    const prod = productionOarLifecycleOptions(home);
+    const seenOpts: Array<Record<string, unknown>> = [];
+    const fakeSession = { id: 'nat-1', dispose: async () => {} };
+    const droppedParts: unknown[] = [];
+    const opened = await prod.reopenSession?.('nat-1', {
+      client: {
+        probeInstallation: async () => ({
+          kind: 'available',
+          via: 'executable',
+          command: 'claude',
+          version: '1',
+        }),
+        openSession: async (_inst: unknown, opts: Record<string, unknown>) => {
+          seenOpts.push({ ...opts });
+          if ('endTurnProcessesOnAbort' in opts) {
+            throw new UnsupportedOptionError('endTurnProcessesOnAbort', 'refused');
+          }
+          return fakeSession as never;
+        },
+      } as never,
+      installation: {
+        kind: 'available',
+        via: 'executable',
+        command: 'claude',
+        version: '1',
+      } as never,
+      sessionOptions: { cwd: '/tmp', endTurnProcessesOnAbort: true } as never,
+      input: { sessionId: 'sess-meta', runEpoch: 2, prompt: 'hi' } as never,
+      onLifecycleDrop: (parts: readonly unknown[]) => droppedParts.push(...parts),
+    } as never);
+    expect(opened).toBe(fakeSession);
+    expect(seenOpts).toHaveLength(2);
+    expect(seenOpts[0]?.resume).toBe('nat-1');
+    expect(seenOpts[1]?.resume).toBe('nat-1');
+    expect('endTurnProcessesOnAbort' in (seenOpts[1] ?? {})).toBe(false);
+    expect(droppedParts).toHaveLength(1);
   });
 });

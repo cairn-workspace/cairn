@@ -1,4 +1,5 @@
 import {
+  askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   nonBlankText,
   oarWorkerDispatchRequestSchema,
@@ -37,6 +38,7 @@ export const oarHostToolQuestionBodySchema = z.object({
   questions: z.array(askUserQuestionSchema).min(1).max(4),
   provenance: z.string().max(200).optional(),
   askedFor: z.array(z.string().max(256)).max(20).optional(),
+  attachmentIds: askUserAttachmentIdsSchema.optional(),
 });
 
 export const oarHostToolApprovalBodySchema = z.object({

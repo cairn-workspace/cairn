@@ -281,7 +281,9 @@ function scriptLanguageOf(words: string): string | null {
   const kana = counts.get('Japanese') ?? 0;
   const han = counts.get('Chinese') ?? 0;
   if (kana > 0 && kana * 2 > han) best = ['Japanese', kana];
-  return best[1] / letters >= REPLY_LANGUAGE_MIN_SHARE ? best[0] : REPLY_LANGUAGE_GENERIC;
+  return best[1] >= 2 || best[1] / letters >= REPLY_LANGUAGE_MIN_SHARE
+    ? best[0]
+    : REPLY_LANGUAGE_GENERIC;
 }
 
 const OWNER_LOOKBACK_ROWS = 10;
@@ -321,9 +323,28 @@ export function latestOwnerWordsOf(db: Db, threadId: string): string | null {
   return null;
 }
 
+const SHORT_LATIN_FOLLOWUP_MAX = 24;
+
 function ownerScriptOf(db: Db, threadId: string): string | null {
-  const words = latestOwnerWordsOf(db, threadId);
-  return words === null ? null : scriptLanguageOf(words);
+  const latest = latestOwnerWordsOf(db, threadId);
+  if (latest === null) return null;
+  const firstScript = scriptLanguageOf(latest);
+  if (firstScript !== REPLY_LANGUAGE_GENERIC) return firstScript;
+  if (withoutQuotesAndLinks(latest).replace(/\s+/g, '').length > SHORT_LATIN_FOLLOWUP_MAX) {
+    return firstScript;
+  }
+  let skippedFirst = false;
+  for (const row of recentOwnerRows(db, threadId)) {
+    const words = withoutTaskRequestEnvelope(ownerTextOf(row.content)).trim();
+    if (words === '') continue;
+    if (!skippedFirst) {
+      skippedFirst = true;
+      continue;
+    }
+    const script = scriptLanguageOf(words);
+    if (script !== null && script !== REPLY_LANGUAGE_GENERIC) return script;
+  }
+  return firstScript;
 }
 
 function hasLettersOf(language: string, text: string): boolean {

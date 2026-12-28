@@ -252,6 +252,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       const turnProjectId = stepScopeProjectId(row) ?? projectId;
       placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
       beginTurnOwnerNotifications(db, row.buildId);
+      const turnStartedAt = nowMs();
       let explicitOwnerNotices: string[] = [];
       let result: Awaited<ReturnType<typeof supervisor.runTurn>>;
       try {
@@ -363,11 +364,30 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             fileSource,
           });
           if (
-            result.suggestedReplies !== undefined &&
-            kind !== 'automation_wake' &&
-            pendingQuestionInThread(txDeps.db, row.buildId) === null
+            !explicitNotifyOnly &&
+            pendingQuestionInThread(txDeps.db, row.buildId, { sinceCreatedAt: turnStartedAt }) ===
+              null
           ) {
-            storeQuickReplies(txDeps, row.buildId, row.id, result.suggestedReplies);
+            if (result.suggestedReplies !== undefined) {
+              storeQuickReplies(
+                { ...txDeps, logger },
+                row.buildId,
+                row.id,
+                result.suggestedReplies,
+                { minCreatedAt: replyCreatedAt },
+              );
+            } else if ((result.droppedSuggestedRepliesCount ?? 0) > 0) {
+              logger.warn(
+                {
+                  threadId: row.buildId,
+                  stepId: row.id,
+                  rawCount: result.droppedSuggestedRepliesCount,
+                  afterLanguageCount: 0,
+                  reason: 'sanitized_in_tail_parser',
+                },
+                'coordinator suggested replies dropped after filtering',
+              );
+            }
           }
         }
         const block =

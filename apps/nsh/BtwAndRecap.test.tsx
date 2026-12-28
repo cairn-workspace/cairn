@@ -273,6 +273,17 @@ test("/side-chat in ConversationPane opens RightPanel side-chat tab, supports mu
   expect(app.shows("side-chat-copy-btn")).toBe(false);
   expect(app.shows("side-chat-clear-btn")).toBe(false);
   expect(btwRequests).toHaveLength(2);
+  const secondPayload =
+    typeof btwRequests[1] === "string"
+      ? (JSON.parse(btwRequests[1]) as { stream?: boolean; history?: unknown[] })
+      : (btwRequests[1] as { stream?: boolean; history?: unknown[] });
+  expect(secondPayload.stream).toBe(true);
+  expect(secondPayload.history).toEqual([
+    {
+      question: "Which file owns OAuth callback parsing?",
+      answer: "The OAuth callback parser lives in `apps/server/src/routes/auth.ts` (read-only cache-safe check).",
+    },
+  ]);
   expect(normalMessages).toHaveLength(0);
 
   await new Promise((r) => setTimeout(r, 350));
@@ -366,4 +377,52 @@ test("RightPanel + NewTabMenu exposes Side Chat tab and bare /side-chat opens it
   await app.press("composer-send-btn");
   await app.waitFor("side-chat-tab");
   await app.waitFor("side-chat-empty");
+});
+
+
+test("SideChat streams SSE responses and shows fallback truncation indicator when contextTruncated is true", async () => {
+  const btwCalls: Array<{ question?: string; stream?: boolean; history?: unknown[] }> = [];
+  const app = await start({
+    "POST *api/teams/*/chief/threads/*/btw": (req) => {
+      const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as { question?: string; stream?: boolean; history?: unknown[] };
+      btwCalls.push(body);
+      const ssePayload = [
+        `data: ${JSON.stringify({ type: "delta", delta: "Streamed answer " })}`,
+        `data: ${JSON.stringify({ type: "delta", delta: "from 24-turn snapshot." })}`,
+        `data: ${JSON.stringify({
+          type: "done",
+          result: {
+            ok: true,
+            question: body.question ?? "",
+            answer: "Streamed answer from 24-turn snapshot.",
+            mode: "isolated_read_only",
+            cacheSafe: true,
+            toolsDisabled: true,
+            persisted: false,
+            contextTruncated: true,
+            contextWindow: { maxTurns: 24, maxChars: 24000, totalTurns: 36 },
+          },
+        })}`,
+        "",
+      ].join("\n\n");
+      return {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+        body: ssePayload,
+      };
+    },
+  });
+
+  await app.waitFor("composer-input");
+  await app.type("composer-input", "/btw Summarize the long session");
+  await app.press("composer-send-btn");
+
+  await app.waitFor("side-chat-tab");
+  await app.waitUntil(() => app.texts().join(" ").includes("Streamed answer from 24-turn snapshot."));
+  await app.waitFor("side-chat-truncated-note");
+  expect(btwCalls).toHaveLength(1);
+  expect(btwCalls[0]?.stream).toBe(true);
+
+  await new Promise((r) => setTimeout(r, 350));
+  await maybeShoot(app, "after-side-chat-stream-and-truncated");
 });

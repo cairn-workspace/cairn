@@ -164,7 +164,9 @@ export interface CairnTodo {
   v?: number;
   output?: unknown;
   lastRunAt?: string | number | null;
+  phaseAt?: string | number | null;
   seqNum?: number | null;
+  orderIndex?: number | null;
   sourceTodo?: string | null;
   sourceKind?: string | null;
   sourceRef?: string | null;
@@ -282,6 +284,8 @@ export interface CairnModelChoice {
   source?: string;
   thinkingLevel?: string | null;
   serviceTier?: string | null;
+  roleNote?: string | null;
+  tags?: string[];
 }
 
 export interface CairnModelSourceModel {
@@ -675,6 +679,7 @@ export interface CairnSchedule {
   lastRunStatus: string | null;
   lastRunError?: string | null;
   pausedReason: string | null;
+  createdAt?: number | null;
   todo: { title: string; projectName: string } | null;
   thread: { title: string; projectName: string } | null;
   webhookUrl?: string | null;

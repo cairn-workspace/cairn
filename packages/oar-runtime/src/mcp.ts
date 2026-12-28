@@ -3,6 +3,7 @@ import { lstatSync, unlinkSync } from 'node:fs';
 import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import type { McpServer } from '@botiverse/oar';
+import type { HarnessMcpLoadingTier } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/server';
 import {
@@ -125,7 +126,7 @@ export interface HostToolsBridge {
 
 /**
  * Runtimes whose OAR adapters natively accept `serveMcpTools()` HTTP MCP servers on 127.0.0.1.
- * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor, pi-durable) stay on the
+ * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor) stay on the
  * Unix-socket stdio bridge.
  */
 const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>(['claude', 'codex', 'opencode', 'pi']);
@@ -144,6 +145,7 @@ export interface StartHostToolsBridgeOptions {
     | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
   readonly instructions?: string;
   readonly serverName?: string;
+  readonly mcpLoadingTier?: HarnessMcpLoadingTier;
   readonly acl?: HostToolsSessionAcl;
   readonly toolEconomy?: ToolEconomyOptions;
   readonly codeMode?: CodeModeOptions;
@@ -188,6 +190,7 @@ class UnixSocketServerTransport implements Transport {
           this.onmessage?.(message);
         } catch (error) {
           this.onerror?.(error instanceof Error ? error : new Error(String(error)));
+          break;
         }
       }
     });
@@ -232,6 +235,7 @@ function createSessionMcpServer(
   codeMode: CodeModeOptions | undefined,
   resultGate: McpResultGate,
   toolCallBudgetMs?: number | null,
+  mcpLoadingTier?: HarnessMcpLoadingTier,
 ): Server {
   const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
   const codeModeEnabled = codeMode?.enabled !== false;
@@ -295,6 +299,7 @@ function createSessionMcpServer(
     tools: buildEconomyToolsList({
       permittedTools: permittedOf(),
       clientName: server.getClientVersion()?.name,
+      ...(mcpLoadingTier !== undefined ? { mcpLoadingTier } : {}),
       economy: toolEconomy,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
@@ -561,6 +566,7 @@ export async function startHostToolsBridge(
       options.codeMode,
       resultGate,
       options.toolCallBudgetMs,
+      options.mcpLoadingTier,
     );
     activeServers.add(mcpServer);
     socket.on('close', () => {
