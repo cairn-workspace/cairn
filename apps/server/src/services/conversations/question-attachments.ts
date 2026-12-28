@@ -1,0 +1,335 @@
+import {
+  ASK_USER_CARD_MAX_ATTACHMENTS,
+  type AskUserAttachment,
+  type AskUserQuestion,
+  type AskUserQuestionContent,
+  extractInlineAttachmentRefs,
+  isImageAttachmentExt,
+  redactSecrets,
+  sanitizeAskUserQuestions,
+  stripUnsafeRecommendations,
+} from '@cairn/shared';
+import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { attachment, chiefMessage, designVersion } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
+import {
+  publishQuestion,
+  readQuestion,
+  type StoreDeps,
+  writeQuestion,
+} from '../coordinator/coordinator-question-store.js';
+import { listSessionDeliverables } from '../oar/worker-artifact-check.js';
+
+interface CandidateRow {
+  id: string;
+  teamId: string;
+  fileName: string;
+  mimeType: string;
+  storageKey: string;
+  status: string;
+  createdAt: number;
+}
+
+export interface ResolveQuestionAttachmentsInput {
+  db: Db;
+  teamId: string;
+  questions: readonly AskUserQuestion[];
+  explicitAttachmentIds?: readonly string[];
+  sessionId?: string | null;
+  todoId?: string | null;
+  includeSessionDeliverables?: boolean;
+  stripUnsafe?: boolean;
+}
+
+export interface ResolvedQuestionAttachments {
+  questions: AskUserQuestion[];
+  attachments: AskUserAttachment[];
+}
+
+const COLS = {
+  id: attachment.id,
+  teamId: attachment.teamId,
+  fileName: attachment.fileName,
+  mimeType: attachment.mimeType,
+  storageKey: attachment.storageKey,
+  status: attachment.status,
+  createdAt: attachment.createdAt,
+};
+
+const DOC_EXTS = new Set([
+  'pdf',
+  'md',
+  'markdown',
+  'txt',
+  'doc',
+  'docx',
+  'rtf',
+  'csv',
+  'json',
+  'xml',
+  'yaml',
+  'yml',
+]);
+
+function extFrom(storageKey: string, fileName: string): string {
+  const m = /\.([A-Za-z0-9]{1,10})$/.exec(storageKey) ?? /\.([A-Za-z0-9]{1,10})$/.exec(fileName);
+  return m?.[1]?.toLowerCase() ?? 'bin';
+}
+
+function nameKeyOf(fileName: string): string {
+  return fileName.trim().toLowerCase();
+}
+
+function tierOf(ext: string): number {
+  if (ext === 'html' || ext === 'htm') return 0;
+  if (DOC_EXTS.has(ext)) return 1;
+  if (isImageAttachmentExt(ext)) return 2;
+  return 3;
+}
+
+function collectInlineRefs(questions: readonly AskUserQuestion[]): string[] {
+  const refs: string[] = [];
+  const seen = new Set<string>();
+  const scan = (value: string | undefined) => {
+    if (!value) return;
+    for (const ref of extractInlineAttachmentRefs(value)) {
+      if (!seen.has(ref)) {
+        seen.add(ref);
+        refs.push(ref);
+      }
+    }
+  };
+  for (const q of questions) {
+    scan(q.question);
+    for (const opt of q.options) {
+      scan(opt.label);
+      scan(opt.description);
+    }
+  }
+  return refs;
+}
+
+function loadDesignSeqs(db: Db, teamId: string, ids: readonly string[]): Map<string, number> {
+  const seqById = new Map<string, number>();
+  if (ids.length === 0) return seqById;
+  const rows = db
+    .select({ attachmentId: designVersion.attachmentId, seq: designVersion.seq })
+    .from(designVersion)
+    .where(and(eq(designVersion.teamId, teamId), inArray(designVersion.attachmentId, [...ids])))
+    .orderBy(desc(designVersion.seq))
+    .all();
+  for (const row of rows) {
+    const prev = seqById.get(row.attachmentId);
+    if (prev === undefined || row.seq > prev) seqById.set(row.attachmentId, row.seq);
+  }
+  return seqById;
+}
+
+function toAttachment(row: CandidateRow, seqById: ReadonlyMap<string, number>): AskUserAttachment {
+  const seq = seqById.get(row.id);
+  return {
+    attachmentId: row.id,
+    key: row.storageKey,
+    label: row.fileName,
+    ext: extFrom(row.storageKey, row.fileName),
+    ...(row.mimeType ? { mimeType: row.mimeType } : {}),
+    ...(seq !== undefined ? { seq } : {}),
+  };
+}
+
+export function resolveQuestionAttachments(
+  input: ResolveQuestionAttachmentsInput,
+): ResolvedQuestionAttachments {
+  const { db, teamId } = input;
+  const redacted = redactSecrets(input.questions).value as AskUserQuestion[];
+  const explicitIds = [...new Set(input.explicitAttachmentIds ?? [])];
+  const explicitRows: CandidateRow[] = [];
+
+  if (explicitIds.length > 0) {
+    const rows = db.select(COLS).from(attachment).where(inArray(attachment.id, explicitIds)).all();
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const id of explicitIds) {
+      const row = byId.get(id);
+      if (!row) throw new HttpError(400, `Attachment ${id} not found`, 'attachment-not-found');
+      if (row.teamId !== teamId)
+        throw new HttpError(
+          403,
+          `Attachment ${id} belongs to another team`,
+          'attachment-forbidden',
+        );
+      if (row.status !== 'ready')
+        throw new HttpError(400, `Attachment ${id} is not ready`, 'attachment-not-ready');
+      explicitRows.push(row);
+    }
+  }
+
+  const inlineRefs = collectInlineRefs(redacted);
+  const inlineLookup = new Map<string, CandidateRow>();
+  const inlineRows: CandidateRow[] = [];
+  if (inlineRefs.length > 0) {
+    const rows = db
+      .select(COLS)
+      .from(attachment)
+      .where(
+        and(
+          eq(attachment.teamId, teamId),
+          eq(attachment.status, 'ready'),
+          or(inArray(attachment.id, inlineRefs), inArray(attachment.storageKey, inlineRefs)),
+        ),
+      )
+      .all();
+    for (const r of rows) {
+      inlineLookup.set(r.id, r);
+      inlineLookup.set(r.storageKey, r);
+    }
+    const seen = new Set<string>();
+    for (const ref of inlineRefs) {
+      const row = inlineLookup.get(ref);
+      if (row && !seen.has(row.id)) {
+        seen.add(row.id);
+        inlineRows.push(row);
+      }
+    }
+  }
+
+  const autoRows: CandidateRow[] = [];
+  if (input.includeSessionDeliverables === true && (input.sessionId || input.todoId)) {
+    const deliverableIds = listSessionDeliverables(db, {
+      teamId,
+      sessionId: input.sessionId ?? null,
+      todoId: input.todoId ?? null,
+    }).map((d) => d.id);
+    if (deliverableIds.length > 0) {
+      autoRows.push(
+        ...db
+          .select(COLS)
+          .from(attachment)
+          .where(
+            and(
+              eq(attachment.teamId, teamId),
+              eq(attachment.status, 'ready'),
+              inArray(attachment.id, deliverableIds),
+            ),
+          )
+          .all(),
+      );
+    }
+  }
+
+  const allIds = [...new Set([...explicitRows, ...inlineRows, ...autoRows].map((r) => r.id))];
+  const seqById = loadDesignSeqs(db, teamId, allIds);
+  const selected: CandidateRow[] = [];
+  const selectedIds = new Set<string>();
+  const pinnedNames = new Set<string>();
+
+  for (const row of [...explicitRows, ...inlineRows]) {
+    if (selected.length >= ASK_USER_CARD_MAX_ATTACHMENTS) break;
+    if (selectedIds.has(row.id)) continue;
+    selectedIds.add(row.id);
+    pinnedNames.add(nameKeyOf(row.fileName));
+    selected.push(row);
+  }
+
+  const latestByName = new Map<string, CandidateRow>();
+  for (const row of autoRows) {
+    if (selectedIds.has(row.id)) continue;
+    const nk = nameKeyOf(row.fileName);
+    if (pinnedNames.has(nk)) continue;
+    const prev = latestByName.get(nk);
+    if (!prev) {
+      latestByName.set(nk, row);
+      continue;
+    }
+    const prevSeq = seqById.get(prev.id) ?? 0;
+    const nextSeq = seqById.get(row.id) ?? 0;
+    if (
+      row.createdAt > prev.createdAt ||
+      (row.createdAt === prev.createdAt && nextSeq >= prevSeq)
+    ) {
+      latestByName.set(nk, row);
+    }
+  }
+
+  const sortedAuto = [...latestByName.values()].sort((a, b) => {
+    const td =
+      tierOf(extFrom(a.storageKey, a.fileName)) - tierOf(extFrom(b.storageKey, b.fileName));
+    if (td !== 0) return td;
+    if (b.createdAt !== a.createdAt) return b.createdAt - a.createdAt;
+    return (seqById.get(b.id) ?? 0) - (seqById.get(a.id) ?? 0);
+  });
+
+  for (const row of sortedAuto) {
+    if (selected.length >= ASK_USER_CARD_MAX_ATTACHMENTS) break;
+    selectedIds.add(row.id);
+    selected.push(row);
+  }
+
+  const prepared = input.stripUnsafe === false ? redacted : stripUnsafeRecommendations(redacted);
+  const questions = sanitizeAskUserQuestions(prepared, {
+    resolveAttachment: (ref) => {
+      const match = inlineLookup.get(ref);
+      return match && selectedIds.has(match.id) ? match.id : null;
+    },
+  });
+
+  return {
+    questions,
+    attachments: selected.map((r) => toAttachment(r, seqById)),
+  };
+}
+
+export function mergeQuestionAttachments(
+  existing: readonly AskUserAttachment[] | undefined,
+  incoming: readonly AskUserAttachment[] | undefined,
+): AskUserAttachment[] {
+  const merged: AskUserAttachment[] = [];
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  for (const list of [incoming ?? [], existing ?? []]) {
+    for (const item of list) {
+      if (merged.length >= ASK_USER_CARD_MAX_ATTACHMENTS) return merged;
+      const nk = nameKeyOf(item.label);
+      if (seenIds.has(item.attachmentId) || seenNames.has(nk)) continue;
+      seenIds.add(item.attachmentId);
+      seenNames.add(nk);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+export function bindWorkerQuestionAttachments(
+  deps: StoreDeps,
+  input: {
+    threadId: string;
+    requestId: string;
+    resolved: ResolvedQuestionAttachments;
+    createdAt: number;
+  },
+): AskUserQuestionContent | null {
+  const current = readQuestion(deps.db, input.threadId, input.requestId);
+  if (current === null) return null;
+  const merged = mergeQuestionAttachments(current.attachments, input.resolved.attachments);
+  const nextContent: AskUserQuestionContent = {
+    ...current,
+    questions: input.resolved.questions,
+    ...(merged.length > 0 ? { attachments: merged } : {}),
+  };
+  const row = deps.db
+    .select({ projectId: chiefMessage.projectId })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.id, input.requestId), eq(chiefMessage.threadId, input.threadId)))
+    .get();
+  writeQuestion(
+    deps.db,
+    input.threadId,
+    input.requestId,
+    nextContent,
+    input.createdAt || nowMs(),
+    row?.projectId ?? null,
+  );
+  publishQuestion(deps, input.threadId, input.requestId);
+  return nextContent;
+}
