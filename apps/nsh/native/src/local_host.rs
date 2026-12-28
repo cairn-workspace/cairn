@@ -9,7 +9,8 @@ use nsh_core::{JsonValue, prelude::*};
 
 use crate::local_host_reattach::{
     ReattachOutcome, is_pid_alive, read_bundled_client_version, read_runtime_metadata,
-    request_shutdown_if_idle, resolve_app_data_dir, runtime_file_path, try_reattach_or_swap_in,
+    cli_data_dir_override, request_shutdown_if_idle, resolve_app_data_dir, runtime_file_path,
+    try_reattach_or_swap_in,
 };
 #[cfg(unix)]
 use crate::local_host_reattach::terminate_pid;
@@ -459,7 +460,13 @@ fn command_in(dir: &Path) -> Command {
         .env("CAIRN_LOCAL_SERVER_ENTRY", dir.join("server").join("dist").join("index.mjs"))
         .env("CAIRN_LOCAL_RUNNER_ENTRY", &runner)
         .env("CAIRN_PARENT_PID", std::process::id().to_string())
-        .env("JITI_FS_CACHE", "false")
+        .env("JITI_FS_CACHE", "false");
+    if std::env::var_os("CAIRN_DESKTOP_DATA_DIR").is_none()
+        && let Some(data_dir) = cli_data_dir_override()
+    {
+        command.env("CAIRN_DESKTOP_DATA_DIR", data_dir);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
