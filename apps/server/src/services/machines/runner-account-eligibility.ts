@@ -1,6 +1,7 @@
 import {
   type AccountRoutingMode,
   type AccountVendor,
+  accountSupportsModel,
   activeQuotaHoldUntil,
   type MachineAccountEntry,
   type MachineCapabilities,
@@ -11,6 +12,7 @@ import {
 import { isAccountModelIneligible } from './account-model-ineligibility.js';
 import {
   type AccountRoutingRole,
+  effectiveCapacityScore,
   hasHeadroomForRole,
   resolveRoutingQuotaGroup,
   selectSwrrAccount,
@@ -123,6 +125,7 @@ export function isRunnerVendorAccountUsable(
   now: number,
   scope?: AccountQuotaScope,
 ): boolean {
+  if (scope !== undefined && !accountSupportsModel(entry, scope.model)) return false;
   if (isRunnerVendorAccountQuotaBlocked(entry, now, scope)) return false;
   return (
     entry.state === 'signed-in' || (scope !== undefined && limitedStateElapsed(entry, scope, now))
@@ -171,13 +174,26 @@ function pickFromTier(
     tier.length > 1 &&
     tier.every((entry) => !hasKnownQuota(entry))
   ) {
-    let minInFlight = Number.POSITIVE_INFINITY;
+    let maxScore = Number.NEGATIVE_INFINITY;
     for (const entry of tier) {
-      const count = options.inFlightByAccountId.get(entry.id) ?? 0;
-      if (count < minInFlight) minInFlight = count;
+      const score = effectiveCapacityScore(
+        entry,
+        Date.now(),
+        options.scope,
+        options.inFlightByAccountId.get(entry.id) ?? 0,
+      );
+      if (score > maxScore) maxScore = score;
     }
     const leastLoaded = tier.filter(
-      (entry) => (options.inFlightByAccountId?.get(entry.id) ?? 0) === minInFlight,
+      (entry) =>
+        Math.abs(
+          effectiveCapacityScore(
+            entry,
+            Date.now(),
+            options.scope,
+            options.inFlightByAccountId?.get(entry.id) ?? 0,
+          ) - maxScore,
+        ) < 1e-9,
     );
     if (options.preferActive && options.activeAccountId !== null) {
       const active = leastLoaded.find((entry) => entry.id === options.activeAccountId);

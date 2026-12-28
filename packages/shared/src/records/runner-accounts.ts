@@ -270,6 +270,30 @@ export const quotaUsageRecapSchema = z.object({
 export type QuotaUsageRecap = z.infer<typeof quotaUsageRecapSchema>;
 
 /** A Coordinator conversation row the server writes after a runner's account changes. */
+export const ACCOUNT_ROUTING_POLICIES = ['balanced', 'order', 'manual'] as const;
+export type AccountRoutingPolicy = (typeof ACCOUNT_ROUTING_POLICIES)[number];
+export const DEFAULT_ACCOUNT_ROUTING_POLICY: AccountRoutingPolicy = 'balanced';
+
+const PAID_ONLY_MODEL_PATTERN = /(?:^|[-_\s])(neon|orchestrator|ultra|opus)(?:$|[-_\s.0-9])/i;
+const FREE_PLAN_PATTERN = /\bfree\b/i;
+
+export function defaultPlanWeight(plan: string | null | undefined): number {
+  if (typeof plan !== 'string') return 1;
+  const lower = plan.trim().toLowerCase();
+  if (lower.includes('ultra')) return 5;
+  if (lower.includes('max')) return 3;
+  return 1;
+}
+
+export function accountSupportsModel(
+  account: { readonly plan?: string | null | undefined },
+  requestedModel: string | null | undefined,
+): boolean {
+  if (typeof requestedModel !== 'string' || requestedModel.trim() === '') return true;
+  if (typeof account.plan !== 'string' || !FREE_PLAN_PATTERN.test(account.plan)) return true;
+  return !PAID_ONLY_MODEL_PATTERN.test(requestedModel);
+}
+
 export const ACCOUNT_SWITCHED_KIND = 'account_switched';
 export const accountSwitchedContentSchema = z.object({
   kind: z.literal(ACCOUNT_SWITCHED_KIND),
@@ -282,6 +306,8 @@ export const accountSwitchedContentSchema = z.object({
   /** How many running tasks continue on the new account. */
   moved: z.number().int().nonnegative(),
   recap: quotaUsageRecapSchema.optional(),
+  summary: z.string().min(1).optional(),
+  triggeredModel: z.string().min(1).optional(),
 });
 export type AccountSwitchedContent = z.infer<typeof accountSwitchedContentSchema>;
 

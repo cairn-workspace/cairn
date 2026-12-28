@@ -434,7 +434,7 @@ describe('s125 automatic account switching (Orca model)', () => {
       .where(eq(machineTable.id, machineId))
       .get();
     const ocState = machineRow?.capabilities?.accounts?.opencode;
-    expect(ocState?.activeAccountId).toBe('acct-1');
+    expect(ocState?.activeAccountId).toBe('acct-2');
     const storedAcct1 = ocState?.accounts.find((a) => a.id === 'acct-1');
     expect(storedAcct1?.state).toBe('limited');
     expect(storedAcct1?.cooldownUntil).toBeGreaterThanOrEqual(beforeSwitch + FIVE_HOURS_MS - 1_000);

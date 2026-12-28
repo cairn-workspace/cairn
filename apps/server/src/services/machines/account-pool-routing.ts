@@ -1,5 +1,6 @@
 import {
   type AccountVendor,
+  defaultPlanWeight,
   type MachineAccountEntry,
   normalizeAccountWeight,
   quotaGroupOfModel,
@@ -7,7 +8,8 @@ import {
 } from '@cairn/shared';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
-export const COORDINATOR_SOFT_THRESHOLD_PERCENT = 90;
+export const COORDINATOR_RESERVE_CAPACITY = 0.15;
+export const REROUTE_HYSTERESIS_CAPACITY = 0.2;
 
 export type AccountRoutingRole = 'worker' | 'coordinator';
 
@@ -45,16 +47,40 @@ export function maxActiveWindowUsedPercent(
   return maxUsed;
 }
 
+export function effectiveRemainingCapacity(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountRoutingScope,
+): number {
+  const planWeight =
+    entry.weight !== undefined
+      ? normalizeAccountWeight(entry.weight)
+      : defaultPlanWeight(entry.plan);
+  const hasWindows = (entry.usage?.windows?.length ?? 0) > 0;
+  const remainingFraction = hasWindows
+    ? Math.max(0, (100 - maxActiveWindowUsedPercent(entry, now, scope)) / 100)
+    : 1;
+  return planWeight * remainingFraction;
+}
+
+export function effectiveCapacityScore(
+  entry: MachineAccountEntry,
+  now: number,
+  scope: AccountRoutingScope | undefined,
+  inFlight: number,
+): number {
+  return effectiveRemainingCapacity(entry, now, scope) / (1 + Math.max(0, inFlight));
+}
+
 export function hasHeadroomForRole(
   entry: MachineAccountEntry,
   now: number,
   scope: AccountRoutingScope | undefined,
   role: AccountRoutingRole,
 ): boolean {
-  const maxUsed = maxActiveWindowUsedPercent(entry, now, scope);
-  const threshold =
-    role === 'coordinator' ? COORDINATOR_SOFT_THRESHOLD_PERCENT : WORKER_RESERVE_THRESHOLD_PERCENT;
-  return maxUsed < threshold;
+  const capacity = effectiveRemainingCapacity(entry, now, scope);
+  if (role === 'coordinator') return capacity > 0;
+  return capacity > COORDINATOR_RESERVE_CAPACITY + 1e-9;
 }
 
 export function selectSwrrAccount(

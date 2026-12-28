@@ -1,9 +1,9 @@
+import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import {
-  type MachineAccountEntry,
-  type MachineVendorAccounts,
-  normalizeAccountWeight,
-} from '@cairn/shared';
-import { maxActiveWindowUsedPercent } from '../machines/account-pool-routing.js';
+  effectiveRemainingCapacity,
+  maxActiveWindowUsedPercent,
+  REROUTE_HYSTERESIS_CAPACITY,
+} from '../machines/account-pool-routing.js';
 import {
   type AccountQuotaScope,
   isRunnerVendorAccountUsable,
@@ -80,12 +80,12 @@ export function shouldForceCoordinatorCompactionHandoff(input: {
   }
 
   if (pool.routingMode === 'weight') {
-    const currentWeight = normalizeAccountWeight(current.weight);
+    const currentCapacity = effectiveRemainingCapacity(current, now, scope);
     const strongerSpare = usableSpares.some(
       (entry) =>
-        normalizeAccountWeight(entry.weight) > currentWeight &&
-        maxActiveWindowUsedPercent(entry, now, scope) < COORDINATOR_COMPACTION_STRESS_PERCENT &&
-        maxActiveWindowUsedPercent(entry, now, scope) <= currentUsed,
+        effectiveRemainingCapacity(entry, now, scope) - currentCapacity >=
+          REROUTE_HYSTERESIS_CAPACITY &&
+        maxActiveWindowUsedPercent(entry, now, scope) < COORDINATOR_COMPACTION_STRESS_PERCENT,
     );
     if (strongerSpare) {
       return { forceHandoff: true, reason: 'weight_skew' };

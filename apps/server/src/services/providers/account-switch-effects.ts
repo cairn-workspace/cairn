@@ -141,6 +141,7 @@ export function retireRunnerAccountOnQuota(
   if (caps !== undefined && caps !== null && existingVendor !== undefined) {
     publishRunnerAccounts(ctx, machineRow, caps, vendor, {
       ...existingVendor,
+      activeAccountId: nextAccount !== null ? nextAccount.id : existingVendor.activeAccountId,
       accounts: existingVendor.accounts.map((acc) =>
         acc.id === fromAccountId
           ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
@@ -188,6 +189,8 @@ export function writeCoordinatorAccountSwitchedNotice(
     machineRow?: Pick<MachineRow, 'id' | 'name' | 'capabilities'> | null;
     nextAccount?: MachineAccountEntry | null;
     recap?: QuotaUsageRecap;
+    summary?: string;
+    triggeredModel?: string;
   },
 ): void {
   const recap =
@@ -211,6 +214,12 @@ export function writeCoordinatorAccountSwitchedNotice(
     automatic: input.automatic,
     moved: input.moved,
     ...(recap !== undefined ? { recap } : {}),
+    ...(input.summary !== undefined && input.summary.trim() !== ''
+      ? { summary: input.summary }
+      : {}),
+    ...(input.triggeredModel !== undefined && input.triggeredModel.trim() !== ''
+      ? { triggeredModel: input.triggeredModel }
+      : {}),
   });
   const threadId =
     input.threadId ??

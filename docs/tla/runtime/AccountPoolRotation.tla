@@ -201,4 +201,9 @@ InvQuotaGroupIsolated == ~groupHoldLeakedWide
 InvCoordinatorReserveRespected == ~workerIgnoredReserve
 InvCompactionRespectsPin == ~compactionOverrodePin
 InvNeverSwitchToPaused == ~switchedToPaused
+
+NoSilentModelDowngrade == InvQuotaGroupIsolated
+EffectiveCapacityReserve == InvCoordinatorReserveRespected
+NoPingPongFailover == InvNoPingPong
+SinglePathNativeSummary == InvSummaryNeverOnExhausted
 ====

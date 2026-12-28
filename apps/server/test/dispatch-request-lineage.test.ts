@@ -830,7 +830,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       },
       { sessionId },
     );
-    expect(summarized.summaryKind).toBe('compaction_model');
+    expect(summarized.summaryKind).toBe('native_model');
     expect(summarized.brief).toContain('Original task request:');
     expect(summarized.brief).toContain('核心需求头：');
     expect(summarized.brief).toContain('核心需求尾');
