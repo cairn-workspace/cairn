@@ -210,9 +210,9 @@ describe('GitHub App bot identity for feedback relay', () => {
       currentEnv,
     );
     expect(submit.status).toBe(201);
-    const body = (await submit.json()) as { aggregate?: string; issueUrl?: string };
-    expect(body.aggregate).toBe('created');
+    const body = (await submit.json()) as { issueUrl: string; deduplicated?: boolean };
     expect(body.issueUrl).toContain('/issues/');
+    expect(body.deduplicated).toBe(false);
     const issuePost = gh.calls.find((c) => c.path === '/repos/cairn-workspace/cairn/issues')!;
     expect(issuePost.auth).toBe('Bearer ghs_installation_1');
   });
