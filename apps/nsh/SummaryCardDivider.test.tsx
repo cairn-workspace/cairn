@@ -4,8 +4,6 @@ import { open } from "./test/open-app";
 
 async function openThreadWithDividers() {
   const app = await open("./App.tsx", {
-    width: 1200,
-    height: 900,
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
