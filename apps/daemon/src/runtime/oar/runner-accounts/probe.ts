@@ -44,6 +44,7 @@ import {
   canonicalUsageFingerprint,
   cloneUsage,
   mergeObservedUsageWindows,
+  normalizeUsageWindows,
 } from './usage-record.js';
 
 export function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
@@ -386,47 +387,7 @@ export async function probeRunnerAccount(
       reason = 'limited';
     }
     if (Array.isArray(u.windows) && u.windows.length > 0) {
-      const windows = u.windows
-        .map((w) => {
-          const pct =
-            typeof w.usedPercent === 'number' && Number.isFinite(w.usedPercent)
-              ? w.usedPercent
-              : typeof w.usedRatio === 'number' && Number.isFinite(w.usedRatio)
-                ? Math.round(w.usedRatio * 1000) / 10
-                : null;
-          if (pct === null) return null;
-          const id =
-            typeof w.id === 'string' && w.id.trim() !== '' ? w.id.trim().slice(0, 64) : undefined;
-          const roundedDuration =
-            typeof w.durationMs === 'number' && Number.isFinite(w.durationMs)
-              ? Math.round(w.durationMs)
-              : 0;
-          const durationMs = roundedDuration > 0 ? roundedDuration : undefined;
-          const rawScope = w.scope;
-          const scope =
-            rawScope?.kind === 'account'
-              ? ({ kind: 'account' } as const)
-              : (rawScope?.kind === 'model' || rawScope?.kind === 'models') &&
-                  typeof rawScope.name === 'string' &&
-                  rawScope.name.trim() !== ''
-                ? ({ kind: rawScope.kind, name: rawScope.name.trim().slice(0, 64) } as const)
-                : undefined;
-          const trimmedName = typeof w.name === 'string' ? w.name.trim() : '';
-          const trimmedLabel = typeof w.label === 'string' ? w.label.trim() : '';
-          const name = (id ?? (trimmedName || trimmedLabel || 'window')).slice(0, 64);
-          return {
-            name,
-            ...(id !== undefined ? { id } : {}),
-            ...(durationMs !== undefined ? { durationMs } : {}),
-            ...(scope !== undefined ? { scope } : {}),
-            usedPercent: Math.max(0, Math.min(100, pct)),
-            ...(typeof w.resetsAt === 'string' && w.resetsAt.trim() !== ''
-              ? { resetsAt: w.resetsAt.trim().slice(0, 64) }
-              : {}),
-          };
-        })
-        .filter((w): w is NonNullable<typeof w> => w !== null)
-        .slice(0, 16);
+      const windows = normalizeUsageWindows(u.windows);
       if (windows.length > 0) {
         probedWindows = windows;
       }
