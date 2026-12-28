@@ -1,8 +1,14 @@
 import { effect, localeSettings, signal, Storage, untracked } from "nsh";
 import { patchUserLocale } from "../../api/auth-and-machines";
-import { type AppLocale, resolveLocale, setLocale } from "../../i18n";
+import { type AppLocale, bindLocaleStore, resolveLocale, setLocale } from "../../i18n";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 import { bootstrapData, hostConfig } from "./state";
+
+const activeLocale = signal<AppLocale>("zh-CN");
+bindLocaleStore(
+  () => activeLocale(),
+  (locale) => activeLocale.set(locale),
+);
 
 export type LanguageChoice = "system" | AppLocale;
 

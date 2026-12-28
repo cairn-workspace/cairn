@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open } from "./test/open-app";
 import {
   DEFAULT_CLOSE_BEHAVIOR,
   normalizeCloseBehavior,

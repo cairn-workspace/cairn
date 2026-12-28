@@ -1,4 +1,3 @@
-import { signal } from "nsh";
 import { enUS } from "./en-US";
 import { type I18nKey, zhCN } from "./zh-CN";
 
@@ -10,7 +9,17 @@ const DICTS: Record<AppLocale, Record<I18nKey, string>> = {
   "en-US": enUS,
 };
 
-const activeLocale = signal<AppLocale>("zh-CN");
+let fallbackLocale: AppLocale = "zh-CN";
+let readLocale: () => AppLocale = () => fallbackLocale;
+let writeLocale: (locale: AppLocale) => void = (locale) => {
+  fallbackLocale = locale;
+};
+
+export function bindLocaleStore(read: () => AppLocale, write: (locale: AppLocale) => void): void {
+  readLocale = read;
+  writeLocale = write;
+  write(fallbackLocale);
+}
 
 export function resolveLocale(raw: string | null | undefined): AppLocale {
   const normalized = (raw ?? "").trim().toLowerCase();
@@ -19,15 +28,16 @@ export function resolveLocale(raw: string | null | undefined): AppLocale {
 }
 
 export function getLocale(): AppLocale {
-  return activeLocale();
+  return readLocale();
 }
 
 export function setLocale(locale: AppLocale): void {
-  activeLocale.set(locale);
+  fallbackLocale = locale;
+  writeLocale(locale);
 }
 
 export function t(key: I18nKey, params?: Record<string, string | number>): string {
-  const dict = DICTS[activeLocale()] ?? zhCN;
+  const dict = DICTS[readLocale()] ?? zhCN;
   let text: string = dict[key] ?? zhCN[key] ?? key;
   if (!params) return text;
   for (const [name, value] of Object.entries(params)) {
