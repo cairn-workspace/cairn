@@ -110,7 +110,7 @@ export function runFileLinesRatchet({
   if (overLimit.length > 0 && strict) {
     error(
       [
-        `[file-lines-ratchet] FAIL: ${overLimit.length} file(s) exceeded --strict limit ${maxLines}:`,
+        `[file-lines-ratchet] FAIL: ${overLimit.length} file(s) exceeded --strict limit ${maxLines} (see AGENTS.md; re-run \`node scripts/gates/file-lines-ratchet.mjs\`):`,
         ...overLimit.map(
           ({ file, current, ceiling }) =>
             `  - ${file}: ${current} lines > ceiling ${ceiling} (+${current - ceiling})`,

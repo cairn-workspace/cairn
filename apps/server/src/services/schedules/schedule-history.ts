@@ -8,7 +8,6 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, like, ne, not, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { databaseIdentity } from '../../db/identity.js';
 import {
   automationRun,
   build,
@@ -44,7 +43,7 @@ export function workerScheduleRunHistory(
   return { lastRunAt: legacy?.createdAt ?? null };
 }
 
-export function scheduleFailureIsTransient(reason: string): boolean {
+function scheduleFailureIsTransient(reason: string): boolean {
   return (
     ['network', 'capacity', 'quota'].includes(classifyStepFailure(reason)) ||
     isProviderOutage(reason) ||
@@ -52,9 +51,9 @@ export function scheduleFailureIsTransient(reason: string): boolean {
   );
 }
 
-export const DISPATCH_CIRCUIT_BREAK_FAILURES = AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
+const DISPATCH_CIRCUIT_BREAK_FAILURES = AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
 
-export const SCHEDULE_FAILURE_RETRY_BACKOFF_MS = 5 * 60_000;
+const SCHEDULE_FAILURE_RETRY_BACKOFF_MS = 5 * 60_000;
 
 export function recordScheduleFailure(
   deps: ScheduleDeps & { user?: UserRecord },
@@ -146,23 +145,6 @@ const FINISHED_RUN_STATUSES: ReadonlySet<string> = new Set([
   'stopped',
   'no_update',
 ]);
-
-const deliveredScheduleSteps = new WeakMap<Db, Set<string>>();
-
-function deliveredSet(db: Db): Set<string> {
-  const key = databaseIdentity(db);
-  let set = deliveredScheduleSteps.get(key);
-  if (set === undefined) {
-    set = new Set();
-    deliveredScheduleSteps.set(key, set);
-  }
-  return set;
-}
-
-export function recordScheduledDelivery(db: Db, stepId: string | undefined): void {
-  if (stepId === undefined || stepId === '') return;
-  deliveredSet(db).add(stepId);
-}
 
 export interface QuietScheduledTurnSet {
   stepIds: Set<string>;

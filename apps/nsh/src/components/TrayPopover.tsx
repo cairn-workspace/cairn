@@ -7,8 +7,9 @@ import { buildTrayStatus, type TrayStatusTone } from "../lib/tray-status";
 import {
   bootstrapData,
   closeTrayPopover,
-  hostTrayState,
   localRunnerManaged,
+  localRunnerStarting,
+  localRunnerState,
   modelCatalog,
   openSettings,
   runnerStateLabel,
@@ -142,13 +143,18 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
   const runnerAccepting = () => Boolean(self()?.online && self()?.acceptsAutoDispatch !== false);
   const runnerSubtitle = () => {
     const m = self();
-    if (!m) return t("tray.disconnected");
-    if (!m.online) return m.starting ? t("tray.starting") : t("tray.offline");
+    if (!m) {
+      if (localRunnerStarting()) return t("tray.connecting");
+      const r = localRunnerState();
+      if (r === "on" || r === "served") return t("tray.accepting");
+      return t("tray.disconnected");
+    }
+    if (!m.online) return m.starting || localRunnerStarting() ? t("tray.connecting") : t("tray.offline");
     return m.acceptsAutoDispatch === false ? t("tray.paused") : t("tray.accepting");
   };
 
   const localRunnerTone = (): TrayStatusTone => {
-    const state = hostTrayState()?.runner;
+    const state = localRunnerState();
     if (state === "on" || state === "served") return "running";
     if (state === "starting") return "waiting";
     if (state === "failed") return "error";
@@ -162,7 +168,8 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
     const online = status().onlineMachineCount;
     if (total > 0) return online === total ? t("tray.onlineCount", { online }) : t("tray.onlineRatio", { online, total });
     if (localRunnerManaged()) {
-      const r = hostTrayState()?.runner;
+      const r = localRunnerState();
+      if (r === "starting") return t("tray.connecting");
       return r === "on" || r === "served" ? t("tray.oneOnline") : t("tray.zeroOnline");
     }
     return t("tray.zeroCount");
@@ -208,7 +215,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                   detail={togglingLocalRunner() ? t("tray.toggling") : t("tray.toggleHint")}
                   own
                   tone={localRunnerTone()}
-                  status={runnerStateLabel(hostTrayState()?.runner)}
+                  status={runnerStateLabel(localRunnerState())}
                   onPress={() => void toggleLocalRunner()}
                 />
               </If>
@@ -221,7 +228,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                     detail={m().isSelf && localRunnerManaged() ? (togglingLocalRunner() ? t("tray.toggling") : t("tray.toggleHint")) : undefined}
                     own={m().isSelf}
                     tone={m().isSelf && localRunnerManaged() ? localRunnerTone() : m().tone}
-                    status={m().isSelf && localRunnerManaged() ? runnerStateLabel(hostTrayState()?.runner) : m().statusText}
+                    status={m().isSelf && localRunnerManaged() ? runnerStateLabel(localRunnerState()) : m().statusText}
                     onPress={() => (m().isSelf && localRunnerManaged() ? void toggleLocalRunner() : openTarget("machines"))}
                   />
                 )}

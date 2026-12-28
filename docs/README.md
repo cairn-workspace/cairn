@@ -18,11 +18,12 @@ This tree is intentionally small. It documents the current system for users and 
 ## Maintainers
 
 - `ops/landing.md` — how code safely enters `main`
+- `ops/account-routing-playbook.md` — control-plane multi-account routing, `order` vs SWRR `weight`, 10-item boundary matrix, Layer 1 TLA+ blueprint, and operator runbook
 - `ops/verification-3-layer.md` — 3-layer verification loop (TLA+, red-first gates, CLI-only backend & native `apps/nsh` acceptance)
 - `ops/prompts.md` — how to write, measure and grow the text a model reads
 - `ops/eval-playbook.md` — evaluation playbook (`checks/` vs `suites/`, `pnpm cairn eval` loop, `dev`/`holdout` discipline)
 - `ops/verify-stack.md` — an isolated server, runner and native client to try a change in
-- `ops/production-checks.md` — production verification after landing
+- `ops/production-checks.md` — checks on a running product: after landing, and every night
 - `ops/database-backup.md` — backup and restore
 - `ops/desktop-signing.md` — desktop signing key recovery
 - `ops/nsh-macos-install.md` — native macOS app installation (ad-hoc signed)
@@ -49,7 +50,7 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `architecture/06-models-accounts-and-routing.md` — `subscriptionModels`, eligibility gate, and quota parking
 - `architecture/07-storage-memory-and-skills.md` — SQLite schema domains, Memory/AutoDream, and Skills/MCP sync
 - `architecture/08-integrations-channels-and-computer-use.md` — GitHub, MCP/Composio, IM, schedules, browser/CUA/PTY
-- `architecture/09-clients-realtime-and-local-first.md` — Web SPA, native `nsh` client, realtime, and remote access
+- `architecture/09-clients-realtime-and-local-first.md` — native `nsh` client, realtime, and remote access
 - `architecture/10-security-verification-and-operations.md` — trust boundaries, TLA+, CI ratchets, backups, and deploy
 - `architecture/11-agent-ade-comparison.md` — architecture comparison vs T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst
 - `architecture/12-protocol-contracts-and-schemas.md` — REST domains, SSE channels, `x-cairn-*` headers, error codes, and performance budgets

@@ -24,7 +24,6 @@ const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';
 const UV_VERSION = '0.13.8';
 const WEB_TOOLS_DOWNLOAD_TIMEOUT_MS = 120_000;
-export const WEB_TOOLS_REFRESH_MS = 10 * 60_000;
 const UV_ARCHIVES: Record<string, { target: string; sha256: string }> = {
   'darwin-arm64': {
     target: 'aarch64-apple-darwin',
@@ -196,36 +195,4 @@ export async function runAgentReach(home: string, args: string[]): Promise<strin
     maxBuffer: 4 * 1024 * 1024,
   });
   return stdout;
-}
-
-export class ScraplingProbe {
-  private report: MachineCapabilities['scrapling'];
-  private checkedAt = Number.NEGATIVE_INFINITY;
-  private running: Promise<void> | null = null;
-
-  constructor(
-    private readonly run: () => Promise<MachineCapabilities['scrapling']>,
-    private readonly now: () => number = Date.now,
-  ) {}
-
-  current(): MachineCapabilities['scrapling'] {
-    if (this.running === null && this.now() - this.checkedAt >= WEB_TOOLS_REFRESH_MS) {
-      this.checkedAt = this.now();
-      this.running = this.run()
-        .then((report) => {
-          this.report = report;
-        })
-        .catch(() => {
-          this.report = undefined;
-        })
-        .finally(() => {
-          this.running = null;
-        });
-    }
-    return this.report;
-  }
-
-  settled(): Promise<void> {
-    return this.running ?? Promise.resolve();
-  }
 }

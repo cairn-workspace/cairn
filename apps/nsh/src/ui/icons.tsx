@@ -1,17 +1,24 @@
 import type { CairnMachine } from "../api/types";
 import { projectColorValue } from "../lib/project-colors";
-import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, platform, signal, Text, token, View } from "nsh";
 import deviceAndroidIcon from "../../assets/device-android.svg";
 import deviceIpadIcon from "../../assets/device-ipad.svg";
+import deviceImacIcon from "../../assets/device-imac.svg";
 import deviceIphoneIcon from "../../assets/device-iphone.svg";
+import deviceMacMiniIcon from "../../assets/device-mac-mini.svg";
+import deviceMacProIcon from "../../assets/device-mac-pro.svg";
+import deviceMacStudioIcon from "../../assets/device-mac-studio.svg";
+import deviceMacbookAirIcon from "../../assets/device-macbook-air.svg";
+import deviceMacbookProIcon from "../../assets/device-macbook-pro.svg";
 import doubaoMark from "../../assets/doubao.png";
 import type { ToastTone } from "../lib/toast";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
-import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbols } from "../lib/system-icons";
+import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbolTemplates } from "../lib/system-icons";
 import { BRAND_MARK_URIS } from "./brand-marks";
 import { BRAND_REGISTRY } from "./brand-registry";
 import { HARNESS_BRAND_URIS } from "./harness-icons";
 import { GLYPHS } from "./glyph-registry";
+import { ICON_SPECS, sfSymbolFor } from "./icon-registry";
 
 export type BrandToneKey =
   | "fg"
@@ -131,14 +138,15 @@ export interface MarkGate {
 
 export const MarksShown = context<MarkGate | null>(null);
 
-export function Mark(props: { src: string | ImageAsset; style: ImageStyle }) {
+export function Mark(props: { src: string | ImageAsset; style: ImageStyle; testID?: string }) {
   const gate = MarksShown();
-  if (!gate) return <Image src={props.src} style={props.style} />;
+  if (!gate) return <Image testID={props.testID} src={props.src} style={props.style} />;
   let done: (() => void) | undefined;
   const end = () => done?.();
   cleanup(end);
   return (
     <Image
+      testID={props.testID}
       src={props.src}
       style={props.style}
       onLoadStart={() => {
@@ -150,16 +158,43 @@ export function Mark(props: { src: string | ImageAsset; style: ImageStyle }) {
   );
 }
 
+export function resolveIconRender(
+  name: string,
+  opts: { os: string; ink: string; sfTemplate?: string },
+): { kind: "sf-symbol" | "lucide"; sfSymbol: string; lucide: string; src: string; tintColor?: string } {
+  const spec = ICON_SPECS[name] ?? ICON_SPECS.folder!;
+  if ((opts.os === "macos" || opts.os === "ios") && opts.sfTemplate) {
+    return { kind: "sf-symbol", sfSymbol: spec.sfSymbol, lucide: spec.lucide, src: opts.sfTemplate, tintColor: opts.ink };
+  }
+  const body = GLYPHS[name] ?? GLYPHS.folder!;
+  return {
+    kind: "lucide",
+    sfSymbol: spec.sfSymbol,
+    lucide: spec.lucide,
+    src: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">${body.replaceAll("currentColor", opts.ink)}</svg>`),
+  };
+}
+
 export function Icon(props: { name: string; size?: IconSize; tone?: BrandToneKey; color?: string }) {
-  const uri = () => {
-    const body = GLYPHS[props.name] ?? GLYPHS.folder!;
+  const resolved = () => {
     const ink = props.color ?? resolveToneColor(props.tone ?? "muted");
-    return svgUri(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">${body.replaceAll("currentColor", ink)}</svg>`,
-    );
+    return resolveIconRender(props.name, {
+      os: platform.os,
+      ink,
+      sfTemplate: systemSymbolTemplates()[sfSymbolFor(props.name)],
+    });
   };
   const s = () => props.size ?? 16;
-  return <Mark src={uri()} style={{ width: s(), height: s() }} />;
+  return (
+    <Mark
+      src={resolved().src}
+      style={{
+        width: s(),
+        height: s(),
+        ...(resolved().tintColor ? { tintColor: resolved().tintColor } : {}),
+      }}
+    />
+  );
 }
 
 const GAUGE_TICKS = 23;
@@ -256,16 +291,25 @@ export function SendArrow(props: { tone: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
-const COMPOSER_MARKS = {
+const COMPOSER_PATHS = {
   send: { box: 16, path: "M3.4 5.7 8 1l4.6 4.7M8 1v14" },
-  dictate: { box: 14.3, path: GLYPHS.microphone!.match(/ d="([^"]+)"/)![1]! },
-  muted: { box: 14.3, path: GLYPHS["microphone-off"]!.match(/ d="([^"]+)"/)![1]! },
   talk: { box: 16, path: "M1.75 6.6v2.8M4.875 4v8M8 1v14M11.125 4v8M14.25 6.6v2.8" },
 } as const;
 
-export function ComposerMark(props: { name: keyof typeof COMPOSER_MARKS; tone: BrandToneKey; size?: number }) {
+export type ComposerMarkName = keyof typeof COMPOSER_PATHS | "dictate" | "muted";
+
+export function ComposerMark(props: { name: ComposerMarkName; tone: BrandToneKey; size?: number }) {
+  if (props.name === "dictate" || props.name === "muted") {
+    return (
+      <Icon
+        name={props.name === "dictate" ? "microphone" : "microphone-off"}
+        size={iconSizeWithin(props.size ?? 16)}
+        tone={props.tone}
+      />
+    );
+  }
   const uri = () => {
-    const { box, path } = COMPOSER_MARKS[props.name];
+    const { box, path } = COMPOSER_PATHS[props.name as keyof typeof COMPOSER_PATHS];
     const edge = 8 - box / 2;
     return svgUri(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${edge} ${edge} ${box} ${box}" fill="none"><path d="${path}" stroke="${resolveToneColor(props.tone)}" stroke-width="${(1.5 * box) / 16}" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
@@ -436,12 +480,28 @@ const DEVICE_GLYPH: Partial<Record<DeviceKind, string>> = {
   linux: "server",
 };
 
+const FALLBACK_MAC_ICONS: Partial<Record<SystemIconName, ImageAsset>> = {
+  "mac-mini": deviceMacMiniIcon,
+  "mac-studio": deviceMacStudioIcon,
+  "mac-pro": deviceMacProIcon,
+  "macbook-air": deviceMacbookAirIcon,
+  "macbook-pro": deviceMacbookProIcon,
+  imac: deviceImacIcon,
+  mac: deviceMacbookProIcon,
+};
+
+export const HARDWARE_FALLBACK_KINDS: ReadonlySet<DeviceKind> = new Set(
+  Object.keys(FALLBACK_MAC_ICONS) as DeviceKind[],
+);
+
 export function SystemIcon(props: { name: SystemIconName; size: number; fallback: string }) {
   const src = () => systemIcons()[props.name];
+  const bundled = () => FALLBACK_MAC_ICONS[props.name] ?? null;
   return (
     <>
-      <If when={src()}>{(uri) => <Mark src={uri()} style={{ width: props.size, height: props.size }} />}</If>
-      <If when={!src()}>
+      <If when={src()}>{(uri) => <Mark testID={`device-mark-asset-${props.name}`} src={uri()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={!src() ? bundled() : null}>{(asset) => <Mark testID={`device-mark-asset-${props.name}`} src={asset()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={!src() && !bundled()}>
         <View class="items-center justify-center" style={{ width: props.size, height: props.size }}>
           <Icon name={props.fallback} size={iconSizeWithin(props.size * 0.8)} tone="muted" />
         </View>
@@ -457,16 +517,11 @@ export function SfSymbol(props: {
   fallback: string;
   color?: string;
 }) {
-  const uri = () => {
-    const pair = systemSymbols()[props.name];
-    if (!pair) return null;
-    const isDark = colorScheme() === "dark";
-    const useLightInk = props.inverted ? !isDark : isDark;
-    return useLightInk ? pair.dark : pair.light;
-  };
+  const uri = () => systemSymbolTemplates()[props.name] ?? null;
+  const ink = () => props.color ?? (props.inverted ? token("background") : token("foreground"));
   return (
     <>
-      <If when={uri()}>{(src) => <Mark src={src()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={uri()}>{(src) => <Mark src={src()} style={{ width: props.size, height: props.size, tintColor: ink() }} />}</If>
       <If when={!uri()}>
         <Icon name={props.fallback} size={iconSizeWithin(props.size)} color={props.color} tone="fg" />
       </If>

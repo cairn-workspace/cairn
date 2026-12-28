@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { isRunnerWorkIdle } from '../src/self-update/install.js';
 import { writeSelfUpdateState } from '../src/self-update/state.js';
 
 const tempDirs: string[] = [];
@@ -264,33 +263,6 @@ describe('standalone runner self-update', () => {
     await updater.tickDrain();
     expect(exitedCode).toBe(75);
     expect(mod.readSelfUpdateState(home).pending).toBe('0.1.726');
-
-    expect(
-      isRunnerWorkIdle({
-        inFlightSteps: 0,
-        pendingUploads: [
-          { state: 'awaiting-upload', stepId: 'exhausted' },
-          { state: 'running', stepId: 'ignore-me' },
-        ],
-        strandedAttempts: new Map([['exhausted', 41]]),
-        maxStrandedAttempts: 40,
-        activeAntigravityVerifies: 0,
-        activeComputerCalls: 0,
-        activeScreens: 0,
-      }),
-    ).toBe(true);
-
-    expect(
-      isRunnerWorkIdle({
-        inFlightSteps: 0,
-        pendingUploads: [],
-        strandedAttempts: new Map(),
-        maxStrandedAttempts: 40,
-        activeAntigravityVerifies: 0,
-        activeComputerCalls: 1,
-        activeScreens: 0,
-      }),
-    ).toBe(false);
   });
 
   test('thin launcher hot-swaps on exit 75, confirms probation, rolls back crash, and forwards SIGTERM cleanly', async () => {

@@ -42,6 +42,8 @@ const NETWORK = {
   "GET *machines/server/accounts": { status: 200, body: { accounts: {} } },
 };
 
+const graphicsCard = (there: boolean) => ({ "cairn/native": { "Graphics.hasCard": there } });
+
 for (const os of ["windows", "linux"] as const) {
   test(`${os} popovers open inside the window as glass without a separate popup window`, async () => {
     const app = await open("./App.tsx", {
@@ -66,6 +68,54 @@ for (const os of ["windows", "linux"] as const) {
     expect(app.shows("model-picker-browser")).toBe(false);
   });
 }
+
+test("windows with hardware GPU renders menu glass shader with one-frame open and close", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1120,
+    height: 760,
+    colorScheme: "dark",
+    clock: {},
+    modules: graphicsCard(true),
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
+    network: NETWORK,
+  });
+  await app.waitFor("model-picker-trigger");
+  const before = app.count("glass-fill-shader");
+  app.clock!.pause();
+  await app.press("model-picker-trigger");
+  await app.clock!.runFor(20);
+  await app.waitFor("model-picker-browser");
+  expect(app.viewStyle("model-picker-browser")?.effectiveOpacity).toBe(1);
+  expect(app.count("glass-fill-shader")).toBeGreaterThan(before);
+  await app.keyboard.press("Escape");
+  await app.clock!.runFor(20);
+  expect(app.shows("model-picker-browser")).toBe(false);
+});
+
+test("windows without hardware GPU falls back to frosted blur with zero shaders and one-frame open and close", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1120,
+    height: 760,
+    colorScheme: "light",
+    clock: {},
+    modules: graphicsCard(false),
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
+    network: NETWORK,
+  });
+  await app.waitFor("model-picker-trigger");
+  app.clock!.pause();
+  await app.press("model-picker-trigger");
+  await app.clock!.runFor(20);
+  await app.waitFor("model-picker-browser");
+  expect(app.viewStyle("model-picker-browser")?.effectiveOpacity).toBe(1);
+  expect(app.count("glass-fill-shader")).toBe(0);
+  expect(app.count("glass-fill-frosted")).toBeGreaterThan(0);
+  await app.keyboard.press("Escape");
+  await app.clock!.runFor(20);
+  expect(app.shows("model-picker-browser")).toBe(false);
+});
 
 test("windows popover closes on outside press and reopens on trigger press", async () => {
   const app = await open("./App.tsx", {
@@ -101,5 +151,7 @@ test("macos popovers keep their native floating window", async () => {
   await app.press("model-picker-trigger");
   await app.waitFor("model-picker-browser");
   expect(app.count("floating-window-frame")).toBe(1);
+  expect(app.count("glass-fill-shader")).toBe(0);
+  expect(app.count("glass-fill-frosted")).toBe(0);
   expect(app.viewStyle("floating-window-frame")?.cornerRadii).toEqual([20, 20, 20, 20]);
 });

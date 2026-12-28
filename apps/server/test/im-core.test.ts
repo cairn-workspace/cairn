@@ -24,7 +24,7 @@ import {
   recordEffect,
   runEffectRow,
 } from '../src/services/actions/external-effects.js';
-import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
+import { endingText, proposeAction } from '../src/services/actions/proposal-store.js';
 import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
@@ -1013,7 +1013,7 @@ describe('cards, actions and attachments', () => {
       s.db.select().from(actionProposal).where(eq(actionProposal.id, proposalId)).get()?.status,
     ).toBe('executed');
     await vi.waitFor(() =>
-      expect(sessions[0]?.sent.some((msg) => msg.text === CARD_ENDINGS.executed)).toBe(true),
+      expect(sessions[0]?.sent.some((msg) => msg.text === endingText('zh', 'executed'))).toBe(true),
     );
     const wake = stepById(`wake:${proposalId}:${stepRow.buildId}`);
     expect(wake?.status).toBe('pending');
@@ -1344,7 +1344,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
       s.db.select().from(actionProposal).where(eq(actionProposal.id, proposalId)).get()?.status,
     ).toBe('executed');
     await vi.waitFor(() =>
-      expect(sessions[1]?.sent.some((msg) => msg.text === CARD_ENDINGS.executed)).toBe(true),
+      expect(sessions[1]?.sent.some((msg) => msg.text === endingText('zh', 'executed'))).toBe(true),
     );
 
     const { proposalId: secondProposal } = proposeAction(s.db, {

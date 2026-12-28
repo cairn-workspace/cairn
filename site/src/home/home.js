@@ -1,13 +1,21 @@
 import { desks } from './desks.js';
+import { scrollArt } from './scroll.js';
 import { productWindow } from './window.js';
-import { constellation } from './constellation.js';
+import { marker } from './marker.js';
+import {
+  buildPackagesMarkup,
+  createDownloadController,
+  formatTerminalCommands,
+  INSTALL_INSTRUCTIONS,
+  platformHint,
+  renderStatusHtml,
+} from './downloads.js';
+import { APPLE_ICON, DOWNLOAD_ICON, WINDOWS_ICON } from '../lib/desktop-releases.mjs';
 
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
 const each = (s, fn) => document.querySelectorAll(s).forEach(fn);
-const sky = $('.constellation');
-const drawSky = constellation(sky);
 const en = () => root.lang === 'en';
 const theme = () => (root.classList.contains('light') ? 'light' : 'dark');
 function remember() {
@@ -49,7 +57,6 @@ $('#theme').onclick = () => {
     try {
       localStorage.setItem('starlight-theme', next);
     } catch {}
-    drawSky(0);
     remember();
   };
   if (
@@ -100,6 +107,7 @@ addEventListener('scroll', scrollState, { passive: true });
 function present(panel) {
   const trigger = document.activeElement.getBoundingClientRect();
   panel.showModal();
+  schedule();
   const bounds = panel.getBoundingClientRect();
   const axis = (point, edge, size) =>
     Math.min(100, Math.max(0, (100 * (point - edge)) / size)) + '%';
@@ -117,7 +125,13 @@ const svg = (content) =>
   content +
   '</svg>';
 const arrow = svg('<path d="M4 12h16m-7-7 7 7-7 7"/>');
-const packages = [...document.querySelectorAll('#packages .package')];
+function readInitialReleases() {
+  try {
+    const el = $('#release-data');
+    if (el && el.textContent) return JSON.parse(el.textContent);
+  } catch {}
+  return {};
+}
 const mobile =
   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -130,8 +144,22 @@ const platform = mobile
       : /^Linux/.test(navigator.platform)
         ? 'linux'
         : '';
-let chosen;
-const getPackage = (id) => packages.find((n) => n.dataset.system === id);
+let detectedArch = '';
+let chosen = null;
+const packagesRoot = $('#packages');
+const channelTabs = [...document.querySelectorAll('#channel-tabs [role="tab"]')];
+const downloadCtrl = createDownloadController({
+  initialReleases: readInitialReleases(),
+  onChange: () => {
+    refreshChosen();
+    if (install.open && !$('#versions').hidden) renderVersions();
+  },
+});
+function refreshChosen() {
+  const sys = platform && detectedArch ? platform + '-' + detectedArch : '';
+  chosen = sys ? downloadCtrl.getPackage('stable', sys) : null;
+  targets();
+}
 function targets() {
   each('.get', (a) => {
     a.querySelector('span').textContent = chosen
@@ -145,16 +173,16 @@ function targets() {
       a.setAttribute('aria-haspopup', 'dialog');
       return;
     }
-    a.href = chosen.href;
-    a.download = chosen.download;
+    a.href = chosen.url;
+    a.download = chosen.file || '';
     a.target = '_blank';
     a.rel = 'noopener';
-    a.title = chosen.querySelector('strong').textContent;
+    a.title = chosen.label;
     a.removeAttribute('aria-haspopup');
   });
 }
 async function detect() {
-  if (!platform || chosen) return;
+  if (!platform || detectedArch) return;
   let arch = '';
   try {
     const hint = await navigator.userAgentData?.getHighEntropyValues(['architecture', 'bitness']);
@@ -163,8 +191,8 @@ async function detect() {
   } catch {}
   if (!arch && /Linux x86_64|Win64; x64/.test(navigator.userAgent)) arch = 'x64';
   if (!arch && /Mac.*ARM64/i.test(navigator.userAgent)) arch = 'arm64';
-  chosen = getPackage(platform + '-' + arch);
-  targets();
+  detectedArch = arch;
+  refreshChosen();
 }
 function display(view) {
   for (const id of ['versions', 'thanks', 'build']) $('#' + id).hidden = id !== view;
@@ -173,63 +201,115 @@ function display(view) {
   install.scrollTop = 0;
   install.querySelector('[data-close]').focus({ preventScroll: true });
 }
-function versions() {
-  const os = platform;
-  $('#hint').textContent = mobile
-    ? L(
-        'Cairn runs on a computer. Choose an installer to save or transfer.',
-        'Cairn 需要在电脑上运行。选择安装包后可以保存或传到电脑。',
-      )
-    : os === 'mac'
-      ? L(
-          'Choose the installer for your Mac (Apple silicon or Intel).',
-          '选择适合你 Mac 芯片的安装包（Apple 芯片或 Intel）。',
-        )
-      : os === 'win'
-        ? L(
-            'Windows x64 installer (.exe). Choose your install folder during setup.',
-            'Windows x64 安装程序（.exe），安装时可自选目录。',
-          )
-        : L('Choose your operating system.', '请选择你的操作系统。');
-  const osPackages = os ? packages.filter((n) => n.dataset.system.startsWith(os + '-')) : [];
-  packages.forEach((n) =>
-    n.classList.toggle('suggested', chosen ? n === chosen : osPackages.length === 1 && n === osPackages[0]),
-  );
+function renderVersions() {
+  const state = downloadCtrl.getState();
+  const ch = state.channel;
+  for (const tab of channelTabs) {
+    const active = tab.dataset.channel === ch;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+  }
+  $('#channel-desc').textContent = L(state.meta.descEn, state.meta.descZh);
+  const statusEl = $('#channel-status');
+  const statusHtml = renderStatusHtml({ status: state.status, meta: state.meta, release: state.release, L });
+  statusEl.hidden = !statusHtml;
+  statusEl.innerHTML = statusHtml;
+  const retryBtn = $('#channel-retry');
+  if (retryBtn) retryBtn.onclick = () => downloadCtrl.retry();
+  $('#hint').textContent = platformHint({ mobile, platform, L });
+  packagesRoot.innerHTML = buildPackagesMarkup({
+    release: state.release,
+    channel: ch,
+    meta: state.meta,
+    platform,
+    detectedArch,
+    L,
+    icons: { apple: APPLE_ICON, win: WINDOWS_ICON, download: DOWNLOAD_ICON },
+  });
+  packagesRoot.querySelectorAll('.package').forEach((el) => {
+    el.onclick = () =>
+      thank({
+        system: el.dataset.system,
+        channel: el.dataset.channel || ch,
+        file: el.dataset.file || '',
+        url: el.href,
+        download: el.download || '',
+      });
+  });
+  packagesRoot.querySelectorAll('[data-switch-channel]').forEach((btn) => {
+    btn.onclick = () => downloadCtrl.selectChannel(btn.dataset.switchChannel);
+  });
+  const macCmdEl = $('#term-cmd-mac');
+  const winCmdEl = $('#term-cmd-win');
+  if (macCmdEl) macCmdEl.textContent = state.commands.mac;
+  if (winCmdEl) winCmdEl.textContent = state.commands.win;
+}
+function versions(targetChannel = 'stable') {
+  renderVersions();
   display('versions');
+  downloadCtrl.selectChannel(targetChannel);
 }
 function thank(item) {
-  const os = item.dataset.system.split('-')[0];
+  const ch = item.channel === 'canary' ? 'canary' : 'stable';
+  const os = (item.system || '').split('-')[0] || 'mac';
+  const label = ch === 'canary' ? 'Canary' : 'Stable';
   $('#requested').textContent = L(
-    'Download requested. Check your browser’s downloads.',
-    '已请求下载，请查看浏览器的下载列表。',
+    `Download requested (${label}). Check your browser’s downloads.`,
+    `已请求下载（${label}），请查看浏览器的下载列表。`,
   );
-  $('#filename').textContent = item.dataset.file;
-  $('#retry').href = item.href;
-  $('#retry').download = item.download;
-  const instructions = {
-    mac: [
-      ['Open the downloaded DMG.', '打开下载的 DMG 文件。'],
-      ['Drag Cairn to Applications.', '将 Cairn 拖进「应用程序」。'],
-      ['Open Cairn and connect a subscription.', '启动 Cairn，连接你的订阅。'],
-    ],
-    win: [
-      [
-        'Open the downloaded setup installer (.exe) and choose your install folder.',
-        '打开下载的安装程序（.exe），可自选安装目录。',
-      ],
-      ['Follow the installer prompts.', '按安装向导完成安装。'],
-      ['Launch Cairn and connect your account.', '打开 Cairn，连接账号。'],
-    ],
-    linux: [
-      ['Extract the tar.gz archive.', '解压 tar.gz 文件。'],
-      ['Use a graphical desktop with Git installed.', '使用装有 Git 的图形桌面环境。'],
-      ['Run Cairn from the extracted directory.', '从解压目录运行 Cairn。'],
-    ],
-  };
-  $('#steps').innerHTML = instructions[os].map((s) => '<li>' + say(s) + '</li>').join('');
+  const pill = $('#thanks-channel');
+  if (pill) pill.textContent = label;
+  $('#filename').textContent = item.file || '';
+  const retry = $('#retry');
+  retry.href = item.url;
+  retry.download = item.download || item.file || '';
+  retry.dataset.channel = ch;
+  $('#steps').innerHTML = (INSTALL_INSTRUCTIONS[os] || INSTALL_INSTRUCTIONS.mac)
+    .map((s) => '<li>' + say(s) + '</li>')
+    .join('');
   $('#gatekeeper-tip').hidden = os !== 'mac';
+  const macCmd = formatTerminalCommands(ch).mac;
+  each('.gatekeeper-cmd', (el) => {
+    el.textContent = macCmd;
+  });
   display('thanks');
 }
+each('.term-copy', (btn) => {
+  btn.onclick = async function () {
+    const target = $('#' + this.dataset.copyTarget);
+    if (!target) return;
+    const old = this.innerHTML;
+    try {
+      await navigator.clipboard.writeText(target.textContent);
+      this.textContent = L('Copied', '已复制');
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      this.textContent = L('Selected', '已选中');
+    }
+    this.disabled = true;
+    setTimeout(() => {
+      this.disabled = false;
+      this.innerHTML = old;
+    }, 1500);
+  };
+});
+channelTabs.forEach((tab, idx) => {
+  tab.onclick = () => downloadCtrl.selectChannel(tab.dataset.channel);
+  tab.onkeydown = (e) => {
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (idx + 1) % channelTabs.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + channelTabs.length) % channelTabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = channelTabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    channelTabs[next].focus();
+    downloadCtrl.selectChannel(channelTabs[next].dataset.channel);
+  };
+});
 each(
   '.get',
   (a) =>
@@ -239,37 +319,47 @@ each(
         versions();
         return;
       }
-      thank(chosen);
+      thank({ ...chosen, channel: 'stable', download: chosen.file || '' });
     }),
 );
-each('.other', (a) => (a.onclick = () => versions()));
+each('.other', (a) => (a.onclick = () => versions('stable')));
+each('[data-open-channel]', (a) => (a.onclick = () => versions(a.dataset.openChannel || 'canary')));
 each('[data-install="source"]', (a) => (a.onclick = () => display('build')));
-packages.forEach((a) => (a.onclick = () => thank(a)));
 for (const id of ['build', 'thanks']) $('#' + id + ' h2').id = id + 'Title';
 
 let hold = false,
   last = 0,
   raf = 0;
 
-const letterforms = [...document.querySelectorAll('h1 .letters path')];
-letterforms.forEach((el) => el.setAttribute('pathLength', '1'));
-let initialized = false;
-function write() {
-  if (reduced.matches || hold) return;
-  for (const el of letterforms)
-    el.animate(
-      [
-        { strokeDasharray: '1 1', strokeDashoffset: '1' },
-        { strokeDasharray: '1 1', strokeDashoffset: '0' },
-      ],
-      { duration: 1900, easing: 'cubic-bezier(.45,.1,.35,1)' },
-    );
+const moving = () => !reduced.matches && !hold;
+const letterforms = [...document.querySelectorAll('.letters path')];
+for (const el of letterforms) el.setAttribute('pathLength', '1');
+// A dash a little shorter than its gap leaves no dot of ink where a stroke has not started.
+function trace(el, duration) {
+  const hidden = { strokeDasharray: '1 1.1', strokeDashoffset: '1.05' };
+  const whole = { strokeDasharray: '1 1.1', strokeDashoffset: '0' };
+  el.animate([hidden, whole], {
+    duration,
+    fill: 'backwards',
+    easing: 'cubic-bezier(.45,.1,.35,1)',
+  });
 }
+function write() {
+  if (!moving()) return;
+  for (const el of document.querySelectorAll('h1 .letters path')) trace(el, 1900);
+}
+const art = scrollArt();
 const office = $('.office');
 const app = $('.product-window');
 const demo = productWindow(app, { saveData: navigator.connection?.saveData });
 const team = desks(office, say);
 function renderMotionControl() {
+  if (!moving()) {
+    team.still();
+    art.paint(0, true);
+    for (const animation of document.querySelector('main').getAnimations({ subtree: true }))
+      animation.cancel();
+  }
   root.classList.toggle('paused', hold || reduced.matches);
   each('.skip-motion,.motion', (button) => {
     button.hidden = reduced.matches;
@@ -288,9 +378,7 @@ each('.skip-motion,.motion', (button) => {
 install.addEventListener('close', schedule);
 
 function show() {
-  if (reduced.matches) team.still();
   targets();
-  write();
   renderMotionControl();
 }
 each('nav a', (a) => (a.onclick = closeNav));
@@ -306,16 +394,14 @@ function tick(now) {
   if (still) return;
   const dt = last ? Math.min(now - last, 100) : 0;
   last = now;
-  let running = false;
-  if (visible.has(office)) {
+  const { catchingUp, dispatch } = art.paint(dt, false);
+  let running = catchingUp;
+  if (visible.has(office) && (dispatch > 0 || team.started())) {
     running = true;
-    team.step(dt);
-  }
-  if (visible.has(sky)) {
-    running = true;
-    drawSky(dt);
+    team.step(dt, dispatch);
   }
   if (running) raf = requestAnimationFrame(tick);
+  else last = 0;
 }
 function schedule() {
   cancelAnimationFrame(raf);
@@ -332,7 +418,7 @@ const watch = new IntersectionObserver(
   },
   { threshold: [0, 0.3] },
 );
-for (const el of [office, sky, app]) watch.observe(el);
+for (const el of [office, app]) watch.observe(el);
 document.addEventListener('visibilitychange', schedule);
 addEventListener('resize', scrollEffects);
 let staticView = reduced.matches;
@@ -345,10 +431,19 @@ function syncMotion() {
 }
 reduced.addEventListener('change', syncMotion);
 show();
+write();
 detect();
 schedule();
-initialized = true;
-
+marker();
+function followScroll() {
+  art.invalidate();
+  if (!raf && moving()) raf = requestAnimationFrame(tick);
+}
+addEventListener('scroll', followScroll, { passive: true });
+const layout = new ResizeObserver(followScroll);
+layout.observe(document.body);
+layout.observe(office);
+addEventListener('resize', followScroll);
 const sections = [...document.querySelectorAll('nav a[href^="#"]')].map((a) => [a, $(a.hash)]);
 
 const mode = root.dataset.scroll;
@@ -383,7 +478,7 @@ if (local) {
     { rootMargin: '0px 0px -3% 0px' },
   );
   each(
-    '.chapter .guideTop,.chapter.center h2,.guides section',
+    '.chapter .guideTop,.guides section',
     (n) => reveal.observe(n),
   );
 }

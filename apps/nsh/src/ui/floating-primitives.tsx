@@ -159,7 +159,7 @@ export function FloatingSurface(props: {
       ]}
     >
       <If when={clips && isGlassPreset(props.preset)}>
-        <GlassFill frosted corner={Number(overrideRadius() ?? 0)} />
+        <GlassFill corner={Number(overrideRadius() ?? 0)} />
       </If>
       <View
         testID={props.testID}
@@ -471,6 +471,7 @@ export function PopoverWindow(props: PopoverProps) {
     lastEffectFixedH = fixedH;
     if (!isOpen) {
       lastAppliedOrigin = undefined;
+      lastToggledAt = 0;
       if (untracked(placed)) queueMicrotask(() => { if (!props.open) placed.set(false); });
     } else {
       const knownH = fixedH ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;

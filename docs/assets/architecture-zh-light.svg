@@ -3,11 +3,11 @@ svg {
   --pele-bg: #ffffff;
   --pele-fg: #1f2328;
   --pele-muted: #5f6165;
-  --pele-line: #5f6165;
+  --pele-line: #e8437f;
   --pele-surface: #fbfbfb;
   --pele-surface-alt: #ededed;
   --pele-border: rgba(0,0,0,0.2);
-  --pele-accent: #226c70;
+  --pele-accent: #e8437f;
   --pele-critical: #9c3627;
   --pele-error: #9c3627;
   --pele-font: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;

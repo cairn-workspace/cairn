@@ -2,19 +2,20 @@ import { colorScheme, type JSX, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { CairnMachine, CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { deviceName } from "../lib/format";
+import { deviceName, machineActivity } from "../lib/format";
+import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { normalizeGithubRepoInput } from "../lib/git-settings";
 import { withLatinSpaces } from "../lib/task-standing";
 import {
   activeTodos,
   bootstrapData,
-  createNewProject,
+  createNewProjectResult,
   refreshBootstrapQuiet,
   selectView,
   sessionsSheetOpen,
   updateProjectGitSettings,
 } from "../store/app-store";
-import { EngineMark, hasEngineMark, Icon, MachineMark } from "../ui/icons";
+import { EngineMark, hasEngineMark, Icon, MachineMark, SourceMark } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { Spinner } from "../ui/loading";
 import { PhoneSheet } from "../ui/phone-sheet";
@@ -132,6 +133,7 @@ export function PhoneSessionsSheet() {
   const mode = signal<SheetMode>("list");
   const refreshing = signal(false);
   const saving = signal(false);
+  const error = signal<string | null>(null);
   const pickedMachineId = signal<string>("");
   const folderPath = signal("");
   const folderName = signal("");
@@ -173,6 +175,7 @@ export function PhoneSessionsSheet() {
   const resetForms = () => {
     mode.set("list");
     saving.set(false);
+    error.set(null);
     folderPath.set("");
     folderName.set("");
     repoInput.set("");
@@ -186,15 +189,19 @@ export function PhoneSessionsSheet() {
 
   const refresh = async () => {
     if (refreshing()) return;
+    error.set(null);
     refreshing.set(true);
     try {
       await refreshBootstrapQuiet();
+    } catch {
+      error.set(t("phoneSessions.refreshFailed"));
     } finally {
       refreshing.set(false);
     }
   };
 
   const openFolderForm = (machineId?: string) => {
+    error.set(null);
     pickedMachineId.set(machineId || onlineMachines()[0]?.id || machines()[0]?.id || "");
     mode.set("folder");
   };
@@ -208,42 +215,59 @@ export function PhoneSessionsSheet() {
     const cleanPath = folderPath().trim();
     const machineId = pickedMachineId() || onlineMachines()[0]?.id || machines()[0]?.id || "";
     if (!cleanPath || saving()) return;
+    error.set(null);
     saving.set(true);
-    const createdId = await createNewProject({
-      name: folderName().trim() || folderBasename(cleanPath),
-      repoKind: "local",
-      localPath: cleanPath,
-      ...(machineId ? { localMachineId: machineId } : {}),
-    });
-    saving.set(false);
-    if (!createdId) return;
-    close();
-    selectView({ kind: "project", projectId: createdId });
+    try {
+      const result = await createNewProjectResult({
+        name: folderName().trim() || folderBasename(cleanPath),
+        repoKind: "local",
+        localPath: cleanPath,
+        ...(machineId ? { localMachineId: machineId } : {}),
+      });
+      if (!result.ok) {
+        error.set(result.error);
+        return;
+      }
+      close();
+      selectView({ kind: "project", projectId: result.id });
+    } finally {
+      saving.set(false);
+    }
   };
 
   const submitRepo = async () => {
     const normalized = normalizeGithubRepoInput(repoInput());
     if (!normalized || saving()) return;
+    error.set(null);
     saving.set(true);
-    const branch = repoBranch().trim();
-    const createdId = await createNewProject({
-      name: repoBasename(normalized),
-      repoKind: "github",
-      githubRepo: normalized,
-    });
-    if (createdId && branch && branch !== "main") {
-      await updateProjectGitSettings(createdId, { baseBranch: branch });
+    try {
+      const branch = repoBranch().trim();
+      const result = await createNewProjectResult({
+        name: repoBasename(normalized),
+        repoKind: "github",
+        githubRepo: normalized,
+      });
+      if (!result.ok) {
+        error.set(result.error);
+        return;
+      }
+      if (branch && branch !== "main") {
+        await updateProjectGitSettings(result.id, { baseBranch: branch });
+      }
+      close();
+      selectView({ kind: "project", projectId: result.id });
+    } finally {
+      saving.set(false);
     }
-    saving.set(false);
-    if (!createdId) return;
-    close();
-    selectView({ kind: "project", projectId: createdId });
   };
 
   const machineSubtitle = (machine: CairnMachine) => {
     const count = machine.running?.length ?? 0;
     if (count > 0) return t("phoneSessions.runningCount", { count });
-    return machine.online ? t("phoneSessions.machineOnline") : t("phoneSessions.machineOffline");
+    if (machine.online) return t("phoneSessions.machineOnline");
+    const status = machineActivity(machine);
+    const hint = machineOfflineCheckHint(machine.offlineReason);
+    return hint ? `${status} · ${hint}` : status;
   };
 
   const header = (
@@ -254,7 +278,7 @@ export function PhoneSessionsSheet() {
         </HeaderCircleButton>
       </If>
       <If when={mode() !== "list"}>
-        <HeaderCircleButton testID="phone-sessions-back" label={t("phoneSessions.back")} dark={dark()} onPress={() => mode.set("list")}>
+        <HeaderCircleButton testID="phone-sessions-back" label={t("phoneSessions.back")} dark={dark()} onPress={() => { error.set(null); mode.set("list"); }}>
           <Icon name="chevron-left" size={18} tone="fg" />
         </HeaderCircleButton>
       </If>
@@ -275,6 +299,21 @@ export function PhoneSessionsSheet() {
   return (
     <PhoneSheet testID="phone-sessions-sheet" label={t("phoneSessions.title")} open={sessionsSheetOpen()} fullHeight surfaceClass={dark() ? "bg-[#000000]" : "bg-popover"} header={header} onClose={close}>
       <View class="gap-3 px-4 pt-2 pb-6">
+        <If when={error()}>
+          {(message) => (
+            <View testID="phone-sessions-error" role="alert" class="flex-row items-center gap-2 rounded-[14px] bg-status-error/15 px-3.5 py-2.5">
+              <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-status-error">{message()}</Text>
+              <Button
+                testID="phone-sessions-error-dismiss"
+                accessibilityLabel={t("phoneSessions.dismissError")}
+                onPress={() => error.set(null)}
+                class="h-11 w-11 shrink-0 items-center justify-center rounded-full"
+              >
+                <Icon name="close" size={16} tone="muted" />
+              </Button>
+            </View>
+          )}
+        </If>
         <If when={mode() === "list"}>
           <ActionRow testID="phone-sessions-new-folder" label={t("phoneSessions.newFolder")} dark={dark()} onPress={() => openFolderForm()} />
           <If when={activeSessions().length > 0}>
@@ -296,7 +335,7 @@ export function PhoneSessionsSheet() {
               </View>
             </View>
           </If>
-          <ActionRow testID="phone-sessions-add-repo" label={t("phoneSessions.addRepo")} dark={dark()} onPress={() => mode.set("repo")} />
+          <ActionRow testID="phone-sessions-add-repo" label={t("phoneSessions.addRepo")} dark={dark()} onPress={() => { error.set(null); mode.set("repo"); }} />
           <If when={recentSessions().length > 0}>
             <View class="gap-1.5">
               <SectionHeading label={t("phoneSessions.recentHeading")} />
@@ -305,7 +344,7 @@ export function PhoneSessionsSheet() {
                   {(todo, idx) => (
                     <SessionRow
                       testID={`phone-session-recent-${todo().id}`}
-                      icon={ACTIVE_PHASES.has(todo().phase ?? "") ? <Icon name="terminal" size={16} tone="fg" /> : <Icon name="folder-git" size={16} tone="fg" />}
+                      icon={hasEngineMark(todo().execution?.runtime) ? <EngineMark runtime={todo().execution?.runtime} size={18} /> : todo().execution?.provider ? <SourceMark provider={todo().execution?.provider} size={18} /> : <MachineMark machine={machineById(todo().execution?.machineId)} size={18} />}
                       title={withLatinSpaces(todo().title)}
                       subtitle={withLatinSpaces(sessionSubtitle(todo()))}
                       divider={idx() > 0}

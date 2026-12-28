@@ -2117,17 +2117,22 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         customInstruction: false,
       });
 
-      const shipDispatchEvent = sent.find(
-        (
-          ev,
-        ): ev is {
-          type: string;
-          runEpoch: number;
-          ship?: { shipId: string; targetBranch: string };
-        } =>
-          typeof ev === 'object' && ev !== null && (ev as { type?: unknown }).type === 'oar.worker',
-      );
-      expect(shipDispatchEvent).toBeDefined();
+      const shipDispatchEvent = await vi.waitFor(() => {
+        const found = sent.find(
+          (
+            ev,
+          ): ev is {
+            type: string;
+            runEpoch: number;
+            ship?: { shipId: string; targetBranch: string };
+          } =>
+            typeof ev === 'object' &&
+            ev !== null &&
+            (ev as { type?: unknown }).type === 'oar.worker',
+        );
+        expect(found).toBeDefined();
+        return found;
+      });
       expect(shipDispatchEvent?.runEpoch).toBe(2);
       expect(shipDispatchEvent?.ship).toMatchObject({
         shipId: res.shipId,

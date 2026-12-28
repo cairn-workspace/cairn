@@ -18,6 +18,7 @@ import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
+import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
@@ -94,7 +95,12 @@ import {
   TaskThreadHelperTrace,
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
-import { TaskBranchAndPending, TaskFirstRequestMeta, taskOriginProps } from "./TaskOriginLink";
+import {
+  coordinatorOriginProps,
+  TaskBranchAndPending,
+  TaskFirstRequestMeta,
+  taskOriginProps,
+} from "./TaskOriginLink";
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
@@ -107,7 +113,7 @@ export function TaskThreadTab(props: { todoId: string }) {
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
-  const groupedOar = () => groupOarRecords(thread().records, running());
+  const groupedOar = computed(() => groupOarRecords(thread().records, running()));
   const checkoutBranch = () => taskCheckoutBranch(thread().records);
   const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
   const unechoedInputs = () =>
@@ -119,7 +125,7 @@ export function TaskThreadTab(props: { todoId: string }) {
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
   };
   const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
-  const visibleMessages = () => thread().messages.filter((m) => !isPureSystemNoise(m));
+  const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
   const taskReplies = computed(() =>
     isOar()
       ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
@@ -262,6 +268,16 @@ export function TaskThreadTab(props: { todoId: string }) {
     },
     () => {
       if (!untracked(voice.active)) void sendDraft("queue");
+    },
+    () => {
+      const last = untracked(() =>
+        isOar()
+          ? lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs())
+          : lastSentConversationText(visibleMessages(), offlineWorkerMessages()),
+      );
+      if (!last) return;
+      composer.setText(last);
+      draftManager.edit(scope, last);
     },
   );
 
@@ -502,6 +518,16 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <Each of={visibleMessages()} key={(m) => m.id}>
                   {(msg, idx) => {
                     const isUser = () => msg().role === "user";
+                    const firstUserIdx = () => visibleMessages().findIndex((m) => m.role === "user");
+                    const isCoordMsg = () => {
+                      if (!isUser()) return false;
+                      const origin = msg().origin;
+                      if (origin === "synthetic" || origin === "task-prompt" || origin === "coordinator") {
+                        return true;
+                      }
+                      if (origin === "user") return false;
+                      return idx() === firstUserIdx() && taskOrigin() !== null;
+                    };
                     const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
                     const workSteps = () => extractMessageWorkSteps(msg());
                     const prevMsg = () => visibleMessages()[idx() - 1];
@@ -527,9 +553,16 @@ export function TaskThreadTab(props: { todoId: string }) {
                             text={text()}
                             at={msg().createdAt}
                             findKey={msg().id}
+                            origin={
+                              isCoordMsg()
+                                ? coordinatorOriginProps(taskOrigin(), {
+                                    isFirst: idx() === firstUserIdx(),
+                                  })
+                                : null
+                            }
                             groupedPrev={groupedPrev()}
                             groupedNext={groupedNext()}
-                            hideFooter={groupedNext()}
+                            hideFooter={groupedNext() && !isCoordMsg()}
                           />
                         </If>
                         <If when={!isUser() && workSteps().length > 0}>
@@ -565,7 +598,7 @@ export function TaskThreadTab(props: { todoId: string }) {
 
             <If when={!helper()}>
               <View
-                onLayout={(e) => composerHeight.set(e.bounds.size.height)}
+                onLayout={(e) => { const next = e.bounds.size.height; if (untracked(composerHeight) !== next) composerHeight.set(next); }}
                 style={{ position: "absolute", bottom: 0, left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
                 class="px-3 pt-1"
               >

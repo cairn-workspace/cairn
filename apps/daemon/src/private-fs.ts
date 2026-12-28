@@ -6,10 +6,8 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readdirSync,
   renameSync,
   rmSync,
-  statSync,
   writeSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -17,7 +15,6 @@ import { chmodPosixSync, fchmodPosixSync } from '@cairn/shared/posix-fs';
 
 const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
-const PRIVATE_TEMP_FILE = /^\.(.+)\.(\d+)\.\d+(?:\.[0-9a-f]+)?\.tmp$/;
 const TEMP_OPEN_ATTEMPTS = 32;
 
 export function ensurePrivateDir(dir: string): void {
@@ -26,62 +23,6 @@ export function ensurePrivateDir(dir: string): void {
 }
 
 let writeSequence = 0;
-
-function isWriterAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-export function sweepStalePrivateTemps(
-  dir: string,
-  options?: {
-    now?: number;
-    ttlMs?: number;
-    targetPrefix?: string;
-    isPidAlive?: (pid: number) => boolean;
-  },
-): string[] {
-  let entries: string[];
-  try {
-    entries = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  const alive = options?.isPidAlive ?? isWriterAlive;
-  const removed: string[] = [];
-  for (const name of entries) {
-    const match = PRIVATE_TEMP_FILE.exec(name);
-    if (match === null) continue;
-    const targetName = match[1];
-    const pid = Number(match[2]);
-    if (targetName === undefined) continue;
-    if (options?.targetPrefix !== undefined && !targetName.startsWith(options.targetPrefix)) {
-      continue;
-    }
-    const path = join(dir, name);
-    try {
-      const deadWriter = !alive(pid);
-      const expired =
-        options?.now !== undefined &&
-        options?.ttlMs !== undefined &&
-        options.now - statSync(path).mtimeMs > options.ttlMs;
-      if (!deadWriter && !expired) continue;
-      rmSync(path, { force: true });
-      removed.push(name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        const detail = error instanceof Error ? error.message : String(error);
-        console.warn(`[private-fs] failed to reap stale temp file ${name}: ${detail}`);
-      }
-    }
-  }
-  return removed;
-}
 
 function refuseSymlink(path: string): void {
   try {

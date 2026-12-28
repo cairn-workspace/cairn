@@ -1,18 +1,28 @@
 import { View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import type { TaskOrigin } from "../lib/task-origin";
-import { selectView } from "../store/app-store";
+import { coordinatorFallbackTitle } from "../lib/trace-text";
+import { selectView, traceLocale } from "../store/app-store";
 import { UserBubble } from "./MessageAttachments";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { CheckoutBranchRow, traceText } from "./WorkTrace";
 
+export function coordinatorOriginProps(
+  origin: TaskOrigin | null | undefined,
+  options?: { isFirst?: boolean },
+) {
+  return {
+    label: traceText().fromConversation(
+      origin?.title ?? coordinatorFallbackTitle(traceLocale()),
+    ),
+    testID: options?.isFirst ? "task-origin-link" : "coordinator-message-origin",
+    onPress: origin ? () => selectView(origin.view) : undefined,
+  };
+}
+
 export function taskOriginProps(origin: TaskOrigin | null) {
   if (!origin) return null;
-  return {
-    label: traceText().fromConversation(origin.title),
-    testID: "task-origin-link",
-    onPress: () => selectView(origin.view),
-  };
+  return coordinatorOriginProps(origin, { isFirst: true });
 }
 
 export function TaskFirstRequestMeta(props: {

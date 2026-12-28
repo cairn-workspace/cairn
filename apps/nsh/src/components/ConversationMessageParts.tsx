@@ -14,6 +14,7 @@ import {
   turnFailureText,
 } from "../lib/format";
 import { t } from "../i18n";
+import { machineOfflineCheckHint, runnerOfflineTitle } from "../lib/machine-offline";
 import { onlyPage, readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { fillWords, UiView } from "../lib/reply-ui/element";
@@ -21,9 +22,8 @@ import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { draftScopeForView } from "../lib/composer-drafts";
 import { createReplyUiActions } from "../lib/reply-ui/cairn-host";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
-import { activeView, selectView, traceLocale } from "../store/app-store";
+import { activeView } from "../store/app-store";
 import { type TaskOrigin } from "../lib/task-origin";
-import { coordinatorFallbackTitle } from "../lib/trace-text";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
 import { approvalCard } from "../lib/approval";
@@ -51,6 +51,7 @@ import { AttachmentImage, PageCard, ReplyFile, UserBubble, userWords } from "./M
 import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
+import { coordinatorOriginProps } from "./TaskOriginLink";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 
@@ -275,17 +276,7 @@ export function OarRecordRow(props: {
   const isCoord = () => it().kind === "user" && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
-    isCoord()
-      ? {
-          label: traceText().fromConversation(
-            props.coordinatorOrigin?.title ?? coordinatorFallbackTitle(traceLocale()),
-          ),
-          testID: isFirstOrigin() ? "task-origin-link" : "coordinator-message-origin",
-          onPress: props.coordinatorOrigin
-            ? () => selectView(props.coordinatorOrigin!.view)
-            : undefined,
-        }
-      : null;
+    isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
@@ -446,7 +437,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
     <View testID="chief-runner-offline" class="w-full gap-1">
       <EventDivider testID="chief-runner-offline-divider">
         <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {n().backAt !== null ? t("convParts.runnerOnline", { name: n().machineName }) : t("convParts.runnerOffline", { name: n().machineName })}
+          {n().backAt !== null ? t("convParts.runnerOnline", { name: n().machineName }) : runnerOfflineTitle(n().machineName, n().offlineReason)}
         </Text>
         <If when={n().todos.length > 0}>
           <Each of={n().todos} key={(todo) => todo.id}>
@@ -473,6 +464,11 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
               })
             : t("convParts.notConnected")}
       </Text>
+      <If when={n().backAt === null && Boolean(machineOfflineCheckHint(n().offlineReason))}>
+        <Text testID="chief-runner-offline-hint" class="self-center max-w-[560px] text-center text-[12px] leading-[17px] text-muted-foreground">
+          {machineOfflineCheckHint(n().offlineReason)}
+        </Text>
+      </If>
     </View>
   );
 }

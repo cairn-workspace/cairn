@@ -2,6 +2,7 @@ import { accountLimitResetPath, accountLoginsRefreshPath } from "../../../../pac
 import type {
   AccountLoginStatus,
   CairnTeam,
+  MachineAccountEntry,
   MachineVendorAccounts,
   HostConfig,
 } from "./types";
@@ -288,6 +289,28 @@ export async function probeLocalModels(kind: LocalServerKind, address: string, a
   } catch {
     return { status: signal.aborted ? "timeout" : "unreachable" };
   }
+}
+
+export interface AccountQuotaRefreshResult {
+  ok: boolean;
+  retainedCache: boolean;
+  errorCode?: "rate_limited" | "timeout" | "probe_failed";
+  detail?: string;
+  usage?: MachineAccountEntry["usage"];
+}
+
+export function refreshMachineAccountQuota(
+  host: HostConfig,
+  teamId: string,
+  machineId: string,
+  vendor: string,
+  accountId: string,
+): Promise<AccountQuotaRefreshResult> {
+  return cairnFetch(
+    host,
+    `${accountsPath(teamId, machineId)}/${encodeURIComponent(vendor)}/${encodeURIComponent(accountId)}/quota/refresh`,
+    { method: "POST" },
+  );
 }
 
 export function redeemLimitReset(

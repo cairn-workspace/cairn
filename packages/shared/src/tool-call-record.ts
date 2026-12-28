@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { agentTodoItemSchema } from './agent-todo.js';
 import { epochMs } from './records/common.js';
 
 export const toolCallRecordSchema = z.object({
@@ -11,6 +10,5 @@ export const toolCallRecordSchema = z.object({
   startedAt: epochMs.optional(),
   endedAt: epochMs.optional(),
   parent: z.string().optional(),
-  todo: z.array(agentTodoItemSchema).optional(),
 });
 export type ToolCallRecord = z.infer<typeof toolCallRecordSchema>;

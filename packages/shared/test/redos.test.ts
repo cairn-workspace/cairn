@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import { parseAgentTodoText, stripAgentTodoText } from '../src/agent-todo.js';
 import { renderAttachmentTokensToLabels } from '../src/attachment-token.js';
 import { repairBrowserToolInput, repairOwnBrowserCommands } from '../src/browser-tool-input.js';
 import { shortEvent } from '../src/chief-event.js';
@@ -26,8 +25,6 @@ const N = 80_000;
 const LONG = N * 2;
 
 const hostile: [string, () => unknown][] = [
-  ['todo line', () => parseAgentTodoText(`- [x] ${'\t'.repeat(LONG)}a\rb`)],
-  ['todo header', () => stripAgentTodoText(`计划${'\t'.repeat(LONG)}x\n- [x] a`)],
   ['dotted host', () => isUnansweredFetch(`failed to fetch ${'a.'.repeat(N)}!`)],
   ['bare not found, newlines', () => missingSetupCommand(`${'\n'.repeat(N)}x`)],
   ['bare not found, dashes', () => missingSetupCommand(`${'-!'.repeat(N)}x`)],

@@ -1,10 +1,78 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createIphoneUseAdapter,
   createMobileMcpSimctlAdapter,
   createScrcpyAdbAdapter,
 } from '../src/mobile/mobile-adapters.js';
+import type { MobileDeviceAdapter } from '../src/mobile/mobile-bridge.js';
 import { createMobileBridge, MobileControlConflictError } from '../src/mobile/mobile-bridge.js';
+
+function makeStubIphoneAdapter(deps: {
+  callMcp: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
+  openH264Stream: (
+    deviceId: string,
+    onFrame: (frame: {
+      codec: 'h264';
+      width: number;
+      height: number;
+      keyframe: boolean;
+      data: Uint8Array;
+    }) => void,
+  ) => Promise<{ stop: () => Promise<void> }>;
+}): MobileDeviceAdapter {
+  return {
+    backend: 'iphone-use-mcp' as const,
+    openStream: (
+      deviceId: string,
+      onFrame: (frame: {
+        codec: 'h264';
+        width: number;
+        height: number;
+        keyframe: boolean;
+        data: Uint8Array;
+      }) => void,
+    ) => deps.openH264Stream(deviceId, onFrame),
+    async sendInput(
+      deviceId: string,
+      command: {
+        kind: string;
+        x?: number;
+        y?: number;
+        fromX?: number;
+        fromY?: number;
+        toX?: number;
+        toY?: number;
+        durationMs?: number;
+        text?: string;
+      },
+    ) {
+      if (command.kind === 'tap') {
+        await deps.callMcp('tap', { deviceId, x: command.x, y: command.y });
+        return { ok: true };
+      }
+      if (command.kind === 'swipe') {
+        await deps.callMcp('swipe', {
+          deviceId,
+          fromX: command.fromX,
+          fromY: command.fromY,
+          toX: command.toX,
+          toY: command.toY,
+          durationMs: command.durationMs,
+        });
+        return { ok: true };
+      }
+      if (command.kind === 'text') {
+        await deps.callMcp('type_text', { deviceId, text: command.text });
+        return { ok: true };
+      }
+      if (command.kind === 'screenshot') {
+        const res = (await deps.callMcp('screenshot', { deviceId })) as { pngBase64?: string };
+        return res?.pngBase64 ? { ok: true, screenshotBase64: res.pngBase64 } : { ok: true };
+      }
+      await deps.callMcp(command.kind, { deviceId });
+      return { ok: true };
+    },
+  };
+}
 
 describe('daemon mobile live stream and control bridge', () => {
   it('manages session lifecycle, frame push, single-holder lock, and disconnect cleanup', async () => {
@@ -20,7 +88,7 @@ describe('daemon mobile live stream and control bridge', () => {
     } = {};
     let streamClosed = 0;
 
-    const iphoneAdapter = createIphoneUseAdapter({
+    const iphoneAdapter = makeStubIphoneAdapter({
       callMcp: async (tool, args) => {
         mcpCalls.push({ tool, args });
         if (tool === 'screenshot') return { pngBase64: 'iVBORw0KGgo=' };
@@ -216,7 +284,7 @@ describe('daemon mobile live stream and control bridge', () => {
     let closed = 0;
     const bridge = createMobileBridge({
       adapters: {
-        'iphone-use-mcp': createIphoneUseAdapter({
+        'iphone-use-mcp': makeStubIphoneAdapter({
           callMcp: async () => ({ ok: true }),
           openH264Stream: async () => ({
             stop: async () => {

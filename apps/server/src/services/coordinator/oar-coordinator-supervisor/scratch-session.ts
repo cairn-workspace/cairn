@@ -1,6 +1,13 @@
 import type { RawEvent } from '@cairn/oar-runtime';
+import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
+import { sql } from 'drizzle-orm';
+import { chiefTurnUsage } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
 import type { CompactionSummarize } from '../../conversations/compaction-summary.js';
+import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
+import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
+import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
+import { localMachineRow } from '../coordinator-account.js';
 import { openCoordinatorOarSession } from '../oar-coordinator-runtime.js';
 import type { ManagedThreadSession, ScratchSession, SupervisorState } from './types.js';
 
@@ -20,7 +27,64 @@ export async function openScratchSession(
     for (const event of record.body.events) {
       if (event.kind === 'text_delta') text += event.text;
       else if (event.kind === 'tool_call_started') text = '';
-      else if (event.kind === 'turn_ended') {
+      else if (event.kind === 'usage' && event.usage.tokens !== undefined) {
+        const raw = event.usage.tokens;
+        const totals = uncachedTokenTotals({
+          input: raw.input,
+          output: raw.output,
+          cacheRead: raw.cacheRead ?? 0,
+          cacheWrite: raw.cacheWrite ?? 0,
+        });
+        const deltaIn = Math.max(0, totals.input);
+        const deltaOut = Math.max(0, totals.output);
+        const deltaCr = Math.max(0, totals.cacheRead);
+        const deltaCw = Math.max(0, totals.cacheWrite);
+        const deltaCw1h = 0;
+        if (deltaIn + deltaOut + deltaCr + deltaCw > 0) {
+          const model = managed.model ?? managed.runtime;
+          const accountId = managed.accountId ?? '';
+          const stepId = `${created.session.id}:${purpose}`;
+          const ts = nowMs();
+          upsertTokenUsageWithCost(state.deps.db, {
+            buildId: managed.threadId,
+            teamId: managed.teamId,
+            model,
+            accountId,
+            delta: { input: deltaIn, output: deltaOut, cacheRead: deltaCr, cacheWrite: deltaCw },
+          });
+          state.deps.db
+            .insert(chiefTurnUsage)
+            .values({
+              stepId,
+              threadId: managed.threadId,
+              model,
+              accountId,
+              input: deltaIn,
+              output: deltaOut,
+              cacheRead: deltaCr,
+              cacheWrite: deltaCw,
+              cacheWrite1h: deltaCw1h,
+              ttftMs: null,
+              contextTokens: null,
+              contextWindow: null,
+              compactAt: null,
+              createdAt: ts,
+              firstReportAt: ts,
+            })
+            .onConflictDoUpdate({
+              target: [chiefTurnUsage.stepId, chiefTurnUsage.model, chiefTurnUsage.accountId],
+              set: {
+                input: sql`${chiefTurnUsage.input} + ${deltaIn}`,
+                output: sql`${chiefTurnUsage.output} + ${deltaOut}`,
+                cacheRead: sql`${chiefTurnUsage.cacheRead} + ${deltaCr}`,
+                cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
+                cacheWrite1h: sql`${chiefTurnUsage.cacheWrite1h} + ${deltaCw1h}`,
+                createdAt: ts,
+              },
+            })
+            .run();
+        }
+      } else if (event.kind === 'turn_ended') {
         settle?.(event.outcome.kind === 'completed' ? text.trim() : null);
       }
     }
@@ -80,11 +144,26 @@ export async function openScratchSession(
   return scratch;
 }
 
+function isManagedAccountExhausted(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+  now: number = nowMs(),
+): boolean {
+  const vendor = accountVendorOfHarnessRuntime(managed.runtime);
+  if (vendor === null || managed.accountId === undefined) return false;
+  const row = localMachineRow(state.deps.db, managed.teamId, vendor);
+  const pool = parseStoredCapabilities(row?.capabilities)?.accounts?.[vendor];
+  const entry = pool?.accounts.find((a) => a.id === managed.accountId);
+  if (entry === undefined) return false;
+  return !isRunnerVendorAccountUsable(entry, now, { vendor, model: managed.model });
+}
+
 export function summarizeWithOwnModel(
   state: SupervisorState,
   managed: ManagedThreadSession,
 ): CompactionSummarize {
   return async (prompt) => {
+    if (isManagedAccountExhausted(state, managed)) return null;
     const scratch = await openScratchSession(state, managed, 'summary');
     try {
       return await scratch.ask(prompt);

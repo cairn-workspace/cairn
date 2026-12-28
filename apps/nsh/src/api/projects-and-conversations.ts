@@ -23,7 +23,8 @@ import type {
 } from "./types";
 import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
 import { requestError } from "../lib/request-error";
-import { nshApiClient } from "./http";
+import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
+import { CONVERSATION_SEND_TIMEOUT_MS, nshApiClient } from "./http";
 
 export async function fetchMessages(
   host: HostConfig,
@@ -122,11 +123,11 @@ export function sendConversationMessage(
   conversationId: string,
   message: OutgoingMessage,
 ): Promise<unknown> {
-  return nshApiClient(host).conversations.send(conversationId, message);
+  return nshApiClient(host, { timeoutMs: CONVERSATION_SEND_TIMEOUT_MS }).conversations.send(conversationId, message);
 }
 
 export function startConversation(host: HostConfig, teamId: string, message: OutgoingMessage): Promise<unknown> {
-  return nshApiClient(host).chief.start(teamId, message);
+  return nshApiClient(host, { timeoutMs: CONVERSATION_SEND_TIMEOUT_MS }).chief.start(teamId, message);
 }
 
 export function stopChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
@@ -488,4 +489,8 @@ export async function saveComposerDraft(
 ): Promise<ComposerDraftSnapshot> {
   const reply = await nshApiClient(host).drafts.save<unknown>(teamId, scope, content);
   return parseComposerDraftSnapshot(reply);
+}
+
+export function searchWorkspace(host: HostConfig, query: string): Promise<SearchResponse> {
+  return nshApiClient(host).search.query<SearchResponse>(query);
 }

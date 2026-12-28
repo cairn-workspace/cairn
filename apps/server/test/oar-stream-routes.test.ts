@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { projectCoordinatorEntriesToStreamRecords } from '../src/routes/oar-streams.js';
 import {
   bootServer,
   insertMachine,
@@ -201,28 +200,5 @@ describe('OAR stream routes', () => {
       }),
     });
     expect(response.status).toBe(409);
-  });
-  test('projects coordinator stream records with expected defaults', () => {
-    const projected = projectCoordinatorEntriesToStreamRecords(
-      [
-        {
-          sessionId: 'old',
-          runEpoch: 9,
-          globalSeq: 99,
-          oarSeq: 0,
-          at: 1000,
-          kind: 'assistant',
-          payload: { text: 'hello' },
-        },
-      ],
-      { sessionId: 'coord-1' },
-    );
-    expect(projected).toHaveLength(1);
-    expect(projected[0]).toMatchObject({
-      sessionId: 'coord-1',
-      runEpoch: 1,
-      globalSeq: 1,
-      oarSeq: 0,
-    });
   });
 });

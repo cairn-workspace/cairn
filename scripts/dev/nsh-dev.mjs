@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { launchOwnedDetached } from '../testing/owned-process.mjs';
 
 export const NSH_DEV_APP_ID = 'dev.cairn.nsh.dev';
 export const NSH_DEV_APP_NAME = 'Cairn Dev';
@@ -110,17 +110,17 @@ function runCli(argv) {
       return;
     }
     mkdirSync(config.devHome, { recursive: true });
-    const server = spawn('pnpm', ['--filter', '@cairn/server', 'dev'], {
+    const server = launchOwnedDetached('pnpm', ['--filter', '@cairn/server', 'dev'], {
       cwd: config.repoRoot,
       env: { ...process.env, ...config.serverEnv },
       stdio: 'inherit',
-      detached: true,
+      name: 'nsh-dev-server',
     });
-    const client = spawn('nsh', ['dev'], {
+    const client = launchOwnedDetached('nsh', ['dev'], {
       cwd: join(config.repoRoot, 'apps/nsh'),
       env: { ...process.env, ...config.clientEnv },
       stdio: 'inherit',
-      detached: true,
+      name: 'nsh-dev-client',
     });
     writeDevPidState(config.pidFile, {
       serverPid: server.pid ?? null,
@@ -128,8 +128,6 @@ function runCli(argv) {
       port: config.port,
       startedAt: new Date().toISOString(),
     });
-    server.unref();
-    client.unref();
     return;
   }
 

@@ -1,9 +1,10 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeBase } from '../lib/diff-base.mjs';
+import { spawnOwned } from './owned-process.mjs';
 
 const USAGE =
   'usage: node scripts/testing/red-on-parent.mjs [--base <ref>] [--tests <glob>]... -- <test command...>';
@@ -170,7 +171,7 @@ function overlayCallerTree(root, copy) {
 }
 
 function execute({ options, root, base, patch, files }) {
-  let child;
+  let owned;
   let interrupted;
   let holder;
   let cleaned = false;
@@ -184,15 +185,11 @@ function execute({ options, root, base, patch, files }) {
   for (const signal of FORWARDED_SIGNALS) {
     process.on(signal, () => {
       interrupted = signal;
-      if (!child) {
+      if (!owned) {
         cleanup();
         process.exit(130);
       }
-      try {
-        process.kill(-child.pid, signal);
-      } catch {
-        child.kill(signal);
-      }
+      void owned.stop();
     });
   }
   process.on('exit', cleanup);
@@ -216,14 +213,15 @@ function execute({ options, root, base, patch, files }) {
 
   const [command, ...args] = options.command;
   const cwd = join(copy, relative(root, process.cwd()));
-  child = spawn(command, args, { cwd, stdio: 'inherit', detached: true });
-  child.on('error', (error) => {
+  owned = spawnOwned(command, args, { cwd, stdio: 'inherit', name: 'red-on-parent' });
+  void owned.exited.then(({ code, signal, error }) => {
     cleanup();
-    console.error(`red-on-parent: cannot start ${command}: ${error.message}`);
-    process.exit(2);
-  });
-  child.on('close', (code, signal) => {
-    cleanup();
+    if (error || code === 127) {
+      console.error(
+        `red-on-parent: cannot start ${command}: ${error?.message ?? 'command not found'}`,
+      );
+      process.exit(2);
+    }
     if (interrupted) {
       console.error(`red-on-parent: interrupted by ${interrupted}; throwaway copy removed`);
       process.exit(130);

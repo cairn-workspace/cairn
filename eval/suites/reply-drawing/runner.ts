@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { REPLY_UI_VS_HTML_PROMPT } from '@cairn/shared';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { withHtmlGateBrowser } from '../../checks/html-gate/verify-html.js';
+import { isDoubaoModelSpec } from '../../harness/cli-model.js';
 import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
 import { type BehaviorCase, behaviorCaseSchema } from '../coordinator/schema.js';
@@ -99,8 +100,11 @@ export async function runDrawingSuite(options: {
   const jobs = Array.from({ length: options.repeats ?? 3 }, (_, repeat) =>
     cases.map((testCase) => ({ testCase, repeat })),
   ).flat();
-  const dir = mkdtempSync(join(tmpdir(), 'reply-drawing-'));
-  const bridge = await startShimBridge(dir, [options.model], modelTurn(options.model, rewrite));
+  const useDirectAcp = isDoubaoModelSpec(options.model) && options.promptFile === undefined;
+  const dir = useDirectAcp ? '' : mkdtempSync(join(tmpdir(), 'reply-drawing-'));
+  const bridge = useDirectAcp
+    ? null
+    : await startShimBridge(dir, [options.model], modelTurn(options.model, rewrite));
   mkdirSync(options.out, { recursive: true });
   setCoordinatorWake(() => {});
   try {
@@ -112,7 +116,7 @@ export async function runDrawingSuite(options: {
         const { testCase, repeat } = job;
         const seen = await runBehaviorCase(
           asBehavior(testCase),
-          bridge.openCase(),
+          bridge ? bridge.openCase() : null,
           options.model,
           false,
         );
@@ -148,8 +152,8 @@ export async function runDrawingSuite(options: {
     writeFileSync(join(options.out, 'report.json'), JSON.stringify(report, null, 2));
     return report;
   } finally {
-    await bridge.close();
-    rmSync(dir, { recursive: true, force: true });
+    await bridge?.close();
+    if (dir) rmSync(dir, { recursive: true, force: true });
   }
 }
 

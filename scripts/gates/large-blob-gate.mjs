@@ -42,7 +42,7 @@ export function runLargeBlobGate({
   if (oversized.length > 0) {
     error(
       [
-        `[large-blob-gate] FAIL: tracked file exceeds ${maxBytes} bytes (put screenshots/videos in cairn-evidence):`,
+        `[large-blob-gate] FAIL: tracked file exceeds ${maxBytes} bytes (put screenshots/videos in cairn-evidence; see docs/ops/landing.md; re-run \`node scripts/gates/large-blob-gate.mjs\`):`,
         ...oversized.map(({ file, size }) => `  - ${file}: ${size} bytes`),
       ].join('\n'),
     );

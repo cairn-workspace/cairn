@@ -36,6 +36,7 @@ export {
   DEFAULT_AGENT_TOOL_GROUPS,
   defaultClientMessageId,
   defaultTimeZone,
+  machineDesktopInstallPath,
   normalizeRouteTemplate,
   type OutgoingMessageInput,
   oarApprovalPath,

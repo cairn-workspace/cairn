@@ -324,6 +324,21 @@ export function mapAcpSessionOpened(args: {
   });
 }
 
+export function mapAcpMcpFallback(args: {
+  readonly agentId: string;
+  readonly runtimeSessionId: string;
+  readonly reason: string;
+  readonly diagnostics: string;
+}): AcpStreamRecordPart {
+  return part('lifecycle', {
+    event: 'mcp_fallback',
+    agentId: args.agentId,
+    runtimeSessionId: args.runtimeSessionId,
+    reason: args.reason,
+    diagnostics: args.diagnostics,
+  });
+}
+
 export function mapAcpAbortRequested(args: {
   readonly agentId: string;
   readonly runtimeSessionId: string;

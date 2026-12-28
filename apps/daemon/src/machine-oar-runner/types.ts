@@ -138,7 +138,6 @@ export interface PresenceController {
   readonly handleDisconnected: () => void;
   readonly handleShutdown: () => void;
   readonly handleRuntimeReconcile: (desired?: DesiredHarnessVersions) => void;
-  readonly handleCleanBrokenSymlinks: () => Promise<void>;
   readonly recordRuntimeInstallProgress: (runtime: string, raw: unknown) => void;
   readonly getActiveConnectionId: () => string | undefined;
   readonly clearActiveConnectionId: () => string | undefined;

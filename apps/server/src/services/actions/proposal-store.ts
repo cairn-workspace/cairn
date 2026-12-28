@@ -70,15 +70,6 @@ export function endingText(locale: Locale, status: ProposalStatus): string {
   return status === 'pending' ? '' : uiText(locale, ENDING_KEYS[status]);
 }
 
-export const CARD_ENDINGS: Record<ProposalStatus, string> = {
-  pending: '',
-  refused: uiText('zh', 'card.ending.refused'),
-  executed: uiText('zh', 'card.ending.executed'),
-  failed: uiText('zh', 'card.ending.failed'),
-  expired: uiText('zh', 'card.ending.expired'),
-  superseded: uiText('zh', 'card.ending.superseded'),
-};
-
 export function pendingFor(tx: ProjectTx, teamId: string, actionId: string, targetId: string) {
   return tx
     .select()

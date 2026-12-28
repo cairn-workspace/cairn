@@ -58,25 +58,6 @@ export type { PushMessage };
 const TTL = 60 * 60;
 const GONE_STATUSES = new Set([404, 410]);
 
-export const DEFAULT_MOBILE_PUSH_MODE = 'needs-input' as const;
-export const MOBILE_PUSH_NEEDS_INPUT_TYPES = [
-  'build_question',
-  'build_approval',
-  'build_review',
-  'needs_input',
-  'chief_question',
-] as const;
-
-export function shouldDeliverMobilePush(params: {
-  type: string;
-  pushMode?: 'needs-input' | 'all' | 'off';
-}): boolean {
-  const mode = params.pushMode ?? DEFAULT_MOBILE_PUSH_MODE;
-  if (mode === 'off') return false;
-  if (mode === 'all') return true;
-  return (MOBILE_PUSH_NEEDS_INPUT_TYPES as readonly string[]).includes(params.type);
-}
-
 export function loadOrCreateVapidKeys(
   keysPath: string,
   subject = SITE_URL,
