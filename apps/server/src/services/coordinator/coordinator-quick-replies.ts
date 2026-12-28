@@ -19,6 +19,7 @@ export function storeQuickReplies(
   threadId: string,
   stepId: string,
   replies: readonly string[],
+  options?: { minCreatedAt?: number },
 ): string[] {
   const inOwnerLanguage = repliesInOwnerLanguage(deps.db, threadId, replies);
   const sanitized = sanitizeQuickReplies(inOwnerLanguage);
@@ -45,7 +46,7 @@ export function storeQuickReplies(
       stepId,
       replies: sanitized.replies,
     } satisfies QuickRepliesContent),
-    createdAt: nowMs(),
+    createdAt: Math.max(nowMs(), options?.minCreatedAt ?? 0),
   };
   const stored = upsertChiefMessage(deps.db, { ...row, threadId });
   deps.convHub?.publishMessage(threadId, stored);

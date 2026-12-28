@@ -368,6 +368,121 @@ describe('liveQuickReplies lifecycle', () => {
     ).toEqual([]);
   });
 
+  it('preserves live replies after compaction, thread-message, and oar_quota_wait system rows', () => {
+    const extraSilent: QuickRepliesRow[] = [
+      {
+        id: 'compact-1',
+        role: 'system',
+        content: JSON.stringify({ kind: 'compaction', summary: 'ok' }),
+      },
+      {
+        id: 'tmsg-1',
+        role: 'system',
+        content: JSON.stringify({ kind: 'thread-message', text: 'note' }),
+      },
+      {
+        id: 'qwait-1',
+        role: 'system',
+        content: JSON.stringify({ kind: 'oar_quota_wait', status: 'waiting' }),
+      },
+    ];
+    expect(liveQuickReplies([...TURN, ...extraSilent], idle)).toEqual([
+      '好，等你汇报',
+      '先只看 README',
+    ]);
+  });
+
+  it('preserves backtick-quoted tags, coverage terms, and negated or investigative clauses while blocking destructive actions', () => {
+    expect(
+      sanitizeQuickReplies([
+        'Fix `<mark>` and `<replies>` parsing',
+        '补全测试覆盖并提高覆盖率',
+        '先别关闭 PR，看看为什么关闭了',
+      ]),
+    ).toEqual({
+      ok: true,
+      replies: [
+        'Fix <mark> and <replies> parsing',
+        '补全测试覆盖并提高覆盖率',
+        '先别关闭 PR，看看为什么关闭了',
+      ],
+    });
+    expect(
+      sanitizeQuickReplies([
+        'Explain the merge conflict',
+        'Check why the PR was closed',
+        "Don't delete old files yet",
+      ]),
+    ).toEqual({
+      ok: true,
+      replies: [
+        'Explain the merge conflict',
+        'Check why the PR was closed',
+        "Don't delete old files yet",
+      ],
+    });
+    expect(sanitizeQuickReplies(['取消订阅', '覆盖原文件', 'Deploy <branch>'])).toEqual({
+      ok: false,
+      problem: 'no reply text left after cleaning',
+    });
+  });
+
+  it('400-step two-sibling-thread seeded interleaving preserves isolation and silent-row invariants', () => {
+    let seed = 0x51a77848;
+    const nextInt = (max: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % max;
+    };
+    const silentKinds = ['thread-report', 'compaction', 'thread-message', 'oar_quota_wait'];
+    type ThreadState = {
+      rows: QuickRepliesRow[];
+      step: number;
+      runningStepId: string | null;
+      expected: string[];
+    };
+    const threads: [ThreadState, ThreadState] = [
+      { rows: [], step: 0, runningStepId: null, expected: [] },
+      { rows: [], step: 0, runningStepId: null, expected: [] },
+    ];
+    for (let i = 0; i < 400; i += 1) {
+      const idx = nextInt(2);
+      const t = idx === 0 ? threads[0] : threads[1];
+      const op = nextInt(5);
+      if (op === 0) {
+        t.step += 1;
+        const stepId = `t${idx}-s${t.step}`;
+        t.rows.push(owner(`u-${stepId}`, `msg ${i}`));
+        t.runningStepId = stepId;
+        t.expected = [];
+      } else if (op === 1 && t.runningStepId !== null) {
+        const stepId = t.runningStepId;
+        const replies = [`next-${idx}-${t.step}`];
+        t.rows.push(reply(`chief-reply-${stepId}`, `done ${stepId}`), quick(stepId, replies));
+        t.expected = replies;
+      } else if (op === 2 && t.expected.length > 0) {
+        const kind = silentKinds[nextInt(silentKinds.length)] ?? 'thread-report';
+        t.rows.push({
+          id: `sys-${idx}-${i}`,
+          role: 'system',
+          content: JSON.stringify({ kind, stepId: `bg-${i}` }),
+        });
+      } else if (op === 3) {
+        t.runningStepId = null;
+      } else if (op === 4 && t.expected.length > 0) {
+        t.rows.push(owner(`u-clear-${idx}-${i}`, 'followup'));
+        t.expected = [];
+      }
+      for (const sibling of threads) {
+        expect(
+          liveQuickReplies(sibling.rows, {
+            running: sibling.runningStepId !== null,
+            runningStepId: sibling.runningStepId,
+          }),
+        ).toEqual(sibling.expected);
+      }
+    }
+  });
+
   it('row 7: absent or malformed rows give no chips', () => {
     expect(liveQuickReplies([owner('u1', 'hi'), reply('a1', 'hello')], idle)).toEqual([]);
     const bad: QuickRepliesRow = {

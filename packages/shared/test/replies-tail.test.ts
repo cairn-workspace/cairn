@@ -75,6 +75,29 @@ describe('replies tail of a Coordinator answer', () => {
     ).toEqual(['继续']);
   });
 
+  it.each([1, 7, 500])(
+    'keeps <replies> and </replies> inside JSON strings without splitting outer tag boundaries (chunk %i)',
+    (size) => {
+      const body = '已修复解析问题。\n\n';
+      const tail = '<replies>["Fix `</replies>` handling","Check `<replies>` edge"]</replies>';
+      expect(read(`${body}${tail}`, size)).toEqual({
+        visible: body,
+        replies: ['Fix </replies> handling', 'Check <replies> edge'],
+      });
+    },
+  );
+
+  it.each([1, 7, 500])(
+    'does not let an inline-code unclosed <replies>[" snippet swallow a real tail (chunk %i)',
+    (size) => {
+      const prose = '注意 inline code 写法 `<replies>["示例"`，下面才是真的尾巴。\n\n';
+      expect(read(`${prose}<replies>["继续验证"]</replies>`, size)).toEqual({
+        visible: prose,
+        replies: ['继续验证'],
+      });
+    },
+  );
+
   it('forgets replies when the answer goes on after them', () => {
     const reader = createRepliesTailReader();
     reader.push('先查一下。<replies>["继续"]</replies>');
