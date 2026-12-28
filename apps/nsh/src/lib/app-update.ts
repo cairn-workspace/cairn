@@ -529,7 +529,7 @@ export function createAppUpdateController(
           busy = false;
           set({
             phase: "failed",
-            error: "App did not restart after install; please retry or restart Cairn manually.",
+            error: t("appUpdate.relaunchDidNotRestart"),
           });
         }, relaunchWatchdogMs);
       }

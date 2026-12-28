@@ -26,6 +26,7 @@ export const zhCNApiStoreA = {
   "appUpdate.failed": "更新失败",
   "appUpdate.retry": "重试",
   "appUpdate.checkEllipsis": "检查更新…",
+  "appUpdate.relaunchDidNotRestart": "安装后应用未自动重启，请重试或手动重启 Cairn。",
 
   "apiAuth.enterServerUrl": "请输入服务器地址",
   "apiAuth.notCairnServer": "{host} 不是 Cairn 服务器，请检查地址。",
