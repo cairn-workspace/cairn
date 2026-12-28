@@ -19,6 +19,10 @@
       "name": "登录账号"
     },
     {
+      "id": "account-menu",
+      "name": "Account menu"
+    },
+    {
       "id": "add-machine",
       "name": "添加电脑"
     },
@@ -32,7 +36,7 @@
     },
     {
       "id": "auto-switch",
-      "name": "额度用完自动切换"
+      "name": "多账号策略"
     },
     {
       "id": "automations-ledger",
@@ -421,6 +425,10 @@
       "file": "src/components/AccountLoginSheet.tsx"
     },
     {
+      "testId": "account-menu-popover",
+      "file": "src/components/AccountMenu.tsx"
+    },
+    {
       "testId": "account-rename-sheet",
       "file": "src/components/ModelsSection.tsx"
     },
@@ -755,6 +763,9 @@
       "Spinner",
       "TaskSkeletonRows"
     ],
+    "src/ui/markdown.tsx": [
+      "MarkdownBody"
+    ],
     "src/ui/marker-text.tsx": [
       "MarkerText"
     ],
@@ -799,9 +810,6 @@
       "OptionRow",
       "SegmentButton",
       "SegmentedControl"
-    ],
-    "src/ui/panel-slide.ts": [
-      "PANEL_SLIDE_MS"
     ],
     "src/ui/phone-sheet.tsx": [
       "PhoneSheet"

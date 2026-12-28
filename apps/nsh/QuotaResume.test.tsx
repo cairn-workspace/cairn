@@ -129,7 +129,9 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
   expect(app.shows("task-account-limit-notice")).toBe(false);
   expect(app.texts().filter((text) => text.includes("额度")).length).toBe(1);
   expect(app.texts().find((text) => text.includes("额度"))).toContain("自动继续");
-  expect(app.texts().some((text) => text.includes("claude-sonnet-4-6"))).toBe(false);
+  // Quota banner stays model-free; the composer's own model picker trigger intentionally shows the model.
+  expect(app.texts().find((text) => text.includes("额度"))).not.toContain("claude-sonnet-4-6");
+  expect(app.shows("task-model-picker-trigger")).toBe(true);
   await maybeShoot(app, "quota-resume-armed");
 
   await app.press("task-quota-resume-cancel");

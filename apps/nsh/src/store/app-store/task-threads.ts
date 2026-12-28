@@ -49,6 +49,7 @@ export interface TaskThreadState {
   recordsError: string | null;
   reconnecting: boolean;
   earlierLoading: boolean;
+  earlierError: string | null;
   session: CairnOarSession | null;
   messages: CairnMessage[];
   messagesLoading: boolean;
@@ -95,6 +96,7 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
     recordsError: null,
     reconnecting: false,
     earlierLoading: false,
+    earlierError: null,
     session: null,
     messages: [],
     messagesLoading: false,
@@ -258,6 +260,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       nativeAgents: switchedSession ? [] : prev.nativeAgents,
       recordsLoading: switchedSession ? true : prev.records.length === 0,
       recordsError: null,
+      earlierError: switchedSession ? null : prev.earlierError,
       reconnecting: switchedSession ? false : prev.reconnecting,
       messagesLoading: false,
     }));
@@ -360,21 +363,30 @@ export function reloadTaskThread(todoId: string): Promise<void> {
   return ensureTaskThreadLoaded(todoId, { force: true });
 }
 
-export async function loadEarlierTaskThreadRecords(todoId: string): Promise<void> {
+export async function loadEarlierTaskThreadRecords(todoId: string): Promise<boolean> {
   const host = hostConfig();
   const cur = taskThreads()[todoId];
   const sid = cur?.sessionId;
   const first = cur?.records[0]?.globalSeq ?? 1;
-  if (!host || !sid || first <= 1 || cur?.earlierLoading) return;
-  patchThread(todoId, (prev) => ({ ...prev, earlierLoading: true }));
+  if (!host || !sid || first <= 1 || cur?.earlierLoading) return false;
+  patchThread(todoId, (prev) => ({ ...prev, earlierLoading: true, earlierError: null }));
   try {
     const page = await fetchOarRecords(host, sid, 200, first);
     const latest = taskThreads()[todoId];
     if (latest?.sessionId === sid && latest.records[0]?.globalSeq === first) {
-      patchThread(todoId, (prev) => ({ ...prev, records: mergeRecords(page.records, prev.records) }));
+      patchThread(todoId, (prev) => ({
+        ...prev,
+        records: mergeRecords(page.records, prev.records),
+        earlierError: null,
+      }));
+      return true;
     }
-  } catch {
-    showToast(t("storeOar.earlierLoadFailed"));
+    return false;
+  } catch (err) {
+    if (taskThreads()[todoId]?.sessionId === sid) {
+      patchThread(todoId, (prev) => ({ ...prev, earlierError: errorText(err) || t("storeOar.earlierLoadFailed") }));
+    }
+    return false;
   } finally {
     if (taskThreads()[todoId]) {
       patchThread(todoId, (prev) => ({ ...prev, earlierLoading: false }));

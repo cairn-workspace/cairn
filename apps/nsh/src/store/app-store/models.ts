@@ -18,7 +18,7 @@ import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, put
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts, activeTodos } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -500,6 +500,8 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
 const coordinatorModelOverride = signal<ModelChoiceView | null>(null);
 let lastWorkspaceScope: string | null = null;
 const uncommittedModelChoices = new Map<string, ModelChoiceView>();
+const uncommittedVersion = signal(0);
+const bumpUncommitted = () => uncommittedVersion.update((n) => n + 1);
 
 function resolvePreservedChoice(data: CairnBootstrap, choice: ModelChoiceView): ModelChoiceView | null {
   const { provider, modelId } = choice;
@@ -549,7 +551,10 @@ export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: Act
     return;
   }
   const scope = `${data.teamId}:${data.user?.id ?? ""}`;
-  if (lastWorkspaceScope !== null && lastWorkspaceScope !== scope) uncommittedModelChoices.clear();
+  if (lastWorkspaceScope !== null && lastWorkspaceScope !== scope) {
+    uncommittedModelChoices.clear();
+    bumpUncommitted();
+  }
   lastWorkspaceScope = scope;
   const key = viewKeyOf(v);
   const uncommitted = uncommittedModelChoices.get(key) ?? null;
@@ -565,8 +570,10 @@ export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: Act
       return;
     }
     uncommittedModelChoices.delete(key);
+    bumpUncommitted();
   } else if (hasServerChoice && !hasPendingSwitch) {
     uncommittedModelChoices.delete(key);
+    bumpUncommitted();
   }
   coordinatorModelOverride.set(null);
   if (v.kind === "coordinator") {
@@ -578,8 +585,79 @@ export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: Act
     showModelChoice(known);
     return;
   }
+  const execFallback = v.kind === "worker" ? todoExecutionModelFallback(data, currentTodo()) : null;
+  if (execFallback) {
+    showModelChoice(execFallback);
+    return;
+  }
   const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
   showModelChoice(fallback ? modelChoiceOf(data, { next: fallback }) : null);
+}
+
+function todoExecutionModelFallback(
+  data: CairnBootstrap,
+  todo: ReturnType<typeof activeTodos>[number] | null | undefined,
+): ModelChoiceView | null {
+  const exec = todo?.execution;
+  const modelId = exec?.modelId?.trim();
+  if (!modelId) return null;
+  const runtime = exec?.runtime?.trim() ?? "";
+  const catalog = modelCatalog();
+  const matched =
+    (runtime ? findCatalogMeta(catalog, runtime, modelId) : null) ??
+    catalog
+      .filter((g) => g.key !== "favorites" && g.key !== "auto")
+      .flatMap((g) => g.models)
+      .find((m) => m.modelId === modelId) ??
+    null;
+  const provider = matched?.provider ?? (runtime || "");
+  if (!provider) return null;
+  return (
+    modelChoiceOf(data, { next: { provider, modelId } }) ?? {
+      provider,
+      modelId,
+      label: matched?.label ?? catalogLabel(provider, modelId),
+      thinkingLevel: defaultEffortFor(matched?.thinkingLevels, matched?.thinkingDefault),
+      serviceTier: null,
+    }
+  );
+}
+
+export function taskModelChoiceOf(todoId: string): ModelChoiceView | null {
+  void uncommittedVersion();
+  const data = bootstrapData();
+  if (!data) return null;
+  const key = `w:${todoId}`;
+  const uncommitted = uncommittedModelChoices.get(key);
+  if (uncommitted) return uncommitted;
+  const known = viewFacts()[key]?.model;
+  if (known) return known;
+  const todo = activeTodos().find((item) => item.id === todoId) ?? null;
+  const execFallback = todoExecutionModelFallback(data, todo);
+  if (execFallback) return execFallback;
+  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
+  return fallback ? modelChoiceOf(data, { next: fallback }) : null;
+}
+
+export async function loadTaskModel(todoId: string): Promise<void> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  if (!host || !data) return;
+  const todo = activeTodos().find((item) => item.id === todoId);
+  const session = todo?.oarSessionId;
+  if (!session) return;
+  const key = `w:${todoId}`;
+  const prior = viewFacts()[key]?.model ?? null;
+  try {
+    const conversationModel = await fetchOarModel(host, session);
+    const model = modelChoiceOf(data, conversationModel) ?? todoExecutionModelFallback(data, todo);
+    viewFacts.update((all) => ({ ...all, [key]: { model, context: all[key]?.context ?? null } }));
+    const cur = activeView();
+    if (cur.kind === "worker" && cur.todoId === todoId && selectedModelChoice() === prior) {
+      showModelChoice(model);
+    }
+  } catch {
+  }
 }
 
 export async function loadConversationModel(host: HostConfig, v: ActiveView) {
@@ -591,7 +669,8 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
   }
   const key = viewKeyOf(v);
   const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
-  showModelChoice(uncommittedModelChoices.get(key) ?? viewFacts()[key]?.model ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
+  const execFallback = v.kind === "worker" ? todoExecutionModelFallback(data, currentTodo()) : null;
+  showModelChoice(uncommittedModelChoices.get(key) ?? viewFacts()[key]?.model ?? execFallback ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
   const session = v.kind === "worker" ? currentTodo()?.oarSessionId : null;
   const threadId = v.kind === "project" ? currentConversationId() : null;
   const pick = selectedModelChoice();
@@ -602,7 +681,7 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
         ? await fetchThreadStatus(host, data.teamId, threadId)
         : null;
     if (!status) return;
-    const model = modelChoiceOf(data, status.conversationModel);
+    const model = modelChoiceOf(data, status.conversationModel) ?? execFallback;
     viewFacts.update((all) => ({ ...all, [key]: { model, context: status.context ?? null } }));
     if (sameView(activeView(), v) && selectedModelChoice() === pick) showModelChoice(model);
   } catch {
@@ -735,11 +814,15 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
         })) ?? {};
       if (task.seq === state.seq) {
         uncommittedModelChoices.delete(task.viewKey);
+        bumpUncommitted();
         rememberChoice(view, chosen);
         if (modelChanged) {
           markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
         }
-        if (phaseTone(currentTodo()?.phase) === "running" && applied) {
+        const phase = view.kind === "worker"
+          ? activeTodos().find((item) => item.id === view.todoId)?.phase
+          : currentTodo()?.phase;
+        if (phaseTone(phase) === "running" && applied) {
           showToast(t(applied === "now" ? "task.model.now" : "task.model.nextTurn", { name: chosen.label }));
         }
       }
@@ -752,6 +835,7 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
       });
       if (task.seq === state.seq) {
         uncommittedModelChoices.delete(task.viewKey);
+        bumpUncommitted();
         rememberChoice(view, chosen);
         if (modelChanged) {
           markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
@@ -761,6 +845,7 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
   } catch (err) {
     if (task.seq === state.seq) {
       uncommittedModelChoices.delete(task.viewKey);
+      bumpUncommitted();
       if (sameView(activeView(), task.view)) showModelChoice(task.previous);
       showToast(t("storeModels.switchFailed", { message: errorText(err) }));
     }
@@ -774,7 +859,8 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
   }
 }
 
-export function chooseConversationModel(
+function enqueueViewModelSwitch(
+  v: ActiveView,
   provider: string,
   modelId: string,
   label: string,
@@ -786,29 +872,32 @@ export function chooseConversationModel(
     thinkingLevel && (!meta?.thinkingLevels?.length || meta.thinkingLevels.includes(thinkingLevel))
       ? thinkingLevel
       : defaultEffortFor(meta?.thinkingLevels, meta?.thinkingDefault);
-  const previous = selectedModelChoice();
-  const anchorMessageId = messages().at(-1)?.id ?? null;
+  const viewKey = viewKeyOf(v);
+  const previous = v.kind === "worker" ? taskModelChoiceOf(v.todoId) : selectedModelChoice();
+  const anchorMessageId = sameView(activeView(), v) ? (messages().at(-1)?.id ?? null) : null;
   const chosen = { provider, modelId, label, thinkingLevel: level, serviceTier };
-  showModelChoice(chosen);
+  if (sameView(activeView(), v)) showModelChoice(chosen);
 
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  const v = activeView();
-  const viewKey = viewKeyOf(v);
   if (provider === "auto") {
     uncommittedModelChoices.delete(viewKey);
+    bumpUncommitted();
     if (v.kind === "coordinator") coordinatorModelOverride.set(null);
     return Promise.resolve();
   }
   if (!host || !teamId) return Promise.resolve();
-  const sessionId = v.kind === "worker" ? (currentTodo()?.oarSessionId ?? null) : null;
+  const sessionId =
+    v.kind === "worker" ? (activeTodos().find((item) => item.id === v.todoId)?.oarSessionId ?? null) : null;
   const threadId = v.kind !== "worker" ? (currentConversationId() ?? null) : null;
   if ((v.kind === "worker" && !sessionId) || (v.kind !== "worker" && !threadId)) {
     uncommittedModelChoices.set(viewKey, chosen);
+    bumpUncommitted();
     if (v.kind === "coordinator") coordinatorModelOverride.set(chosen);
     return Promise.resolve();
   }
   uncommittedModelChoices.set(viewKey, chosen);
+  bumpUncommitted();
   let state = modelSwitchQueues.get(viewKey);
   if (!state) {
     state = { seq: 0, inFlight: false, timer: null, latest: null, waiters: [] };
@@ -843,6 +932,47 @@ export function chooseConversationModel(
       void flushViewModelSwitches(viewKey);
     }, MODEL_SWITCH_COALESCE_MS);
   });
+}
+
+export function chooseConversationModel(
+  provider: string,
+  modelId: string,
+  label: string,
+  thinkingLevel?: string | null,
+  serviceTier: string | null = null,
+): Promise<void> {
+  return enqueueViewModelSwitch(activeView(), provider, modelId, label, thinkingLevel, serviceTier);
+}
+
+export function chooseTaskModel(
+  todoId: string,
+  provider: string,
+  modelId: string,
+  label: string,
+  thinkingLevel?: string | null,
+  serviceTier: string | null = null,
+): Promise<void> {
+  const todo = activeTodos().find((item) => item.id === todoId);
+  return enqueueViewModelSwitch(
+    { kind: "worker", todoId, projectId: todo?.projectId ?? null },
+    provider,
+    modelId,
+    label,
+    thinkingLevel,
+    serviceTier,
+  );
+}
+
+export async function chooseTaskThinkingLevel(todoId: string, level: string | null) {
+  const sel = taskModelChoiceOf(todoId);
+  if (!sel) return;
+  await chooseTaskModel(todoId, sel.provider, sel.modelId, sel.label, level, sel.serviceTier ?? null);
+}
+
+export async function chooseTaskServiceTier(todoId: string, tier: string | null) {
+  const sel = taskModelChoiceOf(todoId);
+  if (!sel) return;
+  await chooseTaskModel(todoId, sel.provider, sel.modelId, sel.label, sel.thinkingLevel, tier);
 }
 
 export async function chooseThinkingLevel(level: string | null) {

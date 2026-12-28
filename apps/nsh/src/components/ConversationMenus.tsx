@@ -55,7 +55,7 @@ import { PhoneBack, TopBar } from "../ui/top-bar";
 import { hostWindow } from "../ui/host-window";
 import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
-import { TraceReconnecting, traceText } from "./WorkTrace";
+import { traceText } from "./WorkTrace";
 
 interface ComposerAction {
   id: string;
@@ -254,6 +254,7 @@ export function WorkerHelpersMenu() {
 export function HelperTrace(props?: {
   view?: () => ReturnType<typeof helperView>;
   onClose?: () => void;
+  onAssistantView?: (key: string, view: ViewRef | null) => void;
 }) {
   const h = () => (props?.view ? props.view() : helperView());
   return (
@@ -282,11 +283,16 @@ export function HelperTrace(props?: {
           of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
           key={(r) => r.key}
         >
-          {(item) => <OarRecordRow item={item()} />}
+          {(item) => (
+            <View
+              ref={(el) => {
+                if (item().kind === "assistant") props?.onAssistantView?.(item().key, el ?? null);
+              }}
+            >
+              <OarRecordRow item={item()} />
+            </View>
+          )}
         </Each>
-        <If when={h()?.reconnecting}>
-          <TraceReconnecting />
-        </If>
       </View>
     </If>
   );
