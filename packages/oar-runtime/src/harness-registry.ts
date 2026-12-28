@@ -40,7 +40,6 @@ export const OAR_CREDENTIAL_STORE_PATCHES: Readonly<
   Partial<Record<StaticHarnessRuntime, readonly CredentialStore[]>>
 > = Object.freeze({
   antigravity: Object.freeze([
-    Object.freeze({ kind: 'keychain' as const }),
     Object.freeze({
       kind: 'file' as const,
       directoryEnv: 'GEMINI_HOME',
