@@ -6285,6 +6285,40 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountIds": {
+          "items": {
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 64,
+          "type": "array",
+        },
+        "trigger": {
+          "enum": [
+            "panel_open",
+            "workbench_visible",
+            "tray_open",
+            "manual_refresh",
+          ],
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.ensure_quota_fresh",
+          "type": "string",
+        },
+        "vendor": {
+          "const": "antigravity",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "transferId": {
           "pattern": "^[A-Za-z0-9_-]{16,64}$",
           "type": "string",
