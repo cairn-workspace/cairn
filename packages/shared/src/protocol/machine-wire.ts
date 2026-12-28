@@ -683,6 +683,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     type: z.literal('machine.account.ensure_quota_fresh'),
     vendor: z.literal('antigravity').optional(),
     trigger: z.enum(['panel_open', 'workbench_visible', 'tray_open', 'manual_refresh']).optional(),
+    accountIds: z.array(z.string().min(1)).max(64).optional(),
   }),
   ...machineAccountSyncStreamEventSchemas,
 ]);

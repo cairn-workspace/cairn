@@ -91,11 +91,23 @@ flowchart LR
 | 路由规则与回退 | `apps/server/src/services/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
 | 用量统计 | `apps/server/src/services/providers/token-usage-cost.ts`、`usage-daily.ts`、`outside-usage.ts` | 记录 Token 消耗与账号归属，支撑每日用量视图与外部 CLI 统计 |
 
-## 多账号优先级规则
+## 多账号优先级与额度刷新规则
 
 1. 执行机实时上报的账号能力（经 `mergeReportedCapabilities` 保留）优先于兜底的按机状态表 `provider_credential_state`。
-2. 实时在线心跳与探活自动清除过期的受限状态，无需人工改库。
-3. Coordinator 的 `dispatch_task` 与 `oarWorkerDispatchOf` 共用 `quotaWaitDispatchPorts`，确保两条入口的调度与等待语义完全一致。
+2. 实时在线心跳与探活自动清除过期的受限状态及 `(vendor, normalizedIdentity, quotaGroup)` 全局冷却，无需人工改库。
+3. **刷新模式边界**：Claude 与 Codex 使用流式被动观测 + TTL/退避刷新；Antigravity 保持 `vendorQuotaRefreshMode('antigravity') === 'manual'`（`PassiveQuotaRefresh.tla`），**绝不设 `setInterval` 轮询、绝不靠 TTL 后台自动拉起 `agy`**。窄 `/usage` 读取只走明确事件触发并由 `EventQuotaRefresher` 把关（`AntigravityEventQuotaRefresh.tla`）。
+4. **Antigravity 事件驱动额度刷新（`EventQuotaRefresher`）**：
+   - **为何不在派单前/正常任务结束时/中途定时探**：这些做法会把自动任务吞吐量变成对 Google 额度接口的高频机械请求。Antigravity 只在以下受控事件读取 `/usage`：
+     - **T1 打开面板**：打开 Settings 模型页、侧栏执行机弹窗点进具体设备（`place-popover-accounts`，通过 `machineIds` 定向该机）、打开 macOS 菜单栏托盘弹窗。客户端 30 秒内合并面板打开类请求至多一次 `POST /api/teams/:id/accounts/quota/ensure-fresh`；顶部 Refresh All 与设备页刷新按钮额外携带 `manual_refresh`。
+     - **T2 切回前台**：额度面板可见且主窗口重新获得焦点时，仅当距上次 ensure 请求已满 10 分钟才发送 `workbench_visible`。
+     - **T3 额度耗尽**：turn 错误帧命中额度失败（`isAntigravityTurnQuotaFailure`）、流式观测到 `rateLimited` 或对应模型桶 `usedPercent >= 100` 时，延迟 30 秒稳定期后只补刷这一个账号（单账号最小间隔 60 秒），同机健康兄弟账号不被唤醒。
+     - **首次派单挂起前窄探（Pre-park）**：新任务首次选路返回 `rate_limited`（尚未开跑）时，服务端异步挑选作用域内 `resetsAt` 最早或已过期的 1 个首选候选账号，发一条只含该 `accountIds` 的窄 ensure 帧（同 `(teamId, model)` 60 秒内至多一次）。有健康账号可正常派单时不触发；周期恢复扫描直调 `tryWorkerDispatchRunner`，不经过此入口。
+   - **按账号闸门与有界并发**：只查 `signed-in`/`limited` 账号；正在跑或已排队的去重；非耗尽触发受单账号 10 分钟 `lastAttemptAt` 冷却（发起前打时间戳，失败/超时不重试风暴；连续非限流失败 2 次放宽到 30 分钟），唯一例外是满额窗口 `resetsAt` 已过 30 秒稳定期（`hasSettledExhaustedWindowReset`）。队列上限 16、**单机并发上限 2 个 `agy` 进程**（每个用账号独立 `OAR_HOME` 环境）。
+   - **两种 429 分开处理**：`/usage` 探测自身 429 只走 `rateLimitTracker` 阶梯退避（5/15/30/60 分钟 + `Retry-After` + 抖动）并保留旧进度条，绝不把账号判成 `limited`；turn 内撞 429 才计入额度受限并触发 T3。
+5. **流内被动观测（`observeUsage`）**：流帧携带结构化配额字段或官方额度耗尽提示文本时（`extractObservedAccountQuota` -> `extractAntigravityObservedQuota`），零额外进程直接更新缓存窗口。普通助手输出不携带剩余百分比，因此被动观测负责耗尽/精确 `resetsAt` 恢复而非每轮百分比。手动添加账号成功后的现有短暂 `quotaPending` 轮询保留，登录完自动出首次进度条。
+6. **惰性重置与缓存秒开展示**：`resetsAt <= now` 的窗口在服务端派单（`activeQuotaUsedPercentOrNull`、`limitedStateElapsed`）和前端 `quotaLines` 中均视为已重置（无 `resetsAt` 或 epoch 哨兵窗口保留）。当账号全部缓存窗口都已过期：Settings 显示一条与 `QuotaRow` 同高（`h-[18px]`）的中性“同步额度中”行（无位移），侧栏与菜单栏绝不画过期红条或因过期缓存显示已达上限；菜单栏显示 `同步中` 或未过期周桶（`durationMs === 604_800_000`）最小周剩余（`周 N`），账号卡片下方不再渲染手动单账号刷新小图标行。
+7. **共享派发入口**：Coordinator 的 `dispatch_task` 与 `oarWorkerDispatchOf` 共用 `quotaWaitDispatchPorts`，确保两条入口的调度与等待语义完全一致。
+8. **零子进程发现与发布安全**：执行机能力上报对未变化的二进制使用 `ProviderCatalogCache` 预热，非核心与未登录运行时目录保持 `on_demand`（`catalogPolicy: 'core_when_logged_in'`），统一从 `runtimes` 清单派生 `antigravity`/`codexLogin`/`devin`，只对真正不完整的活动运行时调用 `probeOneRuntime`，绝不调用全局 `startProbe(true)` 或在后台探测失败时覆盖健康缓存（`05-oar-runtime-and-harnesses.md`）。
 
 ## 竞品对比与 Cairn 最佳实践
 

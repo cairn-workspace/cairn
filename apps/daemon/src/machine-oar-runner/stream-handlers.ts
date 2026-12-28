@@ -801,6 +801,7 @@ export function createRunnerStreamHandlers(options: {
       options.accounts.ensureFreshQuota({
         vendor: event.vendor ?? 'antigravity',
         trigger: event.trigger ?? 'panel_open',
+        ...(event.accountIds !== undefined ? { accountIds: event.accountIds } : {}),
       });
     },
     onAccountOrder: (event) =>
