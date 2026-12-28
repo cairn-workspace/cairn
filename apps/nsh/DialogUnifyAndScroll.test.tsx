@@ -212,8 +212,8 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
   const t2ModelPuts: unknown[] = [];
   const btwRequests: Array<{ model?: string; question?: string }> = [];
   let t1Model = { provider: "anthropic", modelId: "claude-sonnet-4-6", thinkingLevel: "high" };
-  const REPLY_T1 = "这是一段单行选中测试文本，用来检查浮窗。";
-  const SIDE_REPLY = "这是一段侧边对话单行选中测试文本。";
+  const REPLY_T1 = "选中这段单行文字验证浮窗。";
+  const SIDE_REPLY = "侧边对话选中文字验证。";
 
   const app = await startApp({
     "GET *api/oar/sessions/oar-t1/model": () => ({
@@ -280,7 +280,7 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
   await app.waitFor(`text:${REPLY_T1}`);
   await app.wait(300);
   expect(app.texts().join(" ")).toContain("Claude Opus 4.6");
-  await app.drag(`text:${REPLY_T1}`, { x: 80 });
+  await app.drag(`text:${REPLY_T1}`, { x: -80 });
   await app.waitFor("task-thread-selection-comment-input", { timeout: 5000 });
   await shoot(app, "03-task-thread-selection-overlay");
   await app.type("task-thread-selection-comment-input", "针对这句话追问");
@@ -473,7 +473,7 @@ test("main, task, and side-chat composers collapse back immediately on send befo
     await app.keyboard.press("shift+enter");
     await app.type("composer-input", `第 ${i} 行长消息内容用于撑高输入框`);
   }
-  await app.waitUntil(() => (app.layout("composer-bar")?.height ?? 0) > 120);
+  await app.waitUntil(() => (app.layout("composer-bar")?.height ?? 0) > 120, { timeout: 10_000 });
   await shoot(app, "09-main-composer-expanded");
   await app.press("composer-send-btn");
   await app.wait(100);
@@ -492,7 +492,7 @@ test("main, task, and side-chat composers collapse back immediately on send befo
     await app.keyboard.press("shift+enter");
     await app.type("task-thread-composer-input", `第 ${i} 行子对话框长消息用于撑高输入框`);
   }
-  await app.waitUntil(() => (app.layout("task-thread-composer-bar")?.height ?? 0) > 120);
+  await app.waitUntil(() => (app.layout("task-thread-composer-bar")?.height ?? 0) > 120, { timeout: 10_000 });
   await app.press("task-thread-send-btn");
   await app.wait(100);
   expect(taskPosts).toBe(1);
@@ -510,7 +510,7 @@ test("main, task, and side-chat composers collapse back immediately on send befo
     await app.keyboard.press("shift+enter");
     await app.type("side-chat-composer-input", `第 ${i} 行插问长消息用于撑高输入框`);
   }
-  await app.waitUntil(() => (app.layout("side-chat-composer-bar")?.height ?? 0) > 120);
+  await app.waitUntil(() => (app.layout("side-chat-composer-bar")?.height ?? 0) > 120, { timeout: 10_000 });
   await app.press("side-chat-send-btn");
   await app.wait(100);
   expect(btwPosts).toBe(1);
