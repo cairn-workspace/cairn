@@ -172,6 +172,10 @@ export function accountRoutingModePath(teamId: string, machineId: string, vendor
   return `/api/teams/${enc(teamId, 'teamId')}/machines/${enc(machineId, 'machineId')}/accounts/${enc(vendor, 'vendor')}/routing-mode`;
 }
 
+export function providerBatchImportPath(teamId: string): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/providers/batch-import`;
+}
+
 export function chiefCompactionSummaryPath(
   teamId: string,
   threadId: string,

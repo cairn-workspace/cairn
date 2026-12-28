@@ -1,4 +1,5 @@
-import { accountRoutingModePath, chiefCompactionSummaryPath } from "../../../../packages/shared/src/client-api/types";
+import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/api-key-batch";
+import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/client-api/types";
 import { accountLimitResetPath, accountLoginsRefreshPath } from "../../../../packages/shared/src/client-api/index";
 import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
 import type { CompactionSummaryResponse } from "../../../../packages/shared/src/records/message";
@@ -225,6 +226,17 @@ export function createCairnProvider(
   body: CreateProviderInput,
 ): Promise<unknown> {
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers`, {
+    method: "POST",
+    body,
+  });
+}
+
+export function batchImportCairnProviders(
+  host: HostConfig,
+  teamId: string,
+  body: BatchImportApiKeysRequest,
+): Promise<BatchImportApiKeysResponse> {
+  return cairnFetch(host, providerBatchImportPath(teamId), {
     method: "POST",
     body,
   });

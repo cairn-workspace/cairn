@@ -32,6 +32,7 @@ import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { FormSheet, SheetButton } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
+import { BatchImportApiKeysBody, createBatchImportState } from "./BatchImportApiKeysPanel";
 import { createSubscriptionState, SubscriptionTabBody } from "./ProviderSubscriptionTab";
 
 export type ChoiceId = "subscription" | "api" | "ollama";
@@ -289,6 +290,8 @@ function ApiKeyTab(props: {
   onClose?: () => void;
   onDone: (providerId?: string) => void;
 }) {
+  const mode = signal<"single" | "batch">("single");
+  const batch = createBatchImportState({ onDone: props.onDone });
   const presetId = signal("anthropic");
   const filterGroup = signal<"all" | PresetGroup | "custom">("all");
   const query = signal("");
@@ -350,11 +353,32 @@ function ApiKeyTab(props: {
 
   return (
     <ProviderTabFrame
-      hint={preset().oauthOnly ? t("addProvider.apiOAuthFooterHint") : t("addProvider.apiFooterHint")}
+      hint={
+        mode() === "batch"
+          ? batch.footer().hint
+          : preset().oauthOnly
+            ? t("addProvider.apiOAuthFooterHint")
+            : t("addProvider.apiFooterHint")
+      }
       onClose={props.onClose}
-      primary={primaryAction()}
+      primary={mode() === "batch" ? batch.footer().primary : primaryAction()}
     >
       <AppScroll class="flex-1 min-h-0" fadeEdges={12} contentClass="gap-2.5 pr-1">
+        <SegmentedControl
+          testIDPrefix="provider-api-mode"
+          value={mode()}
+          options={[
+            { id: "single", label: t("providerChoices.apiMode.single") },
+            { id: "batch", label: t("providerChoices.apiMode.batch") },
+          ]}
+          fullWidth
+          onChange={(id) => mode.set(id as "single" | "batch")}
+        />
+        <If when={mode() === "batch"}>
+          <BatchImportApiKeysBody state={batch} />
+        </If>
+        <If when={mode() === "single"}>
+          <View class="gap-2.5">
         <SegmentedControl
           testIDPrefix="provider-group"
           value={filterGroup()}
@@ -455,6 +479,8 @@ function ApiKeyTab(props: {
             placeholder={preset().baseUrl}
             class={SHEET_INPUT}
           />
+        </If>
+          </View>
         </If>
       </AppScroll>
     </ProviderTabFrame>

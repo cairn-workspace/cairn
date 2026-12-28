@@ -220,6 +220,7 @@ export {
   chooseTaskModel,
   chooseTaskThinkingLevel,
   chooseTaskServiceTier,
+  batchImportProvidersFromOnboarding,
   saveProviderFromOnboarding,
   testModelConnection,
   reorderProviders,
