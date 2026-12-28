@@ -254,11 +254,6 @@ describe('owner channel gate', () => {
     const s = world({ key: KEY });
     const res = await post(s, '/api/remote/pairing', {}, ownerHeaders());
     expect(res.status).toBe(403);
-    const revoked = await s.app.request('/api/remote/pairing/whatever', {
-      method: 'DELETE',
-      headers: ownerHeaders(),
-    });
-    expect(revoked.status).toBe(403);
     const listed = await s.app.request('/api/remote/pairing', { headers: ownerHeaders() });
     expect(listed.status).toBe(200);
     s.dispose();

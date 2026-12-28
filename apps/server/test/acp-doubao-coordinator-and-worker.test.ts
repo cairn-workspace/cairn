@@ -37,7 +37,7 @@ import {
   loadTeamModelCatalog,
   resolveTeamModelEntry,
 } from '../src/services/providers/model-catalog.js';
-import { getModelSources, taskModelCandidates } from '../src/services/providers/providers.js';
+import { getModelSources, taskRunnableSources } from '../src/services/providers/providers.js';
 import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
 import {
   harnessRuntimeForProvider,
@@ -240,10 +240,14 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
     const a = add('mac-a', true, ['9', '5', '4']);
     const b = add('mac-b', true, ['9', 'seed-2-2-preview']);
     add('offline', false, ['old']);
-    const options = taskModelCandidates({ db: s.db }, s.team.id).filter(
-      (m) => m.provider === 'acp:doubao',
-    );
-    expect.soft(options.map((m) => m.modelId).sort()).toEqual(['4', '5', '9', 'seed-2-2-preview']);
+    const options = [
+      ...new Set(
+        taskRunnableSources({ db: s.db }, s.team.id)
+          .filter((src) => src.provider === 'acp:doubao')
+          .flatMap((src) => src.models.map((m) => m.id)),
+      ),
+    ];
+    expect.soft(options.sort()).toEqual(['4', '5', '9', 'seed-2-2-preview']);
     const deps = { db: s.db, machineHub: s.machineHub, teamId: s.team.id };
     const target = { runtime: 'acp' as const, model: 'doubao/seed-2-2-preview' };
     expect.soft(() => resolveOarWorkerRunner(deps, a, target)).toThrow(/seed-2-2-preview/);
@@ -304,7 +308,16 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
       runnable: true,
       machineId: goodRunnerId,
     });
-    expect(taskModelCandidates({ db: s.db }, s.team.id)).toContainEqual({
+    expect(
+      taskRunnableSources({ db: s.db }, s.team.id).flatMap((src) =>
+        src.models.map((m) => ({
+          provider: src.provider ?? src.runtime,
+          providerLabel: src.providerLabel,
+          modelId: m.id,
+          modelName: m.name,
+        })),
+      ),
+    ).toContainEqual({
       provider: 'acp:doubao',
       providerLabel: '豆包 (Doubao)',
       modelId: 'doubao-seed-2.0',

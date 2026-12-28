@@ -5,8 +5,10 @@ import type {
   AccountUsageReadOptions,
   AccountUsageSnapshot,
   AvailableInstallation,
+  RawEvent,
 } from '@botiverse/oar';
 import { utcInstantFromDate } from '@botiverse/oar';
+import { extractObservedAccountQuota } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   shouldProbeAccountUsage,
@@ -298,5 +300,141 @@ describe('Antigravity Paseo manual quota refresh policy', () => {
       manager.cachedSnapshot()?.antigravity?.accounts.find((a) => a.id === firstId)?.usage
         ?.windows[0]?.usedPercent,
     ).toBe(62);
+  });
+  test('passive Antigravity stream frames update cache, preserve sibling groups, resist stale manual probes, and trigger zero background polls', async () => {
+    let clock = 1_800_000_000_000;
+    let markProbeStarted!: () => void;
+    const probeStarted = new Promise<void>((resolve) => {
+      markProbeStarted = resolve;
+    });
+    let releaseProbe!: () => void;
+    const probeGate = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
+    const usageFn = vi.fn(async (): Promise<AccountUsageSnapshot> => {
+      markProbeStarted();
+      await probeGate;
+      return {
+        kind: 'available',
+        rateLimited: false,
+        windows: [
+          {
+            id: 'gemini-5h',
+            label: 'Gemini Models · Five Hour Limit',
+            usedRatio: 0.15,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            resetsAt: isoInstant(clock + 5 * 3_600_000),
+          },
+          {
+            id: '3p-5h',
+            label: 'Claude and GPT models · Five Hour Limit',
+            usedRatio: 0.2,
+            scope: { kind: 'models', name: 'Claude and GPT models' },
+            resetsAt: isoInstant(clock + 5 * 3_600_000),
+          },
+        ],
+      };
+    });
+
+    const { manager, firstId } = createTwoAccountAntigravityManager({
+      clock: () => clock,
+      accountUsage: usageFn,
+    });
+
+    const dirtyCalls = vi.fn();
+    const observedCalls = vi.fn();
+    const unwatchDirty = manager.watch(dirtyCalls);
+    const unwatchObserved = manager.watchObserved(observedCalls);
+
+    const inFlight = manager.refreshAccountQuota('antigravity', firstId);
+    await probeStarted;
+    expect(usageFn).toHaveBeenCalledTimes(1);
+
+    clock += 5_000;
+    const frame = {
+      sessionId: 'agy-live-1',
+      agentPath: [],
+      seq: 1,
+      receivedAt: clock,
+      kind: 'frame',
+      body: {
+        type: 'usage_update',
+        native: {
+          quota: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                buckets: [
+                  {
+                    id: 'gemini-5h',
+                    name: 'Five Hour Limit Remaining',
+                    window: '5h',
+                    remainingFraction: 0.25,
+                    resetsAt: isoInstant(clock + 4 * 3_600_000),
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        events: [],
+      },
+    } as unknown as RawEvent;
+
+    const observed = extractObservedAccountQuota('antigravity', frame);
+    expect(observed).not.toBeNull();
+    expect(manager.observeUsage('antigravity', firstId, observed!)).toBe(true);
+    expect(dirtyCalls).toHaveBeenCalledTimes(0);
+    expect(observedCalls).toHaveBeenCalledTimes(1);
+
+    clock += 5_000;
+    releaseProbe();
+    const res = await inFlight;
+    expect(res.ok).toBe(true);
+    const windows =
+      manager.cachedSnapshot()?.antigravity?.accounts.find((a) => a.id === firstId)?.usage
+        ?.windows ?? [];
+    expect(windows.find((w) => w.id === 'gemini-5h')?.usedPercent).toBe(75);
+    expect(windows.find((w) => w.id === '3p-5h')?.usedPercent).toBe(20);
+
+    clock += 5_000;
+    const exhaustFrame = {
+      sessionId: 'agy-live-1',
+      agentPath: [],
+      seq: 2,
+      receivedAt: clock,
+      kind: 'frame',
+      body: {
+        type: 'quota_update',
+        native: {
+          modelQuotas: [
+            {
+              model: 'claude-sonnet-5-5',
+              window: '5h',
+              remainingFraction: 0,
+              resetsAt: isoInstant(clock + 3_600_000),
+            },
+          ],
+        },
+        events: [],
+      },
+    } as unknown as RawEvent;
+    const exhausted = extractObservedAccountQuota('antigravity', exhaustFrame);
+    expect(exhausted).not.toBeNull();
+    expect(manager.observeUsage('antigravity', firstId, exhausted!)).toBe(true);
+    const afterExhaust = manager
+      .cachedSnapshot()
+      ?.antigravity?.accounts.find((a) => a.id === firstId);
+    expect(afterExhaust?.state).toBe('signed-in');
+    expect(afterExhaust?.usage?.windows.find((w) => w.id === '3p-5h')?.usedPercent).toBe(100);
+    expect(afterExhaust?.usage?.windows.find((w) => w.id === 'gemini-5h')?.usedPercent).toBe(75);
+
+    clock += 90 * 60_000;
+    await manager.snapshot({ forceRefresh: false });
+    await manager.snapshot({ forceRefresh: true });
+    expect(usageFn).toHaveBeenCalledTimes(1);
+
+    unwatchDirty();
+    unwatchObserved();
   });
 });
