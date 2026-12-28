@@ -23,42 +23,59 @@ export interface PendingConfirmedAccountSwitchNotice {
   readonly limitReason?: string | undefined;
 }
 
-const pendingConfirmedNotices = new Map<string, PendingConfirmedAccountSwitchNotice>();
+const pendingConfirmedNoticesByCtx = new WeakMap<
+  AppContext,
+  Map<string, PendingConfirmedAccountSwitchNotice>
+>();
+
+function pendingNoticesFor(ctx: AppContext): Map<string, PendingConfirmedAccountSwitchNotice> {
+  let map = pendingConfirmedNoticesByCtx.get(ctx);
+  if (map === undefined) {
+    map = new Map();
+    pendingConfirmedNoticesByCtx.set(ctx, map);
+  }
+  return map;
+}
 
 function noticeKey(sessionId: string, runEpoch: number): string {
   return `${sessionId}:${runEpoch}`;
 }
 
-const PROGRESS_RECORD_KINDS = new Set<string>([
-  'assistant',
-  'thinking',
-  'tool',
-  'question',
-  'approval',
-  'usage',
-  'checkpoint',
-]);
-
 export function isSwitchConfirmationProgressRecordKind(kind: string): boolean {
-  return PROGRESS_RECORD_KINDS.has(kind);
+  switch (kind) {
+    case 'assistant':
+    case 'thinking':
+    case 'tool':
+    case 'question':
+    case 'approval':
+    case 'usage':
+    case 'checkpoint':
+      return true;
+    default:
+      return false;
+  }
 }
 
 export function registerPendingConfirmedAccountSwitchNotice(
+  ctx: AppContext,
   sessionId: string,
   runEpoch: number,
   notice: PendingConfirmedAccountSwitchNotice,
 ): void {
-  pendingConfirmedNotices.set(noticeKey(sessionId, runEpoch), notice);
+  pendingNoticesFor(ctx).set(noticeKey(sessionId, runEpoch), notice);
 }
 
 export function takePendingConfirmedAccountSwitchNotice(
+  ctx: AppContext,
   sessionId: string,
   runEpoch: number,
 ): PendingConfirmedAccountSwitchNotice | undefined {
+  const map = pendingConfirmedNoticesByCtx.get(ctx);
+  if (map === undefined) return undefined;
   const key = noticeKey(sessionId, runEpoch);
-  const existing = pendingConfirmedNotices.get(key);
+  const existing = map.get(key);
   if (existing !== undefined) {
-    pendingConfirmedNotices.delete(key);
+    map.delete(key);
   }
   return existing;
 }
@@ -108,7 +125,7 @@ export function confirmPendingAccountSwitchNotice(
   sessionId: string,
   runEpoch: number,
 ): boolean {
-  const notice = takePendingConfirmedAccountSwitchNotice(sessionId, runEpoch);
+  const notice = takePendingConfirmedAccountSwitchNotice(ctx, sessionId, runEpoch);
   if (notice === undefined) return false;
   emitConfirmedAccountSwitchNotice(ctx, notice);
   return true;

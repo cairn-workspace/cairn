@@ -305,7 +305,11 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const key = pendingSwitchKey(input.row.id, input.runEpoch);
   let pending = pendingAutomaticSwitches.get(key);
   pendingAutomaticSwitches.delete(key);
-  const priorPendingNotice = takePendingConfirmedAccountSwitchNotice(input.row.id, input.runEpoch);
+  const priorPendingNotice = takePendingConfirmedAccountSwitchNotice(
+    ctx,
+    input.row.id,
+    input.runEpoch,
+  );
 
   if (pending === undefined) {
     if (input.reportedStatus === 'completed' && priorPendingNotice !== undefined) {
@@ -742,7 +746,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         ? pending.errorPayload.message.trim().slice(0, 300)
         : undefined;
 
-  registerPendingConfirmedAccountSwitchNotice(restartedPrimary.id, restartedPrimary.runEpoch, {
+  registerPendingConfirmedAccountSwitchNotice(ctx, restartedPrimary.id, restartedPrimary.runEpoch, {
     teamId,
     machineId: machineRow.id,
     machineName: machineRowDisplayName(machineRow),
