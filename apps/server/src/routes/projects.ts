@@ -1,13 +1,10 @@
 import { join } from 'node:path';
-import { inspectRepoInstructionFiles } from '@cairn/oar-runtime';
 import {
   codeRequestAnswerSchema,
   createProjectBodySchema,
   type FsPickResult,
-  type ProjectRepoInstructionFile,
   patchProjectBodySchema,
   projectCreateAnswerSchema,
-  REPO_INSTRUCTION_FILENAMES,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
@@ -25,7 +22,7 @@ import { answerProjectCreateCard } from '../services/coordinator/project-create-
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { pickFolder } from '../services/projects/fs-pick.js';
-import { readBranches, readFiles, toProjectRecord } from '../services/projects/git.js';
+import { readBranches, toProjectRecord } from '../services/projects/git.js';
 import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,
@@ -50,10 +47,6 @@ import {
 const projectsQuerySchema = z.object({
   teamId: z.string().optional(),
   includeArchived: z.string().optional(),
-});
-const projectFilesQuerySchema = z.object({
-  ref: z.string().optional(),
-  limit: z.string().optional(),
 });
 const answerProposalBodySchema = z.object({
   decision: z.enum(['refuse', 'allow-once', 'always']),
@@ -158,63 +151,6 @@ export function createProjectRoutes(ctx: AppContext) {
       if (todoIds.length === 0) return c.json([]);
       const builds = ctx.db.select().from(build).where(inArray(build.todoId, todoIds)).all();
       return c.json(builds.map(toBuildRecord));
-    })
-    .get('/api/projects/:id/files', zodQuery(projectFilesQuerySchema), async (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      const q = c.req.valid('query');
-      return c.json(
-        await readFiles(
-          {
-            ...ctx,
-            box: ctx.secretBox,
-            githubApp: ctx.mcpGithubApp,
-          },
-          row.id,
-          q.ref,
-          q.limit,
-        ),
-      );
-    })
-    .get('/api/projects/:id/repo-instructions', async (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      if (row.repoKind === 'local' && row.localPath !== null && row.localPath.trim() !== '') {
-        const seenRealPaths = new Set<string>();
-        const files: ProjectRepoInstructionFile[] = [];
-        for (const file of inspectRepoInstructionFiles(row.localPath)) {
-          if (file.realPath !== undefined) {
-            if (seenRealPaths.has(file.realPath)) continue;
-            seenRealPaths.add(file.realPath);
-          }
-          files.push({ path: file.path, bytes: file.bytes });
-        }
-        return c.json({ files });
-      }
-      if (row.repoKind === null || row.repoKind === 'local') {
-        return c.json({ files: [] as ProjectRepoInstructionFile[] });
-      }
-      try {
-        const listed = await readFiles(
-          {
-            ...ctx,
-            box: ctx.secretBox,
-            githubApp: ctx.mcpGithubApp,
-          },
-          row.id,
-          undefined,
-          '500',
-        );
-        const byPath = new Map(listed.files.map((entry) => [entry.path, entry]));
-        const files: ProjectRepoInstructionFile[] = [];
-        for (const filename of REPO_INSTRUCTION_FILENAMES) {
-          const entry = byPath.get(filename);
-          if (entry !== undefined) {
-            files.push({ path: filename, bytes: entry.size ?? 0 });
-          }
-        }
-        return c.json({ files });
-      } catch {
-        return c.json({ files: [] as ProjectRepoInstructionFile[] });
-      }
     })
     .get('/api/projects/:id/branches', async (c) => {
       const row = requireProject(ctx, c.req.param('id'));

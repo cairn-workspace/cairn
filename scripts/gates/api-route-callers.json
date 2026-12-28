@@ -19,8 +19,6 @@
     "GET /api/oar/runtimes/antigravity",
     "GET /api/oar/sessions/:id/context-breakdown",
     "GET /api/projects/:id/builds",
-    "GET /api/projects/:id/files",
-    "GET /api/projects/:id/repo-instructions",
     "GET /api/schedules/:id/runs",
     "GET /api/teams/:id/acp/registry",
     "GET /api/teams/:id/chief/memory-corrections",
