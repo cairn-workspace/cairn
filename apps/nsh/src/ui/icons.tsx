@@ -1,6 +1,6 @@
 import type { CairnMachine } from "../api/types";
 import { projectColorValue } from "../lib/project-colors";
-import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, platform, signal, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
 import deviceAndroidIcon from "../../assets/device-android.svg";
 import deviceIpadIcon from "../../assets/device-ipad.svg";
 import deviceImacIcon from "../../assets/device-imac.svg";
@@ -18,7 +18,7 @@ import { BRAND_MARK_URIS } from "./brand-marks";
 import { BRAND_REGISTRY } from "./brand-registry";
 import { HARNESS_BRAND_URIS } from "./harness-icons";
 import { GLYPHS } from "./glyph-registry";
-import { ICON_SPECS, sfSymbolFor } from "./icon-registry";
+import { ICON_SPECS, type IconSource } from "./icon-registry";
 
 export type BrandToneKey =
   | "fg"
@@ -160,17 +160,13 @@ export function Mark(props: { src: string | ImageAsset; style: ImageStyle; testI
 
 export function resolveIconRender(
   name: string,
-  opts: { os: string; ink: string; sfTemplate?: string },
-): { kind: "sf-symbol" | "lucide"; sfSymbol: string; lucide: string; src: string; tintColor?: string } {
+  opts: { os?: string; ink: string },
+): { kind: IconSource; icon: string; src: string } {
   const spec = ICON_SPECS[name] ?? ICON_SPECS.folder!;
-  if ((opts.os === "macos" || opts.os === "ios") && opts.sfTemplate) {
-    return { kind: "sf-symbol", sfSymbol: spec.sfSymbol, lucide: spec.lucide, src: opts.sfTemplate, tintColor: opts.ink };
-  }
   const body = GLYPHS[name] ?? GLYPHS.folder!;
   return {
-    kind: "lucide",
-    sfSymbol: spec.sfSymbol,
-    lucide: spec.lucide,
+    kind: spec.source,
+    icon: spec.icon,
     src: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">${body.replaceAll("currentColor", opts.ink)}</svg>`),
   };
 }
@@ -178,23 +174,10 @@ export function resolveIconRender(
 export function Icon(props: { name: string; size?: IconSize; tone?: BrandToneKey; color?: string }) {
   const resolved = () => {
     const ink = props.color ?? resolveToneColor(props.tone ?? "muted");
-    return resolveIconRender(props.name, {
-      os: platform.os,
-      ink,
-      sfTemplate: systemSymbolTemplates()[sfSymbolFor(props.name)],
-    });
+    return resolveIconRender(props.name, { ink });
   };
   const s = () => props.size ?? 16;
-  return (
-    <Mark
-      src={resolved().src}
-      style={{
-        width: s(),
-        height: s(),
-        ...(resolved().tintColor ? { tintColor: resolved().tintColor } : {}),
-      }}
-    />
-  );
+  return <Mark src={resolved().src} style={{ width: s(), height: s() }} />;
 }
 
 const GAUGE_TICKS = 23;
