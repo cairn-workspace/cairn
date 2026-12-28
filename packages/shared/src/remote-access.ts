@@ -112,12 +112,20 @@ export const remoteRouteSchema = z.object({
 });
 export type RemoteRoute = z.infer<typeof remoteRouteSchema>;
 
+const feedbackReportStatusSchema = z.enum(['sent', 'queued', 'rejected']);
+export type FeedbackReportStatus = z.infer<typeof feedbackReportStatusSchema>;
+
 export const feedbackSubmitBodySchema = z
   .object({
     message: z.string().trim().min(1).max(4000),
     route: z.string().trim().max(200).optional(),
     errorSummary: z.string().trim().max(400).optional(),
     includeLogs: z.boolean().optional(),
+    reportId: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_.:-]{6,80}$/)
+      .optional(),
   })
   .strict();
 export type FeedbackSubmitBody = z.infer<typeof feedbackSubmitBodySchema>;
@@ -125,9 +133,25 @@ export type FeedbackSubmitBody = z.infer<typeof feedbackSubmitBodySchema>;
 export const feedbackSubmitResponseSchema = z.object({
   ok: z.literal(true),
   id: z.string().min(1),
+  reportId: z.string().min(1).optional(),
+  status: feedbackReportStatusSchema.optional(),
+  issueNumber: z.number().int().positive().nullable().optional(),
   issueUrl: z.string().url().nullable().optional(),
 });
 export type FeedbackSubmitResponse = z.infer<typeof feedbackSubmitResponseSchema>;
+
+export const feedbackStatusResponseSchema = z.object({
+  reportId: z.string().min(1),
+  status: feedbackReportStatusSchema,
+  issueUrl: z.string().url().nullable(),
+  issueNumber: z.number().int().positive().nullable(),
+  attempts: z.number().int().nonnegative(),
+  nextAttemptAt: z.number().int().nullable(),
+  lastError: z.string().nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+export type FeedbackStatusResponse = z.infer<typeof feedbackStatusResponseSchema>;
 
 export const remoteRoutesResponseSchema = z.object({
   environmentId: z.string().min(1),

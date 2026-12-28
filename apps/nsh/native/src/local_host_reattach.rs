@@ -35,8 +35,29 @@ pub(crate) enum ReattachOutcome {
     FreshLaunchRequired,
 }
 
-pub(crate) fn resolve_app_data_dir_with(
+pub(crate) fn cli_data_dir_from_args(args: &[String]) -> Option<PathBuf> {
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if arg == "--data-dir" {
+            let next = iter.next()?.trim();
+            return (!next.is_empty()).then(|| PathBuf::from(next));
+        }
+        if let Some(val) = arg.strip_prefix("--data-dir=") {
+            let trimmed = val.trim();
+            return (!trimmed.is_empty()).then(|| PathBuf::from(trimmed));
+        }
+    }
+    None
+}
+
+pub(crate) fn cli_data_dir_override() -> Option<PathBuf> {
+    let args: Vec<String> = std::env::args().collect();
+    cli_data_dir_from_args(&args)
+}
+
+pub(crate) fn resolve_app_data_dir_with_args(
     data_dir_override: Option<&str>,
+    cli_args: &[String],
     home: Option<&str>,
     appdata: Option<&str>,
     xdg_config_home: Option<&str>,
@@ -44,6 +65,12 @@ pub(crate) fn resolve_app_data_dir_with(
 ) -> Option<PathBuf> {
     if let Some(raw) = data_dir_override.map(str::trim).filter(|s| !s.is_empty()) {
         return Some(PathBuf::from(raw));
+    }
+    if let Some(cli_dir) = cli_data_dir_from_args(cli_args) {
+        return Some(cli_dir);
+    }
+    if cli_args.iter().any(|arg| arg == "--headless") {
+        return None;
     }
     if target_os == "macos" {
         let h = home.map(str::trim).filter(|s| !s.is_empty())?;
@@ -61,13 +88,26 @@ pub(crate) fn resolve_app_data_dir_with(
     Some(PathBuf::from(h).join(".config").join(APP_DIR_NAME))
 }
 
+#[cfg(test)]
+pub(crate) fn resolve_app_data_dir_with(
+    data_dir_override: Option<&str>,
+    home: Option<&str>,
+    appdata: Option<&str>,
+    xdg_config_home: Option<&str>,
+    target_os: &str,
+) -> Option<PathBuf> {
+    resolve_app_data_dir_with_args(data_dir_override, &[], home, appdata, xdg_config_home, target_os)
+}
+
 pub(crate) fn resolve_app_data_dir() -> Option<PathBuf> {
     let data_override = std::env::var(DATA_DIR_OVERRIDE).ok();
+    let cli_args: Vec<String> = std::env::args().collect();
     let home = std::env::var("HOME").ok().or_else(|| std::env::var("USERPROFILE").ok());
     let appdata = std::env::var("APPDATA").ok();
     let xdg = std::env::var("XDG_CONFIG_HOME").ok();
-    resolve_app_data_dir_with(
+    resolve_app_data_dir_with_args(
         data_override.as_deref(),
+        &cli_args,
         home.as_deref(),
         appdata.as_deref(),
         xdg.as_deref(),
@@ -556,5 +596,83 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!((calls[0].0.as_str(), calls[0].1.as_str()), ("POST", "/host/shutdown-if-idle"));
         assert_eq!(calls[0].2.as_ref().unwrap()["markPendingIfBusy"], true);
+    }
+
+    #[test]
+    fn resolve_app_data_dir_isolates_nsh_test_data_dir_and_headless_runs() {
+        let space_args = vec![
+            "nsh-host".into(),
+            "--data-dir".into(),
+            "/tmp/nsh-test-isolated".into(),
+        ];
+        assert_eq!(
+            resolve_app_data_dir_with_args(None, &space_args, Some("/Users/alice"), None, None, "macos"),
+            Some(PathBuf::from("/tmp/nsh-test-isolated")),
+        );
+
+        let eq_args = vec!["nsh-host".into(), "--data-dir=/tmp/nsh-test-eq".into()];
+        assert_eq!(
+            resolve_app_data_dir_with_args(None, &eq_args, Some("/Users/alice"), None, None, "macos"),
+            Some(PathBuf::from("/tmp/nsh-test-eq")),
+        );
+
+        let headless_args = vec!["nsh-host".into(), "--headless".into()];
+        assert_eq!(
+            resolve_app_data_dir_with_args(None, &headless_args, Some("/Users/alice"), None, None, "macos"),
+            None,
+        );
+
+        assert_eq!(
+            resolve_app_data_dir_with_args(
+                Some("/tmp/explicit-env"),
+                &space_args,
+                Some("/Users/alice"),
+                None,
+                None,
+                "macos",
+            ),
+            Some(PathBuf::from("/tmp/explicit-env")),
+        );
+    }
+
+    #[test]
+    fn custom_data_dir_never_reads_or_shuts_down_live_workstation_runtime_file() {
+        let live_home = make_temp_dir("live-home");
+        let live_app_dir = live_home.join("Library").join("Application Support").join(APP_DIR_NAME);
+        fs::create_dir_all(&live_app_dir).unwrap();
+        let isolated_dir = make_temp_dir("isolated-test");
+
+        let (url, recorded, handle) = spawn_mock_host("tok-live", vec![]);
+        write_runtime(&live_app_dir, &url, "tok-live", std::process::id());
+
+        let args = vec![
+            "nsh-host".into(),
+            "--data-dir".into(),
+            isolated_dir.to_string_lossy().into_owned(),
+        ];
+        let resolved = resolve_app_data_dir_with_args(
+            None,
+            &args,
+            Some(live_home.to_string_lossy().as_ref()),
+            None,
+            None,
+            "macos",
+        )
+        .expect("isolated data dir must resolve");
+        assert_eq!(resolved, isolated_dir);
+
+        let outcome = try_reattach_or_swap_in(
+            &resolved,
+            std::process::id(),
+            Some("9.9.9-test"),
+            Some("/tmp/test-entry.mjs"),
+            always_alive,
+        );
+        assert_eq!(outcome, ReattachOutcome::FreshLaunchRequired);
+        handle.join().unwrap();
+        assert!(recorded.lock().unwrap().is_empty());
+        assert!(runtime_file_path(&live_app_dir).is_file());
+        let _ = fs::remove_dir_all(&live_home);
+        let _ = fs::remove_dir_all(&isolated_dir);
     }
 }

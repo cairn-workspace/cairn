@@ -365,15 +365,18 @@ type HandoffEpochRestart = NonNullable<ReturnType<typeof resolveFollowupEpochRes
  * Compose the next-epoch prompt and origin shared by manual handoff and automatic account switch.
  * Only a pure system Brief (no queued owner follow-up) carries `SYSTEM_INPUT.quotaSwitched`, so the
  * runtime adapter may shorten it only on a true native direct resume without ever eating owner input.
+ * `verbatim` replays a durable automatic-switch follow-up unchanged under its own clientMessageId;
+ * `append_brief` keeps manual handoff's Brief + [Queued follow-up] framing.
  */
 export function composeHandoffPromptWithOrigin(
   brief: string,
   epochRestart: HandoffEpochRestart | undefined,
+  followupMode: 'verbatim' | 'append_brief',
 ): { readonly prompt: string; readonly promptOrigin: InputOrigin | undefined } {
   if (epochRestart === undefined) {
     return { prompt: brief, promptOrigin: SYSTEM_INPUT.quotaSwitched };
   }
-  if (epochRestart.ship !== undefined) {
+  if (followupMode === 'verbatim' || epochRestart.ship !== undefined) {
     return { prompt: epochRestart.prompt, promptOrigin: undefined };
   }
   const prompt = brief.includes(epochRestart.prompt)
@@ -630,7 +633,7 @@ export async function handoffOarSession(
         fromEpoch: row.runEpoch,
         nextEpoch,
       });
-      const composedPrompt = composeHandoffPromptWithOrigin(brief, epochRestart);
+      const composedPrompt = composeHandoffPromptWithOrigin(brief, epochRestart, 'append_brief');
       const eventPlan = buildOarWorkerEventPlan(deps, {
         sessionId: input.sessionId,
         runtime: route.runtime,

@@ -5,6 +5,7 @@ import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { type Mention, mentionPieces, parseMentionLink } from "../lib/mentions";
+import type { QuestionAttachment } from "../lib/pending-question";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { Icon } from "../ui/icons";
 import { SentMention } from "../ui/mention-chip";
@@ -119,7 +120,7 @@ function mapInline(inline: TextViewInline, columns: number): TextViewInline {
     case "link": {
       const mention = parseMentionLink(inline.url, inlinePlainText(inline.content));
       if (mention) {
-        return { type: "custom", name: MENTION, text: `@${mention.label}`, data: { ...mention, columns } satisfies PlacedMention };
+        return { type: "custom", name: MENTION, text: mention.kind === "attachment" ? mention.label : `@${mention.label}`, data: { ...mention, columns } satisfies PlacedMention };
       }
       return inline;
     }
@@ -225,13 +226,19 @@ function documentOf(text: string): TextViewDocument {
     ...mentionPieces(line).map((piece) =>
       "text" in piece
         ? { type: "text" as const, text: piece.text }
-        : { type: "custom" as const, name: MENTION, text: `@${piece.mention.label}`, data: piece.mention },
+        : { type: "custom" as const, name: MENTION, text: piece.mention.kind === "attachment" ? piece.mention.label : `@${piece.mention.label}`, data: piece.mention },
     ),
   ]);
   return { blocks: [{ type: "paragraph", content }] };
 }
 
-const customNode = (node: TextViewCustomNode, width: () => number, reports?: ReadonlyMap<string, ThreadReportItem>, todos?: readonly CairnTodo[]) => {
+const customNode = (
+  node: TextViewCustomNode,
+  width: () => number,
+  reports?: ReadonlyMap<string, ThreadReportItem>,
+  todos?: readonly CairnTodo[],
+  attachments?: readonly QuestionAttachment[],
+) => {
   if (node.name !== MENTION) return null;
   const mention = node.data as PlacedMention;
   const columns = mention.columns ?? 1;
@@ -242,6 +249,7 @@ const customNode = (node: TextViewCustomNode, width: () => number, reports?: Rea
       mention={mention}
       report={mention.kind === "todo" ? reports?.get(mention.id) : undefined}
       todos={todos}
+      attachments={attachments}
     />
   );
 };
@@ -257,6 +265,7 @@ export function FindableText(
     plain?: string;
     reports?: ReadonlyMap<string, ThreadReportItem>;
     todos?: readonly CairnTodo[];
+    attachments?: readonly QuestionAttachment[];
     class: string;
   } & Omit<TextViewProps, "markdown" | "document" | "class">,
 ) {
@@ -288,7 +297,7 @@ export function FindableText(
             if (props.findKey) views.set(props.findKey, view);
           }}
           document={doc()}
-          renderCustom={(node) => customNode(node, width, props.reports, props.todos)}
+          renderCustom={(node) => customNode(node, width, props.reports, props.todos, props.attachments)}
           options={props.options}
           links={props.links}
           selectable={props.selectable}

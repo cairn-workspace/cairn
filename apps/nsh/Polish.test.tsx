@@ -6,7 +6,7 @@ import { composerDocText } from "./src/lib/composer-doc";
 import { fitImage } from "./src/lib/image-layout";
 import { machineSurfaces } from "./src/lib/machine-surfaces";
 import { splitMessageAttachments, splitQuote } from "./src/lib/message-attachments";
-import { usageSummary } from "./src/lib/usage-model";
+import { outsideToolLabel, usageSummary } from "./src/lib/usage-model";
 
 const WIDE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAYAAAD5PA/NAAAADklEQVR42mP8z8DwHwMSAAwCAgCNiQIGAAAAAElFTkSuQmCC";
 
@@ -284,4 +284,56 @@ test("usage outside Cairn counts in the totals and splits by computer", () => {
 
 test("an offline machine offers nothing to open", () => {
   expect(machineSurfaces({ id: "m", name: "M", online: false } as never, [])).toEqual([]);
+});
+
+test("outside usage attributes same model id to distinct source providers", () => {
+  const day = { coordinator: 0, tasks: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, todos: [], cost: null };
+  const summary = usageSummary(
+    [
+      {
+        ...day,
+        date: "2026-12-21",
+        outside: 1100,
+        models: {
+          "claude:claude-opus-5-5": 300,
+          "antigravity:claude-opus-5-5": 500,
+          "opencode-go:deepseek-v4.1-flash": 200,
+          "opencode:hungerg-free": 100,
+        },
+        projects: { "folder:app": 1100 },
+        machines: { m1: 1100 },
+      },
+    ],
+    {
+      models: [
+        { key: "claude:claude-opus-5-5", name: "claude-opus-5-5", provider: "claude" },
+        { key: "antigravity:claude-opus-5-5", name: "claude-opus-5-5", provider: "antigravity" },
+        { key: "opencode-go:deepseek-v4.1-flash", name: "deepseek-v4.1-flash", provider: "opencode-go" },
+        { key: "opencode:hungerg-free", name: "hungerg-free", provider: "opencode" },
+      ],
+      today: "2026-12-21",
+    },
+  );
+  expect(summary.providers).toEqual([
+    { provider: "antigravity", label: "Antigravity", tokens: 500 },
+    { provider: "claude", label: "Claude", tokens: 300 },
+    { provider: "opencode-go", label: "OpenCode Go", tokens: 200 },
+    { provider: "opencode", label: "OpenCode", tokens: 100 },
+  ]);
+});
+
+test("usage outside breakdown surfaces tools, thinking, 5m/1h cache split and reported cost", () => {
+  const day = { coordinator: 0, tasks: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, models: {}, projects: {}, machines: {}, todos: [], cost: null };
+  const summary = usageSummary([
+    { ...day, date: "2026-12-20", outside: 1000, input: 600, output: 400, cost: 1.5, tools: { claude: 600, opencode: 400 }, thinking: 120, cacheWrite5m: 30, cacheWrite1h: 70 },
+    { ...day, date: "2026-12-21", outside: 500, input: 300, output: 200, cost: 0.5, tools: { claude: 500 }, thinking: 30 },
+  ], { today: "2026-12-21" });
+  expect(summary.tools).toEqual([{ id: "claude", tokens: 1100 }, { id: "opencode", tokens: 400 }]);
+  expect(summary.thinking).toBe(150);
+  expect(summary.cacheWrite5m).toBe(30);
+  expect(summary.cacheWrite1h).toBe(70);
+  expect(summary.cost).toBe(2);
+  expect(summary.costCoverage).toBe("full");
+  expect(outsideToolLabel("claude")).toBe("Claude Code");
+  expect(outsideToolLabel("codebuddy")).toBe("CodeBuddy");
 });

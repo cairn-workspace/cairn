@@ -7,6 +7,9 @@ import {
   describeCadence,
   describeSchedule,
   deviceZone,
+  EVERY_DAY,
+  MINUTE_STEPS,
+  nextRun,
   parseCadence,
   scheduleState,
 } from "../src/lib/automation-cadence";
@@ -48,4 +51,22 @@ test("a schedule says what comes next, or why it stopped", () => {
   expect(say({ lastRunError: "missed the run window" })).toEqual({ text: "上次失败：错过了运行时间", failed: true });
   expect(say({ lastRunStatus: "skipped_running", lastRunError: "target is still running" })).toEqual({ text: "上次跳过：前一次还没跑完", failed: false });
   expect(say({ lastRunError: "Error: spawn ENOENT\n at x" })).toEqual({ text: "上次失败", failed: true });
+});
+
+test("minute cadence supports 5/10/15/30 min presets and rejects intervals under 5 minutes", () => {
+  expect([...MINUTE_STEPS]).toEqual([5, 10, 15, 30]);
+  const every5 = { ...DEFAULT_CADENCE, every: "minutes" as const, minutes: 5, days: EVERY_DAY };
+  expect(cadenceCron(every5)).toBe("*/5 * * * *");
+  expect(parseCadence("*/5 * * * *")).toMatchObject({ every: "minutes", minutes: 5, days: EVERY_DAY });
+  expect(cadenceCron(parseCadence("*/15 * * * 1-5")!)).toBe("*/15 * * * 1-5");
+  expect(describeCadence(parseCadence("*/10 * * * *")!)).toBe("每 10 分钟");
+  expect(describeCadence(parseCadence("*/30 * * * 1-5")!)).toBe("工作日每 30 分钟");
+
+  expect(parseCadence("* * * * *")).toBe(null);
+  expect(parseCadence("*/1 * * * *")).toBe(null);
+  expect(parseCadence("*/4 * * * *")).toBe(null);
+  expect(nextRun({ ...DEFAULT_CADENCE, every: "minutes", minutes: 4, days: EVERY_DAY }, new Date(2026, 5, 1, 12, 0).getTime())).toBe(null);
+
+  const now = new Date(2026, 5, 1, 12, 2).getTime();
+  expect(nextRun(every5, now)).toBe(new Date(2026, 5, 1, 12, 5).getTime());
 });

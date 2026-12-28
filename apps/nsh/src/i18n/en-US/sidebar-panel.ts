@@ -59,6 +59,8 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "sidebar.collapse": "Collapse sidebar",
   "sidebar.expand": "Expand sidebar",
   "sidebar.openCoordinator": "Open Coordinator chat",
+  "rightPanel.archivedCount": "Archived · {count}",
+  "sidebar.upNextCount": "Up next · {count}",
   "sidebar.viewRunners": "View runners & accounts",
   "sidebar.runnersHeading": "Runners",
   "sidebar.onlineRatio": "{online}/{total} online",

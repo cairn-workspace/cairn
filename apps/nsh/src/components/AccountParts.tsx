@@ -3,7 +3,7 @@ import { AlertDialog } from "nsh/base";
 import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
-import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
+import { accountTitle, canSignIn, type QuotaLine, removeAccountDescriptionKey } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
 import { ClippedText } from "../ui/clipped-text";
@@ -102,9 +102,10 @@ export async function removeAccount(host: CairnMachine, vendor: string, account:
   const name = accountTitle(account);
   const answer = await AlertDialog.show({
     title: t("accountParts.removeTitle", { host: hostTitle(host), name }),
-    description: account.hostLogin
-      ? t("accountParts.removeDescriptionHostLogin", { host: hostTitle(host), provider: providerName(vendor) })
-      : t("accountParts.removeDescriptionLocal", { host: hostTitle(host) }),
+    description:
+      removeAccountDescriptionKey(vendor, account) === "accountParts.removeDescriptionHostLogin"
+        ? t("accountParts.removeDescriptionHostLogin", { host: hostTitle(host), provider: providerName(vendor) })
+        : t("accountParts.removeDescriptionLocal", { host: hostTitle(host) }),
     actions: [
       { id: "cancel", label: t("accountParts.cancel"), role: "cancel" },
       { id: "remove", label: t("accountParts.remove"), role: "destructive" },

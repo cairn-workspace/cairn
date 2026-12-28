@@ -1,6 +1,7 @@
 import { realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MachineOarWorkerEvent } from '@cairn/shared';
+import { runGit } from '@cairn/shared/git';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
@@ -13,7 +14,6 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { runGit } from '../src/lib/git.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {

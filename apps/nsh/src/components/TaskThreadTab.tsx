@@ -1,26 +1,25 @@
 import { MenuButton } from "../ui/menu-button";
-import { dockFoot } from "../lib/phone";
 import {
   cleanup,
   computed,
   effect,
-  type ScrollEvent,
   type ScrollRef,
   signal,
   Storage,
-  Text,
   untracked,
   View,
+  type ViewRef,
 } from "nsh";
-import { Button } from "nsh/base";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
+import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
 import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
-import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
-import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
+import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
+import { mentionsAsText } from "../lib/mentions";
+import { isGroupedUserPair, shouldShowChiefTimeDivider } from "../lib/message-grouping";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
 import { answerFor } from "../lib/pending-question";
 import { approvalCard } from "../lib/approval";
@@ -28,7 +27,17 @@ import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel } from "../lib/task-standing";
-import { createEndFollower, endInView, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
+import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
+import {
+  createTranscriptScrollState,
+  latestTurnReplyKey,
+} from "../lib/transcript-follow";
+import {
+  createSelectionHandlers,
+  createSubTranscriptScroller,
+  usePaneArea,
+} from "../lib/transcript-pane";
+import { TranscriptQuoteContext } from "../lib/transcript-quote";
 import { createVoiceInput } from "../lib/voice-input";
 import {
   extractMessageWorkSteps,
@@ -38,15 +47,18 @@ import {
   visibleReply,
 } from "../lib/work-trace";
 import {
-  activeTodos,
+  allTodos,
   answerTaskApproval,
   bootstrapData,
   ensureTodoDetail,
   traceLocale,
   hostConfig,
+  loadTaskModel,
   mediaViewer,
+  modelMetaOf,
   onboardingOpen,
   searchOpen,
+  selectionQuote,
   settingsOpen,
   loadEarlierTaskThreadRecords,
   openSideChatTab,
@@ -57,6 +69,7 @@ import {
   settledQuestions,
   showToast,
   stopTaskThreadRun,
+  taskModelChoiceOf,
   outboxForWorker,
   retryOfflineMessage,
   withdrawOfflineMessage,
@@ -68,41 +81,44 @@ import { Icon } from "../ui/icons";
 import { SkeletonMessages } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { NoticeCard } from "../ui/notice-card";
-import { NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
 import { Reveal } from "../ui/reveal";
 import { taskMenuItems } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
 import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { TimeDivider } from "../ui/time-divider";
-import { AssistantReply, OarRecordRow } from "./ConversationMessageParts";
+import {
+  ComposerQuoteChip,
+  SelectionCommentOverlay,
+  TaskModelPicker,
+} from "./ConversationComposer";
+import { AssistantReply } from "./ConversationMessageParts";
+import { OarTranscript } from "./ConversationOarTranscript";
+import { SubDialogComposerDock } from "./TranscriptOverlays";
 import { UserBubble } from "./MessageAttachments";
-import { OfflineOutboxList } from "./OfflineOutboxList";
+import { effortDisplayLabel } from "./ModelPickerControl";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
-import { TaskAppCards } from "./TaskApp";
-import { anchorTaskArtifacts } from "../lib/task-artifact-anchors";
-import { PageCard } from "./MessageAttachments";
-import { TaskLimitNotice } from "./TaskLimitNotice";
-import { TaskBeforeLog } from "./TaskBeforeLog";
+import { limitSignIn } from "./TaskLimitNotice";
 import {
   TaskThreadHandoffBanner,
   TaskThreadHelperTrace,
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
-import {
-  coordinatorOriginProps,
-  TaskBranchAndPending,
-  TaskFirstRequestMeta,
-  taskOriginProps,
-} from "./TaskOriginLink";
-import { VoiceFallbackNotice } from "./VoiceControls";
-import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { TaskBeforeLogSection, coordinatorOriginProps } from "./TaskOriginLink";
+import { WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
-  const todo = () => activeTodos().find((t) => t.id === props.todoId);
+  const todo = () => allTodos().find((t) => t.id === props.todoId);
   effect(() => {
-    void ensureTodoDetail(props.todoId);
+    const id = props.todoId;
+    const sessionId = todo()?.oarSessionId ?? null;
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId ?? null;
+    untracked(() => {
+      void ensureTodoDetail(id);
+      if (host && teamId && sessionId) void loadTaskModel(id);
+    });
   });
   const thread = () => taskThreadOf(props.todoId);
   const helper = () => thread().helperView;
@@ -127,7 +143,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
   );
   const taskDrawnPages = computed(() => drawnPagesOf(taskReplies()));
-  const anchoredArtifacts = computed(() => anchorTaskArtifacts(groupedOar(), thread().artifacts, taskReplies()));
   const taskRequest = () => (todo()?.spec ?? "").trim();
   const showBeforeLog = () => {
     const t = todo();
@@ -154,15 +169,18 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     }),
   );
 
+  const selectionSource = `todo:${props.todoId}`;
+  const pane = usePaneArea(336);
+  const composerWidth = signal(312);
   const composerHeight = signal(72);
+  const quoted = signal<{ msgId: string; text: string } | null>(null);
+  const farFromLatest = signal(false);
   let scrollRef: ScrollRef | undefined;
-  let pinned = true;
-  let settling = false;
-  let held = false;
-  let prevTailCount = 0;
   let prevHelperId: string | undefined;
-  let settleTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastScroll = { y: 0, height: 0 };
+  let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
+  let followTimer: ReturnType<typeof setTimeout> | undefined;
+  const assistantViews = new Map<string, ViewRef>();
+  const scrollCtrl = createTranscriptScrollState("top-of-reply");
 
   const scope = `todo:${props.todoId}`;
   let sendingWords: string | null = null;
@@ -217,6 +235,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       return;
     }
     const words = untracked(composer.text);
+    const quote = untracked(quoted);
     if (!words.trim() || untracked(thread).sending) return;
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
@@ -231,19 +250,28 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       }
       return;
     }
+    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
     const arrival: MessageArrival | undefined = running() ? (mode ?? "steer") : undefined;
-    pinned = true;
-    held = false;
+    scrollCtrl.onSend();
+    if (quote) quoted.set(null);
     sendingWords = words;
     composer.setText("");
-    const ok = await sendTaskThreadMessage(props.todoId, words, arrival);
+    const ok = await sendTaskThreadMessage(props.todoId, body, arrival);
     sendingWords = null;
     if (ok && !untracked(composer.text)) {
       void draftManager.clear(scope);
     } else if (!ok && !untracked(composer.text)) {
       composer.setText(words);
       draftManager.edit(scope, words);
+      if (quote && !untracked(quoted)) quoted.set(quote);
     }
+  };
+
+  const sendQuotedFollowup = async (quotedText: string, note: string): Promise<boolean> => {
+    const body = `> ${quotedText.replace(/\n/g, "\n> ")}\n\n${note}`;
+    const arrival: MessageArrival | undefined = running() ? "steer" : undefined;
+    scrollCtrl.onSend();
+    return sendTaskThreadMessage(props.todoId, body, arrival);
   };
 
   const composer = createComposerEditor(
@@ -297,60 +325,110 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     untracked(() => void draftManager.activate(scope));
   });
 
-  const onTranscriptScroll = (e: ScrollEvent) => {
-    const y = e.offset.y;
-    const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
-    if (atEnd === null) return;
-    held = keepsHold(held, { atEnd, moved: y - lastScroll.y });
-    const now = { y, height: e.contentSize.height };
-    const grew = now.height > lastScroll.height;
-    pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
-    lastScroll = now;
-    if (!pinned || atEnd) {
-      settling = false;
-      if (!pinned) endFollower.cancel();
-    }
-    else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
+  const holdStill = () => {
+    scrollCtrl.onTraceHold();
+    clearTimeout(replyAnchorTimer);
+    clearTimeout(followTimer);
   };
+  cleanup(registerTraceScrollHold(holdStill));
+
+  const triggerEarlierLoad = (retry = false) => {
+    if (!isOar() || helper()) return;
+    if (!hasEarlier() || thread().earlierLoading || (!retry && Boolean(thread().earlierError))) return;
+    scrollCtrl.beginEarlierPrepend();
+    void loadEarlierTaskThreadRecords(props.todoId).then((loaded) => {
+      if (!loaded) scrollCtrl.cancelEarlierPrepend();
+    });
+  };
+
+  const scroller = createSubTranscriptScroller({
+    ctrl: scrollCtrl,
+    farFromLatest,
+    getScrollRef: () => scrollRef,
+    getReplyView: (key) => assistantViews.get(key),
+    scrollMeta: () => ({
+      hasEarlier: isOar() && !helper() && hasEarlier(),
+      earlierLoading: thread().earlierLoading,
+      earlierError: Boolean(thread().earlierError),
+      running: running(),
+    }),
+    onAutoLoad: () => triggerEarlierLoad(false),
+  });
 
   effect(() => {
     const view = helper();
     if (view?.session.id !== prevHelperId) {
       prevHelperId = view?.session.id;
-      prevTailCount = 0;
-      pinned = true;
-      held = false;
+      assistantViews.clear();
+      scrollCtrl.reset({ pinned: true, held: false });
+      if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
     }
-    const count = view
-      ? view.records.length
-      : thread().records.length + thread().messages.length + unechoedInputs().length;
-    if (count === 0) return;
-    const isInitial = prevTailCount === 0;
-    prevTailCount = count;
-    if (!pinned) return;
-    settling = true;
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => {
-      settling = false;
-    }, 700);
-    setTimeout(() => {
-      if (!pinned) return;
-      scrollRef?.scrollToEnd({ animated: !isInitial });
-    }, 60);
+    let latestAssistantKey: string | null = null;
+    let hasItems = false;
+    if (view) {
+      const items = groupOarRecords(view.records, view.session.status === "active");
+      hasItems = items.length > 0;
+      latestAssistantKey = latestTurnReplyKey(items, false);
+    } else if (isOar()) {
+      const items = groupedOar();
+      hasItems = items.length > 0 || unechoedInputs().length > 0;
+      latestAssistantKey = latestTurnReplyKey(items, unechoedInputs().length > 0);
+    } else {
+      const list = visibleMessages();
+      hasItems = list.length > 0;
+      latestAssistantKey = latestTurnReplyKey(
+        list.map((m) => ({ kind: m.role, key: m.id })),
+        false,
+      );
+    }
+    const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(latestAssistantKey);
+    if (shouldAnchorReplyTop && latestAssistantKey) {
+      clearTimeout(replyAnchorTimer);
+      replyAnchorTimer = setTimeout(() => void scroller.anchorReplyTop(latestAssistantKey!), 60);
+    } else if (!latestAssistantKey && hasItems && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+      clearTimeout(followTimer);
+      followTimer = setTimeout(() => {
+        const snap = scrollCtrl.snapshot();
+        if (snap.pinned && !snap.held) scrollRef?.scrollToEnd({ animated: false });
+      }, 60);
+    }
   });
 
-  let lastSpacerTop = 0;
-  let lastComposerHeight = 68;
-  const endFollower = createEndFollower(
-    () => scrollRef?.scrollToEnd({ animated: false }),
-    () => pinned && !held,
-  );
   cleanup(() => {
-    clearTimeout(settleTimer);
-    endFollower.cancel();
+    clearTimeout(replyAnchorTimer);
+    clearTimeout(followTimer);
   });
+
+  const taskChoice = () => taskModelChoiceOf(props.todoId);
+  const taskMeta = () => modelMetaOf(taskChoice());
+  const taskPlaceholder = () =>
+    voice.active()
+      ? tr("convPane.placeholderListening")
+      : taskQuestion()
+        ? tr("approval.placeholder")
+        : tr("taskThread.placeholder");
+  const composerSingleRow = () =>
+    !composerNeedsTwoRows({
+      draft: mentionsAsText(composer.text()),
+      placeholder: taskPlaceholder(),
+      composerWidth: composerWidth(),
+      controlsWidth: mainComposerControlsWidth({
+        hasContextRing: false,
+        hasVoiceButton: voice.available(),
+        question: taskQuestion() ? { canDismiss: taskQuestion()!.canDismiss() } : null,
+        modelLabel: taskChoice()?.label || tr("composer.selectModel"),
+        effortLabel: taskChoice()
+          ? effortDisplayLabel(
+              taskChoice()?.thinkingLevel ?? defaultEffortFor(taskMeta()?.thinkingLevels, taskMeta()?.thinkingDefault),
+            )
+          : "",
+      }),
+      attachments: quoted() ? 1 : 0,
+      voiceActive: voice.active(),
+    });
 
   const canSend = () => composer.text().trim().length > 0;
+  const ownSelection = () => (selectionQuote()?.source === selectionSource ? selectionQuote() : null);
   const overlayOpen = () => Boolean(settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
   const focusTaskComposer = () => {
     if (!helper()) composer.editor.focus();
@@ -360,6 +438,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     composer.setText(`${composer.text()}${text}`);
     composer.editor.focus();
   };
+  const handleQuote = (snippet: { msgId: string; text: string }) => {
+    quoted.set(snippet);
+    focusTaskComposer();
+  };
+  const selectionHandlers = createSelectionHandlers(
+    () => selectionSource,
+    (text) => handleQuote({ msgId: "menu", text }),
+    () => void pane.refresh(),
+  );
 
   const shortcutTargetId = `task-thread:${props.todoId}`;
   cleanup(
@@ -367,7 +454,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       id: shortcutTargetId,
       kind: "task-thread",
       isOverlayOpen: overlayOpen,
-      hasTextSelection: () => false,
+      hasTextSelection: () => selectionQuote()?.source === selectionSource,
+      clearTextSelection: () => {
+        if (selectionQuote()?.source === selectionSource) selectionQuote.set(null);
+      },
       isComposerFocused: () => composer.editor.isFocused,
       focusComposer: focusTaskComposer,
       appendText: appendTaskComposer,
@@ -401,302 +491,300 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   );
 
   return (
-    <View
-      testID={`task-thread-tab-${props.todoId}`}
-      focusable
-      onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
-      class="flex-1"
-    >
-      <If when={!todo()}>
-        <TopBarScroll surface="panel" contentClass="grow px-4 pt-4 pb-6">
-          <EmptyState title={tr("taskThread.notFoundTitle")} detail={tr("taskThread.notFoundDetail")} />
-        </TopBarScroll>
-      </If>
+    <TranscriptQuoteContext.Provider value={{ onQuote: handleQuote }}>
+      <View
+        testID={`task-thread-tab-${props.todoId}`}
+        ref={(ref) => {
+          pane.setRef(ref);
+        }}
+        focusable
+        onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
+        onLayout={(e) => {
+          pane.onLayout(e.bounds.size.width);
+        }}
+        class="flex-1"
+      >
+        <If when={!todo()}>
+          <TopBarScroll surface="panel" contentClass="grow px-4 pt-4 pb-6">
+            <EmptyState title={tr("taskThread.notFoundTitle")} detail={tr("taskThread.notFoundDetail")} />
+          </TopBarScroll>
+        </If>
 
-      <If when={todo()}>
-        {(t) => (
-          <>
-            <TopBarScroll
-              testID={`task-thread-scroll-${props.todoId}`}
-              surface="panel"
-              foot={helper() ? undefined : composerHeight()}
-              ref={(ref) => {
-                scrollRef = ref;
-              }}
-              onScroll={onTranscriptScroll}
-              contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
-              contentStyle={{ paddingTop: 8 }}
-            >
-              <If when={helper()}>
-                <TaskThreadHelperTrace todoId={props.todoId} />
-              </If>
-
-              <If when={!helper() && isOar()}>
-                <If when={thread().recordsLoading}>
-                  <SkeletonMessages label={tr("taskThread.loadingOar")} />
-                </If>
-                <If when={thread().recordsError}>
-                  <NoticeCard
-                    tone="error"
-                    title={tr("taskThread.oarError")}
-                    detail={thread().recordsError ?? undefined}
-                    action={{ testID: "task-thread-retry", label: tr("taskThread.retry"), onPress: () => void reloadTaskThread(props.todoId) }}
+        <If when={todo()}>
+          {(t) => (
+            <>
+              <TopBarScroll
+                testID={`task-thread-scroll-${props.todoId}`}
+                surface="panel"
+                foot={helper() ? undefined : composerHeight()}
+                ref={(ref) => {
+                  scrollRef = ref;
+                }}
+                onScroll={scroller.onScroll}
+                contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
+                contentStyle={{ paddingTop: 8 }}
+              >
+                <If when={helper() || isOar()}>
+                  <OarTranscript
+                    todo={todo}
+                    groupedOar={groupedOar}
+                    taskOrigin={taskOrigin}
+                    checkoutBranch={checkoutBranch}
+                    unechoedInputs={unechoedInputs}
+                    queuedOarInputs={queuedOarInputs}
+                    offlineWorkerMessages={offlineWorkerMessages}
+                    artifacts={() => thread().artifacts}
+                    taskReplies={taskReplies}
+                    drawnPages={taskDrawnPages}
+                    taskAccount={taskAccount}
+                    taskRequest={taskRequest}
+                    recordsLoading={() => !helper() && isOar() && thread().recordsLoading}
+                    recordsError={() => (!helper() && isOar() ? thread().recordsError : null)}
+                    onReload={() => void reloadTaskThread(props.todoId)}
+                    earlierLoading={() => !helper() && isOar() && thread().earlierLoading}
+                    earlierError={() => (!helper() && isOar() ? thread().earlierError : null)}
+                    onRetryEarlier={() => triggerEarlierLoad(true)}
+                    selectionSource={selectionSource}
+                    onQuoteSelection={(text) => handleQuote({ msgId: "menu", text })}
+                    onSelectionRefresh={() => void pane.refresh()}
+                    onAssistantView={(key, view) => {
+                      if (view) assistantViews.set(key, view);
+                      else assistantViews.delete(key);
+                    }}
+                    helperShown={() => Boolean(helper())}
+                    helperNode={
+                      <TaskThreadHelperTrace
+                        todoId={props.todoId}
+                        onAssistantView={(key, view) => {
+                          if (view) assistantViews.set(key, view);
+                          else assistantViews.delete(key);
+                        }}
+                      />
+                    }
+                    handoffNode={<TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />}
+                    onSendQueued={(q) => void sendQueuedTaskThreadInput(props.todoId, q)}
+                    onWithdrawQueued={(id) => void withdrawQueuedTaskThreadInput(props.todoId, id)}
                   />
                 </If>
-                <If when={hasEarlier()}>
-                  <Button
-                    testID="load-earlier-records"
-                    disabled={thread().earlierLoading}
-                    onPress={() => {
-                      pinned = false;
-                      settling = false;
-                      void loadEarlierTaskThreadRecords(props.todoId);
-                    }}
-                    class="self-center rounded-full px-3 py-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+
+                <If when={!helper() && showBeforeLog()}>
+                  <TaskBeforeLogSection
+                    show={() => !helper() && showBeforeLog()}
+                    request={taskRequest}
+                    origin={taskOrigin}
+                    todo={todo}
+                  />
+                </If>
+
+                <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
+                  <If when={thread().messagesLoading}>
+                    <SkeletonMessages label={tr("taskThread.loadingMessages")} />
+                  </If>
+                  <If when={thread().messagesError}>
+                    <NoticeCard
+                      tone="error"
+                      title={tr("taskThread.messagesError")}
+                      detail={thread().messagesError ?? undefined}
+                      action={{
+                        testID: "task-thread-retry",
+                        label: tr("taskThread.retry"),
+                        onPress: () => void reloadTaskThread(props.todoId),
+                      }}
+                    />
+                  </If>
+                  <View
+                    selectable
+                    onSelectionChange={selectionHandlers.onSelectionChange}
+                    selectionMenu={selectionHandlers.selectionMenu}
+                    class="gap-0"
                   >
-                    <Text class="text-[13px] text-muted-foreground">
-                      {thread().earlierLoading ? traceText().loadingEarlier : traceText().loadEarlier}
-                    </Text>
-                  </Button>
-                </If>
-                <View class="gap-0">
-                <Each of={groupedOar()} key={(item) => item.key}>
-                  {(item, idx) => {
-                    const group = computed(() => oarEntryGroupState(groupedOar(), idx(), taskOrigin() !== null));
-                    return (
-                      <View class={`w-full gap-2 ${idx() === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}>
-                        <If when={group().showDivider}>
-                          <TimeDivider at={item().at} />
-                        </If>
-                        <OarRecordRow
-                          item={item()}
-                          drawnPages={taskDrawnPages()}
-                          groupState={group()}
-                          coordinatorOrigin={taskOrigin()}
-                        />
-                        <TaskFirstRequestMeta show={() => group().isFirstUser} branch={checkoutBranch} />
-                        <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
-                          <View class="w-full gap-2 pr-6">
-                            <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
-                              {(page) => <PageCard part={page()} drawn />}
-                            </Each>
+                    <Each of={visibleMessages()} key={(m) => m.id}>
+                      {(msg, idx) => {
+                        const isUser = () => msg().role === "user";
+                        const firstUserIdx = () => visibleMessages().findIndex((m) => m.role === "user");
+                        const isCoordMsg = () => {
+                          if (!isUser()) return false;
+                          const origin = msg().origin;
+                          if (origin === "synthetic" || origin === "task-prompt" || origin === "coordinator") {
+                            return true;
+                          }
+                          if (origin === "user") return false;
+                          return idx() === firstUserIdx() && taskOrigin() !== null;
+                        };
+                        const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
+                        const workSteps = () => extractMessageWorkSteps(msg());
+                        const prevMsg = () => visibleMessages()[idx() - 1];
+                        const nextMsg = () => visibleMessages()[idx() + 1];
+                        const showDivider = () => {
+                          const prev = prevMsg();
+                          return shouldShowChiefTimeDivider(
+                            prev ? { role: prev.role, at: prev.createdAt } : null,
+                            { role: msg().role, at: msg().createdAt },
+                          );
+                        };
+                        const groupedPrev = () =>
+                          isGroupedUserPair(
+                            prevMsg() ? { role: prevMsg()!.role, at: prevMsg()!.createdAt } : null,
+                            { role: msg().role, at: msg().createdAt },
+                          );
+                        const groupedNext = () =>
+                          isGroupedUserPair(
+                            { role: msg().role, at: msg().createdAt },
+                            nextMsg() ? { role: nextMsg()!.role, at: nextMsg()!.createdAt } : null,
+                          );
+                        return (
+                          <View
+                            ref={(el) => {
+                              if (!isUser()) {
+                                if (el) assistantViews.set(msg().id, el);
+                                else assistantViews.delete(msg().id);
+                              }
+                            }}
+                            class={`${isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}
+                          >
+                            <If when={showDivider()}>
+                              <TimeDivider at={msg().createdAt} />
+                            </If>
+                            <If when={isUser()}>
+                              <UserBubble
+                                text={text()}
+                                at={msg().createdAt}
+                                findKey={msg().id}
+                                origin={
+                                  isCoordMsg()
+                                    ? coordinatorOriginProps(taskOrigin(), {
+                                        isFirst: idx() === firstUserIdx(),
+                                      })
+                                    : null
+                                }
+                                groupedPrev={groupedPrev()}
+                                groupedNext={groupedNext()}
+                                hideFooter={groupedNext() && !isCoordMsg()}
+                              />
+                            </If>
+                            <If when={!isUser() && workSteps().length > 0}>
+                              <WorkTraceDisclosure
+                                testID="task-thread-work-group"
+                                steps={workSteps()}
+                                durationMs={messageDuration(msg().content)}
+                              />
+                            </If>
+                            <If when={!isUser() && text().length > 0}>
+                              <AssistantReply
+                                text={text()}
+                                msgId={msg().id}
+                                at={msg().createdAt}
+                                drawnPages={taskDrawnPages()}
+                              />
+                            </If>
                           </View>
-                        </If>
-                      </View>
-                    );
-                  }}
-                </Each>
-                </View>
-                <TaskBranchAndPending branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} pending={unechoedInputs} />
-                <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
-                  {(q) => (
-                    <View class="items-end">
-                      <UserBubble
-                        text={q().text}
-                        at={q().at}
-                        queued
-                        queuedId={q().clientMessageId}
-                        onSendNow={() => void sendQueuedTaskThreadInput(props.todoId, q())}
-                        onWithdraw={() => void withdrawQueuedTaskThreadInput(props.todoId, q().clientMessageId)}
-                      />
-                    </View>
-                  )}
-                </Each>
-                <OfflineOutboxList items={offlineWorkerMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
-                <If when={thread().reconnecting}>
-                  <TraceReconnecting />
-                </If>
-                <If when={anchoredArtifacts().unanchored.length > 0}>
-                  <View class="w-full gap-2 pr-6">
-                    <Each of={anchoredArtifacts().unanchored} key={(page) => page.key}>
-                      {(page) => <PageCard part={page()} drawn />}
+                        );
+                      }}
                     </Each>
                   </View>
                 </If>
-                <TaskAppCards todoIds={[props.todoId]} />
-                <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
-                <TaskLimitNotice todo={todo} state={taskAccount} />
-              </If>
 
-              <If when={showBeforeLog()}>
-                <View testID="task-before-log" class="w-full gap-5">
-                  <If when={taskRequest()}>
-                    {(request) => (
-                      <View class="w-full items-end">
-                        <UserBubble text={request()} origin={taskOriginProps(taskOrigin())} />
-                      </View>
+                <View
+                  onLayout={(e) => {
+                    scroller.onSpacerLayout(e.bounds.origin.y + e.bounds.size.height);
+                  }}
+                  style={{ height: Math.max(0, composerHeight() - 8) }}
+                />
+              </TopBarScroll>
+
+              <If when={!helper()}>
+                <SelectionCommentOverlay
+                  testID="task-thread-selection-comment"
+                  source={selectionSource}
+                  area={pane.area()}
+                  busy={() => thread().sending}
+                  onSend={sendQuotedFollowup}
+                />
+                <SubDialogComposerDock
+                  farFromLatest={farFromLatest}
+                  composerHeight={composerHeight}
+                  composerWidth={composerWidth}
+                  onJumpToLatest={scroller.jumpToLatest}
+                  voice={voice}
+                  withBottomPadding
+                >
+                  <If when={taskQuestion()}>
+                    {(session) => (
+                      <Reveal open>
+                        <View class="pb-2">
+                          <QuestionPanel
+                            session={session()}
+                            typing={composer.text().trim().length > 0}
+                            composerFocused={composer.editor.isFocused}
+                            live={props.active !== false}
+                            onAnswer={() => answerTaskQuestion(session())}
+                            onReturnToOptions={() => composer.editor.blur()}
+                          />
+                        </View>
+                      </Reveal>
                     )}
                   </If>
-                  <TaskBeforeLog todo={t()} />
-                </View>
-              </If>
-
-              <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
-                <If when={thread().messagesLoading}>
-                  <SkeletonMessages label={tr("taskThread.loadingMessages")} />
-                </If>
-                <If when={thread().messagesError}>
-                  <NoticeCard
-                    tone="error"
-                    title={tr("taskThread.messagesError")}
-                    detail={thread().messagesError ?? undefined}
-                    action={{ testID: "task-thread-retry", label: tr("taskThread.retry"), onPress: () => void reloadTaskThread(props.todoId) }}
-                  />
-                </If>
-                <View class="gap-0">
-                <Each of={visibleMessages()} key={(m) => m.id}>
-                  {(msg, idx) => {
-                    const isUser = () => msg().role === "user";
-                    const firstUserIdx = () => visibleMessages().findIndex((m) => m.role === "user");
-                    const isCoordMsg = () => {
-                      if (!isUser()) return false;
-                      const origin = msg().origin;
-                      if (origin === "synthetic" || origin === "task-prompt" || origin === "coordinator") {
-                        return true;
-                      }
-                      if (origin === "user") return false;
-                      return idx() === firstUserIdx() && taskOrigin() !== null;
-                    };
-                    const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
-                    const workSteps = () => extractMessageWorkSteps(msg());
-                    const prevMsg = () => visibleMessages()[idx() - 1];
-                    const nextMsg = () => visibleMessages()[idx() + 1];
-                    const showDivider = () => shouldShowTimeDivider(prevMsg()?.createdAt, msg().createdAt);
-                    const groupedPrev = () =>
-                      isGroupedUserPair(
-                        prevMsg() ? { role: prevMsg()!.role, at: prevMsg()!.createdAt } : null,
-                        { role: msg().role, at: msg().createdAt },
-                      );
-                    const groupedNext = () =>
-                      isGroupedUserPair(
-                        { role: msg().role, at: msg().createdAt },
-                        nextMsg() ? { role: nextMsg()!.role, at: nextMsg()!.createdAt } : null,
-                      );
-                    return (
-                      <View class={`${isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
-                        <If when={showDivider()}>
-                          <TimeDivider at={msg().createdAt} />
-                        </If>
-                        <If when={isUser()}>
-                          <UserBubble
-                            text={text()}
-                            at={msg().createdAt}
-                            findKey={msg().id}
-                            origin={
-                              isCoordMsg()
-                                ? coordinatorOriginProps(taskOrigin(), {
-                                    isFirst: idx() === firstUserIdx(),
-                                  })
-                                : null
-                            }
-                            groupedPrev={groupedPrev()}
-                            groupedNext={groupedNext()}
-                            hideFooter={groupedNext() && !isCoordMsg()}
+                  <SharedComposerShell
+                    testID="task-thread-composer-bar"
+                    inputTestID="task-thread-composer-input"
+                    sendTestID="task-thread-send-btn"
+                    stopTestID="task-thread-stop-btn"
+                    micTestID="task-thread-mic-btn"
+                    session={composer}
+                    placeholder={taskPlaceholder()}
+                    voice={voice}
+                    canSend={canSend()}
+                    busy={thread().sending}
+                    running={running()}
+                    singleRow={composerSingleRow()}
+                    hideSend={taskQuestion() !== null}
+                    stopLabel={tr("taskThread.stopLabel")}
+                    onSend={() => void sendDraft()}
+                    onStop={() => void stopTaskThreadRun(props.todoId)}
+                    header={
+                      <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
+                    }
+                    controls={
+                      <If when={!taskQuestion()}>
+                        <TaskModelPicker
+                          todoId={props.todoId}
+                          notice={() => limitSignIn(taskAccount())}
+                        />
+                      </If>
+                    }
+                    trailing={
+                      <If when={taskQuestion()}>
+                        {(session) => (
+                          <QuestionActions
+                            session={session()}
+                            onAnswer={() => answerTaskQuestion(session())}
                           />
-                        </If>
-                        <If when={!isUser() && workSteps().length > 0}>
-                          <WorkTraceDisclosure
-                            testID="task-thread-work-group"
-                            steps={workSteps()}
-                            durationMs={messageDuration(msg().content)}
-                          />
-                        </If>
-                        <If when={!isUser() && text().length > 0}>
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={taskDrawnPages()} />
-                        </If>
-                      </View>
-                    );
-                  }}
-                </Each>
-                </View>
-              </If>
-
-              <View
-                onLayout={(e) => {
-                  const composerResized = composerHeight() !== lastComposerHeight;
-                  lastComposerHeight = composerHeight();
-                  const moved = e.bounds.origin.y - lastSpacerTop;
-                  lastSpacerTop = e.bounds.origin.y;
-                  if (shouldFollowLayout({ pinned, held, settling, running: phaseTone(t().phase) === "running", composerResized, widthResized: false, moved })) {
-                    endFollower.schedule();
-                  }
-                }}
-                style={{ height: Math.max(0, composerHeight() - 8) }}
-              />
-            </TopBarScroll>
-
-            <If when={!helper()}>
-              <View
-                onLayout={(e) => { const next = e.bounds.size.height; if (untracked(composerHeight) !== next) composerHeight.set(next); }}
-                style={{ position: "absolute", bottom: 0, left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
-                class="px-3 pt-1"
-              >
-                <If when={voice.fallback()}>
-                  {(fb) => (
-                    <View class="pb-2">
-                      <VoiceFallbackNotice
-                        fallback={fb()}
-                        onUseSystem={voice.useSystemSpeech}
-                        onCancel={voice.dismissFallback}
-                      />
-                    </View>
-                  )}
-                </If>
-                <If when={taskQuestion()}>
-                  {(session) => (
-                    <Reveal open>
-                      <View class="pb-2">
-                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} composerFocused={composer.editor.isFocused} live={props.active !== false} onAnswer={() => answerTaskQuestion(session())} onReturnToOptions={() => composer.editor.blur()} />
-                      </View>
-                    </Reveal>
-                  )}
-                </If>
-                <SharedComposerShell
-                  testID="task-thread-composer-bar"
-                  inputTestID="task-thread-composer-input"
-                  sendTestID="task-thread-send-btn"
-                  stopTestID="task-thread-stop-btn"
-                  micTestID="task-thread-mic-btn"
-                  session={composer}
-                  placeholder={
-                    voice.active()
-                      ? tr("convPane.placeholderListening")
-                      : taskQuestion()
-                        ? tr("approval.placeholder")
-                        : tr("taskThread.placeholder")
-                  }
-                  voice={voice}
-                  canSend={canSend()}
-                  busy={thread().sending}
-                  running={running()}
-                  hideSend={taskQuestion() !== null}
-                  stopLabel={tr("taskThread.stopLabel")}
-                  onSend={() => void sendDraft()}
-                  onStop={() => void stopTaskThreadRun(props.todoId)}
-                  trailing={
-                    <If when={taskQuestion()}>
-                      {(session) => <QuestionActions session={session()} onAnswer={() => answerTaskQuestion(session())} />}
-                    </If>
-                  }
-                  leading={
-                    <NativeTooltip text={tr("taskThread.actionsLabel")} testID="tooltip-task-thread-menu">
-                      <MenuButton
-                        testID="task-thread-menu-btn"
-                        above
-                        accessibilityLabel={tr("taskThread.actionsLabel")}
-                        items={() => taskMenuItems(t(), { inTaskTab: true })}
-                        class="h-7 w-7 rounded-full items-center justify-center shrink-0"
+                        )}
+                      </If>
+                    }
+                    leading={
+                      <NativeTooltip
+                        text={tr("taskThread.actionsLabel")}
+                        testID="tooltip-task-thread-menu"
                       >
-                        <Icon name="plus-20" size={18} tone="fg" />
-                      </MenuButton>
-                    </NativeTooltip>
-                  }
-                />
-              </View>
-            </If>
-          </>
-        )}
-      </If>
-    </View>
+                        <MenuButton
+                          testID="task-thread-menu-btn"
+                          above
+                          accessibilityLabel={tr("taskThread.actionsLabel")}
+                          items={() => taskMenuItems(t(), { inTaskTab: true })}
+                          class="h-7 w-7 rounded-full items-center justify-center shrink-0"
+                        >
+                          <Icon name="plus-20" size={18} tone="fg" />
+                        </MenuButton>
+                      </NativeTooltip>
+                    }
+                  />
+                </SubDialogComposerDock>
+              </If>
+            </>
+          )}
+        </If>
+      </View>
+    </TranscriptQuoteContext.Provider>
   );
 }

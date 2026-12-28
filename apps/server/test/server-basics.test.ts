@@ -3,12 +3,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capabilitiesResponseSchema } from '@cairn/shared';
+import { runGit } from '@cairn/shared/git';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import * as schema from '../src/db/schema.js';
 import { chiefMessage, machine } from '../src/db/schema.js';
-import { runGit } from '../src/lib/git.js';
 import { githubBranches } from '../src/lib/github-branches.js';
 import {
   type AppToken,

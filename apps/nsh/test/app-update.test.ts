@@ -825,3 +825,166 @@ test("relaunch watchdog recovers from silent non-exit after installAndRestart re
   await controller.check();
   expect(controller.state().phase).toBe("ready");
 });
+
+test("background staging retries Windows access-denied (os error 5) locks and reaches ready", async () => {
+  let attempts = 0;
+  const states: AppUpdateState[] = [];
+  const controller = createAppUpdateController(
+    {
+      check: async () => ({ version: "1.2.0", notes: "fix", canInstall: true }),
+      download: async (onProgress) => onProgress({ received: 10, total: 10 }),
+      installOnQuit: async () => {
+        attempts += 1;
+        if (attempts < 3) throw new Error("拒绝访问。 (os error 5)");
+      },
+      installAndRestart: async () => {},
+    },
+    (next) => states.push(next),
+    { stageRetryMaxAttempts: 3, stageRetryDelayMs: 1 },
+  );
+  await controller.check();
+  expect(attempts).toBe(3);
+  expect(controller.state().phase).toBe("ready");
+  expect(controller.state().version).toBe("1.2.0");
+  expect(states.some((s) => s.phase === "failed")).toBe(false);
+});
+
+test("runInstallOnQuitWithRetry retries only lock errors and leaves prior staged sibling intact", async () => {
+  const mod = await import("../src/lib/app-update");
+  const staged = new Set<string>();
+  staged.add("1.2.0");
+
+  let siblingAttempts = 0;
+  await mod.runInstallOnQuitWithRetry({
+    installOnQuit: async () => {
+      siblingAttempts += 1;
+      if (siblingAttempts <= 2) throw new Error("Access is denied. (os error 5)");
+      staged.add("1.3.0");
+    },
+    maxAttempts: 3,
+    retryDelayMs: 1,
+  });
+  expect(siblingAttempts).toBe(3);
+  expect(staged.has("1.2.0")).toBe(true);
+  expect(staged.has("1.3.0")).toBe(true);
+
+  let nonLockAttempts = 0;
+  await expect(
+    mod.runInstallOnQuitWithRetry({
+      installOnQuit: async () => {
+        nonLockAttempts += 1;
+        throw new Error("ed25519 signature verification failed");
+      },
+      maxAttempts: 4,
+      retryDelayMs: 1,
+    }),
+  ).rejects.toThrow("signature verification failed");
+  expect(nonLockAttempts).toBe(1);
+
+  let lockAttempts = 0;
+  await expect(
+    mod.runInstallOnQuitWithRetry({
+      installOnQuit: async () => {
+        lockAttempts += 1;
+        throw new Error("EBUSY: resource busy or locked");
+      },
+      maxAttempts: 3,
+      retryDelayMs: 1,
+    }),
+  ).rejects.toThrow(/EBUSY/);
+  expect(lockAttempts).toBe(3);
+});
+
+test("deterministic seeded interleaving of transient locks and staging retries stays consistent", async () => {
+  const { runInstallOnQuitWithRetry, runInstallAndRestartWithRetry } = await import("../src/lib/app-update");
+  function mulberry32(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  for (let seed = 1; seed <= 30; seed += 1) {
+    const rng = mulberry32(seed);
+    let transientLocks = 0;
+    let priorReady = 0;
+    let nextVersion = 0;
+    const attempts = new Map<string, number>();
+
+    for (let step = 0; step < 40; step += 1) {
+      const action = rng();
+      if (action < 0.4) {
+        nextVersion += 1;
+        const target = nextVersion;
+        const chance = rng();
+        transientLocks = chance < 0.35 ? 1 + Math.floor(rng() * 2) : 0;
+        try {
+          await runInstallOnQuitWithRetry({
+            installOnQuit: async () => {
+              attempts.set(`s${target}`, (attempts.get(`s${target}`) ?? 0) + 1);
+              if (transientLocks > 0) {
+                transientLocks -= 1;
+                throw new Error("拒绝访问。 (os error 5)");
+              }
+              priorReady = target;
+            },
+            maxAttempts: 3,
+            retryDelayMs: 0,
+          });
+        } catch (err) {
+          expect(String(err)).toContain("os error 5");
+          expect(transientLocks).toBe(0);
+        }
+      } else if (action < 0.75 && priorReady > 0) {
+        const target = priorReady;
+        transientLocks = rng() < 0.4 ? 1 + Math.floor(rng() * 2) : 0;
+        try {
+          await runInstallAndRestartWithRetry({
+            installAndRestart: async () => {
+              attempts.set(`r${target}`, (attempts.get(`r${target}`) ?? 0) + 1);
+              if (transientLocks > 0) {
+                transientLocks -= 1;
+                throw new Error("os error 32: being used by another process");
+              }
+            },
+            maxAttempts: 3,
+            retryDelayMs: 0,
+          });
+          expect(transientLocks).toBe(0);
+        } catch (err) {
+          expect(String(err)).toContain("os error 32");
+          expect(transientLocks).toBe(0);
+        }
+      } else {
+        transientLocks = 0;
+      }
+    }
+  }
+});
+
+test("fetchAllChannelReleases hydrates notesZh from manifest in local fallback mode", async () => {
+  const fetcher = async (input: string | URL) => {
+    const url = String(input);
+    if (new URL(url).hostname === "api.github.com") return new Response("error", { status: 503 });
+    return new Response(
+      JSON.stringify({
+        version: "0.2.0",
+        notes: "## What's New\n- English item",
+        notesZh: "## 更新内容\n- 中文条目",
+      }),
+      { status: 200 },
+    );
+  };
+  const res = await fetchAllChannelReleases(fetcher as typeof fetch, {
+    channel: "stable",
+    version: "0.2.0",
+    notes: "## What's New\n- English item",
+    notesZh: null,
+    manifestUrls: ["https://cdn.example.com/nsh-stable/latest.json"],
+  });
+  expect(res.usedFallback).toBe(true);
+  expect(res.releases.stable[0]?.notesZh).toContain("中文条目");
+});

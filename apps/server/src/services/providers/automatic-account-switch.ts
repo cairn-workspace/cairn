@@ -47,13 +47,18 @@ import {
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
-  writeCoordinatorAccountSwitchedNotice,
 } from './account-switch-effects.js';
 import {
   evaluateSessionAccountSwitchEligibility,
   sessionProjectId,
   withOarSessionAccount,
 } from './automatic-account-switch-eligibility.js';
+import {
+  confirmPendingAccountSwitchNotice,
+  emitConfirmedAccountSwitchNotice,
+  registerPendingConfirmedAccountSwitchNotice,
+  takePendingConfirmedAccountSwitchNotice,
+} from './automatic-account-switch-notice.js';
 import {
   appendAccountSwitchStreamRecord,
   holdAccountUntilQuotaReset,
@@ -285,7 +290,13 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   },
 ): Promise<{ kind: 'switched' | 'parked_rate_limited'; session: SessionRow } | null> {
   if (input.row.kind !== 'worker') return null;
-  // Only act when the turn actually ends (not on initial 'active' / 'waiting_*' heartbeats).
+  if (input.reportedStatus === 'warm_idle') {
+    const key = pendingSwitchKey(input.row.id, input.runEpoch);
+    if (!pendingAutomaticSwitches.has(key)) {
+      confirmPendingAccountSwitchNotice(ctx, input.row.id, input.runEpoch);
+    }
+    return null;
+  }
   if (
     input.reportedStatus !== 'failed' &&
     input.reportedStatus !== 'rate_limited' &&
@@ -298,8 +309,16 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const key = pendingSwitchKey(input.row.id, input.runEpoch);
   let pending = pendingAutomaticSwitches.get(key);
   pendingAutomaticSwitches.delete(key);
+  const priorPendingNotice = takePendingConfirmedAccountSwitchNotice(
+    ctx,
+    input.row.id,
+    input.runEpoch,
+  );
 
   if (pending === undefined) {
+    if (input.reportedStatus === 'completed' && priorPendingNotice !== undefined) {
+      emitConfirmedAccountSwitchNotice(ctx, priorPendingNotice);
+    }
     if (
       (input.reportedStatus !== 'rate_limited' && input.reportedStatus !== 'failed') ||
       input.row.machineId === null ||
@@ -614,7 +633,11 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
           fromEpoch: settledEpoch,
           nextEpoch,
         });
-        const composedPrompt = composeHandoffPromptWithOrigin(continuationPrompt, epochRestart);
+        const composedPrompt = composeHandoffPromptWithOrigin(
+          continuationPrompt,
+          epochRestart,
+          'verbatim',
+        );
         const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
           sessionId: targetRow.id,
           runtime: targetRow.runtime,
@@ -734,46 +757,35 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   }
 
   const fromLabel =
-    vendorAccounts?.accounts.find((a) => a.id === fromAccountId)?.label ?? fromAccountId;
+    priorPendingNotice?.fromLabel ??
+    vendorAccounts?.accounts.find((a) => a.id === fromAccountId)?.label ??
+    fromAccountId;
+  const originFromAccountId = priorPendingNotice?.fromAccountId ?? fromAccountId;
   const toLabel = nextAccount.label || nextAccount.id;
+  const limitReason =
+    typeof pending.errorPayload.reason === 'string' && pending.errorPayload.reason.trim() !== ''
+      ? pending.errorPayload.reason.trim().slice(0, 300)
+      : typeof pending.errorPayload.message === 'string' &&
+          pending.errorPayload.message.trim() !== ''
+        ? pending.errorPayload.message.trim().slice(0, 300)
+        : undefined;
 
-  publishTeamAccountSwitchEvent(ctx, {
+  registerPendingConfirmedAccountSwitchNotice(ctx, restartedPrimary.id, restartedPrimary.runEpoch, {
     teamId,
     machineId: machineRow.id,
+    machineName: machineRowDisplayName(machineRow),
     vendor,
-    fromAccountId,
+    fromAccountId: originFromAccountId,
+    fromLabel,
     toAccountId: nextAccount.id,
-    state: 'switched',
-    automatic: true,
-    sessionIds: movedSessionIds,
+    toLabel,
+    movedSessionIds,
+    machineRow,
+    nextAccount,
+    ...(primarySummary !== undefined ? { summary: primarySummary } : {}),
+    ...(quotaScope.model !== undefined ? { limitedModel: quotaScope.model } : {}),
+    ...(limitReason !== undefined ? { limitReason } : {}),
   });
-
-  try {
-    writeCoordinatorAccountSwitchedNotice(ctx, {
-      teamId,
-      machineId: machineRow.id,
-      machineName: machineRowDisplayName(machineRow),
-      vendor,
-      fromLabel,
-      toLabel,
-      automatic: true,
-      moved: movedSessionIds.length,
-      fromAccountId,
-      machineRow,
-      nextAccount,
-      ...(primarySummary !== undefined ? { summary: primarySummary } : {}),
-      ...(quotaScope.model !== undefined ? { limitedModel: quotaScope.model } : {}),
-      ...(typeof pending.errorPayload.reason === 'string' &&
-      pending.errorPayload.reason.trim() !== ''
-        ? { limitReason: pending.errorPayload.reason.trim().slice(0, 300) }
-        : typeof pending.errorPayload.message === 'string' &&
-            pending.errorPayload.message.trim() !== ''
-          ? { limitReason: pending.errorPayload.message.trim().slice(0, 300) }
-          : {}),
-    });
-  } catch (err) {
-    ctx.logger?.warn({ err, machineId: machineRow.id }, 'failed to write account_switched notice');
-  }
 
   return { kind: 'switched', session: restartedPrimary };
 }

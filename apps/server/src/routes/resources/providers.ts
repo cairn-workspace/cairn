@@ -1,5 +1,6 @@
 import {
   acpAgentSpecSchema,
+  batchImportApiKeysRequestSchema,
   createProviderBodySchema,
   desiredHarnessVersionsSchema,
   managedUpdateRuntimeSchema,
@@ -24,6 +25,7 @@ import {
 } from '../../services/machines/desired-harness-versions.js';
 import { parseAccountVendor } from '../../services/machines/machine-accounts.js';
 import { getAcpRegistryService } from '../../services/oar/acp-registry.js';
+import { batchImportApiKeys } from '../../services/providers/batch-import.js';
 import { refreshAllRelayCatalogs } from '../../services/providers/model-liveness.js';
 import { probeProviderModels } from '../../services/providers/provider-probe-models.js';
 import {
@@ -341,6 +343,25 @@ export function createProviderResourceRoutes(ctx: AppContext) {
     });
 
   const probing = new Hono()
+    .post(
+      '/api/teams/:id/providers/batch-import',
+      zodJson(batchImportApiKeysRequestSchema),
+      async (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const body = c.req.valid('json');
+        c.header('Cache-Control', 'no-store');
+        return c.json(
+          await batchImportApiKeys(keysvc, {
+            teamId,
+            createdBy: ctx.user.id,
+            rawText: body.rawText,
+            validate: body.validate,
+            probeDeps: providerTestDeps(),
+          }),
+        );
+      },
+    )
+
     .post(
       '/api/teams/:id/providers/probe-models',
       zodJson(probeProviderModelsRequestSchema),

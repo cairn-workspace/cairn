@@ -6,7 +6,6 @@ import {
   listMoveTargetGroups,
 } from "../../../../packages/shared/src/sidebar-groups";
 import {
-  activeTaskTodo,
   activeTodos,
   activeView,
   bootstrapData,
@@ -30,10 +29,9 @@ import {
   selectView,
   startEditingGroup,
   startEditingProject,
-  isTodoManualUnread,
   tasksBySection,
   todoSection,
-  todosForProject,
+  sidebarTodosForProject,
   toggleGroupFold,
   toggleProjectFold,
 } from "../store/app-store";
@@ -43,12 +41,12 @@ import { EmptyLine } from "../ui/feedback";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, projectIconName } from "../ui/icons";
 import { EntityHover } from "../ui/entity-hover";
-import { BranchLineRow, StatusDot } from "../ui/primitives";
+import { StatusDot } from "../ui/primitives";
+import { SidebarTaskTree } from "./SidebarTaskTree";
 import { ELEVATION, FILL } from "../ui/surface-tokens";
 import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { t } from "../i18n";
 import { projectColorValue } from "../lib/project-colors";
-import { taskTone, withLatinSpaces } from "../lib/task-standing";
 
 const SIDEBAR_PROJECT_DRAG_GROUP = "sidebar-project";
 const MAX_INLINE_NAME_CHARS = 120;
@@ -116,7 +114,7 @@ function ProjectRow(props: {
     return v.kind === "project" && v.projectId === props.projectId;
   };
   const isEditing = () => editingProjectId() === props.projectId;
-  const workers = () => todosForProject(props.projectId);
+  const workers = () => sidebarTodosForProject(props.projectId);
 
   const openProjectContextMenu = (at: { x: number; y: number }) => {
     const targetGroups = listMoveTargetGroups(
@@ -284,29 +282,14 @@ function ProjectRow(props: {
         </If>
       </ReorderableRow>
 
-      <If when={!folded() && workers().length > 0}>
-        <View class="pl-2 gap-0">
-          <Each of={workers()} key={(w) => w.id}>
-            {(w, idx) => {
-              const selected = () => activeTaskTodo()?.id === w().id;
-              return (
-                <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
-                  <BranchLineRow
-                    todo={w()}
-                    testID={`worker-row-${w().id}`}
-                    isLast={idx() === workers().length - 1}
-                    title={withLatinSpaces(w().title)}
-                    active={selected()}
-                    unread={isTodoManualUnread(w().id)}
-                    unreadTestID={`worker-unread-dot-${w().id}`}
-                    onPress={() => openTask(w())}
-                    onContextMenu={(e) => openTaskMenu(w(), e)}
-                  />
-                </EntityHover>
-              );
-            }}
-          </Each>
-        </View>
+      <If when={!folded()}>
+        <SidebarTaskTree
+          scopeKey={props.projectId}
+          todos={workers()}
+          variant="desktop"
+          onSelectTask={(w) => openTask(w)}
+          onContextMenuTask={(w, e) => openTaskMenu(w, e)}
+        />
       </If>
     </View>
   );

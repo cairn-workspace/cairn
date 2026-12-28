@@ -1,4 +1,4 @@
-import { computed, effect, Text, untracked, View } from "nsh";
+import { computed, effect, Text, untracked, View, type ViewRef } from "nsh";
 import type { CairnTodo } from "../api/types";
 import { t as tr } from "../i18n";
 import { deviceName } from "../lib/format";
@@ -14,11 +14,15 @@ import {
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { HelperTrace } from "./ConversationMenus";
 
-export function TaskThreadHelperTrace(props: { todoId: string }) {
+export function TaskThreadHelperTrace(props: {
+  todoId: string;
+  onAssistantView?: (key: string, view: ViewRef | null) => void;
+}) {
   return (
     <HelperTrace
       view={() => taskThreadOf(props.todoId).helperView}
       onClose={() => closeTaskThreadHelper(props.todoId)}
+      onAssistantView={props.onAssistantView}
     />
   );
 }

@@ -179,6 +179,9 @@ export async function closeAllImpl(ctx: HelperCrewContext): Promise<void> {
     delete record.queuedAbort;
   }
   await ctx.subagents.close();
+  await Promise.allSettled(
+    ctx.helperMcpCleanups.splice(0).map((cleanup) => Promise.resolve(cleanup())),
+  );
   for (const record of ctx.helpers.values()) {
     if (record.upload) {
       record.upload.end();

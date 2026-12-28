@@ -439,20 +439,6 @@ export type LocalErrorBody = { error: string; reason?: LocalErrorReason };
 
 export type LocalErrorReasonMap<T> = Record<LocalErrorReason, T>;
 
-export const projectFilesResponseSchema = z.object({
-  ref: z.string(),
-  commit: z.string(),
-  truncated: z.boolean(),
-  files: z.array(
-    z.object({
-      path: z.string(),
-      type: z.enum(['blob', 'tree']),
-      size: z.number().int().nullable(),
-    }),
-  ),
-});
-export type ProjectFilesResponse = z.infer<typeof projectFilesResponseSchema>;
-
 export const projectFileResponseSchema = z.object({
   ref: z.string(),
   commit: z.string(),
