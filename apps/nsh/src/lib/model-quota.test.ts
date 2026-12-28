@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { expect, test } from "nsh/test";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { accountRemainingSummary, eligibleSpareAccounts, modelQuotaBadgeText } from "./model-quota";
 
@@ -14,8 +14,7 @@ function makeAccount(id: string, extra: Partial<MachineAccountEntry> = {}): Mach
   };
 }
 
-describe("issue #7791: eligible spare accounts and model picker weekly quota", () => {
-  test("eligibleSpareAccounts excludes limited, expired, and suspended accounts", () => {
+test("eligibleSpareAccounts excludes limited, expired, and suspended accounts", () => {
     const now = Date.now();
     const accounts: MachineAccountEntry[] = [
       makeAccount("acct-healthy", {
@@ -70,6 +69,5 @@ describe("issue #7791: eligible spare accounts and model picker weekly quota", (
     const claudeOnAgQuota = modelQuotaBadgeText("antigravity", "claude-sonnet-4-6", [machine], null, now);
     expect(claudeOnAgQuota).toBe("7d 10%");
 
-    expect(modelQuotaBadgeText("unknown-provider", "foo", [machine], null, now)).toBeNull();
-  });
+  expect(modelQuotaBadgeText("unknown-provider", "foo", [machine], null, now)).toBeNull();
 });

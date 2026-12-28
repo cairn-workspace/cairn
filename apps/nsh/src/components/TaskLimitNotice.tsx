@@ -8,6 +8,7 @@ import { accountDisplayName, type TaskAccountState } from "../lib/task-account";
 import { quotaResumeArmed, quotaResumeTime } from "../lib/task-standing";
 import {
   quotaResumeBusyTodoId,
+  selectView,
   switchingSessionAccount,
   switchTaskSessionAccount,
   toggleTodoQuotaResume,
@@ -164,7 +165,11 @@ export function TaskLimitNotice(props: {
               renderTrigger={({ measure, toggle }) => (
                 <Button
                   testID="task-account-limit-model"
-                  onPress={toggle}
+                  onPress={() => {
+                    const todo = props.todo();
+                    if (todo) selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+                    toggle();
+                  }}
                   class={`h-6 shrink-0 flex-row items-center justify-center rounded-[7px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
                 >
                   {measure}
