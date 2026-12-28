@@ -7,6 +7,7 @@ import { placeStartedTasks } from "./src/lib/started-tasks";
 import { taskStanding, taskTone, withLatinSpaces } from "./src/lib/task-standing";
 import { settling } from "./src/ui/state-sign";
 import { hasEngineMark } from "./src/ui/icons";
+import { createFakeTeamWs } from "./test/fake-team-ws";
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
@@ -54,8 +55,10 @@ const start = (messages: unknown[], todos: unknown[], network: Record<string, Ro
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/*/records*": page(),
       "GET *api/oar/sessions/*/events*": sse([]),
+      ...more,
     },
   });
+};
 
 test("tasks started in one step form one group where they were started, before the next reply", async () => {
   const app = await start([...TWO, say("b", "assistant", "都派出去了。", 5000)], [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);

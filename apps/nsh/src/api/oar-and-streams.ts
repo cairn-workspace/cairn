@@ -209,17 +209,44 @@ export interface TeamStreamHandlers {
   onConversationEvent?: (conversationId: string, event: Record<string, unknown>) => void;
   onNotification?: (event: Record<string, unknown>) => void;
   onTeamEvent?: (event: Record<string, unknown>) => void;
+  onOarRecords?: (sessionId: string, records: OarStreamRecord[]) => void;
+  onOarExpired?: (sessionId: string) => void;
 }
+
+export interface TeamStreamHandle {
+  close: () => void;
+  send: (frame: string) => boolean;
+  reconnectNow: () => void;
+}
+
+const TEAM_WS_SILENCE_LIMIT_MS = 45_000;
 
 export function connectTeamStream(
   host: HostConfig,
   teamId: string,
   handlers: TeamStreamHandlers,
-): { close: () => void } {
+): TeamStreamHandle {
   let closed = false;
   let activeConn: WebSocketConnection | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let silenceTimer: ReturnType<typeof setTimeout> | null = null;
   let attempt = 0;
+
+  const clearSilenceTimer = () => {
+    if (silenceTimer) {
+      clearTimeout(silenceTimer);
+      silenceTimer = null;
+    }
+  };
+
+  const armSilenceTimer = (conn: WebSocketConnection) => {
+    clearSilenceTimer();
+    if (closed) return;
+    silenceTimer = setTimeout(() => {
+      silenceTimer = null;
+      if (activeConn === conn && !closed) void conn.close().catch(() => {});
+    }, TEAM_WS_SILENCE_LIMIT_MS);
+  };
 
   const scheduleReconnect = () => {
     if (closed) return;
@@ -243,6 +270,10 @@ export function connectTeamStream(
       handlers.onConversationEvent?.(ev.conversationId, ev.event as Record<string, unknown>);
     } else if (ev.type === "notification") {
       handlers.onNotification?.(ev);
+    } else if (ev.type === "oar.records" && typeof ev.sessionId === "string" && Array.isArray(ev.records)) {
+      handlers.onOarRecords?.(ev.sessionId, ev.records as OarStreamRecord[]);
+    } else if (ev.type === "oar.expired" && typeof ev.sessionId === "string") {
+      handlers.onOarExpired?.(ev.sessionId);
     } else if (ev.type !== "ping") {
       handlers.onTeamEvent?.(ev);
     }
@@ -275,11 +306,13 @@ export function connectTeamStream(
       }
       activeConn = conn;
       attempt = 0;
+      armSilenceTimer(conn);
       handlers.onStatus?.(true);
 
       while (!closed) {
         const frame = await conn.read();
         if (frame === null || closed) break;
+        armSilenceTimer(conn);
         if (typeof frame !== "string") continue;
         try {
           const parsed = JSON.parse(frame) as Record<string, unknown>;
@@ -294,6 +327,7 @@ export function connectTeamStream(
       }
     } catch {
     } finally {
+      clearSilenceTimer();
       activeConn = null;
       handlers.onStatus?.(false);
       if (!closed) scheduleReconnect();
@@ -305,6 +339,7 @@ export function connectTeamStream(
   return {
     close: () => {
       closed = true;
+      clearSilenceTimer();
       if (retryTimer) {
         clearTimeout(retryTimer);
         retryTimer = null;
@@ -314,6 +349,16 @@ export function connectTeamStream(
         activeConn = null;
         void c.close().catch(() => {});
       }
+    },
+    send: (frame: string) => {
+      if (closed || !activeConn) return false;
+      void activeConn.write(frame).catch(() => {});
+      return true;
+    },
+    reconnectNow: () => {
+      if (closed || !activeConn) return;
+      const c = activeConn;
+      void c.close().catch(() => {});
     },
   };
 }
