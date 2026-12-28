@@ -6,5 +6,19 @@ const HOST = {
   [STORAGE_KEYS.ONBOARDING_DONE]: "1",
 };
 
-export const open: typeof openEntry = (entry, options) =>
-  openEntry(entry, { ...options, storage: { ...HOST, ...options?.storage } });
+const DEFAULT_NETWORK = {
+  "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
+};
+
+export const open: typeof openEntry = (entry, options) => {
+  const custom = options?.network;
+  const network =
+    custom === undefined || (typeof custom === "object" && custom !== null)
+      ? { ...DEFAULT_NETWORK, ...(custom ?? {}) }
+      : custom;
+  return openEntry(entry, {
+    ...options,
+    storage: { ...HOST, ...options?.storage },
+    network,
+  });
+};
