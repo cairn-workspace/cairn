@@ -1,5 +1,3 @@
-export const STALE_MEMORY_MARKER_RE =
-  /\[(?:deprecated|stale|superseded)\]|(?:已废弃|已过时|不再使用)/i;
 export const STRIKETHROUGH_BULLET_RE = /^\s*[-*]\s*~~.+~~/;
 
 const EXPLICIT_STALE_TAG_RE = /\[(?:deprecated|stale|superseded|已废弃|已过时|不再使用)\]/i;
