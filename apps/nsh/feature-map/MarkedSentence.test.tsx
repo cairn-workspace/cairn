@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { splitReply } from "../src/lib/message-attachments";
 import { readableReply } from "../src/lib/reply-ui/readable";
 import { strokeBoxes, strokeShape } from "../src/lib/marker-stroke";
@@ -55,4 +55,15 @@ test("an answer that could not be sent leaves the sentence marked", async () => 
   await app.waitFor("text:/发送失败/");
   await new Promise((done) => setTimeout(done, 400));
   expect(app.shows("marker")).toBe(true);
+});
+
+test("MarkerText mounted with on=false renders its marker when flipped to on=true", async () => {
+  const view = await open("../test/marker-text-toggle-entry.tsx", { platform: "macos", width: 640, height: 240 });
+  expect(view.shows("marker")).toBe(false);
+  await view.press("toggle-marker");
+  await view.waitFor("marker");
+  expect(view.shows("marker")).toBe(true);
+  await view.press("toggle-marker");
+  await view.waitFor("marker", { state: "gone" });
+  expect(view.shows("marker")).toBe(false);
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `schedule` ADD `machineId` text;

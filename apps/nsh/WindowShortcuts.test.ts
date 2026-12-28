@@ -137,7 +137,8 @@ test("pasteClipboardToTarget routes image payloads to pasteFiles and text payloa
   };
   expect(await pasteClipboardToTarget(target, { readImage: async () => null, readText: async () => "hello" })).toBe("text");
   expect(await pasteClipboardToTarget(target, { readImage: async () => ({ mime: "image/png", data: new Uint8Array([1, 2, 3, 4]) }), readText: async () => "" })).toBe("files");
-  expect(events).toEqual(["focus", "text:hello", "focus", "file:image/png:4"]);
+  expect(await pasteClipboardToTarget(target, { readImage: async () => ({ url: "data:image/png;base64,AQIDBA==" }), readText: async () => "" })).toBe("files");
+  expect(events).toEqual(["focus", "text:hello", "focus", "file:image/png:4", "focus", "file:image/png:4"]);
 });
 
 test("isOptionVisuallyHighlighted suppresses option highlight when typing or composer is focused", () => {

@@ -162,10 +162,15 @@ export interface ProbeAntigravityEmailOptions {
   readonly readMacKeychainSecret?: (service: string, account: string) => string | undefined;
 }
 
-export function probeAntigravityLocalEmail(
+export interface AntigravityHostTokenPayload {
+  readonly raw: string;
+  readonly email?: string;
+}
+
+export function readAntigravityHostTokenPayload(
   probeEnv: Readonly<Record<string, string | undefined>>,
   options?: ProbeAntigravityEmailOptions,
-): string | undefined {
+): AntigravityHostTokenPayload | null {
   const home =
     typeof probeEnv.HOME === 'string' && probeEnv.HOME.trim() !== ''
       ? probeEnv.HOME.trim()
@@ -175,10 +180,11 @@ export function probeAntigravityLocalEmail(
     const filePath = join(baseDir, filename);
     if (!existsSync(filePath)) continue;
     try {
-      const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>;
+      const raw = readFileSync(filePath, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
       const email = projectAntigravityStoredEmail(parsed);
-      if (email !== undefined) return email;
+      return { raw, ...(email !== undefined ? { email } : {}) };
     } catch (err) {
       if (errorCodeOf(err) !== 'ENOENT') {
         warnCredentialsError('read antigravity credential file', err, filename);
@@ -187,11 +193,13 @@ export function probeAntigravityLocalEmail(
   }
 
   const platform = options?.platform ?? process.platform;
+  const forceFileOnly = probeEnv.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === '1';
   const canReadDefaultKeychain =
     options?.allowDefaultKeychain === true ||
-    options?.readMacKeychainSecret !== undefined ||
-    !probeEnv.HOME ||
-    resolve(home) === resolve(homedir());
+    (!forceFileOnly &&
+      (options?.readMacKeychainSecret !== undefined ||
+        !probeEnv.HOME ||
+        resolve(home) === resolve(homedir())));
   if (platform === 'darwin' && canReadDefaultKeychain) {
     const reader = options?.readMacKeychainSecret ?? readDarwinKeychainSecret;
     for (const account of ['antigravity-unified', 'antigravity']) {
@@ -205,13 +213,20 @@ export function probeAntigravityLocalEmail(
         const parsed = JSON.parse(decoded) as Record<string, unknown>;
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
         const email = projectAntigravityStoredEmail(parsed);
-        if (email !== undefined) return email;
+        return { raw: decoded, ...(email !== undefined ? { email } : {}) };
       } catch (err) {
         warnCredentialsError('parse antigravity keychain entry', err, account);
       }
     }
   }
-  return undefined;
+  return null;
+}
+
+export function probeAntigravityLocalEmail(
+  probeEnv: Readonly<Record<string, string | undefined>>,
+  options?: ProbeAntigravityEmailOptions,
+): string | undefined {
+  return readAntigravityHostTokenPayload(probeEnv, options)?.email;
 }
 
 export async function probeAntigravityLocalPlan(

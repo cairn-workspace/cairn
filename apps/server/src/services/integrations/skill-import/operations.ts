@@ -1,23 +1,13 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { promisify } from 'node:util';
-import {
-  type ImportSkillBody,
-  SKILL_DIR_NAME_RE,
-  SKILL_ENTRY_FILE,
-  type SkillRecord,
-} from '@cairn/shared';
-import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
+import type { ImportSkillBody, SkillRecord } from '@cairn/shared';
 import { HttpError } from '../../../lib/errors.js';
 import { nowMs } from '../../../lib/ids.js';
 import { realpathOrResolve, requireRealpath, samePathOrInside } from '../../../lib/local-source.js';
 import { NotFoundError } from '../../tasks/builds.js';
-import { readSkillSource, skillContentHash, writeSkillSource } from '../skill-source-store.js';
+import { readSkillSource, writeSkillSource } from '../skill-source-store.js';
 import {
   createLocalSkill,
-  hashSkillDir,
   resolveLocalSkill,
   rollbackLocalSkillCreate,
   updateLocalSkill,
@@ -27,12 +17,11 @@ import {
   assembleCreateBody,
   type Collected,
   collectFromLocalPath,
-  SKILL_IMPORT_FETCH_TIMEOUT_MS,
   type SkillImportOpts,
 } from './types-and-local.js';
 import { installedVersion, mayOverwriteLocalChanges, skillModifiedError } from './update-checks.js';
 
-const execFileAsync = promisify(execFile);
+const _execFileAsync = promisify(execFile);
 
 export async function importSkill(
   opts: SkillImportOpts,
@@ -158,70 +147,4 @@ export async function refreshSkill(
     ...installedVersion(opts.skillsDir, sid, collected),
   });
   return record;
-}
-
-export async function importSkillFromGit(
-  opts: SkillImportOpts,
-  input: { repoUrl: string; skillPath?: string; ref?: string; name?: string },
-): Promise<SkillRecord> {
-  const stage = mkdtempSync(join(tmpdir(), 'cairn-skill-git-'));
-  try {
-    const cloneArgs = [
-      'clone',
-      '--depth',
-      '1',
-      '--single-branch',
-      ...(input.ref ? ['--branch', input.ref] : []),
-      input.repoUrl,
-      stage,
-    ];
-    await execFileAsync('git', cloneArgs, {
-      timeout: opts.timeoutMs ?? SKILL_IMPORT_FETCH_TIMEOUT_MS,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    });
-    const { stdout: headSha } = await execFileAsync('git', ['-C', stage, 'rev-parse', 'HEAD'], {
-      timeout: 5_000,
-    });
-    const commit = headSha.trim();
-    const skillDir = input.skillPath ? join(stage, input.skillPath) : stage;
-    const realStage = requireRealpath(stage);
-    const realSkillDir = requireRealpath(skillDir);
-    if (!samePathOrInside(realSkillDir, realStage)) {
-      throw new HttpError(400, 'invalid skillPath: escapes cloned repository');
-    }
-    const collected = collectFromLocalPath(realSkillDir, opts);
-    collected.commit = commit;
-    const entry = collected.files.find((f) => f.path === SKILL_ENTRY_FILE);
-    if (!entry) {
-      throw new HttpError(400, `cloned repository does not contain ${SKILL_ENTRY_FILE}`);
-    }
-    const fm = parseSkillFrontmatter(entry.content);
-    const skillName = input.name ?? fm.name;
-    if (!skillName || !SKILL_DIR_NAME_RE.test(skillName)) {
-      throw new HttpError(400, 'invalid or missing skill name in SKILL.md frontmatter');
-    }
-    const description = fm.description ?? skillName;
-    const created = createLocalSkill(opts, {
-      name: skillName,
-      description,
-      files: collected.files,
-    });
-    const resolved = resolveLocalSkill(opts.skillsDir, created.id);
-    const sourceHash = skillContentHash(collected.blobs);
-    await writeSkillSource(opts.skillSourcesPath, {
-      skillId: created.id,
-      kind: 'github',
-      ref: input.repoUrl,
-      importedAt: nowMs(),
-      refreshedAt: null,
-      teamId: opts.teamId,
-      commit,
-      sourceHash,
-      ...(resolved !== null ? { installedHash: hashSkillDir(resolved.dir) } : {}),
-      latest: { hash: sourceHash, commit, checkedAt: nowMs() },
-    });
-    return created;
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
 }

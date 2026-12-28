@@ -44,6 +44,10 @@ import {
   suspendAccountOnProviderVerdict,
 } from '../../services/providers/automatic-account-switch.js';
 import {
+  confirmPendingAccountSwitchNotice,
+  isSwitchConfirmationProgressRecordKind,
+} from '../../services/providers/automatic-account-switch-notice.js';
+import {
   applyOarQuotaWait,
   isQuotaOrRateLimitError,
   quotaResetsAtOf,
@@ -264,6 +268,9 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
               }
             }
           }
+        }
+        if (isSwitchConfirmationProgressRecordKind(record.kind)) {
+          confirmPendingAccountSwitchNotice(ctx, sessionId, record.runEpoch);
         }
         if (record.kind === 'error' && isRecord(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;

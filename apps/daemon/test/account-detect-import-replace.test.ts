@@ -100,7 +100,7 @@ async function login(
   return events;
 }
 
-describe.each(RUNNER_ACCOUNT_VENDORS)(
+describe.each(RUNNER_ACCOUNT_VENDORS.filter(accountVendorSignsInOncePerRunner))(
   '%s: a detected login is offered, never added by itself',
   (vendor) => {
     test('the host login shows as detected while the runner holds no account for it', async () => {
@@ -170,11 +170,11 @@ describe.each(
     return home;
   }
 
-  test('a host login beside an account in its own folder is offered and imported in place', async () => {
+  test('a host login beside an account in its own folder is never background-detected and imports into an isolated folder', async () => {
     const cli: HostCli = { signedIn: true, logins: [], logouts: 0 };
     const mgr = managerFor(vendor, cli, withExtraAccount());
 
-    expect((await mgr.snapshot())[vendor]?.detected).toEqual({ identity: `${vendor}@example.com` });
+    expect((await mgr.snapshot())[vendor]?.detected).toBeUndefined();
     const events = await login(mgr, vendor, 'import');
 
     expect(events.map((event) => event.state)).toEqual(['completed']);
@@ -182,9 +182,9 @@ describe.each(
     const imported = events[0]?.accountId ?? '';
     expect(mgr.listVendorAccounts(vendor).map((meta) => [meta.id, meta.system === true])).toEqual([
       ['acct_extra', false],
-      [imported, true],
+      [imported, false],
     ]);
-    expect(mgr.resolveLaunchEnv(vendor, imported)?.env).toEqual({});
+    expect(Object.keys(mgr.resolveLaunchEnv(vendor, imported)?.env ?? {})).not.toHaveLength(0);
     expect((await mgr.snapshot())[vendor]?.detected).toBeUndefined();
   });
 
@@ -295,17 +295,17 @@ describe('a host CLI that is slow to answer', () => {
     const mgr = new RunnerAccountsManager({
       home: tempDir(),
       runtimes: Object.fromEntries(
-        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'antigravity' ? runtime : NOT_INSTALLED]),
+        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'cursor' ? runtime : NOT_INSTALLED]),
       ) as never,
     });
     vi.useFakeTimers({ toFake: ['Date'] });
     const later = () => vi.setSystemTime(Date.now() + 5_000);
 
-    expect((await mgr.snapshot()).antigravity?.detected).toEqual({ identity: 'agy@example.com' });
+    expect((await mgr.snapshot()).cursor?.detected).toEqual({ identity: 'agy@example.com' });
     answer = 'unknown';
     later();
-    expect((await mgr.snapshot()).antigravity?.detected).toEqual({ identity: 'agy@example.com' });
-    expect(await mgr.importHostLogin('antigravity')).not.toBeNull();
+    expect((await mgr.snapshot()).cursor?.detected).toEqual({ identity: 'agy@example.com' });
+    expect(await mgr.importHostLogin('cursor')).not.toBeNull();
     vi.useRealTimers();
   });
 
@@ -328,7 +328,7 @@ describe('a host CLI that is slow to answer', () => {
     const mgr = new RunnerAccountsManager({
       home: tempDir(),
       runtimes: Object.fromEntries(
-        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'antigravity' ? runtime : NOT_INSTALLED]),
+        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'cursor' ? runtime : NOT_INSTALLED]),
       ) as never,
     });
     let changes = 0;
@@ -336,11 +336,11 @@ describe('a host CLI that is slow to answer', () => {
       changes += 1;
     });
 
-    expect((await mgr.snapshot()).antigravity?.detected).toBeUndefined();
+    expect((await mgr.snapshot()).cursor?.detected).toBeUndefined();
     vi.advanceTimersByTime(60_000);
     expect(changes).toBe(1);
     ready = true;
-    expect((await mgr.snapshot()).antigravity?.detected).toEqual({ identity: 'agy@example.com' });
+    expect((await mgr.snapshot()).cursor?.detected).toEqual({ identity: 'agy@example.com' });
     vi.useRealTimers();
   });
 
@@ -362,7 +362,7 @@ describe('a host CLI that is slow to answer', () => {
     const mgr = new RunnerAccountsManager({
       home: tempDir(),
       runtimes: Object.fromEntries(
-        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'antigravity' ? runtime : NOT_INSTALLED]),
+        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'cursor' ? runtime : NOT_INSTALLED]),
       ) as never,
     });
     let changes = 0;
@@ -370,91 +370,79 @@ describe('a host CLI that is slow to answer', () => {
       changes += 1;
     });
 
-    expect((await mgr.snapshot()).antigravity?.detected).toBeUndefined();
+    expect((await mgr.snapshot()).cursor?.detected).toBeUndefined();
     expect(changes).toBe(0);
     vi.advanceTimersByTime(60_000);
     expect(changes).toBe(1);
     answer = 'in';
-    expect((await mgr.snapshot()).antigravity?.detected).toEqual({ identity: 'agy@example.com' });
+    expect((await mgr.snapshot()).cursor?.detected).toEqual({ identity: 'agy@example.com' });
     vi.useRealTimers();
   });
 
   test('importing clears detected from cachedSnapshot immediately before a slow re-probe resolves', async () => {
     const cli: HostCli = { signedIn: true, logins: [], logouts: 0 };
-    const mgr = managerFor('antigravity', cli);
+    const mgr = managerFor('cursor', cli);
 
-    expect((await mgr.snapshot()).antigravity?.detected).toEqual({
-      identity: 'antigravity@example.com',
+    expect((await mgr.snapshot()).cursor?.detected).toEqual({
+      identity: 'cursor@example.com',
     });
-    expect(mgr.cachedSnapshot().antigravity?.detected).toEqual({
-      identity: 'antigravity@example.com',
+    expect(mgr.cachedSnapshot().cursor?.detected).toEqual({
+      identity: 'cursor@example.com',
     });
 
-    const importedId = await mgr.importHostLogin('antigravity');
+    const importedId = await mgr.importHostLogin('cursor');
     expect(importedId).not.toBeNull();
-    expect(mgr.cachedSnapshot().antigravity?.detected).toBeUndefined();
-    expect(mgr.cachedSnapshot().antigravity?.accounts.map((a) => [a.id, a.state])).toEqual([
+    expect(mgr.cachedSnapshot().cursor?.detected).toBeUndefined();
+    expect(mgr.cachedSnapshot().cursor?.accounts.map((a) => [a.id, a.state])).toEqual([
       [importedId, 'signed-in'],
     ]);
   });
 
   test('an in-flight snapshot started before import cannot resurrect detected after import completes', async () => {
-    let releaseExtraAuth!: () => void;
-    let extraProbeStarted = false;
-    const runtime = {
+    let releaseSlowPeer!: () => void;
+    let peerProbeStarted = false;
+    const cursorRuntime = {
       installation: async () => ({
         kind: 'available',
         via: 'executable',
-        command: 'agy',
+        command: 'cursor',
         version: '1',
       }),
-      authStatus: async (_inst: unknown, options?: { env?: Record<string, string | null> }) => {
-        if (Object.values(options?.env ?? {}).some((v) => v?.includes('acct_extra') === true)) {
-          extraProbeStarted = true;
-          await new Promise<void>((resolve) => {
-            releaseExtraAuth = resolve;
-          });
-          return { kind: 'logged_in', account: { email: 'extra@example.com' } };
-        }
-        return { kind: 'logged_in', account: { email: 'agy@example.com' } };
+      authStatus: async () => ({ kind: 'logged_in', account: { email: 'cursor@example.com' } }),
+    } as never;
+    const slowPeerRuntime = {
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: 'codebuddy',
+        version: '1',
+      }),
+      authStatus: async () => {
+        peerProbeStarted = true;
+        await new Promise<void>((resolve) => {
+          releaseSlowPeer = resolve;
+        });
+        return { kind: 'logged_out' };
       },
     } as never;
-    const home = tempDir();
-    mkdirSync(join(home, 'accounts'), { recursive: true });
-    writeFileSync(
-      join(home, 'accounts', 'state.json'),
-      JSON.stringify({
-        version: 1,
-        vendors: {
-          antigravity: {
-            activeAccountId: 'acct_extra',
-            order: ['acct_extra'],
-            accounts: {
-              acct_extra: { id: 'acct_extra', label: 'extra@example.com', paused: false },
-            },
-          },
-        },
-      }),
-    );
-    mkdirSync(join(home, 'accounts', 'antigravity', 'acct_extra', '.gemini'), {
-      recursive: true,
-    });
     const mgr = new RunnerAccountsManager({
-      home,
+      home: tempDir(),
       hostHome: tempDir(),
       runtimes: Object.fromEntries(
-        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'antigravity' ? runtime : NOT_INSTALLED]),
+        RUNNER_ACCOUNT_VENDORS.map((v) => [
+          v,
+          v === 'cursor' ? cursorRuntime : v === 'codebuddy' ? slowPeerRuntime : NOT_INSTALLED,
+        ]),
       ) as never,
     });
 
     const pendingSnap = mgr.snapshot();
-    await vi.waitFor(() => expect(extraProbeStarted).toBe(true));
-    const importedId = await mgr.importHostLogin('antigravity');
+    await vi.waitFor(() => expect(peerProbeStarted).toBe(true));
+    const importedId = await mgr.importHostLogin('cursor');
     expect(importedId).not.toBeNull();
 
-    releaseExtraAuth();
-    const snap = await pendingSnap;
-    expect(snap.antigravity?.detected).toBeUndefined();
-    expect(mgr.cachedSnapshot().antigravity?.detected).toBeUndefined();
+    releaseSlowPeer();
+    await pendingSnap;
+    expect(mgr.cachedSnapshot().cursor?.detected).toBeUndefined();
   });
 });

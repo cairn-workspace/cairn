@@ -1,4 +1,3 @@
-import { GIT_SHA40_RE } from '@cairn/shared';
 import type { FetchLike } from '../fetch-type.js';
 import { conditionalGet, FETCH_TIMEOUT_MS, optString } from './client.js';
 
@@ -17,10 +16,6 @@ export async function githubPullState(
 ): Promise<GithubPullState | null> {
   const page = await githubPull(fetchImpl, token, owner, repo, prNumber, { timeoutMs });
   return page?.pull ? { state: page.pull.state, merged: page.pull.merged } : null;
-}
-
-export function isFullSha(value: string): boolean {
-  return GIT_SHA40_RE.test(value);
 }
 
 export interface GithubPull extends GithubPullState {

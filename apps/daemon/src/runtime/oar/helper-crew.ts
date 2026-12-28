@@ -98,6 +98,7 @@ export class HelperCrewManager {
     if (options.helperOptions !== undefined) this.staticOptions = options.helperOptions;
     if (options.listOptions !== undefined) this.listOptionsCallback = options.listOptions;
 
+    const helperMcpCleanups: Array<() => Promise<void> | void> = [];
     const subagents: HelperSubagents = options.createSubagents
       ? options.createSubagents()
       : createSubagents({
@@ -107,6 +108,10 @@ export class HelperCrewManager {
           runtimes: wrapRuntimesForReadOnlyHelpers(
             options.subagentsOptions?.runtimes ?? createOarHarnessRegistry(),
             options.envForRuntime,
+            this.depth < this.maxDepth ? options.helperMcp : undefined,
+            (cleanup) => {
+              helperMcpCleanups.push(cleanup);
+            },
           ),
         });
 
@@ -164,6 +169,7 @@ export class HelperCrewManager {
       ...(onReportCallback !== undefined ? { onReportCallback } : {}),
       ...(options.onError !== undefined ? { onErrorCallback: options.onError } : {}),
       helpers,
+      helperMcpCleanups,
       agentIdToHelperId: new Map<string, string>(),
       earlyReports: new Map<string, HelperSubagentReport[]>(),
       reportWaiters,

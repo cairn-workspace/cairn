@@ -53,7 +53,7 @@ export interface WindowKeyDeps {
 
 export interface ClipboardReader {
   readText?: () => Promise<string | null | undefined>;
-  readImage?: () => Promise<{ uri?: string; data?: Uint8Array; mime?: string } | string | null | undefined>;
+  readImage?: () => Promise<{ url?: string; uri?: string; data?: Uint8Array; mime?: string } | string | null | undefined>;
 }
 
 const targets = new Map<string, WindowShortcutTarget>();
@@ -210,14 +210,25 @@ export async function pasteClipboardToTarget(
     try {
       const img = await reader.readImage();
       if (img) {
-        const parsed =
-          typeof img === "string"
-            ? decodeDataUri(img)
-            : img.data
-              ? { mime: img.mime ?? "image/png", data: img.data }
-              : img.uri
-                ? decodeDataUri(img.uri)
-                : null;
+        let parsed: { mime: string; data: Uint8Array } | null = null;
+        if (typeof img === "string") {
+          parsed = decodeDataUri(img);
+        } else if (img.data) {
+          parsed = { mime: img.mime ?? "image/png", data: img.data };
+        } else {
+          const ref = img.url ?? img.uri;
+          if (ref) {
+            parsed = decodeDataUri(ref);
+            if (!parsed && typeof fetch === "function") {
+              const res = await fetch(ref);
+              if (res.ok) {
+                const buf = new Uint8Array(await res.arrayBuffer());
+                const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || img.mime || "image/png";
+                parsed = { mime, data: buf };
+              }
+            }
+          }
+        }
         if (parsed && parsed.data.byteLength > 0) {
           const ext = parsed.mime.split("/")[1] ?? "png";
           await target.pasteFiles({

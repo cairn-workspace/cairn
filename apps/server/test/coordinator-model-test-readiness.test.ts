@@ -128,7 +128,7 @@ rl.on('line', async (raw) => {
   if (msg.method === 'session/prompt') {
     const sid = msg.params?.sessionId;
     const asked = JSON.stringify(msg.params?.prompt ?? '');
-    const cairn = (sessions.get(sid) ?? []).find((server) => server.name === 'cairn');
+    const cairn = (sessions.get(sid) ?? []).find((server) => server.name === 'cairn' || server.name.startsWith('cairn-'));
     if (asked.includes('任务') && cairn !== undefined) {
       const listed = await cairn.call('list_tasks', {});
       const text = (listed?.content ?? []).map((block) => block.text ?? '').join('').slice(0, 80);

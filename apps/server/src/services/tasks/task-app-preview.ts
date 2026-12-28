@@ -33,25 +33,6 @@ export interface RemoteTaskAppProxyRequest {
 
 export type RemoteTaskAppProxy = (req: RemoteTaskAppProxyRequest) => Promise<Response>;
 
-export type TaskAppPreviewTarget =
-  | {
-      mode: 'local';
-      todoId: string;
-      machineId: string;
-      startedAt: number | null;
-      port: number;
-      url: string;
-      proxyPath: string;
-    }
-  | {
-      mode: 'proxy';
-      todoId: string;
-      machineId: string;
-      startedAt: number | null;
-      port: number;
-      proxyPath: string;
-    };
-
 export interface TaskAppPreviewDeps {
   db: Db;
   proxyRemoteTaskApp?: RemoteTaskAppProxy | undefined;
@@ -99,34 +80,6 @@ function validatePreviewContext(db: Db, teamId: string, todoId: string): Validat
     app: { ...app, port: app.port },
     machineKind,
     proxyPath: `/api/todos/${encodeURIComponent(todoId)}/app/preview/`,
-  };
-}
-
-export function resolveTaskAppPreviewTarget(
-  deps: Pick<TaskAppPreviewDeps, 'db'>,
-  input: { teamId: string; todoId: string; viewerMachineId?: string | undefined },
-): TaskAppPreviewTarget {
-  const validated = validatePreviewContext(deps.db, input.teamId, input.todoId);
-  const sameMachine =
-    input.viewerMachineId !== undefined && input.viewerMachineId === validated.app.machineId;
-  if (sameMachine) {
-    return {
-      mode: 'local',
-      todoId: validated.todoId,
-      machineId: validated.app.machineId,
-      startedAt: validated.app.startedAt,
-      port: validated.app.port,
-      url: `http://127.0.0.1:${validated.app.port}/`,
-      proxyPath: validated.proxyPath,
-    };
-  }
-  return {
-    mode: 'proxy',
-    todoId: validated.todoId,
-    machineId: validated.app.machineId,
-    startedAt: validated.app.startedAt,
-    port: validated.app.port,
-    proxyPath: validated.proxyPath,
   };
 }
 

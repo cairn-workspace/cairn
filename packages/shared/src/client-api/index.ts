@@ -22,6 +22,8 @@ export {
   type AgentToolSettingsEnvelope,
   accountLimitResetPath,
   accountLoginsRefreshPath,
+  accountQuotaEnsureFreshPath,
+  accountRoutingModePath,
   appendQuery,
   attachmentPath,
   buildOutgoingMessageBody,
@@ -32,6 +34,7 @@ export {
   type CairnOpInput,
   type CairnParamSpec,
   type CairnRequestContext,
+  chiefCompactionSummaryPath,
   conversationStreamPath,
   DEFAULT_AGENT_TOOL_GROUPS,
   defaultClientMessageId,
@@ -41,5 +44,6 @@ export {
   type OutgoingMessageInput,
   oarApprovalPath,
   oarRecordPath,
+  providerBatchImportPath,
   tracingPath,
 } from './types.js';

@@ -6285,6 +6285,40 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountIds": {
+          "items": {
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 64,
+          "type": "array",
+        },
+        "trigger": {
+          "enum": [
+            "panel_open",
+            "workbench_visible",
+            "tray_open",
+            "manual_refresh",
+          ],
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.ensure_quota_fresh",
+          "type": "string",
+        },
+        "vendor": {
+          "const": "antigravity",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "transferId": {
           "pattern": "^[A-Za-z0-9_-]{16,64}$",
           "type": "string",
@@ -9861,6 +9895,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           ],
           "type": "string",
         },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
@@ -9939,6 +9984,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "const": "cron",
           "type": "string",
         },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
@@ -10015,6 +10071,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "kind": {
           "const": "event",
           "type": "string",
+        },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
@@ -10331,6 +10398,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "kind": {
           "const": "webhook",
           "type": "string",
+        },
+        "machineId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
@@ -16377,6 +16455,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/account-logins/refresh",
   },
   {
+    "method": "POST",
+    "note": "owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })",
+    "path": "/api/teams/{id}/accounts/quota/ensure-fresh",
+  },
+  {
     "method": "GET",
     "note": "owner-only syncs of a signed-in account to other runners, with per-runner state",
     "path": "/api/teams/{id}/account-syncs",
@@ -16705,10 +16788,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
-    "path": "/api/projects/{id}/builds",
-  },
-  {
-    "method": "GET",
     "path": "/api/todos",
     "query": [
       "teamId",
@@ -16725,11 +16804,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   {
     "method": "GET",
     "path": "/api/todos/{id}",
-  },
-  {
-    "method": "POST",
-    "note": "body {machineId}; runs a waiting task on that Runner this time; 409 once claimed, after a session, for a local-path project or when the Runner fails a hard gate",
-    "path": "/api/todos/{id}/runner",
   },
   {
     "method": "POST",
@@ -16796,16 +16870,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/design/versions/{versionId}/page",
   },
   {
-    "method": "GET",
-    "note": "docx, pptx, xlsx text sections (borrowed from Open Design)",
-    "path": "/api/attachments/{id}/document-preview",
-  },
-  {
-    "method": "GET",
-    "note": "JPEG of the first screen of a ready deliverable page, captured once by the desktop app; 404 without it",
-    "path": "/api/attachments/{id}/thumbnail",
-  },
-  {
     "method": "POST",
     "note": "sets project.archivedAt",
     "path": "/api/projects/{id}/archive",
@@ -16834,11 +16898,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "PUT",
     "note": "设定团队流连接订阅的会话集合，见 protocol/sse.ts",
     "path": "/api/streams/{connectionId}/conversations",
-  },
-  {
-    "method": "GET",
-    "note": "plan.md unified diff（02 §4.2/r5 §4）",
-    "path": "/api/documents/{id}/diff",
   },
   {
     "method": "GET",
@@ -27072,6 +27131,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
       ],
     },
     "lastTriggerKey": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
+    "machineId": {
       "type": [
         "string",
         "null",

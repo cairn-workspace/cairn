@@ -3,7 +3,14 @@ import { pathToFileURL } from 'node:url';
 
 export const ISSUE_FIELDS_MARKER = '<!-- issue-fields-gate -->';
 
+export function isUserFeedbackIssue(issue) {
+  return (issue.labels ?? []).some(
+    (label) => (typeof label === 'string' ? label : label?.name) === 'user-feedback',
+  );
+}
+
 export function missingIssueFields(issue) {
+  if (isUserFeedbackIssue(issue)) return [];
   const missing = [];
   if (!issue.type?.name) missing.push('type (Bug, Feature or Task)');
   const priority = (issue.issue_field_values ?? []).find(

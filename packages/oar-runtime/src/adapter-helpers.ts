@@ -71,6 +71,7 @@ export interface OarWorkerHostToolsLive {
   readonly isClosed: () => boolean;
   readonly onSessionClosed: () => void;
   readonly onDispose?: (cleanup: () => Promise<void> | void) => void;
+  readonly getStdioMcpTools?: () => readonly HostToolDefinition[];
 }
 
 export interface OarWorkerHostToolsBridgeOptions {

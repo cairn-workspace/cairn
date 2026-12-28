@@ -1,6 +1,7 @@
 import { AGENT_SETTINGS_API_OPS } from './ops-agent-settings.js';
 import { ARTIFACT_NOTE_API_OPS } from './ops-artifacts.js';
 import { CONVERSATION_API_OPS } from './ops-conversations.js';
+import { FEEDBACK_API_OPS } from './ops-feedback.js';
 import { MEMORY_API_OPS } from './ops-memories.js';
 import { META_AND_WORKSPACE_API_OPS } from './ops-meta.js';
 import { SKILLS_API_OPS } from './ops-skills.js';
@@ -25,6 +26,7 @@ export const CAIRN_API_OPS: readonly CairnApiOpDef[] = [
   ...MEMORY_API_OPS,
   ...SKILLS_API_OPS,
   ...AGENT_SETTINGS_API_OPS,
+  ...FEEDBACK_API_OPS,
 ];
 
 export const CAIRN_API_OP_BY_ID: ReadonlyMap<string, CairnApiOpDef> = new Map(

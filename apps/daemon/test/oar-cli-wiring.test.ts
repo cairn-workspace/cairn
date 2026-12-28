@@ -199,6 +199,7 @@ describe('daemon CLI OAR worker wiring', () => {
     expect(worker.runSession).toBe(runOarWorkerSession);
     expect(worker.adapter.hostToolsBridge).toEqual({
       directory: join(home, 'oar', 'host-tools'),
+      serverName: 'cairn-worker',
       tools,
       runnerCommand: '/opt/cairn/cairn-runner',
       runnerArgs: ['mcp-bridge'],

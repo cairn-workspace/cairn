@@ -4,7 +4,11 @@ import {
   isModelUnavailable,
   pickFallbackAvailableModel,
   projectsWithModelOverride,
+  formatRoleTagsInput,
+  parseRoleTagsInput,
+  splitVisibleFavoriteTags,
   toggleFavoriteModelList,
+  updateFavoriteModelMeta,
 } from "../src/lib/model-settings";
 
 test("toggles favorite model on and off while preserving existing favorites", () => {
@@ -128,4 +132,112 @@ test("detects unavailable or deprecated models and picks best runnable fallback"
     { provider: "anthropic", modelId: "claude-legacy" },
   );
   expect(sameProviderFallback?.modelId).toBe("claude-sonnet-4-6");
+});
+
+test("toggling another favorite preserves existing models roleNote, tags, and serviceTier", () => {
+  const initial = [
+    {
+      provider: "anthropic",
+      modelId: "claude-opus-4-6",
+      thinkingLevel: "high",
+      serviceTier: "fast",
+      roleNote: "Complex architecture & planning",
+      tags: ["planning", "coding"],
+    },
+  ];
+
+  const added = toggleFavoriteModelList(initial, {
+    provider: "openai",
+    modelId: "gpt-5.4",
+    thinkingLevel: null,
+  });
+  expect(added).toEqual([
+    {
+      provider: "anthropic",
+      modelId: "claude-opus-4-6",
+      thinkingLevel: "high",
+      serviceTier: "fast",
+      roleNote: "Complex architecture & planning",
+      tags: ["planning", "coding"],
+    },
+    { provider: "openai", modelId: "gpt-5.4", thinkingLevel: null },
+  ]);
+
+  const removed = toggleFavoriteModelList(added, {
+    provider: "openai",
+    modelId: "gpt-5.4",
+  });
+  expect(removed).toEqual([
+    {
+      provider: "anthropic",
+      modelId: "claude-opus-4-6",
+      thinkingLevel: "high",
+      serviceTier: "fast",
+      roleNote: "Complex architecture & planning",
+      tags: ["planning", "coding"],
+    },
+  ]);
+});
+
+test("updates favorite model roleNote and tags and parses tag inputs cleanly", () => {
+  const initial = [
+    {
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      thinkingLevel: "medium",
+      roleNote: "Initial note",
+      tags: ["coding"],
+    },
+    {
+      provider: "openai",
+      modelId: "gpt-5.4",
+      thinkingLevel: null,
+      roleNote: "Keep untouched",
+      tags: ["fast"],
+    },
+  ];
+
+  const updated = updateFavoriteModelMeta(
+    initial,
+    { provider: "anthropic", modelId: "claude-sonnet-4-6" },
+    { roleNote: "  Deep review & debugging  ", tags: parseRoleTagsInput("review, Coding，REVIEW; fast") },
+  );
+  expect(updated).toEqual([
+    {
+      provider: "anthropic",
+      modelId: "claude-sonnet-4-6",
+      thinkingLevel: "medium",
+      roleNote: "Deep review & debugging",
+      tags: ["review", "Coding", "fast"],
+    },
+    {
+      provider: "openai",
+      modelId: "gpt-5.4",
+      thinkingLevel: null,
+      roleNote: "Keep untouched",
+      tags: ["fast"],
+    },
+  ]);
+  expect(formatRoleTagsInput(updated[0]?.tags)).toBe("review, Coding, fast");
+
+  const cleared = updateFavoriteModelMeta(
+    updated,
+    { provider: "anthropic", modelId: "claude-sonnet-4-6" },
+    { roleNote: "   ", tags: [] },
+  );
+  expect(cleared[0]).toEqual({
+    provider: "anthropic",
+    modelId: "claude-sonnet-4-6",
+    thinkingLevel: "medium",
+  });
+});
+
+test("splitVisibleFavoriteTags caps inline chips at 2 and reports overflow count", () => {
+  expect(splitVisibleFavoriteTags(undefined)).toEqual({ visible: [], overflowCount: 0 });
+  expect(splitVisibleFavoriteTags(["planning"])).toEqual({ visible: ["planning"], overflowCount: 0 });
+  expect(splitVisibleFavoriteTags(["planning", "coding"])).toEqual({ visible: ["planning", "coding"], overflowCount: 0 });
+  expect(splitVisibleFavoriteTags(["planning", "coding", "fast", "review"])).toEqual({
+    visible: ["planning", "coding"],
+    overflowCount: 2,
+  });
 });

@@ -115,7 +115,7 @@ export function engineBrand(runtime: string | null | undefined): BrandRef {
   if (agent?.endsWith("-acp")) return { kind: "harness", key: agent.slice(0, -4) };
   if (norm === "claude" || norm === "claude-code" || norm === "claude code") return { kind: "mark", key: "claude" };
   if (norm === "devin") return { kind: "mark", key: "devin" };
-  if (norm === "antigravity") return { kind: "mark", key: "antigravity" };
+  if (norm === "antigravity" || norm === "antigravity-acp") return { kind: "mark", key: "antigravity" };
   if (norm === "gemini") return { kind: "mark", key: "gemini" };
   if (norm === "codex") return { kind: "mark", key: "openai" };
   if (norm === "pi" || norm === "cairn") return { kind: "mark", key: "pi" };

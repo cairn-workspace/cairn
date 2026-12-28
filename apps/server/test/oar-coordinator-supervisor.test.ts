@@ -2525,7 +2525,7 @@ describe('OAR Coordinator Supervisor', () => {
     const fake = createFakeOarRuntime({
       onOpen: (options) => {
         lockFilePath = options.env?.CAIRN_TURN_LOCK_FILE ?? undefined;
-        const cairnMcp = options.mcpServers?.find((srv) => srv.name === 'cairn');
+        const cairnMcp = options.mcpServers?.find((srv) => srv.name === 'cairn-coordinator');
         const args = cairnMcp && 'args' in cairnMcp ? (cairnMcp.args ?? []) : [];
         const socketFlagIdx = args.indexOf('--socket');
         bridgeSocketPath = socketFlagIdx >= 0 ? args[socketFlagIdx + 1] : undefined;

@@ -33,3 +33,20 @@ test("Kiro CLI resolves to its official mark and display name for ACP and bare k
   expect(providerName("acp:kiro")).toBe("Kiro CLI");
   expect(providerName("kiro")).toBe("Kiro CLI");
 });
+
+test("vendor display names format Google, DeepSeek, Moonshot, and Qwen instead of raw keys", () => {
+  expect(providerName("google")).toBe("Google");
+  expect(providerName("gemini")).toBe("Google");
+  expect(providerName("deepseek")).toBe("DeepSeek");
+  expect(providerName("moonshot")).toBe("Moonshot");
+  expect(providerName("qwen")).toBe("Qwen");
+  expect(providerName("opencode-go")).toBe("OpenCode Go");
+  expect(providerName("opencode")).toBe("OpenCode");
+});
+
+test("every outside usage tool in the Tools tab resolves to a real brand mark", () => {
+  expect(engineBrand("antigravity-acp")).toEqual({ kind: "mark", key: "antigravity" });
+  for (const tool of ["claude", "codex", "opencode", "antigravity", "antigravity-acp", "devin", "codebuddy", "grok"]) {
+    expect(hasEngineMark(tool)).toBe(true);
+  }
+});

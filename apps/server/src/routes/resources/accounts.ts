@@ -1,4 +1,5 @@
 import {
+  accountRoutingModeSchema,
   machineAccountLimitResetRequestSchema,
   patchAccountSyncBodySchema,
   retryAccountSyncBodySchema,
@@ -29,6 +30,7 @@ import {
   refreshRunnerLogins,
   reorderMachineVendorAccounts,
   setMachineVendorActiveAccount,
+  setMachineVendorRoutingMode,
 } from '../../services/machines/machine-accounts.js';
 import {
   cancelAccountSyncAuthorization,
@@ -205,6 +207,24 @@ export function createAccountResourceRoutes(ctx: AppContext) {
           machineId: c.req.param('mid'),
           vendor,
           accountId: body.accountId.trim(),
+        }),
+      );
+    })
+
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/routing-mode', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { routingMode?: unknown } | undefined;
+      const parsed = accountRoutingModeSchema.safeParse(body?.routingMode);
+      if (!parsed.success) {
+        throw new HttpError(400, 'routingMode must be balanced, order, or manual');
+      }
+      return c.json(
+        await setMachineVendorRoutingMode(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          routingMode: parsed.data,
         }),
       );
     })

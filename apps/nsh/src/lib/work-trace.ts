@@ -4,6 +4,10 @@ import {
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
 } from "../../../../packages/shared/src/records/stream";
+import {
+  WORKSPACE_CHECKOUT_STREAM_TYPE,
+  workspaceCheckoutOfStreamPayload,
+} from "../../../../packages/shared/src/records/stream-workspace-checkout";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
@@ -11,7 +15,7 @@ import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";
@@ -395,7 +399,7 @@ export function calledTool(
       const innerName = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
       const server = str(wrapped.ServerName, wrapped.serverName, wrapped.server_name) || undefined;
       if (!innerName) return { name: currentName, arguments: currentArgs };
-      if (server?.toLowerCase() === "cairn") {
+      if (isCairnMcpServerName(server)) {
         currentName = innerName;
         currentArgs = decode(wrapped.Arguments ?? wrapped.arguments);
         continue;
@@ -575,6 +579,18 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   for (const rec of records) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
+      const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
+      if (checkout?.status === "failed") {
+        out.push({
+          key: `${rec.sessionId}-${rec.runEpoch}-${rec.globalSeq}`,
+          at: rec.at,
+          kind: "error",
+          text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
+        });
+      }
+      continue;
+    }
     const p = obj(rec.payload),
       at = rec.at,
       key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
@@ -804,7 +820,13 @@ export function placeCoordinatorWork(
       if (step) spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
       continue;
     }
-    if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    if (
+      rec.kind !== "tool" ||
+      housekeeping ||
+      p.type === GIT_RECEIPT_STREAM_TYPE ||
+      p.type === WORKSPACE_CHECKOUT_STREAM_TYPE
+    )
+      continue;
     const added: WorkStep[] = [];
     const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
     if (added.length > 0) open.push(step);

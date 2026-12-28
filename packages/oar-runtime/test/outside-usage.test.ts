@@ -1,11 +1,42 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { zstdCompressSync } from 'node:zlib';
+import type { OutsideUsageRow } from '@cairn/shared';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanOutsideUsage, usageProjectName } from '../src/usage/outside-usage.js';
 
 const AT = new Date(2026, 11, 19, 12).getTime();
+
+const stripSessionMeta = (rows: OutsideUsageRow[]): OutsideUsageRow[] => {
+  const folded = new Map<string, OutsideUsageRow>();
+  for (const { originKey: _o, hours: _h, ...rest } of rows) {
+    const key = JSON.stringify([rest.tool, rest.provider, rest.date, rest.model, rest.project]);
+    const acc = folded.get(key);
+    if (acc === undefined) {
+      folded.set(key, { ...rest });
+      continue;
+    }
+    acc.input += rest.input;
+    acc.output += rest.output;
+    acc.cacheRead += rest.cacheRead;
+    acc.cacheWrite += rest.cacheWrite;
+    for (const field of ['costUsd', 'thinking', 'cacheWrite5m', 'cacheWrite1h'] as const) {
+      const v = rest[field];
+      if (v !== undefined) acc[field] = (acc[field] ?? 0) + v;
+    }
+  }
+  return [...folded.values()];
+};
 const ISO = new Date(AT).toISOString();
 let home: string;
 beforeEach(() => {
@@ -20,6 +51,34 @@ function put(path: string, lines: unknown[]): void {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n'));
 }
+
+function putZst(path: string, lines: unknown[]): void {
+  const file = join(home, path);
+  mkdirSync(dirname(file), { recursive: true });
+  const body = Buffer.from(lines.map((line) => JSON.stringify(line)).join('\n'), 'utf8');
+  writeFileSync(file, zstdCompressSync(body));
+}
+
+const codexRecord = (
+  responseId: string,
+  input: number,
+  cached: number,
+  output: number,
+  model?: string,
+  timestamp = ISO,
+) => ({
+  timestamp,
+  type: 'token_usage_record',
+  payload: {
+    response_id: responseId,
+    ...(model !== undefined ? { model } : {}),
+    usage: {
+      input_tokens: input,
+      cached_input_tokens: cached,
+      output_tokens: output,
+    },
+  },
+});
 
 const claude = (id: string, output: number, cwd: string, timestamp = ISO) => ({
   cwd: join(home, cwd),
@@ -73,9 +132,10 @@ test('each Claude reply counts once across copied logs, and runs Cairn started a
   put('.claude/projects/p/copy.jsonl', [claude('m1', 20, 'code/app')]);
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'claude',
+      provider: 'claude',
       date: '2026-12-19',
       model: 'claude-opus-5-5',
       project: 'app',
@@ -130,9 +190,10 @@ test('Antigravity replies are read from their records and dated by the step they
   db.close();
   const { rows, failed } = await scan();
   expect(failed).toEqual([]);
-  expect(rows).toEqual([
+  expect(stripSessionMeta(rows)).toEqual([
     {
       tool: 'antigravity',
+      provider: 'antigravity',
       date: '2026-12-19',
       model: 'gemini-4-neon',
       project: 'app',
@@ -175,4 +236,441 @@ test('a folder inside a repository or its linked checkout is named after the rep
   expect(usageProjectName(join(home, 'code/site/apps/web'), home)).toBe('site');
   expect(usageProjectName(join(home, 'trees/fix-header/src'), home)).toBe('site');
   expect(usageProjectName('', home)).toBe('');
+});
+
+test('Claude keeps the fullest snapshot per message id even when a smaller snapshot is read later across files', async () => {
+  put('.claude/projects/p/a-main.jsonl', [
+    claude('m-cross', 1829, 'code/app', new Date(AT + 5_000).toISOString()),
+    claude('m-tie', 40, 'code/app', new Date(AT + 1_000).toISOString()),
+  ]);
+  put('.claude/projects/p/subagents/z-early.jsonl', [
+    claude('m-cross', 2, 'code/app', new Date(AT + 1_000).toISOString()),
+    claude('m-tie', 40, 'code/app', new Date(AT + 10_000).toISOString()),
+  ]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(stripSessionMeta(rows)).toEqual([
+    {
+      tool: 'claude',
+      provider: 'claude',
+      date: '2026-12-19',
+      model: 'claude-opus-5-5',
+      project: 'app',
+      input: 20,
+      output: 1869,
+      cacheRead: 14,
+      cacheWrite: 6,
+    },
+  ]);
+});
+
+test('Codex decompresses .jsonl.zst rollouts in sessions and archived_sessions with token_count fallback', async () => {
+  putZst('.codex/sessions/2026/rollout-a.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codex(200, 180, 100, 20),
+  ]);
+  putZst('.codex/archived_sessions/2026/rollout-b.jsonl.zst', [
+    { type: 'turn_context', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codex(350, 120, 20, 30),
+  ]);
+  putZst('.codex/sessions/2026/rollout-empty.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+  ]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(stripSessionMeta(rows)).toEqual([
+    {
+      tool: 'codex',
+      provider: 'codex',
+      date: '2026-12-19',
+      model: 'gpt-6.3-astra',
+      project: 'app',
+      input: 180,
+      output: 50,
+      cacheRead: 120,
+      cacheWrite: 0,
+    },
+  ]);
+});
+
+test('Codex picks token_usage_record over coexisting token_count and dedupes response_id across files', async () => {
+  putZst('.codex/sessions/2026/both.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codexRecord('resp-1', 500, 300, 80, 'gpt-6.3-astra'),
+    codex(580, 500, 300, 80),
+    codexRecord('resp-2', 200, 50, 25),
+    codex(805, 200, 50, 25),
+  ]);
+  putZst('.codex/archived_sessions/2026/both-copy.jsonl.zst', [
+    { type: 'session_meta', payload: { cwd: join(home, 'code/app'), model: 'gpt-6.3-astra' } },
+    codexRecord('resp-1', 500, 300, 10, 'gpt-6.3-astra'),
+    codex(510, 500, 300, 10),
+  ]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(stripSessionMeta(rows)).toEqual([
+    {
+      tool: 'codex',
+      provider: 'codex',
+      date: '2026-12-19',
+      model: 'gpt-6.3-astra',
+      project: 'app',
+      input: 350,
+      output: 105,
+      cacheRead: 350,
+      cacheWrite: 0,
+    },
+  ]);
+});
+
+test('OpenCode records data.model.providerID, skips zero-token auth-error rows, and falls back to opencode', async () => {
+  const dir = join(home, '.local/share/opencode');
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, 'opencode.db'));
+  db.exec(`CREATE TABLE session_v2 (id text, directory text);
+    CREATE TABLE session_message (id text, session_id text, time_created integer, data text);`);
+  const folder = join(home, 'code/app');
+  db.prepare('INSERT INTO session_v2 VALUES (?, ?)').run('s1', folder);
+  const insert = db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?)');
+  insert.run(
+    'm1',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'deepseek-v4.1-flash', providerID: 'opencode-go' },
+      tokens: { input: 400, output: 100, reasoning: 20, cache: { read: 50, write: 10 } },
+    }),
+  );
+  insert.run(
+    'm2',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'deepseek-v4.1-flash', providerID: 'opencode' },
+      tokens: { input: 200, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
+    }),
+  );
+  insert.run(
+    'm3',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'hungerg-free', providerID: 'opencode' },
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }),
+  );
+  insert.run(
+    'm4',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'deepseek-v4-pro' },
+      tokens: { input: 30, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+    }),
+  );
+  db.close();
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(stripSessionMeta(rows)).toEqual([
+    {
+      tool: 'opencode',
+      provider: 'opencode-go',
+      date: '2026-12-19',
+      model: 'deepseek-v4.1-flash',
+      project: 'app',
+      input: 400,
+      output: 120,
+      cacheRead: 50,
+      cacheWrite: 10,
+      thinking: 20,
+    },
+    {
+      tool: 'opencode',
+      provider: 'opencode',
+      date: '2026-12-19',
+      model: 'deepseek-v4.1-flash',
+      project: 'app',
+      input: 200,
+      output: 50,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+    {
+      tool: 'opencode',
+      provider: 'opencode',
+      date: '2026-12-19',
+      model: 'deepseek-v4-pro',
+      project: 'app',
+      input: 30,
+      output: 10,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+  ]);
+});
+
+function age(path: string): void {
+  const file = join(home, path);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(file, old, old);
+}
+
+function restoreMtime(path: string, atime: Date, mtime: Date): void {
+  utimesSync(join(home, path), atime, mtime);
+}
+
+async function scanCached(cachePath: string, since = AT - 86_400_000) {
+  const failed: string[] = [];
+  const rows = await scanOutsideUsage(
+    { userHome: home, cairnDirs: [join(home, 'custom-home')], since, cachePath },
+    (tool) => failed.push(tool),
+  );
+  return { rows, failed };
+}
+
+const summed = (rows: Awaited<ReturnType<typeof scanCached>>['rows']) =>
+  rows.reduce(
+    (total, row) => ({
+      input: total.input + row.input,
+      output: total.output + row.output,
+      cacheRead: total.cacheRead + row.cacheRead,
+      cacheWrite: total.cacheWrite + row.cacheWrite,
+    }),
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  );
+
+test('a persistent cache resumes appended Claude logs, waits for a half-written line, and never double counts', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  put('.claude/projects/p/a.jsonl', [claude('m1', 5, 'code/app')]);
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), '\n');
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(5);
+
+  const second = JSON.stringify(claude('m2', 7, 'code/app'));
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), second);
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(12);
+
+  appendFileSync(
+    join(home, '.claude/projects/p/a.jsonl'),
+    `\n${JSON.stringify(claude('m3', 9, 'code/app'))}\n`,
+  );
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows)).toEqual({
+    input: 30,
+    output: 21,
+    cacheRead: 21,
+    cacheWrite: 9,
+  });
+
+  const fourth = JSON.stringify(claude('m4', 11, 'code/app'));
+  const halfway = Math.floor(fourth.length / 2);
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), fourth.slice(0, halfway));
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(21);
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), `${fourth.slice(halfway)}\n`);
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(32);
+});
+
+test('an unchanged cleared log is skipped, while a same-size rewrite resets through the guard hash and a truncation resets by size', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const path = '.claude/projects/p/a.jsonl';
+  put(path, [claude('m1', 5, 'code/app')]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(5);
+
+  const before = statSync(join(home, path));
+  writeFileSync(join(home, path), Buffer.alloc(before.size, 0x20));
+  restoreMtime(path, before.atime, before.mtime);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(5);
+
+  put(path, [claude('m2', 8, 'code/app')]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(8);
+
+  put(path, [claude('m3', 3, 'code/app')]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(3);
+});
+
+test('the cache continues Codex cumulative token counts across appends and swaps to records once a usage record appears', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const path = '.codex/sessions/s.jsonl';
+  put(path, [{ ...codex(100, 60, 40, 60), timestamp: ISO }]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows)).toMatchObject({
+    input: 20,
+    output: 60,
+    cacheRead: 40,
+  });
+
+  const second = {
+    ...codex(150, 30, 10, 20),
+    timestamp: new Date(AT + 1_000).toISOString(),
+  };
+  appendFileSync(join(home, path), `${JSON.stringify(second)}\n`);
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows)).toMatchObject({
+    input: 40,
+    output: 80,
+    cacheRead: 50,
+  });
+
+  const duplicate = {
+    ...codex(150, 30, 10, 20),
+    timestamp: new Date(AT + 2_000).toISOString(),
+  };
+  appendFileSync(join(home, path), `${JSON.stringify(duplicate)}\n`);
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(80);
+
+  appendFileSync(
+    join(home, path),
+    `${JSON.stringify(codexRecord('r1', 50, 10, 5, 'gpt-5-codex'))}\n`,
+  );
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows)).toEqual({
+    input: 40,
+    output: 5,
+    cacheRead: 10,
+    cacheWrite: 0,
+  });
+});
+
+test('an unchanged compressed Codex archive is skipped without decompressing it again', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const path = '.codex/archived_sessions/a.jsonl.zst';
+  putZst(path, [codexRecord('r1', 30, 10, 12, 'gpt-5-codex')]);
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(12);
+
+  const before = statSync(join(home, path));
+  writeFileSync(join(home, path), Buffer.alloc(before.size));
+  restoreMtime(path, before.atime, before.mtime);
+  const { rows, failed } = await scanCached(cachePath);
+  expect(failed).toEqual([]);
+  expect(summed(rows).output).toBe(12);
+});
+
+test('Claude cost-state adds per-model cost without double counting tokens, and usage keeps thinking, 5m/1h split and service tier', async () => {
+  const costState = (cost: number) => ({
+    type: 'cost-state',
+    sessionId: 'sess-1',
+    totalCostUSD: cost,
+    startTime: AT - 3600_000,
+    modelUsage: {
+      'claude-opus-5-5': {
+        inputTokens: 10,
+        outputTokens: 50,
+        thinkingTokens: 20,
+        cacheCreationEphemeral5mInputTokens: 30,
+        cacheCreationEphemeral1hInputTokens: 70,
+        costUSD: cost,
+      },
+    },
+  });
+  const raw = claude('m1', 50, 'code/app');
+  const usage: Record<string, unknown> = {
+    ...raw.message.usage,
+    output_tokens_details: { thinking_tokens: 20 },
+    cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 70 },
+    speed: 'fast',
+    service_tier: 'priority',
+  };
+  const msg = { ...raw, sessionId: 'sess-1', message: { ...raw.message, usage } };
+  put('.claude/projects/p/a.jsonl', [costState(1.25), msg, costState(2.5)]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(stripSessionMeta(rows)).toEqual([
+    {
+      tool: 'claude',
+      provider: 'claude',
+      date: '2026-12-19',
+      model: 'claude-opus-5-5',
+      project: 'app',
+      input: 10,
+      output: 50,
+      cacheRead: 7,
+      cacheWrite: 3,
+      costUsd: 2.5,
+      thinking: 20,
+      cacheWrite5m: 30,
+      cacheWrite1h: 70,
+      speed: 'fast',
+      serviceTier: 'priority',
+    },
+  ]);
+});
+
+test('PR5 attribution resolves .herdr worktrees, commondir gitdir, jobs, single-segment dirs and ssh aliases', () => {
+  const name = (p: string) => usageProjectName(p, home);
+  // Deleted worktree under ~/.herdr/worktrees/<repo>/<branch> still folds into the repo.
+  expect(name(join(home, '.herdr/worktrees/cairn/fix-send-no-response/apps/web'))).toBe('cairn');
+  // Worktree nested inside a subdir with no repo should not become "src".
+  expect(name(join(home, 'scratch/src/.claude/worktrees/agent-abcdef123456'))).not.toBe('src');
+  // Claude job directory never uses its hex job id or blank name.
+  expect(name(join(home, '.claude/jobs/6b93ac47'))).toBe('claude-jobs');
+  // Parent directory under home (~/Code) is not blank.
+  expect(name(join(home, 'Code'))).toBe('Code');
+  expect(
+    usageProjectName(
+      join(home, '.claude/worktrees/agent-aac22310-59be-4e8e-8041-71c56da535bf'),
+      home,
+    ),
+  ).toBe('');
+  expect(usageProjectName(join(home, 'evals/eval-cli-work-foo-bar-669e48-BBEwmf'), home)).toBe(
+    'eval-workspaces',
+  );
+  expect(usageProjectName(join(home, 'swarm/swarm-runner-cpu-fix-ae288b19'), home)).toBe(
+    'swarm-tasks',
+  );
+  // gitdir file pointing at a linked worktree gitdir whose commondir points back to main .git
+  mkdirSync(join(home, 'repos/site/.git/worktrees/wt1'), { recursive: true });
+  writeFileSync(join(home, 'repos/site/.git/worktrees/wt1/commondir'), '../..\n');
+  mkdirSync(join(home, 'ext/wt1'), { recursive: true });
+  writeFileSync(
+    join(home, 'ext/wt1/.git'),
+    `gitdir: ${join(home, 'repos/site/.git/worktrees/wt1')}\n`,
+  );
+  expect(name(join(home, 'ext/wt1/src'))).toBe('site');
+  // Linked worktree outside userHome (/tmp style under a temp root) still resolves via .git
+  mkdirSync(join(home, 'outside-tmp/proj/.git'), { recursive: true });
+  expect(usageProjectName(join(home, 'outside-tmp/proj/sub'), home)).toBe('proj');
+  // ssh config Host alias prefix is stripped so remote transcript cwd resolves by path
+  mkdirSync(join(home, '.ssh'), { recursive: true });
+  writeFileSync(join(home, '.ssh/config'), 'Host macmini\n  HostName 127.0.0.1\n');
+  expect(name('dev@macmini:/srv/repos/remote-api/apps/server')).toBe('server');
+  expect(name('macmini:~/code/cairn')).toBe('cairn');
+});
+
+test('PR5 outside rows carry per-session originKey and exact hour buckets', async () => {
+  const s1 = (id: string, out: number, ts: string) => ({
+    ...(claude(id, out, 'code/app', ts) as Record<string, unknown>),
+    sessionId: 'sess-A',
+  });
+  const s2 = (id: string, out: number, ts: string) => ({
+    ...(claude(id, out, 'code/app', ts) as Record<string, unknown>),
+    sessionId: 'sess-B',
+  });
+  put('.claude/projects/p/a.jsonl', [
+    s1('m1', 100, '2026-12-19T03:15:00.000Z'),
+    s1('m2', 50, '2026-12-19T03:45:00.000Z'),
+    s1('m3', 70, '2026-12-19T05:05:00.000Z'),
+  ]);
+  put('.claude/projects/p/b.jsonl', [s2('m9', 200, '2026-12-19T03:20:00.000Z')]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  const keys = new Set(rows.map((r) => r.originKey));
+  expect(keys.size).toBe(2);
+  expect(rows.every((r) => typeof r.originKey === 'string' && r.originKey.length >= 16)).toBe(true);
+  const h1 = String(Date.parse('2026-12-19T03:00:00Z'));
+  const h2 = String(Date.parse('2026-12-19T05:00:00Z'));
+  const rowA = rows.find((r) => r.hours?.[h1]?.output === 150);
+  expect(rowA?.hours?.[h2]?.output).toBe(70);
+  expect(rowA?.hours?.[h1]?.input).toBe(20);
 });

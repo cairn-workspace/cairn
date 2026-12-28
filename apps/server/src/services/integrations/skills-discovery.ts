@@ -487,36 +487,6 @@ export interface DiscoveredSkill extends LocalSkill {
   root: string;
 }
 
-export function discoverAgentSkills(opts: {
-  skillsDir?: string;
-  workspaceDir?: string;
-  sharedRoots?: readonly string[];
-  strict?: boolean;
-}): DiscoveredSkill[] {
-  const roots: { dir: string; origin: SkillOrigin; writable: boolean }[] = [];
-  if (opts.skillsDir) roots.push({ dir: opts.skillsDir, origin: 'cairn', writable: true });
-  if (opts.workspaceDir) {
-    roots.push({
-      dir: join(opts.workspaceDir, WORKSPACE_MARKERS.agentsDir, 'skills'),
-      origin: 'project',
-      writable: false,
-    });
-  }
-  for (const dir of opts.sharedRoots ?? sharedAgentSkillRoots()) {
-    roots.push({ dir, origin: 'shared', writable: false });
-  }
-  const seen = new Set<string>();
-  const out: DiscoveredSkill[] = [];
-  for (const root of roots) {
-    for (const skill of scanSkillsRoot(root.dir, { within: root.dir, strict: opts.strict })) {
-      if (seen.has(skill.id)) continue;
-      seen.add(skill.id);
-      out.push({ ...skill, origin: root.origin, writable: root.writable, root: root.dir });
-    }
-  }
-  return out.sort((a, b) => a.id.localeCompare(b.id));
-}
-
 export function pathsOverlap(a: string, b: string): boolean {
   try {
     const ra = realpathOfNearest(a, { onLoop: 'throw' });

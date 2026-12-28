@@ -83,20 +83,22 @@ describe('an imported copy of the host login', () => {
 
   it('sweeps a leftover dir of an account that is already the system login', async () => {
     const host = hostSignedInAs('ian@example.com');
-    const { home, mgr } = managerWithCopy('ian@example.com', host);
+    const home = makeTempDir('migrate-cairn-home-');
+    const mgr = new RunnerAccountsManager({ home, runtimes: { cursor: host.runtime as never } });
+    mgr.ensureAccount('cursor', 'acct_copy', 'ian@example.com');
     await mgr.startLogin({
       loginId: 'adopt-system-1',
-      vendor: 'claude',
+      vendor: 'cursor',
       accountId: 'acct_copy',
       onEvent: () => {},
     });
-    const leftover = join(home, 'accounts', 'claude', 'acct_copy');
+    const leftover = join(home, 'accounts', 'cursor', 'acct_copy');
     mkdirSync(leftover, { recursive: true });
     writeFileSync(join(leftover, 'late-write'), 'x');
 
     const restarted = new RunnerAccountsManager({
       home,
-      runtimes: { claude: host.runtime as never },
+      runtimes: { cursor: host.runtime as never },
     });
     await restarted.snapshot();
 
@@ -115,12 +117,16 @@ describe('an imported copy of the host login', () => {
 
   it('is switched to the host login by 重新登录 without opening a browser', async () => {
     const host = hostSignedInAs('ian@example.com');
-    const { mgr, dir } = managerWithCopy('ian@example.com', host);
+    const home = makeTempDir('migrate-cairn-home-');
+    const mgr = new RunnerAccountsManager({ home, runtimes: { cursor: host.runtime as never } });
+    mgr.ensureAccount('cursor', 'acct_copy', 'ian@example.com');
+    const dir = join(home, 'accounts', 'cursor', 'acct_copy');
+    writeFileSync(join(dir, 'history.jsonl'), 'copied session history\n');
     const events: Array<{ state: string; accountId?: string }> = [];
 
     await mgr.startLogin({
       loginId: 'relogin-1',
-      vendor: 'claude',
+      vendor: 'cursor',
       accountId: 'acct_copy',
       onEvent: (ev) => {
         events.push(ev as never);
@@ -129,7 +135,7 @@ describe('an imported copy of the host login', () => {
 
     expect(host.calls.login).toBe(0);
     expect(events.map((e) => e.state)).toEqual(['completed']);
-    expect(mgr.resolveLaunchEnv('claude')?.env).toEqual({});
+    expect(mgr.resolveLaunchEnv('cursor')?.env).toEqual({});
     expect(existsSync(dir)).toBe(false);
   });
 });

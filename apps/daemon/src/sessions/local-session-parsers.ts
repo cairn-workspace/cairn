@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 
-export type LocalSessionSource = 'claude' | 'codex' | 'gemini';
+export type LocalSessionSource = 'claude' | 'codex' | 'gemini' | 'opencode' | 'antigravity';
 
 export interface ParsedLocalSession {
   readonly source: LocalSessionSource;
@@ -89,7 +89,7 @@ function parseJsonLines(raw: string): Record<string, unknown>[] {
   return rows;
 }
 
-function buildParsedSession(
+export function buildParsedSession(
   source: LocalSessionSource,
   filePath: string,
   fallbackMtimeMs: number,
@@ -104,7 +104,9 @@ function buildParsedSession(
   const combined = state.turns.join('\n').trim();
   if (combined === '') return null;
   const sessionId =
-    state.sessionId !== '' ? state.sessionId : basename(filePath).replace(/\.(jsonl|json)$/i, '');
+    state.sessionId !== ''
+      ? state.sessionId
+      : basename(filePath).replace(/\.(jsonl\.zst|jsonl|json|db)$/i, '');
   const titleSource =
     state.firstUserText !== '' ? state.firstUserText : (state.turns[0] ?? sessionId);
   const excerptSource =

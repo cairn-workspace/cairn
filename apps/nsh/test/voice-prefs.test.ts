@@ -8,11 +8,10 @@ test("parseVoicePrefs falls back to defaults on invalid input and preserves vali
     engine: "qwen3-asr-0.6b",
     language: "en-US",
     triggerMode: "hold",
-    soundCue: true,
     speaker: "local:matcha-zh-en",
     voices: { system: "tingting", gemini: "Leda" },
   } as const;
-  expect(parseVoicePrefs(JSON.stringify(saved))).toEqual({ ...saved, sounds: true, talkMode: "open" });
+  expect(parseVoicePrefs(JSON.stringify(saved))).toEqual({ ...saved, talkMode: "open" });
   expect(parseVoicePrefs('{"speaker":"openai","voices":{"openai":"coral"}}')).toEqual(DEFAULT_VOICE_PREFS);
-  expect(parseVoicePrefs('{"engine":7,"language":"zh-en","triggerMode":"shake","soundCue":"yes","speaker":"parrot","voices":{"parrot":"x","system":1}}')).toEqual(DEFAULT_VOICE_PREFS);
+  expect(parseVoicePrefs('{"engine":7,"language":"zh-en","triggerMode":"shake","speaker":"parrot","voices":{"parrot":"x","system":1}}')).toEqual(DEFAULT_VOICE_PREFS);
 });

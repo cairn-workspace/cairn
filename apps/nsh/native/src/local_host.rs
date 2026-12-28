@@ -9,10 +9,13 @@ use nsh_core::{JsonValue, prelude::*};
 
 use crate::local_host_reattach::{
     ReattachOutcome, is_pid_alive, read_bundled_client_version, read_runtime_metadata,
-    request_shutdown_if_idle, resolve_app_data_dir, runtime_file_path, try_reattach_or_swap_in,
+    cli_data_dir_override, request_shutdown_if_idle, resolve_app_data_dir, runtime_file_path,
+    try_reattach_or_swap_in,
 };
 #[cfg(unix)]
 use crate::local_host_reattach::terminate_pid;
+#[cfg(windows)]
+use crate::local_host_runtime;
 
 enum SpawnedChild {
     Std(Child),
@@ -426,6 +429,27 @@ fn resolve_node_executable(dir: &Path) -> PathBuf {
     dir.join("node")
 }
 
+#[cfg(windows)]
+fn runtime_folder() -> Option<PathBuf> {
+    let bundled = folder()?;
+    if std::env::var_os(FOLDER_OVERRIDE).is_some() {
+        return Some(bundled);
+    }
+    let version = read_bundled_client_version(&bundled).unwrap_or_else(|| "bundled".to_string());
+    let Some(root) = resolve_app_data_dir().map(|dir| local_host_runtime::runtime_root_dir(&dir)) else {
+        return Some(bundled);
+    };
+    Some(
+        local_host_runtime::prepare_windows_runtime_dir(&bundled, &root, &version)
+            .unwrap_or(bundled),
+    )
+}
+
+#[cfg(not(windows))]
+fn runtime_folder() -> Option<PathBuf> {
+    folder()
+}
+
 fn command_in(dir: &Path) -> Command {
     let node = resolve_node_executable(dir);
     let runner = dir.join("runner").join("dist").join("cli.mjs");
@@ -436,17 +460,25 @@ fn command_in(dir: &Path) -> Command {
         .env("CAIRN_LOCAL_SERVER_ENTRY", dir.join("server").join("dist").join("index.mjs"))
         .env("CAIRN_LOCAL_RUNNER_ENTRY", &runner)
         .env("CAIRN_PARENT_PID", std::process::id().to_string())
-        .env("JITI_FS_CACHE", "false")
+        .env("JITI_FS_CACHE", "false");
+    if std::env::var_os("CAIRN_DESKTOP_DATA_DIR").is_none()
+        && let Some(data_dir) = cli_data_dir_override()
+    {
+        command.env("CAIRN_DESKTOP_DATA_DIR", data_dir);
+    }
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.current_dir(dir);
     #[cfg(windows)]
     detached_without_console(&mut command);
     command
 }
 
 fn launch() -> Result<Running, String> {
-    let dir = folder().ok_or("this build carries no local server")?;
+    let dir = runtime_folder().ok_or("this build carries no local server")?;
     let mut command = command_in(&dir);
     let mut child = spawn_local_host(&mut command)?;
     let pid = child.id();
@@ -509,7 +541,7 @@ fn start() -> Result<LocalHostAddress, String> {
     }
 
     if let Some(app_data_dir) = resolve_app_data_dir() {
-        let dir = folder();
+        let dir = runtime_folder();
         let entry_path = dir.as_ref().map(|d| d.join("runner").join("dist").join("cli.mjs"));
         let client_version = dir.as_ref().and_then(|d| read_bundled_client_version(d));
         if let ReattachOutcome::Attached { pid, address, .. } = try_reattach_or_swap_in(
