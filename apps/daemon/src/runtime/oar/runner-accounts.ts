@@ -800,6 +800,7 @@ export class RunnerAccountsManager {
       lastProbedStates: this.lastProbedStates,
       lastProbedUsage: this.lastProbedUsage,
       lastProbedModels: this.lastProbedModels,
+      catalogCache: this.catalogCache,
       listVendorAccounts: (v) => this.listVendorAccounts(v),
       setActive: (v, id) => this.setActive(v, id),
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),

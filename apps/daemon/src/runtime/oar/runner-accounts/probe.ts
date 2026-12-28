@@ -4,6 +4,7 @@ import {
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
   probeAntigravityLocalPlan,
+  probeSafeEnv,
   resolveOarHarnessRuntime,
   runtimePrimaryStoreFile,
   singleFlightRuntimeProbe,
@@ -184,7 +185,7 @@ export async function probeRunnerAccount(
   ctx.accountGenerations.set(accountKey, startGen);
   const isCurrentProbe = (): boolean => (ctx.accountGenerations.get(accountKey) ?? 0) === startGen;
   const runtime = ctx.runtimes[vendor];
-  const probeEnv = ctx.accountCliEnv(vendor, meta.id);
+  const probeEnv = probeSafeEnv(vendor, ctx.accountCliEnv(vendor, meta.id));
 
   const installFn = runtime.installation;
   let inst = ctx.disableHostProbes ? null : installation;

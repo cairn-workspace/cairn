@@ -16,6 +16,7 @@ import {
   isCoreStartupCatalogRuntime,
   OAR_HARNESS_RUNTIME_IDS,
   probeEnvScopeKeyFromEnv,
+  probeSafeEnv,
   resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
@@ -432,7 +433,7 @@ async function probeAuthWithInstallation(
               installation: AvailableInstallation,
               options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, env: probeSafeEnv(runtime.id ?? '', env) }),
         {
           forceRefresh: ctx.forceRefresh,
           maxInFlightMs: ctx.timeoutMs,
@@ -495,7 +496,7 @@ async function probeModelsWithInstallation(
               installation: AvailableInstallation,
               options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, env: probeSafeEnv(runtime.id ?? '', env) }),
         {
           forceRefresh: ctx.forceRefresh,
           maxInFlightMs: ctx.timeoutMs,
