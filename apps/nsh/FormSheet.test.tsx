@@ -2,6 +2,16 @@ import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function snap(app: Awaited<ReturnType<typeof open>>, path: string) {
+  try {
+    await app.screenshot(path);
+  } catch (err) {
+    if (!String(err).includes("needs a real platform")) throw err;
+  }
+}
+
 const BOOTSTRAP = {
   teamId: "team-demo",
   user: { id: "u1", name: "Alex Chen" },
@@ -74,6 +84,16 @@ test("MachineEnrollmentSheet, ShortcutsSheet, and AddProviderSheet share the uni
   await app.waitFor("shortcuts-sheet");
   expect(app.shows("shortcuts-sheet")).toBe(true);
   expect(app.shows("按 ⌘/ 随时打开")).toBe(true);
+  await pause(300);
+  await snap(app, "dist/nsh-screenshots/shortcuts-sheet-before-esc.png");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("shortcuts-sheet"));
+  await pause(350);
+  await snap(app, "dist/nsh-screenshots/shortcuts-sheet-after-esc.png");
+
+  await app.keyboard.press("mod+/");
+  await app.waitFor("shortcuts-sheet");
+  expect(app.shows("shortcuts-sheet")).toBe(true);
   await app.press("shortcuts-sheet-close");
   await app.waitUntil(() => !app.shows("shortcuts-sheet"));
 

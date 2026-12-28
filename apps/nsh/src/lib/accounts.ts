@@ -244,3 +244,15 @@ export function pruneMachineAccountFromBootstrap<T extends { machines: readonly 
   });
   return changed ? { ...boot, machines } : boot;
 }
+
+const DIRECTORY_ISOLATED_ACCOUNT_VENDORS = new Set<string>(["antigravity", "claude", "codex"]);
+
+export function removeAccountDescriptionKey(
+  vendor: string,
+  account: Pick<MachineAccountEntry, "hostLogin">,
+): "accountParts.removeDescriptionHostLogin" | "accountParts.removeDescriptionLocal" {
+  const canonical = accountVendorOf(vendor) ?? vendor;
+  return account.hostLogin && !DIRECTORY_ISOLATED_ACCOUNT_VENDORS.has(canonical)
+    ? "accountParts.removeDescriptionHostLogin"
+    : "accountParts.removeDescriptionLocal";
+}
