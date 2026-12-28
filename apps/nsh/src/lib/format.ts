@@ -572,6 +572,11 @@ const providerNames: Record<string, string> = {
   dsh: "DSH",
   anthropic: "Anthropic",
   openai: "OpenAI",
+  google: "Google",
+  gemini: "Google",
+  deepseek: "DeepSeek",
+  moonshot: "Moonshot",
+  qwen: "Qwen",
 };
 const effortKeys: Record<string, I18nKey> = {
   auto: "format.effort.auto",

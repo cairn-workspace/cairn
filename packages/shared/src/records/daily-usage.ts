@@ -17,6 +17,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export const outsideUsageRowSchema = z.object({
   tool: z.string().min(1).max(40),
+  provider: z.string().min(1).max(60).optional(),
   date,
   model: z.string().min(1).max(200),
   project: z.string().max(200),
