@@ -31,6 +31,7 @@ import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { dragCollapseFloor, evaluatePanelDragCollapse, panelResizing, settlePanelDragWidth } from "./src/lib/panel-drag-collapse";
 import { handleWindowKeyDown, pasteToActiveShortcutTarget } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
@@ -206,6 +207,32 @@ function Workspace() {
     onboardingDue() !== false && !onboardingOpen() && !needsPairing() && !["connected", "error"].includes(connectionState());
 
   const railWidth = signal(rightWidth());
+  const sidebarDragSize = signal<number | null>(null);
+  const rightDragSize = signal<number | null>(null);
+  const sidebarDragVisual = signal({ shift: 0, opacity: 1 });
+  const rightDragVisual = signal({ shift: 0, opacity: 1 });
+  const draggingHandles = new Set<number>();
+  const syncHandleState = (index: number, state: "idle" | "hovered" | "pressed" | "dragging") => {
+    if (state === "dragging") draggingHandles.add(index);
+    else draggingHandles.delete(index);
+    const active = draggingHandles.size > 0;
+    if (panelResizing() !== active) {
+      panelResizing.set(active);
+      if (!active) {
+        const bounds = panelBounds();
+        if (sidebarDragSize() !== null) {
+          sidebarWidth.set(settlePanelDragWidth(sidebarDragSize()!, bounds.sidebarMin, bounds.sidebarMax, sidebarWidth()));
+          sidebarDragSize.set(null);
+        }
+        if (rightDragSize() !== null) {
+          rightWidth.set(settlePanelDragWidth(rightDragSize()!, bounds.rightMin, bounds.rightMax, rightWidth()));
+          rightDragSize.set(null);
+        }
+        if (sidebarDragVisual().shift !== 0 || sidebarDragVisual().opacity !== 1) sidebarDragVisual.set({ shift: 0, opacity: 1 });
+        if (rightDragVisual().shift !== 0 || rightDragVisual().opacity !== 1) rightDragVisual.set({ shift: 0, opacity: 1 });
+      }
+    }
+  };
   const inWorkspace = () => !needsPairing() && !onboardingOpen() && !gettingReady();
   const noticePlace = () => {
     if (!inWorkspace()) return {};
@@ -308,20 +335,57 @@ function Workspace() {
             axis="horizontal"
             handleClass="w-[2px] bg-transparent"
             handleAccessibilityLabel="调整面板宽度"
+            renderHandle={(ctx) => {
+              syncHandleState(ctx.index, ctx.state);
+              return <View class="w-[2px] flex-1 bg-transparent" />;
+            }}
             class="flex-1"
           >
             <ResizablePanel
               visible={sidebarSlide.mounted()}
-              size={sidebarWidth()}
-              minSize={panelBounds().sidebarMin}
+              size={sidebarDragSize() ?? sidebarWidth()}
+              minSize={dragCollapseFloor(panelBounds().sidebarMin)}
               maxSize={panelBounds().sidebarMax}
-              onResize={(e) => sidebarWidth.set(e.size)}
+              onResize={(e) => {
+                const bounds = panelBounds();
+                const outcome = evaluatePanelDragCollapse({
+                  size: e.size,
+                  minSize: bounds.sidebarMin,
+                  maxSize: bounds.sidebarMax,
+                  lastValidWidth: sidebarWidth(),
+                  side: "left",
+                });
+                if (outcome.collapsed) {
+                  sidebarDragSize.set(e.size);
+                  sidebarDragVisual.set({ shift: 0, opacity: 1 });
+                  sidebarWidth.set(outcome.restoreWidth);
+                  if (sidebarOpen()) sidebarOpen.set(false);
+                  queueMicrotask(() => sidebarDragSize.set(null));
+                  return;
+                }
+                if (e.size < bounds.sidebarMin) {
+                  sidebarDragSize.set(outcome.panelSize);
+                  sidebarDragVisual.set({ shift: outcome.dampedShift, opacity: outcome.opacity });
+                  return;
+                }
+                if (sidebarDragSize() !== null) sidebarDragSize.set(null);
+                if (sidebarDragVisual().shift !== 0 || sidebarDragVisual().opacity !== 1) sidebarDragVisual.set({ shift: 0, opacity: 1 });
+                sidebarWidth.set(outcome.restoreWidth);
+              }}
               style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
+                style={
+                  sidebarDragVisual().shift !== 0 || sidebarDragVisual().opacity !== 1
+                    ? { opacity: sidebarDragVisual().opacity, transform: [{ translateX: sidebarDragVisual().shift }] }
+                    : undefined
+                }
                 onLayout={(e) => {
-                  if (e.bounds.size.width > 0) sidebarLaidWidth.set(e.bounds.size.width);
+                  const next = e.bounds.size.width;
+                  if (next > 0 && sidebarDragSize() === null && Math.abs(next - sidebarLaidWidth()) >= 1) {
+                    sidebarLaidWidth.set(next);
+                  }
                 }}
               >
                 <SlidingPanel slide={sidebarSlide} side="left" width={sidebarLaidWidth()}>
@@ -344,18 +408,50 @@ function Workspace() {
 
             <ResizablePanel
               visible={rightSlide.mounted()}
-              size={rightExpanded() ? undefined : rightWidth()}
-              minSize={panelBounds().rightMin}
+              size={rightExpanded() ? undefined : (rightDragSize() ?? rightWidth())}
+              minSize={dragCollapseFloor(panelBounds().rightMin)}
               maxSize={rightExpanded() ? undefined : panelBounds().rightMax}
               onResize={(e) => {
-                if (!rightExpanded()) rightWidth.set(e.size);
+                if (rightExpanded()) return;
+                const bounds = panelBounds();
+                const outcome = evaluatePanelDragCollapse({
+                  size: e.size,
+                  minSize: bounds.rightMin,
+                  maxSize: bounds.rightMax,
+                  lastValidWidth: rightWidth(),
+                  side: "right",
+                });
+                if (outcome.collapsed) {
+                  rightDragSize.set(e.size);
+                  rightDragVisual.set({ shift: 0, opacity: 1 });
+                  rightWidth.set(outcome.restoreWidth);
+                  if (rightOpen()) rightOpen.set(false);
+                  queueMicrotask(() => rightDragSize.set(null));
+                  return;
+                }
+                if (e.size < bounds.rightMin) {
+                  rightDragSize.set(outcome.panelSize);
+                  rightDragVisual.set({ shift: outcome.dampedShift, opacity: outcome.opacity });
+                  return;
+                }
+                if (rightDragSize() !== null) rightDragSize.set(null);
+                if (rightDragVisual().shift !== 0 || rightDragVisual().opacity !== 1) rightDragVisual.set({ shift: 0, opacity: 1 });
+                rightWidth.set(outcome.restoreWidth);
               }}
               style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
+                style={
+                  rightDragVisual().shift !== 0 || rightDragVisual().opacity !== 1
+                    ? { opacity: rightDragVisual().opacity, transform: [{ translateX: rightDragVisual().shift }] }
+                    : undefined
+                }
                 onLayout={(e) => {
-                  if (e.bounds.size.width > 0) railWidth.set(e.bounds.size.width);
+                  const next = e.bounds.size.width;
+                  if (next > 0 && rightDragSize() === null && Math.abs(next - railWidth()) >= 1) {
+                    railWidth.set(next);
+                  }
                 }}
               >
                 <SlidingPanel slide={rightSlide} side="right" width={railWidth()}>
