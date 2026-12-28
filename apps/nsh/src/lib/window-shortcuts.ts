@@ -255,5 +255,13 @@ export function handleWindowKeyDown(event: KeyEvent): WindowKeyOutcome {
   });
 }
 
-export const isOptionVisuallyHighlighted = (focused: boolean, typing: boolean, composerFocused: boolean): boolean =>
-  focused && !typing && !composerFocused;
+export function isOptionVisuallyHighlighted(opts: {
+  multiSelect: boolean;
+  typing: boolean;
+  composerFocused?: boolean;
+  highlightedIndex: number;
+  optionIndex: number;
+}): boolean {
+  if (!opts.multiSelect && (opts.typing || opts.composerFocused)) return false;
+  return opts.highlightedIndex === opts.optionIndex;
+}

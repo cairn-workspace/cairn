@@ -11,6 +11,7 @@ import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
+import { isOptionVisuallyHighlighted } from "../lib/window-shortcuts";
 
 export interface QuestionSession {
   card: QuestionCard;
@@ -91,17 +92,6 @@ export function createQuestionSession(
       void dismissQuestion(card.requestId).then(() => busy.set(false));
     },
   };
-}
-
-export function isOptionVisuallyHighlighted(opts: {
-  multiSelect: boolean;
-  typing: boolean;
-  composerFocused?: boolean;
-  highlightedIndex: number;
-  optionIndex: number;
-}): boolean {
-  if (!opts.multiSelect && (opts.typing || opts.composerFocused)) return false;
-  return opts.highlightedIndex === opts.optionIndex;
 }
 
 function PanelKeys(props: {
