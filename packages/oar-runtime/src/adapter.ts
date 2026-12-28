@@ -1,4 +1,8 @@
-import { redactSecrets, type StreamRecordInput } from '@cairn/shared';
+import {
+  RESUMED_HANDOFF_CONTINUE_PROMPT,
+  redactSecrets,
+  type StreamRecordInput,
+} from '@cairn/shared';
 import { runBestEffort, runBestEffortSync } from './adapter-cleanup.js';
 import {
   createOarRuntimeClientFor,
@@ -29,7 +33,6 @@ import type { HostToolsBridge, HttpHostToolsBridge } from './mcp.js';
 import { outputLimitStop } from './output-limit.js';
 import { ownedFirstTurnPromptGuidanceForRuntime } from './owned-capabilities.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
-import { RESUMED_HANDOFF_CONTINUE_PROMPT } from './resume-handoff-prompt.js';
 import type { RawEvent, VoyageRecorder } from './runtimes.js';
 import type { LazyStdioMcp } from './stdio-mcp-proxy.js';
 import { classifyOarFailureClass, type OarStreamRecordPart } from './stream-mapper.js';

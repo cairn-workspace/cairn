@@ -12,9 +12,9 @@ import type {
   StreamAppendRequest,
   StreamAppendResponse,
 } from '@cairn/shared';
+import { RESUMED_HANDOFF_CONTINUE_PROMPT } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
-import { RESUMED_HANDOFF_CONTINUE_PROMPT } from '../src/resume-handoff-prompt.js';
 import { SessionNotFoundError } from '../src/runtimes.js';
 
 const INSTALLATION: AvailableInstallation = {
