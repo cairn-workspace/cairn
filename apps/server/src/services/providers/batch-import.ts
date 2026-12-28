@@ -7,8 +7,11 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { provider } from '../../db/schema.js';
-import { type ProbeProviderModelsDeps, probeProviderModels } from './provider-probe-models.js';
+import { probeProviderModels } from './provider-probe-models.js';
+
 import { createProvider, type ProviderDeps } from './provider-store.js';
+
+export type ProbeProviderModelsDeps = Parameters<typeof probeProviderModels>[0];
 
 export type BatchImportKeyVerifier = (input: {
   vendor: string;
@@ -42,11 +45,17 @@ function allocateProviderId(vendor: string, usedIds: Set<string>): string {
 }
 
 function defaultVerifier(probeDeps?: ProbeProviderModelsDeps): BatchImportKeyVerifier {
-  return async ({ baseUrl, api, authHeader, apiKey }) => {
+  return async ({ vendor, baseUrl, api, authHeader, apiKey }) => {
     if (!probeDeps) return { ok: true };
-    const result = await probeProviderModels(probeDeps, { baseUrl, api, authHeader, apiKey });
-    if (result.ok) return { ok: true };
-    return { ok: false, reason: result.error ?? 'API key validation failed' };
+    const result = await probeProviderModels(probeDeps, {
+      providerId: vendor,
+      baseUrl,
+      api,
+      authHeader,
+      apiKey,
+    });
+    if (result.status === 'ok' || result.status === 'fallback') return { ok: true };
+    return { ok: false, reason: result.detail ?? result.failure ?? 'API key validation failed' };
   };
 }
 

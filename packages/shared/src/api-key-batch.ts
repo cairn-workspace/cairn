@@ -60,9 +60,14 @@ const PREFIX_VENDOR_RULES: ReadonlyArray<readonly [string, string]> = [
   ['sk-', 'openai'],
 ];
 
-const ENV_LINE_RE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
-const PLACEHOLDER_RE =
-  /^(?:your[-_]?.*key.*|replace[-_]?me|change[-_]?me|todo|placeholder|xxx+|<[^>]+>|\.\.\.)$/i;
+const ENV_LINE_RE = /^(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=/;
+const PLACEHOLDER_RE = /^(?:replace[-_]?me|change[-_]?me|todo|placeholder|xxx+|<[^>]+>|\.\.\.)$/i;
+
+function isPlaceholderKey(value: string): boolean {
+  const lower = value.toLowerCase();
+  if (lower.startsWith('your') && lower.includes('key')) return true;
+  return PLACEHOLDER_RE.test(value);
+}
 
 function unquoteEnvValue(raw: string): string {
   const trimmed = raw.trim();
@@ -105,7 +110,9 @@ export function parseApiKeyBatchText(rawText: string): ParsedApiKeyLine[] {
     const lineNum = i + 1;
     const match = ENV_LINE_RE.exec(trimmed);
     const envKey = match ? (match[1] ?? null) : null;
-    const apiKey = match ? unquoteEnvValue(match[2] ?? '') : unquoteEnvValue(trimmed);
+    const apiKey = match
+      ? unquoteEnvValue(trimmed.slice(match[0].length))
+      : unquoteEnvValue(trimmed);
     const vendor = detectApiKeyVendor(envKey, apiKey);
     const label = vendor
       ? ((PROVIDER_PRESET_LABELS as Record<string, string>)[vendor] ?? vendor)
@@ -113,7 +120,7 @@ export function parseApiKeyBatchText(rawText: string): ParsedApiKeyLine[] {
     let invalidReason: ApiKeyBatchInvalidReason | null = null;
     if (!apiKey) {
       invalidReason = 'empty-key';
-    } else if (PLACEHOLDER_RE.test(apiKey)) {
+    } else if (isPlaceholderKey(apiKey)) {
       invalidReason = 'placeholder-key';
     } else if (apiKey.length < 8 || /\s/.test(apiKey)) {
       invalidReason = 'malformed-key';
