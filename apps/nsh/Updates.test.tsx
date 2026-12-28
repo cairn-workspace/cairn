@@ -538,3 +538,84 @@ test("pressing sidebar update button once upgrades directly to a newer published
   expect(installed).toEqual(["0.1.9665"]);
   expect(app.storage()[STORAGE_KEYS.UPDATED_META]).toContain("0.1.9665");
 });
+
+test("zh-CN renders loading state instead of flashing English notes while notesZh fetches asynchronously", async () => {
+  setLocale("zh-CN");
+  const app = await open("./test/updated-notice-entry.tsx", {
+    platform: "macos",
+    storage: {
+      [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+      [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
+        version: "0.2.0",
+        notes: BILINGUAL_EN_NOTES,
+      }),
+    },
+    network: {
+      "GET *latest.json": {
+        status: 200,
+        delay: 700,
+        body: {
+          version: "0.2.0",
+          notes: BILINGUAL_EN_NOTES,
+          notesZh: BILINGUAL_ZH_NOTES,
+        },
+      },
+    },
+  });
+  await app.waitFor("updated-notice");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  await app.waitFor("changelog-sheet-loading");
+  const loadingText = app.texts().join(" ");
+  expect(loadingText).not.toContain("Bilingual changelog generated automatically");
+  expect(loadingText).not.toContain("Fallback safely when localized notes are missing");
+
+  await app.waitUntil(() => app.texts().join(" ").includes("新增自动生成的双语更新日志"), { timeout: 5000 });
+  expect(app.shows("changelog-sheet-loading")).toBe(false);
+  expect(app.texts().join(" ")).not.toContain("Bilingual changelog generated automatically");
+});
+
+test("downloading an update persists notesZh from updater manifest into UPDATED_META", async () => {
+  const app = await openApp("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "nsh/updater": {
+        checkForUpdate: async () => ({ version: "0.1.9670", notes: BILINGUAL_EN_NOTES, canInstall: true }),
+        downloadUpdate: async () => {},
+        installOnQuit: async () => {},
+        installAndRestart: async () => {},
+      },
+    },
+    network: {
+      ...UPDATE_NETWORK,
+      "GET *latest.json": () => ({
+        status: 200,
+        body: {
+          version: "0.1.9670",
+          notes: BILINGUAL_EN_NOTES,
+          notesZh: BILINGUAL_ZH_NOTES,
+        },
+      }),
+    },
+  });
+  await app.waitFor("sidebar");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-general");
+  await app.press("settings-nav-general");
+  await app.waitFor("check-update-btn");
+  await app.press("check-update-btn");
+  await app.waitFor("settings-update-action");
+  await app.press("settings-update-action");
+  await app.waitFor("sidebar-update-btn");
+  await app.waitUntil(
+    () => (app.storage()[STORAGE_KEYS.UPDATED_META] ?? "").includes("新增自动生成的双语更新日志"),
+    { timeout: 5000 },
+  );
+  const persisted = JSON.parse(app.storage()[STORAGE_KEYS.UPDATED_META] ?? "{}");
+  expect(persisted.version).toBe("0.1.9670");
+  expect(persisted.notesZh).toContain("新增自动生成的双语更新日志");
+});

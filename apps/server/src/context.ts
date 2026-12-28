@@ -124,6 +124,9 @@ export interface AppContext {
   oauthRelayFetch?: typeof fetch;
   githubConnectionDeviceStates: Map<string, GithubConnectionDeviceAttempt>;
   oauthFetch?: FetchLike;
+  feedbackEndpoint?: string | null;
+  feedbackFetch?: typeof fetch;
+  feedbackSyncTimeoutMs?: number;
   providerTestFetch?: typeof fetch;
   providerTestTimeoutMs?: number;
   oauthClient: OAuthClientConfig | null;

@@ -132,6 +132,7 @@ import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js
 import { createScheduler } from './services/schedules/scheduler.js';
 import { runDataMigrationOnce } from './services/system/data-migrations.js';
 import { ConversationStreamHub, TeamStreamHub } from './services/system/events.js';
+import { startFeedbackOutboxWorker } from './services/system/feedback.js';
 import { createLocalApiService } from './services/system/local-api.js';
 import { seedOwnerCheckpoints } from './services/system/owner.js';
 import { createReleaseWatcher } from './services/system/release-watcher.js';
@@ -717,6 +718,8 @@ const autoDreamWatch = setInterval(() => {
 }, AUTODREAM_BACKGROUND_TICK_MS);
 autoDreamWatch.unref();
 
+const feedbackOutboxWatch = startFeedbackOutboxWorker({ db: ctx.db });
+
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const SHUTDOWN_STEP_MS = 3_000;
 const OTEL_SEAL_MS = 2_000;
@@ -728,6 +731,7 @@ async function shutdown(): Promise<void> {
   clearInterval(hostUpdateIdleWatch);
   clearInterval(skillUpdateWatch);
   clearInterval(autoDreamWatch);
+  clearInterval(feedbackOutboxWatch);
   scheduler.stop();
   killInFlightPick();
   const drained = drainThenReleaseStreams({

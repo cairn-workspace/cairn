@@ -964,3 +964,27 @@ test("deterministic seeded interleaving of transient locks and staging retries s
     }
   }
 });
+
+test("fetchAllChannelReleases hydrates notesZh from manifest in local fallback mode", async () => {
+  const fetcher = async (input: string | URL) => {
+    const url = String(input);
+    if (new URL(url).hostname === "api.github.com") return new Response("error", { status: 503 });
+    return new Response(
+      JSON.stringify({
+        version: "0.2.0",
+        notes: "## What's New\n- English item",
+        notesZh: "## 更新内容\n- 中文条目",
+      }),
+      { status: 200 },
+    );
+  };
+  const res = await fetchAllChannelReleases(fetcher as typeof fetch, {
+    channel: "stable",
+    version: "0.2.0",
+    notes: "## What's New\n- English item",
+    notesZh: null,
+    manifestUrls: ["https://cdn.example.com/nsh-stable/latest.json"],
+  });
+  expect(res.usedFallback).toBe(true);
+  expect(res.releases.stable[0]?.notesZh).toContain("中文条目");
+});

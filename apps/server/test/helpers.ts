@@ -157,6 +157,9 @@ export function bootServer(
     oauthClient?: AppContext['oauthClient'];
     oauthFetch?: AppContext['oauthFetch'];
     providerTestFetch?: AppContext['providerTestFetch'];
+    feedbackEndpoint?: AppContext['feedbackEndpoint'];
+    feedbackFetch?: AppContext['feedbackFetch'];
+    feedbackSyncTimeoutMs?: AppContext['feedbackSyncTimeoutMs'];
     webSearchFetch?: AppContext['webSearchFetch'];
     providerTestTimeoutMs?: number;
     authToken?: string | null;
@@ -290,6 +293,11 @@ export function bootServer(
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),
       githubFetch: opts.githubFetch ?? rejectingGithubFetch,
+      feedbackEndpoint: opts.feedbackEndpoint !== undefined ? opts.feedbackEndpoint : null,
+      ...(opts.feedbackFetch !== undefined ? { feedbackFetch: opts.feedbackFetch } : {}),
+      ...(opts.feedbackSyncTimeoutMs !== undefined
+        ? { feedbackSyncTimeoutMs: opts.feedbackSyncTimeoutMs }
+        : {}),
       ...(opts.githubBaseFetch !== undefined ? { githubBaseFetch: opts.githubBaseFetch } : {}),
       ...(opts.githubAppTokenSocket !== undefined
         ? { githubAppTokenSocket: opts.githubAppTokenSocket }

@@ -10,6 +10,7 @@ import { createChiefRoutes } from './coordinator.js';
 import { createCoreRoutes } from './core.js';
 import { createDeployRoutes } from './deploy.js';
 import { createDraftRoutes } from './drafts.js';
+import { createFeedbackRoutes } from './feedback.js';
 import { createImRoutes } from './im.js';
 import { createMemoryRoutes } from './memories.js';
 import { createMessageFileRoutes } from './message-files.js';
@@ -29,6 +30,7 @@ export function createRoutes(ctx: AppContext) {
   const app = new Hono()
     .route('/', createBootstrapRoutes(ctx))
     .route('/', createCoreRoutes(ctx))
+    .route('/', createFeedbackRoutes(ctx))
     .route('/', createDeployRoutes(ctx))
     .route('/', createBrowserRoutes(ctx))
     .route('/', createProjectRoutes(ctx))
