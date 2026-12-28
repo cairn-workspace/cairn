@@ -9,7 +9,7 @@ const settleFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 900
 
 function makeQuestionApp(
   card: Record<string, unknown>,
-  extraNetwork: Exclude<NonNullable<OpenOptions["network"]>, (...args: never[]) => unknown> = {},
+  extraNetwork: Record<string, { status: number; body?: unknown; headers?: Record<string, string> } | ((request: { url: string; method: string; body?: unknown }) => { status: number; body?: unknown; headers?: Record<string, string> })> = {},
 ) {
   let currentCard = { ...card };
   const network: OpenOptions["network"] = {
