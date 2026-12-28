@@ -55,7 +55,6 @@ import {
   createPageThumbnails,
   parentPortOf,
 } from './services/conversations/page-thumbnails.js';
-import { createPreviewTokenBook } from './services/conversations/preview-tokens.js';
 import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
@@ -385,7 +384,6 @@ const ctx: AppContext = {
   pingIntervalMs: config.pingIntervalMs,
   claimHoldMs: config.claimHoldMs,
   streamTickets: createStreamTicketBook(),
-  previewTokens: createPreviewTokenBook(),
   manualShells: manualShellsOf({
     db,
     machineHub,

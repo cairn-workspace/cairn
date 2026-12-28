@@ -89,3 +89,43 @@ test("sessions modal lists cross-machine coding sessions, creates folder session
   await app.waitUntil(() => app.count("phone-sessions-sheet") === 0);
   await app.waitFor("right-panel");
 });
+
+test("sessions modal keeps inline error visible on project create failure until dismissed or retried", async () => {
+  let attempts = 0;
+  const app = await open("./App.tsx", {
+    platform: "ios",
+    colorScheme: "light",
+    storage: { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "light" },
+    network: {
+      ...NETWORK,
+      "POST *api/teams/*/projects": (req) => {
+        attempts += 1;
+        if (attempts === 1) {
+          return { status: 500, body: { error: "Repository path not found" } };
+        }
+        const body = typeof req.body === "string" ? (JSON.parse(req.body) as Record<string, unknown>) : {};
+        return { status: 200, body: { id: "p-ios-recovered", ...body } };
+      },
+    },
+  });
+
+  await app.waitFor("phone-sessions");
+  await app.press("phone-sessions");
+  await app.waitFor("phone-sessions-new-folder");
+  await app.press("phone-sessions-new-folder");
+  await app.waitFor("phone-sessions-folder-path");
+  await app.type("phone-sessions-folder-path", "~/code/broken-app");
+  await app.press("phone-sessions-folder-submit");
+
+  await app.waitFor("phone-sessions-error");
+  expect(app.count("phone-sessions-sheet")).toBe(1);
+  expect(attempts).toBe(1);
+  expect(app.texts().some((line) => line.includes("Repository path not found"))).toBe(true);
+
+  await app.press("phone-sessions-error-dismiss");
+  await app.waitUntil(() => app.count("phone-sessions-error") === 0);
+
+  await app.press("phone-sessions-folder-submit");
+  await app.waitUntil(() => attempts === 2);
+  await app.waitUntil(() => app.count("phone-sessions-sheet") === 0);
+});

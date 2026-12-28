@@ -4,12 +4,11 @@ import {
   readFileSync,
   statSync,
   symlinkSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { sweepStalePrivateTemps, writePrivateFile } from '../src/private-fs.js';
+import { writePrivateFile } from '../src/private-fs.js';
 import { testTempDir } from './test-temp-dir.js';
 
 type OpenSyncArgs = Parameters<typeof import('node:fs').openSync>;
@@ -208,31 +207,6 @@ describe('writePrivateFile', () => {
     expect(() => writePrivateFile(target, '{"ok":true}\n')).toThrow('EEXIST');
     expect(createAttempts).toBe(32);
     expect(readdirSync(dir)).toEqual([]);
-  });
-
-  test('sweeps dead-writer and expired temp files while sparing fresh live-writer temps', () => {
-    const dir = testTempDir('cairn-private-fs-');
-    const target = join(dir, 'step.json');
-    const deadTemp = join(dir, '.step.json.999999.0.tmp');
-    const liveTemp = join(dir, `.step.json.${process.pid}.1.tmp`);
-    const expiredTemp = join(dir, `.step.json.${process.pid}.2.tmp`);
-    writeFileSync(target, '{"keep":true}\n');
-    writeFileSync(deadTemp, 'partial crash');
-    writeFileSync(liveTemp, 'in-flight');
-    writeFileSync(expiredTemp, 'stale');
-    const now = Date.now();
-    utimesSync(expiredTemp, new Date(now - 20_000), new Date(now - 20_000));
-
-    const removed = sweepStalePrivateTemps(dir, {
-      now,
-      ttlMs: 5_000,
-      isPidAlive: (pid) => pid === process.pid,
-    });
-
-    expect(removed.sort()).toEqual(
-      [`.step.json.${process.pid}.2.tmp`, '.step.json.999999.0.tmp'].sort(),
-    );
-    expect(readdirSync(dir).sort()).toEqual([`.step.json.${process.pid}.1.tmp`, 'step.json']);
   });
 
   test('refuses to overwrite a symbolic link target and leaves no temp files', () => {

@@ -215,12 +215,24 @@
       "name": "手机 → 对话"
     },
     {
+      "id": "phone-drawer",
+      "name": "手机 → 左侧抽屉"
+    },
+    {
       "id": "phone-home",
       "name": "手机 → 首页"
     },
     {
+      "id": "phone-make",
+      "name": "手机 → Make 产物中心"
+    },
+    {
       "id": "phone-menu",
       "name": "手机 → 菜单"
+    },
+    {
+      "id": "phone-sessions",
+      "name": "手机 → 执行机与任务"
     },
     {
       "id": "phone-settings",
@@ -229,6 +241,14 @@
     {
       "id": "phone-settings-page",
       "name": "手机 → 设置的一页"
+    },
+    {
+      "id": "phone-tabs",
+      "name": "手机 → 多标签工作区"
+    },
+    {
+      "id": "phone-tasks",
+      "name": "手机 → Tasks"
     },
     {
       "id": "picture",
@@ -323,10 +343,6 @@
       "name": "右侧面板 → 任务标签页"
     },
     {
-      "id": "task-account",
-      "name": "任务使用的账号"
-    },
-    {
       "id": "task-account-limit",
       "name": "任务的账号到达上限"
     },
@@ -413,10 +429,6 @@
       "file": "src/components/ProjectRepositories.tsx"
     },
     {
-      "testId": "auto-switch-confirm-sheet",
-      "file": "src/components/ModelsSection.tsx"
-    },
-    {
       "testId": "automation-sheet",
       "file": "src/components/AutomationsSection.tsx"
     },
@@ -474,7 +486,7 @@
     },
     {
       "testId": "macos-unlock-sheet",
-      "file": "src/components/SettingsWindow.tsx"
+      "file": "src/components/GeneralSection.tsx"
     },
     {
       "testId": "memory-sheet",
@@ -489,10 +501,6 @@
       "file": "src/components/RightPanel.tsx"
     },
     {
-      "testId": "onboarding-overlay",
-      "file": "src/components/OnboardingFlow.tsx"
-    },
-    {
       "testId": "open-key-page",
       "file": "src/components/WebSearchSection.tsx"
     },
@@ -503,6 +511,10 @@
     {
       "testId": "project-base-branch-popover",
       "file": "src/components/ProjectBaseBranchPicker.tsx"
+    },
+    {
+      "testId": "project-delete-sheet",
+      "file": "src/components/ProjectsSection.tsx"
     },
     {
       "testId": "project-icon-popover",
@@ -538,7 +550,7 @@
     },
     {
       "testId": "server-sheet",
-      "file": "src/components/SettingsWindow.tsx"
+      "file": "src/components/GeneralSection.tsx"
     },
     {
       "testId": "settings-page",
@@ -546,7 +558,7 @@
     },
     {
       "testId": "settings-update-popover",
-      "file": "src/components/SettingsWindow.tsx"
+      "file": "src/components/GeneralSection.tsx"
     },
     {
       "testId": "shortcuts-sheet",
@@ -567,10 +579,6 @@
     {
       "testId": "start-page",
       "file": "src/components/StartPage.tsx"
-    },
-    {
-      "testId": "task-account-popover",
-      "file": "src/components/TaskAccountControls.tsx"
     },
     {
       "testId": "task-app-page",
@@ -659,6 +667,7 @@
     ],
     "src/ui/feedback.tsx": [
       "EmptyLine",
+      "InlineActionFeedback",
       "InlineError"
     ],
     "src/ui/fields.tsx": [
@@ -694,6 +703,10 @@
     "src/ui/harness-icons.ts": [
       "HARNESS_BRAND_URIS"
     ],
+    "src/ui/icon-registry.ts": [
+      "ALL_SF_SYMBOLS",
+      "ICON_SPECS"
+    ],
     "src/ui/icons.tsx": [
       "AppBrandTile",
       "AppMark",
@@ -704,6 +717,7 @@
       "DiskGauge",
       "DocumentShape",
       "EngineMark",
+      "HARDWARE_FALLBACK_KINDS",
       "Icon",
       "MachineMark",
       "Mark",
@@ -732,7 +746,8 @@
       "Skeleton",
       "SkeletonMessages",
       "SkeletonRows",
-      "Spinner"
+      "Spinner",
+      "TaskSkeletonRows"
     ],
     "src/ui/marker-text.tsx": [
       "MarkerText"
@@ -743,6 +758,9 @@
     ],
     "src/ui/mention-icon.tsx": [
       "MentionIcon"
+    ],
+    "src/ui/menu-button.tsx": [
+      "MenuButton"
     ],
     "src/ui/moment-field.tsx": [
       "MomentField"
@@ -791,7 +809,6 @@
       "GlassPillGroup",
       "LocalBadge",
       "MacButton",
-      "NativeMenuButton",
       "NavHistoryPill",
       "PanelToggleButton",
       "PanelToggleGlyph",
@@ -880,6 +897,8 @@
       "ONBOARDING_HERO_BADGE_SHADOW",
       "ONBOARDING_HERO_RING_SHADOW",
       "OPTION_ROW",
+      "PHONE_HIG_DARK",
+      "PHONE_TAB_DOCK_COLORS",
       "READING",
       "REMOVE_SHADOW",
       "SHIMMER_MASK",

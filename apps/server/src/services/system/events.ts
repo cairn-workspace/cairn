@@ -1,5 +1,4 @@
 import type {
-  AgentTodo,
   BuildRecord,
   ConversationMessageEvent,
   ConversationStepEvent,
@@ -373,10 +372,6 @@ export class ConversationStreamHub {
       if (oldest !== undefined) this.lastActivity.delete(oldest);
     }
     this.publish(conversationId, { type: 'activity', activity });
-  }
-
-  publishAgentTodo(conversationId: string, todo: AgentTodo): void {
-    this.publish(conversationId, { type: 'agent_todo', todo });
   }
 
   publishStep(conversationId: string, step: ConversationStepEvent['step']): void {

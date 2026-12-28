@@ -164,7 +164,7 @@ function adoptAsDefaultIfUnset(db: Db, teamId: string, machineId: string): void 
     .run();
 }
 
-export function beginMachineStarting(
+function beginMachineStarting(
   deps: Pick<MachineDeps, 'hub' | 'machineHub'>,
   machine: { id: string; teamId: string; online: boolean },
 ): void {

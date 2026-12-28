@@ -122,6 +122,7 @@ export interface OarCoordinatorSupervisorDeps {
     'memorySearch' | 'memoryWrite' | 'automations' | 'externalMcpServers'
   >;
   readonly connectorBroker?: CoordinatorMcpDeps['connectorBroker'];
+  readonly onMcpToolCall?: CoordinatorMcpDeps['onMcpToolCall'];
 }
 
 export interface QueuedTurn {
@@ -160,6 +161,7 @@ export interface ManagedThreadSession {
   credentialFingerprint: string;
   toolsFingerprint: string;
   accountId?: string;
+  manualPinnedAccountId?: string;
   accountEnv?: Readonly<Record<string, string>>;
   env?: Readonly<Record<string, string>>;
   readonly turnLockFile?: string;

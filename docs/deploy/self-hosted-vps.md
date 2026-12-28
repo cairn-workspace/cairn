@@ -71,11 +71,11 @@ docker compose ps
 docker compose logs -f cairn caddy
 ```
 
-Wait until Caddy acquires the certificate and `https://$CAIRN_DOMAIN/app` loads in your browser. Both containers use `restart: unless-stopped`, so they come back automatically after host reboots.
+Wait until Caddy acquires the certificate and `https://$CAIRN_DOMAIN/api/health` responds cleanly. Both containers use `restart: unless-stopped`, so they come back automatically after host reboots.
 
-## 3. Sign in from your browser and enroll a Runner
+## 3. Sign in from the Cairn app and enroll a Runner
 
-Open `https://<your-domain>/app` in your browser and sign in with the `CAIRN_PASSWORD` you set in `infra/compose/.env`. If you left `CAIRN_PASSWORD` unset or want to generate a new random sign-in password inside the running container, run:
+Open the native Cairn desktop or iOS app, enter `https://<your-domain>` as the server address, and sign in with the `CAIRN_PASSWORD` you set in `infra/compose/.env`. If you left `CAIRN_PASSWORD` unset or want to generate a new random sign-in password inside the running container, run:
 
 ```sh
 docker compose exec cairn cairn password
@@ -83,7 +83,7 @@ docker compose exec cairn cairn password
 
 You can change the sign-in password later under **Settings → Remote access → Sign-in password**.
 
-To sign in another browser or mobile device without sharing the owner token, mint a one-time pairing link with `CAIRN_TOKEN` and open `https://<your-domain>/app#pair=<code>&env=<environmentId>` using the returned fields:
+To pair another desktop or mobile device without sharing the owner token, mint a one-time pairing code with `CAIRN_TOKEN` and enter `https://<your-domain>` plus the returned pairing code in the native Cairn app:
 
 ```sh
 curl -s -X POST \
@@ -97,7 +97,7 @@ On each Mac or Linux machine where tasks execute, install the Runner once (`curl
 cairn-runner start --server "https://<your-domain>"
 ```
 
-The command prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in your signed-in browser or enter the 8-character code in **Settings -> Machines -> Add machine** to approve it; on a headless server without a browser, open that link or enter the code from your signed-in browser elsewhere, or confirm the printed `enroll=` ID with `POST /api/machine/enroll/confirm` using `CAIRN_TOKEN`.
+The command prints an 8-character approval code (`XXXX-XXXX`). Enter the 8-character code in **Settings -> Machines -> Add machine** inside the Cairn app to approve it, or confirm the printed `enroll=` ID with `POST /api/machine/enroll/confirm` using `CAIRN_TOKEN`.
 
 ## 4. Backups and optional Litestream WAL replication
 
@@ -139,6 +139,6 @@ Before upgrading, export a whole-account archive (step 4) and take a snapshot of
         CAIRN_WEB_ORIGIN: https://cairn.example.com:8443
   ```
 
-  Replace the example with the exact origin in your browser (scheme, hostname, and non-default port, without `/app`). If you already use a Compose override file, add the setting to that file instead. Run `docker compose up -d` from `infra/compose` to recreate Cairn with the new setting.
+  Replace the example with the exact external server origin (scheme, hostname, and non-default port, with no trailing path). If you already use a Compose override file, add the setting to that file instead. Run `docker compose up -d` from `infra/compose` to recreate Cairn with the new setting.
 
 - **Real-time task logs stall behind custom proxies**: `infra/compose/Caddyfile` configures `flush_interval -1` for SSE responses. Keep unbuffered streaming enabled if you place another reverse proxy or CDN in front of Caddy.

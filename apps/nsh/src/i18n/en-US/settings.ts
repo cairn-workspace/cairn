@@ -120,6 +120,11 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.notify.openSettings": "Open System Settings",
 
   "settings.app.group": "Application",
+  "settings.app.closeBehavior": "When closing window",
+  "settings.app.closeBehaviorDesc": "Choose what happens when clicking the main window close button",
+  "settings.app.closeBehaviorA11y": "Window close button behavior",
+  "settings.app.closeToTray": "Minimize to tray",
+  "settings.app.closeToQuit": "Quit application",
   "settings.app.onboarding": "Onboarding",
   "settings.app.onboardingDesc": "Models, tools, and permissions setup",
   "settings.app.reopen": "Reopen",

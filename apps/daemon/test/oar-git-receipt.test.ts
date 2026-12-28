@@ -6,7 +6,6 @@ import { createDaemonLogger } from '../src/log.js';
 import { MachineApiError } from '../src/machine-client.js';
 import {
   appendAtNextOarSeq,
-  customShipDetail,
   listRemoteHeadRefs,
   workspaceGitReceipt,
 } from '../src/oar-git-receipt.js';
@@ -291,38 +290,13 @@ describe('appendAtNextOarSeq under typed rejections', () => {
   });
 });
 
-async function writeShipOutcome(
+async function _writeShipOutcome(
   cwd: string,
   payload: { exitCode: number; at: number; tail: string },
 ): Promise<void> {
   const gitDir = (await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd })).trim();
   writeFileSync(join(gitDir, 'cairn-ship-outcome.json'), JSON.stringify(payload));
 }
-
-describe('customShipDetail', () => {
-  test('returns missing-outcome message when no ship outcome file exists', async () => {
-    const cwd = await prepareWorktree();
-    expect(await customShipDetail(cwd, Date.now() - 1_000)).toBe(
-      '没有找到合并指令的执行结果：指令没有被运行，或运行的脚本没有留下退出码。',
-    );
-  });
-
-  test('formats non-zero, blank-tail, and zero-exit ship outcomes', async () => {
-    const cwd = await prepareWorktree();
-    const startedAt = Date.now() - 1_000;
-
-    await writeShipOutcome(cwd, { exitCode: 1, at: startedAt + 1, tail: 'gate failed' });
-    expect(await customShipDetail(cwd, startedAt)).toBe('合并指令退出码 1：\ngate failed');
-
-    await writeShipOutcome(cwd, { exitCode: 1, at: startedAt + 1, tail: '   ' });
-    expect(await customShipDetail(cwd, startedAt)).toBe('合并指令退出码 1');
-
-    await writeShipOutcome(cwd, { exitCode: 0, at: startedAt + 1, tail: 'no ref moved' });
-    expect(await customShipDetail(cwd, startedAt)).toBe(
-      '合并指令退出码 0，但远端目标分支没有变化：\nno ref moved',
-    );
-  });
-});
 
 async function prepareRemoteShipFixture(): Promise<{
   remoteBare: string;

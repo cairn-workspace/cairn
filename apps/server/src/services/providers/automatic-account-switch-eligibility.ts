@@ -5,7 +5,6 @@ import {
   type HarnessRuntime,
   type MachineCapabilities,
   type OarSessionAccount,
-  redactSecrets,
   type StreamRecord,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -140,64 +139,4 @@ export function evaluateSessionAccountSwitchEligibility(
   }
 
   return { ok: true };
-}
-
-function summarizeRecordStep(record: StreamRecord): string | null {
-  if (!record.payload || typeof record.payload !== 'object') return null;
-  const p = record.payload as Record<string, unknown>;
-  if (record.kind === 'assistant' && typeof p.text === 'string' && p.text.trim() !== '') {
-    return `assistant: ${p.text.replace(/\s+/g, ' ').trim().slice(0, 280)}`;
-  }
-  if (record.kind === 'user') {
-    const text = typeof p.text === 'string' ? p.text : typeof p.input === 'string' ? p.input : null;
-    if (text && text.trim() !== '') {
-      return `user: ${text.replace(/\s+/g, ' ').trim().slice(0, 280)}`;
-    }
-  }
-  if (record.kind === 'tool') {
-    const name =
-      typeof p.name === 'string' ? p.name : typeof p.toolName === 'string' ? p.toolName : null;
-    const stage = typeof p.stage === 'string' ? p.stage : null;
-    if (name && (stage === null || stage === 'ended' || stage === 'started')) {
-      return `tool(${name}${stage ? `:${stage}` : ''})`;
-    }
-  }
-  return null;
-}
-
-export function buildAccountSwitchContinuationPrompt(
-  records: readonly StreamRecord[],
-  meta: OarSessionStreamMetadata | null,
-): string {
-  const latestOwnerInput = meta?.ownerInputs?.at(-1)?.text?.trim();
-  const baseGoal = meta?.prompt?.trim();
-  const hasProgress = records.some((r) => r.kind === 'assistant' || r.kind === 'tool');
-
-  if (!hasProgress) {
-    if (latestOwnerInput && baseGoal && latestOwnerInput !== baseGoal) {
-      return `${baseGoal}\n\nFollow-up instruction:\n${latestOwnerInput}`;
-    }
-    return latestOwnerInput || baseGoal || 'Continue the task.';
-  }
-
-  const redactedSteps = records
-    .map((r) => summarizeRecordStep(r))
-    .filter((line): line is string => line !== null)
-    .slice(-20)
-    .map((line) => String(redactSecrets(line).value));
-
-  const sections: string[] = [
-    'You are continuing an existing task in this workspace after automatic account switching due to a provider usage limit on the previous account.',
-  ];
-  if (baseGoal) {
-    sections.push(`Original task goal:\n${baseGoal}`);
-  }
-  if (redactedSteps.length > 0) {
-    sections.push(`Progress before account switch:\n${redactedSteps.join('\n')}`);
-  }
-  if (latestOwnerInput) {
-    sections.push(`Latest owner follow-up:\n${latestOwnerInput}`);
-  }
-  sections.push('Continue the task from where it stopped. Do not repeat already completed steps.');
-  return sections.join('\n\n');
 }

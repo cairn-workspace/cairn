@@ -12,21 +12,33 @@ const TITLE_MAX_CHARS = 200;
 export function RenameTaskSheet() {
   const title = signal("");
   const busy = signal(false);
+  const error = signal<string | null>(null);
   effect(() => {
     const task = renamingTask();
-    if (task) title.set(task.title);
+    if (task) {
+      title.set(task.title);
+      error.set(null);
+    }
   });
   const save = async () => {
     const task = untracked(renamingTask);
     const next = untracked(title).trim();
     if (!task || !next || untracked(busy)) return;
     if (next === task.title) {
+      error.set(null);
       renamingTask.set(null);
       return;
     }
+    error.set(null);
     busy.set(true);
     try {
-      if (await renameTask(task.id, next)) renamingTask.set(null);
+      if (await renameTask(task.id, next)) {
+        renamingTask.set(null);
+      } else {
+        error.set(t("renameTask.failed"));
+      }
+    } catch {
+      error.set(t("renameTask.failed"));
     } finally {
       busy.set(false);
     }
@@ -40,8 +52,13 @@ export function RenameTaskSheet() {
       confirm={t("renameTask.save")}
       busy={busy()}
       disabled={!title().trim()}
+      error={error()}
+      onDismissError={() => error.set(null)}
       onConfirm={() => void save()}
-      onClose={() => renamingTask.set(null)}
+      onClose={() => {
+        error.set(null);
+        renamingTask.set(null);
+      }}
     >
       <SheetCard>
         <SheetRow label={t("renameTask.nameLabel")}>
@@ -51,7 +68,10 @@ export function RenameTaskSheet() {
             selectTextOnFocus
             maxLength={TITLE_MAX_CHARS}
             value={title()}
-            onChange={(e) => title.set(e.value)}
+            onChange={(e) => {
+              error.set(null);
+              title.set(e.value);
+            }}
             onSubmit={() => void save()}
             class={SHEET_INPUT}
             style={{ width: fieldWidth(280) }}

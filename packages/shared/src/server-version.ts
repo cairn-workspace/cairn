@@ -61,6 +61,14 @@ export const serverVersionResponseSchema = z.strictObject({
 });
 export type ServerVersionResponse = z.infer<typeof serverVersionResponseSchema>;
 
+export const serverDrainStatusSchema = z.strictObject({
+  coordinatorTurns: z.number().int().nonnegative(),
+  workerSessions: z.number().int().nonnegative(),
+  computerCalls: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export type ServerDrainStatus = z.infer<typeof serverDrainStatusSchema>;
+
 export const serverVersionV2ResponseSchema = serverVersionResponseSchema.extend({
   latestRelease: z.string().min(1).nullable().optional(),
   rollbackNotice: hostRollbackNoticeSchema.nullable().optional(),

@@ -65,10 +65,18 @@ export async function loadLocalHostConfig(): Promise<HostConfig | null> {
   }
 }
 
+export const CONVERSATION_SEND_TIMEOUT_MS = 15_000;
+
+function timeoutError(path: string, timeoutMs: number): Error {
+  const err = new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s (${path})`);
+  err.name = "TimeoutError";
+  return err;
+}
+
 export async function cairnFetch<T>(
   host: HostConfig,
   path: string,
-  init?: { method?: string; body?: unknown; headers?: Record<string, string> },
+  init?: { method?: string; body?: unknown; headers?: Record<string, string>; timeoutMs?: number },
 ): Promise<T> {
   if (!isReadyHostConfig(host)) {
     throw unreachableError(path);
@@ -83,22 +91,45 @@ export async function cairnFetch<T>(
   if (bodyStr !== undefined) {
     headers["Content-Type"] = "application/json";
   }
-  const res = await fetch(url, {
-    method: init?.method ?? "GET",
-    headers,
-    body: bodyStr,
-  }).catch(() => {
+  const timeoutMs = init?.timeoutMs;
+  const controller = timeoutMs !== undefined && timeoutMs > 0 ? new AbortController() : null;
+  let timedOut = false;
+  const timer =
+    controller !== null && timeoutMs !== undefined
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: init?.method ?? "GET",
+      headers,
+      body: bodyStr,
+      ...(controller !== null ? { signal: controller.signal } : {}),
+    });
+  } catch {
+    if (timedOut && timeoutMs !== undefined) {
+      throw timeoutError(path, timeoutMs);
+    }
     throw unreachableError(url);
-  });
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
   if (!res.ok) throw requestError(res.status, await res.text().catch(() => ""));
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
-export function nshApiClient(host: HostConfig): CairnApiClient {
+export function nshApiClient(host: HostConfig, opts?: { timeoutMs?: number }): CairnApiClient {
   return createCairnApiClient(
     <T = unknown>(method: CairnHttpMethod, path: string, body?: unknown) =>
-      cairnFetch<T>(host, path, body === undefined ? { method } : { method, body }),
+      cairnFetch<T>(host, path, {
+        method,
+        ...(body === undefined ? {} : { body }),
+        ...(opts?.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+      }),
     { newClientMessageId },
   );
 }

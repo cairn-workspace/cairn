@@ -50,7 +50,7 @@ flowchart TD
 ## 运维、备份与发布
 
 - **合入队列（`docs/ops/landing.md`、`scripts/ops/landing/land.mjs`）**：禁止直推 `main`，全部提交通过合并队列与全绿 CI 入库。
-- **线上健康核验（`docs/ops/production-checks.md`、`scripts/ops/verify/agent-passage.mjs`）**：每次合入后核验部署 SHA 与健康状态。
+- **运行中的产品检查（`docs/ops/production-checks.md`、`scripts/ops/verify/agent-passage.mjs`）**：合入后在隔离环境里走一遍主流程，每晚再用真实模型跑一次。
 - **宿主机 systemd 单元（`infra/systemd/AGENTS.md`、`scripts/ops/deploy/install-host-units.sh`）**：统一管理 `deploy-build` 与 `eval` 单元。
 - **备份与容灾（`docs/ops/database-backup.md`、`scripts/ops/deploy/backup-server-db.sh`）**：支持 `sqlite3 .backup`、附件同步、裸仓 bundle 与可选 Litestream 持续复制。
 - **文档站发布（`.github/workflows/site-deploy.yml`）**：构建期渲染 `pele` Mermaid SVG 后发布至 Cloudflare Pages。

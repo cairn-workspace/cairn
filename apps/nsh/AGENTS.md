@@ -4,7 +4,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows, press fills, hover fills, nested glass, raw hex, and `overflow-hidden` on glass shells are enforced by `scripts/gates/nsh-surface-gate.test.mjs` (sources live in `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`).
-- Popovers (`src/ui/anchored-popover.tsx`) are `FloatingWindow` + `FloatingSurface` on macOS and in popups, `PopoverRoot` elsewhere; tooltips are `FloatingWindow`; search and `/`/`@` lists use `palette`. All use `GLASS`: no border/fill on macOS; `GlassFill` elsewhere (menus `frosted`), opaque in popups.
+- Popovers (`src/ui/anchored-popover.tsx`) are `FloatingWindow` + `FloatingSurface` on macOS and in popups, `PopoverRoot` elsewhere; tooltips are `FloatingWindow`; search and `/`/`@` lists use `palette`. All use `GLASS`: no border/fill on macOS; `GlassFill` elsewhere (`LIQUID_GLASS` shader when `Graphics.hasCard()` and `shadersAvailable()`, otherwise lightweight `GLASS_PANE.frosted` `blur(9px)` fallback), opaque in popups.
 - `SearchField` turns plain inside a `FloatingSurface` (`OnGlass`).
 - Popups appear and disappear in one frame, without fade, slide or scale (`src/lib/window-animation.ts` turns off AppKit's zoom). The attachment stack and media viewer move with springs, and the question card and other in-page panels open and close through `Reveal` (`src/ui/reveal.tsx`, 200 ms).
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.
@@ -39,6 +39,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - A Coordinator question (`ask_user_question` message, `src/lib/pending-question.ts`) is answered in `QuestionPanel` above the composer; while one waits, the composer is its answer field.
 - A key the Coordinator asks for (`request_secret` message, `src/lib/secret-card.ts`) is given in its `SecretCard` in the conversation and never blocks the composer; a key pasted into the composer goes to that card, not into a message.
 - Where code is, `CodeSourceField` asks: optional in the New Project sheet, and in the `CodeCard` (`request_project_code`).
+- Putting away something the server keeps (project, task, skill) is an archive: it happens at once without a question, a notice offers Undo, and an Archived list restores it later (`archiveProject`, `removeSkill`). Ask first only when it cannot be undone, such as a permanent delete.
 - Before changing a feature, form or card, use the same thing in a reference product by hand and put its picture beside ours in the report. Compare both active and enlarged: macOS greys glass in inactive windows.
 
 ## Composer, Attachments & Right Panel
@@ -80,6 +81,9 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Typography (`scripts/gates/nsh-typography-gate.test.mjs`): `src/ui/typography-tokens.ts` and `src/ui/reply-markdown-styles.ts`. Integer scale only; `>=20px` titles/metrics pair tight leading with negative tracking; 680px reading column, 15/24 prose vs 13/18 traces, 13px inline code, tabular nums, non-breaking units, optical CJK centering, proximity spacing outside `SheetCard`.
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits. CI runs `nsh check` and headless `*.test.tsx` on Linux (`native-client`, including the Rust crate) using the `nsh` pin in `scripts/testing/install-nsh.mjs`; raise both together.
 - Stateful or async changes in `src/store/` and `src/lib/` follow `docs/ops/verification-3-layer.md`: Layer 1 TLA+ model, Layer 2 deterministic interleaving & multi-entity negative controls, and Layer 3 action-through verification (no dead-wire/stub controls).
+- Fallible user actions in `apps/nsh` follow the 3-state UI contract (pending, success, failure) defined solely in `docs/ops/verification-3-layer.md` (Layer 2).
+- Interactive UI SSOT & CLS gates: new ad-hoc `role="alert"` or `bg-status-error-soft` banners outside `src/ui/` are blocked by `scripts/gates/nsh-ui-ssot-gate.mjs` (use `InlineError`); state-transition layout stability uses `assertZeroLayoutShift` in `apps/nsh/test/assert-layout-stability.ts`.
+- UI delegation playbook: features built from existing `src/ui/` primitives route to automated fleet workers; brand-new custom UI primitives or unstandardized layouts are authored directly by the owner/lead.
 - Mentions are `[label](kind:id)` in text, read and written only by `packages/shared/src/mentions.ts`; composer, sent messages, and assistant Markdown replies draw them with `MentionChip` / `SentMention` (`EntityHover`), copied text goes through `mentionsAsText`. `TaskGroup` rows carry `EntityHover`; `thread-report` attaches snapshot context to the following assistant reply and renders a compact `MentionChip` strip only when no assistant reply follows. `modelNamedByOwner` (server) makes an @-named model the one a dispatched task runs on.
 - Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
 - **Use it as a new user**: run `vp.mjs drive nsh-native first-run` (`verify-cairn`), inspect screenshots, try wrong value, small window and offline; record new steps in `journeys/first-run.ts`.

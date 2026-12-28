@@ -7,12 +7,10 @@ import {
   submitAccountLoginCodeBodySchema,
   submitAccountSyncCodeBodySchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppContext } from '../../context.js';
-import { machine } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
-import { HttpError, notFound, parseWith } from '../../lib/errors.js';
+import { HttpError, parseWith } from '../../lib/errors.js';
 import { redeemMachineVendorAccountLimitReset } from '../../services/machines/machine-account-limit-reset.js';
 import {
   cancelMachineAccountLogin,
@@ -20,10 +18,10 @@ import {
   startMachineAccountLogin,
   submitMachineAccountLoginCode,
 } from '../../services/machines/machine-account-login.js';
+import { refreshMachineVendorAccountQuota } from '../../services/machines/machine-account-quota-refresh.js';
 import {
   deleteMachineVendorAccount,
   getMachineAccountsSnapshot,
-  moveMachineVendorSessions,
   parseAccountVendor,
   patchMachineVendorAccount,
   refreshRunnerLogins,
@@ -89,23 +87,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
     .post('/api/teams/:id/account-syncs/:syncId/cancel', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(cancelAccountSyncAuthorization(ctx, teamId, c.req.param('syncId')));
-    })
-
-    .post('/api/teams/:id/machines/:mid/clean-broken-symlinks', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const machineId = c.req.param('mid');
-      const target = ctx.db
-        .select({ id: machine.id, retiredAt: machine.retiredAt })
-        .from(machine)
-        .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId)))
-        .get();
-      if (!target || target.retiredAt !== null) {
-        throw notFound(`machine ${machineId}`);
-      }
-      if (!ctx.machineHub.pushCleanBrokenSymlinks(target.id)) {
-        throw new HttpError(409, `machine ${target.id} is offline`);
-      }
-      return c.json({ ok: true as const });
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
@@ -206,26 +187,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
       );
     })
 
-    .post('/api/teams/:id/machines/:mid/accounts/:vendor/move-sessions', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const vendor = parseAccountVendor(c.req.param('vendor'));
-      const body = (await jsonBody(c)) as { sessionIds?: unknown } | undefined;
-      if (
-        !Array.isArray(body?.sessionIds) ||
-        !body.sessionIds.every((s) => typeof s === 'string')
-      ) {
-        throw new HttpError(400, 'sessionIds must be an array of strings');
-      }
-      return c.json(
-        await moveMachineVendorSessions(ctx, {
-          teamId,
-          machineId: c.req.param('mid'),
-          vendor,
-          sessionIds: body.sessionIds,
-        }),
-      );
-    })
-
     .put('/api/teams/:id/machines/:mid/accounts/:vendor/order', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const vendor = parseAccountVendor(c.req.param('vendor'));
@@ -283,6 +244,19 @@ export function createAccountResourceRoutes(ctx: AppContext) {
           accountId: c.req.param('accountId'),
           idempotencyKey: parsed.data.idempotencyKey,
           ...(parsed.data.resetId !== undefined ? { resetId: parsed.data.resetId } : {}),
+        }),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId/quota/refresh', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      return c.json(
+        await refreshMachineVendorAccountQuota(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
         }),
       );
     })

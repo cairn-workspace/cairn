@@ -152,3 +152,89 @@ test("the model picker shows every provider row whole and keeps both columns", a
   await app.press("model-provider-doubao");
   expect(app.layout("model-option-model-a")!.x > row.x + row.width).toBe(true);
 });
+
+const OFFER_MESSAGES = [
+  { id: "msg-0", role: "user", content: "Kickoff notes for the Q4 rollout checklist.", createdAt: 1700000000000 },
+  { id: "msg-1", role: "assistant", content: "Reviewed the deployment checklist and staged the dry run.", createdAt: 1700000001000 },
+  { id: "msg-target", role: "assistant", content: "Shipped the telemetry migration after the canary check.", createdAt: 1700000002000 },
+  ...Array.from({ length: 16 }, (_, i) => ({
+    id: `msg-later-${i}`,
+    role: i % 2 === 0 ? "user" : "assistant",
+    content: `Follow-up status note #${i + 1}: verified metrics, dashboards, alerts, and rollout step ${i + 1} across all regions without regressions.`,
+    createdAt: 1700000003000 + i * 60_000,
+  })),
+];
+
+test("search finds words inside messages and opens the conversation at that message", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", email: "alex@example.com" },
+          projects: [
+            { id: "p1", name: "cairn", group: "项目" },
+            { id: "p2", name: "offer", group: "项目" },
+          ],
+          todos: TODOS,
+          machines: [],
+          chiefThreads: [
+            { id: "coord-1", title: "Coordinator" },
+            { id: "thread-offer", projectId: "p2", title: "offer" },
+          ],
+          providers: {
+            providers: PROVIDERS.map(([providerId, label]) => ({
+              id: `prov-${providerId}`,
+              providerId,
+              label,
+              baseUrl: "https://example.com/v1",
+              enabled: true,
+              models: MODELS,
+            })),
+          },
+        },
+      },
+      "GET *api/search*": {
+        status: 200,
+        body: {
+          todos: [],
+          projects: [],
+          messages: [
+            {
+              id: "msg-target",
+              threadId: "thread-offer",
+              projectId: "p2",
+              projectName: "offer",
+              role: "assistant",
+              snippet: "Shipped the telemetry migration after the canary check.",
+              createdAt: 1700000002000,
+            },
+          ],
+        },
+      },
+      "GET *api/conversations/thread-offer*": {
+        status: 200,
+        body: { messages: OFFER_MESSAGES },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await waitForSearch(app);
+  await app.type("搜索内容", "telemetry migration");
+  await app.waitFor("text:Shipped the telemetry migration after the canary check.");
+  await app.wait(150);
+  await app.screenshot("dist/nsh-screenshots/01-search-message-hit.png").catch(() => undefined);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("search-palette-overlay"));
+  await app.waitFor("jumped-message-msg-target");
+  const targetBox = app.layout("jumped-message-msg-target")!;
+  expect(targetBox.y).toBeGreaterThanOrEqual(0);
+  expect(targetBox.y).toBeLessThan(700);
+  await app.wait(150);
+  await app.screenshot("dist/nsh-screenshots/02-jumped-to-message.png").catch(() => undefined);
+});

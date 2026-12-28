@@ -62,6 +62,8 @@ try {
   process.exitCode = failures ? 1 : 0;
   if (!failures) console.log('migration-main-gate: PASS');
 } catch (error) {
-  console.error(`migration-main-gate: ${error.message}`);
+  console.error(
+    `migration-main-gate: ${error.message} (see docs/ops/database-backup.md; re-run \`node scripts/gates/migration-main-gate.mjs\`)`,
+  );
   process.exitCode = 1;
 }

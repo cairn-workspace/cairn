@@ -13,6 +13,7 @@ import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
+import type { CairnArchivedSkill } from "../../api/types";
 import type { SignInWay } from "../../lib/sign-in";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
@@ -357,17 +358,27 @@ export const schedulesStatus = signal<"idle" | "loading" | "ready" | "error">("i
 
 export const schedulesError = signal("");
 
-export async function withHost(failure: string, work: (host: HostConfig, teamId: string) => Promise<unknown>): Promise<boolean> {
+export type HostActionResult = { ok: true } | { ok: false; error: string };
+
+export async function withHostResult(
+  failure: string,
+  work: (host: HostConfig, teamId: string) => Promise<unknown>,
+): Promise<HostActionResult> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
+  if (!host || !teamId) return { ok: false, error: failure };
   try {
     await work(host, teamId);
-    return true;
+    return { ok: true };
   } catch (err) {
-    showToast(`${failure}：${errorText(err)}`);
-    return false;
+    return { ok: false, error: `${failure}：${errorText(err)}` };
   }
+}
+
+export async function withHost(failure: string, work: (host: HostConfig, teamId: string) => Promise<unknown>): Promise<boolean> {
+  const res = await withHostResult(failure, work);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
 }
 
 export const settledQuestions = signal<ReadonlyMap<string, SettledQuestion>>(new Map());
@@ -396,6 +407,8 @@ export const slackFormOpen = signal(false);
 export const wechatLogin = signal<{ loginId: string; qr: string; expired: boolean } | null>(null);
 
 export const globalInstructions = signal<{ text: string; conflicts: number } | null>(null);
+
+export const archivedSkills = signal<CairnArchivedSkill[]>([]);
 
 export interface SignIn {
   way: SignInWay;

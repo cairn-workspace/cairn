@@ -66,7 +66,7 @@ export function draftInComposer(text: string) {
   composerSession?.editor.focus();
 }
 
-export function createManagedComposer(onSubmit: () => void, onQueue?: () => void) {
+export function createManagedComposer(onSubmit: () => void, onQueue?: () => void, lastSentMessage?: () => string | null) {
   const currentDraftScope = () => draftScopeForView(activeView());
   let sending: { scope: string; words: string } | null = null;
   const isSending = (scope: string) => sending?.scope === scope;
@@ -97,6 +97,12 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
       draftManager.edit(scope, next);
     },
     onQueue,
+    () => {
+      const last = lastSentMessage ? untracked(lastSentMessage) : null;
+      if (!last) return;
+      composer.setText(last);
+      draftManager.edit(untracked(currentDraftScope), last);
+    },
   );
   composerSession = composer;
   effect(() => {
@@ -184,7 +190,7 @@ export function ComposerQuoteChip() {
         <View
           testID="composer-quote"
           style={{ borderCurve: "continuous" }}
-          class="self-start max-w-full flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
+          class="self-start max-w-full min-w-0 flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
         >
           <Icon name="quote" size={16} tone="muted" />
           <Text class="min-w-0 shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>

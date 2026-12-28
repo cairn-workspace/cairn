@@ -40,7 +40,8 @@ interface ConversationChiefTranscriptProps {
   switchMarksAfter: (visibleId: string | null) => ReturnType<typeof modelSwitchMarks>;
   visibleMessages: () => ReturnType<typeof messages>;
   queuedChiefIds: () => Set<string>;
-  coordinatorWork: () => ReturnType<typeof placeCoordinatorWork>;
+  coordinatorWorkBefore: () => ReturnType<typeof placeCoordinatorWork>["before"];
+  coordinatorWorkTrailing: () => ReturnType<typeof placeCoordinatorWork>["trailing"];
   startedTasks: () => ReturnType<typeof placeStartedTasks>;
   reportedTasks: () => ReturnType<typeof placeReportedTasks>;
   appsAfter: () => (id: string) => string[];
@@ -51,6 +52,8 @@ interface ConversationChiefTranscriptProps {
   question: () => QuestionSession | null;
   draft: () => string;
   onSecretView: (requestId: string, view: ViewRef | null) => void;
+  onMessageView?: (messageId: string, view: ViewRef | null) => void;
+  highlightedMessageId?: () => string | null;
   offlineConversationMessages: () => ReturnType<typeof outboxForConversation>;
   thinkingAloud: () => boolean;
   holdStill: () => void;
@@ -128,7 +131,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             const hasBeforeDivider = () => {
               const prev = prevMsg();
               return Boolean(
-                props.coordinatorWork().before.has(msg().id) ||
+                props.coordinatorWorkBefore().has(msg().id) ||
                   props.startedTasks().before.has(msg().id) ||
                   props.reportedTasks().standaloneBefore.has(msg().id) ||
                   (prev && props.switchMarksAfter(prev.id).length > 0),
@@ -139,7 +142,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
               return Boolean(
                 props.switchMarksAfter(msg().id).length > 0 ||
                   (next &&
-                    (props.coordinatorWork().before.has(next.id) ||
+                    (props.coordinatorWorkBefore().has(next.id) ||
                       props.startedTasks().before.has(next.id) ||
                       props.reportedTasks().standaloneBefore.has(next.id))),
               );
@@ -172,11 +175,15 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
               );
             };
             return (
-              <View class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
+              <View
+                testID={props.highlightedMessageId?.() === msg().id ? `jumped-message-${msg().id}` : undefined}
+                ref={(view) => props.onMessageView?.(msg().id, view ?? null)}
+                class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"} ${props.highlightedMessageId?.() === msg().id ? "-mx-2 rounded-[12px] bg-accent/10 px-2 py-1.5" : ""}`}
+              >
                 <If when={showDivider()}>
                   <TimeDivider at={msg().createdAt} />
                 </If>
-                <If when={props.coordinatorWork().before.get(msg().id)}>
+                <If when={props.coordinatorWorkBefore().get(msg().id)}>
                   {(work) => <CoordinatorWork work={work()} />}
                 </If>
                 <If when={props.startedTasks().before.get(msg().id)}>
@@ -297,7 +304,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
         </View>
   
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
-        <If when={props.coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
+        <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>
           <TaskGroup tasks={props.startedTasks().trailing} />
         </If>
@@ -309,12 +316,12 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
         </If>
         <If
           when={
-            ((liveActivity() || props.thinkingAloud()) && props.coordinatorWork().trailing?.state !== "active") ||
+            ((liveActivity() || props.thinkingAloud()) && props.coordinatorWorkTrailing()?.state !== "active") ||
             liveStreamText().length > 0
           }
         >
           <View testID="assistant-streaming" class="w-full gap-1.5">
-            <If when={props.coordinatorWork().trailing?.state !== "active" && !liveStreamText() && (liveActivity() || props.thinkingAloud())}>
+            <If when={props.coordinatorWorkTrailing()?.state !== "active" && !liveStreamText() && (liveActivity() || props.thinkingAloud())}>
               <Arriving>
                 <ShimmerText class="text-[14px] text-muted-foreground" style={{ numberOfLines: 2 }}>
                   {liveActivity() || traceText().thinking}

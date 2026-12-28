@@ -4,7 +4,10 @@ import { cleanup, effect, keymap, Overlay, signal, Text, View, windowSize } from
 import { t } from "../i18n";
 import { Button, Command } from "nsh/base";
 import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
+import type { SearchMessageHit } from "../../../../packages/shared/src/protocol/search";
+import { searchWorkspace } from "../api/projects-and-conversations";
 import { openCairnDocs } from "../lib/docs-links";
+import { requestMessageJump } from "../lib/message-jump";
 import {
   buildSearchItems,
   isActionGroup,
@@ -38,7 +41,9 @@ import {
   rightTabs,
   searchOpen,
   selectView,
+  hostConfig,
   setRightTab,
+  viewKeyOf,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { CairnMark, Icon, ProjectMark } from "../ui/icons";
@@ -116,6 +121,13 @@ function openTarget(target: SearchTarget, onNewConversation: () => void) {
     }
     case "tab":
       return activateRightTab(target.tabId);
+    case "message": {
+      const view = target.projectId
+        ? ({ kind: "project", projectId: target.projectId } as const)
+        : ({ kind: "coordinator" } as const);
+      requestMessageJump({ viewKey: viewKeyOf(view), messageId: target.messageId, query: target.query });
+      return selectView(view);
+    }
     case "action":
       return target.actionId === "new" ? onNewConversation() : ACTIONS[target.actionId]?.();
   }
@@ -140,7 +152,7 @@ function SearchIcon(props: { item: SearchItem | undefined }) {
 }
 
 function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: string | null }) {
-  const isTask = () => props.item?.target.kind === "task";
+  const isTask = () => props.item?.target.kind === "task" || props.item?.target.kind === "message";
   return (
     <>
       <If when={props.shortcutLabel}>{(label) => <KeyCaps keys={keysOf(label())} />}</If>
@@ -170,8 +182,31 @@ function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: s
 function SearchPanel(props: { onNewConversation: () => void }) {
   const query = signal("");
   const scope = signal<SearchScope>(searchOpen() === "tasks" ? "tasks" : "all");
+  const messageHits = signal<SearchMessageHit[]>([]);
+  let searchSeq = 0;
   const tabsOnly = () => searchOpen() === "tabs";
   const close = () => searchOpen.set(false);
+
+  effect(() => {
+    const q = query().trim();
+    const host = hostConfig();
+    if (tabsOnly() || scope() !== "all" || !q || !host) {
+      searchSeq += 1;
+      messageHits.set([]);
+      return;
+    }
+    const seq = ++searchSeq;
+    const timer = setTimeout(() => {
+      void searchWorkspace(host, q)
+        .then((res) => {
+          if (seq === searchSeq) messageHits.set(Array.isArray(res.messages) ? res.messages : []);
+        })
+        .catch(() => {
+          if (seq === searchSeq) messageHits.set([]);
+        });
+    }, 100);
+    cleanup(() => clearTimeout(timer));
+  });
 
   effect(() => {
     if (tabsOnly()) return;
@@ -206,6 +241,8 @@ function SearchPanel(props: { onNewConversation: () => void }) {
             includeDevActions: isDevelopmentBuild(),
             onPhone: isPhone,
             inConversation: phoneNav.routes().at(-1)?.name === "conversation",
+            messageHits: messageHits(),
+            query: query(),
           });
 
   const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);

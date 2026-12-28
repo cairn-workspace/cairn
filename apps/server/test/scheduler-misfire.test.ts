@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { schedule as scheduleTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { MISFIRE_COALESCE_WINDOW_MS } from '../src/services/schedules/scheduler-fire.js';
-import { reenableSchedule } from '../src/services/schedules/schedules.js';
+import { setScheduleEnabled } from '../src/services/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,
@@ -111,7 +111,9 @@ describe('P2-6 scheduler 12h misfire coalescing & re-enable reset', () => {
       .where(eq(scheduleTable.id, h.schedDoc.id))
       .run();
 
-    const updated = reenableSchedule(h.svc, h.schedDoc.id, reenableNow);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(reenableNow);
+    const updated = setScheduleEnabled(h.svc, h.schedDoc.id, { enabled: true }, h.team.id);
+    nowSpy.mockRestore();
     expect(updated?.enabled).toBe(true);
     expect(updated?.pausedReason).toBeNull();
     expect(updated?.nextRunAt).toBe(Date.UTC(2026, 11, 9, 11, 0, 0));

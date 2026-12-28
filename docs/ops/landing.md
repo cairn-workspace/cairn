@@ -1,6 +1,6 @@
 # Tested-SHA landing
 
-Every change reaches `main` through GitHub's native merge queue. The `green-main` ruleset refuses a direct push to `main` (`Changes must be made through the merge queue`), requires the single `check` context, blocks deletion and non-fast-forward pushes, and names no bypass actor. The queue's `ci` run is the one full run and the only tested-SHA gate: nothing runs the full suite before the queue, and a push to `main` starts no `ci` run.
+Every change reaches `main` through GitHub's native merge queue. The `green-main` ruleset refuses a direct push to `main` (`Changes must be made through the merge queue`), requires the single `check` context, blocks deletion and non-fast-forward pushes, and allows only Repository Admins to bypass through a pull request (`bypass_mode: "pull_request"`) for owner-authorized emergencies. Direct pushes to `main` remain blocked. The queue's `ci` run is the one full run and the only tested-SHA gate: nothing runs the full suite before the queue, and `.github/workflows/main-safety-net.yml` runs lint, typecheck, build, and core static gates on every push to `main`.
 
 ## Normal path
 
@@ -9,6 +9,10 @@ Every change reaches `main` through GitHub's native merge queue. The `green-main
 3. On the pull request `ci` runs `verify-core` and `vitest-light` (about four minutes), plus `ops-tests` when the change touches a file those tests read and `native-client` (`nsh check`, the headless `apps/nsh` tests and a new user's first ten minutes on a real empty server) when the change touches `apps/nsh/`, `packages/shared/` or the workflow, and reports `check`, so the pull request can enter the queue. The queue then runs the full suite (ops tests, vitest light and integration, browser/e2e, pack-smoke) on the exact SHA that becomes `main`. `changes` classifies a queue run by everything between `main` and that SHA, because a green run also lands the entries queued ahead of it. The native Rust build comes from the cache `nsh-cache.yml` saves on `main`.
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`), or that conflicts with `main` before it gets there, makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
+
+### Emergency bypass
+
+Repository Admins may merge an urgent pull request directly (`gh pr merge <n> --admin` or **Merge without waiting**) when the owner explicitly authorizes that exact pull request. Direct `git push origin main` stays blocked by `bypass_mode: "pull_request"`. After any bypassed merge, verify `.github/workflows/main-safety-net.yml` passes on `main`.
 
 Keep a pull request that waits for an answer (owner review, a real-model test) as a draft, and say in its body what it waits for: GitHub refuses to merge a draft. If it is already open for review, run `gh pr merge <n> --disable-auto`, then `gh pr ready <n> --undo`, and check both with `gh pr view <n> --json state,isDraft,autoMergeRequest`. Only its author marks it ready, once the answer is there.
 
@@ -37,6 +41,19 @@ Example, the checklist in an issue that adds "try the web app a task made":
 - [ ] PR 3 (client): the card and the tab; closes this issue
 ```
 
+## Which issues an agent may start by itself
+
+The label `ready-for-agent` means the owner has agreed to the work and the issue says what to build. Priority only says how soon.
+
+| Issue | Who may start it |
+|---|---|
+| Type Bug: something that worked is broken, CI included | Any agent, at once |
+| Type Feature or Task: a new feature, a change in behaviour, look or prompt text | An agent only when it carries `ready-for-agent`; otherwise it waits for the owner |
+
+- An agent may open an issue with an idea. It adds the label only after the owner said yes to that issue, and says so in a comment.
+- A change people see needs its design agreed first: put the picture or the preview on the issue, then ask.
+- A bug whose fix changes what the product does on purpose is a Feature.
+
 ## Closing issues
 
 - **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body, or pass `node scripts/ops/landing/land.mjs --closes <n>`; `land.mjs` copies commit messages (and any `--closes` lines) into the pull request body so GitHub closes the issue on merge to `main`.
@@ -49,7 +66,7 @@ Example, the checklist in an issue that adds "try the web app a task made":
 
 ## Pull requests
 
-Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light`, `ops-tests` and `native-client` (the last two when their inputs changed) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
+Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light`, `ops-tests`, `native-client`, `tla-tlc` and `cross-os` (path-filtered to their inputs) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
 
 ## CI evidence for main
 

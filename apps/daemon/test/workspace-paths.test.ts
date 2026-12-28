@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LocalRepoUnreachableError, READONLY_EXPORT_MARKER } from '@cairn/shared';
+import { READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   assertLocalRepoAccessible,
@@ -13,7 +13,6 @@ import {
   isScratchDir,
   isWorktreeDir,
   lastWorkspaceActivity,
-  localRepoUnreachableMessage,
   repoLabel,
   SCRATCH_MARKER,
 } from '../src/workspace/paths.js';
@@ -96,13 +95,6 @@ describe('workspace/paths', () => {
     await expect(assertLocalRepoAccessible(emptyDir)).rejects.toMatchObject({
       reason: 'not_git',
     });
-
-    const msg = localRepoUnreachableMessage(
-      'runner-1',
-      new LocalRepoUnreachableError('/tmp/repo', 'not_found'),
-    );
-    expect(msg).toContain('runner-1');
-    expect(msg).toContain('/tmp/repo');
   });
 
   it('returns workspace activity mtime or 0 for missing directories', async () => {

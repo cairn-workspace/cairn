@@ -1,3 +1,4 @@
+import type { SearchMessageHit } from "../../../../packages/shared/src/protocol/search";
 import type { CairnProject, CairnTodo } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { phaseLabel, phaseTone } from "./format";
@@ -17,7 +18,8 @@ export type SearchTarget =
   | { kind: "project"; projectId: string }
   | { kind: "task"; todoId: string; projectId: string | null }
   | { kind: "action"; actionId: string }
-  | { kind: "tab"; tabId: string };
+  | { kind: "tab"; tabId: string }
+  | { kind: "message"; messageId: string; threadId: string; projectId: string | null; query: string };
 
 export interface SearchItem {
   id: string;
@@ -123,6 +125,8 @@ export function buildSearchItems(input: {
   includeDevActions?: boolean;
   onPhone?: boolean;
   inConversation?: boolean;
+  messageHits?: readonly SearchMessageHit[];
+  query?: string;
 }): SearchItem[] {
   const projectMap = new Map(input.projects.map((p) => [p.id, p]));
   const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
@@ -201,5 +205,30 @@ export function buildSearchItems(input: {
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;
   if (input.scope === "actions") return [...here, ...general];
-  return input.searching ? [...waiting, ...rest, ...projects, ...here, ...general] : [...here, ...waiting, ...rest, ...general];
+  const queryTerm = input.query?.trim() ?? "";
+  const messageItems: SearchItem[] =
+    input.searching && input.messageHits?.length
+      ? input.messageHits.map((hit) => {
+          const project = hit.projectId ? projectMap.get(hit.projectId) : undefined;
+          const place = project?.name ?? hit.projectName ?? t("search.mainSession");
+          return {
+            id: `message:${hit.id}`,
+            label: hit.snippet,
+            group: t("search.messagesGroup"),
+            detail: place,
+            icon: "message",
+            projectIcon: project?.icon ?? undefined,
+            projectColor: project?.color ?? null,
+            keywords: [queryTerm, hit.snippet, place].filter(Boolean),
+            target: {
+              kind: "message",
+              messageId: hit.id,
+              threadId: hit.threadId,
+              projectId: hit.projectId,
+              query: queryTerm,
+            },
+          };
+        })
+      : [];
+  return input.searching ? [...waiting, ...rest, ...projects, ...messageItems, ...here, ...general] : [...here, ...waiting, ...rest, ...general];
 }

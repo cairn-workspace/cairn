@@ -3,7 +3,6 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { LocalRepoUnreachableError, READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
 import { gitPrim } from '../git.js';
-import { daemonText } from '../machine-locale.js';
 
 export const CONV_DIR_PATTERN =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9_-]{20})$/i;
@@ -63,11 +62,6 @@ export function hasGitEntry(dir: string): boolean {
   return existsSync(join(dir, '.git'));
 }
 
-export function resolveRepoMetadataDir(dir: string): string {
-  const gitDir = join(dir, '.git');
-  return existsSync(gitDir) ? gitDir : dir;
-}
-
 export function hasGitRepoOrBare(dir: string): boolean {
   return hasGitEntry(dir) || isBareish(dir);
 }
@@ -89,25 +83,6 @@ export async function lastWorkspaceActivity(dir: string): Promise<number> {
     if (r !== null) latest = Math.max(latest, r);
   }
   return latest;
-}
-
-const LOCAL_REASON_KEY = {
-  not_found: 'daemon.workspace.local_reason.not_found',
-  not_git: 'daemon.workspace.local_reason.not_git',
-  not_absolute: 'daemon.workspace.local_reason.not_absolute',
-  protected_folder: 'daemon.workspace.local_reason.protected_folder',
-  not_directory: 'daemon.workspace.local_reason.not_directory',
-} as const;
-
-export function localRepoUnreachableMessage(
-  machineName: string,
-  err: LocalRepoUnreachableError,
-): string {
-  return daemonText('daemon.workspace.local_repo_unreachable', {
-    machineName,
-    repoPath: err.repoPath,
-    reason: daemonText(LOCAL_REASON_KEY[err.reason]),
-  });
 }
 
 export function repoLabel(cloneUrl: string): string {

@@ -7,7 +7,6 @@ import {
   MANUAL_TRIGGER_KEY_PREFIX,
   pauseSchedule,
   pauseTodoSchedule,
-  reenableSchedule,
   setScheduleEnabled,
   updateSchedule,
 } from '../src/services/schedules/schedules.js';
@@ -74,7 +73,7 @@ describe('pause/disable/reenable/update clear stale manual trigger key (#5993)',
     expect(paused.enabled).toBe(false);
     expect(paused.lastTriggerKey).toBeNull();
 
-    const reenabled = reenableSchedule(s.svc, sched.id);
+    const reenabled = setScheduleEnabled(s.svc, sched.id, { enabled: true }, s.team.id);
     expect(reenabled?.enabled).toBe(true);
     expect(reenabled?.lastTriggerKey).toBeNull();
     expect(reenabled?.nextRunAt).not.toBeNull();
@@ -107,7 +106,7 @@ describe('pause/disable/reenable/update clear stale manual trigger key (#5993)',
       s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get()?.lastTriggerKey,
     ).toBeNull();
 
-    reenableSchedule(s.svc, sched.id);
+    setScheduleEnabled(s.svc, sched.id, { enabled: true }, s.team.id);
     expect((await req(s.app, 'POST', `/api/schedules/${sched.id}/run`)).status).toBe(200);
     expect(
       updateSchedule(s.svc, sched.id, { teamId: s.team.id, kind: 'cron', cron: '30 * * * *' }),
@@ -125,7 +124,7 @@ describe('pause/disable/reenable/update clear stale manual trigger key (#5993)',
     expect(
       s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get()?.lastTriggerKey,
     ).toBe('dedupe:keep-me');
-    reenableSchedule(s.svc, sched.id);
+    setScheduleEnabled(s.svc, sched.id, { enabled: true }, s.team.id);
     expect(
       s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get()?.lastTriggerKey,
     ).toBe('dedupe:keep-me');

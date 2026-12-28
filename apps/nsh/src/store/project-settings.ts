@@ -4,6 +4,7 @@ import type { CairnProject, PatchProjectInput, ProjectRepository } from "../api/
 import { t } from "../i18n";
 import { showToast } from "../lib/toast";
 import { activeView, bootstrapData, hostConfig, refreshBootstrapQuiet, selectView, settingsProjectId } from "./app-store";
+import type { HostActionResult } from "./app-store/state";
 
 export const archivedProjects = signal<CairnProject[]>([]);
 
@@ -15,23 +16,37 @@ function replaceProject(projectId: string, next: Partial<CairnProject>) {
   );
 }
 
-export async function saveProjectDetails(projectId: string, patch: PatchProjectInput): Promise<boolean> {
+async function saveProjectDetailsResult(projectId: string, patch: PatchProjectInput): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return false;
+  if (!host) return { ok: false, error: t("storeProjSet.notSaved", { message: "" }) };
   try {
     await patchProject(host, projectId, patch);
     replaceProject(projectId, patch);
-    return true;
+    return { ok: true };
   } catch (err) {
-    showToast(t("storeProjSet.notSaved", { message: reason(err) }), { tone: "error" });
-    return false;
+    return { ok: false, error: t("storeProjSet.notSaved", { message: reason(err) }) };
   }
 }
 
+export async function saveProjectDetails(projectId: string, patch: PatchProjectInput): Promise<boolean> {
+  const res = await saveProjectDetailsResult(projectId, patch);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+  return res.ok;
+}
+
+export async function saveRepositoriesResult(
+  projectId: string,
+  repositories: ProjectRepository[],
+): Promise<HostActionResult> {
+  const res = await saveProjectDetailsResult(projectId, { repositories });
+  if (res.ok) await refreshBootstrapQuiet();
+  return res;
+}
+
 export async function saveRepositories(projectId: string, repositories: ProjectRepository[]): Promise<boolean> {
-  const saved = await saveProjectDetails(projectId, { repositories });
-  if (saved) await refreshBootstrapQuiet();
-  return saved;
+  const res = await saveRepositoriesResult(projectId, repositories);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+  return res.ok;
 }
 
 export async function loadArchivedProjects() {

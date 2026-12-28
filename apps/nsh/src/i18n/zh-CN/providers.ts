@@ -86,6 +86,7 @@ export const zhCNProviders = {
   "renameTask.title": "重命名任务",
   "renameTask.save": "保存",
   "renameTask.nameLabel": "任务名称",
+  "renameTask.failed": "重命名任务失败，请重试",
 
   "replyCharts.lineLabel": "折线图，{summary}",
   "replyCharts.barLabel": "柱状图，{summary}",
@@ -105,10 +106,7 @@ export const zhCNProviders = {
   "secretCard.decline": "不提供",
   "secretCard.save": "保存",
 
-  "skills.removeTitle": "移除技能「{name}」？",
-  "skills.removeDesc": "移除后新的对话不再使用它，可以在网页端的归档里恢复。",
-  "skills.cancel": "取消",
-  "skills.remove": "移除",
+  "skills.archive": "归档",
   "skills.disabledSuffix": "{name}（已停用）",
   "skills.collapse": "收起",
   "skills.expand": "展开",
@@ -132,4 +130,7 @@ export const zhCNProviders = {
   "skills.loading": "正在加载技能…",
   "skills.countSuffix": "{count} 个技能",
   "skills.copyAll": "复制全文",
+  "skills.archivedGroup": "已归档",
+  "skills.restore": "恢复",
+  "skills.restoring": "恢复中…",
 } as const;

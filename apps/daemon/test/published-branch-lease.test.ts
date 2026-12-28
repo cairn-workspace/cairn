@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { conversationBranch, RETRY_PARKED_MARK, type WorktreePrepareInput } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, gitPrim, publishedBranchRef, runGitOk } from '../src/git.js';
+import { publishedBranchRef } from '../src/git/exec.js';
+import { commitEnv, gitPrim, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { workspaceGitReceipt } from '../src/oar-git-receipt.js';
 import { WorkspaceManager } from '../src/workspace.js';

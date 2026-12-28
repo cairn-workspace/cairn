@@ -27,7 +27,8 @@ import {
   localMcpPresetsForOs,
   parseConnectedLocalMcps,
 } from "../lib/local-capabilities";
-import { deviceName } from "../lib/format";
+import { deviceName, machineActivity } from "../lib/format";
+import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { t } from "../i18n";
 import { DevicesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../lib/mobile-device";
@@ -255,6 +256,7 @@ function TasksTab() {
                         title={withLatinSpaces(t().title)}
                         subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
                         onPress={() => openTask(t())}
+                        onLongPress={() => openTaskMenu(t())}
                         onContextMenu={(e) => openTaskMenu(t(), e)}
                       />
                     )}
@@ -408,7 +410,7 @@ function ComputersTab() {
                 ? "Android"
                 : "";
     const state = !m.online
-      ? t("rightPanel.offline")
+      ? machineActivity(m)
       : self
         ? t("rightPanel.local")
         : headless
@@ -459,6 +461,11 @@ function ComputersTab() {
               {parts().state}
             </Text>
           </View>
+          <If when={!m.online && Boolean(machineOfflineCheckHint(m.offlineReason))}>
+            <Text testID={`computer-machine-hint-${m.id}`} class="text-[11px] text-muted-foreground">
+              {machineOfflineCheckHint(m.offlineReason)}
+            </Text>
+          </If>
         </View>
         <If when={Boolean(m.online) && !mobile()}>
           <View class="flex-row items-center gap-1.5">

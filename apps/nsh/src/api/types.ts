@@ -195,6 +195,8 @@ export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn
   detected?: { identity?: string | null } | null;
 };
 
+export type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
+import type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
 export type CleanupGroup = MachineCleanupGroup;
 
 export interface CairnMachine {
@@ -203,6 +205,7 @@ export interface CairnMachine {
   hostname?: string | null;
   kind?: string | null;
   online?: boolean;
+  offlineReason?: MachineOfflineReason | null;
   running?: { threadId: string; title: string }[];
   queued?: unknown[];
   starting?: boolean;
@@ -222,7 +225,14 @@ export interface CairnMachine {
     hostname?: string;
     osPlatform?: string;
     osDistribution?: string;
-    desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
+    desktop?: {
+      ready: boolean;
+      reason?: string;
+      detail?: string;
+      nextStep?: string | null;
+      install?: { auto: boolean; command?: string };
+      screenLocked?: boolean;
+    };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
     cleanup?: CleanupGroup[];
@@ -282,6 +292,7 @@ export interface CairnModelSourceModel {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
 }
@@ -322,6 +333,13 @@ export interface CairnContextUsage {
 
 export type CairnSkill = Partial<SkillRecord>;
 
+export interface CairnArchivedSkill {
+  id: string;
+  name: string;
+  description?: string | null;
+  archivedAt: number;
+}
+
 export interface CairnProvider {
   id?: string;
   providerId?: string;
@@ -331,7 +349,7 @@ export interface CairnProvider {
   baseUrl?: string;
   api?: string;
   enabled?: boolean;
-  models?: { id: string; name?: string }[];
+  models?: { id: string; name?: string; free?: boolean }[];
 }
 
 export interface CairnTeam {
@@ -594,6 +612,7 @@ export interface ModelCatalogItem {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
   runnable?: boolean;

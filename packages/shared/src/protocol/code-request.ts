@@ -51,6 +51,13 @@ export function codeCardOf(content: unknown): CodeCardContent | null {
       return null;
     }
   }
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    (value as Record<string, unknown>).kind !== REQUEST_CODE_TOOL
+  ) {
+    return null;
+  }
   const card = codeCardContentSchema.safeParse(value);
   return card.success ? card.data : null;
 }

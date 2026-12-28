@@ -186,10 +186,18 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.doesNotMatch(onPullRequest, /for result in "\$OPS_TESTS_RESULT"/);
   assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
+  const nshBuildBlock = ci.split('\n  nsh-build:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nshBuildBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
+  assert.match(nshBuildBlock, /run: nsh check\n/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nativeBlock, /needs: \[changes, nsh-build\]/);
   assert.match(nativeBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
-  assert.match(nativeBlock, /run: nsh check\n[\s\S]*run: nsh test /);
-  assert.match(checkBlock, /needs: \[[^\]]*native-client\]/);
+  assert.match(nativeBlock, /run: nsh test /);
+  assert.match(checkBlock, /needs: \[[^\]]*nsh-build, native-client\]/);
+  assert.match(
+    checkBlock,
+    /case "\$NSH_BUILD_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
   assert.match(
     checkBlock,
     /case "\$NATIVE_CLIENT_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
@@ -202,12 +210,12 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
 });
 
-test('efficiency invariant: native-client restores the directory nsh builds in, and only main-scoped runs save it', () => {
-  const nativeBlock =
+test('efficiency invariant: nsh-build restores the directory nsh builds in, and only main-scoped runs save it', () => {
+  const nshBuildBlock =
     read('.github/workflows/ci.yml')
-      .split('\n  native-client:')[1]
+      .split('\n  nsh-build:')[1]
       ?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(nativeBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
+  assert.match(nshBuildBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
   const action = read('.github/actions/nsh-rust-cache/action.yml');
   assert.equal(action.match(/^ {10}apps\/nsh\/target$/gm)?.length, 2);
   const warm = read('.github/workflows/nsh-cache.yml');
@@ -238,4 +246,45 @@ test('security invariant: self-hosted or tw-dev runner routing only executes on 
       assert.match(line, /github\.event_name == 'push'/);
     }
   }
+});
+
+test('efficiency invariant: destroyed merge_group entries cancel superseded active merge_group runs safely', () => {
+  const wf = read('.github/workflows/cancel-destroyed-merge-group.yml');
+  assert.match(wf, /on:\n {2}merge_group:\n {4}types: \[destroyed\]/);
+  assert.match(wf, /permissions:\n {2}actions: write\n/);
+  const runBlock = wf.split('\n        run: |\n')[1] ?? '';
+  assert.ok(runBlock.length > 0, 'cancel workflow must use a block run script');
+  assert.doesNotMatch(runBlock, /\$\{\{/);
+  assert.match(wf, /HEAD_SHA: \$\{\{ github\.event\.merge_group\.head_sha \}\}/);
+  assert.match(runBlock, /\^\[0-9a-f\]\{40\}\$/);
+  assert.match(runBlock, /event=merge_group/);
+  assert.match(runBlock, /!= \$self/);
+  assert.match(
+    runBlock,
+    /\.status == "queued" or \.status == "in_progress" or \.status == "waiting" or \.status == "pending"/,
+  );
+});
+
+test('tiered layout invariant: cross-os and windows checks fold into ci.yml and overlapping PR workflows are retired', () => {
+  assert.equal(existsSync(join(ROOT, '.github/workflows/cross-os-ci.yml')), false);
+  assert.equal(existsSync(join(ROOT, '.github/workflows/windows-test.yml')), false);
+  const ci = read('.github/workflows/ci.yml');
+  const crossOsBlock = ci.split('\n  cross-os:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(crossOsBlock, /if: needs\.changes\.outputs\.cross-os == 'true'/);
+  assert.match(crossOsBlock, /macos-latest/);
+  assert.match(crossOsBlock, /windows-latest/);
+  assert.match(crossOsBlock, /test\/shell-env\.test\.ts/);
+  assert.match(crossOsBlock, /test\/env-proxy\.test\.ts/);
+  assert.match(crossOsBlock, /nsh check/);
+  assert.match(crossOsBlock, /test\/workspace-hooks\.test\.ts/);
+  assert.match(crossOsBlock, /test\/skills-mcp-sync\.test\.ts/);
+  assert.match(crossOsBlock, /test\/codebuddy-windows-compat\.test\.ts/);
+  assert.match(crossOsBlock, /test\/doubao-managed-runtime\.test\.ts/);
+  const checkBlock = ci.split('\n  check:')[1] ?? '';
+  assert.match(checkBlock, /CROSS_OS_RESULT: \$\{\{ needs\.cross-os\.result \}\}/);
+  assert.match(checkBlock, /CROSS_OS_ENABLED: \$\{\{ needs\.changes\.outputs\.cross-os \}\}/);
+  assert.match(
+    checkBlock,
+    /case "\$CROSS_OS_RESULT\/\$CROSS_OS_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
 });

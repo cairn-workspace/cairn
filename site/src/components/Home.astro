@@ -1,12 +1,14 @@
 ---
-import { MONITOR, renderAgents, renderCommunity } from '../lib/agents.mjs';
+import { CAIRN_SCREEN, renderAgents, renderCommunity } from '../lib/agents.mjs';
 import { renderPartials, renderProduct } from '../lib/product.mjs';
+import { inkCss } from '../lib/ink.mjs';
 import { manual } from '../lib/manual.mjs';
+import { SHARE_CARD_HEIGHT, SHARE_CARD_WIDTH, shareCardImageUrl } from '../lib/share-card.mjs';
 import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/styles/tokens.css?raw';
 import homeTemplate from './home-template.html?raw';
-import { fetchDesktopPackages, renderPackagesHtml } from '../lib/desktop-releases.mjs';
+import { fallbackPackagesForChannel, fetchChannelReleases, renderPackagesHtml } from '../lib/desktop-releases.mjs';
 import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
 import type { Lang } from './copy';
 
@@ -19,20 +21,25 @@ const zh = lang === 'zh';
 const site = siteConfig.siteUrl;
 const home = zh ? '/zh-cn/' : '/';
 const canonical = `${site}${home}`;
+const shareImage = shareCardImageUrl(site, lang);
 const meta = zh
   ? {
       htmlLang: 'zh-CN',
       title: 'Cairn · 一个助手，调度所有 agents。',
       description:
-        'Cairn 是开源的个人 AI 助手，用你已有的订阅和电脑处理开发与日常任务。改动由你看过，再决定何时合并或发送。',
+        '只跟一个助手说话，由它调度你已有的编程 agent、订阅和电脑。改动由你看过，再决定何时合并或发送。Cairn 开源，可自托管。',
     }
   : {
       htmlLang: 'en',
       title: 'Cairn — One assistant. All your agents.',
       description:
-        'Coordinate your agents with the subscriptions and computers you already have. Review every change before it ships. Open source and self-hosted.',
+        'Talk to one assistant that runs your coding agents on the subscriptions and computers you already have. Review every change before it ships. Open source and self-hosted.',
     };
-const desktopPackages = await fetchDesktopPackages();
+const channelReleases = await fetchChannelReleases();
+const desktopPackages = channelReleases.stable.available
+  ? channelReleases.stable.packages
+  : fallbackPackagesForChannel('stable');
+const releaseDataJson = JSON.stringify(channelReleases).replace(/</g, '\\u003c');
 const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
 if (!packagesPattern.test(homeTemplate)) {
   throw new Error('home-template.html is missing the #packages container');
@@ -47,7 +54,7 @@ const slots = {
     ]),
   ),
   '<div class="agent-directory"></div>': renderAgents(),
-  '<span class="agent-monitor"></span>': MONITOR,
+  '<span class="agent-monitor"></span>': CAIRN_SCREEN,
   '<span class="agent-community"></span>': renderCommunity(zh),
 };
 const filledTemplate = Object.entries(slots).reduce((page, [slot, html]) => {
@@ -94,15 +101,16 @@ const jsonLd = JSON.stringify({
     <meta property="og:url" content={canonical} />
     <meta property="og:title" content={meta.title} />
     <meta property="og:description" content={meta.description} />
-    <meta property="og:image" content={`${site}/img/share-card-en.png`} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:image" content={shareImage} />
+    <meta property="og:image:width" content={String(SHARE_CARD_WIDTH)} />
+    <meta property="og:image:height" content={String(SHARE_CARD_HEIGHT)} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={meta.title} />
     <meta name="twitter:description" content={meta.description} />
-    <meta name="twitter:image" content={`${site}/img/share-card-en.png`} />
+    <meta name="twitter:image" content={shareImage} />
     <CloudflareBeacon />
     <style is:inline set:html={tokens}></style>
+    <style is:inline set:html={inkCss}></style>
     <style is:inline set:html={homeCss}></style>
     <script type="application/ld+json" set:html={jsonLd}></script>
     <script is:inline define:vars={{ lang }}>
@@ -154,6 +162,7 @@ const jsonLd = JSON.stringify({
       ))}
     </div>
     <Fragment set:html={afterDirectory} />
+    <script id="release-data" type="application/json" set:html={releaseDataJson}></script>
     <script src="../home/home.js"></script>
   </body>
 </html>

@@ -3,6 +3,7 @@ import { isMacDesktop } from "../lib/platform-guards";
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
 import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
+import { machineDesktopInstallPath } from "../../../../packages/shared/src/client-api/index";
 import type {
   PendingMachineEnrollment,
   CairnMachine,
@@ -416,6 +417,12 @@ export async function checkMacPermissions(): Promise<MacPermissionStatus> {
   } catch {
     return { checked: true, accessibility: false, screenRecording: false, cuaInstalled: false };
   }
+}
+
+export async function installMachineDesktop(host: HostConfig, machineId: string): Promise<{ ok: true }> {
+  return cairnFetch<{ ok: true }>(host, machineDesktopInstallPath(machineId), {
+    method: "POST",
+  });
 }
 
 export async function openMacPermissionPane(

@@ -4,92 +4,19 @@ import {
   type MachineDoneBody,
   type RuntimeBlock,
   type StepKind,
-  type TranscriptUserOrigin,
 } from '@cairn/shared';
 import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../../db/commit-effects.js';
-import { chiefMessage, chiefThread, type MessageFileSource, message } from '../../db/schema.js';
+import { chiefThread } from '../../db/schema.js';
 import { finishCoordinatorTurn, recordStepUsage } from '../coordinator/coordinator-steps.js';
-import {
-  isChiefConversation,
-  type MachineDeps,
-  type StepRow,
-  stepTeamId,
-  upsertChiefRow,
-  upsertMessage,
-} from '../machines/machine-deps.js';
-import { stepScopeProjectId } from '../projects/picked-project.js';
+import { type MachineDeps, type StepRow, stepTeamId } from '../machines/machine-deps.js';
 import { ranModel, recordProviderOutcome } from '../providers/model-fallback.js';
 import { coordinatorProfile, type RouteProfile } from '../providers/routing-rules.js';
 import { readQuota } from '../step-groups/quota.js';
 
 export function agentTurnKind(stepRow: { kind: StepKind; buildId: string }): AgentTurnKind {
   return agentTurnKindOf(stepRow.kind, stepRow.buildId);
-}
-
-export function emitTurnRow(
-  deps: MachineDeps,
-  stepRow: Pick<StepRow, 'id' | 'buildId' | 'scopeProjectId' | 'prompt'>,
-  row: {
-    id: string;
-    role: 'system' | 'user' | 'assistant';
-    content: unknown;
-    createdAt: number;
-  },
-  opts?: {
-    origin?: TranscriptUserOrigin | null;
-    /** Server-stamped provenance; omitted or null clears any stamp a rewritten row carried. */
-    fileSource?: MessageFileSource | null;
-  },
-): void {
-  if (isChiefConversation(stepRow.buildId)) {
-    upsertChiefRow(deps, {
-      id: row.id,
-      threadId: stepRow.buildId,
-      role: row.role,
-      content: row.content,
-      createdAt: row.createdAt,
-      projectId: stepScopeProjectId(stepRow),
-      ...(opts?.origin !== undefined ? { origin: opts.origin } : {}),
-      ...(opts?.fileSource !== undefined ? { fileSource: opts.fileSource } : {}),
-    });
-    return;
-  }
-  upsertMessage(deps, {
-    id: row.id,
-    conversationId: stepRow.buildId,
-    role: row.role,
-    content: row.content,
-    createdAt: row.createdAt,
-    ...(opts?.origin !== undefined ? { origin: opts.origin } : {}),
-    ...(opts?.fileSource !== undefined ? { fileSource: opts.fileSource } : {}),
-  });
-}
-
-export function emitTurnTextDelta(deps: MachineDeps, stepRow: StepRow, text: string): void {
-  if (text === '') return;
-  deps.convHub?.publishTextDelta(stepRow.buildId, text);
-}
-
-export function readTurnTranscriptContents(
-  db: MachineDeps['db'],
-  stepRow: Pick<StepRow, 'kind' | 'buildId'>,
-): unknown[] {
-  if (agentTurnKind(stepRow) === 'coordinator') {
-    return db
-      .select({ content: chiefMessage.content })
-      .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, stepRow.buildId))
-      .all()
-      .map((row) => row.content);
-  }
-  return db
-    .select({ content: message.content })
-    .from(message)
-    .where(eq(message.conversationId, stepRow.buildId))
-    .all()
-    .map((row) => row.content);
 }
 
 export function recordTurnProviderOutcome(

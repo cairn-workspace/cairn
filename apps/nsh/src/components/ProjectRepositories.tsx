@@ -8,7 +8,9 @@ import { deviceName } from "../lib/format";
 import { normalizeGithubRepoInput } from "../lib/git-settings";
 import { repositoryKey, repositoryName, repositoryTitle, withDefault, withoutRepository } from "../lib/project-repositories";
 import { bootstrapData, browseProjectFolder } from "../store/app-store";
-import { saveRepositories } from "../store/project-settings";
+import type { HostActionResult } from "../store/app-store/state";
+import { saveRepositories, saveRepositoriesResult } from "../store/project-settings";
+import { useFallibleAction } from "../ui/fallible-action";
 import { SHEET_INPUT } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
@@ -80,14 +82,14 @@ function RepositoryRow(props: {
 function AddRepositorySheet(props: {
   open: boolean;
   taken: readonly ProjectRepository[];
-  onAdd: (repo: ProjectRepository) => Promise<boolean>;
+  onAdd: (repo: ProjectRepository) => Promise<HostActionResult>;
   onClose: () => void;
 }) {
   const kind = signal<ProjectRepository["repoKind"]>("github");
   const target = signal("");
   const branch = signal("");
   const machineId = signal<string | null>(null);
-  const saving = signal(false);
+  const addAction = useFallibleAction({ resetOn: () => [props.open, kind(), target(), branch(), machineId()] });
   const picking = signal(false);
   const machine = () => machines().find((m) => m.id === machineId()) ?? machines().find((m) => m.online) ?? machines()[0];
   const repo = (): ProjectRepository | null => {
@@ -111,14 +113,13 @@ function AddRepositorySheet(props: {
     for (const field of [target, branch]) field.set("");
     kind.set("github");
     machineId.set(null);
+    addAction.clearError();
     props.onClose();
   };
   const submit = async () => {
     const next = repo();
-    if (!next || already() || saving()) return;
-    saving.set(true);
-    const added = await props.onAdd(next);
-    saving.set(false);
+    if (!next || already()) return;
+    const added = await addAction.run(() => props.onAdd(next));
     if (added) close();
   };
   const browse = async () => {
@@ -134,8 +135,10 @@ function AddRepositorySheet(props: {
       icon={<SettingsIconBadge icon="git-branch" size={24} />}
       title={t("projectRepos.addTitle")}
       confirm={t("projectRepos.addConfirm")}
-      busy={saving()}
+      busy={addAction.pending()}
       disabled={!repo() || already()}
+      error={addAction.error()}
+      onDismissError={addAction.clearError}
       onConfirm={() => void submit()}
       onClose={close}
     >
@@ -273,7 +276,7 @@ export function ProjectRepositories(props: { project: CairnProject; repositories
       <AddRepositorySheet
         open={adding()}
         taken={props.repositories}
-        onAdd={(repo) => saveRepositories(props.project.id, [...props.repositories, repo])}
+        onAdd={(repo) => saveRepositoriesResult(props.project.id, [...props.repositories, repo])}
         onClose={() => adding.set(false)}
       />
     </View>

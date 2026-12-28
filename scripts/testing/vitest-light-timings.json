@@ -556,7 +556,7 @@
     "apps/server/test/merge-queue-and-stop-task-recovery.test.ts": 157,
     "apps/server/test/merge-queue.test.ts": 1875,
     "apps/server/test/message-file-references.test.ts": 16,
-    "apps/server/test/message-page-latest-agent-todo.test.ts": 1377,
+    "apps/server/test/message-page-index.test.ts": 1377,
     "apps/server/test/message-page-turns.test.ts": 643,
     "apps/server/test/migration-foreign-keys.test.ts": 7,
     "apps/server/test/migration-journal-order.test.ts": 10,

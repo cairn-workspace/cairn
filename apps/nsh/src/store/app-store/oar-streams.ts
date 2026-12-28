@@ -203,18 +203,63 @@ export function closeCoordinatorStream() {
   coordinatorSessions.set([]);
 }
 
+const COORDINATOR_THINKING_BATCH_MS = 80;
+
+const isBatchableCoordinatorRecord = (rec: OarStreamRecord): boolean =>
+  rec.kind === "thinking" || rec.kind === "usage" || rec.kind === "raw";
+
+export function createCoordinatorChunkBatcher(
+  onFlush: (records: OarStreamRecord[]) => void,
+  delayMs = COORDINATOR_THINKING_BATCH_MS,
+) {
+  let pending: OarStreamRecord[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pending.length === 0) return;
+    const records = pending;
+    pending = [];
+    onFlush(records);
+  };
+  return {
+    push(records: OarStreamRecord[]) {
+      if (records.length === 0) return;
+      for (const rec of records) pending.push(rec);
+      if (records.every(isBatchableCoordinatorRecord)) {
+        if (!timer) timer = setTimeout(flush, delayMs);
+        return;
+      }
+      flush();
+    },
+    close: flush,
+  };
+}
+
 function followCoordinatorSession(host: HostConfig, threadId: string, sessionId: string, afterSeq: number) {
   coordinatorStream?.close();
+  const batcher = createCoordinatorChunkBatcher((records) => {
+    coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]);
+  });
   const stream = openRecordStream(host, sessionId, afterSeq, {
-    onRecords: (records) =>
-      coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]),
+    onRecords: (records) => batcher.push(records),
     onReconnecting: () => {},
     onExpired: () => {
       closeCoordinatorStream();
       void loadCoordinatorRecords(host, threadId);
     },
   });
-  coordinatorStream = { threadId, sessionId, hostUrl: host.url, close: stream.close };
+  coordinatorStream = {
+    threadId,
+    sessionId,
+    hostUrl: host.url,
+    close: () => {
+      batcher.close();
+      stream.close();
+    },
+  };
 }
 
 export async function loadCoordinatorRecords(host: HostConfig, threadId: string) {

@@ -42,5 +42,5 @@ Outputs in the evidence directory: `<screen>-<scheme>.png` (or `agent-after-repl
 
 - The headless host has no live stream, so only real windows see the connection drop while the app is open; both see the restart without the server.
 - Never pass `--foreground` to `nsh test`; background AppKit windows capture real pixels without stealing focus.
-- Never verify or screenshot deprecated `apps/web` or fabricate synthetic HTML/JSON summary cards as UI evidence.
+- Never fabricate synthetic HTML/JSON summary cards as UI evidence.
 - On Linux hosts, `--target=headless` validates live backend bootstrap and `testID` wiring without AppKit screenshot capture; run `--target=macos` on a Mac host for visual AppKit screenshots.

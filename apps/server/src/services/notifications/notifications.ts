@@ -435,56 +435,6 @@ export function sweepIdleChiefUnread(deps: { db: Db; hub?: TeamStreamHub }, now:
   }
 }
 
-export const LOCKED_NEEDS_INPUT_NOTIFICATION_TYPES = [
-  'build_question',
-  'build_approval',
-  'build_review',
-  'needs_input',
-] as const;
-
-/**
- * Unresolved `needs-input` notifications are locked from accidental bulk Clear
- * until explicitly resolved.
- */
-export function isNotificationLockedFromClear(row: {
-  type: string;
-  readAt: number | null;
-}): boolean {
-  return (
-    row.readAt === null &&
-    (LOCKED_NEEDS_INPUT_NOTIFICATION_TYPES as readonly string[]).includes(row.type)
-  );
-}
-
-export function clearDismissibleNotifications(
-  deps: Pick<NotificationDeps, 'db' | 'user'>,
-  teamId: string,
-  at = nowMs(),
-): { clearedIds: string[]; lockedIds: string[] } {
-  const unread = deps.db
-    .select()
-    .from(notification)
-    .where(
-      and(
-        eq(notification.teamId, teamId),
-        eq(notification.userId, deps.user.id),
-        isNull(notification.readAt),
-      ),
-    )
-    .all();
-  const clearedIds: string[] = [];
-  const lockedIds: string[] = [];
-  for (const row of unread) {
-    if (isNotificationLockedFromClear(row)) {
-      lockedIds.push(row.id);
-      continue;
-    }
-    deps.db.update(notification).set({ readAt: at }).where(eq(notification.id, row.id)).run();
-    clearedIds.push(row.id);
-  }
-  return { clearedIds, lockedIds };
-}
-
 export function retireEntityNotifications(
   db: Db,
   teamId: string,

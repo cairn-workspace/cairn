@@ -4,12 +4,11 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { RETRY_PARKED_MARK } from '@cairn/shared';
-import { isGitAuthFailure, isGitTransientNetFailure } from '@cairn/shared/git';
+import { GitPushHookError, isGitAuthFailure, isGitTransientNetFailure } from '@cairn/shared/git';
 import { describe, expect, test, vi } from 'vitest';
 import {
   GIT_NET_RETRY_DELAYS_MS,
   type GitFallbackReason,
-  GitPushHookError,
   gitCredentialEnv,
   gitPrim,
   machineGitEnv,

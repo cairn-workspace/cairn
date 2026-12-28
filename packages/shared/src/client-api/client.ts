@@ -204,6 +204,9 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
       patchMe: <T = unknown>(body: { locale?: 'zh' | 'en' | null }) =>
         call<T>('user.patch-me', { body }),
     },
+    search: {
+      query: <T = unknown>(q: string) => call<T>('search.query', { q }),
+    },
   };
 }
 

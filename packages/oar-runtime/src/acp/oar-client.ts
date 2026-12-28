@@ -88,6 +88,7 @@ function modelsOf(entry: Extract<AcpAgentCatalogEntry, { status: 'available' }>)
       models: entry.models.slice(0, 500).map((model) => ({
         id: model.id.slice(0, 256),
         name: model.name.slice(0, 256),
+        ...(model.free === true ? { free: true } : {}),
         ...(model.thinkingLevels !== undefined && model.thinkingLevels.length > 0
           ? { thinkingLevels: [...model.thinkingLevels] }
           : {}),

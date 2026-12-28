@@ -78,7 +78,7 @@ describe('Antigravity holds two accounts on one machine', () => {
       );
     }
 
-    const snapshot = await mgr.snapshot();
+    const snapshot = await mgr.snapshot({ manualRefresh: true });
     const accounts = snapshot.antigravity?.accounts ?? [];
 
     expect(accounts.map((a) => [a.id, a.state, a.identity])).toEqual([

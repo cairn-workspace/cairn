@@ -130,7 +130,7 @@ function main() {
   const result = validateNshI18nGate({ rootDir });
   if (!result.ok) {
     console.error(
-      `[nsh-i18n-gate] FAIL: ${result.newViolations.length} new file(s) with hardcoded Chinese:\n  - ${result.newViolations.join('\n  - ')}`,
+      `[nsh-i18n-gate] FAIL: ${result.newViolations.length} new file(s) with hardcoded Chinese (see apps/nsh/AGENTS.md; re-run \`node scripts/gates/nsh-i18n-gate.mjs\`):\n  - ${result.newViolations.join('\n  - ')}`,
     );
     process.exit(1);
   }

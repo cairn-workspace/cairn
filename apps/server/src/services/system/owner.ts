@@ -21,17 +21,11 @@ import {
 } from './owner-state.js';
 
 export {
-  activeOrchestrationTodoIds,
-  COORDINATOR_TURN_DEADLINE_MS,
   type CoordinatorReason,
-  OWNED_CANDIDATE,
-  OWNERSHIP_HANDOFF_KIND,
   type Ownership,
-  ownerOf,
   ownershipHandoffEventId,
   ownershipOf,
   ownershipsOf,
-  rescheduleOwnershipHandoff,
   sectionOf,
   TASKS_RECENT_MS,
 } from './owner-state.js';

@@ -1213,6 +1213,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountRedeemLimitReset: () => {
         handled.push('machine.account.redeem_limit_reset');
       },
+      onAccountRefreshQuota: () => {
+        handled.push('machine.account.refresh_quota');
+      },
       onAccountsRefresh: () => {
         handled.push('machine.accounts.refresh');
       },
@@ -1221,9 +1224,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       onComputerClipboard: () => {
         handled.push('computer.clipboard');
-      },
-      onCleanBrokenSymlinks: () => {
-        handled.push('machine.sync.clean_broken_symlinks');
       },
       onAppStart: (event) => {
         handled.push(event.type);
@@ -1415,6 +1415,11 @@ describe('foreground OAR machine presence heartbeat', () => {
         accountId: 'acc-1',
         idempotencyKey: 'redeem-1',
       },
+      'machine.account.refresh_quota': {
+        type: 'machine.account.refresh_quota',
+        vendor: 'antigravity',
+        accountId: 'acc-1',
+      },
       'machine.account.sync.prepare': {
         type: 'machine.account.sync.prepare',
         transferId: 'transfer_0123456789',
@@ -1453,9 +1458,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       'computer.clipboard': {
         type: 'computer.clipboard',
         text: 'hello',
-      },
-      'machine.sync.clean_broken_symlinks': {
-        type: 'machine.sync.clean_broken_symlinks',
       },
       'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
       'machine.worktrees.remove': {

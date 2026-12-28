@@ -22,7 +22,7 @@ A paired browser session can add model providers and approve Runners on macOS, W
 
 ## Who is signed in
 
-- **A browser on the server's own computer** is the owner automatically. Open `http://127.0.0.1:8787/app`. Use `127.0.0.1`, not the computer's network name, or Cairn treats the browser as another device.
+- **The native Cairn client on the server's own computer** connects to `http://127.0.0.1:8787` as the owner automatically. Use `127.0.0.1`, not the computer's network name, or Cairn treats the client as another device.
 - **A browser on another computer or phone** signs in with a pairing code from **Settings → Remote access**, or with the sign-in password.
 - **A server that requires sign-in**, such as the Docker image, asks every browser, also the local one.
 

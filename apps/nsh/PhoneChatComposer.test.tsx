@@ -24,7 +24,7 @@ test("iOS dark-mode Chat renders collapsed pill PhoneComposer, icon-only model t
   await app.waitFor("phone-top-actions-capsule");
   await app.waitFor("phone-quick-search");
   await app.waitFor("phone-panels");
-  await app.waitFor("phone-ai-disclaimer");
+  expect(app.shows("phone-ai-disclaimer")).toBe(false);
   await app.waitFor("model-picker-trigger");
 
   const drawer = app.layout("phone-drawer-btn")!;
@@ -33,7 +33,6 @@ test("iOS dark-mode Chat renders collapsed pill PhoneComposer, icon-only model t
   const panels = app.layout("phone-panels")!;
   const composer = app.layout("composer-bar")!;
   const modelTrigger = app.layout("model-picker-trigger")!;
-  const disclaimer = app.layout("phone-ai-disclaimer")!;
   const pane = app.layout("conversation-pane")!;
 
   expect(drawer.width).toBeGreaterThanOrEqual(44);
@@ -46,7 +45,6 @@ test("iOS dark-mode Chat renders collapsed pill PhoneComposer, icon-only model t
   expect(composer.height).toBeGreaterThanOrEqual(44);
   expect(composer.height).toBeLessThanOrEqual(56);
   expect(modelTrigger.width).toBeLessThanOrEqual(44);
-  expect(disclaimer.y).toBeGreaterThanOrEqual(composer.y + composer.height - 1);
   expect(panels.x + panels.width).toBeLessThanOrEqual(pane.x + pane.width + 1);
   expect(composer.x + composer.width).toBeLessThanOrEqual(pane.x + pane.width + 1);
 
@@ -56,7 +54,7 @@ test("iOS dark-mode Chat renders collapsed pill PhoneComposer, icon-only model t
 test("iOS dark-mode PhoneComposer expands into multi-line rectangle with full controls and zero disclaimer overlap", async () => {
   const app = await openDarkPhoneChat();
 
-  await app.waitFor("phone-ai-disclaimer");
+  expect(app.shows("phone-ai-disclaimer")).toBe(false);
   await app.waitFor("model-picker-trigger");
   const collapsed = app.layout("composer-bar")!;
   const collapsedModel = app.layout("model-picker-trigger")!;
@@ -69,11 +67,9 @@ test("iOS dark-mode PhoneComposer expands into multi-line rectangle with full co
 
   const expanded = app.layout("composer-bar")!;
   const expandedModel = app.layout("model-picker-trigger")!;
-  const disclaimer = app.layout("phone-ai-disclaimer")!;
 
   expect(expanded.height).toBeGreaterThan(collapsed.height + 14);
   expect(expandedModel.width).toBeGreaterThan(collapsedModel.width + 20);
-  expect(disclaimer.y).toBeGreaterThanOrEqual(expanded.y + expanded.height - 1);
 
   await app.screenshot(`${SHOT_DIR}/02-chat-dark-expanded-rect-composer.png`).catch(() => undefined);
 });

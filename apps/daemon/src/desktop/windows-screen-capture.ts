@@ -6,11 +6,7 @@ import { PassThrough } from 'node:stream';
 import { promisify } from 'node:util';
 import { type ScreenStreamModeSelection, selectScreenStreamMode } from '@cairn/shared';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
-import {
-  CUA_BINARY_NAME,
-  CUA_WINDOWS_BINARY_NAME,
-  resolveWin32CuaDriverBinary,
-} from './desktop-stream-types.js';
+import { resolveWin32CuaDriverBinary } from './desktop-stream-types.js';
 import { type FrameH264AccessUnitInput, frameH264AccessUnit } from './mac-screen-capture.js';
 
 const execFileAsync = promisify(execFile);
@@ -133,66 +129,6 @@ export function buildWindowsCapturePowerShellScript(outputPath: string): string 
   ].join('\n');
 }
 
-export function buildWindowsSendInputPowerShellScript(action: WindowsInputAction): string {
-  const preamble = [
-    'Add-Type @"',
-    'using System;',
-    'using System.Runtime.InteropServices;',
-    'public static class CairnWinInput {',
-    '  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public INPUTUNION u; }',
-    '  [StructLayout(LayoutKind.Explicit)] public struct INPUTUNION {',
-    '    [FieldOffset(0)] public MOUSEINPUT mi;',
-    '    [FieldOffset(0)] public KEYBDINPUT ki;',
-    '  }',
-    '  [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }',
-    '  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }',
-    '  [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);',
-    '  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);',
-    '}',
-    '"@',
-  ].join('\n');
-
-  if (action.type === 'move') {
-    const x = Math.round(action.x);
-    const y = Math.round(action.y);
-    return [
-      preamble,
-      `[void][CairnWinInput]::SetCursorPos(${x}, ${y})`,
-      '$in = New-Object CairnWinInput+INPUT',
-      '$in.type = 0',
-      '$in.u.mi.dwFlags = 0x0001',
-      '[void][CairnWinInput]::SendInput(1, @($in), [System.Runtime.InteropServices.Marshal]::SizeOf([type][CairnWinInput+INPUT]))',
-      'Write-Output "OK"',
-    ].join('\n');
-  }
-
-  if (action.type === 'click') {
-    const x = Math.round(action.x);
-    const y = Math.round(action.y);
-    const downFlag =
-      action.button === 'right' ? '0x0008' : action.button === 'middle' ? '0x0020' : '0x0002';
-    const upFlag =
-      action.button === 'right' ? '0x0010' : action.button === 'middle' ? '0x0040' : '0x0004';
-    return [
-      preamble,
-      `[void][CairnWinInput]::SetCursorPos(${x}, ${y})`,
-      `$down = New-Object CairnWinInput+INPUT; $down.type = 0; $down.u.mi.dwFlags = ${downFlag}`,
-      `$up = New-Object CairnWinInput+INPUT; $up.type = 0; $up.u.mi.dwFlags = ${upFlag}`,
-      '[void][CairnWinInput]::SendInput(2, @($down, $up), [System.Runtime.InteropServices.Marshal]::SizeOf([type][CairnWinInput+INPUT]))',
-      'Write-Output "OK"',
-    ].join('\n');
-  }
-
-  const vk = Math.max(0, Math.min(0xffff, Math.round(action.vk)));
-  const flags = action.up === true ? '0x0002' : '0x0000';
-  return [
-    preamble,
-    `$k = New-Object CairnWinInput+INPUT; $k.type = 1; $k.u.ki.wVk = ${vk}; $k.u.ki.dwFlags = ${flags}`,
-    '[void][CairnWinInput]::SendInput(1, @($k), [System.Runtime.InteropServices.Marshal]::SizeOf([type][CairnWinInput+INPUT]))',
-    'Write-Output "OK"',
-  ].join('\n');
-}
-
 async function execWindowsPowerShell(script: string): Promise<{ stdout: string; stderr: string }> {
   const res = await execFileAsync(
     'powershell.exe',
@@ -230,40 +166,6 @@ export async function captureWindowsDesktopFrame(
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}
-
-export async function dispatchWindowsInput(
-  action: WindowsInputAction,
-  deps: WindowsInputDispatchDeps = {},
-): Promise<WindowsInputDispatchResult> {
-  if (deps.cuaCallTool !== undefined) {
-    if (action.type === 'click') {
-      await deps.cuaCallTool('click', {
-        x: action.x,
-        y: action.y,
-        button: action.button ?? 'left',
-      });
-    } else if (action.type === 'move') {
-      await deps.cuaCallTool('move_mouse', { x: action.x, y: action.y });
-    } else {
-      await deps.cuaCallTool('key', { vk: action.vk, up: action.up === true });
-    }
-    return { ok: true, backend: 'cua-driver' };
-  }
-  const run = deps.execPowerShell ?? execWindowsPowerShell;
-  await run(buildWindowsSendInputPowerShellScript(action));
-  return { ok: true, backend: 'send-input' };
-}
-
-export async function runWindowsInputSmoke(
-  options: {
-    readonly execPowerShell?: (script: string) => Promise<{ stdout: string; stderr: string }>;
-  } = {},
-): Promise<WindowsInputDispatchResult> {
-  return await dispatchWindowsInput(
-    { type: 'move', x: 10, y: 10 },
-    options.execPowerShell !== undefined ? { execPowerShell: options.execPowerShell } : {},
-  );
 }
 
 export async function createWindowsDesktopStream(

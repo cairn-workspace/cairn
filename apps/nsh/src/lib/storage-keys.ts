@@ -14,6 +14,7 @@ export const STORAGE_KEYS = {
   ACTIVE_VIEW_PREFIX: "cairn.active-view.v2.",
   OPEN_TASK: "cairn.open-task.v1",
   SETTINGS_SECTION: "cairn.settings-section.v1",
+  CLOSE_BEHAVIOR: "cairn.close-behavior.v1",
   CACHE_BOOTSTRAP: "cairn.cache.bootstrap",
   CACHE_BOOTSTRAP_PREFIX: "cairn.cache.bootstrap.v2.",
   CACHE_MESSAGES: "cairn.cache.messages",
