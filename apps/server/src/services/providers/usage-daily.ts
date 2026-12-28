@@ -5,7 +5,12 @@ import { project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
-import { addOutsideUsage, outsideProjectId, readOutsideUsage } from './outside-usage.js';
+import {
+  addOutsideUsage,
+  outsideModelMetadata,
+  outsideProjectId,
+  readOutsideUsage,
+} from './outside-usage.js';
 import { costFromRates, ratesForModel, type TokenCounts } from './token-usage-cost.js';
 
 const SLOT_MS = 15 * 60_000;
@@ -96,9 +101,31 @@ function addTo(acc: TokenCounts, row: TokenCounts) {
   for (const type of TYPES) acc[type] += row[type];
 }
 
-function modelLabels(db: Db, teamId: string, keys: readonly string[]): DailyUsageModel[] {
+function modelLabels(
+  db: Db,
+  teamId: string,
+  keys: readonly string[],
+  outsideModels: ReadonlyMap<string, { readonly provider: string; readonly model: string }>,
+): DailyUsageModel[] {
   const catalog = loadTeamModelCatalog(db, teamId, { includeBuiltins: false });
   return keys.map((key) => {
+    const outside = outsideModels.get(key);
+    if (outside !== undefined) {
+      const catalogName =
+        outside.provider === 'antigravity'
+          ? catalog.antigravityModels.get(outside.model)
+          : outside.provider === 'claude-code'
+            ? catalog.claudeModels.get(outside.model)
+            : outside.provider === 'devin'
+              ? catalog.devinModels.get(outside.model)
+              : (catalog.providers.get(outside.provider)?.models.get(outside.model) ??
+                catalog.runtimeModels.get(outside.provider)?.get(outside.model));
+      return {
+        key,
+        name: catalogName !== undefined && catalogName !== '' ? catalogName : outside.model,
+        provider: outside.provider,
+      };
+    }
     const resolved = resolveTeamModelEntry(catalog, key, null, { formatFallback: false });
     return {
       key,
@@ -181,7 +208,7 @@ export function dailyUsage(
   });
   const shown = [...dates].sort();
   const outside = readOutsideUsage(db, teamId, shown[0] ?? '', shown.at(-1) ?? '');
-  const result = addOutsideUsage(cairnDays, outside, modelKeys);
+  const result = addOutsideUsage(cairnDays, outside);
   const projectIds = [...new Set(result.flatMap((day) => Object.keys(day.projects)))];
   const folders = new Map(
     outside.rows.map((row) => [outsideProjectId(outside, row.project), row.project]),
@@ -192,6 +219,7 @@ export function dailyUsage(
       db,
       teamId,
       [...new Set(result.flatMap((day) => Object.keys(day.models)))].sort(),
+      outsideModelMetadata(outside),
     ),
     projects: [
       ...(projectIds.length === 0

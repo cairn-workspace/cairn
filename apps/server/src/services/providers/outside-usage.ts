@@ -3,8 +3,34 @@ import { and, eq, gte, isNull, lte } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, outsideUsage, project } from '../../db/schema.js';
 
-const rowTokens = (row: Omit<OutsideUsageRow, 'tool' | 'date' | 'model' | 'project'>) =>
+const rowTokens = (row: Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>) =>
   row.input + row.output + row.cacheRead + row.cacheWrite;
+
+export function outsideRowProvider(row: Pick<OutsideUsageRow, 'tool' | 'provider'>): string {
+  const raw = row.provider?.trim();
+  return (raw && raw !== '' ? raw : row.tool).toLowerCase();
+}
+
+export function outsideCanonicalProvider(provider: string): string {
+  const lower = provider.trim().toLowerCase();
+  return lower === 'claude' ? 'claude-code' : lower;
+}
+
+export function outsideBareModel(provider: string, model: string): string {
+  const lowerProvider = provider.toLowerCase();
+  const lowerModel = model.toLowerCase();
+  if (lowerModel.startsWith(`${lowerProvider}/`) || lowerModel.startsWith(`${lowerProvider}:`)) {
+    const rest = model.slice(lowerProvider.length + 1);
+    if (rest !== '') return rest;
+  }
+  return model;
+}
+
+export function outsideModelKey(provider: string, model: string): string {
+  const normalized = provider.trim().toLowerCase();
+  const bare = outsideBareModel(normalized, model);
+  return `${normalized}:${bare}`;
+}
 
 export function storeOutsideUsage(
   db: Db,
@@ -32,7 +58,7 @@ export function storeOutsideUsage(
       tx.delete(outsideUsage).where(sameDay).run();
       for (const row of group) {
         tx.insert(outsideUsage)
-          .values({ machineId, ...row })
+          .values({ machineId, ...row, provider: outsideRowProvider(row) })
           .onConflictDoNothing()
           .run();
       }
@@ -67,7 +93,7 @@ export function readOutsideUsage(
     .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
     .all();
   return {
-    rows: found.map(({ row }) => row),
+    rows: found.map(({ row }) => ({ ...row, provider: outsideRowProvider(row) })),
     machines: [...names].map(([id, name]) => ({ id, name })),
     projectIds: new Map(known.map((entry) => [entry.name.toLowerCase(), entry.id])),
   };
@@ -77,14 +103,26 @@ export function outsideProjectId(window: OutsideUsageWindow, name: string): stri
   return window.projectIds.get(name.toLowerCase()) ?? `folder:${name}`;
 }
 
-export function outsideModelKey(cairnKeys: readonly string[], model: string): string {
-  return cairnKeys.find((key) => key.split(/[/:]/).includes(model)) ?? model;
+export function outsideModelMetadata(
+  window: OutsideUsageWindow,
+): Map<string, { readonly provider: string; readonly model: string }> {
+  const entries = new Map<string, { readonly provider: string; readonly model: string }>();
+  for (const row of window.rows) {
+    const rawProvider = outsideRowProvider(row);
+    const key = outsideModelKey(rawProvider, row.model);
+    if (!entries.has(key)) {
+      entries.set(key, {
+        provider: outsideCanonicalProvider(rawProvider),
+        model: outsideBareModel(rawProvider, row.model),
+      });
+    }
+  }
+  return entries;
 }
 
 export function addOutsideUsage(
   days: readonly DailyUsageDay[],
   window: OutsideUsageWindow,
-  cairnKeys: readonly string[],
 ): DailyUsageDay[] {
   const byDate = new Map(days.map((day) => [day.date, structuredClone(day)]));
   for (const row of window.rows) {
@@ -112,7 +150,7 @@ export function addOutsideUsage(
     day.output += row.output;
     day.cacheRead += row.cacheRead;
     day.cacheWrite += row.cacheWrite;
-    add(day.models, outsideModelKey(cairnKeys, row.model));
+    add(day.models, outsideModelKey(outsideRowProvider(row), row.model));
     add(day.projects, outsideProjectId(window, row.project));
     add(day.machines, row.machineId);
     byDate.set(row.date, day);
