@@ -1,11 +1,13 @@
-import { type Dirent, existsSync, mkdirSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { createReadStream, type Dirent, existsSync, mkdirSync } from 'node:fs';
+import { open, readdir, readFile, stat } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createZstdDecompress } from 'node:zlib';
 import { localSessionSourceRoots } from '@cairn/oar-runtime';
 import { ownedByCairn } from '@cairn/oar-runtime/outside-usage';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '@cairn/shared';
 import { type LocalSessionSource, parseLocalSessionFile } from './local-session-parsers.js';
+import { type StoredSessionMeta, scanSqliteLocalSessions } from './local-session-sqlite.js';
 
 export interface LocalSessionIndexOptions {
   readonly dbPath: string;
@@ -48,12 +50,6 @@ interface CandidateFile {
   readonly size: number;
 }
 
-interface StoredMetaRow {
-  file_path: string;
-  mtime_ms: number;
-  size: number;
-}
-
 interface SearchRow {
   source: LocalSessionSource;
   session_id: string;
@@ -65,18 +61,98 @@ interface SearchRow {
   score: number;
 }
 
-const DEFAULT_MAX_FILES_PER_SCAN = 500;
+const DEFAULT_MAX_FILES_PER_SCAN = 2000;
 const DEFAULT_MAX_BYTES_PER_FILE = 4 * 1024 * 1024;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 50;
+
+async function readZstdBounded(filePath: string, maxBytes: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const src = createReadStream(filePath);
+    const zstd = createZstdDecompress();
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks, total).toString('utf8'));
+    };
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    src.on('error', fail);
+    zstd.on('error', (err) => {
+      if (settled) return;
+      fail(err);
+    });
+    zstd.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      const remaining = maxBytes - total;
+      if (remaining <= 0) {
+        finish();
+        src.destroy();
+        zstd.destroy();
+        return;
+      }
+      if (chunk.length <= remaining) {
+        chunks.push(chunk);
+        total += chunk.length;
+      } else {
+        chunks.push(chunk.subarray(0, remaining));
+        total += remaining;
+        finish();
+        src.destroy();
+        zstd.destroy();
+      }
+    });
+    zstd.on('end', finish);
+    src.pipe(zstd);
+  });
+}
+
+async function readHeadAndTail(filePath: string, size: number, maxBytes: number): Promise<string> {
+  const headLen = Math.max(1, Math.floor(maxBytes / 2));
+  const tailLen = Math.max(1, maxBytes - headLen);
+  const handle = await open(filePath, 'r');
+  try {
+    const headBuf = Buffer.allocUnsafe(headLen);
+    const tailBuf = Buffer.allocUnsafe(tailLen);
+    const headRead = await handle.read(headBuf, 0, headLen, 0);
+    const tailOffset = Math.max(headRead.bytesRead, size - tailLen);
+    const actualTail = Math.min(tailLen, size - tailOffset);
+    const tailRead =
+      actualTail > 0 ? await handle.read(tailBuf, 0, actualTail, tailOffset) : { bytesRead: 0 };
+    const headText = headBuf.subarray(0, headRead.bytesRead).toString('utf8');
+    const tailText = tailBuf.subarray(0, tailRead.bytesRead).toString('utf8');
+    return `${headText}\n${tailText}`;
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readSessionFileText(
+  filePath: string,
+  size: number,
+  maxBytes: number,
+): Promise<string> {
+  if (filePath.toLowerCase().endsWith('.zst')) {
+    return readZstdBounded(filePath, maxBytes);
+  }
+  if (size > maxBytes) {
+    return readHeadAndTail(filePath, size, maxBytes);
+  }
+  return readFile(filePath, 'utf8');
+}
 
 async function discoverCandidates(
   userHome: string,
   cairnDirs: readonly string[],
   maxFiles: number,
-  maxBytes: number,
 ): Promise<{ candidates: CandidateFile[]; skipped: number; errors: number; seen: Set<string> }> {
-  const candidates: CandidateFile[] = [];
+  const discovered: CandidateFile[] = [];
   const seen = new Set<string>();
   let skipped = 0;
   let errors = 0;
@@ -94,27 +170,33 @@ async function discoverCandidates(
       if (!entry.isFile()) continue;
       if (!root.suffixes.some((suffix) => entry.name.toLowerCase().endsWith(suffix))) continue;
       const filePath = join(entry.parentPath, entry.name);
+      if (root.requiredDirSegment !== undefined) {
+        const relSegments = relative(root.dir, entry.parentPath).split(/[\\/]/);
+        if (!relSegments.includes(root.requiredDirSegment)) continue;
+      }
       if (ownedByCairn(filePath, cairnDirs)) {
         skipped += 1;
         continue;
       }
       seen.add(filePath);
-      if (candidates.length >= maxFiles) {
-        skipped += 1;
-        continue;
-      }
       const info = await stat(filePath).catch(() => null);
-      if (info === null || info.size === 0 || info.size > maxBytes) {
+      if (info === null || info.size === 0) {
         skipped += 1;
         continue;
       }
-      candidates.push({
+      discovered.push({
         source: root.source,
         filePath,
         mtimeMs: Math.floor(info.mtimeMs),
         size: info.size,
       });
     }
+  }
+
+  discovered.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const candidates = discovered.slice(0, maxFiles);
+  if (discovered.length > maxFiles) {
+    skipped += discovered.length - maxFiles;
   }
 
   return { candidates, skipped, errors, seen };
@@ -190,17 +272,17 @@ export class LocalSessionIndex {
       skipped: discoveredSkipped,
       errors: discoveredErrors,
       seen,
-    } = await discoverCandidates(
-      this.userHome,
-      this.cairnDirs,
-      this.maxFilesPerScan,
-      this.maxBytesPerFile,
-    );
+    } = await discoverCandidates(this.userHome, this.cairnDirs, this.maxFilesPerScan);
 
     const existingRows = db
       .prepare('SELECT file_path, mtime_ms, size FROM local_session_files')
-      .all() as unknown as StoredMetaRow[];
+      .all() as unknown as StoredSessionMeta[];
     const existingByPath = new Map(existingRows.map((row) => [row.file_path, row]));
+
+    const sqliteResult = scanSqliteLocalSessions(this.userHome, this.cairnDirs, existingByPath);
+    for (const virtualPath of sqliteResult.seenPaths) {
+      seen.add(virtualPath);
+    }
 
     const deleteMeta = db.prepare('DELETE FROM local_session_files WHERE file_path = ?');
     const deleteFts = db.prepare('DELETE FROM local_session_fts WHERE file_path = ?');
@@ -223,9 +305,9 @@ export class LocalSessionIndex {
     );
 
     let indexed = 0;
-    let skipped = discoveredSkipped;
+    let skipped = discoveredSkipped + sqliteResult.skipped;
     let removed = 0;
-    let errors = discoveredErrors;
+    let errors = discoveredErrors + sqliteResult.errors;
 
     for (const row of existingRows) {
       if (!seen.has(row.file_path)) {
@@ -247,7 +329,7 @@ export class LocalSessionIndex {
       }
       let raw: string;
       try {
-        raw = await readFile(candidate.filePath, 'utf8');
+        raw = await readSessionFileText(candidate.filePath, candidate.size, this.maxBytesPerFile);
       } catch {
         errors += 1;
         continue;
@@ -258,13 +340,10 @@ export class LocalSessionIndex {
         candidate.filePath,
         candidate.mtimeMs,
       );
-      if (parsed === null) {
-        deleteMeta.run(candidate.filePath);
-        deleteFts.run(candidate.filePath);
-        skipped += 1;
-        continue;
-      }
-      if (parsed.projectCwd !== '' && ownedByCairn(parsed.projectCwd, this.cairnDirs)) {
+      if (
+        parsed === null ||
+        (parsed.projectCwd !== '' && ownedByCairn(parsed.projectCwd, this.cairnDirs))
+      ) {
         deleteMeta.run(candidate.filePath);
         deleteFts.run(candidate.filePath);
         skipped += 1;
@@ -292,7 +371,36 @@ export class LocalSessionIndex {
       indexed += 1;
     }
 
-    return { scanned: candidates.length, indexed, skipped, removed, errors };
+    for (const entry of sqliteResult.entries) {
+      upsertMeta.run(
+        entry.virtualPath,
+        entry.parsed.source,
+        entry.parsed.sessionId,
+        entry.parsed.title,
+        entry.parsed.projectCwd,
+        entry.parsed.updatedAt,
+        entry.parsed.summaryExcerpt,
+        entry.mtimeMs,
+        entry.size,
+      );
+      deleteFts.run(entry.virtualPath);
+      insertFts.run(
+        entry.virtualPath,
+        entry.parsed.source,
+        tokenizeCjkBigrams(entry.parsed.projectCwd).join(' '),
+        tokenizeCjkBigrams(entry.parsed.title).join(' '),
+        tokenizeCjkBigrams(entry.parsed.searchableText).join(' '),
+      );
+      indexed += 1;
+    }
+
+    return {
+      scanned: candidates.length + sqliteResult.entries.length,
+      indexed,
+      skipped,
+      removed,
+      errors,
+    };
   }
 
   search(query: string, options: LocalSessionSearchOptions = {}): LocalSessionMatch[] {

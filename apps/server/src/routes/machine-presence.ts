@@ -434,7 +434,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
         () => jsonBody(c),
         (row, decoded) => {
           const body = parseWith(machineOutsideUsageBodySchema, decoded ?? {}, 'body');
-          storeOutsideUsage(ctx.db, row.id, body.rows);
+          storeOutsideUsage(ctx.db, row.id, body.rows, body.reportedAt ?? 0);
           return c.json({ ok: true as const });
         },
       );

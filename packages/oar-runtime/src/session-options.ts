@@ -7,7 +7,7 @@ import {
 import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
 
 /** Claude Code defers MCP tools behind its own tool search once they exceed 5% of context. */
-export const CLAUDE_TOOL_SEARCH_MODE = 'auto:5';
+export const CLAUDE_TOOL_SEARCH_MODE = 'true';
 
 /** Default in-memory raw-record retention cap per OAR session (16 MiB) to bound daemon RAM on long tasks. */
 export const DEFAULT_OAR_RETAINED_BYTES = 16 * 1024 * 1024;
@@ -39,6 +39,7 @@ export interface OarWorkerSessionOpenInput {
   readonly serviceTierFallback?: 'default';
   readonly fastMode?: boolean;
   readonly runtime?: HarnessRuntime;
+  readonly hasDeferredMcpTools?: boolean;
   readonly disallowedTools?: readonly string[];
   readonly userConfiguration?: SessionOptions['userConfiguration'];
   /** Optional human-readable task/session name surfaced in native runtime UIs (OAR O7). */
@@ -70,7 +71,9 @@ export function oarWorkerSessionOptions(
   const env = {
     OLDPWD: null,
     PWD: null,
-    ...(input.runtime === 'claude' ? { ENABLE_TOOL_SEARCH: CLAUDE_TOOL_SEARCH_MODE } : {}),
+    ...(input.runtime === 'claude' && input.hasDeferredMcpTools !== false
+      ? { ENABLE_TOOL_SEARCH: CLAUDE_TOOL_SEARCH_MODE }
+      : {}),
     ...sanitizeWorkerEnvironment(process.env, input.env),
   };
   const userConfiguration = input.userConfiguration;

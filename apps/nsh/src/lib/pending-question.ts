@@ -1,4 +1,16 @@
+import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt } from "../../../../packages/shared/src/attachment-token";
 import type { CairnMessage } from "../api/types";
+import { mentionPieces } from "./mentions";
+import type { Attachment } from "./message-attachments";
+
+export interface QuestionAttachment {
+  attachmentId: string;
+  key: string;
+  label: string;
+  ext: string;
+  mimeType?: string;
+  seq?: number;
+}
 
 export interface QuestionOption {
   label: string;
@@ -27,7 +39,68 @@ export interface QuestionCard {
   replaced: boolean;
   questions: QuestionPrompt[];
   answers: QuestionAnswer[];
+  attachments: QuestionAttachment[];
   todoId?: string;
+}
+
+function parseQuestionAttachments(raw: unknown): QuestionAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuestionAttachment[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (
+      typeof row.attachmentId !== "string" ||
+      typeof row.key !== "string" ||
+      typeof row.label !== "string" ||
+      typeof row.ext !== "string"
+    ) {
+      continue;
+    }
+    if (!row.attachmentId || seen.has(row.attachmentId)) continue;
+    seen.add(row.attachmentId);
+    out.push({
+      attachmentId: row.attachmentId,
+      key: row.key,
+      label: row.label,
+      ext: row.ext.toLowerCase(),
+      ...(typeof row.mimeType === "string" && row.mimeType ? { mimeType: row.mimeType } : {}),
+      ...(typeof row.seq === "number" && Number.isFinite(row.seq) ? { seq: row.seq } : {}),
+    });
+  }
+  return out;
+}
+
+export function questionAttachmentsUncited(card: QuestionCard, promptText: string): QuestionAttachment[] {
+  if (card.attachments.length === 0) return [];
+  const cited = new Set<string>();
+  for (const piece of mentionPieces(promptText)) {
+    if ("mention" in piece && piece.mention.kind === "attachment") {
+      cited.add(piece.mention.id);
+    }
+  }
+  return card.attachments.filter((att) => !cited.has(att.attachmentId));
+}
+
+export function questionAttachmentToAttachment(att: QuestionAttachment): Attachment {
+  const ext = att.ext.toLowerCase();
+  if (isImageAttachmentExt(ext)) {
+    return {
+      kind: "image",
+      key: att.key,
+      attachmentId: att.attachmentId,
+      label: att.label,
+      mime: att.mimeType ?? INLINE_IMAGE_MIME_BY_EXT[ext] ?? `image/${ext}`,
+    };
+  }
+  return {
+    kind: "file",
+    key: att.key,
+    attachmentId: att.attachmentId,
+    label: att.label,
+    ext,
+  };
 }
 
 export function questionCardOf(content: unknown): QuestionCard | null {
@@ -56,6 +129,7 @@ export function questionCardOf(content: unknown): QuestionCard | null {
       ...(typeof q.command === "string" && q.command ? { command: q.command } : {}),
     })),
     answers: Array.isArray(row.answers) ? (row.answers as QuestionAnswer[]) : [],
+    attachments: parseQuestionAttachments(row.attachments),
     ...(typeof row.todoId === "string" ? { todoId: row.todoId } : {}),
   };
 }

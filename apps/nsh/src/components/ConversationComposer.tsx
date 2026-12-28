@@ -23,10 +23,15 @@ import {
   bootstrapData,
   chooseConversationModel,
   chooseServiceTier,
+  chooseTaskModel,
+  chooseTaskServiceTier,
+  chooseTaskThinkingLevel,
   chooseThinkingLevel,
   coordinatorDraft,
+  coordinatorModelChoice,
   currentModelMeta,
   hostConfig,
+  modelMetaOf,
   openSettings,
   quotedSnippet,
   selectedModelChoice,
@@ -34,8 +39,11 @@ import {
   selectedThinkingLevel,
   selectionQuote,
   sendingMessage,
+  setSideChatModelOverride,
   showToast,
+  sideChatModelOverrideOf,
   submitMessage,
+  taskModelChoiceOf,
 } from "../store/app-store";
 import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { Icon } from "../ui/icons";
@@ -162,7 +170,7 @@ export function ModelPickerPopover(props: {
       onOpenChange={(open) => (props.onOpenChange ? props.onOpenChange(open) : modelPickerOpen.set(open))}
       selectedProvider={selectedModelChoice()?.provider}
       selectedModelId={selectedModelChoice()?.modelId}
-      selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : t("composer.selectModel"))}
+      selectedLabel={selectedModelLabel() || selectedModelChoice()?.label || selectedModelChoice()?.modelId || t("composer.selectModel")}
       unset={!selectedModelChoice()}
       selectedEffort={selectedThinkingLevel() ?? null}
       thinkingLevels={currentModelMeta()?.thinkingLevels}
@@ -194,9 +202,115 @@ export function ModelPickerPopover(props: {
   );
 }
 
-export function ComposerQuoteChip() {
+export function TaskModelPicker(props: { todoId: string; notice?: () => PickerNotice | null; iconOnly?: boolean }) {
+  const open = signal(false);
+  const choice = () => taskModelChoiceOf(props.todoId);
+  const meta = () => modelMetaOf(choice());
   return (
-    <If when={quotedSnippet()}>
+    <ModelPickerControl
+      iconOnly={props.iconOnly}
+      notice={props.notice?.() ?? null}
+      open={open()}
+      onOpenChange={(next) => open.set(next)}
+      selectedProvider={choice()?.provider}
+      selectedModelId={choice()?.modelId}
+      selectedLabel={choice()?.label || choice()?.modelId || t("composer.selectModel")}
+      unset={!choice()}
+      selectedEffort={choice()?.thinkingLevel ?? null}
+      thinkingLevels={meta()?.thinkingLevels}
+      thinkingDefault={meta()?.thinkingDefault}
+      placement="top"
+      align="end"
+      zoom={appZoom()}
+      offset={14}
+      popoverTestID="task-model-picker-browser"
+      triggerTestID="task-model-picker-trigger"
+      onSetupModel={() => openSettings("models", { addProvider: true })}
+      onChooseModel={(m) => {
+        void chooseTaskModel(
+          props.todoId,
+          m.provider,
+          m.modelId,
+          m.label,
+          defaultEffortFor(m.thinkingLevels, m.thinkingDefault),
+        );
+      }}
+      onChooseEffort={(lv) => {
+        void chooseTaskThinkingLevel(props.todoId, lv);
+      }}
+      selectedTier={choice()?.serviceTier}
+      onChooseTier={(tier) => {
+        void chooseTaskServiceTier(props.todoId, tier);
+      }}
+    />
+  );
+}
+
+export function SideChatModelPicker(props: { scope: () => string; iconOnly?: boolean }) {
+  const open = signal(false);
+  const inheritedChoice = () => {
+    const s = props.scope();
+    if (s.startsWith("todo:")) {
+      return taskModelChoiceOf(s.slice("todo:".length)) ?? coordinatorModelChoice() ?? selectedModelChoice();
+    }
+    return coordinatorModelChoice() ?? selectedModelChoice();
+  };
+  const choice = () => sideChatModelOverrideOf(props.scope()) ?? inheritedChoice();
+  const meta = () => modelMetaOf(choice());
+  return (
+    <ModelPickerControl
+      iconOnly={props.iconOnly}
+      open={open()}
+      onOpenChange={(next) => open.set(next)}
+      selectedProvider={choice()?.provider}
+      selectedModelId={choice()?.modelId}
+      selectedLabel={choice()?.label || choice()?.modelId || t("composer.selectModel")}
+      unset={!choice()}
+      selectedEffort={choice()?.thinkingLevel ?? null}
+      thinkingLevels={meta()?.thinkingLevels}
+      thinkingDefault={meta()?.thinkingDefault}
+      placement="top"
+      align="end"
+      zoom={appZoom()}
+      offset={14}
+      popoverTestID="side-chat-model-picker-browser"
+      triggerTestID="side-chat-model-picker-trigger"
+      onSetupModel={() => openSettings("models", { addProvider: true })}
+      onChooseModel={(m) => {
+        setSideChatModelOverride(props.scope(), {
+          provider: m.provider,
+          modelId: m.modelId,
+          label: m.label,
+          thinkingLevel: defaultEffortFor(m.thinkingLevels, m.thinkingDefault),
+          serviceTier: null,
+        });
+      }}
+      onChooseEffort={(lv) => {
+        const cur = choice();
+        if (!cur) return;
+        setSideChatModelOverride(props.scope(), { ...cur, thinkingLevel: lv });
+      }}
+      selectedTier={choice()?.serviceTier}
+      onChooseTier={(tier) => {
+        const cur = choice();
+        if (!cur) return;
+        setSideChatModelOverride(props.scope(), { ...cur, serviceTier: tier });
+      }}
+    />
+  );
+}
+
+export function ComposerQuoteChip(props?: {
+  quote?: () => { msgId: string; text: string } | null;
+  onClear?: () => void;
+}) {
+  const current = () => (props?.quote ? props.quote() : quotedSnippet());
+  const clear = () => {
+    if (props?.onClear) props.onClear();
+    else quotedSnippet.set(null);
+  };
+  return (
+    <If when={current()}>
       {(q) => (
         <View
           testID="composer-quote"
@@ -210,7 +324,7 @@ export function ComposerQuoteChip() {
           <Button
             testID="composer-quote-clear"
             accessibilityLabel={t("composer.removeQuoteLabel")}
-            onPress={() => quotedSnippet.set(null)}
+            onPress={clear}
             class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
           >
             <Icon name="close" size={12} tone="muted" />
@@ -221,8 +335,15 @@ export function ComposerQuoteChip() {
   );
 }
 
-export function SelectionCommentOverlay(props: { area: { left: number; width: number } }) {
-  const commentTarget = signal<{ text: string; pageBounds?: Bounds } | null>(null);
+export function SelectionCommentOverlay(props: {
+  source?: string;
+  area: { left: number; width: number };
+  busy?: () => boolean;
+  onSend?: (quotedText: string, note: string) => Promise<boolean>;
+  testID?: string;
+}) {
+  const source = () => props.source ?? "main";
+  const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
   const close = () => {
     commentEditor.setText("");
     commentTarget.set(null);
@@ -230,11 +351,16 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
   const sendSelectionComment = async () => {
     const target = commentTarget();
     const note = commentEditor.text().trim();
-    if (!target || !note || sendingMessage()) return;
-    const ok = await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`);
-    if (ok) {
-      close();
-      selectionQuote.set(null);
+    const isBusy = props.busy ? props.busy() : sendingMessage();
+    if (!target || !note || isBusy) return;
+    close();
+    if (selectionQuote()?.source === target.source) selectionQuote.set(null);
+    const ok = props.onSend
+      ? await props.onSend(target.text, note)
+      : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`);
+    if (!ok && !untracked(commentTarget)) {
+      commentTarget.set(target);
+      commentEditor.setText(note);
     }
   };
   const commentEditor = createComposerEditor(
@@ -265,8 +391,12 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
   const note = commentEditor.text;
   effect(() => {
     const sel = selectionQuote();
-    if (sel) {
-      commentTarget.set(sel);
+    if (sel && sel.source === source()) {
+      if (untracked(commentTarget) !== sel) {
+        queueMicrotask(() => {
+          if (untracked(selectionQuote) === sel) commentTarget.set(sel);
+        });
+      }
       cleanup(
         keymap.bind(
           "mod+c",
@@ -278,20 +408,26 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
       );
       return;
     }
-    if (untracked(note).trim().length === 0) commentTarget.set(null);
+    if (untracked(note).trim().length === 0 && untracked(commentTarget) !== null) {
+      queueMicrotask(() => {
+        if (untracked(note).trim().length === 0 && untracked(selectionQuote)?.source !== source()) {
+          commentTarget.set(null);
+        }
+      });
+    }
   });
 
   return (
     <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
       {(sel) => (
         <InlineComposer
-          testID="selection-comment"
+          testID={props.testID ?? "selection-comment"}
           session={commentEditor}
           at={sel().pageBounds!}
           area={props.area}
           placement="top"
           placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
-          busy={sendingMessage()}
+          busy={props.busy ? props.busy() : sendingMessage()}
           voice={voice}
           onSend={() => void sendSelectionComment()}
           onClose={close}

@@ -75,7 +75,7 @@ function resolveEffectiveSurface(
     case 'antigravity': {
       const base = env.GEMINI_HOME ?? join(fakeHostHome, '.gemini');
       return {
-        skillDirs: [join(base, 'antigravity', 'skills'), join(base, 'skills')],
+        skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'GEMINI.md'), join(base, 'AGENTS.md')],
         historyDir: join(base, 'antigravity-cli', 'conversations'),
         hostHistoryDir: join(

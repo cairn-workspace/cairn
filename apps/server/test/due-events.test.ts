@@ -1,7 +1,14 @@
 import { scheduleRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chief, dueEvent, schedule as scheduleTable, session, todo } from '../src/db/schema.js';
+import {
+  build,
+  chief,
+  dueEvent,
+  schedule as scheduleTable,
+  session,
+  todo,
+} from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
@@ -337,11 +344,7 @@ describe('due events (#2502)', () => {
       .get();
     expect(event?.dueAt).toBe(retryAt);
     await clock.advance(1_000);
-    expect(
-      (await (
-        await req(server.app, 'GET', `/api/projects/${projectId}/builds`)
-      ).json()) as unknown[],
-    ).toHaveLength(0);
+    expect(server.db.select().from(build).all()).toHaveLength(0);
     expect(
       server.db
         .select()

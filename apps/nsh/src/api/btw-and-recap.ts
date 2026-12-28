@@ -27,6 +27,7 @@ export interface BtwContextWindow {
 export interface BtwAskOptions {
   history?: readonly BtwHistoryTurn[];
   onDelta?: (delta: string) => void;
+  model?: string;
 }
 
 export interface BtwSideQuestionResult {
@@ -179,7 +180,7 @@ export function askOarBtw(
   question: string,
   options?: BtwAskOptions,
 ): Promise<BtwSideQuestionResult> {
-  return btwClient(host, options).oar.btw<BtwSideQuestionResult>(sessionId, question);
+  return btwClient(host, options).oar.btw<BtwSideQuestionResult>(sessionId, question, options?.model);
 }
 
 export function askChiefBtw(
@@ -189,7 +190,7 @@ export function askChiefBtw(
   question: string,
   options?: BtwAskOptions,
 ): Promise<BtwSideQuestionResult> {
-  return btwClient(host, options).chief.btw<BtwSideQuestionResult>(teamId, threadId, question);
+  return btwClient(host, options).chief.btw<BtwSideQuestionResult>(teamId, threadId, question, options?.model);
 }
 
 export function askTodoBtw(
@@ -198,5 +199,5 @@ export function askTodoBtw(
   question: string,
   options?: BtwAskOptions,
 ): Promise<BtwSideQuestionResult> {
-  return btwClient(host, options).todos.btw<BtwSideQuestionResult>(todoId, question);
+  return btwClient(host, options).todos.btw<BtwSideQuestionResult>(todoId, question, options?.model);
 }

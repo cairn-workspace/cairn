@@ -8,6 +8,7 @@ import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOu
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
 import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
+import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, pendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
@@ -265,15 +266,19 @@ export async function useThisComputer(): Promise<boolean> {
 export async function signOutHost() {
   stopRetrying();
   const activeHost = hostConfig();
-  stopLiveStream();
-  resetLocalHostState();
-  sessionSyncState.activeViewTouched = false;
-  if (activeHost?.source === "this-computer") {
-    await stopThisComputer().catch(() => {});
-  } else if (activeHost?.token) {
-    if (activeHost.runsTasksHere) await stopThisComputer().catch(() => {});
-    await signOutDevice(activeHost).catch(() => {});
-  }
+  const stoppingLocal = activeHost?.source === "this-computer";
+  if (stoppingLocal) signingOutLocalHost = true;
+  try {
+    stopLiveStream();
+    resetLocalHostState();
+    sessionSyncState.activeViewTouched = false;
+    if (stoppingLocal) {
+      hostConfig.set(null);
+      await stopThisComputer().catch(() => {});
+    } else if (activeHost?.token) {
+      if (activeHost.runsTasksHere) await stopThisComputer().catch(() => {});
+      await signOutDevice(activeHost).catch(() => {});
+    }
   await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
   if (activeHost) { void clearHostCache(hostCacheKey(activeHost)); void clearHostOutbox(hostCacheKey(activeHost)); }
   if (activeHost && activeHost.source !== "this-computer") await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
@@ -301,8 +306,11 @@ export async function signOutHost() {
     connectionState.set("idle");
     connectionError.set(null);
     needsPairing.set(true);
-    settingsOpen.set(false);
-  });
+      settingsOpen.set(false);
+    });
+  } finally {
+    if (stoppingLocal) signingOutLocalHost = false;
+  }
 }
 
 const RETRY_FIRST_MS = 2000;
@@ -517,6 +525,73 @@ export async function connect(chosen?: SavedHostEntry) {
   }
 }
 
+let localReattachFlight: Promise<HostConfig | null> | null = null;
+let signingOutLocalHost = false;
+let lastSameOriginProbe: { origin: string; at: number } | null = null;
+const SAME_ORIGIN_REATTACH_COOLDOWN_MS = 5_000;
+
+function normalizeOrigin(url: string | null | undefined): string {
+  return (url ?? "").trim().replace(/\/+$/, "");
+}
+
+export async function reattachLocalHost(
+  staleHost?: HostConfig,
+  deps?: { start?: () => Promise<HostConfig> },
+): Promise<HostConfig | null> {
+  if (signingOutLocalHost) return null;
+  const current = hostConfig();
+  if (!current || current.source !== "this-computer") return null;
+  const target = staleHost ?? current;
+  if (target.source !== "this-computer") return null;
+  const targetOrigin = normalizeOrigin(target.url);
+  if (staleHost && normalizeOrigin(current.url) !== targetOrigin) {
+    return current;
+  }
+  if (
+    !deps?.start &&
+    lastSameOriginProbe !== null &&
+    lastSameOriginProbe.origin === targetOrigin &&
+    Date.now() - lastSameOriginProbe.at < SAME_ORIGIN_REATTACH_COOLDOWN_MS
+  ) {
+    return null;
+  }
+  if (localReattachFlight) return localReattachFlight;
+  const startFn = deps?.start ?? startThisComputer;
+  localReattachFlight = (async () => {
+    try {
+      const refreshed = await startFn();
+      if (!isReadyHostConfig(refreshed)) return null;
+      const latest = hostConfig();
+      if (signingOutLocalHost || !latest || latest.source !== "this-computer") return null;
+      const refreshedOrigin = normalizeOrigin(refreshed.url);
+      const changed = normalizeOrigin(latest.url) !== refreshedOrigin;
+      if (!changed) {
+        if (!deps?.start) lastSameOriginProbe = { origin: refreshedOrigin, at: Date.now() };
+        return refreshed;
+      }
+      lastSameOriginProbe = null;
+      serverAccounts.set(null);
+      settingsCache.set({});
+      selectedHost.set(refreshed);
+      hostConfig.set(refreshed);
+      const teamId = bootstrapData()?.teamId;
+      if (teamId) {
+        ensureLiveStream(refreshed, teamId);
+        startHostEventStream();
+      }
+      return refreshed;
+    } catch {
+      if (!deps?.start) lastSameOriginProbe = { origin: targetOrigin, at: Date.now() };
+      return null;
+    } finally {
+      localReattachFlight = null;
+    }
+  })();
+  return localReattachFlight;
+}
+
+setLocalHostReattachHandler((stale) => reattachLocalHost(stale));
 sessionBridge.connect = connect;
 sessionBridge.connectAndBootstrap = connectAndBootstrap;
 sessionBridge.signInTo = signInTo;
+sessionBridge.reattachLocalHost = reattachLocalHost;

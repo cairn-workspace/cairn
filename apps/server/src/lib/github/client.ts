@@ -198,11 +198,6 @@ export function isRateLimitedStatus(
   );
 }
 
-export function headerSeconds(headers: HeaderBag | undefined, name: string): number | null {
-  const v = headerValue(headers, name)?.trim() ?? '';
-  return /^\d+$/.test(v) ? Number(v) : null;
-}
-
 class GithubRateLimitedError extends Error {
   constructor(
     url: string,
@@ -326,10 +321,6 @@ export async function paginateOctokit<TPage, TItem>(
     if (!hasMore) break;
   }
   return out;
-}
-
-export function repoPath(owner: string, repo: string): string {
-  return `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
 }
 
 export function optString(value: unknown): string | null {

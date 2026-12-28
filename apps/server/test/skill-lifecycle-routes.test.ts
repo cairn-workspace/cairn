@@ -4,11 +4,13 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { machine, skillState, team } from '../src/db/schema.js';
 import {
   archiveSkill,
-  distillReflexionCandidate,
-  gateAndPromoteReflexion,
   pruneReflexionSkills,
 } from '../src/services/integrations/skill-lifecycle.js';
 import { updateLocalSkill } from '../src/services/integrations/skills.js';
+import {
+  distillReflexionCandidate,
+  gateAndPromoteReflexion,
+} from '../src/services/memory/reflexion.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const DAY = 24 * 60 * 60_000;

@@ -47,7 +47,7 @@ export interface BuildDeps extends CommitEffects {
 
 export type BuildRow = typeof build.$inferSelect;
 
-export function toBuildRecord(row: BuildRow): BuildRecord {
+function toBuildRecord(row: BuildRow): BuildRecord {
   return {
     id: row.id,
     todoId: row.todoId,

@@ -155,6 +155,9 @@ function runnerAccountEligibility(
   if (accountsMap === undefined) return { kind: 'eligible' };
   const vendorState = accountsMap[vendor];
   if (vendorState === undefined) {
+    if (vendor === 'antigravity') {
+      return { kind: 'not_signed_in', vendor };
+    }
     const reported = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
     if (reported?.installState === 'available' && reported.authState === 'logged_in') {
       return { kind: 'eligible' };

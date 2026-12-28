@@ -145,7 +145,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
     const res = await req(s.app, 'POST', '/api/schedules', {
       chiefThreadId: thread.id,
       kind: 'cron',
-      cron: '* * * * *',
+      cron: '*/5 * * * *',
       prompt: 'Check status',
       skipIfRunning: true,
     });
@@ -236,7 +236,7 @@ describe('Area 3: Zero-Token Precheck Gate + skipIfRunning + 3-Strike Circuit Br
       await req(s.app, 'POST', '/api/schedules', {
         todoId: target.id,
         kind: 'cron',
-        cron: '* * * * *',
+        cron: '*/5 * * * *',
         prompt: 'Check the worker',
         skipIfRunning: true,
       })

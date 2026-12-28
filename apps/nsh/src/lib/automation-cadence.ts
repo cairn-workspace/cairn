@@ -1,8 +1,9 @@
 import { type I18nKey, t } from "../i18n";
 
 export interface Cadence {
-  every: "once" | "hours" | "time";
+  every: "once" | "minutes" | "hours" | "time";
   at: number | null;
+  minutes?: number;
   hours: number;
   hour: number;
   minute: number;
@@ -19,6 +20,8 @@ const DAY_KEYS: readonly I18nKey[] = [
   "cadence.day.6",
 ];
 
+export const MIN_MINUTE_STEP = 5;
+export const MINUTE_STEPS = [5, 10, 15, 30] as const;
 export const HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12] as const;
 export const DAY_LABELS: readonly string[] = new Proxy([] as unknown as string[], {
   get(target, prop, receiver) {
@@ -31,7 +34,7 @@ export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 export const WEEKDAYS = [1, 2, 3, 4, 5];
 
-export const DEFAULT_CADENCE: Cadence = { every: "time", at: null, hours: 1, hour: 9, minute: 0, days: WEEKDAYS };
+export const DEFAULT_CADENCE: Cadence = { every: "time", at: null, minutes: 15, hours: 1, hour: 9, minute: 0, days: WEEKDAYS };
 
 function sortedDays(days: readonly number[]): number[] {
   return [...new Set(days)].sort((a, b) => a - b);
@@ -40,6 +43,10 @@ function sortedDays(days: readonly number[]): number[] {
 export function cadenceCron(cadence: Cadence): string {
   const days = sortedDays(cadence.days);
   const dow = days.length === 7 ? "*" : days.join(",") === "1,2,3,4,5" ? "1-5" : days.join(",");
+  if (cadence.every === "minutes") {
+    const step = Math.max(MIN_MINUTE_STEP, Math.floor(cadence.minutes ?? MINUTE_STEPS[0]));
+    return `*/${step} * * * ${dow}`;
+  }
   return cadence.every === "hours"
     ? `${cadence.minute} ${cadence.hours === 1 ? "*" : `*/${cadence.hours}`} * * ${dow}`
     : `${cadence.minute} ${cadence.hour} * * ${dow}`;
@@ -63,6 +70,15 @@ export function parseCadence(cron: string | null | undefined): Cadence | null {
   if (fields.length !== 5 || fields[2] !== "*" || fields[3] !== "*") return null;
   const days = parseDays(fields[4]!);
   if (!days || days.length === 0) return null;
+  if (fields[1] === "*") {
+    const minStep = /^\*\/(\d{1,2})$/.exec(fields[0]!);
+    if (minStep) {
+      const minutes = Number(minStep[1]);
+      if (minutes < MIN_MINUTE_STEP || minutes > 59) return null;
+      return { ...DEFAULT_CADENCE, every: "minutes", minutes, days };
+    }
+    if (fields[0] === "*") return null;
+  }
   const step = /^(?:\*|\*\/(\d{1,2}))$/.exec(fields[1]!);
   if (step && /^\d{1,2}$/.test(fields[0]!)) {
     return { ...DEFAULT_CADENCE, every: "hours", minute: Number(fields[0]), hours: Number(step[1] ?? 1), days };
@@ -105,6 +121,21 @@ export function momentLabel(at: number, now = Date.now()): string {
 export function nextRun(cadence: Cadence, now = Date.now()): number | null {
   if (cadence.every === "once") return cadence.at !== null && cadence.at > now ? cadence.at : null;
   const start = new Date(now);
+  if (cadence.every === "minutes") {
+    const step = cadence.minutes ?? MINUTE_STEPS[0];
+    if (!Number.isInteger(step) || step < MIN_MINUTE_STEP || step > 59) return null;
+    for (let ahead = 0; ahead <= 7; ahead++) {
+      const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + ahead);
+      if (!cadence.days.includes(day.getDay())) continue;
+      for (let hour = 0; hour < 24; hour++) {
+        for (let minute = 0; minute < 60; minute += step) {
+          const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute).getTime();
+          if (at > now) return at;
+        }
+      }
+    }
+    return null;
+  }
   for (let ahead = 0; ahead <= 7; ahead++) {
     const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + ahead);
     if (!cadence.days.includes(day.getDay())) continue;
@@ -123,6 +154,10 @@ export function describeCadence(cadence: Cadence): string {
     return cadence.at === null ? t("cadence.once") : t("cadence.momentOnce", { moment: momentLabel(cadence.at) });
   }
   const days = daysLabel(cadence.days);
+  if (cadence.every === "minutes") {
+    const step = t("cadence.everyNMinutes", { minutes: cadence.minutes ?? MINUTE_STEPS[0] });
+    return days === t("cadence.everyDay") ? step : t("cadence.daysStep", { days, step });
+  }
   if (cadence.every === "time") return `${days} ${clockLabel(cadence.hour, cadence.minute)}`;
   const step = cadence.hours === 1 ? t("cadence.everyHour") : t("cadence.everyNHours", { hours: cadence.hours });
   const label = days === t("cadence.everyDay") ? step : t("cadence.daysStep", { days, step });

@@ -63,7 +63,6 @@ export const PROVIDER_SOLD_BY: Readonly<Record<string, string>> = {
 export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'claude',
   'codex',
-  'antigravity',
   'codebuddy',
   'doubao',
   'cursor',

@@ -1,6 +1,6 @@
 import { Share } from "nsh-extra";
 import { isPhone } from "../../lib/phone";
-import { animateLayout } from "../../lib/animate-layout";
+import { animateLayout, PANEL_SLIDE_MS } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { markTodoRead } from "./manual-unread";
 import { showToast } from "../../lib/toast";
@@ -368,7 +368,6 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
       rightTabs.set([]);
       activeRightTabId.set("");
       rightOpen.set(false);
-      rightExpanded.set(false);
     } else {
       forgetRightTabVisited(tabId);
       rightTabs.set(nextList);
@@ -388,13 +387,12 @@ export function toggleRightPanel() {
     rightOpen.set(next);
     if (next) {
       markRightTabVisited(activeRightTabObj()?.id ?? "");
-    } else {
-      rightExpanded.set(false);
     }
   });
 }
 
 export function toggleRightExpanded() {
+  animateLayout("fold", PANEL_SLIDE_MS);
   rightExpanded.update((x) => !x);
 }
 

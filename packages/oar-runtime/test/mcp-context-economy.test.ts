@@ -594,9 +594,9 @@ describe('P1-2 8KB MCP result gate + LRU + query_result', () => {
 });
 
 describe('P1-1 Claude tool search env', () => {
-  test('opens claude with ENABLE_TOOL_SEARCH=auto:5 and no other runtime with it', () => {
+  test('opens claude with ENABLE_TOOL_SEARCH=true and no other runtime with it', () => {
     const claude = oarWorkerSessionOptions({ cwd: '/tmp/p', runtime: 'claude' }, undefined);
-    expect(claude.env?.ENABLE_TOOL_SEARCH).toBe('auto:5');
+    expect(claude.env?.ENABLE_TOOL_SEARCH).toBe('true');
     for (const runtime of ['pi', 'codex', 'devin', 'antigravity'] as const) {
       const opened = oarWorkerSessionOptions({ cwd: '/tmp/p', runtime }, undefined);
       expect(opened.env?.ENABLE_TOOL_SEARCH).toBeUndefined();
@@ -745,15 +745,15 @@ describe('s61 query_result always listed + shared gate', () => {
 describe('P1-1 measured clientInfo names pick the tools/list path', () => {
   // Names each CLI sent in its MCP initialize frame, captured against a stub stdio server:
   // claude 2.1.345, pi 1.9.0, devin (rmcp 3.11.0), agy v1.0.0.
-  const cases: Array<{ runtime: string; clientName: string; claudePath: boolean }> = [
-    { runtime: 'claude', clientName: 'claude-code', claudePath: true },
-    { runtime: 'agy', clientName: 'antigravity-client', claudePath: false },
-    { runtime: 'devin', clientName: 'rmcp', claudePath: false },
-    { runtime: 'pi', clientName: 'pi', claudePath: false },
-    { runtime: 'unmeasured client naming claude', clientName: 'claude-proxy', claudePath: false },
+  const cases: Array<{ runtime: string; clientName: string; flatPath: boolean }> = [
+    { runtime: 'claude', clientName: 'claude-code', flatPath: true },
+    { runtime: 'agy', clientName: 'antigravity-client', flatPath: true },
+    { runtime: 'devin', clientName: 'rmcp', flatPath: false },
+    { runtime: 'pi', clientName: 'pi', flatPath: false },
+    { runtime: 'unmeasured client naming claude', clientName: 'claude-proxy', flatPath: false },
   ];
-  for (const { runtime, clientName, claudePath } of cases) {
-    test(`${runtime} (${clientName}) lists ${claudePath ? 'all tools with alwaysLoad meta' : 'deferred meta-tools'}`, async () => {
+  for (const { runtime, clientName, flatPath } of cases) {
+    test(`${runtime} (${clientName}) lists ${flatPath ? 'all tools directly' : 'deferred meta-tools'}`, async () => {
       const directory = tempDir('oar-economy-names-');
       const bridge = await startHostToolsBridge({
         directory,
@@ -773,7 +773,7 @@ describe('P1-1 measured clientInfo names pick the tools/list path', () => {
         const names = (listed.result as { tools: Array<{ name: string }> }).tools.map(
           (t) => t.name,
         );
-        if (claudePath) {
+        if (flatPath) {
           expect(names.length).toBe(27);
           expect(names).toContain(MCP_EXECUTE_JS_NAME);
           expect(names).not.toContain('mcp_search_tools');
