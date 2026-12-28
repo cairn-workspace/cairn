@@ -2,8 +2,6 @@
   "clones": [],
   "unusedExports": {
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
-    "apps/server/src/lib/errors.ts": ["forbidden"],
-    "apps/server/src/lib/git.ts": ["runGit"],
     "apps/server/src/lib/github-feedback.ts": ["filterGithubFeedbackByOwner", "githubPrFeedback"],
     "apps/server/src/lib/github.ts": [
       "githubBranchRaw",
@@ -18,7 +16,6 @@
       "githubCombinedStatusRaw"
     ],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
-    "apps/server/src/lib/ui.ts": ["tx"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
     "apps/server/src/runtime-otel.ts": ["emitCompactionSpan", "flushRuntimeOtel"],
     "apps/server/src/services/conversations/agent-attachments.ts": [
@@ -118,12 +115,6 @@
     ],
     "apps/server/src/services/integrations/mcp-servers-runtime.ts": ["stepConnectorEndpoints"],
     "apps/server/src/services/integrations/skill-import/operations.ts": ["importSkillFromGit"],
-    "apps/server/src/services/integrations/skill-lifecycle.ts": [
-      "REFLEXION_ORIGIN_MARKER",
-      "distillReflexionCandidate",
-      "evaluateReflexionReplay",
-      "gateAndPromoteReflexion"
-    ],
     "apps/server/src/services/integrations/skills-discovery.ts": ["discoverAgentSkills"],
     "apps/server/src/services/memory/memory-corrections.ts": ["executeMemoryToolForStep"],
     "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],

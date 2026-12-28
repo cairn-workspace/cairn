@@ -374,6 +374,7 @@ export function lazyStdioMcp(
 
   const toHostTool = (tool: McpConnectorTool): HostToolDefinition => ({
     name: connectorToolName(spec.slug, tool.name),
+    alwaysLoad: false,
     description: tool.description ?? `Connector tool ${tool.name} from ${spec.slug}`,
     inputSchema:
       tool.inputSchema !== null && typeof tool.inputSchema === 'object'

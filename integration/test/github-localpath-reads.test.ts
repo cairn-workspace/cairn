@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runGit } from '@cairn/shared/git';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { gitPrim } from '../../apps/daemon/src/git.js';
 import { project } from '../../apps/server/src/db/schema.js';
-import { runGit } from '../../apps/server/src/lib/git.js';
 import type { FetchLike } from '../../apps/server/src/lib/github.js';
 import { readFiles } from '../../apps/server/src/services/projects/git.js';
 import { H, registerChiefHarness } from '../../apps/server/test/chief-harness.js';
