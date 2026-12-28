@@ -6,6 +6,7 @@ import {
 import { and, eq, notInArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, session } from '../../db/schema.js';
+import { clearAccountModelIneligibility } from '../machines/account-model-ineligibility.js';
 import {
   pruneAccountRoutingCursors,
   resolveRoutingQuotaGroup,
@@ -207,6 +208,11 @@ export function cleanupRemovedAccountRoutingState(input: {
   readonly accountId: string;
 }): number {
   pruneAccountRoutingCursors(input.machineId, input.vendor, input.accountId);
+  clearAccountModelIneligibility({
+    machineId: input.machineId,
+    vendor: input.vendor,
+    accountId: input.accountId,
+  });
   if (input.store === undefined) return 0;
   const rows = input.db
     .select({ id: session.id })

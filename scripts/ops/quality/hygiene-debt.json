@@ -205,8 +205,7 @@
     "apps/server/src/services/providers/quota-wait.ts": [
       "applyQuotaWaitStep",
       "parkedStepCondition",
-      "publishStepRow",
-      "quotaWaitForSession"
+      "publishStepRow"
     ],
     "apps/server/src/services/providers/top-models.ts": ["isTopModelMember"],
     "apps/server/src/services/tasks/active-records.ts": ["activeProjectRows"],

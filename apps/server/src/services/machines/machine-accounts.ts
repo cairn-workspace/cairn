@@ -38,6 +38,11 @@ import {
 } from '../providers/automatic-account-switch.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import {
+  clearQuotaWaitOnManualAccountSwitch,
+  resumeQuotaWaitSessionsOnAccountSwitch,
+  sessionHasActiveQuotaWait,
+} from './account-switch-quota-resume.js';
+import {
   type RunnerAccountChangeEvent,
   requestRunnerAccountChange,
 } from './runner-account-changes.js';
@@ -281,6 +286,18 @@ export async function setMachineVendorActiveAccount(
     { teamId: input.teamId, vendor: input.vendor, accountId: input.accountId },
   );
 
+  await resumeQuotaWaitSessionsOnAccountSwitch(ctx, {
+    teamId: input.teamId,
+    machineId: row.id,
+    vendor: input.vendor,
+    accountId: input.accountId,
+    switchSession: (sessionId) =>
+      switchOarSessionAccount(ctx, {
+        teamId: input.teamId,
+        sessionId,
+        accountId: input.accountId,
+      }),
+  });
   const runningSessions = listRunningVendorSessions(ctx, input.teamId, row.id, input.vendor);
 
   const policy =
@@ -493,7 +510,8 @@ export async function switchOarSessionAccount(
 
   const priorMeta = dispatchDeps.store.readSessionMetadata(row.id);
   const fromAccountId = priorMeta?.accountId?.trim();
-  if (fromAccountId === targetAccountId) {
+  const hasQuotaWait = sessionHasActiveQuotaWait(ctx, row.id);
+  if (fromAccountId === targetAccountId && !hasQuotaWait) {
     return {
       ok: true as const,
       restarted: false,
@@ -502,7 +520,8 @@ export async function switchOarSessionAccount(
   }
 
   if (!(ACTIVE_WORKER_STATUSES as readonly string[]).includes(row.status)) {
-    if (row.status === 'rate_limited') {
+    if (row.status === 'rate_limited' || hasQuotaWait) {
+      clearQuotaWaitOnManualAccountSwitch(ctx, row.id);
       await handoffOarSession(oarHandoffDepsOf(ctx), {
         sessionId: row.id,
         accountId: targetAccountId,
@@ -602,6 +621,7 @@ export async function switchOarSessionAccount(
       accountId: targetAccountId,
     });
   }
+  clearQuotaWaitOnManualAccountSwitch(ctx, row.id);
   ctx.machineHub.sendToMachine(row.machineId, committed.eventPlan.event);
 
   const fresh = ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? row;
