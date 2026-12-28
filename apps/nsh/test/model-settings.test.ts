@@ -6,6 +6,7 @@ import {
   projectsWithModelOverride,
   formatRoleTagsInput,
   parseRoleTagsInput,
+  splitVisibleFavoriteTags,
   toggleFavoriteModelList,
   updateFavoriteModelMeta,
 } from "../src/lib/model-settings";
@@ -228,5 +229,15 @@ test("updates favorite model roleNote and tags and parses tag inputs cleanly", (
     provider: "anthropic",
     modelId: "claude-sonnet-4-6",
     thinkingLevel: "medium",
+  });
+});
+
+test("splitVisibleFavoriteTags caps inline chips at 2 and reports overflow count", () => {
+  expect(splitVisibleFavoriteTags(undefined)).toEqual({ visible: [], overflowCount: 0 });
+  expect(splitVisibleFavoriteTags(["planning"])).toEqual({ visible: ["planning"], overflowCount: 0 });
+  expect(splitVisibleFavoriteTags(["planning", "coding"])).toEqual({ visible: ["planning", "coding"], overflowCount: 0 });
+  expect(splitVisibleFavoriteTags(["planning", "coding", "fast", "review"])).toEqual({
+    visible: ["planning", "coding"],
+    overflowCount: 2,
   });
 });

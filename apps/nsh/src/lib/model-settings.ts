@@ -228,3 +228,15 @@ export function pickFallbackAvailableModel(
 
   return runnable.find((m) => !isSame(m)) ?? runnable[0] ?? null;
 }
+
+export function splitVisibleFavoriteTags(
+  tags: readonly string[] | undefined,
+  maxVisible = 2,
+): { visible: string[]; overflowCount: number } {
+  const list = tags ?? [];
+  const cap = Math.max(0, maxVisible);
+  return {
+    visible: list.slice(0, cap),
+    overflowCount: Math.max(0, list.length - cap),
+  };
+}
