@@ -27,6 +27,12 @@ export const DEFAULT_TIMEOUTS = Object.freeze({
 export const UPDATE_BUTTON_AUTOMATION_IDS = Object.freeze([
   'sidebar-update-btn',
   'toast-update-relaunch',
+  'onboarding-update-now',
+]);
+
+export const ONBOARDING_PROGRESS_AUTOMATION_IDS = Object.freeze([
+  'pairing-this-computer-btn',
+  'onboard-next-btn',
 ]);
 
 export const UPDATE_BUTTON_NAME_PREFIXES = Object.freeze([
@@ -492,6 +498,45 @@ export function findProcessesUnder(rootDir, platform = process.platform, runner 
   }
 }
 
+// Read-only diagnostic snapshot (never used for kill): catches processes whose exe or
+// command line references installDir even when CWD holds the directory lock.
+export function listRelatedProcessesUnder(
+  rootDir,
+  platform = process.platform,
+  runner = runCommand,
+) {
+  if (platform !== 'win32') return [];
+  const resolved = path.resolve(rootDir).replace(/'/g, "''");
+  const script =
+    `Get-CimInstance Win32_Process | Where-Object { ($_.ExecutablePath -and ` +
+    `$_.ExecutablePath.IndexOf('${resolved}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) ` +
+    `-or ($_.CommandLine -and $_.CommandLine.IndexOf('${resolved}', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) } | ` +
+    'Select-Object ProcessId, ExecutablePath | ConvertTo-Json -Compress';
+  try {
+    const result = runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      timeoutMs: 30_000,
+    });
+    return parseWindowsProcessJson(result.stdout)
+      .slice(0, 20)
+      .map((item) => ({
+        pid: item.pid,
+        exeName: path.win32.basename(item.exePath || ''),
+        exeUnderInstall: isInsideDir(path.resolve(rootDir), item.exePath),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function readLogTailSafe(filePath, maxChars = 4000) {
+  try {
+    const content = fs.readFileSync(filePath, 'utf8');
+    return content.length > maxChars ? content.slice(-maxChars) : content;
+  } catch {
+    return '';
+  }
+}
+
 export async function gracefulCloseProcesses(pids, { timeoutMs = 60_000, deps = {} } = {}) {
   const alive = deps.isPidAlive ?? isPidAlive;
   const run = deps.runCommand ?? runCommand;
@@ -551,21 +596,25 @@ async function cleanupProcessesInside(rootDir) {
 export function buildUiInvokePowerShell() {
   return `
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $cfg = Get-Content -Raw $env:CAIRN_UIA_CONFIG | ConvertFrom-Json
 $deadline = [DateTime]::UtcNow.AddMilliseconds([int]$cfg.timeoutMs)
+$lastProgressAt = [DateTime]::MinValue
 $lastSeen = @()
 while ([DateTime]::UtcNow -lt $deadline) {
   $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$cfg.processId)
   $els = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
   $seen = New-Object System.Collections.Generic.List[string]
+  $progressEl = $null
   foreach ($el in $els) {
     try {
       $id = [string]$el.Current.AutomationId
       $name = [string]$el.Current.Name
       $ct = $el.Current.ControlType.ProgrammaticName
       if ($seen.Count -lt 120) { $seen.Add(("{0} | {1} | {2}" -f $id, $name, $ct)) }
+      if ($null -eq $progressEl -and $el.Current.IsEnabled -and $cfg.progressAutomationIds -contains $id) { $progressEl = $el }
       $idMatch = $false
       foreach ($target in $cfg.automationIds) { if ($id -eq $target) { $idMatch = $true } }
       $nameMatch = $false
@@ -583,7 +632,29 @@ while ([DateTime]::UtcNow -lt $deadline) {
     } catch {}
   }
   $lastSeen = $seen
-  Start-Sleep -Milliseconds 1500
+  if ($null -ne $progressEl -and ([DateTime]::UtcNow - $lastProgressAt).TotalMilliseconds -ge 3000) {
+    try {
+      $pidStr = [string]$progressEl.Current.AutomationId
+      $pDone = $false
+      try {
+        $pp = $progressEl.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        if ($null -ne $pp) { $pp.Invoke(); $pDone = $true }
+      } catch {}
+      if (-not $pDone) {
+        try {
+          $pl = $progressEl.GetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern)
+          if ($null -ne $pl) { $pl.DoDefaultAction(); $pDone = $true }
+        } catch {}
+      }
+      if ($pDone) {
+        $lastProgressAt = [DateTime]::UtcNow
+        Write-Output ("PROGRESS|" + $pidStr)
+        Start-Sleep -Milliseconds 2000
+        continue
+      }
+    } catch {}
+  }
+  Start-Sleep -Milliseconds 1000
 }
 Write-Output "UIA_NOT_FOUND"
 $lastSeen | ForEach-Object { Write-Output $_ }
@@ -597,6 +668,7 @@ export function runUiAutomationInvoke({
   timeoutMs = DEFAULT_TIMEOUTS.uiaInvokeMs,
   automationIds = [...UPDATE_BUTTON_AUTOMATION_IDS],
   namePrefixes = [...UPDATE_BUTTON_NAME_PREFIXES],
+  progressAutomationIds = [...ONBOARDING_PROGRESS_AUTOMATION_IDS],
   platform = process.platform,
   runner = runCommand,
 }) {
@@ -612,6 +684,7 @@ export function runUiAutomationInvoke({
       timeoutMs,
       automationIds,
       namePrefixes,
+      progressAutomationIds,
     }),
     'utf8',
   );
@@ -652,6 +725,21 @@ function closeTrackedAppChildren() {
   activeAppChildren.clear();
 }
 
+// Positive control fixture: copy candidate code (which already contains current fixes)
+// and lower only nsh-updater.json's version so the app sees the candidate as newer.
+export function prepareSyntheticPreviousAppRoot(candidateAppRoot, targetRoot, version = '0.0.1') {
+  fs.mkdirSync(targetRoot, { recursive: true });
+  for (const entry of fs.readdirSync(candidateAppRoot)) {
+    fs.cpSync(path.join(candidateAppRoot, entry), path.join(targetRoot, entry), {
+      recursive: true,
+    });
+  }
+  const configPath = findUpdaterConfigPath(targetRoot);
+  const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  fs.writeFileSync(configPath, `${JSON.stringify({ ...config, version }, null, 2)}\n`, 'utf8');
+  return targetRoot;
+}
+
 export function launchApp(exePath, { workDir, logPath }) {
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
   const logFd = fs.openSync(logPath, 'a');
@@ -678,6 +766,7 @@ export function parseSmokeArgs(argv) {
     entry: 'apps/nsh',
     workDir: '',
     mode: 'both',
+    syntheticPrevious: false,
     skipReason: '',
     nshBin: 'nsh',
     repoRoot: process.cwd(),
@@ -714,6 +803,9 @@ export function parseSmokeArgs(argv) {
       case '--mode':
         opts.mode = take(flag);
         break;
+      case '--synthetic-previous':
+        opts.syntheticPrevious = true;
+        break;
       case '--skip-reason':
         opts.skipReason = take(flag);
         break;
@@ -737,8 +829,10 @@ export function parseSmokeArgs(argv) {
   if (!['both', 'quit', 'manual', 'candidate-only'].includes(opts.mode)) {
     throw new Error(`Invalid --mode: ${opts.mode}`);
   }
-  if (opts.mode !== 'candidate-only' && !opts.previousZip) {
-    throw new Error('--previous-zip is required unless --mode candidate-only');
+  if (opts.mode !== 'candidate-only' && !opts.previousZip && !opts.syntheticPrevious) {
+    throw new Error(
+      '--previous-zip is required unless --mode candidate-only or --synthetic-previous',
+    );
   }
   if (opts.mode === 'candidate-only' && !opts.skipReason.trim()) {
     throw new Error(
@@ -866,6 +960,7 @@ export async function runOneInstallPath({
   server,
   expectedHashes,
   publicKey,
+  syntheticAppRoot = null,
   deps = {},
 }) {
   const launch = deps.launchApp ?? launchApp;
@@ -881,7 +976,11 @@ export async function runOneInstallPath({
   const extractDir = path.join(baseDir, 'extract');
   const cwdDir = path.join(baseDir, 'cwd');
   fs.mkdirSync(cwdDir, { recursive: true });
-  extract(opts.previousZip, extractDir);
+  if (syntheticAppRoot) {
+    prepareSyntheticPreviousAppRoot(syntheticAppRoot, extractDir, '0.0.1');
+  } else {
+    extract(opts.previousZip, extractDir);
+  }
   const installDir = locatePackagedAppRoot(extractDir);
   const exePath = path.join(installDir, 'Cairn.exe');
   pointInstallAtLocalServer(installDir, server.baseUrl, { publicKey });
@@ -890,7 +989,18 @@ export async function runOneInstallPath({
   );
 
   const timeouts = { ...DEFAULT_TIMEOUTS, ...(opts.timeouts ?? {}) };
-  const started = launch(exePath, { workDir: cwdDir, logPath: path.join(baseDir, 'app.log') });
+  const appLogPath = path.join(baseDir, 'app.log');
+  const collectDiagnostics = () => {
+    const relatedFn = deps.listRelatedProcesses ?? listRelatedProcessesUnder;
+    let related = [];
+    try {
+      related = relatedFn(installDir);
+    } catch {
+      related = [];
+    }
+    return { appLogTail: readLogTailSafe(appLogPath, 4000), relatedProcesses: related };
+  };
+  const started = launch(exePath, { workDir: cwdDir, logPath: appLogPath });
   const checks = [{ name: 'previous-version-launched', ok: alive(started.pid), pid: started.pid }];
   if (!alive(started.pid)) {
     return {
@@ -924,7 +1034,14 @@ export async function runOneInstallPath({
       });
     } catch (err) {
       checks.push({ name: 'candidate-downloaded-and-staged', ok: false, error: err.message });
-      return { passed: false, label, installDir, checks, failureReason: err.message };
+      return {
+        passed: false,
+        label,
+        installDir,
+        checks,
+        failureReason: err.message,
+        ...collectDiagnostics(),
+      };
     }
 
     if (action === 'quit') {
@@ -941,6 +1058,7 @@ export async function runOneInstallPath({
           installDir,
           checks,
           failureReason: `App did not exit after graceful close; remaining PIDs: ${closeResult.remainingPids.join(',')}`,
+          ...collectDiagnostics(),
         };
       }
       const afterQuit = compareInstallToExpected(installDir, expectedHashes);
@@ -952,6 +1070,7 @@ export async function runOneInstallPath({
           installDir,
           checks,
           failureReason: `Swap did not install candidate files: missing=${afterQuit.missing.slice(0, 10).join(', ')} mismatched=${afterQuit.mismatched.slice(0, 10).join(', ')}`,
+          ...collectDiagnostics(),
         };
       }
 
@@ -986,15 +1105,33 @@ export async function runOneInstallPath({
         installDir,
         checks,
         failureReason: passed ? null : 'Relaunch verification failed',
+        ...(passed ? {} : collectDiagnostics()),
       };
     }
 
-    const uia = uiaInvoke({
-      processId: started.pid,
-      workDir: baseDir,
-      timeoutMs: timeouts.uiaInvokeMs,
-    });
-    checks.push({ name: 'ui-invoke-restart-update', ok: true, detail: String(uia).split('\n')[0] });
+    try {
+      const uia = uiaInvoke({
+        processId: started.pid,
+        workDir: baseDir,
+        timeoutMs: timeouts.uiaInvokeMs,
+      });
+      checks.push({
+        name: 'ui-invoke-restart-update',
+        ok: true,
+        detail: String(uia).split('\n')[0],
+      });
+    } catch (err) {
+      const reason = String(err?.message || err).slice(0, 6000);
+      checks.push({ name: 'ui-invoke-restart-update', ok: false, error: reason });
+      return {
+        passed: false,
+        label,
+        installDir,
+        checks,
+        failureReason: `UIAutomation update trigger failed: ${reason}`,
+        ...collectDiagnostics(),
+      };
+    }
 
     try {
       await waitFor(
@@ -1042,6 +1179,7 @@ export async function runOneInstallPath({
       installDir,
       checks,
       failureReason: passed ? null : 'Manual installAndRestart path failed one or more checks',
+      ...(passed ? {} : collectDiagnostics()),
     };
   } finally {
     const live = procsUnder(installDir).map((item) => item.pid);
@@ -1099,6 +1237,7 @@ export async function executeSmoke(argv, deps = {}) {
     mode: opts.mode,
     toVersion: null,
     skippedNMinus1: null,
+    syntheticPrevious: Boolean(opts.syntheticPrevious),
     httpRequests: 0,
     results: [],
     failureReason: null,
@@ -1176,9 +1315,26 @@ export async function executeSmoke(argv, deps = {}) {
       );
     } else {
       const runPath = deps.runOneInstallPath ?? runOneInstallPath;
+      let syntheticAppRoot = null;
+      if (opts.syntheticPrevious) {
+        syntheticAppRoot = prepareSyntheticPreviousAppRoot(
+          candidateAppRoot,
+          path.join(workDir, 'synthetic-previous-source', 'app'),
+          '0.0.1',
+        );
+      }
       const runPathSafely = async (label, action) => {
         try {
-          return await runPath({ label, action, opts, server, expectedHashes, publicKey, deps });
+          return await runPath({
+            label,
+            action,
+            opts,
+            server,
+            expectedHashes,
+            publicKey,
+            syntheticAppRoot,
+            deps,
+          });
         } catch (err) {
           return {
             label,

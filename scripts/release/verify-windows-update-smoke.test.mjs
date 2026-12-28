@@ -35,9 +35,12 @@ import {
   parseSmokeArgs,
   parseWindowsProcessJson,
   prepareStampedManifestEntry,
+  prepareSyntheticPreviousAppRoot,
+  readLogTailSafe,
   resolveTarBinary,
   rewriteUpdaterConfigForLocalManifest,
   runOneInstallPath,
+  runUiAutomationInvoke,
 } from './verify-windows-update-smoke.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -458,6 +461,98 @@ test('UIAutomation PowerShell script embeds timeout loop and legacy fallback', (
   assert.match(ps, /LegacyIAccessiblePattern/);
   assert.match(ps, /UIA_NOT_FOUND/);
   assert.doesNotMatch(ps, /SetCursorPos|mouse_event/);
+  assert.match(ps, /\$cfg\.automationIds/);
+  assert.match(ps, /\$cfg\.progressAutomationIds/);
+  assert.match(ps, /IsEnabled/);
+  assert.match(ps, /PROGRESS\|/);
+  assert.match(ps, /UTF8/);
+});
+
+test('runUiAutomationInvoke passes update and onboarding progression IDs in config JSON', (t) => {
+  const dir = makeTempDir(t);
+  const runner = (_cmd, _args, opts) => {
+    const cfg = JSON.parse(readFileSync(opts.env.CAIRN_UIA_CONFIG, 'utf8'));
+    assert.ok(cfg.automationIds.includes('sidebar-update-btn'));
+    assert.ok(cfg.automationIds.includes('onboarding-update-now'));
+    assert.deepEqual(cfg.progressAutomationIds, ['pairing-this-computer-btn', 'onboard-next-btn']);
+    assert.equal(cfg.processId, 4321);
+    return { stdout: 'INVOKED|sidebar-update-btn|update' };
+  };
+  const out = runUiAutomationInvoke({
+    processId: 4321,
+    workDir: dir,
+    platform: 'win32',
+    runner,
+  });
+  assert.match(out, /^INVOKED\|sidebar-update-btn/);
+});
+
+test('prepareSyntheticPreviousAppRoot lowers only updater config version and readLogTailSafe slices tail', (t) => {
+  const dir = makeTempDir(t);
+  const candidate = path.join(dir, 'candidate');
+  writeAppFixture(candidate, 'new');
+  const cfgFile = path.join(candidate, 'nsh', 'nsh-updater.json');
+  const origVersion = JSON.parse(readFileSync(cfgFile, 'utf8')).version;
+  const target = path.join(dir, 'synthetic');
+  prepareSyntheticPreviousAppRoot(candidate, target, '0.0.1');
+  assert.equal(
+    JSON.parse(readFileSync(path.join(target, 'nsh', 'nsh-updater.json'), 'utf8')).version,
+    '0.0.1',
+  );
+  assert.equal(JSON.parse(readFileSync(cfgFile, 'utf8')).version, origVersion);
+  const logFile = path.join(dir, 'app.log');
+  writeFileSync(logFile, `${'x'.repeat(100)}TAIL-ERROR: os error 5`);
+  assert.ok(readLogTailSafe(logFile, 24).endsWith('TAIL-ERROR: os error 5'));
+});
+
+test('parseSmokeArgs accepts --synthetic-previous without --previous-zip and keeps default false', () => {
+  const base = ['--candidate-zip', '/tmp/c.zip', '--key-file', '/tmp/k', '--work-dir', '/tmp/w'];
+  assert.equal(parseSmokeArgs([...base, '--previous-zip', '/tmp/p.zip']).syntheticPrevious, false);
+  assert.equal(parseSmokeArgs([...base, '--synthetic-previous']).syntheticPrevious, true);
+  assert.throws(() => parseSmokeArgs(base), /--previous-zip is required/);
+});
+
+test('runOneInstallPath supports syntheticAppRoot and preserves checks + diagnostics on UIA failure', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-root');
+  prepareSyntheticPreviousAppRoot(h.oldSrc, syn, '0.0.1');
+  let extractCalled = false;
+  h.deps.extractZip = () => {
+    extractCalled = true;
+  };
+  h.deps.launchApp = (exe, { logPath }) => {
+    mkdirSync(path.dirname(logPath), { recursive: true });
+    writeFileSync(logPath, 'log-line\ncannot install version as app quits: os error 5\n');
+    return { pid: 4242, exePath: exe };
+  };
+  h.deps.runUiAutomationInvoke = () => {
+    throw new Error('UIA_NOT_FOUND pairing-this-computer-btn');
+  };
+  h.deps.listRelatedProcesses = () => [
+    { pid: 999, exeName: 'cairn-host.exe', exeUnderInstall: true },
+  ];
+  const opts = {
+    workDir: path.join(h.dir, 'work-syn'),
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10, uiaInvokeMs: 10_000 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'manual-restart',
+    action: 'manual',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(extractCalled, false);
+  assert.equal(result.passed, false);
+  assert.ok(result.checks.some((c) => c.name === 'previous-version-launched'));
+  assert.ok(result.checks.some((c) => c.name === 'ui-invoke-restart-update' && c.ok === false));
+  assert.match(result.appLogTail, /os error 5/);
+  assert.deepEqual(result.relatedProcesses, [
+    { pid: 999, exeName: 'cairn-host.exe', exeUnderInstall: true },
+  ]);
 });
 
 test('executeSmoke with --ephemeral-key uses nsh keygen pair and never needs production key', async (t) => {
