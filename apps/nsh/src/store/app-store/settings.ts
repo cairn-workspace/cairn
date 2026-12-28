@@ -285,6 +285,7 @@ export interface AutomationDraft {
   id?: string;
   todoId?: string | null;
   projectId: string | null;
+  machineId?: string | null;
   prompt: string;
   kind?: "cron" | "once" | "webhook";
   cron?: string;
@@ -297,6 +298,7 @@ export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
     const base = {
       ...(draft.kind === "webhook" ? { kind: "webhook" as const } : draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
+      machineId: draft.machineId ?? null,
       tz: draft.tz ?? deviceZone(),
       prompt: draft.prompt.trim(),
     };

@@ -32,6 +32,7 @@ export const enUSLibCadenceFormat: Record<keyof typeof zhCNLibCadenceFormat, str
   "cadence.yearMonthDay": "{year}/{month}/{day}",
   "cadence.once": "Once",
   "cadence.momentOnce": "{moment}, once",
+  "cadence.everyNMinutes": "Every {minutes} min",
   "cadence.everyHour": "Every hour",
   "cadence.everyNHours": "Every {hours} hours",
   "cadence.daysStep": "{days}, {step}",

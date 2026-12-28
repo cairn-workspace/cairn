@@ -30,6 +30,7 @@ export const zhCNLibCadenceFormat = {
   "cadence.yearMonthDay": "{year}年{month}月{day}日",
   "cadence.once": "一次",
   "cadence.momentOnce": "{moment}，一次",
+  "cadence.everyNMinutes": "每 {minutes} 分钟",
   "cadence.everyHour": "每小时",
   "cadence.everyNHours": "每 {hours} 小时",
   "cadence.daysStep": "{days}{step}",

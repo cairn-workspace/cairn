@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { colorScheme, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../api/types";
@@ -14,6 +14,7 @@ import {
   describeSchedule,
   foreignZone,
   HOUR_STEPS,
+  MINUTE_STEPS,
   momentLabel,
   nextRun,
   parseCadence,
@@ -25,6 +26,7 @@ import {
   isRepoYamlSchedule,
   isWebhookSchedule,
 } from "../lib/automation-ledger";
+import { projectColorValue } from "../lib/project-colors";
 import { sortByTimestampDesc } from "../lib/recency-order";
 import {
   activeProjects,
@@ -47,7 +49,7 @@ import {
 import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
 import { ClippedText } from "../ui/clipped-text";
 import { InlineError } from "../ui/feedback";
-import { Icon } from "../ui/icons";
+import { CairnMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MomentField, nextFullHour } from "../ui/moment-field";
 import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "../ui/fields";
@@ -65,6 +67,7 @@ interface Draft {
   id?: string;
   todoId?: string | null;
   projectId: string | null;
+  machineId?: string | null;
   prompt: string;
   cadence: Cadence;
   zone?: string | null;
@@ -79,6 +82,7 @@ const activeTab = signal<"rules" | "ledger">("rules");
 function newAutomation(template?: AutomationTemplate) {
   draft.set({
     projectId: null,
+    machineId: null,
     prompt: template ? template.prompt : "",
     cadence: template?.cadence ?? DEFAULT_CADENCE,
   });
@@ -107,6 +111,7 @@ function editAutomation(schedule: CairnSchedule) {
     id: schedule.id,
     todoId: schedule.todoId,
     projectId: schedule.projectId,
+    machineId: schedule.machineId ?? null,
     prompt: schedule.prompt,
     cadence: scheduleCadence(schedule) ?? DEFAULT_CADENCE,
     zone: schedule.kind === "cron" ? foreignZone(schedule.tz) : null,
@@ -244,7 +249,15 @@ function AutomationSheet() {
   const patch = (next: Partial<Draft>) => draft.set({ ...current(), ...next });
   const patchCadence = (next: Partial<Cadence>) => patch({ cadence: { ...cadence(), ...next } });
   const projects = () => (bootstrapData()?.projects ?? []).filter((p) => !p.archivedAt);
-  const projectName = () => projects().find((p) => p.id === current().projectId)?.name ?? "Coordinator";
+  const selectedProject = () => projects().find((p) => p.id === current().projectId) ?? null;
+  const projectName = () => selectedProject()?.name ?? "Coordinator";
+  const allMachines = () => bootstrapData()?.machines ?? [];
+  const onlineMachines = () => allMachines().filter((m) => m.online);
+  const machineName = () => {
+    const id = current().machineId;
+    if (!id) return t("automations.machineAuto");
+    return allMachines().find((m) => m.id === id)?.name ?? t("automations.machineAuto");
+  };
   const toggleDay = (day: number) => {
     const days = cadence().days.includes(day) ? cadence().days.filter((d) => d !== day) : [...cadence().days, day];
     if (days.length > 0) patchCadence({ days });
@@ -255,6 +268,7 @@ function AutomationSheet() {
       id: current().id,
       todoId: current().todoId,
       projectId: current().projectId,
+      machineId: current().machineId ?? null,
       prompt: current().prompt,
       ...(current().webhook ? { kind: "webhook" as const } : cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
     });
@@ -268,6 +282,7 @@ function AutomationSheet() {
     }
     patch({ webhook: false });
     if (every === "once") patchCadence({ every: "once", at: cadence().at ?? nextFullHour() });
+    if (every === "minutes") patchCadence({ every: "minutes", minutes: cadence().minutes ?? MINUTE_STEPS[0] });
     if (every === "hours") patchCadence({ every: "hours", minute: 0 });
     if (every === "time") patchCadence({ every: "time" });
   };
@@ -296,7 +311,18 @@ function AutomationSheet() {
             testID="automation-project"
             accessibilityLabel={t("automations.whereLabel")}
             look="plain"
-            icon={<Icon name={current().projectId === null ? "message" : "folder"} size={16} tone="fg" />}
+            icon={
+              selectedProject() ? (
+                <Icon
+                  name={projectIconName(selectedProject()!.icon, selectedProject()!.name)}
+                  size={16}
+                  tone="fg"
+                  color={projectColorValue(selectedProject()!.color, colorScheme() === "dark")}
+                />
+              ) : (
+                <CairnMark size={16} tone="fg" />
+              )
+            }
             value={projectName()}
             disabled={Boolean(current().todoId)}
             items={() => [
@@ -305,6 +331,23 @@ function AutomationSheet() {
                 label: p.name,
                 checked: p.id === current().projectId,
                 onSelect: () => patch({ projectId: p.id }),
+              })),
+            ]}
+          />
+        </SheetRow>
+        <SheetRow label={t("automations.machineLabel")}>
+          <PopUpButton
+            testID="automation-machine"
+            accessibilityLabel={t("automations.machineLabel")}
+            look="plain"
+            icon={<Icon name="monitor" size={16} tone="fg" />}
+            value={machineName()}
+            items={() => [
+              { label: t("automations.machineAuto"), checked: !current().machineId, onSelect: () => patch({ machineId: null }) },
+              ...onlineMachines().map((m) => ({
+                label: m.name ?? m.id,
+                checked: m.id === current().machineId,
+                onSelect: () => patch({ machineId: m.id }),
               })),
             ]}
           />
@@ -327,6 +370,7 @@ function AutomationSheet() {
           value={current().webhook ? "webhook" : cadence().every}
           options={[
             { id: "once", label: t("automations.everyOnce") },
+            { id: "minutes", label: t("automations.everyMinutes") },
             { id: "hours", label: t("automations.everyHours") },
             { id: "time", label: t("automations.everyTime") },
             { id: "webhook", label: t("automations.triggerWebhook") },
@@ -359,6 +403,18 @@ function AutomationSheet() {
                 )}
               </Each>
             </View>
+            <If when={cadence().every === "minutes"}>
+              <FieldNote text={t("automations.intervalPrefix")} />
+              <NumberField
+                testID="automation-minute-step"
+                accessibilityLabel={t("automations.minuteIntervalLabel")}
+                icon="clock"
+                value={cadence().minutes ?? MINUTE_STEPS[0]}
+                steps={MINUTE_STEPS}
+                onChange={(minutes) => patchCadence({ minutes })}
+              />
+              <FieldNote text={t("automations.minuteIntervalSuffix")} />
+            </If>
             <If when={cadence().every === "hours"}>
               <FieldNote text={t("automations.intervalPrefix")} />
               <NumberField
