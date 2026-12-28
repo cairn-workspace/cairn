@@ -514,15 +514,6 @@ export function sweepOverlongChiefTurns(
   }
 }
 
-export function stopAbandonedChiefTurn(
-  deps: ChiefTurnDeps,
-  thread: typeof chiefThread.$inferSelect,
-  head: StepRow,
-  now: number,
-): void {
-  endChiefStepAsStopped(deps, thread, head, now);
-}
-
 export function stopProjectChiefTurns(
   deps: ChiefTurnDeps,
   teamId: string,
