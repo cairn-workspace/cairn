@@ -92,37 +92,26 @@ test("shoot all 4 locked composer UIs on real macOS window", async () => {
   logLayout("1-coordinator", ["composer-bar", "composer-input", "model-picker-trigger", "composer-plus-btn"]);
   await shoot("01-coordinator-main");
 
-  try {
-    await app.press("model-picker-trigger");
-    await app.wait(700);
-    await shoot("02-coordinator-model-picker");
-    await app.keyboard.press("escape");
-    await app.wait(400);
-  } catch (e) {
-    console.log("MODEL_PICKER_SKIP", String(e).slice(0, 120));
-  }
-
   await app.waitFor("started-task-t-sleep", { timeout: 20000 });
   await app.press("started-task-t-sleep");
   await app.waitFor("task-thread-composer-bar", { timeout: 20000 });
-  await app.wait(1400);
-  logLayout("2-worker", ["task-thread-composer-bar", "task-thread-composer-input", "model-picker-trigger", "task-thread-menu-btn"]);
+  await app.wait(1200);
+  logLayout("2-worker", ["task-thread-composer-bar", "task-thread-composer-input", "task-thread-menu-btn"]);
   await shoot("03-worker-thread");
 
-  await app.press("right-toggle-btn");
+  // Right panel is already open showing Worker tab; press its visible "+" new tab button directly.
   await app.waitFor("right-newtab-btn", { timeout: 10000 });
   await app.press("right-newtab-btn");
   await app.waitFor("right-newtab-option-side-chat", { timeout: 10000 });
   await app.press("right-newtab-option-side-chat");
   await app.waitFor("side-chat-composer-bar", { timeout: 15000 });
   await app.wait(1200);
-  logLayout("3-sidechat", ["side-chat-composer-bar", "side-chat-tab", "model-picker-trigger"]);
+  logLayout("3-sidechat", ["side-chat-composer-bar", "side-chat-tab"]);
   await shoot("04-side-chat");
 
-  try { await app.keyboard.press("escape"); } catch {}
-  try { await app.press("nav-coordinator"); } catch (e) { console.log("NAV_COORD_SKIP", String(e).slice(0, 80)); }
+  // Center pane still shows Coordinator transcript with SEL_TEXT.
   await app.waitFor(`text:${SEL_TEXT}`, { timeout: 20000 });
-  await app.wait(500);
+  await app.wait(400);
   await app.drag(`text:${SEL_TEXT}`, { x: 80 });
   await app.waitFor("selection-comment-input", { timeout: 15000 });
   await app.wait(500);
