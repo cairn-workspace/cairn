@@ -34,10 +34,13 @@ const PLAN = say("a", "assistant", "分成两个任务做。", 2000);
 const TWO = [ASK, PLAN, made("d1", { id: "t1" }, 3000), made("d2", { id: "t2" }, 4000)];
 
 type Route = StubResponse | ((req: StubRequest) => StubResponse);
-const start = (messages: unknown[], todos: unknown[], network: Record<string, Route> = {}) =>
-  open("./App.tsx", {
+const start = (messages: unknown[], todos: unknown[], network: Record<string, Route> = {}) => {
+  const ws = createFakeTeamWs(network);
+  return open("./App.tsx", {
     platform: "macos", width: 1280, height: 820,
+    modules: ws.modules,
     network: {
+      ...ws.network,
       ...network,
       "GET *api/bootstrap": {
         status: 200,
@@ -55,7 +58,7 @@ const start = (messages: unknown[], todos: unknown[], network: Record<string, Ro
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/*/records*": page(),
       "GET *api/oar/sessions/*/events*": sse([]),
-      ...more,
+      ...network,
     },
   });
 };
