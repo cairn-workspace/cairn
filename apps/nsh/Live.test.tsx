@@ -1,4 +1,5 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { createFakeTeamWs } from "./test/fake-team-ws";
 import { open } from "./test/open-app";
 
 const todo = (id: string, oarSessionId: string, title: string) => ({
@@ -43,12 +44,14 @@ const sse = (parts: { body: string; delay?: number }[], stay = true): StubRespon
   open: stay,
 });
 type Route = StubResponse | ((req: StubRequest) => StubResponse);
-const start = (network: Record<string, Route>, height = 820) =>
-  open("./App.tsx", {
+const start = (network: Record<string, Route>, height = 820) => {
+  const ws = createFakeTeamWs(network);
+  return open("./App.tsx", {
     platform: "macos",
     width: 1280,
     height,
     network: {
+      ...ws.network,
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
@@ -56,6 +59,7 @@ const start = (network: Record<string, Route>, height = 820) =>
       ...network,
     },
   });
+};
 
 test("an open worker keeps updating without a reload and settles when its turn ends", async () => {
   const seen: StubRequest[] = [];
@@ -743,7 +747,7 @@ test("a running thought names what it is about and settles into its time", async
       rec("oar-1", 2, "thinking", { text: "**Checking the sign-in flow**\n\nThe token" }),
     ),
     [LIVE]: sse([
-      { delay: 400, body: frame(rec("oar-1", 5, "assistant", { text: "查到了" })) },
+      { delay: 1200, body: frame(rec("oar-1", 5, "assistant", { text: "查到了" })) },
       { delay: 50, body: frame(rec("oar-1", 6, "lifecycle", { event: "turn_ended" })) },
     ]),
   });
