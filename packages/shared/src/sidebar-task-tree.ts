@@ -1,55 +1,99 @@
 export interface SidebarTaskCandidate {
   section?: string | null;
   phase?: string | null;
+  archivedAt?: string | number | null;
 }
 
-export interface CompletedToggleManualState {
+export interface UpNextToggleManualState {
   activeId: string | null;
   expanded: boolean;
 }
 
+export type SidebarActiveGroup = 'failed' | 'needs_input' | 'working' | 'up_next';
+
+export const SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD = 3;
+
 export function isCompletedSidebarTodo(todo: SidebarTaskCandidate): boolean {
+  if (todo.archivedAt != null && todo.archivedAt !== '') return true;
   const section = (todo.section ?? '').trim().toLowerCase();
   if (section) {
-    return section === 'resolved' || section === 'done';
+    return (
+      section === 'resolved' ||
+      section === 'done' ||
+      section === 'merged' ||
+      section === 'closed' ||
+      section === 'archived'
+    );
   }
   const phase = (todo.phase ?? '').trim().toLowerCase();
   return (
     phase.includes('done') ||
     phase.includes('complete') ||
     phase.includes('merged') ||
-    phase.includes('landed')
+    phase.includes('landed') ||
+    phase.includes('closed') ||
+    phase.includes('archived')
   );
 }
 
-export function partitionSidebarTodos<T extends SidebarTaskCandidate>(
-  todos: readonly T[],
-): { active: T[]; completed: T[] } {
-  const active: T[] = [];
-  const completed: T[] = [];
-  for (const todo of todos) {
-    if (isCompletedSidebarTodo(todo)) {
-      completed.push(todo);
-    } else {
-      active.push(todo);
-    }
+export function classifySidebarTodo(todo: SidebarTaskCandidate): SidebarActiveGroup | 'archived' {
+  if (isCompletedSidebarTodo(todo)) return 'archived';
+  const section = (todo.section ?? '').trim().toLowerCase();
+  if (section === 'failed') return 'failed';
+  if (section === 'needs_input') return 'needs_input';
+  if (section === 'working') return 'working';
+  if (section === 'up_next') return 'up_next';
+  const phase = (todo.phase ?? '').trim().toLowerCase();
+  if (phase.includes('wait') || phase.includes('ask') || phase.includes('need'))
+    return 'needs_input';
+  if (phase.includes('fail') || phase.includes('error')) return 'failed';
+  if (
+    phase.includes('run') ||
+    phase.includes('work') ||
+    phase.includes('plan') ||
+    phase.includes('build')
+  ) {
+    return 'working';
   }
-  return { active, completed };
+  return 'up_next';
 }
 
-export function resolveCompletedExpanded(input: {
-  completedIds: readonly string[];
+export function planSidebarTaskTree<T extends SidebarTaskCandidate>(
+  todos: readonly T[],
+): { primary: T[]; upNext: T[]; foldUpNextByDefault: boolean } {
+  const failed: T[] = [];
+  const needsInput: T[] = [];
+  const working: T[] = [];
+  const upNext: T[] = [];
+  for (const todo of todos) {
+    const group = classifySidebarTodo(todo);
+    if (group === 'archived') continue;
+    if (group === 'failed') failed.push(todo);
+    else if (group === 'needs_input') needsInput.push(todo);
+    else if (group === 'working') working.push(todo);
+    else upNext.push(todo);
+  }
+  return {
+    primary: [...failed, ...needsInput, ...working],
+    upNext,
+    foldUpNextByDefault: upNext.length > SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD,
+  };
+}
+
+export function resolveUpNextExpanded(input: {
+  upNextIds: readonly string[];
   activeTodoId: string | null | undefined;
-  manual: CompletedToggleManualState | null;
+  manual: UpNextToggleManualState | null;
 }): boolean {
-  if (input.completedIds.length === 0) return false;
+  if (input.upNextIds.length === 0) return false;
+  if (input.upNextIds.length <= SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD) return true;
   const activeId = input.activeTodoId ?? null;
-  const hasSelectedCompleted = Boolean(activeId && input.completedIds.includes(activeId));
+  const hasSelectedUpNext = Boolean(activeId && input.upNextIds.includes(activeId));
   if (input.manual) {
-    if (hasSelectedCompleted && input.manual.activeId !== activeId) {
+    if (hasSelectedUpNext && input.manual.activeId !== activeId) {
       return true;
     }
     return input.manual.expanded;
   }
-  return hasSelectedCompleted;
+  return hasSelectedUpNext;
 }

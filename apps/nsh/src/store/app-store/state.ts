@@ -261,10 +261,14 @@ export function activeProjects(): CairnProject[] {
   return all.filter((p) => !p.archivedAt);
 }
 
-export function activeTodos(): CairnTodo[] {
+export function allTodos(): CairnTodo[] {
   const all = bootstrapData()?.todos ?? [];
   const details = todoDetails();
-  return all.filter((t) => !t.archivedAt).map((t) => withTodoDetail(t, details[t.id]));
+  return all.map((t) => withTodoDetail(t, details[t.id]));
+}
+
+export function activeTodos(): CairnTodo[] {
+  return allTodos().filter((t) => !t.archivedAt);
 }
 
 export function viewKeyOf(v: ActiveView): string {
@@ -274,7 +278,7 @@ export function viewKeyOf(v: ActiveView): string {
 export function currentTodo(): CairnTodo | null {
   const v = activeView();
   if (v.kind !== "worker") return null;
-  return activeTodos().find((t) => t.id === v.todoId) ?? null;
+  return allTodos().find((t) => t.id === v.todoId) ?? null;
 }
 
 export function currentProject(): CairnProject | null {
@@ -301,7 +305,7 @@ export function currentConversationId(): string | null {
   if (v.kind === "project") {
     return boot.chiefThreads.find((t) => t.projectId === v.projectId)?.id ?? null;
   }
-  const todo = activeTodos().find((t) => t.id === v.todoId);
+  const todo = allTodos().find((t) => t.id === v.todoId);
   return todo?.latestBuildId ?? null;
 }
 
