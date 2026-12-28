@@ -185,6 +185,7 @@ export async function fetchAllChannelReleases(
       releases[fallback.channel].push(
         makeFallbackRelease(fallback.channel, fallback.version, fallback.notes ?? null, fallback.notesZh ?? null),
       );
+      await hydrateManifestNotesZh(fetcher, releases, fallback);
       return { releases, usedFallback: true };
     }
     for (const url of fallback.manifestUrls ?? []) {
