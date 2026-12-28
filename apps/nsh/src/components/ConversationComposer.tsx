@@ -158,6 +158,7 @@ export function ModelPickerPopover(props: {
   onOpenChange?: (open: boolean) => void;
   popoverTestID?: string;
   triggerTestID?: string;
+  showQuota?: boolean;
   placement?: "top" | "bottom";
   offset?: number;
   renderTrigger?: Parameters<typeof ModelPickerControl>[0]["renderTrigger"];
@@ -180,6 +181,7 @@ export function ModelPickerPopover(props: {
       zoom={appZoom()}
       offset={props.offset ?? 14}
       popoverTestID={props.popoverTestID ?? "model-picker-browser"}
+      showQuota={props.showQuota}
       triggerTestID={props.triggerTestID ?? "model-picker-trigger"}
       renderTrigger={props.renderTrigger}
       onSetupModel={() => openSettings("models", { addProvider: true })}

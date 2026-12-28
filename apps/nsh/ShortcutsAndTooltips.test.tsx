@@ -129,3 +129,28 @@ test("desktop shortcuts toggle right panel expand and runners popover", async ()
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("place-popover-window"));
 });
+
+test("ShortcutsSheet exposes Restart & Update (⌘R), dedicated footer, and closes on Enter", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: {
+      cairn_onboarding_done: "1",
+      cairn_host: JSON.stringify({ url: "https://cairn.example.test", token: "tok-1", name: "MacBook Pro" }),
+    },
+    network: baseNetwork(),
+  });
+  await app.waitFor("composer-input");
+  await app.keyboard.press("mod+/");
+  await app.waitFor("shortcuts-sheet");
+  await app.waitFor("shortcuts-sheet-footer");
+  expect(app.count("text:重启并更新")).toBeGreaterThan(0);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("shortcuts-sheet"));
+  await app.press("model-picker-trigger");
+  await app.waitFor("model-picker-browser");
+  expect(app.count("model-quota-badge-gpt-6-sol")).toBe(0);
+  await pause(200);
+  await snap(app, "dist/nsh-screenshots/model-picker-no-quota.png");
+});

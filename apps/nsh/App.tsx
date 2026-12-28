@@ -114,6 +114,8 @@ import {
   sidebarWidth,
   toggleRightPanel,
   tasksBySection,
+  appUpdatePhase,
+  relaunchIntoUpdate,
   toggleSidebar,
   toggleTrayPopover,
   widgetHeights,
@@ -297,6 +299,7 @@ function Workspace() {
   cleanup(unbindKeys);
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
   cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
+  cleanup(keymap.bind({ [SHORTCUTS.restartUpdate.binding]: () => { if (appUpdatePhase() === "ready") void relaunchIntoUpdate(); } }, { when: "notEditing" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
   const rightGeometry = () => rightPanelTargetGeometry({

@@ -22,8 +22,10 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
         </Text>
       }
       onClose={props.onClose}
-      listHeight={500}
-      actions={<SheetButton testID="shortcuts-sheet-close" label={t("shortcuts.done")} primary onPress={props.onClose} />}
+      onConfirm={props.onClose}
+      enterMode="ack"
+      listHeight={440}
+      actions={<SheetButton testID="shortcuts-sheet-close" label={t("shortcuts.done")} primary keys={["↵"]} onPress={props.onClose} />}
     >
       <Each of={SHORTCUT_GROUPS} key={(g) => g.title}>
         {(group) => (
