@@ -1,12 +1,14 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BROWSER_AUTH_HEADER, chiefIdFormat, connectorActionId } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   chief,
   chiefThread,
   computer,
+  feedbackReport,
   machine,
   project as projectTable,
   team as teamTable,
@@ -201,12 +203,17 @@ describe('s96: one access level for every signed-in member and paired device of 
         includeLogs: true,
       });
       expect(fbRes.status, `${label} POST /api/feedback`).toBe(201);
-      const fbData = readFileSync(join(s.ctx.dataDir, 'feedback.jsonl'), 'utf8')
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line) as { message: string; logs?: string });
-      const lastFb = fbData.find((entry) => entry.message === `feedback from ${label}`);
-      expect(lastFb?.logs, `${label} feedback includes logs`).toContain(
+      const fbJson = (await fbRes.json()) as { reportId?: string; status?: string };
+      expect(fbJson.reportId, `${label} feedback reportId`).toBeTruthy();
+      const row = s.db
+        .select()
+        .from(feedbackReport)
+        .where(eq(feedbackReport.id, fbJson.reportId as string))
+        .get();
+      expect(row?.payload.message, `${label} feedback persisted message`).toBe(
+        `feedback from ${label}`,
+      );
+      expect(row?.payload.logs, `${label} feedback includes logs`).toContain(
         'diagnostic-line-from-server',
       );
 

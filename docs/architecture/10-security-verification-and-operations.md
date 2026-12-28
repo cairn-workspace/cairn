@@ -52,6 +52,14 @@ flowchart TD
 - **Backups (`docs/ops/database-backup.md`, `scripts/ops/deploy/backup-server-db.sh`)**: Consistent `sqlite3 .backup`, integrity check, attachment sync, bare repo bundles, and optional continuous Litestream replication (`infra/docker/litestream-config.mjs`).
 - **Docs site deploy (`.github/workflows/site-deploy.yml`)**: Builds `@cairn/site` (including `pele` Mermaid SVGs) and publishes to Cloudflare Pages.
 
+## Feedback Pipeline
+
+- Users submit feedback explicitly from the desktop `FormSheet` (`AccountMenu`) or `cairn feedback submit`; nothing is sent on a timer, crash, or page load.
+- `POST /api/feedback` (and `GET /api/feedback/:reportId`, both requiring normal server auth) persists one row per `reportId` in the SQLite `feedback_report` table before attempting delivery. This table is the single local store; there is no parallel `feedback.jsonl` mirror to drift.
+- Delivery is at-least-once from the SQLite outbox (`leaseUntil` compare-and-swap lease plus bounded exponential backoff) and idempotent at the relay (`report:<reportId>` receipt plus fingerprint-level Durable Object lock, modeled in `docs/tla/runtime/FeedbackDelivery.tla`). Never tie outbox delivery to the request's `AbortSignal`, because closing a browser tab or navigating away must not lose a queued report.
+- Report bodies are sanitized (secrets, cookies, `token=`/`pair=` query values, and home-directory usernames) before they are persisted or sent. Log tails are opt-out per report (`includeLogs`), capped in size and file count, and skip symlinks so a log directory entry cannot read arbitrary files outside the log folders.
+- Relay v2 creates at most one open GitHub issue per normalized fingerprint (label `user-feedback`, excluded from auto-field stamping and auto-agent pickup), aggregates occurrences into a bounded stats block, and never reopens an issue a human closed. Feedback text is untrusted data: do not interpolate it into agent instructions.
+
 ## Related Decisions
 
 - [Checks on a running product](../ops/production-checks.md)

@@ -1,24 +1,40 @@
 import { randomBytes } from 'node:crypto';
-import {
-  appendFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   FEEDBACK_ENDPOINT,
+  type FeedbackStatusResponse,
   type FeedbackSubmitBody,
   type FeedbackSubmitResponse,
+  feedbackStatusResponseSchema,
   HTTP_PROBE_TIMEOUT_MS,
   redactSecrets,
 } from '@cairn/shared';
+import { computeFeedbackFingerprint } from '@cairn/shared/feedback';
+import { and, asc, eq, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { feedbackReport, type StoredFeedbackPayload } from '../../db/schema/feedback.js';
 
 const MAX_DIAGNOSTICS_CHARS = 12_000;
 const PER_FILE_TAIL_CHARS = 4_000;
+const MAX_LOG_FILES = 6;
+const MAX_DIR_ENTRIES = 300;
+const MAX_OUTBOX_ATTEMPTS = 40;
+const CLAIM_LEASE_BUFFER_MS = 5_000;
+const DEFAULT_SYNC_TIMEOUT_MS = 8_000;
+const RETENTION_SENT_MS = 30 * 24 * 60 * 60 * 1000;
+const RETENTION_REJECTED_MS = 7 * 24 * 60 * 60 * 1000;
+const BACKOFF_STEPS_MS = [15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000] as const;
+const VALID_REPORT_ID_RE = /^[A-Za-z0-9_.:-]{6,80}$/;
+
 export const DEFAULT_FEEDBACK_ENDPOINT = FEEDBACK_ENDPOINT;
+
+type FeedbackRow = typeof feedbackReport.$inferSelect;
+
+export interface SubmitFeedbackResult {
+  httpStatus: 201 | 422;
+  body: FeedbackSubmitResponse | { error: string; reportId: string; status: 'rejected' };
+}
 
 function warnFeedbackError(context: string, err: unknown, ignoreMissing = false): void {
   const code =
@@ -45,7 +61,13 @@ export function sanitizeFeedbackText(raw: string, extraSecrets: readonly string[
   }
   return out
     .replace(/\bcairn_dev_[A-Za-z0-9_-]+/g, '[REDACTED]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~-]{10,}/gi, 'Bearer [REDACTED]')
     .replace(/\bcairn_session=[^;\s"'`]+/g, 'cairn_session=[REDACTED]')
+    .replace(
+      /\b((?:access[_-]?)?token|api[_-]?key|apikey|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd)\b(\s*[:=]\s*)["']?[^\s"',;&]+["']?/gi,
+      '$1$2[REDACTED]',
+    )
+    .replace(/\bBasic\s+[A-Za-z0-9+/=]{8,}/gi, 'Basic [REDACTED]')
     .replace(/([#?&](?:pair|token)=)[^\s&#"'`]+/gi, '$1[REDACTED]')
     .replace(/((?:set-)?cookie:\s*)[^\r\n]+/gi, '$1[REDACTED]')
     .replace(/\/Users\/[^/\s"'`]+/g, '/Users/~')
@@ -62,35 +84,62 @@ function readTail(path: string, maxChars: number): string {
   }
 }
 
+function pushLogDirCandidates(
+  dir: string,
+  candidates: Array<{ path: string; name: string; mtimeMs: number }>,
+): void {
+  if (!existsSync(dir)) return;
+  let entries: string[];
+  try {
+    entries = readdirSync(dir).slice(0, MAX_DIR_ENTRIES);
+  } catch (err) {
+    warnFeedbackError(`scan diagnostics log dir (${dir}) failed`, err, true);
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.endsWith('.log')) continue;
+    const full = join(dir, entry);
+    try {
+      const st = lstatSync(full);
+      if (st.isSymbolicLink() || !st.isFile() || st.size === 0) continue;
+      candidates.push({ path: full, name: entry, mtimeMs: st.mtimeMs });
+    } catch (err) {
+      warnFeedbackError(`stat log candidate failed`, err, true);
+    }
+  }
+}
+
 export function collectSanitizedDiagnostics(input: {
   homeDir: string;
   dataDir: string;
+  localAppDataDir?: string | null;
   maxChars?: number;
   extraSecrets?: readonly string[];
 }): string {
   const maxChars = input.maxChars ?? MAX_DIAGNOSTICS_CHARS;
+  const localAppDataDir =
+    input.localAppDataDir === undefined
+      ? (process.env.LOCALAPPDATA ?? null)
+      : input.localAppDataDir;
   const dirs = [
-    ...new Set([join(input.homeDir, 'logs'), join(input.dataDir, 'logs'), input.homeDir]),
+    ...new Set([
+      join(input.homeDir, 'logs'),
+      join(input.dataDir, 'logs'),
+      input.homeDir,
+      ...(localAppDataDir
+        ? [
+            join(localAppDataDir, 'doubao_cli', 'logs', 'native'),
+            join(localAppDataDir, 'doubao_cli', 'logs'),
+          ]
+        : []),
+    ]),
   ];
   const candidates: Array<{ path: string; name: string; mtimeMs: number }> = [];
-  for (const dir of dirs) {
-    if (!existsSync(dir)) continue;
-    try {
-      for (const entry of readdirSync(dir)) {
-        if (!entry.endsWith('.log')) continue;
-        const full = join(dir, entry);
-        const st = lstatSync(full);
-        if (st.isSymbolicLink() || !st.isFile() || st.size === 0) continue;
-        candidates.push({ path: full, name: entry, mtimeMs: st.mtimeMs });
-      }
-    } catch (err) {
-      warnFeedbackError(`scan diagnostics log dir (${dir}) failed`, err, true);
-    }
-  }
-  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  for (const dir of dirs) pushLogDirCandidates(dir, candidates);
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path));
   const chunks: string[] = [];
   let total = 0;
-  for (const file of candidates.slice(0, 4)) {
+  for (const file of candidates.slice(0, MAX_LOG_FILES)) {
     const tail = sanitizeFeedbackText(
       readTail(file.path, PER_FILE_TAIL_CHARS),
       input.extraSecrets,
@@ -108,35 +157,287 @@ export function collectSanitizedDiagnostics(input: {
   return chunks.join('\n\n');
 }
 
+function backoffMs(attempt: number, reportId: string): number {
+  const base =
+    BACKOFF_STEPS_MS[Math.min(Math.max(attempt - 1, 0), BACKOFF_STEPS_MS.length - 1)] ?? 900_000;
+  let jitterSeed = 0;
+  for (let i = 0; i < reportId.length; i++)
+    jitterSeed = (jitterSeed * 31 + reportId.charCodeAt(i)) >>> 0;
+  return base + (jitterSeed % 1_000);
+}
+
+function shortErrorDetail(err: unknown): string {
+  const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  return sanitizeFeedbackText(msg).slice(0, 180) || 'network error';
+}
+
+function issueNumberFromResponse(raw: {
+  id: string;
+  issueUrl?: string | null;
+  issueNumber?: unknown;
+}): number | null {
+  if (
+    typeof raw.issueNumber === 'number' &&
+    Number.isInteger(raw.issueNumber) &&
+    raw.issueNumber > 0
+  ) {
+    return raw.issueNumber;
+  }
+  const fromId = /#(\d+)/.exec(raw.id)?.[1];
+  if (fromId) return Number(fromId);
+  if (typeof raw.issueUrl === 'string') {
+    const fromUrl = /\/issues\/(\d+)/.exec(raw.issueUrl)?.[1];
+    if (fromUrl) return Number(fromUrl);
+  }
+  return null;
+}
+
+function statusResponseOf(row: FeedbackRow): FeedbackStatusResponse {
+  return feedbackStatusResponseSchema.parse({
+    reportId: row.id,
+    status: row.status,
+    issueUrl: row.issueUrl,
+    issueNumber: row.issueNumber,
+    attempts: row.attempts,
+    nextAttemptAt: row.status === 'queued' ? row.nextAttemptAt : null,
+    lastError: row.lastError,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  });
+}
+
+function rowById(db: Db, reportId: string): FeedbackRow | undefined {
+  return db.select().from(feedbackReport).where(eq(feedbackReport.id, reportId)).get();
+}
+
+async function deliverFeedbackRow(input: {
+  db: Db;
+  row: FeedbackRow;
+  endpoint: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  now?: number;
+  force?: boolean;
+}): Promise<FeedbackRow> {
+  const { db, row, endpoint } = input;
+  const now = input.now ?? Date.now();
+  const timeoutMs = input.timeoutMs ?? HTTP_PROBE_TIMEOUT_MS;
+  const conditions: SQL[] = [
+    eq(feedbackReport.id, row.id),
+    input.force
+      ? inArray(feedbackReport.status, ['queued', 'rejected'])
+      : eq(feedbackReport.status, 'queued'),
+    or(isNull(feedbackReport.leaseUntil), lte(feedbackReport.leaseUntil, now)) as SQL,
+  ];
+  if (!input.force) {
+    conditions.push(lte(feedbackReport.nextAttemptAt, now));
+  }
+  const claim = db
+    .update(feedbackReport)
+    .set({ leaseUntil: now + timeoutMs + CLAIM_LEASE_BUFFER_MS, updatedAt: now })
+    .where(and(...conditions))
+    .run();
+  if (claim.changes !== 1) return rowById(db, row.id) ?? row;
+
+  const attemptNo = row.attempts + 1;
+  const finishBase = () => ({
+    attempts: attemptNo,
+    leaseUntil: null,
+    updatedAt: input.now ?? Date.now(),
+  });
+
+  const fetchFn = input.fetchImpl ?? globalThis.fetch;
+  let nextRow: Omit<FeedbackRow, 'id' | 'teamId' | 'fingerprint' | 'payload' | 'createdAt'>;
+  try {
+    const res = await fetchFn(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(row.payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.ok) {
+      const remote = (await res.json().catch(() => null)) as {
+        id?: unknown;
+        issueUrl?: unknown;
+        issueNumber?: unknown;
+      } | null;
+      if (remote && typeof remote.id === 'string' && remote.id !== '') {
+        const safeUrl =
+          typeof remote.issueUrl === 'string' && isHttpsUrl(remote.issueUrl)
+            ? remote.issueUrl
+            : null;
+        const issueNumber = issueNumberFromResponse({
+          id: remote.id,
+          issueUrl: safeUrl,
+          ...(typeof remote.issueNumber === 'number' ? { issueNumber: remote.issueNumber } : {}),
+        });
+        nextRow = {
+          status: 'sent',
+          issueUrl: safeUrl,
+          issueNumber,
+          nextAttemptAt: null,
+          lastError: null,
+          sentAt: input.now ?? Date.now(),
+          ...finishBase(),
+        };
+      } else {
+        nextRow = queuedRetry(row, attemptNo, 'invalid relay response', finishBase());
+      }
+    } else if (res.status === 429 || res.status >= 500) {
+      const retryAfter = Number(res.headers.get('retry-after'));
+      const failed = queuedRetry(row, attemptNo, `relay HTTP ${res.status}`, finishBase());
+      if (Number.isFinite(retryAfter) && retryAfter > 0) {
+        failed.nextAttemptAt = finishBase().updatedAt + Math.min(retryAfter * 1000, 3_600_000);
+      }
+      nextRow = failed;
+    } else {
+      nextRow = {
+        ...finishBase(),
+        status: 'rejected',
+        issueUrl: null,
+        issueNumber: null,
+        nextAttemptAt: null,
+        sentAt: null,
+        lastError: `relay rejected report (HTTP ${res.status})`,
+      };
+    }
+  } catch (err) {
+    nextRow = queuedRetry(row, attemptNo, shortErrorDetail(err), finishBase());
+  }
+
+  db.update(feedbackReport).set(nextRow).where(eq(feedbackReport.id, row.id)).run();
+  return rowById(db, row.id) ?? { ...row, ...nextRow };
+}
+
+function queuedRetry(
+  row: FeedbackRow,
+  attemptNo: number,
+  reason: string,
+  finishBase: { attempts: number; leaseUntil: null; updatedAt: number },
+): Omit<FeedbackRow, 'id' | 'teamId' | 'fingerprint' | 'payload' | 'createdAt'> {
+  if (attemptNo >= MAX_OUTBOX_ATTEMPTS) {
+    return {
+      ...finishBase,
+      status: 'rejected',
+      issueUrl: row.issueUrl,
+      issueNumber: row.issueNumber,
+      nextAttemptAt: null,
+      sentAt: null,
+      lastError: `delivery retries exhausted (${reason})`,
+    };
+  }
+  return {
+    ...finishBase,
+    status: 'queued',
+    issueUrl: row.issueUrl,
+    issueNumber: row.issueNumber,
+    nextAttemptAt: finishBase.updatedAt + backoffMs(attemptNo, row.id),
+    sentAt: null,
+    lastError: reason,
+  };
+}
+
+function submitResultFromRow(row: FeedbackRow): SubmitFeedbackResult {
+  if (row.status === 'rejected') {
+    return {
+      httpStatus: 422,
+      body: {
+        error: row.lastError ?? 'Feedback report rejected',
+        reportId: row.id,
+        status: 'rejected',
+      },
+    };
+  }
+  return {
+    httpStatus: 201,
+    body: {
+      ok: true,
+      id: row.id,
+      reportId: row.id,
+      status: row.status,
+      issueUrl: row.issueUrl,
+      issueNumber: row.issueNumber,
+    },
+  };
+}
+
+function resolveEndpoint(explicit?: string | null): string | null {
+  if (explicit !== undefined) return explicit && explicit.trim() !== '' ? explicit : null;
+  const fromEnv = process.env.CAIRN_FEEDBACK_ENDPOINT;
+  if (fromEnv !== undefined) return fromEnv.trim() !== '' ? fromEnv : null;
+  return DEFAULT_FEEDBACK_ENDPOINT;
+}
+
 export async function submitFeedbackReport(input: {
+  db: Db;
+  teamId: string;
   body: FeedbackSubmitBody;
   homeDir: string;
   dataDir: string;
+  localAppDataDir?: string | null;
   endpoint?: string | null;
   fetchImpl?: typeof fetch;
   extraSecrets?: readonly string[];
-}): Promise<FeedbackSubmitResponse> {
-  const localId = `fb_${randomBytes(6).toString('hex')}`;
+  now?: number;
+  syncTimeoutMs?: number;
+}): Promise<SubmitFeedbackResult> {
+  const now = input.now ?? Date.now();
   const includeLogs = input.body.includeLogs !== false;
+  const extraSecrets = input.extraSecrets ?? [];
+  const message = sanitizeFeedbackText(input.body.message, extraSecrets);
+  const route =
+    input.body.route !== undefined ? sanitizeFeedbackText(input.body.route, extraSecrets) : null;
+  const errorSummary =
+    input.body.errorSummary !== undefined
+      ? sanitizeFeedbackText(input.body.errorSummary, extraSecrets)
+      : null;
   const logs = includeLogs
     ? collectSanitizedDiagnostics({
         homeDir: input.homeDir,
         dataDir: input.dataDir,
+        localAppDataDir: input.localAppDataDir ?? null,
         ...(input.extraSecrets !== undefined ? { extraSecrets: input.extraSecrets } : {}),
       })
     : '';
-  const payload = {
-    id: localId,
-    createdAt: new Date().toISOString(),
-    message: sanitizeFeedbackText(input.body.message, input.extraSecrets),
-    route:
-      input.body.route !== undefined
-        ? sanitizeFeedbackText(input.body.route, input.extraSecrets)
-        : null,
-    errorSummary:
-      input.body.errorSummary !== undefined
-        ? sanitizeFeedbackText(input.body.errorSummary, input.extraSecrets)
-        : null,
+  const fingerprint = await computeFeedbackFingerprint({ message, errorSummary });
+
+  const candidateId =
+    typeof input.body.reportId === 'string' && VALID_REPORT_ID_RE.test(input.body.reportId)
+      ? input.body.reportId
+      : null;
+  let reportId = candidateId ?? `fb_${randomBytes(12).toString('hex')}`;
+
+  const existing = rowById(input.db, reportId);
+  if (existing && existing.teamId === input.teamId) {
+    if (existing.status === 'queued' || existing.status === 'rejected') {
+      // Explicit user retry re-delivers both queued and rejected rows; the background worker only scans queued.
+      const endpoint = resolveEndpoint(input.endpoint);
+      if (endpoint) {
+        const after = await deliverFeedbackRow({
+          db: input.db,
+          row: existing,
+          endpoint,
+          ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+          ...(input.syncTimeoutMs !== undefined ? { timeoutMs: input.syncTimeoutMs } : {}),
+          now,
+          force: true,
+        });
+        return submitResultFromRow(after);
+      }
+    }
+    return submitResultFromRow(existing);
+  }
+  if (existing && existing.teamId !== input.teamId) {
+    reportId = `fb_${randomBytes(12).toString('hex')}`;
+  }
+
+  const payload: StoredFeedbackPayload = {
+    reportId,
+    fingerprint,
+    createdAt: new Date(now).toISOString(),
+    message,
+    route,
+    errorSummary,
     context: {
       platform: process.platform,
       arch: process.arch,
@@ -145,41 +446,137 @@ export async function submitFeedbackReport(input: {
     ...(logs !== '' ? { logs } : {}),
   };
 
-  const localPath = join(input.dataDir, 'feedback.jsonl');
-  mkdirSync(dirname(localPath), { recursive: true, mode: 0o700 });
-  appendFileSync(localPath, `${JSON.stringify(payload)}\n`, { mode: 0o600 });
+  input.db
+    .insert(feedbackReport)
+    .values({
+      id: reportId,
+      teamId: input.teamId,
+      fingerprint,
+      status: 'queued',
+      payload,
+      issueUrl: null,
+      issueNumber: null,
+      attempts: 0,
+      nextAttemptAt: now,
+      leaseUntil: null,
+      lastError: null,
+      createdAt: now,
+      updatedAt: now,
+      sentAt: null,
+    })
+    .onConflictDoNothing()
+    .run();
 
-  const endpoint =
-    input.endpoint === undefined
-      ? (process.env.CAIRN_FEEDBACK_ENDPOINT ?? DEFAULT_FEEDBACK_ENDPOINT)
-      : input.endpoint;
-  if (endpoint !== null && endpoint !== '') {
-    const fetchFn = input.fetchImpl ?? globalThis.fetch;
-    try {
-      const res = await fetchFn(endpoint, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT_MS),
-      });
-      if (res.ok) {
-        const remote = (await res.json()) as { id?: string; issueUrl?: string | null };
-        if (typeof remote.id === 'string' && remote.id !== '') {
-          const safeUrl =
-            typeof remote.issueUrl === 'string' && isHttpsUrl(remote.issueUrl)
-              ? remote.issueUrl
-              : undefined;
-          return {
-            ok: true,
-            id: remote.id,
-            ...(safeUrl !== undefined ? { issueUrl: safeUrl } : {}),
-          };
-        }
-      }
-    } catch (err) {
-      warnFeedbackError('submit remote feedback failed', err);
-    }
+  const stored = rowById(input.db, reportId);
+  if (!stored) throw new Error('Failed to persist feedback report in outbox');
+  const endpoint = resolveEndpoint(input.endpoint);
+  if (!endpoint) return submitResultFromRow(stored);
+
+  const delivered = await deliverFeedbackRow({
+    db: input.db,
+    row: stored,
+    endpoint,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    timeoutMs: input.syncTimeoutMs ?? DEFAULT_SYNC_TIMEOUT_MS,
+    now,
+  });
+  return submitResultFromRow(delivered);
+}
+
+export function getFeedbackStatus(input: {
+  db: Db;
+  teamId: string;
+  reportId: string;
+}): FeedbackStatusResponse | null {
+  const row = rowById(input.db, input.reportId);
+  if (!row || row.teamId !== input.teamId) return null;
+  return statusResponseOf(row);
+}
+
+export async function runFeedbackOutboxTick(input: {
+  db: Db;
+  endpoint?: string | null;
+  fetchImpl?: typeof fetch;
+  now?: number;
+  batchSize?: number;
+}): Promise<{ attempted: number; sent: number; queued: number; rejected: number }> {
+  const now = input.now ?? Date.now();
+  const endpoint = resolveEndpoint(input.endpoint);
+  if (!endpoint) return { attempted: 0, sent: 0, queued: 0, rejected: 0 };
+
+  const batchSize = input.batchSize ?? 10;
+  const rows = input.db
+    .select()
+    .from(feedbackReport)
+    .where(
+      and(
+        eq(feedbackReport.status, 'queued'),
+        lte(feedbackReport.nextAttemptAt, now),
+        or(isNull(feedbackReport.leaseUntil), lte(feedbackReport.leaseUntil, now)),
+      ),
+    )
+    .orderBy(asc(feedbackReport.nextAttemptAt), asc(feedbackReport.createdAt))
+    .limit(batchSize)
+    .all();
+
+  const result = { attempted: 0, sent: 0, queued: 0, rejected: 0 };
+  for (const row of rows) {
+    const after = await deliverFeedbackRow({
+      db: input.db,
+      row,
+      endpoint,
+      ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+      timeoutMs: HTTP_PROBE_TIMEOUT_MS,
+      now,
+    });
+    result.attempted += 1;
+    if (after.status === 'sent') result.sent += 1;
+    else if (after.status === 'rejected') result.rejected += 1;
+    else result.queued += 1;
   }
 
-  return { ok: true, id: localId };
+  input.db
+    .delete(feedbackReport)
+    .where(
+      and(eq(feedbackReport.status, 'sent'), lte(feedbackReport.sentAt, now - RETENTION_SENT_MS)),
+    )
+    .run();
+  input.db
+    .delete(feedbackReport)
+    .where(
+      and(
+        eq(feedbackReport.status, 'rejected'),
+        lte(feedbackReport.updatedAt, now - RETENTION_REJECTED_MS),
+      ),
+    )
+    .run();
+
+  return result;
+}
+
+export function startFeedbackOutboxWorker(input: {
+  db: Db;
+  fetchImpl?: typeof fetch;
+  intervalMs?: number;
+}): NodeJS.Timeout {
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await runFeedbackOutboxTick({
+        db: input.db,
+        ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+      });
+    } catch (err) {
+      warnFeedbackError('background outbox tick failed', err);
+    } finally {
+      running = false;
+    }
+  };
+  const timer = setInterval(() => {
+    void tick();
+  }, input.intervalMs ?? 5_000);
+  timer.unref();
+  return timer;
 }
