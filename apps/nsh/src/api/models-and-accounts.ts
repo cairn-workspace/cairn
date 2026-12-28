@@ -1,3 +1,4 @@
+import { accountRoutingModePath, chiefCompactionSummaryPath } from "@cairn/shared/client-api";
 import { accountLimitResetPath, accountLoginsRefreshPath } from "../../../../packages/shared/src/client-api/index";
 import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
 import type { CompactionSummaryResponse } from "../../../../packages/shared/src/records/message";
@@ -249,7 +250,7 @@ export function setHostAccountRoutingMode(
 ): Promise<{ ok: true; routingMode: AccountRoutingMode }> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(machineId)}/accounts/${encodeURIComponent(vendor)}/routing-mode`,
+    accountRoutingModePath(teamId, machineId, vendor),
     { method: "PUT", body: { routingMode } },
   );
 }
@@ -262,7 +263,7 @@ export function fetchCompactionSummary(
 ): Promise<CompactionSummaryResponse> {
   return cairnFetch(
     host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/compactions/${encodeURIComponent(markerId)}`,
+    chiefCompactionSummaryPath(teamId, threadId, markerId),
   );
 }
 
