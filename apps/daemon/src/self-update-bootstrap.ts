@@ -143,6 +143,7 @@ export async function runSelfUpdateBootstrap(opts: {
       const childEnv: NodeJS.ProcessEnv = {
         ...withoutBootstrapEnv(env),
         [ENV_VARS.home]: opts.cairnHome,
+        [ENV_VARS.parentPid]: String(process.pid),
         [CAIRN_RUNNER_PID_ENV]: String(process.pid),
         CAIRN_SELF_UPDATE_CHILD: '1',
         ...(attemptId !== null ? { CAIRN_SELF_UPDATE_ATTEMPT: attemptId } : {}),
@@ -152,6 +153,7 @@ export async function runSelfUpdateBootstrap(opts: {
       const result = await new Promise<ChildResult>((resolveExit) => {
         let settled = false;
         let timedOutPreBoot = false;
+        let supervisorConfirmed = opts.supervisor === undefined;
         let observedMs = 0;
         let lastTickAt = monotonicNow();
         const finish = (outcome: Omit<ChildResult, 'timedOutPreBoot'>) => {
@@ -165,9 +167,9 @@ export async function runSelfUpdateBootstrap(opts: {
           env: childEnv,
         });
         activeChild = child;
-        const promoteIfConfirmed = () => {
+        const promoteIfConfirmed = (prefetched?: ReturnType<typeof readHealthyRecord>) => {
           if (!isProbation || attemptId === null) return;
-          const healthy = readHealthyRecord(opts.cairnHome);
+          const healthy = prefetched !== undefined ? prefetched : readHealthyRecord(opts.cairnHome);
           if (
             healthy === null ||
             healthy.attemptId !== attemptId ||
@@ -192,6 +194,7 @@ export async function runSelfUpdateBootstrap(opts: {
           });
           if (!promoted) return;
           confirmSupervisor();
+          supervisorConfirmed = true;
           const keep = new Set<string>([launchedVersion, ...bootstrapSlotsToKeep(opts.cairnHome)]);
           if (updated.previousVersion !== null) keep.add(updated.previousVersion);
           pruneOldVersionSlots(opts.cairnHome, {
@@ -204,17 +207,28 @@ export async function runSelfUpdateBootstrap(opts: {
           isProbation = false;
         };
         const watchTimer = setInterval(() => {
-          promoteIfConfirmed();
           const tickAt = monotonicNow();
           const gap = tickAt - lastTickAt;
           lastTickAt = tickAt;
           if (gap <= WATCH_STALL_MS) observedMs += gap;
-          if (observedMs >= RUNNER_PROBATION_SUSTAINED_MS) confirmSupervisor();
-          if (!isProbation) return;
+          if (!supervisorConfirmed && observedMs >= RUNNER_PROBATION_SUSTAINED_MS) {
+            confirmSupervisor();
+            supervisorConfirmed = true;
+          }
+          if (!isProbation) {
+            if (supervisorConfirmed) clearInterval(watchTimer);
+            return;
+          }
           const healthy = readHealthyRecord(opts.cairnHome);
+          promoteIfConfirmed(healthy);
+          if (!isProbation) {
+            if (supervisorConfirmed) clearInterval(watchTimer);
+            return;
+          }
           const booted = healthy !== null && healthy.attemptId === attemptId;
           if (!booted && observedMs >= preBootTimeoutMs) {
             timedOutPreBoot = true;
+            clearInterval(watchTimer);
             child.kill('SIGTERM');
           }
         }, WATCH_INTERVAL_MS);

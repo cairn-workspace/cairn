@@ -1,13 +1,10 @@
 import { createCursorRuntime, type Runtime } from '@botiverse/oar';
 import {
   type BubRuntime,
-  type CybionOptions,
   createBubRuntime,
-  createCybionRuntime,
   createDimRuntime,
   createFxRuntime,
   createMiniMaxCodeRuntime,
-  createMorphRuntime,
   createOiRuntime,
   createVibeRuntime,
   type FxRuntime,
@@ -22,7 +19,6 @@ export const cursorRuntime: Runtime = createCursorRuntime({
   sdkModule: '@cursor/sdk',
 });
 
-export const morphRuntime: Runtime = createMorphRuntime();
 export const dimRuntime: Runtime = createDimRuntime();
 export const bubRuntime: Runtime = createBubRuntime();
 export const minimaxCodeRuntime: Runtime = createMiniMaxCodeRuntime();
@@ -30,39 +26,11 @@ export const fxRuntime: Runtime = createFxRuntime();
 export const vibeRuntime: Runtime = createVibeRuntime();
 export const oiRuntime: Runtime = createOiRuntime();
 
-export function resolveDefaultCybionRuntime(env: NodeJS.ProcessEnv = process.env): Runtime {
-  const baseUrl = env.CAIRN_CYBION_BASE_URL?.trim() || env.CYBION_BASE_URL?.trim();
-  const apiKey = env.CAIRN_CYBION_API_KEY?.trim() || env.CYBION_API_KEY?.trim();
-  if (baseUrl && apiKey) {
-    return createCybionRuntime({ baseUrl, apiKey });
-  }
-  const unconfigured: Pick<Runtime, 'id' | 'installation' | 'session'> = {
-    id: 'cybion',
-    async installation() {
-      return {
-        kind: 'unsupported',
-        code: 'unsupported_host',
-        reason:
-          'Cybion requires CAIRN_CYBION_BASE_URL and CAIRN_CYBION_API_KEY (or CYBION_BASE_URL / CYBION_API_KEY)',
-      };
-    },
-    async session() {
-      throw new Error(
-        'Cybion requires CAIRN_CYBION_BASE_URL and CAIRN_CYBION_API_KEY (or CYBION_BASE_URL / CYBION_API_KEY)',
-      );
-    },
-  };
-  return unconfigured as Runtime;
-}
-
-export const cybionRuntime: Runtime = resolveDefaultCybionRuntime();
-
 export {
   type AnswerQuestionOutcome,
   type AnswerQuestionRejectionCode,
   type AvailableInstallation,
   antigravityRuntime,
-  bottegaRuntime,
   type CompactionOptions,
   type CompactionOutcome,
   type ContextBreakdown,
@@ -163,13 +131,10 @@ export {
 } from '@botiverse/oar/suggested-versions';
 export {
   type BubRuntime,
-  type CybionOptions,
   createBubRuntime,
-  createCybionRuntime,
   createDimRuntime,
   createFxRuntime,
   createMiniMaxCodeRuntime,
-  createMorphRuntime,
   createOiRuntime,
   createPiRuntime,
   createVibeRuntime,

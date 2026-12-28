@@ -94,10 +94,10 @@ function createContext(overrides: Partial<HostLoginContext> = {}) {
 describe('runner-accounts/host-login', () => {
   test('adoptVendorAccountAsSystemLogin marks account system, removes isolated dir, and notifies', () => {
     const { ctx, home, saveState, notifyChange, resetAccountProbeCache } = createContext();
-    const accountDir = join(home, 'accounts', 'claude', 'acc-1');
+    const accountDir = join(home, 'accounts', 'cursor', 'acc-1');
     mkdirSync(accountDir, { recursive: true });
     writeFileSync(join(accountDir, 'cred.json'), '{}');
-    ctx.vendors.claude = {
+    ctx.vendors.cursor = {
       activeAccountId: 'acc-1',
       order: ['acc-1'],
       accounts: {
@@ -105,13 +105,13 @@ describe('runner-accounts/host-login', () => {
       },
     };
 
-    adoptVendorAccountAsSystemLogin(ctx, 'claude', 'missing');
+    adoptVendorAccountAsSystemLogin(ctx, 'cursor', 'missing');
     expect(saveState).not.toHaveBeenCalled();
 
-    adoptVendorAccountAsSystemLogin(ctx, 'claude', 'acc-1');
-    expect(ctx.vendors.claude.accounts['acc-1']?.system).toBe(true);
+    adoptVendorAccountAsSystemLogin(ctx, 'cursor', 'acc-1');
+    expect(ctx.vendors.cursor.accounts['acc-1']?.system).toBe(true);
     expect(existsSync(accountDir)).toBe(false);
-    expect(resetAccountProbeCache).toHaveBeenCalledWith('claude', 'acc-1');
+    expect(resetAccountProbeCache).toHaveBeenCalledWith('cursor', 'acc-1');
     expect(saveState).toHaveBeenCalledTimes(1);
     expect(notifyChange).toHaveBeenCalledTimes(1);
   });
@@ -148,12 +148,12 @@ describe('runner-accounts/host-login', () => {
 
   test('migrateVendorCopiesToSystemLogin cleans dirs only for entries already marked system', async () => {
     const { ctx, home, adoptAccountAsSystemLogin, probeHostLogin } = createContext();
-    const sysDir = join(home, 'accounts', 'codex', 'sys-1');
-    const copyDir = join(home, 'accounts', 'codex', 'copy-1');
+    const sysDir = join(home, 'accounts', 'cursor', 'sys-1');
+    const copyDir = join(home, 'accounts', 'cursor', 'copy-1');
     mkdirSync(sysDir, { recursive: true });
     mkdirSync(copyDir, { recursive: true });
     writeFileSync(join(copyDir, 'auth.json'), '{}');
-    ctx.vendors.codex = {
+    ctx.vendors.cursor = {
       activeAccountId: 'sys-1',
       order: ['sys-1', 'copy-1'],
       accounts: {
@@ -168,7 +168,7 @@ describe('runner-accounts/host-login', () => {
     };
     probeHostLogin.mockResolvedValue({ loggedIn: true, identity: 'bob@example.com' });
 
-    await migrateVendorCopiesToSystemLogin(ctx, 'codex', { kind: 'available' });
+    await migrateVendorCopiesToSystemLogin(ctx, 'cursor', { kind: 'available' });
     expect(existsSync(sysDir)).toBe(false);
     expect(existsSync(copyDir)).toBe(true);
     expect(adoptAccountAsSystemLogin).not.toHaveBeenCalled();
@@ -206,15 +206,15 @@ describe('runner-accounts/host-login', () => {
     const { ctx, probeHostLogin } = createContext();
     probeHostLogin.mockResolvedValue({ loggedIn: true, identity: 'alice@example.com' });
 
-    const detected = await detectVendorHostLogin(ctx, 'claude', { kind: 'available' });
+    const detected = await detectVendorHostLogin(ctx, 'cursor', { kind: 'available' });
     expect(detected).toEqual({ identity: 'alice@example.com' });
 
-    expect(resolveVendorHostLogin(ctx, 'claude', { loggedIn: false, signedOut: false })).toEqual({
+    expect(resolveVendorHostLogin(ctx, 'cursor', { loggedIn: false, signedOut: false })).toEqual({
       identity: 'alice@example.com',
     });
 
-    expect(resolveVendorHostLogin(ctx, 'claude', { loggedIn: false, signedOut: true })).toBeNull();
-    expect(ctx.hostLogins.has('claude')).toBe(false);
+    expect(resolveVendorHostLogin(ctx, 'cursor', { loggedIn: false, signedOut: true })).toBeNull();
+    expect(ctx.hostLogins.has('cursor')).toBe(false);
   });
 
   test('treats terminal installation unavailability and missing authStatus probe as signedOut without retrying', async () => {

@@ -71,6 +71,7 @@ export interface OarWorkerHostToolsLive {
   readonly isClosed: () => boolean;
   readonly onSessionClosed: () => void;
   readonly onDispose?: (cleanup: () => Promise<void> | void) => void;
+  readonly getStdioMcpTools?: () => readonly HostToolDefinition[];
 }
 
 export interface OarWorkerHostToolsBridgeOptions {
@@ -92,6 +93,9 @@ export interface OarWorkerReopenContext {
   readonly installation: AvailableInstallation;
   readonly sessionOptions: SessionOptions;
   readonly input: OarWorkerRunInput;
+  readonly onLifecycleDrop?: (parts: readonly OarStreamRecordPart[]) => void;
+  readonly allowRefusedDisallowedTools?: boolean;
+  readonly retry?: TransientOpenRetryOptions;
 }
 
 export interface OarWorkerLifecycleAdapterOptions {

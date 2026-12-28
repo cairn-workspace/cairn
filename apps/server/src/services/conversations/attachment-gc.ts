@@ -42,7 +42,7 @@ function isReferenced(corpus: RefCorpus, row: { id: string; storageKey: string }
 export const IMAGE_PREVIEW_WIDTHS = [360, 960] as const;
 export type ImagePreviewWidth = (typeof IMAGE_PREVIEW_WIDTHS)[number];
 
-export function thumbnailKeyOf(row: { id: string; teamId: string }): string {
+function thumbnailKeyOf(row: { id: string; teamId: string }): string {
   return `${row.teamId}/${row.id}.thumb.jpg`;
 }
 

@@ -10,7 +10,11 @@ import {
   probeCodexLocalAuth,
   queryCodebuddyInitializeAccount,
 } from '@cairn/oar-runtime';
-import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
+import {
+  accountVendorSignsInOncePerRunner,
+  type MachineAccountEntry,
+  type MachineVendorAccounts,
+} from '@cairn/shared';
 import {
   computeCredentialFingerprint,
   type HostDiscoveryCacheEntry,
@@ -258,6 +262,7 @@ export function hydrateFastHostLogins(params: {
   readonly onVendorSnapshot?: (vendor: RunnerAccountVendor, data: MachineVendorAccounts) => void;
 }): void {
   for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    if (!accountVendorSignsInOncePerRunner(vendor)) continue;
     if (params.getVendorOrderLength(vendor) > 0) continue;
     const probeEnv = baseVendorProbeEnv(vendor, process.env, params.platform);
     const localPaths = localCredentialPathsForVendor(vendor, probeEnv, params.platform);

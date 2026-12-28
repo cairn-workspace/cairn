@@ -1,8 +1,9 @@
+import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../lib/right-tab-keepalive";
 import { MenuButton } from "../ui/menu-button";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
-import { cleanup, colorScheme, effect, lifecycle, platform, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, lifecycle, platform, signal, Text, View } from "nsh";
 import { resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
@@ -30,6 +31,7 @@ import {
 import { deviceName, machineActivity } from "../lib/format";
 import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { t } from "../i18n";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { DevicesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../lib/mobile-device";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
@@ -42,6 +44,7 @@ import {
   runsHere,
   taskAppOf,
   activeTodos,
+  allTodos,
   activeView,
   activeTaskTodo,
   activateRightTab,
@@ -211,7 +214,7 @@ function NewTabMenu() {
   );
 }
 
-export const foldedTaskSections = signal<Record<string, boolean>>({ resolved: true });
+export const foldedTaskSections = signal<Record<string, boolean>>({ archived: true });
 
 function TasksTab() {
   const sections = () => tasksBySection();
@@ -239,10 +242,17 @@ function TasksTab() {
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
-                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
-                  <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
-                </View>
+                <If when={sec().id === "archived"}>
+                  <Text class="text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                    {t("rightPanel.archivedCount", { count: sec().items.length })}
+                  </Text>
+                </If>
+                <If when={sec().id !== "archived"}>
+                  <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
+                  <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
+                    <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
+                  </View>
+                </If>
               </Button>
               <If when={!isFolded()}>
                 <View class="gap-0 pl-2.5">
@@ -799,7 +809,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   const dropEdge = signal<"before" | "after" | null>(null);
   const taskTodo = () =>
     props.tab.kind === "task-thread" && props.tab.todoId
-      ? activeTodos().find((t) => t.id === props.tab.todoId)
+      ? allTodos().find((t) => t.id === props.tab.todoId)
       : undefined;
   const tabTitle = () => taskTodo()?.title ?? props.tab.title;
   const taskRuntime = () => taskTodo()?.execution?.runtime;
@@ -911,7 +921,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   );
 }
 
-export function RightToolbar(props: { width: number }) {
+export function RightToolbar(props: { width: number; slideWidth?: number }) {
   const windowRightInset = () => hostWindow().titleBar().right;
   const tabSpace = () => props.width - 20 - windowRightInset() - toolbarWidth() - TRACK_CHROME_PX;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
@@ -945,7 +955,7 @@ export function RightToolbar(props: { width: number }) {
             right: 10 + windowRightInset() + toolbarWidth(),
             width: Math.max(0, props.width - 20 - windowRightInset() - toolbarWidth()),
             opacity: rightSlide.fade(),
-            ...rightSlide.panel(props.width),
+            ...rightSlide.panel(props.slideWidth ?? props.width),
           }}
           class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
@@ -995,18 +1005,25 @@ export function RightToolbar(props: { width: number }) {
                 active={annotating() === id()}
                 disabled={!readySurfaces().includes(id())}
                 accessibilityLabel={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+                tooltip={annotating() === id() ? t("annotate.stop") : t("annotate.start")}
+                tooltipPlacement="bottom"
+                tooltipTestID="tooltip-right-annotate"
                 onPress={() => annotating.set(annotating() === id() ? null : id())}
               />
             )}
           </If>
           <If when={runningApp()}>
-            {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} menu={() => appMenu(id())} />}
+            {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} tooltip={t("taskApp.more")} tooltipPlacement="bottom" tooltipTestID="tooltip-right-app-menu" menu={() => appMenu(id())} />}
           </If>
           <If when={rightOpen()}>
             <GlassIconButton
               testID="right-expand-btn"
               icon={rightExpanded() ? "minimize" : "maximize"}
               accessibilityLabel={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+              tooltip={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
+              tooltipKeys={SHORTCUTS.toggleRightExpand.keys}
+              tooltipPlacement="bottom"
+              tooltipTestID="tooltip-right-expand"
               onPress={() => toggleRightExpanded()}
             />
           </If>
@@ -1015,6 +1032,10 @@ export function RightToolbar(props: { width: number }) {
             shown={rightSlide.shown}
             testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
             accessibilityLabel={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+            tooltip={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
+            tooltipKeys={SHORTCUTS.toggleRightPanel.keys}
+            tooltipPlacement="bottom"
+            tooltipTestID="tooltip-right-toggle"
             onPress={toggleRightPanel}
           />
         </GlassPillGroup>
@@ -1042,23 +1063,31 @@ export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
 
 export function RightPanel() {
   const activeId = () => activeRightTabObj()?.id ?? "";
-  const mountedTabs = () => {
+  let keepAliveOrder: string[] = [];
+  const mountedTabs = computed(() => {
     const active = activeId();
     const visited = visitedRightTabIds();
-    return rightTabs().filter((t) => t.kind === "terminal" || t.id === active || visited.has(t.id));
-  };
+    const tabs = rightTabs();
+    keepAliveOrder = reconcileKeepAliveTabIds(keepAliveOrder, tabs, active || null);
+    const keepAliveSet = new Set(keepAliveOrder);
+    return tabs.filter((t) =>
+      isKeepAliveTabKind(t.kind)
+        ? keepAliveSet.has(t.id) || (t.kind === "terminal" && visited.size === 0)
+        : t.id === active || visited.has(t.id),
+    );
+  });
   return (
     <View
       testID="right-panel"
-      class={`flex-1 border-l-[0.5px] border-border ${rightSlide.leaving() ? "" : "bg-panel"}`}
+      class="flex-1 border-l-[0.5px] border-border bg-panel"
     >
       <TopBar />
-      <View class="flex-1" style={{ opacity: rightSlide.leaving() ? 0 : 1 }}>
+      <View class="flex-1">
         <Each of={mountedTabs()} key={(t) => t.id}>
           {(tab) => {
             const isActive = () => rightOpen() && activeId() === tab().id;
             return (
-              <View class="flex-1" style={{ display: activeId() === tab().id ? "flex" : "none" }}>
+              <View testID={isKeepAliveTabKind(tab().kind) ? `right-keepalive-${tab().id}` : undefined} class="flex-1" style={{ display: activeId() === tab().id ? "flex" : "none" }}>
                 <RightTabBody tab={tab()} active={isActive()} />
               </View>
             );

@@ -289,6 +289,10 @@ export const FEATURES: readonly Feature[] = [
     use: "Choose what the tab shows. The + button lists the same kinds as a menu.", code: ["src/components/RightPanel.tsx"],
   },
   {
+    id: "account-menu", title: "Account menu", enter: [{ press: "open-settings-btn" }], shows: "account-menu-popover",
+    use: "Avatar menu in the sidebar footer with Settings, Shortcuts (⌘/), Documentation, Onboarding, and Changelog.", code: ["src/components/AccountMenu.tsx", "src/components/Sidebar.tsx"],
+  },
+  {
     id: "shortcuts", title: "快捷键", enter: [{ key: "mod+/" }], shows: "shortcuts-sheet",
     use: "Every keyboard shortcut.", code: ["src/components/ShortcutsSheet.tsx"],
   },
@@ -339,8 +343,8 @@ export const FEATURES: readonly Feature[] = [
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],
   },
   {
-    id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [], shows: "auto-switch-toggle",
-    use: "On by default. Toggling saves directly without a confirmation dialog; a task moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
+    id: "auto-switch", title: "多账号策略", after: "settings-models", window: "settings", enter: [], shows: "multi-account-policy-menu",
+    use: "On by default. Toggling saves directly without a confirmation dialog; a task moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx", "src/components/MultiAccountPolicyRow.tsx"],
   },
   {
     id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-codex" }, { press: "account-add" }, { choose: "网页登录" }], shows: "account-login-sheet",

@@ -653,3 +653,15 @@ test('RightTabPill activates synchronously on press down without FILL.idle fade 
     'RightTabPill must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
   );
 });
+
+test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving skips hidden sheets', () => {
+  const sheet = readFileSync(join(APP, 'src/ui/app-sheet.tsx'), 'utf8');
+  assert.equal(sheet.includes('closeOnEscape'), false);
+  assert.equal(sheet.includes('keymap.bind'), true);
+  assert.equal(sheet.includes('escape:'), true);
+
+  const macos = readFileSync(join(APP, 'native/src/macos.rs'), 'utf8');
+  const leavingIdx = macos.indexOf('fn leaving(');
+  assert.ok(leavingIdx >= 0, 'SheetAnchor::leaving missing');
+  assert.equal(macos.slice(leavingIdx, leavingIdx + 500).includes('if !sheet.isVisible()'), true);
+});

@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
 export const APPROVAL_LABEL = 'approved';
-const PROTECTED_PREFIXES = ['packages/shared/src/prompts/', 'apps/server/src/prompts/'];
+const PROTECTED_PREFIXES = [
+  'packages/shared/src/prompts/',
+  'apps/server/src/prompts/',
+  '.github/workflows/',
+];
 const PROTECTED_FILES = [
   'scripts/gates/prompt-approval-gate.mjs',
   'scripts/gates/prompt-injection-boundary-gate.mjs',

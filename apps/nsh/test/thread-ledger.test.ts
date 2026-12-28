@@ -9,6 +9,7 @@ import {
   messageSendKey,
   reconcileFetchedSnapshot,
   reconcileServerAck,
+  shouldClearActiveRunOnSettledMessage,
 } from "../src/lib/thread-ledger";
 
 function msg(id: string, role: string, text: string, clientMessageId?: string): CairnMessage {
@@ -192,4 +193,16 @@ test("reconcileFetchedSnapshot drops stale local-partial placeholders when serve
     lastLiveWriteAt: 100,
   });
   expect(merged.map((m) => m.id)).toEqual(["srv-u1", "srv-u2"]);
+});
+
+test("shouldClearActiveRunOnSettledMessage clears matching step and ignores stale or post-user runs", () => {
+  const u1 = msgAt("u1", "user", "check status", 100);
+  const a1 = msgAt("chief-msg-step-1", "assistant", "All green.", 110);
+  const u2 = msgAt("u2", "user", "now deploy", 120);
+
+  expect(shouldClearActiveRunOnSettledMessage({ stepId: "step-1" }, [u1, a1], a1)).toBe(true);
+  expect(shouldClearActiveRunOnSettledMessage({ stepId: "step-2" }, [u1, a1], a1)).toBe(false);
+  expect(shouldClearActiveRunOnSettledMessage({ stepId: "step-1" }, [u1, a1, u2], a1)).toBe(false);
+  expect(shouldClearActiveRunOnSettledMessage({ stepId: "step-1" }, [u1, a1], u1)).toBe(false);
+  expect(shouldClearActiveRunOnSettledMessage(null, [u1, a1], a1)).toBe(false);
 });

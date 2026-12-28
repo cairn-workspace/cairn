@@ -137,7 +137,8 @@ test("settings menu item reopens the last visited section instead of forcing usa
   });
   await app.waitFor("project-row-p1");
   await app.press("open-settings-btn");
-  await app.chooseMenuItem("设置…");
+  await app.waitFor("account-menu-settings");
+  await app.press("account-menu-settings");
   await app.waitFor("models-split-card");
 });
 

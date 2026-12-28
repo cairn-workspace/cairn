@@ -153,10 +153,12 @@ export function MachinesPageActions() {
         testID="machines-refresh"
         icon="refresh"
         accessibilityLabel={t("machinesSec.refreshLabel")}
+        tooltip={t("machinesSec.refreshLabel")}
+        tooltipPlacement="bottom"
         loading={refreshing()}
         onPress={() => void refreshAll()}
       />
-      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel={t("machinesSec.addLabel")} onPress={() => addOpen.set(true)} />
+      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel={t("machinesSec.addLabel")} tooltip={t("machinesSec.addLabel")} tooltipPlacement="bottom" onPress={() => addOpen.set(true)} />
     </GlassPillGroup>
   );
 }

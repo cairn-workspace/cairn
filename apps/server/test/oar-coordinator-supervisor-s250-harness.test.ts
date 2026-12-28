@@ -371,7 +371,7 @@ describe('s250 ③ the harness report names every degraded control', () => {
       s.team.id,
       threadId,
     );
-    expect(diagnostics.coordinator.harnesses).toHaveLength(24);
+    expect(diagnostics.coordinator.harnesses).toHaveLength(21);
     expect(diagnostics.coordinator.harness?.runtime).toBe('devin');
     expect(diagnostics.coordinator.harness?.degradations).toEqual(report?.degradations);
   });

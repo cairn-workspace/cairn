@@ -203,7 +203,7 @@ export function headerSeconds(headers: HeaderBag | undefined, name: string): num
   return /^\d+$/.test(v) ? Number(v) : null;
 }
 
-export class GithubRateLimitedError extends Error {
+class GithubRateLimitedError extends Error {
   constructor(
     url: string,
     readonly status: number,

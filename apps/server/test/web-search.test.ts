@@ -4,7 +4,6 @@ import {
   type WebProvider,
   type WebSearchConfigResponse,
   type WebSearchTestResponse,
-  type WebToolOutput,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -222,22 +221,5 @@ describe('built-in multi-engine web search backend (#6440)', () => {
     expect(readWebSearchConfig({ db: s.db, box: s.secretBox }, s.team.id).providers).toHaveLength(
       9,
     );
-  });
-
-  test('query route returns normalized WebToolOutput via configured engines', async () => {
-    const customFetch = vi.fn(async () => jsonResponse(mockProviderPayload('serper')));
-    const s2 = bootServer({ webSearchFetch: makeFetch(customFetch) });
-    await req(s2.app, 'PUT', `/api/teams/${s2.team.id}/web-search`, {
-      primaryProvider: 'serper',
-      engines: { serper: { enabled: true, apiKey: 'serper-live-key' } },
-    });
-    const res = await req(s2.app, 'POST', `/api/teams/${s2.team.id}/web-search/query`, {
-      query: 'cairn search',
-      maxResults: 3,
-    });
-    expect(res.status).toBe(200);
-    const out = (await res.json()) as WebToolOutput;
-    expect(out.provider).toBe('serper');
-    expect(out.results[0]?.title).toBe('Serper Hit');
   });
 });

@@ -1,5 +1,6 @@
 import type { McpServer } from '@botiverse/oar';
 import { type HostTool, type HostToolResult, serveMcpTools } from '@botiverse/oar/mcp';
+import type { HarnessMcpLoadingTier } from '@cairn/shared';
 import { ProtocolError } from '@modelcontextprotocol/server';
 import {
   type CodeModeOptions,
@@ -39,6 +40,7 @@ export interface StartHttpHostToolsBridgeOptions {
   readonly instructions?: string;
   readonly serverName?: string;
   readonly clientName?: string;
+  readonly mcpLoadingTier?: HarnessMcpLoadingTier;
   readonly acl?: HostToolsSessionAcl;
   readonly toolEconomy?: ToolEconomyOptions;
   readonly codeMode?: CodeModeOptions;
@@ -189,6 +191,7 @@ export async function startHttpHostToolsBridge(
     buildEconomyToolsList({
       permittedTools: permittedOf(),
       clientName: options.clientName,
+      ...(options.mcpLoadingTier !== undefined ? { mcpLoadingTier: options.mcpLoadingTier } : {}),
       economy: options.toolEconomy,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
@@ -200,6 +203,7 @@ export async function startHttpHostToolsBridge(
         ...(d.description !== undefined ? { description: d.description } : {}),
         inputSchema: d.inputSchema,
         ...(annotations !== undefined ? { annotations } : {}),
+        ...(d._meta !== undefined ? { _meta: d._meta } : {}),
         handler: makeHandler(d),
       };
     });

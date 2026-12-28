@@ -164,7 +164,12 @@ describe('s96: one access level for every signed-in member and paired device of 
         true,
       );
 
-      const missingFiles = await call(s, 'GET', '/api/projects/proj-local-missing/files', headers);
+      const missingFiles = await call(
+        s,
+        'GET',
+        '/api/projects/proj-local-missing/branches',
+        headers,
+      );
       expect(missingFiles.status, `${label} missing local files`).toBe(404);
       expect(((await missingFiles.json()) as { error?: string }).error).toContain(missingLocalDir);
 
@@ -185,15 +190,6 @@ describe('s96: one access level for every signed-in member and paired device of 
         (await call(s, 'GET', '/api/actions/proposals', headers)).status,
         `${label} /api/actions/proposals`,
       ).toBe(200);
-
-      const repoInstr = await call(
-        s,
-        'GET',
-        '/api/projects/proj-local-missing/repo-instructions',
-        headers,
-      );
-      expect(repoInstr.status, `${label} project repo-instructions`).toBe(200);
-      expect(((await repoInstr.json()) as { files: unknown[] }).files).toEqual([]);
 
       // 4. Remote logs (/api/feedback includeLogs)
       const fbRes = await call(s, 'POST', '/api/feedback', headers, {
@@ -511,7 +507,7 @@ describe('s96: one access level for every signed-in member and paired device of 
     // Team A cannot access Team B projects, secrets, providers, top-models, or memories
     for (const [method, path, body] of [
       ['GET', '/api/projects?teamId=team-b', undefined],
-      ['GET', '/api/projects/team-b-proj/files', undefined],
+      ['GET', '/api/projects/team-b-proj/branches', undefined],
       ['GET', '/api/teams/team-b/secrets', undefined],
       ['GET', '/api/teams/team-b/providers', undefined],
       ['PUT', '/api/teams/team-b/top-models', { models: [] }],

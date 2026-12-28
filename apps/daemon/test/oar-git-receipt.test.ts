@@ -446,4 +446,22 @@ describe('remote ship receipts via workspaceGitReceipt', () => {
     expect(receipt.ship?.state).toBe('failed');
     expect(receipt.ship?.target).toBe(BRANCH);
   });
+
+  test('emits reason no_changes for zero-file commits ahead of base while keeping real-change sibling untouched', async () => {
+    const emptyCwd = await prepareWorktree();
+    await runGitOk(['commit', '--allow-empty', '-m', 'empty checkpoint'], {
+      cwd: emptyCwd,
+      env: commitEnv(IDENTITY),
+    });
+    const emptyReceipt = await workspaceGitReceipt(receiptInput(emptyCwd, manager));
+    expect(emptyReceipt.ahead).toBeGreaterThan(0);
+    expect(emptyReceipt.files).toEqual([]);
+    expect(emptyReceipt.reason).toBe('no_changes');
+    expect(emptyReceipt.pushed).toBe(false);
+    writeFileSync(join(emptyCwd, 'real.txt'), 'real change\n');
+    const changedReceipt = await workspaceGitReceipt(receiptInput(emptyCwd, manager));
+    expect(changedReceipt.files).toEqual(['real.txt']);
+    expect(changedReceipt.reason).toBeNull();
+    expect(changedReceipt.pushed).toBe(true);
+  });
 });

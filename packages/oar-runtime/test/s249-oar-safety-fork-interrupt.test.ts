@@ -74,7 +74,7 @@ describe('s249: OAR 0.154.0 safety, fork, diagnostics, interrupt & host-question
   });
 
   test('(a)(b)(d)(f) openOarRuntimeSession strips all refused optional options cleanly across all 24 OAR harnesses without vendor whitelists', async () => {
-    expect(OAR_HARNESS_RUNTIME_IDS.length).toBeGreaterThanOrEqual(24);
+    expect(OAR_HARNESS_RUNTIME_IDS.length).toBeGreaterThanOrEqual(21);
     for (const runtimeId of OAR_HARNESS_RUNTIME_IDS) {
       const runtime = resolveOarHarnessRuntime(runtimeId);
       const refused = runtime.refusedSessionOptions ?? {};

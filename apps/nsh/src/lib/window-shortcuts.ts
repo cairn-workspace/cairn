@@ -1,0 +1,278 @@
+import { Clipboard, type KeyEvent, platform } from "nsh";
+import { handleTypeToFocus } from "./type-to-focus";
+
+export interface WindowQuestionControls {
+  busy: boolean;
+  typing: boolean;
+  canDismiss: boolean;
+  canSubmit: boolean;
+  optionCount: number;
+  answer: () => void;
+  dismiss: () => void;
+  move: (by: number) => void;
+  pick: (index: number) => void;
+}
+
+export interface WindowShortcutTarget {
+  id: string;
+  kind: "conversation" | "task-thread";
+  isOverlayOpen: () => boolean;
+  hasTextSelection: () => boolean;
+  clearTextSelection?: () => void;
+  isComposerFocused: () => boolean;
+  focusComposer: () => void;
+  appendText: (text: string) => void;
+  pasteFiles?: (paste: { files: readonly { name: string; mime: string; data: Uint8Array }[] }) => Promise<void> | void;
+  activeQuestion: () => WindowQuestionControls | null;
+}
+
+export type WindowKeyOutcome =
+  | "ignored"
+  | "cleared-selection"
+  | "focused-escape"
+  | "focused-ime"
+  | "focused-typed"
+  | "pasted-to-composer"
+  | "question-answered"
+  | "question-dismissed"
+  | "question-moved"
+  | "question-picked";
+
+export interface WindowKeyDeps {
+  platformOs: string;
+  overlayOpen: boolean;
+  otherInputFocused?: boolean;
+  hasTextSelection: boolean;
+  clearTextSelection?: () => void;
+  composerFocused: boolean;
+  focusComposer: () => void;
+  appendText: (text: string) => void;
+  pasteToComposer: () => void;
+  activeQuestion: WindowQuestionControls | null;
+}
+
+export interface ClipboardReader {
+  readText?: () => Promise<string | null | undefined>;
+  readImage?: () => Promise<{ url?: string; uri?: string; data?: Uint8Array; mime?: string } | string | null | undefined>;
+}
+
+const targets = new Map<string, WindowShortcutTarget>();
+let lastInteractedId: string | null = null;
+
+export function registerShortcutTarget(target: WindowShortcutTarget): () => void {
+  targets.set(target.id, target);
+  return () => {
+    if (targets.get(target.id) === target) targets.delete(target.id);
+    if (lastInteractedId === target.id) lastInteractedId = null;
+  };
+}
+
+export function markActiveShortcutTarget(id: string): void {
+  if (targets.has(id)) lastInteractedId = id;
+}
+
+export function resetShortcutTargets(): void {
+  targets.clear();
+  lastInteractedId = null;
+}
+
+export function resolveActiveShortcutTarget(): WindowShortcutTarget | null {
+  for (const target of targets.values()) {
+    if (target.kind === "task-thread" && !target.isOverlayOpen() && target.activeQuestion()) {
+      return target;
+    }
+  }
+  if (lastInteractedId) {
+    const recent = targets.get(lastInteractedId);
+    if (recent && !recent.isOverlayOpen()) return recent;
+  }
+  const main = targets.get("conversation");
+  if (main) return main;
+  for (const target of targets.values()) return target;
+  return null;
+}
+
+
+
+const isPrimaryMod = (os: string, mods: KeyEvent["modifiers"]): boolean =>
+  os === "macos" ? Boolean(mods.platform && !mods.control) : Boolean(mods.control && !mods.platform);
+
+export function dispatchWindowKey(
+  event: Pick<KeyEvent, "key" | "modifiers" | "isComposing" | "defaultPrevented">,
+  deps: WindowKeyDeps,
+): WindowKeyOutcome {
+  if (event.defaultPrevented) return "ignored";
+  if (deps.overlayOpen || deps.otherInputFocused) return "ignored";
+
+  const mods = event.modifiers;
+  const key = event.key;
+  const lower = key.toLowerCase();
+
+  if (event.isComposing || key === "Process") {
+    if (deps.activeQuestion) return "ignored";
+    return handleTypeToFocus(event, {
+      overlayOpen: deps.overlayOpen,
+      hasTextSelection: deps.hasTextSelection,
+      composerFocused: deps.composerFocused,
+      focusComposer: deps.focusComposer,
+      appendText: deps.appendText,
+    });
+  }
+
+  if ((mods.platform || mods.control) && !mods.alt && lower === "c") {
+    return "ignored";
+  }
+
+  if (isPrimaryMod(deps.platformOs, mods) && !mods.alt && !mods.shift && lower === "v") {
+    if (deps.composerFocused) return "ignored";
+    deps.pasteToComposer();
+    return "pasted-to-composer";
+  }
+
+  if (mods.platform || mods.control || mods.alt) return "ignored";
+
+  if (key === "Escape") {
+    if (deps.hasTextSelection) {
+      deps.clearTextSelection?.();
+      return "cleared-selection";
+    }
+    if (deps.activeQuestion) {
+      if (!deps.activeQuestion.busy && deps.activeQuestion.canDismiss) {
+        deps.activeQuestion.dismiss();
+        return "question-dismissed";
+      }
+      return "ignored";
+    }
+    if (!deps.composerFocused) {
+      deps.focusComposer();
+      return "focused-escape";
+    }
+    return "ignored";
+  }
+
+  if (deps.activeQuestion) {
+    if (key === "Enter") {
+      if (mods.shift) return "ignored";
+      if (deps.activeQuestion.busy || !deps.activeQuestion.canSubmit) return "ignored";
+      deps.activeQuestion.answer();
+      return "question-answered";
+    }
+    if (!deps.composerFocused && !deps.activeQuestion.typing) {
+      if (key === "ArrowUp" || key === "ArrowDown") {
+        deps.activeQuestion.move(key === "ArrowUp" ? -1 : 1);
+        return "question-moved";
+      }
+      if (/^[1-9]$/.test(key)) {
+        const idx = Number(key) - 1;
+        if (idx < deps.activeQuestion.optionCount && !deps.activeQuestion.busy) {
+          deps.activeQuestion.pick(idx);
+          return "question-picked";
+        }
+        return "ignored";
+      }
+    }
+  }
+
+  return handleTypeToFocus(event, {
+    overlayOpen: deps.overlayOpen,
+    hasTextSelection: deps.hasTextSelection,
+    composerFocused: deps.composerFocused,
+    focusComposer: deps.focusComposer,
+    appendText: deps.appendText,
+  });
+}
+
+function decodeDataUri(uri: string): { mime: string; data: Uint8Array } | null {
+  const match = uri.match(/^data:([^;,]+);base64,(.+)$/);
+  if (!match) return null;
+  const mime = match[1]!;
+  const bin = atob(match[2]!);
+  const data = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) data[i] = bin.charCodeAt(i);
+  return { mime, data };
+}
+
+export async function pasteClipboardToTarget(
+  target: Pick<WindowShortcutTarget, "focusComposer" | "appendText" | "pasteFiles">,
+  reader: ClipboardReader = Clipboard as unknown as ClipboardReader,
+): Promise<"files" | "text" | "empty"> {
+  target.focusComposer();
+  if (typeof reader.readText === "function") {
+    try {
+      const text = await reader.readText();
+      if (text) {
+        target.appendText(text);
+        return "text";
+      }
+    } catch {}
+  }
+  if (target.pasteFiles && typeof reader.readImage === "function") {
+    try {
+      const img = await reader.readImage();
+      if (img) {
+        let parsed: { mime: string; data: Uint8Array } | null = null;
+        if (typeof img === "string") {
+          parsed = decodeDataUri(img);
+        } else if (img.data) {
+          parsed = { mime: img.mime ?? "image/png", data: img.data };
+        } else {
+          const ref = img.url ?? img.uri;
+          if (ref) {
+            parsed = decodeDataUri(ref);
+            if (!parsed && typeof fetch === "function") {
+              const res = await fetch(ref);
+              if (res.ok) {
+                const buf = new Uint8Array(await res.arrayBuffer());
+                const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || img.mime || "image/png";
+                parsed = { mime, data: buf };
+              }
+            }
+          }
+        }
+        if (parsed && parsed.data.byteLength > 0) {
+          const ext = parsed.mime.split("/")[1] ?? "png";
+          await target.pasteFiles({
+            files: [{ name: `pasted.${ext}`, mime: parsed.mime, data: parsed.data }],
+          });
+          return "files";
+        }
+      }
+    } catch {}
+  }
+  return "empty";
+}
+
+export async function pasteToActiveShortcutTarget(
+  reader: ClipboardReader = Clipboard as unknown as ClipboardReader,
+): Promise<"files" | "text" | "empty" | "ignored"> {
+  const target = resolveActiveShortcutTarget();
+  if (!target || target.isOverlayOpen() || target.isComposerFocused()) return "ignored";
+  return pasteClipboardToTarget(target, reader);
+}
+
+export function handleWindowKeyDown(event: KeyEvent): WindowKeyOutcome {
+  const target = resolveActiveShortcutTarget();
+  if (!target) return "ignored";
+  return dispatchWindowKey(event, {
+    platformOs: platform.os,
+    overlayOpen: target.isOverlayOpen(),
+    hasTextSelection: target.hasTextSelection(),
+    clearTextSelection: target.clearTextSelection,
+    composerFocused: target.isComposerFocused(),
+    focusComposer: target.focusComposer,
+    appendText: target.appendText,
+    pasteToComposer: () => void pasteClipboardToTarget(target),
+    activeQuestion: target.activeQuestion(),
+  });
+}
+
+export function isOptionVisuallyHighlighted(opts: {
+  multiSelect: boolean;
+  typing: boolean;
+  composerFocused?: boolean;
+  highlightedIndex: number;
+  optionIndex: number;
+}): boolean {
+  if (!opts.multiSelect && (opts.typing || opts.composerFocused)) return false;
+  return opts.highlightedIndex === opts.optionIndex;
+}

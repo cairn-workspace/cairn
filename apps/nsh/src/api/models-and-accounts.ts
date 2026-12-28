@@ -1,4 +1,7 @@
+import { accountRoutingModePath, chiefCompactionSummaryPath } from "../../../../packages/shared/src/client-api/types";
 import { accountLimitResetPath, accountLoginsRefreshPath } from "../../../../packages/shared/src/client-api/index";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
+import type { CompactionSummaryResponse } from "../../../../packages/shared/src/records/message";
 import type {
   AccountLoginStatus,
   CairnTeam,
@@ -6,14 +9,15 @@ import type {
   MachineVendorAccounts,
   HostConfig,
 } from "./types";
+import type { TopModelEntry } from "../lib/model-settings";
 import { cairnFetch } from "./http";
 
 export function putTopModels(
   host: HostConfig,
   teamId: string,
-  models: readonly { provider: string; modelId: string; thinkingLevel: string | null }[],
+  models: readonly TopModelEntry[],
   updatedAt: number | null,
-): Promise<{ models: { provider: string; modelId: string; thinkingLevel: string | null }[] | null; updatedAt: number | null }> {
+): Promise<{ models: TopModelEntry[] | null; updatedAt: number | null }> {
   const cleanOrigin = host.url.replace(/\/+$/, "");
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
     method: "PUT",
@@ -196,7 +200,7 @@ export function testSubscriptionModel(
 export function updateTopModels(
   host: HostConfig,
   teamId: string,
-  models: { provider: string; modelId: string; thinkingLevel?: string | null }[],
+  models: TopModelEntry[],
 ): Promise<unknown> {
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
     method: "PUT",
@@ -236,6 +240,32 @@ export function updateCairnProvider(
     method: "PATCH",
     body,
   });
+}
+
+export function setHostAccountRoutingMode(
+  host: HostConfig,
+  teamId: string,
+  machineId: string,
+  vendor: string,
+  routingMode: AccountRoutingMode,
+): Promise<{ ok: true; routingMode: AccountRoutingMode }> {
+  return cairnFetch(
+    host,
+    accountRoutingModePath(teamId, machineId, vendor),
+    { method: "PUT", body: { routingMode } },
+  );
+}
+
+export function fetchCompactionSummary(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  markerId: string,
+): Promise<CompactionSummaryResponse> {
+  return cairnFetch(
+    host,
+    chiefCompactionSummaryPath(teamId, threadId, markerId),
+  );
 }
 
 export function patchTeam(

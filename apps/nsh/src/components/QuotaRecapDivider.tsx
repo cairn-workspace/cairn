@@ -1,14 +1,6 @@
-import {
-  createAnimatedValue,
-  Easing,
-  effect,
-  type JSX,
-  reduceMotion,
-  signal,
-  Text,
-  View,
-} from "nsh";
-import { Button, Collapsible } from "nsh/base";
+import { signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { formatAccountSwitchSummaryMarkdown } from "../../../../packages/shared/src/records/account-policy";
 import type {
   AccountSwitchedContent,
   QuotaExhaustedContent,
@@ -24,15 +16,20 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { quotaPeriod } from "../lib/accounts";
-import { t } from "../i18n";
+import { getLocale, t } from "../i18n";
 import { bootstrapData, openSettings } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { EventDivider } from "../ui/event-divider";
-import { FoldChevron } from "../ui/fold-chevron";
 import { BrandMark, Icon } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
 import { FILL, HOVER_FADE } from "../ui/surface-tokens";
 import { openTask } from "../ui/task-menu";
+import {
+  CompactionSummaryDivider,
+  RecapDisclosure,
+  SummaryMarkdownCard,
+  SummaryToggleButton,
+} from "./SummaryMarkdownDivider";
 
 const BAR_FILLS = ["bg-heat-4", "bg-heat-3", "bg-heat-2"] as const;
 
@@ -386,97 +383,65 @@ function UsageRecapCard(props: {
   );
 }
 
-function RecapToggleButton(props: { testID: string; open: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityState={{ expanded: props.open }}
-      onPress={props.onPress}
-      style={{ borderCurve: "continuous" }}
-      class={`h-6 flex-row items-center gap-1 rounded-[7px] pl-2 pr-1.5 ${HOVER_FADE} ${
-        props.open
-          ? "bg-foreground/[0.085] hover:bg-foreground/[0.12] active:bg-foreground/[0.14]"
-          : "bg-foreground/[0.05] hover:bg-foreground/[0.085] active:bg-foreground/[0.12]"
-      }`}
-    >
-      <Text class="text-[13px] font-medium text-foreground">{t("quotaRecap.turnUsage")}</Text>
-      <FoldChevron open={props.open} ms={150} size={12} />
-    </Button>
-  );
-}
-
-function RecapDisclosure(props: { open: boolean; trigger: JSX.Element; content: JSX.Element }) {
-  const opacity = createAnimatedValue(props.open ? 1 : 0);
-  effect(() => {
-    const open = props.open;
-    if (reduceMotion()) {
-      opacity.set(open ? 1 : 0);
-      return;
-    }
-    void opacity.timing(open ? 1 : 0, {
-      duration: open ? 200 : 120,
-      delay: open ? 40 : 0,
-      easing: Easing.out(Easing.cubic),
-    });
-  });
-  return (
-    <Collapsible
-      class="w-full"
-      open={props.open}
-      reveal
-      content={
-        <View style={{ opacity }} class="pt-2.5">
-          {props.content}
-        </View>
-      }
-    >
-      {props.trigger}
-    </Collapsible>
-  );
-}
+export { CompactionSummaryDivider };
 
 export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitchedContent }) {
   const open = signal(false);
   const headline = () => accountSwitchedHeadline(props.notice);
+  const markdown = () =>
+    formatAccountSwitchSummaryMarkdown(
+      {
+        summary: props.notice.summary,
+        limitedModel: props.notice.limitedModel,
+        limitReason: props.notice.limitReason,
+        recap: props.notice.recap,
+      },
+      getLocale(),
+    );
+  const hasSummary = () => markdown().length > 0 || props.notice.recap !== undefined;
+  const footerLeft = () => {
+    const recap = props.notice.recap;
+    if (!recap || recap.totalTokens <= 0) return null;
+    return t("quotaRecap.windowCompactUsed", {
+      hours: recap.windowHours,
+      tokens: formatCompactTokens(recap.totalTokens),
+    });
+  };
   return (
     <View class="w-full">
-      <If when={props.notice.recap}>
-        {(recap) => (
-          <RecapDisclosure
-            open={open()}
-            trigger={
-              <EventDivider testID={`account-switched-${props.id}`}>
-                <BrandMark vendor={props.notice.vendor} size={14} />
-                <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
-                  {headline()}
-                </Text>
-                <RecapToggleButton
-                  testID={`recap-toggle-${props.id}`}
-                  open={open()}
-                  onPress={() => open.set(!open())}
-                />
-              </EventDivider>
-            }
-            content={
-              <UsageRecapCard
-                id={props.id}
-                vendor={props.notice.vendor}
-                machineName={props.notice.machineName}
-                headline={headline()}
-                recap={recap()}
-                mode="switched"
-                moved={props.notice.moved}
+      <If when={hasSummary()}>
+        <RecapDisclosure
+          open={open()}
+          trigger={
+            <EventDivider testID={`account-switched-${props.id}`}>
+              <BrandMark vendor={props.notice.vendor} size={14} />
+              <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
+                {headline()}
+              </Text>
+              <SummaryToggleButton
+                testID={`recap-toggle-${props.id}`}
+                open={open()}
+                label={t("quotaRecap.summaryToggle")}
+                onPress={() => open.set(!open())}
               />
-            }
-          />
-        )}
+            </EventDivider>
+          }
+          content={
+            <SummaryMarkdownCard
+              id={props.id}
+              markdown={markdown() || headline()}
+              footerLeft={footerLeft()}
+              showViewUsage={props.notice.recap !== undefined}
+            />
+          }
+        />
       </If>
-      <If when={!props.notice.recap}>
+      <If when={!hasSummary()}>
         <EventDivider testID={`account-switched-${props.id}`}>
           <BrandMark vendor={props.notice.vendor} size={14} />
           <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
-                  {headline()}
-                </Text>
+            {headline()}
+          </Text>
         </EventDivider>
       </If>
     </View>
@@ -496,11 +461,12 @@ export function QuotaExhaustedDivider(props: { id: string; notice: QuotaExhauste
             <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] font-medium text-status-waiting">
               {headline()}
             </Text>
-            <RecapToggleButton
+            <SummaryToggleButton
               testID={`recap-toggle-${props.id}`}
               open={open()}
               onPress={() => open.set(!open())}
-            />
+              label={t("quotaRecap.turnUsage")}
+/>
           </EventDivider>
         }
         content={

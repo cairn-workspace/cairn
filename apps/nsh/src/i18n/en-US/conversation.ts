@@ -65,6 +65,7 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "btw.notConnected": "Not connected to server",
   "btw.noActiveThread": "No active conversation for /side-chat",
   "btw.failedFallback": "Could not answer side question",
+  "btw.truncatedFallback": "Answered from recent 24 turns / 24 KB snapshot",
 
   "composer.selectModel": "Select model",
   "composer.sendLabel": "Send message",

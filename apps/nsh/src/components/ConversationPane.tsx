@@ -21,7 +21,9 @@ import { t } from "../i18n";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import {
   accountSwitchedHeadline,
+  compactionHeadline,
   extractAccountSwitchedNotice,
+  extractCompactionNotice,
   extractMessageText,
   extractQuotaExhaustedNotice,
   isPureSystemNoise,
@@ -29,7 +31,8 @@ import {
   phaseTone,
   quotaExhaustedHeadline,
 } from "../lib/format";
-import { handleTypeToFocus } from "../lib/type-to-focus";
+import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
+import { answerFor } from "../lib/pending-question";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
@@ -39,6 +42,7 @@ import { drawnPagesOf } from "../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
+import { questionCardOf } from "../lib/pending-question";
 import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
 import { firstPendingQuestion, quickAnswersOf } from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -128,7 +132,8 @@ import {
   modelPickerOpen, ComposerQuoteChip, ModelPickerPopover, SelectionCommentOverlay} from "./ConversationComposer";
 import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
 import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
-import { ConversationFind, findBarRoom, isFindOpen, LatestButton} from "./ConversationFind";
+import { withLatinSpaces } from "../lib/task-standing";
+import { ConversationFind, findBarRoom, isFindOpen, LatestButton, plainFindText } from "./ConversationFind";
 import { drawnPages, replyFindBlocks, userFindBlock } from "./ConversationMessageParts";
 import { createQuestionSession, QuestionPanel, type QuestionSession, QuestionActions} from "./QuestionPanel";
 import { handKeyToCard } from "./SecretCard";
@@ -421,9 +426,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   });
 
   const sendingReply = signal(false);
-  const suggestedReplies = computed(() => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow() })), {
-    equals: (a, b) => a.join("\n") === b.join("\n"),
-  });
+  const runningStepId = () => {
+    const run = activeRun();
+    return run && typeof run === "object" && "stepId" in run && typeof (run as { stepId?: unknown }).stepId === "string"
+      ? (run as { stepId: string }).stepId
+      : null;
+  };
+  const suggestedReplies = computed(
+    () => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow(), runningStepId: runningStepId() })),
+    {
+      equals: (a, b) => a.join("\n") === b.join("\n"),
+    },
+  );
   const sendSuggested = async (index: number) => {
     const text = suggestedReplies()[index];
     if (!text || sendingReply()) return;
@@ -634,6 +648,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
+      const compaction = extractCompactionNotice(m.content);
+      if (compaction) return replyFindBlocks(m.id, compactionHeadline());
+      const asked = questionCardOf(m.content);
+      if (asked) {
+        return asked.questions.map((q, idx) => ({
+          key: `question-${asked.requestId}-${idx}`,
+          text: plainFindText(withLatinSpaces(q.question)),
+        }));
+      }
       return isCardMessage(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
@@ -650,6 +673,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
+          const compaction = extractCompactionNotice(m.content);
+          if (compaction) return [{ from: "agent", text: compactionHeadline() }];
           return isCardMessage(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
@@ -812,7 +837,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (await sendAndEmpty(() => submitMessage(body, arrival, replyState))) quotedSnippet.set(null);
   };
 
-  const overlayOpen = () =>
+  const blockingOverlayOpen = () =>
     Boolean(
       settingsOpen() ||
         searchOpen() ||
@@ -820,28 +845,55 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         mediaViewer() ||
         isFindOpen() ||
         onboardingOpen() ||
-        helperView() ||
-        question() !== null,
+        helperView(),
     );
+  const overlayOpen = () => Boolean(blockingOverlayOpen() || question() !== null);
+
+  cleanup(
+    registerShortcutTarget({
+      id: "conversation",
+      kind: "conversation",
+      isOverlayOpen: blockingOverlayOpen,
+      hasTextSelection: () => Boolean(selectionQuote()),
+      clearTextSelection: () => selectionQuote.set(null),
+      isComposerFocused: () => isComposerFocused(),
+      focusComposer,
+      appendText: appendToComposer,
+      pasteFiles: (paste) => uploadPastedFiles(paste),
+      activeQuestion: () => {
+        const session = question();
+        if (!session) return null;
+        const prompt = session.card.questions[session.step()]!;
+        const typed = draft();
+        const canSubmit = Boolean(
+          answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+        );
+        return {
+          busy: session.busy(),
+          typing: typed.trim().length > 0,
+          canDismiss: session.canDismiss(),
+          canSubmit,
+          optionCount: prompt.options.length,
+          answer: () => answerWithDraft(session),
+          dismiss: () => session.dismiss(),
+          move: (by) => {
+            composer.editor.blur();
+            session.move(by);
+          },
+          pick: (idx) => {
+            composer.editor.blur();
+            session.pick(idx);
+          },
+        };
+      },
+    }),
+  );
 
   return (
     <View
       testID="conversation-pane"
       focusable
-      onKeyDown={(e) => {
-        const hasSelection = Boolean(selectionQuote());
-        if (e.key === "Escape" && !overlayOpen() && !hasSelection) {
-          focusComposer();
-          return;
-        }
-        handleTypeToFocus(e, {
-          overlayOpen: overlayOpen(),
-          hasTextSelection: hasSelection,
-          composerFocused: isComposerFocused(),
-          focusComposer,
-          appendText: appendToComposer,
-        });
-      }}
+      onFocus={() => markActiveShortcutTarget("conversation")}
       onFileDragEnter={() => fileDropActive.set(true)}
       onFileDragLeave={() => fileDropActive.set(false)}
       onFileDrop={(e) => {
@@ -1035,7 +1087,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
                   <View class="pb-2">
-                    <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
+                    <QuestionPanel session={session()} typing={draft().trim().length > 0} composerFocused={composer.editor.isFocused} live={question() !== null} onAnswer={() => answerWithDraft(session())} onReturnToOptions={() => composer.editor.blur()} />
                   </View>
                 </Reveal>
               )}

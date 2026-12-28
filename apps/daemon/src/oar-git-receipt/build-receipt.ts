@@ -111,6 +111,20 @@ export async function buildWorkspaceGitReceipt(
       ...(commitError !== null ? { detail: `auto-commit failed: ${commitError}` } : {}),
     });
   }
+  let cachedFiles: { files: string[]; note: string | null } | undefined;
+  if (input.ship === undefined && commitError === null && ahead > 0) {
+    cachedFiles = await readFiles();
+    if (cachedFiles.files.length === 0 && cachedFiles.note === null) {
+      return receiptOf({
+        branch: input.branch,
+        headSha,
+        ahead,
+        files: [],
+        pushed: false,
+        reason: 'no_changes',
+      });
+    }
+  }
 
   if (headSha !== null) {
     await runGit(['update-ref', `refs/heads/${input.branch}`, headSha], {
@@ -373,7 +387,7 @@ export async function buildWorkspaceGitReceipt(
   } catch (error) {
     pushError = errorDetail(error);
   }
-  const { files, note } = await readFiles();
+  const { files, note } = cachedFiles ?? (await readFiles());
   const notes = [
     commitError !== null ? `auto-commit failed: ${commitError}` : null,
     pushError !== null ? `push failed: ${pushError}` : null,

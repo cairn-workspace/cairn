@@ -5,7 +5,12 @@ import { project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
-import { addOutsideUsage, outsideProjectId, readOutsideUsage } from './outside-usage.js';
+import {
+  addOutsideUsage,
+  outsideModelProviders,
+  outsideProjectId,
+  readOutsideUsage,
+} from './outside-usage.js';
 import { costFromRates, ratesForModel, type TokenCounts } from './token-usage-cost.js';
 
 const SLOT_MS = 15 * 60_000;
@@ -96,9 +101,23 @@ function addTo(acc: TokenCounts, row: TokenCounts) {
   for (const type of TYPES) acc[type] += row[type];
 }
 
-function modelLabels(db: Db, teamId: string, keys: readonly string[]): DailyUsageModel[] {
+function modelLabels(
+  db: Db,
+  teamId: string,
+  keys: readonly string[],
+  outsideProviders: ReadonlyMap<string, string>,
+): DailyUsageModel[] {
   const catalog = loadTeamModelCatalog(db, teamId, { includeBuiltins: false });
   return keys.map((key) => {
+    const outsideProvider = outsideProviders.get(key);
+    if (outsideProvider !== undefined) {
+      const separator = key.indexOf(':');
+      return {
+        key,
+        name: separator > 0 ? key.slice(separator + 1) : key,
+        provider: outsideProvider,
+      };
+    }
     const resolved = resolveTeamModelEntry(catalog, key, null, { formatFallback: false });
     return {
       key,
@@ -181,7 +200,8 @@ export function dailyUsage(
   });
   const shown = [...dates].sort();
   const outside = readOutsideUsage(db, teamId, shown[0] ?? '', shown.at(-1) ?? '');
-  const result = addOutsideUsage(cairnDays, outside, modelKeys);
+  const result = addOutsideUsage(cairnDays, outside);
+  const outsideProviders = outsideModelProviders(outside);
   const projectIds = [...new Set(result.flatMap((day) => Object.keys(day.projects)))];
   const folders = new Map(
     outside.rows.map((row) => [outsideProjectId(outside, row.project), row.project]),
@@ -192,6 +212,7 @@ export function dailyUsage(
       db,
       teamId,
       [...new Set(result.flatMap((day) => Object.keys(day.models)))].sort(),
+      outsideProviders,
     ),
     projects: [
       ...(projectIds.length === 0

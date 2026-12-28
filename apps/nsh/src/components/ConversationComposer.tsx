@@ -143,13 +143,23 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
   return { composer, draftManager, currentDraftScope, sendAndEmpty };
 }
 
-export function ModelPickerPopover(props: { notice: () => PickerNotice | null; iconOnly?: boolean }) {
+export function ModelPickerPopover(props: {
+  notice?: () => PickerNotice | null;
+  iconOnly?: boolean;
+  open?: () => boolean;
+  onOpenChange?: (open: boolean) => void;
+  popoverTestID?: string;
+  triggerTestID?: string;
+  placement?: "top" | "bottom";
+  offset?: number;
+  renderTrigger?: Parameters<typeof ModelPickerControl>[0]["renderTrigger"];
+}) {
   return (
     <ModelPickerControl
       iconOnly={props.iconOnly}
-      notice={props.notice()}
-      open={modelPickerOpen()}
-      onOpenChange={(open) => modelPickerOpen.set(open)}
+      notice={props.notice ? props.notice() : null}
+      open={props.open ? props.open() : modelPickerOpen()}
+      onOpenChange={(open) => (props.onOpenChange ? props.onOpenChange(open) : modelPickerOpen.set(open))}
       selectedProvider={selectedModelChoice()?.provider}
       selectedModelId={selectedModelChoice()?.modelId}
       selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : t("composer.selectModel"))}
@@ -157,12 +167,13 @@ export function ModelPickerPopover(props: { notice: () => PickerNotice | null; i
       selectedEffort={selectedThinkingLevel() ?? null}
       thinkingLevels={currentModelMeta()?.thinkingLevels}
       thinkingDefault={currentModelMeta()?.thinkingDefault}
-      placement="top"
+      placement={props.placement ?? "top"}
       align="end"
       zoom={appZoom()}
-      offset={14}
-      popoverTestID="model-picker-browser"
-      triggerTestID="model-picker-trigger"
+      offset={props.offset ?? 14}
+      popoverTestID={props.popoverTestID ?? "model-picker-browser"}
+      triggerTestID={props.triggerTestID ?? "model-picker-trigger"}
+      renderTrigger={props.renderTrigger}
       onSetupModel={() => openSettings("models", { addProvider: true })}
       onChooseModel={(m) => {
         void chooseConversationModel(

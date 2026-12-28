@@ -3,8 +3,10 @@ import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
+import type { Readable } from 'node:stream';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { createZstdDecompress } from 'node:zlib';
 import type { OutsideUsageRow } from '@cairn/shared';
 import { bytesField, numberField, packedNumbers } from './protobuf-fields.js';
 
@@ -15,7 +17,14 @@ export interface OutsideUsageScan {
 }
 
 type Counts = Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
-type Add = (tool: string, at: number, model: string, folder: string, counts: Counts) => void;
+type Add = (
+  tool: string,
+  provider: string,
+  at: number,
+  model: string,
+  folder: string,
+  counts: Counts,
+) => void;
 
 function hostDay(at: number): string {
   const d = new Date(at);
@@ -61,11 +70,38 @@ export function ownedByCairn(folder: string, cairnDirs: readonly string[]): bool
   });
 }
 
-async function recentFiles(dir: string, suffix: string, since: number): Promise<string[]> {
+type SnapshotEntry = readonly [at: number, model: string, folder: string, counts: Counts];
+
+const snapshotTotal = (counts: Counts): number =>
+  counts.input + counts.output + counts.cacheRead + counts.cacheWrite;
+
+function keepFullestSnapshot(
+  map: Map<string, SnapshotEntry>,
+  id: string,
+  next: SnapshotEntry,
+): void {
+  const prev = map.get(id);
+  if (prev === undefined) {
+    map.set(id, next);
+    return;
+  }
+  const nextTotal = snapshotTotal(next[3]);
+  const prevTotal = snapshotTotal(prev[3]);
+  if (nextTotal > prevTotal || (nextTotal === prevTotal && next[0] > prev[0])) {
+    map.set(id, next);
+  }
+}
+
+async function recentFiles(
+  dir: string,
+  suffixes: string | readonly string[],
+  since: number,
+): Promise<string[]> {
   if (!existsSync(dir)) return [];
+  const list = typeof suffixes === 'string' ? [suffixes] : suffixes;
   const found: string[] = [];
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(suffix)) continue;
+    if (!entry.isFile() || !list.some((suffix) => entry.name.endsWith(suffix))) continue;
     const path = join(entry.parentPath, entry.name);
     const info: Stats | null = await stat(path).catch(() => null);
     if (info !== null && info.mtimeMs >= since) found.push(path);
@@ -74,7 +110,15 @@ async function recentFiles(dir: string, suffix: string, since: number): Promise<
 }
 
 async function eachLine(path: string, visit: (line: string) => void): Promise<void> {
-  const input = createReadStream(path, { encoding: 'utf8', highWaterMark: 1 << 20 });
+  let input: Readable;
+  if (path.endsWith('.zst')) {
+    const source = createReadStream(path, { highWaterMark: 1 << 20 });
+    const decoder = createZstdDecompress();
+    source.on('error', (error) => decoder.destroy(error));
+    input = source.pipe(decoder);
+  } else {
+    input = createReadStream(path, { encoding: 'utf8', highWaterMark: 1 << 20 });
+  }
   for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY })) {
     visit(line);
   }
@@ -95,8 +139,19 @@ const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+function codexCounts(usage: Record<string, unknown>): Counts {
+  const cacheRead = count(usage.cached_input_tokens ?? usage.cache_read_input_tokens);
+  const cacheWrite = count(usage.cache_write_input_tokens ?? usage.cache_creation_input_tokens);
+  return {
+    input: Math.max(0, count(usage.input_tokens) - cacheRead - cacheWrite),
+    output: count(usage.output_tokens),
+    cacheRead,
+    cacheWrite,
+  };
+}
+
 async function scanClaude(scan: OutsideUsageScan, add: Add): Promise<void> {
-  const replies = new Map<string, [number, string, string, Counts]>();
+  const replies = new Map<string, SnapshotEntry>();
   const files = await recentFiles(join(scan.userHome, '.claude', 'projects'), '.jsonl', scan.since);
   for (const file of files) {
     await eachLine(file, (line) => {
@@ -107,7 +162,7 @@ async function scanClaude(scan: OutsideUsageScan, add: Add): Promise<void> {
       const id = text(message.id);
       const model = text(message.model);
       if (id === '' || model === '' || model.startsWith('<')) return;
-      replies.set(id, [
+      keepFullestSnapshot(replies, id, [
         Date.parse(text(row?.timestamp)),
         model,
         text(row?.cwd),
@@ -120,15 +175,16 @@ async function scanClaude(scan: OutsideUsageScan, add: Add): Promise<void> {
       ]);
     });
   }
-  for (const reply of replies.values()) add('claude', ...reply);
+  for (const reply of replies.values()) add('claude', 'claude', ...reply);
 }
 
 async function scanCodex(scan: OutsideUsageScan, add: Add): Promise<void> {
-  const seen = new Set<string>();
+  const seenCounts = new Set<string>();
+  const recordsById = new Map<string, SnapshotEntry>();
   const files = (
     await Promise.all(
       ['sessions', 'archived_sessions'].map((dir) =>
-        recentFiles(join(scan.userHome, '.codex', dir), '.jsonl', scan.since),
+        recentFiles(join(scan.userHome, '.codex', dir), ['.jsonl', '.jsonl.zst'], scan.since),
       ),
     )
   ).flat();
@@ -136,6 +192,8 @@ async function scanCodex(scan: OutsideUsageScan, add: Add): Promise<void> {
     let model = 'codex';
     let folder = '';
     let last = -1;
+    const fileRecords: Array<readonly [string, SnapshotEntry]> = [];
+    const fileCounts: Array<readonly [string, SnapshotEntry]> = [];
     await eachLine(file, (line) => {
       if (line.includes('"type":"session_meta"') || line.includes('"type":"turn_context"')) {
         const payload = record(parsed(line)?.payload);
@@ -143,25 +201,52 @@ async function scanCodex(scan: OutsideUsageScan, add: Add): Promise<void> {
         model = text(payload.model) || model;
         return;
       }
+      if (line.includes('"type":"token_usage_record"')) {
+        const row = parsed(line);
+        if (text(row?.type) !== 'token_usage_record') return;
+        const payload = record(row?.payload);
+        const responseId = text(payload.response_id);
+        if (responseId === '') return;
+        const recordModel = text(payload.model) || model;
+        fileRecords.push([
+          responseId,
+          [
+            Date.parse(text(row?.timestamp)),
+            recordModel,
+            folder,
+            codexCounts(record(payload.usage)),
+          ],
+        ]);
+        return;
+      }
       if (!line.includes('"type":"token_count"')) return;
       const row = parsed(line);
       const info = record(record(row?.payload).info);
       const total = count(record(info.total_token_usage).total_tokens);
       const key = `${text(row?.timestamp)} ${total}`;
-      if (total === 0 || total === last || seen.has(key)) return;
+      if (total === 0 || total === last || seenCounts.has(key)) return;
       last = total;
-      seen.add(key);
-      const usage = record(info.last_token_usage);
-      const cacheRead = count(usage.cached_input_tokens);
-      const cacheWrite = count(usage.cache_write_input_tokens);
-      add('codex', Date.parse(text(row?.timestamp)), model, folder, {
-        input: Math.max(0, count(usage.input_tokens) - cacheRead - cacheWrite),
-        output: count(usage.output_tokens),
-        cacheRead,
-        cacheWrite,
-      });
+      fileCounts.push([
+        key,
+        [
+          Date.parse(text(row?.timestamp)),
+          model,
+          folder,
+          codexCounts(record(info.last_token_usage)),
+        ],
+      ]);
     });
+    if (fileRecords.length > 0) {
+      for (const [id, entry] of fileRecords) keepFullestSnapshot(recordsById, id, entry);
+    } else {
+      for (const [key, entry] of fileCounts) {
+        if (seenCounts.has(key)) continue;
+        seenCounts.add(key);
+        add('codex', 'codex', ...entry);
+      }
+    }
   }
+  for (const entry of recordsById.values()) add('codex', 'codex', ...entry);
 }
 
 function withDatabase(path: string, read: (db: DatabaseSync) => void): void {
@@ -180,7 +265,7 @@ function scanOpenCode(scan: OutsideUsageScan, add: Add): void {
     const rows = db
       .prepare(
         `SELECT m.time_created AS at, s.directory AS folder,
-          json_extract(m.data, '$.model.id') AS model, json_extract(m.data, '$.tokens') AS tokens
+          json_extract(m.data, '$.model.providerID') AS provider, json_extract(m.data, '$.model.id') AS model, json_extract(m.data, '$.tokens') AS tokens
         FROM session_message m JOIN session_v2 s ON s.id = m.session_id
         WHERE m.time_created >= ? AND json_extract(m.data, '$.tokens.input') IS NOT NULL`,
       )
@@ -188,7 +273,8 @@ function scanOpenCode(scan: OutsideUsageScan, add: Add): void {
     for (const row of rows) {
       const tokens = record(parsed(text(row.tokens)));
       const cache = record(tokens.cache);
-      add('opencode', Number(row.at), text(row.model) || 'opencode', text(row.folder), {
+      const provider = text(row.provider).trim() || 'opencode';
+      add('opencode', provider, Number(row.at), text(row.model) || 'opencode', text(row.folder), {
         input: count(tokens.input),
         output: count(tokens.output) + count(tokens.reasoning),
         cacheRead: count(cache.read),
@@ -222,12 +308,19 @@ function agyReplies(db: DatabaseSync, since: number, add: Add): void {
     const at = created === undefined ? 0 : (numberField(created, 1) ?? 0) * 1000;
     if (at < since) continue;
     const model = bytesField(reply, AGY.model);
-    add('antigravity', at, model ? Buffer.from(model).toString('utf8') : 'antigravity', folder, {
-      input: count(numberField(usage, AGY.input)),
-      output: count(numberField(usage, AGY.output)),
-      cacheRead: count(numberField(usage, AGY.cacheRead)),
-      cacheWrite: 0,
-    });
+    add(
+      'antigravity',
+      'antigravity',
+      at,
+      model ? Buffer.from(model).toString('utf8') : 'antigravity',
+      folder,
+      {
+        input: count(numberField(usage, AGY.input)),
+        output: count(numberField(usage, AGY.output)),
+        cacheRead: count(numberField(usage, AGY.cacheRead)),
+        cacheWrite: 0,
+      },
+    );
   }
 }
 
@@ -252,15 +345,16 @@ export async function scanOutsideUsage(
 ): Promise<OutsideUsageRow[]> {
   const sums = new Map<string, OutsideUsageRow>();
   const projects = new Map<string, string>();
-  const add: Add = (tool, at, model, folder, counts) => {
+  const add: Add = (tool, provider, at, model, folder, counts) => {
     if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) return;
     if (counts.input + counts.output + counts.cacheRead + counts.cacheWrite === 0) return;
     const date = hostDay(at);
     const project = projects.get(folder) ?? usageProjectName(folder, scan.userHome);
     projects.set(folder, project);
-    const key = JSON.stringify([tool, date, model, project]);
+    const key = JSON.stringify([tool, provider, date, model, project]);
     const row = sums.get(key) ?? {
       tool,
+      provider,
       date,
       model,
       project,

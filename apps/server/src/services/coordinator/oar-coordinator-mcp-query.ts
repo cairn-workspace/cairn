@@ -4,6 +4,7 @@ import {
   type HostToolDefinition,
 } from '@cairn/oar-runtime';
 import {
+  askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   CODE_REQUEST_POSTED,
   CREATE_PROJECT_TOOL,
@@ -26,6 +27,7 @@ import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import { proposalCardId } from '../actions/action-proposals.js';
 import { executeAction } from '../actions/action-registry.js';
+import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../integrations/skills.js';
 import { listMachinesHealth } from '../machines/machine-health.js';
 import { readMemoryDocument } from '../memory/memory-files.js';
@@ -762,6 +764,10 @@ export async function handleAskUser(
   const askedFor = ownerIds.length > 0 ? ownerIds : turnId !== null ? [turnId] : [];
   const rawProjectId = deps.turnProjectId?.();
   const projectId = rawProjectId !== undefined ? rawProjectId : (deps.projectId ?? null);
+  const attachmentIds =
+    args.attachmentIds === undefined
+      ? undefined
+      : parseWith(askUserAttachmentIdsSchema, args.attachmentIds, 'attachmentIds');
   const mergeSessionId = str(args, 'mergeSessionId');
   const [asked] = questions;
   if (mergeSessionId !== undefined && (asked === undefined || questions.length !== 1)) {
@@ -769,11 +775,20 @@ export async function handleAskUser(
   }
   const card =
     mergeSessionId === undefined || asked === undefined
-      ? { questions }
+      ? {
+          ...resolveQuestionAttachments({
+            db: deps.db,
+            teamId: deps.teamId,
+            questions,
+            ...(attachmentIds !== undefined ? { explicitAttachmentIds: attachmentIds } : {}),
+          }),
+          skipSanitize: true,
+        }
       : mergeCardOf(runtime.dispatchDeps, {
           sessionId: mergeSessionId,
           question: asked.question,
           locale: resolveCoordinatorUser(deps).locale ?? 'zh',
+          ...(attachmentIds !== undefined ? { attachmentIds } : {}),
         });
   const questionDeps = {
     db: deps.db,

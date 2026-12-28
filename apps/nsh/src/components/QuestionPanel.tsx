@@ -1,16 +1,31 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
-import { answerFor, answerText, asksApproval, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
-import { activeTodos, answerQuestion, dismissQuestion, showToast } from "../store/app-store";
+import { mentionsAsText } from "../lib/mentions";
+import {
+  answerFor,
+  answerText,
+  asksApproval,
+  needsListedChoice,
+  type QuestionAnswer,
+  type QuestionAttachment,
+  type QuestionCard,
+  questionAttachmentsUncited,
+  quickAnswersOf,
+} from "../lib/pending-question";
+import { isPhone } from "../lib/phone";
+import { activeTodos, answerQuestion, dismissQuestion, mediaViewer, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
+import { SentMention } from "../ui/mention-chip";
+import { FindableText } from "./ConversationFind";
 import { CardActionPill } from "../ui/action-card";
 import { SheetButton } from "../ui/settings-parts";
 import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
+import { isOptionVisuallyHighlighted } from "../lib/window-shortcuts";
 
 export interface QuestionSession {
   card: QuestionCard;
@@ -93,18 +108,110 @@ export function createQuestionSession(
   };
 }
 
-function PanelKeys(props: { session: QuestionSession; typing: boolean }) {
-  cleanup(keymap.bind({ escape: () => props.session.dismiss() }, { when: "always" }));
+function PanelKeys(props: {
+  session: QuestionSession;
+  typing: boolean;
+  onAnswer?: () => void;
+  onReturnToOptions?: () => void;
+}) {
+  cleanup(
+    keymap.bind(
+      {
+        escape: () => {
+          if (mediaViewer() !== null) return;
+          props.session.dismiss();
+        },
+        enter: () => {
+          if (mediaViewer() !== null || props.session.busy()) return;
+          if (props.onAnswer) props.onAnswer();
+          else props.session.submit("");
+        },
+      },
+      { when: "always" },
+    ),
+  );
   return (
     <If when={!props.typing}>
-      <OptionKeys session={props.session} />
+      <OptionKeys session={props.session} onReturnToOptions={props.onReturnToOptions} />
     </If>
   );
 }
 
-function OptionKeys(props: { session: QuestionSession }) {
-  cleanup(keymap.bind({ up: () => props.session.move(-1), down: () => props.session.move(1) }, { when: "always" }));
+function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () => void }) {
+  cleanup(
+    keymap.bind(
+      {
+        up: () => {
+          if (mediaViewer() !== null) return;
+          props.onReturnToOptions?.();
+          props.session.move(-1);
+        },
+        down: () => {
+          if (mediaViewer() !== null) return;
+          props.onReturnToOptions?.();
+          props.session.move(1);
+        },
+      },
+      { when: "always", overFocused: true },
+    ),
+  );
+  const digitBindings: Record<string, () => void> = {};
+  for (let n = 1; n <= 9; n += 1) {
+    const idx = n - 1;
+    digitBindings[String(n)] = () => {
+      if (mediaViewer() !== null) return;
+      const options = props.session.card.questions[props.session.step()]?.options ?? [];
+      if (idx < options.length) {
+        props.onReturnToOptions?.();
+        props.session.pick(idx);
+      }
+    };
+  }
+  cleanup(keymap.bind(digitBindings, { when: "always" }));
   return null;
+}
+
+const ATTACHMENT_COLLAPSE_LIMIT = 3;
+
+function QuestionAttachmentStrip(props: {
+  items: readonly QuestionAttachment[];
+  all: readonly QuestionAttachment[];
+  inset?: boolean;
+}) {
+  const expanded = signal(false);
+  const overflow = () => Math.max(0, props.items.length - ATTACHMENT_COLLAPSE_LIMIT);
+  const shown = () => (expanded() || overflow() === 0 ? props.items : props.items.slice(0, ATTACHMENT_COLLAPSE_LIMIT));
+  return (
+    <If when={props.items.length > 0}>
+      <View
+        testID="question-attachments"
+        class={`flex-row flex-wrap items-center gap-1.5 ${props.inset ? "px-2 pb-2.5" : "pt-0.5"}`}
+      >
+        <Each of={shown()} key={(att) => att.attachmentId}>
+          {(att) => (
+            <SentMention
+              testID={`question-attachment-${att().attachmentId}`}
+              mention={{ kind: "attachment", id: att().attachmentId, label: att().label }}
+              attachments={props.all}
+              maxWidth={isPhone ? 280 : 320}
+            />
+          )}
+        </Each>
+        <If when={!expanded() && overflow() > 0}>
+          <Button
+            testID="question-attachments-more"
+            onPress={() => expanded.set(true)}
+            style={{ borderCurve: "continuous", cursor: "default" }}
+            class={`${isPhone ? "min-h-[34px] px-2.5" : "h-[20px] px-1.5"} items-center justify-center rounded-[5px] bg-foreground/[0.08] ${FILL.idle}`}
+          >
+            <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {`+${overflow()}`}
+            </Text>
+          </Button>
+        </If>
+      </View>
+    </If>
+  );
 }
 
 function PagerButton(props: { testID: string; icon: string; label: string; disabled: boolean; onPress: () => void }) {
@@ -121,7 +228,7 @@ function PagerButton(props: { testID: string; icon: string; label: string; disab
   );
 }
 
-export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean }) {
+export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean; composerFocused?: boolean; onAnswer?: () => void; onReturnToOptions?: () => void }) {
   const open = signal(true);
   const card = () => props.session.card;
   const total = () => card().questions.length;
@@ -135,7 +242,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
       <If when={props.live}>
-        <PanelKeys session={props.session} typing={props.typing} />
+        <PanelKeys session={props.session} typing={props.typing} onAnswer={props.onAnswer} onReturnToOptions={props.onReturnToOptions} />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name={approval() ? "shield" : "help"} size={16} tone="fg" />
@@ -144,8 +251,16 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
           class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
-          {open() ? heading() : withLatinSpaces(prompt().question)}
+          {open() ? heading() : withLatinSpaces(mentionsAsText(prompt().question))}
         </Text>
+        <If when={!open() && card().attachments.length > 0}>
+          <View testID="question-attachment-count" class="shrink-0 flex-row items-center gap-1">
+            <Icon name="paperclip" size={12} tone="muted" />
+            <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {String(card().attachments.length)}
+            </Text>
+          </View>
+        </If>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
           <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -156,9 +271,18 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? t("question.collapse") : t("question.expand")} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Reveal open={open()}>
-        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[14px] leading-[23px] text-foreground">
-          {withLatinSpaces(prompt().question)}
-        </Text>
+        <View testID="question-text" class="px-2 pb-2.5 pt-2">
+          <FindableText
+            plain={withLatinSpaces(prompt().question)}
+            attachments={card().attachments}
+            class="text-[14px] leading-[23px] text-foreground"
+          />
+        </View>
+        <QuestionAttachmentStrip
+          items={questionAttachmentsUncited(card(), prompt().question)}
+          all={card().attachments}
+          inset
+        />
         <If when={prompt().command}>
           {(command) => (
             <View class="mx-2 mb-2.5 rounded-[10px] bg-foreground/[0.06] px-3 py-2" style={{ borderCurve: "continuous" }}>
@@ -177,10 +301,30 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
             <Button
               testID={`question-option-${index() + 1}`}
               accessibilityLabel={option().label}
-              selected={prompt().multiSelect ? props.session.checked().includes(option().label) : props.session.highlighted() === index()}
+              selected={
+                prompt().multiSelect
+                  ? props.session.checked().includes(option().label)
+                  : isOptionVisuallyHighlighted({
+                      multiSelect: false,
+                      typing: props.typing,
+                      composerFocused: props.composerFocused,
+                      highlightedIndex: props.session.highlighted(),
+                      optionIndex: index(),
+                    })
+              }
               onPress={() => props.session.pick(index())}
               style={{ borderCurve: "continuous" }}
-              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${props.session.highlighted() === index() ? FILL.selected : FILL.idle}`}
+              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${
+                isOptionVisuallyHighlighted({
+                  multiSelect: Boolean(prompt().multiSelect),
+                  typing: props.typing,
+                  composerFocused: props.composerFocused,
+                  highlightedIndex: props.session.highlighted(),
+                  optionIndex: index(),
+                })
+                  ? FILL.selected
+                  : FILL.idle
+              }`}
             >
               <If when={prompt().multiSelect}>
                 <View
@@ -274,7 +418,19 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
     <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
         {(question, index) => (
-          <QuestionLine question={question().question} outcome={settled() ? outcomeOf(props.card, index()) : null} answered={props.card.status === "answered"} />
+          <View class="gap-1">
+            <QuestionLine
+              findKey={`question-${props.card.requestId}-${index()}`}
+              question={question().question}
+              attachments={props.card.attachments}
+              outcome={settled() ? outcomeOf(props.card, index()) : null}
+              answered={props.card.status === "answered"}
+            />
+            <QuestionAttachmentStrip
+              items={questionAttachmentsUncited(props.card, question().question)}
+              all={props.card.attachments}
+            />
+          </View>
         )}
       </Each>
       <If when={asking()}>
@@ -292,7 +448,13 @@ function outcomeOf(card: QuestionCard, index: number): string {
   return card.replaced ? t("question.replaced") : t("question.unanswered");
 }
 
-function QuestionLine(props: { question: string; outcome: string | null; answered: boolean }) {
+function QuestionLine(props: {
+  findKey?: string;
+  question: string;
+  attachments?: readonly QuestionAttachment[];
+  outcome: string | null;
+  answered: boolean;
+}) {
   return (
     <View class="flex-row items-start gap-2">
       <If when={props.outcome !== null}>
@@ -300,13 +462,14 @@ function QuestionLine(props: { question: string; outcome: string | null; answere
           <Icon name="help" size={16} tone="muted" />
         </View>
       </If>
-      <Text
-        testID="suggested-question"
-        class={`min-w-0 shrink text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-foreground"}`}
-        style={{ transitionProperty: "color", transitionDuration: SETTLE_MS }}
-      >
-        {withLatinSpaces(props.question)}
-      </Text>
+      <View testID="suggested-question" class="min-w-0 shrink">
+        <FindableText
+          findKey={props.findKey}
+          plain={withLatinSpaces(props.question)}
+          attachments={props.attachments}
+          class={`text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-foreground"}`}
+        />
+      </View>
       <If when={props.outcome !== null}>
         <Outcome text={props.outcome ?? ""} answered={props.answered} />
       </If>

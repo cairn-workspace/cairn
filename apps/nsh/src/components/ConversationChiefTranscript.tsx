@@ -2,7 +2,7 @@ import { Clipboard, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
 import { t } from "../i18n";
 import { codeCardOf, isCardMessage, projectCreateCardOf } from "../lib/code-card";
-import { extractAccountSwitchedNotice, extractMessageText, extractQuotaExhaustedNotice, extractRunnerOfflineNotice, turnFailureOf } from "../lib/format";
+import { extractAccountSwitchedNotice, extractCompactionNotice, extractMessageText, extractQuotaExhaustedNotice, extractRunnerOfflineNotice, turnFailureOf } from "../lib/format";
 import { isGroupedUserPair, shouldShowTimeDivider } from "../lib/message-grouping";
 import { questionCardOf, settledCard } from "../lib/pending-question";
 import { readableReply } from "../lib/reply-ui/readable";
@@ -27,7 +27,7 @@ import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { OwnBrowserSetupPanel } from "./OwnBrowserSetupCard";
 import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
-import { AccountSwitchedDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
+import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { SecretCard } from "./SecretCard";
 import { TakeoverCard } from "./TakeoverCard";
@@ -118,12 +118,14 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
             const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
             const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
+            const compactionNotice = () => extractCompactionNotice(msg().content);
             const isBlocked = (m: typeof msg extends () => infer T ? T : never) =>
               Boolean(
                 props.queuedChiefIds().has(m.id) ||
                   extractRunnerOfflineNotice(m.content) ||
                   extractAccountSwitchedNotice(m.content) ||
                   extractQuotaExhaustedNotice(m.content) ||
+                  extractCompactionNotice(m.content) ||
                   turnFailureOf(m.content),
               );
             const prevMsg = () => props.visibleMessages()[idx() - 1];
@@ -202,7 +204,10 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
                 <If when={exhaustedNotice()}>
                   {(notice) => <QuotaExhaustedDivider id={msg().id} notice={notice()} />}
                 </If>
-                <If when={!switchedNotice() && !exhaustedNotice()}>
+                <If when={compactionNotice()}>
+                  {(notice) => <CompactionSummaryDivider id={msg().id} notice={notice()} />}
+                </If>
+                <If when={!switchedNotice() && !exhaustedNotice() && !compactionNotice()}>
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                   <TurnFailureRow
                     message={msg()}
@@ -302,13 +307,23 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
           }}
         </Each>
         </View>
-  
+
+        <If when={props.suggestedReplies().length > 0 && !props.question()}>
+          <ReplyChips
+            testID="quick-replies"
+            itemID="quick-reply"
+            label={t("convPane.suggestedReplies")}
+            replies={props.suggestedReplies()}
+            disabled={props.sendingReply() || sendingMessage()}
+            keyed={props.draft().trim().length === 0 && !modelPickerOpen()}
+            onPick={props.onPickSuggested}
+          />
+        </If>
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
         <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>
           <TaskGroup tasks={props.startedTasks().trailing} />
         </If>
-        <HoldingWorkTrace />
         <If when={props.reportedTasks().trailing.length > 0}>
           <View class={props.startedTasks().trailing.length > 0 ? "pt-4" : ""}>
             <ReportedTaskGroup reports={props.reportedTasks().trailing} />
@@ -334,17 +349,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
           </View>
         </If>
         <OwnBrowserSetupPanel messages={messages()} onSend={(text) => void submitMessage(text)} />
-        <If when={props.suggestedReplies().length > 0 && !props.question()}>
-          <ReplyChips
-            testID="quick-replies"
-            itemID="quick-reply"
-            label={t("convPane.suggestedReplies")}
-            replies={props.suggestedReplies()}
-            disabled={props.sendingReply() || sendingMessage()}
-            keyed={props.draft().trim().length === 0 && !modelPickerOpen()}
-            onPick={props.onPickSuggested}
-          />
-        </If>
+        <HoldingWorkTrace />
       </View>
     </If>
   );

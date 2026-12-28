@@ -168,6 +168,18 @@ export function accountLimitResetPath(
   return `/api/teams/${enc(teamId, 'teamId')}/machines/${enc(machineId, 'machineId')}/accounts/${enc(vendor, 'vendor')}/${enc(accountId, 'accountId')}/limit-reset`;
 }
 
+export function accountRoutingModePath(teamId: string, machineId: string, vendor: string): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/machines/${enc(machineId, 'machineId')}/accounts/${enc(vendor, 'vendor')}/routing-mode`;
+}
+
+export function chiefCompactionSummaryPath(
+  teamId: string,
+  threadId: string,
+  markerId: string,
+): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/chief/threads/${enc(threadId, 'threadId')}/compactions/${enc(markerId, 'markerId')}`;
+}
+
 export function accountLoginsRefreshPath(teamId: string): string {
   return `/api/teams/${enc(teamId, 'teamId')}/account-logins/refresh`;
 }
