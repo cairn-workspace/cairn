@@ -1,4 +1,4 @@
-import { acpToolCallBudgetMs } from '@cairn/shared';
+import { acpToolCallBudgetMs, harnessMcpLoadingTier } from '@cairn/shared';
 import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS } from './adapter-control.js';
 import {
   filterConflictingStdioMcpServers,
@@ -26,6 +26,7 @@ export interface AdapterHostBridgeSetup {
   readonly hostToolsBridge: HostToolsBridge | HttpHostToolsBridge | undefined;
   readonly stdioMcpServers: LazyStdioMcp[];
   readonly hostToolsCleanups: Array<() => Promise<void> | void>;
+  readonly hasDeferredMcpTools: boolean;
 }
 
 export async function setupAdapterHostBridge(params: {
@@ -42,7 +43,13 @@ export async function setupAdapterHostBridge(params: {
 
   const bridgeOptions = options.hostToolsBridge;
   if (bridgeOptions === undefined) {
-    return { mcpServers, hostToolsBridge, stdioMcpServers, hostToolsCleanups };
+    return {
+      mcpServers,
+      hostToolsBridge,
+      stdioMcpServers,
+      hostToolsCleanups,
+      hasDeferredMcpTools: false,
+    };
   }
 
   const live: OarWorkerHostToolsLive = {
@@ -84,11 +91,17 @@ export async function setupAdapterHostBridge(params: {
       ? { acl: { allowedSecretNames: new Set(input.secretNames) } }
       : {};
 
+  const mcpLoadingTier = harnessMcpLoadingTier(runtime);
+  const hasDeferredMcpTools =
+    hostTools.some((tool) => tool.alwaysLoad !== true) ||
+    stdioMcpServers.some((server) => server.tools.length === 0);
+
   if (supportsHttpMcpHostTools(runtime) && bridgeOptions.forceStdioBridge !== true) {
     const httpBridge = await startHttpHostToolsBridge({
       tools: hostTools,
       instructions: bridgeInstructions,
       clientName: runtime === 'claude' ? CLAUDE_CODE_CLIENT_NAME : undefined,
+      mcpLoadingTier,
       ...bridgeAcl,
       ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
       ...(bridgeOptions.serverName !== undefined ? { serverName: bridgeOptions.serverName } : {}),
@@ -101,6 +114,7 @@ export async function setupAdapterHostBridge(params: {
       sessionId: input.sessionId,
       tools: hostTools,
       instructions: bridgeInstructions,
+      mcpLoadingTier,
       ...bridgeAcl,
       ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
       ...(bridgeOptions.serverName !== undefined ? { serverName: bridgeOptions.serverName } : {}),
@@ -133,5 +147,5 @@ export async function setupAdapterHostBridge(params: {
     });
   }
 
-  return { mcpServers, hostToolsBridge, stdioMcpServers, hostToolsCleanups };
+  return { mcpServers, hostToolsBridge, stdioMcpServers, hostToolsCleanups, hasDeferredMcpTools };
 }

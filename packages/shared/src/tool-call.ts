@@ -80,8 +80,39 @@ function matchBareCairnToolName(text: string): string | null {
   return hasLineTerminatorFrom(text, separatorEnd) ? null : text.slice(separatorEnd);
 }
 
+export const CAIRN_LEGACY_MCP_SERVER_NAME = 'cairn';
+export const CAIRN_COORDINATOR_MCP_SERVER_NAME = 'cairn-coordinator';
+export const CAIRN_WORKER_MCP_SERVER_NAME = 'cairn-worker';
+export const CAIRN_HELPER_MCP_SERVER_NAME = 'cairn-helper';
+export const CAIRN_HELPER_RO_MCP_SERVER_NAME = 'cairn-helper-ro';
+export const CAIRN_MCP_SERVER_NAMES = [
+  CAIRN_LEGACY_MCP_SERVER_NAME,
+  CAIRN_COORDINATOR_MCP_SERVER_NAME,
+  CAIRN_WORKER_MCP_SERVER_NAME,
+  CAIRN_HELPER_MCP_SERVER_NAME,
+  CAIRN_HELPER_RO_MCP_SERVER_NAME,
+] as const;
+export type CairnMcpServerName = (typeof CAIRN_MCP_SERVER_NAMES)[number];
+
+const CAIRN_MCP_SERVER_NAME_SET: ReadonlySet<string> = new Set(CAIRN_MCP_SERVER_NAMES);
+
+const CAIRN_MCP_SERVER_NAMES_BY_LENGTH: readonly string[] = [...CAIRN_MCP_SERVER_NAMES].sort(
+  (a, b) => b.length - a.length,
+);
+
+const CAIRN_MCP_PREFIX_VARIANTS: readonly string[] = CAIRN_MCP_SERVER_NAMES.flatMap((name) => {
+  const underscore = name.replaceAll('-', '_');
+  const variants = underscore === name ? [name] : [name, underscore];
+  return variants.flatMap((v) => [`mcp__${v}__`, `mcp_${v}_`]);
+}).sort((a, b) => b.length - a.length);
+
+export function isCairnMcpServerName(serverName: string | null | undefined): boolean {
+  if (typeof serverName !== 'string') return false;
+  return CAIRN_MCP_SERVER_NAME_SET.has(serverName.trim().toLowerCase());
+}
+
 function matchCairnToolNamePrefix(text: string): string | null {
-  for (const prefix of ['mcp__cairn__', 'mcp_cairn_']) {
+  for (const prefix of CAIRN_MCP_PREFIX_VARIANTS) {
     if (!startsWithAsciiIgnoreCase(text, 0, prefix)) continue;
     const capture = text.slice(prefix.length);
     if (capture !== '' && !hasLineTerminator(capture)) return capture;
@@ -125,8 +156,13 @@ function matchesCairnTail(text: string, start: number, closingParen: boolean): b
 
 function matchParenthesizedCairnToolName(text: string): string | null {
   for (let position = 0; position < text.length; position++) {
-    if (!startsWithAsciiIgnoreCase(text, position, '(cairn')) continue;
-    if (!matchesCairnTail(text, position + '(cairn'.length, true)) continue;
+    if (text.charAt(position) !== '(') continue;
+    const matchedServer = CAIRN_MCP_SERVER_NAMES_BY_LENGTH.find(
+      (server) =>
+        startsWithAsciiIgnoreCase(text, position + 1, server) &&
+        matchesCairnTail(text, position + 1 + server.length, true),
+    );
+    if (matchedServer === undefined) continue;
     let whitespaceStart = position;
     while (whitespaceStart > 0 && isWhitespace(text.charAt(whitespaceStart - 1))) {
       whitespaceStart--;
@@ -206,7 +242,7 @@ export function unwrapCairnToolCall<T extends { name: string; arguments: unknown
       const toolName = record.ToolName ?? record.toolName ?? record.tool_name;
       if (
         typeof serverName === 'string' &&
-        serverName.trim().toLowerCase() === 'cairn' &&
+        isCairnMcpServerName(serverName) &&
         typeof toolName === 'string' &&
         toolName.trim() !== ''
       ) {

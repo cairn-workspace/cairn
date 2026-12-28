@@ -37,6 +37,7 @@ export async function openAndBindAdapterLifecycle(params: {
   readonly rawInput: OarWorkerRunInput;
   readonly options: OarWorkerAdapterOptions;
   readonly mcpServers: readonly McpServer[];
+  readonly hasDeferredMcpTools?: boolean;
   readonly openDropParts: OarStreamRecordPart[];
   readonly onWarmDisposed: () => void;
   readonly onOpenedSession: (session: OarRuntimeSession) => void;
@@ -54,6 +55,7 @@ export async function openAndBindAdapterLifecycle(params: {
     rawInput,
     options,
     mcpServers,
+    hasDeferredMcpTools,
     openDropParts,
     onWarmDisposed,
     onOpenedSession,
@@ -115,6 +117,7 @@ export async function openAndBindAdapterLifecycle(params: {
       ...(ownedPromptGuidance !== undefined ? { ownedPromptGuidance } : {}),
       ...(effectiveDisallowed !== undefined ? { disallowedTools: effectiveDisallowed } : {}),
       runtime,
+      ...(hasDeferredMcpTools !== undefined ? { hasDeferredMcpTools } : {}),
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
       onOpenStep: (step) => {
         openDropParts.push({

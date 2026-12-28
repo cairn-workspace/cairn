@@ -1,4 +1,4 @@
-import { TOOL_NAMES } from '@cairn/shared';
+import { type HarnessMcpLoadingTier, TOOL_NAMES } from '@cairn/shared';
 export interface McpToolAnnotations {
   readonly title?: string;
   readonly readOnlyHint?: boolean;
@@ -10,6 +10,7 @@ export interface McpToolAnnotations {
 
 export const DEFAULT_MAX_DIRECT_TOOLS = 20;
 export const DEFAULT_MAX_DIRECT_SCHEMA_BYTES = 30 * 1024;
+export const DEFAULT_LAZY_LIST_SAFETY_CEILING = 200;
 export const MCP_SEARCH_TOOLS_NAME = TOOL_NAMES.mcpSearchTools;
 export const MCP_CALL_TOOL_NAME = TOOL_NAMES.mcpCallTool;
 
@@ -20,6 +21,7 @@ export interface ToolEconomyOptions {
   readonly maxDirectTools?: number;
   /** Maximum serialized `tools/list` schema bytes before non-Claude clients switch to meta-tools (default 30KB). */
   readonly maxDirectSchemaBytes?: number;
+  readonly maxLazyListTools?: number;
 }
 
 export interface ToolEconomyCandidate {
@@ -47,6 +49,7 @@ export interface ToolSearchMatch {
 
 /** initialize clientInfo.name sent by Claude Code (measured on claude 2.1.345). */
 export const CLAUDE_CODE_CLIENT_NAME = 'claude-code';
+export const ANTIGRAVITY_CLIENT_NAME = 'antigravity-client';
 
 export function isClaudeCodeClient(clientName: string | undefined): boolean {
   return clientName === CLAUDE_CODE_CLIENT_NAME;
@@ -312,6 +315,7 @@ function formatToolDescriptor(
 export interface BuildToolsListInput {
   readonly permittedTools: readonly ToolEconomyCandidate[];
   readonly clientName: string | undefined;
+  readonly mcpLoadingTier?: HarnessMcpLoadingTier;
   readonly economy: ToolEconomyOptions | undefined;
   readonly queryResultTool: ToolEconomyCandidate;
   readonly hasStoredResults: boolean;
@@ -331,6 +335,7 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
   const maxDirectTools = input.economy?.maxDirectTools ?? DEFAULT_MAX_DIRECT_TOOLS;
   const maxDirectSchemaBytes =
     input.economy?.maxDirectSchemaBytes ?? DEFAULT_MAX_DIRECT_SCHEMA_BYTES;
+  const maxLazyListTools = input.economy?.maxLazyListTools ?? DEFAULT_LAZY_LIST_SAFETY_CEILING;
 
   const directTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, false));
   const queryResultForClaude = formatToolDescriptor(input.queryResultTool, true);
@@ -353,22 +358,50 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     ];
   }
 
-  if (isClaudeCodeClient(input.clientName)) {
+  const tier: HarnessMcpLoadingTier =
+    input.mcpLoadingTier ??
+    (isClaudeCodeClient(input.clientName)
+      ? 'native_always_load'
+      : input.clientName === ANTIGRAVITY_CLIENT_NAME
+        ? 'native_lazy_list'
+        : 'eager_needs_search');
+
+  if (tier === 'native_always_load') {
     const claudeTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, true));
     if (codeModeForClaude !== undefined) claudeTools.push(codeModeForClaude);
     claudeTools.push(queryResultForClaude);
     return claudeTools;
   }
 
-  const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
   const deferredTools = input.permittedTools.filter((tool) => tool.alwaysLoad !== true);
+  const alwaysLoadTools = input.permittedTools
+    .filter((tool) => tool.alwaysLoad === true)
+    .map((tool) => formatToolDescriptor(tool, false));
+
+  if (tier === 'native_lazy_list') {
+    if (deferredTools.length > 0 && input.permittedTools.length > maxLazyListTools) {
+      return [
+        ...alwaysLoadTools,
+        buildSearchToolsDescriptor(deferredTools),
+        MCP_CALL_TOOL_DESCRIPTOR,
+        ...(codeModeForGeneric !== undefined ? [codeModeForGeneric] : []),
+        queryResultForGeneric,
+      ];
+    }
+    return [
+      ...directTools,
+      ...(codeModeForGeneric !== undefined ? [codeModeForGeneric] : []),
+      queryResultForGeneric,
+    ];
+  }
+
+  const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
   if (
     deferredTools.length > 0 &&
-    (input.permittedTools.length > maxDirectTools || serializedBytes >= maxDirectSchemaBytes)
+    (alwaysLoadTools.length > 0 ||
+      input.permittedTools.length > maxDirectTools ||
+      serializedBytes >= maxDirectSchemaBytes)
   ) {
-    const alwaysLoadTools = input.permittedTools
-      .filter((tool) => tool.alwaysLoad === true)
-      .map((tool) => formatToolDescriptor(tool, false));
     return [
       ...alwaysLoadTools,
       buildSearchToolsDescriptor(deferredTools),
