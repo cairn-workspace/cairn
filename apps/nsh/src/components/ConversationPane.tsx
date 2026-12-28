@@ -29,6 +29,7 @@ import {
   phaseTone,
   quotaExhaustedHeadline,
 } from "../lib/format";
+import { activeRunStepId } from "../lib/thread-ledger";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
 import { answerFor } from "../lib/pending-question";
 import { animateLayout } from "../lib/animate-layout";
@@ -422,9 +423,16 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   });
 
   const sendingReply = signal(false);
-  const suggestedReplies = computed(() => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow() })), {
-    equals: (a, b) => a.join("\n") === b.join("\n"),
-  });
+  const suggestedReplies = computed(
+    () =>
+      activeView().kind === "worker"
+        ? []
+        : liveQuickReplies(messages(), {
+            running: isRunningNow(),
+            runningStepId: activeRunStepId(activeRun()),
+          }),
+    { equals: (a, b) => a.join("\n") === b.join("\n") },
+  );
   const sendSuggested = async (index: number) => {
     const text = suggestedReplies()[index];
     if (!text || sendingReply()) return;
@@ -610,7 +618,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   });
   cleanup(() => followTaskSteps([]));
   const awaitedReply = computed(() => {
-    const last = visibleMessages().findLast((message) => message.role === "user" || extractMessageText(visibleReply(message.content)).length > 0);
+    const last = visibleMessages().findLast(
+      (message) =>
+        message.role === "user" ||
+        isSubstantiveAssistantReply(message, extractMessageText(visibleReply(message.content))),
+    );
     return last && last.role !== "user" ? last.id : null;
   });
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {

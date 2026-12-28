@@ -48,7 +48,9 @@ function findTailClose(text: string, from: number): number {
   for (let i = from; i < text.length; i += 1) {
     const ch = text[i];
     if (inString) {
-      if (escaped) {
+      if (ch === '\n' || ch === '\r') {
+        return -1;
+      } else if (escaped) {
         escaped = false;
       } else if (ch === '\\') {
         escaped = true;
@@ -61,6 +63,9 @@ function findTailClose(text: string, from: number): number {
       inString = true;
       continue;
     }
+    if (text.startsWith(REPLIES_TAIL_OPEN, i) && isValidTailOpenAt(text, i)) {
+      return -1;
+    }
     if (text.startsWith(REPLIES_TAIL_CLOSE, i)) return i;
   }
   return -1;
@@ -72,7 +77,10 @@ function isInsideJsonString(text: string, from: number, target: number): boolean
   for (let i = from; i < target; i += 1) {
     const ch = text[i];
     if (inString) {
-      if (escaped) {
+      if (ch === '\n' || ch === '\r') {
+        inString = false;
+        escaped = false;
+      } else if (escaped) {
         escaped = false;
       } else if (ch === '\\') {
         escaped = true;
@@ -91,60 +99,242 @@ function isValidTailOpenAt(text: string, index: number): boolean {
   return after === '' || after.startsWith('[');
 }
 
-function heldFrom(text: string, initialInCode: boolean): { at: number; endInCode: boolean } {
-  let inCode = initialInCode;
+interface CodeState {
+  fenceLen: number;
+  inlineTicks: number;
+  atLineStart: boolean;
+  lineIndent: number;
+  lineBlank: boolean;
+}
+
+const initialCodeState = (): CodeState => ({
+  fenceLen: 0,
+  inlineTicks: 0,
+  atLineStart: true,
+  lineIndent: 0,
+  lineBlank: true,
+});
+
+const cloneCodeState = (state: CodeState): CodeState => ({ ...state });
+
+function tickRunLength(text: string, from: number): number {
+  let end = from;
+  while (end < text.length && text[end] === '`') end += 1;
+  return end - from;
+}
+
+function stepNormalChar(state: CodeState, ch: string): void {
+  if (ch === '\n' || ch === '\r') {
+    if (ch === '\n' && state.lineBlank && state.inlineTicks > 0) {
+      state.inlineTicks = 0;
+    }
+    state.atLineStart = true;
+    state.lineIndent = 0;
+    state.lineBlank = true;
+    return;
+  }
+  if (state.atLineStart && ch === ' ') {
+    state.lineIndent += 1;
+    return;
+  }
+  state.atLineStart = false;
+  if (ch !== ' ' && ch !== '\t') {
+    state.lineBlank = false;
+  }
+}
+
+function isPlainText(state: CodeState): boolean {
+  return state.fenceLen === 0 && state.inlineTicks === 0;
+}
+
+function heldFrom(text: string, initial: CodeState): { at: number; endState: CodeState } {
+  const state = cloneCodeState(initial);
   let lastOpen = -1;
-  let codeBeforeLastOpen = initialInCode;
+  let stateBeforeLastOpen = cloneCodeState(initial);
+  let holdAt = -1;
+  let stateAtHold = cloneCodeState(initial);
+  const recordHold = (at: number) => {
+    if (holdAt < 0) {
+      holdAt = at;
+      stateAtHold = cloneCodeState(state);
+    }
+  };
+
   for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === '`') {
-      inCode = !inCode;
+    const ch = text[i];
+    if (ch === undefined) break;
+    if (ch === '`') {
+      const runLen = tickRunLength(text, i);
+      const runEnd = i + runLen;
+      // Hold trailing backtick runs so fenced openers/closers aren't split across chunks.
+      if (runEnd === text.length && lastOpen < 0) {
+        recordHold(i);
+        break;
+      }
+
+      if (state.fenceLen > 0) {
+        if (state.atLineStart && state.lineIndent <= 3 && runLen >= state.fenceLen) {
+          let p = runEnd;
+          while (p < text.length && (text[p] === ' ' || text[p] === '\t')) p += 1;
+          if (p === text.length) {
+            if (lastOpen < 0) {
+              recordHold(i);
+              break;
+            }
+          } else if (text[p] === '\n' || text[p] === '\r') {
+            state.fenceLen = 0;
+            state.atLineStart = false;
+            state.lineBlank = false;
+            i = runEnd - 1;
+            continue;
+          }
+        }
+        state.atLineStart = false;
+        state.lineBlank = false;
+        i = runEnd - 1;
+        continue;
+      }
+
+      if (state.inlineTicks > 0) {
+        if (runLen === state.inlineTicks) {
+          state.inlineTicks = 0;
+        }
+        state.atLineStart = false;
+        state.lineBlank = false;
+        i = runEnd - 1;
+        continue;
+      }
+
+      if (state.atLineStart && state.lineIndent <= 3 && runLen >= 3) {
+        const nl = text.indexOf('\n', runEnd);
+        const cr = text.indexOf('\r', runEnd);
+        const eol = nl < 0 ? cr : cr < 0 ? nl : Math.min(nl, cr);
+        if (eol < 0) {
+          if (lastOpen < 0) {
+            recordHold(i);
+            break;
+          }
+          state.inlineTicks = runLen;
+          state.atLineStart = false;
+          state.lineBlank = false;
+          i = runEnd - 1;
+          continue;
+        }
+        const info = text.slice(runEnd, eol);
+        if (!info.includes('`')) {
+          state.fenceLen = runLen;
+          state.atLineStart = false;
+          state.lineBlank = false;
+          i = eol - 1;
+          continue;
+        }
+      }
+
+      state.inlineTicks = runLen;
+      state.atLineStart = false;
+      state.lineBlank = false;
+      i = runEnd - 1;
       continue;
     }
-    if (inCode) continue;
-    if (text.startsWith(REPLIES_TAIL_OPEN, i) && isValidTailOpenAt(text, i)) {
+
+    if (isPlainText(state) && text.startsWith(REPLIES_TAIL_OPEN, i) && isValidTailOpenAt(text, i)) {
       const close = findTailClose(text, i + REPLIES_TAIL_OPEN.length);
       if (close >= 0) {
         const end = close + REPLIES_TAIL_CLOSE.length;
-        if (text.slice(end).trim() === '') return { at: i, endInCode: inCode };
+        if (text.slice(end).trim() === '') return { at: i, endState: state };
+        const skipped = text.slice(i, end);
+        advanceCodeState(state, skipped);
         i = end - 1;
         continue;
       }
       if (lastOpen < 0 || !isInsideJsonString(text, lastOpen + REPLIES_TAIL_OPEN.length, i)) {
         lastOpen = i;
-        codeBeforeLastOpen = inCode;
+        stateBeforeLastOpen = cloneCodeState(state);
       }
     }
+
+    stepNormalChar(state, ch);
   }
-  if (lastOpen >= 0) return { at: lastOpen, endInCode: codeBeforeLastOpen };
-  if (!inCode) {
+
+  if (lastOpen >= 0) return { at: lastOpen, endState: stateBeforeLastOpen };
+  if (holdAt >= 0) return { at: holdAt, endState: stateAtHold };
+  if (isPlainText(state)) {
     for (let size = Math.min(REPLIES_TAIL_OPEN.length - 1, text.length); size > 0; size -= 1) {
       if (REPLIES_TAIL_OPEN.startsWith(text.slice(-size))) {
-        return { at: text.length - size, endInCode: inCode };
+        return { at: text.length - size, endState: state };
       }
     }
   }
-  return { at: text.length, endInCode: inCode };
+  return { at: text.length, endState: state };
 }
 
-function advanceCodeState(inCode: boolean, text: string): boolean {
-  let next = inCode;
+function advanceCodeState(state: CodeState, text: string): void {
   for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === '`') next = !next;
+    const ch = text[i];
+    if (ch === undefined) break;
+    if (ch === '`') {
+      const runLen = tickRunLength(text, i);
+      const runEnd = i + runLen;
+
+      if (state.fenceLen > 0) {
+        if (state.atLineStart && state.lineIndent <= 3 && runLen >= state.fenceLen) {
+          let p = runEnd;
+          while (p < text.length && (text[p] === ' ' || text[p] === '\t')) p += 1;
+          if (p < text.length && (text[p] === '\n' || text[p] === '\r')) {
+            state.fenceLen = 0;
+          }
+        }
+        state.atLineStart = false;
+        state.lineBlank = false;
+        i = runEnd - 1;
+        continue;
+      }
+
+      if (state.inlineTicks > 0) {
+        if (runLen === state.inlineTicks) {
+          state.inlineTicks = 0;
+        }
+        state.atLineStart = false;
+        state.lineBlank = false;
+        i = runEnd - 1;
+        continue;
+      }
+
+      if (state.atLineStart && state.lineIndent <= 3 && runLen >= 3) {
+        const nl = text.indexOf('\n', runEnd);
+        const cr = text.indexOf('\r', runEnd);
+        const eol = nl < 0 ? cr : cr < 0 ? nl : Math.min(nl, cr);
+        if (eol >= 0 && !text.slice(runEnd, eol).includes('`')) {
+          state.fenceLen = runLen;
+          state.atLineStart = false;
+          state.lineBlank = false;
+          i = eol - 1;
+          continue;
+        }
+      }
+
+      state.inlineTicks = runLen;
+      state.atLineStart = false;
+      state.lineBlank = false;
+      i = runEnd - 1;
+      continue;
+    }
+
+    stepNormalChar(state, ch);
   }
-  return next;
 }
 
 export function createRepliesTailReader(): RepliesTailReader {
   let held = '';
-  let inCode = false;
+  let codeState = initialCodeState();
   let replies: string[] = [];
   let droppedCount = 0;
 
   const release = (): string => {
-    const { at, endInCode } = heldFrom(held, inCode);
+    const { at, endState } = heldFrom(held, codeState);
     const visible = held.slice(0, at);
     held = held.slice(at);
-    inCode = endInCode;
+    codeState = endState;
     return visible;
   };
 
@@ -160,7 +350,7 @@ export function createRepliesTailReader(): RepliesTailReader {
           break;
         const emitted = held.slice(0, end);
         visible += emitted;
-        inCode = advanceCodeState(inCode, emitted);
+        advanceCodeState(codeState, emitted);
         held = held.slice(end);
         visible += release();
       }
@@ -171,7 +361,7 @@ export function createRepliesTailReader(): RepliesTailReader {
       if (!held.startsWith(REPLIES_TAIL_OPEN)) {
         const rest = held;
         held = '';
-        inCode = false;
+        codeState = initialCodeState();
         return rest;
       }
       const close = findTailClose(held, REPLIES_TAIL_OPEN.length);
@@ -180,7 +370,7 @@ export function createRepliesTailReader(): RepliesTailReader {
       replies = found?.replies ?? [];
       droppedCount = found?.dropped ?? 0;
       held = '';
-      inCode = false;
+      codeState = initialCodeState();
       return rest;
     },
     take() {
@@ -195,7 +385,7 @@ export function createRepliesTailReader(): RepliesTailReader {
     },
     reset() {
       held = '';
-      inCode = false;
+      codeState = initialCodeState();
       replies = [];
       droppedCount = 0;
     },

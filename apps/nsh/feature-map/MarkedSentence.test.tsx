@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { open } from "../test/open-app";
 import { splitReply } from "../src/lib/message-attachments";
 import { readableReply } from "../src/lib/reply-ui/readable";
 import { strokeBoxes, strokeShape } from "../src/lib/marker-stroke";
@@ -22,7 +23,7 @@ test("the stroke starts and ends with the sentence, on each line it takes", () =
 });
 
 
-async function maybeShoot(app: Awaited<ReturnType<typeof visit>>, name: string) {
+async function maybeShoot(app: Pick<Awaited<ReturnType<typeof visit>>, "screenshot">, name: string) {
   const path = `dist/nsh-screenshots/${name}.png`;
   if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
     const picture = await app.screenshot(path);
@@ -54,5 +55,29 @@ test("an answer that could not be sent leaves the sentence marked", async () => 
   await app.press("quick-reply-2");
   await app.waitFor("text:/发送失败/");
   await new Promise((done) => setTimeout(done, 400));
+  expect(app.shows("marker")).toBe(true);
+});
+
+test("a marker that mounts hidden appears once on flips to true", async () => {
+  const app = await open("../test/marker-flip-entry.tsx", { platform: "macos", width: 520, height: 240 });
+  await app.waitFor("marker-text");
+  expect(app.shows("marker")).toBe(false);
+  await maybeShoot(app, "marker-flip-before");
+  await app.press("flip-marker-on");
+  await app.waitFor("marker");
+  await new Promise((done) => setTimeout(done, 600));
+  expect(app.shows("marker")).toBe(true);
+  await maybeShoot(app, "marker-flip-after");
+});
+
+test("rapid marker toggles keep the marker mounted when flipped back on", async () => {
+  const app = await open("../test/marker-flip-entry.tsx", { platform: "macos", width: 520, height: 240 });
+  await app.waitFor("marker-text");
+  await app.press("flip-marker-on");
+  await app.waitFor("marker");
+  await app.press("flip-marker-off");
+  await new Promise((done) => setTimeout(done, 80));
+  await app.press("flip-marker-on");
+  await new Promise((done) => setTimeout(done, 450));
   expect(app.shows("marker")).toBe(true);
 });

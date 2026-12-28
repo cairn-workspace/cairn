@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { CairnMessage } from "../src/api/types";
 import {
+  activeRunStepId,
   appendOptimisticMessage,
   applyIncomingStreamMessage,
   isLocalPartialMessage,
@@ -9,6 +10,8 @@ import {
   messageSendKey,
   reconcileFetchedSnapshot,
   reconcileServerAck,
+  shouldClearActiveRunOnSettledMessage,
+  shouldClearActiveRunOnStepEvent,
 } from "../src/lib/thread-ledger";
 
 function msg(id: string, role: string, text: string, clientMessageId?: string): CairnMessage {
@@ -192,4 +195,31 @@ test("reconcileFetchedSnapshot drops stale local-partial placeholders when serve
     lastLiveWriteAt: 100,
   });
   expect(merged.map((m) => m.id)).toEqual(["srv-u1", "srv-u2"]);
+});
+
+test("activeRunStepId reads only non-empty string stepId values", () => {
+  expect(activeRunStepId({ phase: "chief", stepId: "s1" })).toBe("s1");
+  expect(activeRunStepId({ phase: "chief", stepId: "" })).toBe(null);
+  expect(activeRunStepId({ phase: "chief" })).toBe(null);
+  expect(activeRunStepId(null)).toBe(null);
+});
+
+test("shouldClearActiveRunOnSettledMessage guards against stale, post-user, and tombstoned messages", () => {
+  const u1 = msgAt("u1", "user", "first", 100);
+  const s1 = msgAt("chief-msg-s1", "assistant", "first reply", 101);
+  const u2 = msgAt("u2", "user", "second", 102);
+
+  expect(shouldClearActiveRunOnSettledMessage({ phase: "chief", stepId: "s1" }, [u1, s1], s1)).toBe(true);
+  expect(shouldClearActiveRunOnSettledMessage({ phase: "chief" }, [u1, s1], s1)).toBe(true);
+  expect(shouldClearActiveRunOnSettledMessage({ phase: "chief", stepId: "s2" }, [u1, s1], s1)).toBe(false);
+  expect(shouldClearActiveRunOnSettledMessage({ phase: "chief" }, [u1, s1, u2], s1)).toBe(false);
+  expect(shouldClearActiveRunOnSettledMessage({ phase: "chief", stepId: "s1" }, [u1, s1, u2], s1)).toBe(false);
+  expect(shouldClearActiveRunOnSettledMessage({ phase: "chief", stepId: "s1" }, [u1], s1)).toBe(false);
+});
+
+test("shouldClearActiveRunOnStepEvent ignores stale terminal step events for earlier steps", () => {
+  expect(shouldClearActiveRunOnStepEvent({ phase: "chief", stepId: "s2" }, { id: "s1", status: "done" })).toBe(false);
+  expect(shouldClearActiveRunOnStepEvent({ phase: "chief", stepId: "s2" }, { id: "s2", status: "done" })).toBe(true);
+  expect(shouldClearActiveRunOnStepEvent({ phase: "chief", stepId: "s2" }, { status: "done" })).toBe(true);
+  expect(shouldClearActiveRunOnStepEvent({ phase: "chief" }, { id: "s1", status: "done" })).toBe(true);
 });

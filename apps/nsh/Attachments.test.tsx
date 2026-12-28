@@ -10,7 +10,7 @@ type Network = Exclude<OpenOptions["network"], undefined | string>;
 const NOW = 1_766_480_000_000;
 const PICKED = ["report-q4.pdf", "landing-preview.html", "metrics.csv", "bundle.zip", "session-store.ts"];
 
-const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[] = []) => {
+const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[] = [], activeRun: unknown = null) => {
   const network: OpenOptions["network"] = {
     "GET *api/bootstrap": {
       status: 200,
@@ -24,11 +24,25 @@ const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[]
         coordinatorChief: { threadId: "chief-1" },
       },
     },
-    "GET *conversations/chief-1/messages*": () => ({ status: 200, body: { messages, records } }),
+    "GET *conversations/chief-1/messages*": () => ({ status: 200, body: { messages, records, activeRun } }),
     ...extra,
   };
   return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" }, network });
 };
+
+async function maybeShoot(app: Awaited<ReturnType<typeof start>>, name: string) {
+  const path = `dist/nsh-screenshots/${name}.png`;
+  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+    return;
+  }
+  try {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+  }
+}
 
 const uploads = (fail: () => boolean = () => false): Network => {
   let n = 0;
@@ -113,6 +127,43 @@ test("suggested replies go away once the conversation has moved on", async () =>
   const app = await start({}, suggested([{ id: "u2", role: "user", content: "算了", createdAt: NOW + 3 }]));
   await app.waitFor("text:算了");
   expect(app.shows("quick-reply-1")).toBe(false);
+});
+
+test("suggested replies and marked highlight stay visible with trailing thread-report, account-switched notice, and same-step settling, and hide chips when a newer step runs", async () => {
+  const rows = [
+    { id: "u1", role: "user", content: "帮我查一下", createdAt: NOW },
+    { id: "chief-msg-s1", role: "assistant", content: "结论已经整理好了。<mark>要不要同时查一下？</mark>", createdAt: NOW + 1 },
+    { id: "quick-replies-s1", role: "system", content: JSON.stringify({ kind: "quick_replies", stepId: "s1", replies: ["同时查一下", "先不用"] }), createdAt: NOW + 2 },
+    { id: "rep-1", role: "system", content: JSON.stringify({ kind: "thread-report", todoId: "todo-bg", phase: "done", seqNum: 1, title: "后台修复任务" }), createdAt: NOW + 3 },
+    {
+      id: "account-switched-1",
+      role: "system",
+      content: JSON.stringify({
+        kind: "account_switched",
+        machineId: "m1",
+        machineName: "Mac mini",
+        vendor: "antigravity",
+        fromLabel: "acct-a",
+        toLabel: "acct-b",
+        automatic: true,
+        moved: 1,
+      }),
+      createdAt: NOW + 4,
+    },
+  ];
+  const sameStep = await start({}, rows, [], { phase: "chief", stepId: "s1" });
+  await sameStep.waitFor("quick-reply-1");
+  await new Promise((done) => setTimeout(done, 700));
+  expect(sameStep.shows("marker")).toBe(true);
+  expect(sameStep.shows("quick-reply-1")).toBe(true);
+  await maybeShoot(sameStep, "quick-replies-same-step-visible");
+
+  const nextStep = await start({}, rows, [], { phase: "chief", stepId: "s2" });
+  await nextStep.waitFor("marker");
+  await new Promise((done) => setTimeout(done, 700));
+  expect(nextStep.shows("marker")).toBe(true);
+  expect(nextStep.shows("quick-reply-1")).toBe(false);
+  await maybeShoot(nextStep, "quick-replies-next-step-hidden");
 });
 
 test("a reply says what it used only when its time is pointed at", async () => {

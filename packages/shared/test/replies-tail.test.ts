@@ -98,6 +98,39 @@ describe('replies tail of a Coordinator answer', () => {
     },
   );
 
+  it.each([1, 3, 7, 500])(
+    'keeps parsing tail after fenced code containing an odd backtick (chunk %i)',
+    (size) => {
+      const prose = "```ts\nif (ch === '`') return;\n```\n\n";
+      expect(read(`${prose}<replies>["继续"]</replies>`, size)).toEqual({
+        visible: prose,
+        replies: ['继续'],
+      });
+    },
+  );
+
+  it.each([1, 3, 7, 500])(
+    'resets an unclosed stray backtick at a blank line before the tail (chunk %i)',
+    (size) => {
+      const prose = '注意 ` 符号\n\n';
+      expect(read(`${prose}<replies>["继续"]</replies>`, size)).toEqual({
+        visible: prose,
+        replies: ['继续'],
+      });
+    },
+  );
+
+  it.each([1, 3, 7, 500])(
+    'does not let an unclosed quote inside an example tail swallow a real tail across blank lines (chunk %i)',
+    (size) => {
+      const prose = '写成 <replies>["示例\n\n';
+      expect(read(`${prose}<replies>["继续"]</replies>`, size)).toEqual({
+        visible: prose,
+        replies: ['继续'],
+      });
+    },
+  );
+
   it('forgets replies when the answer goes on after them', () => {
     const reader = createRepliesTailReader();
     reader.push('先查一下。<replies>["继续"]</replies>');

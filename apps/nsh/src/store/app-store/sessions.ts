@@ -13,7 +13,11 @@ import { isAvailable, Window } from "nsh/desktop";
 import { connectTeamStream, fetchBootstrapIfChanged, followStreamConversations, reportNotificationDeliveryFailed } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
-import { applyIncomingStreamMessage } from "../../lib/thread-ledger";
+import {
+  applyIncomingStreamMessage,
+  shouldClearActiveRunOnSettledMessage,
+  shouldClearActiveRunOnStepEvent,
+} from "../../lib/thread-ledger";
 import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, artifacts, artifactStatus, onboardingOpen, activeTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
@@ -369,13 +373,21 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
           liveStreamThinking.set(false);
           liveStreamText.set("");
         }
-      } else if (type === "step") {
-        const step = ev.step as { status?: string } | undefined;
-        if (step?.status === "done" || step?.status === "failed" || step?.status === "stopped") {
+        if (
+          ev.runSettled === true &&
+          shouldClearActiveRunOnSettledMessage(activeRun(), messages(), incoming)
+        ) {
           activeRun.set(null);
-          liveStreamText.set("");
-          liveStreamThinking.set(false);
-          liveActivity.set("");
+        }
+      } else if (type === "step") {
+        const step = ev.step as { id?: unknown; status?: string } | undefined;
+        if (step?.status === "done" || step?.status === "failed" || step?.status === "stopped") {
+          if (shouldClearActiveRunOnStepEvent(activeRun(), step)) {
+            activeRun.set(null);
+            liveStreamText.set("");
+            liveStreamThinking.set(false);
+            liveActivity.set("");
+          }
           void sessionBridge.loadCurrentMessages();
           scheduleBootstrapRefresh();
         }
