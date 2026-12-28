@@ -16,6 +16,7 @@ import {
   type OutsideUsageRecord,
 } from './parse-cache.js';
 import { bytesField, numberField, packedNumbers } from './protobuf-fields.js';
+import { withWalDatabase } from './sqlite-wal.js';
 
 export interface OutsideUsageScan {
   readonly userHome: string;
@@ -667,7 +668,13 @@ function agyFolder(db: DatabaseSync): string {
   return URL.canParse(url) && url.startsWith('file:') ? fileURLToPath(url) : '';
 }
 
-function agyReplies(db: DatabaseSync, cache: OutsideUsageCache, file: string): void {
+function agyReplies(
+  db: DatabaseSync,
+  cache: OutsideUsageCache,
+  file: string,
+  tool: string,
+  provider: string,
+): void {
   const folder = agyFolder(db);
   const sessionId = basename(file).replace(/\.db$/, '');
   const stepAt = db.prepare('SELECT metadata FROM steps WHERE idx = ?');
@@ -684,14 +691,14 @@ function agyReplies(db: DatabaseSync, cache: OutsideUsageCache, file: string): v
     if (at <= 0) continue;
     const model = bytesField(reply, AGY.model);
     cache.putRecord({
-      tool: 'antigravity',
+      tool,
       dedupeKey: `${file}#${String(row.rid ?? '')}`,
       file,
       at,
       model: model ? Buffer.from(model).toString('utf8') : 'antigravity',
       folder,
       sessionId,
-      provider: 'antigravity',
+      provider,
       input: count(numberField(usage, AGY.input)),
       output: count(numberField(usage, AGY.output)),
       cacheRead: count(numberField(usage, AGY.cacheRead)),
@@ -700,17 +707,23 @@ function agyReplies(db: DatabaseSync, cache: OutsideUsageCache, file: string): v
   }
 }
 
-async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
-  const dir = join(scan.userHome, '.gemini', 'antigravity-cli', 'conversations');
+async function scanAntigravityDir(
+  tool: string,
+  dir: string,
+  provider: string,
+  scan: OutsideUsageScan,
+  cache: OutsideUsageCache,
+  fail: Fail,
+) {
   for (const file of await recentFiles(dir, '.db', scan.since)) {
     try {
       const before = await stat(file);
-      const prev = cache.fileState('antigravity', file);
+      const prev = cache.fileState(tool, file);
       if (prev !== null && sameFingerprint(prev, before)) continue;
       cache.begin();
       try {
-        cache.deleteFileRecords('antigravity', file);
-        withDatabase(file, (db) => agyReplies(db, cache, file));
+        cache.deleteFileRecords(tool, file);
+        withWalDatabase(file, (db) => agyReplies(db, cache, file, tool, provider));
         const after = await stat(file).catch(() => null);
         const stable =
           after !== null &&
@@ -719,7 +732,7 @@ async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache,
           after.mtimeMs === before.mtimeMs;
         if (stable && settled(before)) {
           cache.saveFileState({
-            tool: 'antigravity',
+            tool,
             path: file,
             ino: Number(before.ino),
             size: before.size,
@@ -742,11 +755,301 @@ async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache,
   }
 }
 
+async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
+  await scanAntigravityDir(
+    'antigravity',
+    join(scan.userHome, '.gemini', 'antigravity-cli', 'conversations'),
+    'antigravity',
+    scan,
+    cache,
+    fail,
+  );
+  await scanAntigravityDir(
+    'antigravity-acp',
+    join(scan.userHome, '.gemini', 'antigravity-acp', 'conversations'),
+    'antigravity',
+    scan,
+    cache,
+    fail,
+  );
+}
+
+const sumDetailTokens = (list: unknown, field: string): number =>
+  Array.isArray(list) ? list.reduce<number>((sum, item) => sum + count(record(item)[field]), 0) : 0;
+
+async function scanDevin(scan: OutsideUsageScan, cache: OutsideUsageCache): Promise<void> {
+  const path = join(scan.userHome, '.local', 'share', 'devin', 'cli', 'sessions.db');
+  if (!existsSync(path)) return;
+  const walInfo = () => statSync(`${path}-wal`, { throwIfNoEntry: false }) ?? null;
+  const before = await stat(path);
+  const beforeWal = walInfo();
+  const size = before.size + (beforeWal?.size ?? 0);
+  const mtime = Math.max(before.mtimeMs, beforeWal?.mtimeMs ?? 0);
+  const prev = cache.fileState('devin', path);
+  if (
+    prev !== null &&
+    prev.ino === Number(before.ino) &&
+    prev.size === size &&
+    prev.mtime === mtime
+  )
+    return;
+  // message_nodes rows are immutable per message; resume by row_id cursor and rely
+  // on cache (tool, dedupeKey) upserts so repeated message nodes never double count.
+  let cursor =
+    prev !== null && prev.mode === 'rowid' && prev.ino === Number(before.ino) ? prev.lastTotal : 0;
+  const startCursor = cursor;
+  cache.begin();
+  try {
+    if (startCursor === 0) cache.deleteFileRecords('devin', path);
+    const db = new DatabaseSync(path, { readOnly: true });
+    try {
+      const stmt = db.prepare(
+        `SELECT m.row_id AS rowId, m.session_id AS sessionId, m.created_at AS createdAt,
+          s.model AS sessionModel, s.working_directory AS folder, m.chat_message AS chat
+        FROM message_nodes m JOIN sessions s ON s.id = m.session_id
+        WHERE m.row_id > ? AND m.chat_message LIKE '%"input_tokens"%'
+        ORDER BY m.row_id ASC LIMIT 2000`,
+      );
+      for (;;) {
+        let maxRow = cursor;
+        const rows = stmt.all(cursor);
+        if (rows.length === 0) break;
+        for (const r of rows) {
+          const rowId = Number(r.rowId);
+          if (Number.isFinite(rowId)) cursor = Math.max(cursor, rowId);
+          maxRow = Math.max(maxRow, rowId);
+          if (typeof r.chat !== 'string') continue;
+          const chat = parsed(r.chat);
+          if (chat === null) continue;
+          const md = record(chat.metadata);
+          const metrics = record(md.metrics);
+          if (metrics.input_tokens === undefined || metrics.input_tokens === null) continue;
+          const key = text(chat.message_id) || text(md.request_id);
+          if (key === '') continue;
+          const rawCreated = Number(r.createdAt);
+          const isoAt = Date.parse(text(md.created_at));
+          const at = Number.isFinite(isoAt)
+            ? isoAt
+            : Number.isFinite(rawCreated)
+              ? rawCreated < 1e12
+                ? rawCreated * 1000
+                : rawCreated
+              : 0;
+          if (at <= 0) continue;
+          const input = count(metrics.input_tokens);
+          const output = count(metrics.output_tokens);
+          const cacheRead = count(metrics.cache_read_tokens);
+          const cacheWrite = count(metrics.cache_creation_tokens);
+          if (input + output + cacheRead + cacheWrite === 0) continue;
+          cache.putRecord({
+            tool: 'devin',
+            dedupeKey: key,
+            file: path,
+            at,
+            model: text(r.sessionModel) || text(md.generation_model) || 'devin',
+            folder: text(r.folder),
+            provider: 'devin',
+            sessionId: text(r.sessionId),
+            input,
+            output,
+            cacheRead,
+            cacheWrite,
+          });
+        }
+        cursor = maxRow;
+        await yieldToLoop();
+      }
+    } finally {
+      db.close();
+    }
+    const after = await stat(path).catch(() => null);
+    const afterWal = walInfo();
+    const afterSize = after === null ? -1 : after.size + (afterWal?.size ?? 0);
+    const afterMtime = after === null ? 0 : Math.max(after.mtimeMs, afterWal?.mtimeMs ?? 0);
+    if (
+      after !== null &&
+      after.ino === before.ino &&
+      afterSize === size &&
+      afterMtime === mtime &&
+      settled(before)
+    ) {
+      cache.saveFileState({
+        tool: 'devin',
+        path,
+        ino: Number(before.ino),
+        size,
+        mtime,
+        offset: 0,
+        guardHash: '',
+        mode: 'rowid',
+        lastTotal: cursor,
+      });
+    }
+    cache.commit();
+  } catch (error) {
+    cache.rollback();
+    throw error;
+  }
+}
+
+async function scanCodeBuddy(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
+  const files = await recentFiles(
+    join(scan.userHome, '.codebuddy', 'projects'),
+    '.jsonl',
+    scan.since,
+  );
+  for (const file of files) {
+    try {
+      const fallbackSession = basename(file).replace(/\.jsonl$/, '');
+      await scanAppendableFile('codebuddy', file, cache, () => ({
+        line: (raw) => {
+          if (!raw.includes('inputTokens')) return;
+          const row = parsed(raw);
+          if (row === null) return;
+          const pd = record(row.providerData);
+          const u =
+            record(pd.usage).inputTokens !== undefined ? record(pd.usage) : record(row.usage);
+          const id = text(row.id) || text(pd.messageId);
+          const at = Number(row.timestamp);
+          if (id === '' || !Number.isFinite(at) || at <= 0) return;
+          const cacheRead = sumDetailTokens(u.inputTokensDetails, 'cached_tokens');
+          const cacheWrite = sumDetailTokens(u.inputTokensDetails, 'cache_creation_tokens');
+          const input = Math.max(0, count(u.inputTokens) - cacheRead - cacheWrite);
+          const output = count(u.outputTokens);
+          const thinking = sumDetailTokens(u.outputTokensDetails, 'reasoning_tokens');
+          if (input + output + cacheRead + cacheWrite === 0) return;
+          cache.putRecord({
+            tool: 'codebuddy',
+            dedupeKey: id,
+            file,
+            at,
+            model: text(pd.model) || 'codebuddy',
+            folder: text(row.cwd),
+            provider: text(pd.provider) || 'codebuddy',
+            sessionId: text(row.sessionId) || fallbackSession,
+            input,
+            output,
+            cacheRead,
+            cacheWrite,
+            ...(thinking > 0 ? { thinking } : {}),
+          });
+        },
+        finish: () => ({ mode: '', lastTotal: 0 }),
+      }));
+    } catch (error) {
+      fail(error);
+    }
+  }
+}
+
+function grokFolder(file: string): string {
+  const dir = dirname(file);
+  const summary = parsed(safeRead(join(dir, 'summary.json')));
+  const cwd = text(record(summary?.info).cwd) || text(summary?.cwd);
+  if (cwd !== '') return cwd;
+  try {
+    const decoded = decodeURIComponent(basename(dirname(dir)));
+    return decoded.startsWith('/') ? decoded : '';
+  } catch {
+    return '';
+  }
+}
+
+async function scanGrok(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
+  const files = await recentFiles(
+    join(scan.userHome, '.grok', 'sessions'),
+    'updates.jsonl',
+    scan.since,
+  );
+  for (const file of files) {
+    try {
+      const folder = grokFolder(file);
+      const fallbackSession = basename(dirname(file));
+      await scanAppendableFile('grok', file, cache, () => {
+        let sessionId = fallbackSession;
+        return {
+          line: (raw) => {
+            if (!raw.includes('turn_completed')) return;
+            const row = parsed(raw);
+            if (row === null) return;
+            const params = record(row.params);
+            sessionId = text(params.sessionId) || sessionId;
+            const update = record(params.update);
+            if (text(update.sessionUpdate) !== 'turn_completed') return;
+            const u = record(update.usage);
+            const promptId = text(update.prompt_id) || text(record(row._meta).eventId);
+            if (promptId === '') return;
+            const agentMs = count(record(row._meta).agentTimestampMs);
+            const rawTs = Number(row.timestamp);
+            const at =
+              agentMs > 0
+                ? agentMs
+                : Number.isFinite(rawTs) && rawTs > 0
+                  ? rawTs < 1e12
+                    ? rawTs * 1000
+                    : rawTs
+                  : 0;
+            if (at <= 0) return;
+            const muObj = record(u.modelUsage);
+            const entries = Object.entries(muObj).filter(
+              ([k, v]) => k !== '' && Object.keys(record(v)).length > 0,
+            );
+            const models: [string, Record<string, unknown>][] =
+              entries.length > 0
+                ? entries.map(([k, v]) => [k, record(v)])
+                : [[text(update.model) || 'grok', u]];
+            for (const [modelName, mu] of models) {
+              const cacheRead = count(mu.cachedReadTokens);
+              const cacheWrite = count(mu.cacheCreationTokens);
+              // Grok inputTokens is full prompt (includes cache read/write); reasoning is inside output.
+              const input = Math.max(0, count(mu.inputTokens) - cacheRead - cacheWrite);
+              const output = count(mu.outputTokens);
+              const thinking = count(mu.reasoningTokens);
+              if (input + output + cacheRead + cacheWrite === 0) continue;
+              const rawTicks =
+                mu.costUsdTicks !== undefined
+                  ? Number(mu.costUsdTicks)
+                  : models.length === 1
+                    ? Number(u.costUsdTicks)
+                    : 0;
+              const partial = u.costIsPartial === true || mu.costIsPartial === true;
+              const costUsd =
+                !partial && Number.isFinite(rawTicks) && rawTicks > 0 ? rawTicks / 1e10 : undefined;
+              cache.putRecord({
+                tool: 'grok',
+                dedupeKey: `${promptId}:${modelName}`,
+                file,
+                at,
+                model: modelName,
+                folder: text(update.cwd) || folder,
+                provider: 'grok',
+                sessionId,
+                input,
+                output,
+                cacheRead,
+                cacheWrite,
+                ...(thinking > 0 ? { thinking } : {}),
+                ...(costUsd !== undefined ? { costUsd } : {}),
+              });
+            }
+          },
+          finish: () => ({ mode: '', lastTotal: 0 }),
+        };
+      });
+    } catch (error) {
+      fail(error);
+    }
+  }
+}
+
 const READERS: Record<string, ToolReader> = {
   claude: scanClaude,
   codex: scanCodex,
   opencode: scanOpenCode,
   antigravity: scanAntigravity,
+  devin: scanDevin,
+  codebuddy: scanCodeBuddy,
+  grok: scanGrok,
 };
 
 export async function scanOutsideUsage(

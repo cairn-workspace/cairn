@@ -52,6 +52,12 @@ When `Cairn.app` runs a local `desktop-host`, its lifecycle is decoupled from th
 - **Drain vs. immediate idle exit**: On parent UI exit, `desktop-host` shuts down immediately when `total === 0`, or transitions to `parent_exited_draining` when `total > 0` and exits cleanly as soon as active work reaches `0` unless a client reattaches via `POST /host/attach`.
 - **Explicit stop**: `stopThisComputer()` remains an explicit shutdown path independent of parent-exit draining.
 
+## Local Session Search Index
+
+- **Sources & index (`apps/daemon/src/sessions/local-session-index.ts`, `local-session-sqlite.ts`)**: Opt-in `cairn session-search` and the background indexer build a local SQLite FTS index (`<runner-home>/local-sessions-index.sqlite`, WAL with `busy_timeout`) over Claude, Codex (including `.jsonl.zst`), Gemini, OpenCode (`session_v2` / `session_message` / `part`), and Antigravity conversation SQLite databases. Provider stores are opened read-only from a WAL-safe snapshot copy, unchanged files/DBs are skipped by `(mtime, size)` signature, and Cairn-owned directories are excluded.
+- **Automatic indexing on Runner connect (`apps/daemon/src/sessions/local-session-auto-index.ts`, `machine-oar-runner.ts`)**: As soon as a Runner connects and provisions against a server, `startLocalSessionAutoIndex` starts indexing in the background without any manual CLI invocation, writing the same database that `cairn session-search` queries. It binds to the runner `provisionSignal` so shutdown/drain cancels pending timers and closes the database, and `CAIRN_LOCAL_SESSION_INDEX=off` disables it.
+- **CPU budget & backoff**: Background passes cap file updates per scan and process Antigravity DBs in newest-modified-first rolling batches. Examined DB signatures (including non-indexable shells) are recorded in `local_session_db_seen` so deferred work drains monotonically without re-opening empty databases or spinning on poison files; deferred indexed rows stay in `seenPaths` to avoid false deletion. Unchanged files yield via `setImmediate` between file batches. Idle passes back off exponentially (30s up to 5 minutes) and reset to a short interval when backlog remains.
+
 ## Related Decisions
 
 - [05. OAR Runtime & Harness Boundary](./05-oar-runtime-and-harnesses.md)

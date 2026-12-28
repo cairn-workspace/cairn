@@ -394,10 +394,6 @@ export function requestBackgroundTaskStop(deps: BuildDeps, buildId: string, task
   sendOarWorkerControl(deps, sessionRow, 'stopTask', { taskId });
 }
 
-export function applyStoppedStep(_deps: BuildDeps, stepId: string): void {
-  void stepId;
-}
-
 export function releaseZombieQueued(
   deps: BuildDeps,
   buildRow: BuildRow,

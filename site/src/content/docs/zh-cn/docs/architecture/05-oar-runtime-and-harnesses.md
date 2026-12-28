@@ -38,6 +38,10 @@ CI 静态护栏：
 | `mcp-tool-economy.ts` | 压缩工具 Schema 体积，保护模型上下文窗口 |
 | `repo-instructions.ts`、`tui-handoff.ts` | 加载仓库指令文件并支持向交互式 TUI 交接 |
 
+
+**原生直续与换号 Brief 的分流（`resume-handoff-prompt.ts`、`adapter-lifecycle-open.ts`、`adapter.ts`）**：`openAndBindAdapterLifecycle` 返回 `resumeDisposition`（`direct-resumed`、`cold-fallback` 或 `fresh`）。按 `WorkerResumeAndEmptyCommit.tla` 契约，原生直续仅在 `(runtime, accountId)` 不变时发生，原生会话本身已携带完整历史；因此当 `direct-resumed` 且收到纯系统换号 Brief（`promptOrigin` 为 `SYSTEM_INPUT.quotaSwitched`，即 `kind: 'automation'`、`source: 'quota-switched'`）时，adapter 只发送极短英文续跑指令 `RESUMED_HANDOFF_CONTINUE_PROMPT`，不再重发整份 Brief 重新预热 prompt cache。一旦走 `cold-fallback`/`fresh` 冷开，或 prompt 里附带用户排队 follow-up（不标 `quota-switched` 或使用其他 source），一律原样发送完整 `input.prompt`。
+
+
 ## 8 KB MCP 输出门禁
 
 无边界的工具返回会迅速污染模型上下文并稀释注意力。`packages/oar-runtime/src/mcp-result-gate.ts` 统一保证：

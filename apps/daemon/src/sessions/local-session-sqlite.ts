@@ -25,6 +25,13 @@ export interface SqliteSessionScanResult {
   readonly seenPaths: Set<string>;
   readonly skipped: number;
   readonly errors: number;
+  readonly examinedAntigravityDbs: readonly { dbPath: string; mtimeMs: number; size: number }[];
+  readonly deferredAntigravityDbs: number;
+}
+
+interface SqliteScanOptions {
+  readonly maxAntigravityDbs?: number;
+  readonly dbSignatures?: ReadonlyMap<string, { mtime_ms: number; size: number }>;
 }
 
 interface DbSignature {
@@ -437,8 +444,9 @@ export function scanSqliteLocalSessions(
   userHome: string,
   cairnDirs: readonly string[],
   existingByPath: ReadonlyMap<string, StoredSessionMeta>,
+  options?: SqliteScanOptions,
 ): SqliteSessionScanResult {
-  const out = {
+  const acc = {
     entries: [] as SqliteSessionEntry[],
     seenPaths: new Set<string>(),
     skipped: 0,
@@ -446,26 +454,71 @@ export function scanSqliteLocalSessions(
   };
   const locations = localSessionSqliteLocations(userHome);
   if (!ownedByCairn(locations.opencodeDbPath, cairnDirs)) {
-    scanOpenCodeDb(locations.opencodeDbPath, existingByPath, cairnDirs, out);
+    scanOpenCodeDb(locations.opencodeDbPath, existingByPath, cairnDirs, acc);
   }
+
+  const maxAgy = options?.maxAntigravityDbs ?? Number.POSITIVE_INFINITY;
+  const dirtyAgy: { dbPath: string; sig: DbSignature }[] = [];
   for (const dir of locations.antigravityDirs) {
     if (!existsSync(dir)) continue;
     let names: string[];
     try {
       names = readdirSync(dir);
     } catch {
-      out.errors += 1;
+      acc.errors += 1;
       continue;
     }
     for (const name of names) {
       if (!name.toLowerCase().endsWith('.db')) continue;
       const dbPath = join(dir, name);
       if (ownedByCairn(dbPath, cairnDirs)) {
-        out.skipped += 1;
+        acc.skipped += 1;
         continue;
       }
-      scanAntigravityDb(dbPath, existingByPath, cairnDirs, out);
+      const sig = dbSignature(dbPath);
+      if (sig === null) continue;
+      const sessionId = basename(dbPath).replace(/\.db$/i, '');
+      const virtualPath = `${dbPath}#${sessionId}`;
+      const prev = existingByPath.get(virtualPath);
+      if (prev !== undefined && prev.mtime_ms === sig.mtimeMs && prev.size === sig.size) {
+        acc.seenPaths.add(virtualPath);
+        acc.skipped += 1;
+        continue;
+      }
+      const storedSig = options?.dbSignatures?.get(dbPath);
+      if (
+        prev === undefined &&
+        storedSig !== undefined &&
+        storedSig.mtime_ms === sig.mtimeMs &&
+        storedSig.size === sig.size
+      ) {
+        // Non-indexable (empty or non-text) DB already examined at this signature.
+        acc.skipped += 1;
+        continue;
+      }
+      dirtyAgy.push({ dbPath, sig });
     }
   }
-  return out;
+
+  dirtyAgy.sort((a, b) => b.sig.mtimeMs - a.sig.mtimeMs || a.dbPath.localeCompare(b.dbPath));
+  const selected = dirtyAgy.slice(0, maxAgy);
+  const deferred = dirtyAgy.slice(maxAgy);
+  const examined: { dbPath: string; mtimeMs: number; size: number }[] = [];
+  for (const item of selected) {
+    scanAntigravityDb(item.dbPath, existingByPath, cairnDirs, acc);
+    examined.push({ dbPath: item.dbPath, mtimeMs: item.sig.mtimeMs, size: item.sig.size });
+  }
+  for (const item of deferred) {
+    const sessionId = basename(item.dbPath).replace(/\.db$/i, '');
+    const virtualPath = `${item.dbPath}#${sessionId}`;
+    if (existingByPath.has(virtualPath)) acc.seenPaths.add(virtualPath);
+  }
+  return {
+    entries: acc.entries,
+    seenPaths: acc.seenPaths,
+    skipped: acc.skipped,
+    errors: acc.errors,
+    examinedAntigravityDbs: examined,
+    deferredAntigravityDbs: deferred.length,
+  };
 }

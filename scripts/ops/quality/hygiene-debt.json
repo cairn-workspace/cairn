@@ -121,7 +121,6 @@
       "recordThreadReportLine"
     ],
     "apps/server/src/services/tasks/active-records.ts": ["activeProjectRows"],
-    "apps/server/src/services/tasks/build-delivery.ts": ["buildRunsSession", "restoreFailedReview"],
     "apps/server/src/services/tasks/build-lookups.ts": [
       "INFO_CARD_MERGE_REFUSAL",
       "STEP_KIND_TEXT"
@@ -136,48 +135,9 @@
       "requestStop",
       "stopStepKeepPhase"
     ],
-    "apps/server/src/services/tasks/builds.ts": [
-      "INFO_CARD_MERGE_REFUSAL",
-      "STEP_KIND_TEXT",
-      "applyStoppedStep",
-      "assertDeliveredBuild",
-      "assertParkedBuildIdle",
-      "buildRunsSession",
-      "cancelBuild",
-      "clearStop",
-      "finishTodoDone",
-      "githubPrOf",
-      "hasFailureRow",
-      "listSteps",
-      "mergedPrElsewhere",
-      "mergingBuildsOf",
-      "messageTodo",
-      "publishBuild",
-      "requestBackgroundTaskStop",
-      "requestStop",
-      "restoreFailedReview",
-      "roundStart",
-      "stopUnclaimedGateSteps"
-    ],
-    "apps/server/src/services/tasks/dispatch-timeouts.ts": [
-      "ABANDONED_CLAIM_QUARANTINE_LIMIT",
-      "claimIsDead",
-      "isClaimedStepDead",
-      "quotaHoldBackoffMs"
-    ],
+    "apps/server/src/services/tasks/builds.ts": ["listSteps", "messageTodo"],
     "apps/server/src/services/tasks/needs-you.ts": ["failureNeedsHuman"],
     "apps/server/src/services/tasks/phase.ts": ["stopReturnPhase"],
-    "apps/server/src/services/tasks/retry-parking.ts": [
-      "AUTOMATIC_RETRY_BASE_MS",
-      "AUTOMATIC_RETRY_CAP_MS",
-      "RETRY_PARKED_MARK",
-      "assertPermanentRefusalCleared",
-      "automaticRestartBlocked",
-      "automaticRetryDueAt",
-      "automaticRetryOwed",
-      "failureNeedsHuman",
-      "retryIsParked"
-    ],
     "apps/server/src/services/tasks/retry-policy.ts": ["automaticRestartBlocked"],
     "apps/server/src/services/tasks/task-message-queue.ts": ["drainTaskMessageQueue"],
     "apps/server/src/services/tasks/todos.ts": ["toTodoRecord"],
