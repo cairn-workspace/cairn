@@ -20,7 +20,11 @@ import {
   runnerOsOf,
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
-import { sortArchivedTodosDesc, sortTodosByRecencyDesc } from '@cairn/shared/recency-order';
+import {
+  sortArchivedTodosDesc,
+  sortTodosByRecencyDesc,
+  sortTodosForQueue,
+} from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
@@ -195,7 +199,10 @@ export function listTodos(
   if (filter.section === 'resolved') {
     return sortTodosByRecencyDesc(records.filter((record) => !isActiveTodoSection(record.section)));
   }
-  return records.filter((record) => record.section === filter.section);
+  if (filter.section === 'up_next') {
+    return sortTodosForQueue(records.filter((record) => record.section === 'up_next'));
+  }
+  return sortTodosByRecencyDesc(records.filter((record) => record.section === filter.section));
 }
 
 export function createTodo(

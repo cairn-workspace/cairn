@@ -8,6 +8,7 @@ import {
   sortTodosForQueue,
   todoRecencyMs,
 } from '../src/recency-order.js';
+import { todoSectionSchema } from '../src/records/todo.js';
 
 describe('parseRecencyTimestampMs', () => {
   test('returns 0 for nullish, blank, non-finite, and invalid values', () => {
@@ -135,5 +136,44 @@ describe('sortByTimestampDesc', () => {
       'd',
     ]);
     expect(items).toEqual(snapshot);
+  });
+});
+
+describe('exhaustive TodoSection ordering contract', () => {
+  test('up_next uses queue order while every other section sorts recency DESC', () => {
+    const now = Date.parse('2026-12-28T10:00:00.000Z');
+    const hour = 3_600_000;
+    const sevenHoursAgo = now - 7 * hour;
+    const twoDaysAgo = now - 48 * hour;
+
+    for (const section of todoSectionSchema.options) {
+      const sample = [
+        {
+          id: `${section}-old`,
+          orderIndex: 1,
+          seqNum: 1,
+          lastRunAt: twoDaysAgo,
+          phaseAt: twoDaysAgo,
+        },
+        {
+          id: `${section}-new`,
+          orderIndex: 2,
+          seqNum: 2,
+          lastRunAt: sevenHoursAgo,
+          phaseAt: sevenHoursAgo,
+        },
+      ];
+      if (section === 'up_next') {
+        expect(sortTodosForQueue(sample).map((item) => item.id)).toEqual([
+          `${section}-old`,
+          `${section}-new`,
+        ]);
+      } else {
+        expect(sortTodosByRecencyDesc(sample).map((item) => item.id)).toEqual([
+          `${section}-new`,
+          `${section}-old`,
+        ]);
+      }
+    }
   });
 });

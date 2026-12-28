@@ -13,7 +13,7 @@ import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -60,14 +60,14 @@ function nextRightTabId(prefix: string): string {
   return `tab-${prefix}-${rightTabSeq}`;
 }
 
-function hydrateRightTabData(tab: RightTabId) {
+function hydrateRightTabData(tab: RightTabId, opts?: { revisit?: boolean }) {
   if (tab === "memory" && memories().length === 0) {
     void loadMemories();
   }
-  if (tab === "outputs") {
+  if (tab === "outputs" && (!opts?.revisit || artifactStatus() === "failed")) {
     void loadArtifactsForActiveView();
   }
-  if (tab === "computers" || tab === "browser") {
+  if ((tab === "computers" || tab === "browser") && (!opts?.revisit || computersFailed() || computers().length === 0)) {
     void loadComputers();
   }
 }
@@ -121,6 +121,7 @@ export function activateRightTab(tabId: string) {
   const hit = rightTabs().find((t) => t.id === tabId);
   if (!hit) return;
   if (rightOpen() && activeRightTabId() === tabId) return;
+  const alreadyVisited = visitedRightTabIds().has(tabId);
   batch(() => {
     rightOpen.set(true);
     activeRightTabId.set(tabId);
@@ -131,7 +132,7 @@ export function activateRightTab(tabId: string) {
     return;
   }
   if (hit.kind !== "output-preview" && hit.kind !== "app" && hit.kind !== "computer-live" && hit.kind !== "mobile-live" && hit.kind !== "new-tab") {
-    hydrateRightTabData(hit.kind);
+    hydrateRightTabData(hit.kind, { revisit: alreadyVisited });
   }
 }
 
