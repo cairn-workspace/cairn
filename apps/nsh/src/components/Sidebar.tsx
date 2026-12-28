@@ -597,7 +597,7 @@ function UpdateButton() {
   return (
     <If when={visible()}>
       <View style={motion.style}>
-        <NativeTooltip text={tooltipText()} placement="top" testID="tooltip-update">
+        <NativeTooltip text={tooltipText()} keys={phase() === "ready" ? SHORTCUTS.restartUpdate.keys : undefined} placement="top" testID="tooltip-update">
           <If when={phase() === "downloading"}>
             <NativePressButton
               testID="sidebar-update-downloading"

@@ -218,8 +218,15 @@ export function SheetButton(props: {
   );
 }
 
-function ConfirmKey(props: { onConfirm: () => void }) {
-  cleanup(keymap.bind({ "mod+enter": props.onConfirm }, { when: "always" }));
+export type SheetEnterMode = "ack" | "submit" | "multiline";
+
+function ConfirmKey(props: { mode?: SheetEnterMode; onConfirm: () => void }) {
+  const mode = props.mode ?? "multiline";
+  const bindings: Record<string, () => void> =
+    mode === "multiline"
+      ? { "mod+enter": props.onConfirm }
+      : { enter: props.onConfirm, "mod+enter": props.onConfirm };
+  cleanup(keymap.bind(bindings, { when: "always" }));
   return null;
 }
 
@@ -227,15 +234,18 @@ export function SheetFooter(props: {
   testID: string;
   leading?: JSX.Element;
   confirm?: string;
+  enterMode?: SheetEnterMode;
   busy?: boolean;
   disabled?: boolean;
   onConfirm?: () => void;
   onCancel?: () => void;
 }) {
+  const keys = () => ((props.enterMode ?? "multiline") === "multiline" ? ["⌘", "↵"] : ["↵"]);
   return (
     <View class="flex-row items-center justify-end gap-2 pt-5">
       <If when={props.confirm}>
         <ConfirmKey
+          mode={props.enterMode}
           onConfirm={() => {
             if (!props.disabled && !props.busy) props.onConfirm?.();
           }}
@@ -252,7 +262,7 @@ export function SheetFooter(props: {
           testID={`${props.testID}-confirm`}
           label={props.confirm ?? ""}
           primary
-          keys={["⌘", "↵"]}
+          keys={keys()}
           busy={props.busy}
           disabled={props.disabled && !props.busy}
           onPress={() => props.onConfirm?.()}
@@ -262,28 +272,19 @@ export function SheetFooter(props: {
   );
 }
 
-const SHEET_INSET = 20;
-const ACTIONS_HEIGHT = 30 + SHEET_INSET;
-
 function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
-  const content = signal(0);
-  const offset = signal(0);
-  const below = () => Math.max(0, content() - props.height - offset());
   return (
-    <View style={{ height: props.height, marginBottom: -SHEET_INSET }}>
-      <AppScroll
-        testID={`${props.testID}-list`}
-        class="flex-1"
-        style={{ maskImage: footMask(below(), ACTIONS_HEIGHT) }}
-        onScroll={(e) => offset.set(e.offset.y)}
-      >
-        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }} onLayout={(e) => content.set(e.bounds.size.height)}>
+    <View>
+      <View class="border-t-[0.5px] border-b-[0.5px] border-hairline" style={{ height: props.height }}>
+        <AppScroll testID={`${props.testID}-list`} class="flex-1" contentClass="gap-4 py-3 pr-1">
           {props.children}
-        </View>
-      </AppScroll>
-      <View class="absolute right-0 flex-row items-center gap-2" style={{ bottom: SHEET_INSET }}>
-        {props.actions}
+        </AppScroll>
       </View>
+      <If when={props.actions}>
+        <View testID={`${props.testID}-footer`} class="shrink-0 flex-row items-center justify-end gap-2 pt-4">
+          {props.actions}
+        </View>
+      </If>
     </View>
   );
 }
@@ -299,6 +300,7 @@ export function FormSheet(props: {
   glass?: boolean;
   closeOnBackdropPress?: boolean;
   confirm?: string;
+  enterMode?: SheetEnterMode;
   busy?: boolean;
   disabled?: boolean;
   error?: string | null;
@@ -348,6 +350,14 @@ export function FormSheet(props: {
           </If>
         </View>
       </If>
+      <If when={props.open && props.actions && props.enterMode && props.onConfirm}>
+        <ConfirmKey
+          mode={props.enterMode}
+          onConfirm={() => {
+            if (!props.disabled && !props.busy) props.onConfirm?.();
+          }}
+        />
+      </If>
       <If when={props.actions && !props.listHeight}>
         <View class="flex-row items-center justify-end gap-2 pt-5">{props.actions}</View>
       </If>
@@ -356,6 +366,7 @@ export function FormSheet(props: {
           testID={props.testID}
           leading={props.footer}
           confirm={props.confirm}
+          enterMode={props.enterMode}
           busy={props.busy}
           disabled={props.disabled}
           onConfirm={props.onConfirm}

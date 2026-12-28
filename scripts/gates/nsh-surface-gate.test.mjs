@@ -43,7 +43,7 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(
     tokens,
-    /const GLASS: ViewStyle = (?:isMac|hasGlass)\s*\? \{ glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS/,
+    /const GLASS: ViewStyle = (?:isMac|hasGlass)\s*\? \{ glassEffect: "regular", backdropFilter: BEHIND_GLASS/,
   );
   assert.match(shell, /<FloatingSurface[\s\S]*?preset="composer"/);
   assert.doesNotMatch(pane, /overPage/);
@@ -652,4 +652,14 @@ test('RightTabPill activates synchronously on press down without FILL.idle fade 
     false,
     'RightTabPill must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
   );
+});
+
+test('no glassEffect token in apps/nsh/src uses interactive wobble', () => {
+  const files = sources(join(APP, 'src'));
+  const offenders = files
+    .filter((path) =>
+      /glassEffect\s*:\s*["'][^"']*\binteractive\b/.test(readFileSync(path, 'utf8')),
+    )
+    .map((path) => relative(APP, path));
+  assert.deepEqual(offenders, []);
 });

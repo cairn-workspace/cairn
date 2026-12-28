@@ -211,6 +211,7 @@ export function ModelPickerControl(props: {
   offset?: number;
   popoverTestID?: string;
   triggerTestID?: string;
+  showQuota?: boolean;
   tooltipDisabled?: boolean;
   emptyLabel?: string;
   onSetupModel?: () => void;
@@ -521,12 +522,16 @@ export function ModelPickerControl(props: {
                       modelId={m().modelId}
                       label={m().label}
                       free={m().free}
-                      quotaText={modelQuotaBadgeText(
-                        m().provider,
-                        m().modelId,
-                        bootstrapData()?.machines ?? [],
-                        null,
-                      )}
+                      quotaText={
+                        props.showQuota
+                          ? modelQuotaBadgeText(
+                              m().provider,
+                              m().modelId,
+                              bootstrapData()?.machines ?? [],
+                              null,
+                            )
+                          : null
+                      }
                       checked={isCurrent(m().provider, m().modelId, m().label)}
                       onPress={() => choose(m())}
                       onStar={keepRows}

@@ -65,7 +65,7 @@ export const FLOATING_SHADOW = [
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 export const REMOVE_SHADOW = "0 0 0 0.5px #0000001a, 0 1px 3px #0000001f";
 export const VIEWER_CONTROL: { style: ViewStyle; class: string; plain: string } = hasGlass
-  ? { style: { glassEffect: "clear interactive", borderRadius: 999 }, class: "hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "" }
+  ? { style: { glassEffect: "clear", borderRadius: 999 }, class: "hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "" }
   : { style: { borderRadius: 999 }, class: "bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "bg-white/[0.12]" };
 export const SLIDER_THUMB: ViewStyle = { backgroundColor: "#ffffff", borderRadius: 999, boxShadow: "0 0 0 0.5px #0000001f, 0 1px 3px #00000033" };
 const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
@@ -128,7 +128,7 @@ export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sideba
 const BEHIND_GLASS = "blur(24px) saturate(1.8)";
 const GLASS_EDGE = "0 0 0 0.5px #00000026, 0 3px 12px -3px #0000001f";
 const GLASS: ViewStyle = hasGlass
-  ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
+  ? { glassEffect: "regular", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
 const PAGE_GLASS_TINT = { light: "#ffffff66", dark: "#1c1c1ed1" } as const;
@@ -164,7 +164,7 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   capsule: { ...GLASS, borderRadius: 999 },
   track: { borderRadius: 999 },
   thumb: hasGlass
-    ? { glassEffect: "clear interactive", borderRadius: 999 }
+    ? { glassEffect: "clear", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
 
