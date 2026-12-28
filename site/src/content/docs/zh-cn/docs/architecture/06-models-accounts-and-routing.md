@@ -79,6 +79,9 @@ flowchart LR
   - 使用原生 `Collapsible`（`reveal`）叠加遵循 `reduceMotion()` 的透明度动画，并将顶部间距放进折叠内容内部，收起时保持零额外纵向空隙。
   - 账号标题/复制按钮与额度/消耗元数据拆成两行并在窄窗下自动换行；耗尽账号改为独立圆角小卡，避免多行换行时出现多余左边框；可点击任务行显示 `chevron-right` 并与不可点击的 Coordinator 行保持百分比列严格对齐。
 
+
+  - **Antigravity 500K 换号交接三档压缩与原生续跑契约**（`handoff-compaction-policy.ts`，TLA 模型 `docs/tla/runtime/AccountSwitchHandoffCompaction.tla`）：以流里最后一条带 `context.tokens` 的 `usage` 记录估算当前上下文占用（不用历史峰值，缺窗口时回退 500K），自动 429 换号（`automatic-account-switch.ts`）与手动 `handoffOarSession` 共用唯一组装器（`assembleHandoffBrief` 与 `composeHandoffPromptWithOrigin`）。明确测到低于窗口一半（500K 下 `<250K`）走 `direct`：直接用确定性 Brief 续跑，零额外模型摘要调用；上下文 token 未知（尚无 `context.tokens` 记录）绝不默认当成小会话，在配置了摘要模型时走 `summary`；一半到 shadow 阈值之间（500K 下 `250K–340K`，复用 `SHADOW_COMPACTION_CONTEXT_RATIO`）走 `resume_then_idle_compact`：先用确定性 Brief 在健康新号上开跑，后续压缩交给健康新会话自身的 `compactionWindow`/shadow 机制，不在耗尽旧号预压，也不承诺 Antigravity 不支持的手动压缩；达到阈值（`>=340K`）走 `summary`：在服务端摘要模型通道（`ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer`）生成摘要，失败/空返回回退确定性 Brief，保留 20,000 字符上限与 `Original task request:` 目标段；窗口更大时按比例缩放。非 Antigravity runtime 保留原摘要策略。只有纯系统 Brief（没有拼接用户排队的 follow-up）才标记 `promptOrigin: SYSTEM_INPUT.quotaSwitched`，且只有 `(runtime, accountId)` 匹配的原生 `direct-resumed` 才由 adapter 替换成极短续跑指令，跨账号冷开一律保留完整 Brief。手动 handoff 仅在当前号仍为 `signed-in`、未暂停且不在 `limitedUntil` 内时沿用当前号，否则通过 `workerAccountOnRunner` 选健康兄弟号。摘要只跑在服务端摘要通道，绝不在已耗尽旧 Worker 账号上跑 turn。
+
 ## 单一真源契约
 
 | 关注点 | 权威模块 | 不变量 |
