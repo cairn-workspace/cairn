@@ -26,6 +26,7 @@ export function fetchPullRequestTexts({ repo, prNumber }) {
   const issue = `repos/${repo}/issues/${prNumber}`;
   const comments = gh(['--paginate', `${issue}/comments`, '--jq', '.[].body']);
   return {
+    title: gh([issue, '--jq', '.title // ""']).trim(),
     body: gh([issue, '--jq', '.body // ""']),
     comments: comments.length > 0 ? [comments] : [],
   };

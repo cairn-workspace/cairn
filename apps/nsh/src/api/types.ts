@@ -455,6 +455,7 @@ export interface CairnArtifact {
   fileName: string;
   attachmentId: string;
   seq: number;
+  createdAt?: number;
 }
 
 export type OarStreamRecordKind = StreamRecordKind;

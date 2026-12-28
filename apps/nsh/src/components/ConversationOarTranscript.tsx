@@ -38,7 +38,8 @@ import { OfflineOutboxList } from "./OfflineOutboxList";
 import { TaskAppCards } from "./TaskApp";
 import { TaskLimitNotice } from "./TaskLimitNotice";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
-import { TaskPages } from "./TaskPages";
+import { anchorTaskArtifacts } from "../lib/task-artifact-anchors";
+import { PageCard } from "./MessageAttachments";
 import { traceText } from "./WorkTrace";
 
 type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>[number];
@@ -75,6 +76,9 @@ export interface OarTranscriptProps {
 }
 
 export function OarTranscript(props: OarTranscriptProps) {
+  const anchoredArtifacts = computed(() =>
+    anchorTaskArtifacts(props.groupedOar(), props.artifacts(), props.taskReplies()),
+  );
   const selectionHandlers = createSelectionHandlers(
     () => props.selectionSource,
     props.onQuoteSelection,
@@ -165,6 +169,13 @@ export function OarTranscript(props: OarTranscriptProps) {
                       coordinatorOrigin={props.taskOrigin()}
                     />
                     <TaskFirstRequestMeta show={() => group().isFirstUser} branch={props.checkoutBranch} />
+                    <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
+                      <View class="w-full gap-2 pr-6">
+                        <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
+                          {(page) => <PageCard part={page()} drawn />}
+                        </Each>
+                      </View>
+                    </If>
                   </View>
                 );
               }}
@@ -185,7 +196,13 @@ export function OarTranscript(props: OarTranscriptProps) {
             onRetry={(id) => void retryOfflineMessage(id)}
             onWithdraw={withdrawOfflineMessage}
           />
-          <TaskPages items={props.artifacts()} replies={props.taskReplies} />
+          <If when={anchoredArtifacts().unanchored.length > 0}>
+            <View class="w-full gap-2 pr-6">
+              <Each of={anchoredArtifacts().unanchored} key={(page) => page.key}>
+                {(page) => <PageCard part={page()} drawn />}
+              </Each>
+            </View>
+          </If>
           <If when={props.todo()?.app && !props.helperShown()}>
             <TaskAppCards todoIds={[props.todo()!.id]} />
           </If>
@@ -237,6 +254,7 @@ export function ConversationOarTranscript(props: ConversationOarTranscriptProps)
         offlineWorkerMessages={props.offlineWorkerMessages}
         artifacts={artifacts}
         taskReplies={props.taskReplies}
+        drawnPages={props.drawnPages}
         taskAccount={props.taskAccount}
         taskRequest={props.taskRequest}
         recordsLoading={oarLoading}

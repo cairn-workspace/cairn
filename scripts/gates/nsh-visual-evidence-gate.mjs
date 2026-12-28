@@ -9,11 +9,24 @@ const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
 const UI_PATH_RE =
   /^apps\/nsh\/(?:src\/(?:components|ui|mobile|store|hooks)\/.+|src\/App\.tsx|App\.tsx)$/;
+const INTERACTIVE_UI_PATH_RE =
+  /^apps\/nsh\/(?:src\/(?:components|ui|mobile)\/.+|src\/App\.tsx|App\.tsx)$/;
+const NON_INTERACTIVE_PR_TITLE_RE = /^(?:chore|docs|refactor|test)(?:\([^)]*\))?!?:/i;
 const TEST_FILE_RE = /\.(?:test|spec)\.[^/]+$/i;
 const EVIDENCE_URL_RE =
-  /https?:\/\/[^\s)>"'\]]*(?:(?:cairn-evidence|user-attachments\/assets)[^\s)>"'\]]*|\.(?:png|jpe?g|webp|mp4|webm)(?:[?#][^\s)>"'\]]*)?(?=$|[\s)>"'\]]))/gi;
+  /https?:\/\/[^\s)>"'\]]*(?:(?:cairn-evidence|user-attachments\/assets)[^\s)>"'\]]*|\.(?:png|jpe?g|webp|mp4|webm|mov)(?:[?#][^\s)>"'\]]*)?(?=$|[\s)>"'\]]))/gi;
+const VIDEO_URL_RE =
+  /https?:\/\/[^\s)>"'\]]+\.(?:mp4|webm|mov)(?:[?#][^\s)>"'\]]*)?(?=$|[\s)>"'\]])/gi;
+const VIDEO_TAG_SRC_RE = /<video\b[^>]*\bsrc\s*=\s*["'](https?:\/\/[^"'\s>]+)["']/gi;
 const VERIFICATION_MARKER_RE = /\[(?:nsh-screenshot-verified|video-self-verified)\]/i;
+const VIDEO_VERIFICATION_MARKER_RE = /\[video-self-verified\]/i;
 const NO_VISUAL_CHANGE_RE = /\[no-visual-change:\s*([^\]]*?)\s*\]/i;
+const STATIC_UI_ONLY_RE = /\[static-ui-only:\s*([^\]]*?)\s*\]/i;
+const DOC_POINTERS = 'docs/ops/verification-3-layer.md, apps/nsh/AGENTS.md';
+const VIDEO_REMEDIATION =
+  'Remediation: record macOS desktop video via `$HOME/cairn-qa/macmini-nsh-record.sh <PR> <test-relpath>` or iOS Simulator video via `$HOME/cairn-qa/ios-nsh-record.sh <PR> <test-relpath>`, attach the `.mp4`/`.webm`/`.mov` (or `<video src=...>`) URL plus `[video-self-verified]`, or add `[static-ui-only: <reason>]` (with screenshot + `[nsh-screenshot-verified]`) / `[no-visual-change: <reason>]`.';
+const VISUAL_REMEDIATION =
+  'Remediation: capture screenshots via `$HOME/cairn-qa/macmini-nsh-screenshot.sh <PR> <test-relpath>` or `$HOME/cairn-qa/ios-nsh-screenshot.sh <PR> <test-relpath>`, attach the evidence URL plus `[nsh-screenshot-verified]` (or `[video-self-verified]`), or document `[no-visual-change: <reason>]`.';
 
 function runGit(rootDir, args) {
   return execFileSync('git', args, {
@@ -32,8 +45,26 @@ export function isNshUiPath(filePath) {
   return UI_PATH_RE.test(normalized);
 }
 
+export function isInteractiveNshUiPath(filePath) {
+  const normalized = filePath.replaceAll('\\', '/').replace(/^\.\//, '');
+  if (TEST_FILE_RE.test(normalized)) {
+    return false;
+  }
+  return INTERACTIVE_UI_PATH_RE.test(normalized);
+}
+
+export function isNonInteractivePrTitle(prTitle = '') {
+  return typeof prTitle === 'string' && NON_INTERACTIVE_PR_TITLE_RE.test(prTitle.trim());
+}
+
 export function listChangedUiFiles(changedFiles = []) {
   return changedFiles.filter((filePath) => typeof filePath === 'string' && isNshUiPath(filePath));
+}
+
+export function listChangedInteractiveUiFiles(changedFiles = []) {
+  return changedFiles.filter(
+    (filePath) => typeof filePath === 'string' && isInteractiveNshUiPath(filePath),
+  );
 }
 
 export function findEvidenceUrls(texts = []) {
@@ -46,14 +77,47 @@ export function findEvidenceUrls(texts = []) {
   return found;
 }
 
+export function findVideoUrls(texts = []) {
+  const found = new Set();
+  for (const text of texts) {
+    if (typeof text !== 'string' || text.length === 0) continue;
+    const directMatches = text.match(VIDEO_URL_RE);
+    if (directMatches) {
+      for (const match of directMatches) found.add(match);
+    }
+    VIDEO_TAG_SRC_RE.lastIndex = 0;
+    let tagMatch = VIDEO_TAG_SRC_RE.exec(text);
+    while (tagMatch !== null) {
+      found.add(tagMatch[1]);
+      tagMatch = VIDEO_TAG_SRC_RE.exec(text);
+    }
+  }
+  return [...found];
+}
+
 export function hasVerificationMarker(texts = []) {
   return texts.some((text) => typeof text === 'string' && VERIFICATION_MARKER_RE.test(text));
+}
+
+export function hasVideoVerificationMarker(texts = []) {
+  return texts.some((text) => typeof text === 'string' && VIDEO_VERIFICATION_MARKER_RE.test(text));
 }
 
 export function findNoVisualChangeReason(texts = []) {
   for (const text of texts) {
     if (typeof text !== 'string' || text.length === 0) continue;
     const match = NO_VISUAL_CHANGE_RE.exec(text);
+    if (match && match[1].trim().length > 0) {
+      return match[1].trim();
+    }
+  }
+  return null;
+}
+
+export function findStaticUiOnlyReason(texts = []) {
+  for (const text of texts) {
+    if (typeof text !== 'string' || text.length === 0) continue;
+    const match = STATIC_UI_ONLY_RE.exec(text);
     if (match && match[1].trim().length > 0) {
       return match[1].trim();
     }
@@ -87,6 +151,7 @@ export function parseCommentsContent(raw) {
 
 export function evaluateVisualEvidence({
   changedFiles = [],
+  prTitle = '',
   prBody = '',
   prComments = [],
   eventName = '',
@@ -116,12 +181,49 @@ export function evaluateVisualEvidence({
     };
   }
 
+  const interactiveUiFiles = listChangedInteractiveUiFiles(changedFiles);
+  const staticUiOnlyReason = findStaticUiOnlyReason(texts);
+  const requiresInteractiveVideo =
+    interactiveUiFiles.length > 0 && !isNonInteractivePrTitle(prTitle) && !staticUiOnlyReason;
+
+  if (requiresInteractiveVideo) {
+    const videoUrls = findVideoUrls(texts);
+    const hasVideoMarker = hasVideoVerificationMarker(texts);
+    const missing = [];
+    if (videoUrls.length === 0) {
+      missing.push('a real runtime video URL (.mp4/.webm/.mov or <video src=...>)');
+    }
+    if (!hasVideoMarker) {
+      missing.push('[video-self-verified]');
+    }
+    if (missing.length === 0) {
+      return {
+        ok: true,
+        skipped: false,
+        uiFiles,
+        interactiveUiFiles,
+        videoUrls,
+        hasVideoMarker: true,
+        reason: 'interactive UI video URL and [video-self-verified] marker found',
+      };
+    }
+    return {
+      ok: false,
+      skipped: false,
+      uiFiles,
+      interactiveUiFiles,
+      videoUrls,
+      hasVideoMarker,
+      reason: `interactive apps/nsh UI files changed (${interactiveUiFiles.join(', ')}), missing ${missing.join(' and ')}. Docs: ${DOC_POINTERS}. ${VIDEO_REMEDIATION}`,
+    };
+  }
+
   const evidenceUrls = findEvidenceUrls(texts);
   const hasMarker = hasVerificationMarker(texts);
   const missing = [];
   if (evidenceUrls.length === 0) {
     missing.push(
-      'at least one visual evidence URL (cairn-evidence, user-attachments/assets, or .png/.jpg/.webp/.mp4/.webm)',
+      'at least one visual evidence URL (cairn-evidence, user-attachments/assets, or .png/.jpg/.webp/.mp4/.webm/.mov)',
     );
   }
   if (!hasMarker) {
@@ -135,7 +237,10 @@ export function evaluateVisualEvidence({
       uiFiles,
       evidenceUrls,
       hasMarker: true,
-      reason: 'visual evidence URL and verification marker found',
+      staticUiOnlyReason,
+      reason: staticUiOnlyReason
+        ? `visual evidence URL and verification marker found (static-ui-only: ${staticUiOnlyReason})`
+        : 'visual evidence URL and verification marker found',
     };
   }
 
@@ -145,7 +250,7 @@ export function evaluateVisualEvidence({
     uiFiles,
     evidenceUrls,
     hasMarker,
-    reason: `apps/nsh UI files changed (${uiFiles.join(', ')}), missing ${missing.join(' and ')}. Add screenshot/video evidence plus marker, or document [no-visual-change: <reason>].`,
+    reason: `apps/nsh UI files changed (${uiFiles.join(', ')}), missing ${missing.join(' and ')}. Docs: ${DOC_POINTERS}. ${VISUAL_REMEDIATION}`,
   };
 }
 
@@ -165,6 +270,7 @@ export function parseArgs(argv, env = process.env) {
   let baseRef = prepushBase.length > 0 && !ZERO_SHA_RE.test(prepushBase) ? prepushBase : null;
   let eventName = (env.GITHUB_EVENT_NAME ?? '').trim();
   let isDraft = (env.PR_DRAFT ?? '').trim().toLowerCase() === 'true';
+  let prTitle = (env.PR_TITLE ?? '').trim();
   let prBody = env.PR_BODY ?? '';
   let prBodyFile = null;
   let prCommentsFile = null;
@@ -181,6 +287,8 @@ export function parseArgs(argv, env = process.env) {
       eventName = (argv[++i] ?? '').trim();
     } else if (arg === '--draft') {
       isDraft = true;
+    } else if (arg === '--pr-title') {
+      prTitle = (argv[++i] ?? '').trim();
     } else if (arg === '--pr-body') {
       prBody = argv[++i] ?? '';
     } else if (arg === '--pr-body-file') {
@@ -201,6 +309,7 @@ export function parseArgs(argv, env = process.env) {
     baseRef,
     eventName,
     isDraft,
+    prTitle,
     prBody,
     prBodyFile,
     prCommentsFile,
@@ -214,6 +323,7 @@ export function runNshVisualEvidenceGate({
   baseRef = null,
   eventName = '',
   isDraft = false,
+  prTitle = '',
   prBody = '',
   prBodyFile = null,
   prCommentsFile = null,
@@ -251,6 +361,7 @@ export function runNshVisualEvidenceGate({
     return { code: 0, ok: true, uiFiles: [] };
   }
 
+  let titleText = prTitle;
   let bodyText = prBodyFile ? readFileSync(prBodyFile, 'utf8') : prBody;
   let prComments = [];
   let commentsFetchError = null;
@@ -259,6 +370,9 @@ export function runNshVisualEvidenceGate({
   } else if (repo && prNumber) {
     try {
       const texts = fetchTexts({ repo, prNumber });
+      if (typeof texts.title === 'string' && texts.title.length > 0) {
+        titleText = texts.title;
+      }
       bodyText = texts.body;
       prComments = texts.comments;
     } catch (err) {
@@ -268,6 +382,7 @@ export function runNshVisualEvidenceGate({
 
   const result = evaluateVisualEvidence({
     changedFiles,
+    prTitle: titleText,
     prBody: bodyText,
     prComments,
     eventName,
