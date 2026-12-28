@@ -1,7 +1,6 @@
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { setLocale } from "./src/i18n";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { open } from "./test/open-app";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -23,12 +22,11 @@ const ZH_NOTES = [
 
 test("zh-CN changelog sheet shows compact loading state and transitions directly to Chinese notes without flashing English", async () => {
   setLocale("zh-CN");
-  const app = await open("./App.tsx", {
+  const app = await open("./test/updated-notice-entry.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
     storage: {
-      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
       [STORAGE_KEYS.APP_VERSION]: "0.1.9",
       [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
         version: "0.2.0",
@@ -36,22 +34,9 @@ test("zh-CN changelog sheet shows compact loading state and transitions directly
       }),
     },
     network: {
-      "GET *api/bootstrap": {
-        status: 200,
-        body: {
-          teamId: "team-demo",
-          user: { id: "u1", name: "Alex Chen" },
-          projects: [],
-          todos: [],
-          machines: [],
-          chiefThreads: [{ id: "chief-1", projectId: null }],
-          coordinatorChief: { threadId: "chief-1" },
-        },
-      },
-      "GET *conversations/chief-1/messages*": { status: 200, body: { messages: [] } },
       "GET *latest.json": {
         status: 200,
-        delay: 2200,
+        delay: 2500,
         body: {
           version: "0.2.0",
           notes: EN_NOTES,
