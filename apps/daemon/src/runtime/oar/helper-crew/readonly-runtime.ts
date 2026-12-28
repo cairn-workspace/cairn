@@ -9,6 +9,7 @@ import type { HarnessRuntime } from '@cairn/shared';
 import { type HelperMcpMountConfig, startHelperMcpBridge } from './mcp-mount.js';
 import {
   type CallHelperInput,
+  DEFAULT_HELPER_WORKSPACE_MODE,
   type HelperSpawnOptions,
   type HelperWorkspaceMode,
   SHARED_READONLY_ENV_KEY,
@@ -53,7 +54,7 @@ export function wrapRuntimesForReadOnlyHelpers(
             helperMcp !== undefined && helperDepth === 1
               ? await startHelperMcpBridge({
                   runtime: id as HarnessRuntime,
-                  workspaceMode: isSharedReadOnly ? 'shared' : 'worktree',
+                  workspaceMode: isSharedReadOnly ? 'shared' : DEFAULT_HELPER_WORKSPACE_MODE,
                   tools: helperMcp.getTools(),
                   directory: helperMcp.directory,
                   runnerCommand: helperMcp.runnerCommand,
