@@ -187,27 +187,6 @@
       "askWorkerQuestion",
       "recordThreadReportLine"
     ],
-    "apps/server/src/services/providers/model-fallback.ts": ["effectiveModel"],
-    "apps/server/src/services/providers/model-pick.ts": ["stoppedBuildModel"],
-    "apps/server/src/services/providers/providers.ts": [
-      "listAcpSources",
-      "listAntigravitySources",
-      "listCatalogOarHarnessSources",
-      "listClaudeCodeSources",
-      "listDevinSources",
-      "listProviders",
-      "markProviderModelTextOnly",
-      "providerPresets",
-      "readProviderOrder",
-      "taskModelCandidates",
-      "toProviderRecord"
-    ],
-    "apps/server/src/services/providers/quota-wait.ts": [
-      "applyQuotaWaitStep",
-      "parkedStepCondition",
-      "publishStepRow"
-    ],
-    "apps/server/src/services/providers/top-models.ts": ["isTopModelMember"],
     "apps/server/src/services/tasks/active-records.ts": ["activeProjectRows"],
     "apps/server/src/services/tasks/build-delivery.ts": ["buildRunsSession", "restoreFailedReview"],
     "apps/server/src/services/tasks/build-lookups.ts": [

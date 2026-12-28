@@ -8,7 +8,7 @@ import {
   SYSTEM_INPUT,
   type UserRecord,
 } from '@cairn/shared';
-import { and, eq, isNull, like, sql } from 'drizzle-orm';
+import { and, eq, isNull, like } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   build,
@@ -96,7 +96,7 @@ interface OarQuotaControl {
   updatedAt: number;
 }
 
-export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): QuotaWait {
+function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): QuotaWait {
   return {
     kind: row.kind,
     providerId: row.providerId,
@@ -107,10 +107,6 @@ export function toQuotaWait(row: QuotaWaitRow, modelId: string | null = null): Q
     userResumeAt: row.userResumeAt ?? null,
   };
 }
-
-// The legacy worker-step table is retired; OAR sessions are controlled through
-// `applyOarQuotaWait` below. This export remains only so legacy callers fail closed.
-export function publishStepRow(_deps: Pick<QuotaWaitDeps, 'db' | 'convHub'>, _row: unknown): void {}
 
 export interface QuotaWaitApplied {
   firstAttempt: boolean;
@@ -480,25 +476,6 @@ export function applyOarQuotaWait(
   return { firstAttempt: attempts === 1 };
 }
 
-export function applyQuotaWaitStep(
-  deps: QuotaWaitDeps,
-  stepRow: unknown,
-  block: QuotaBlock,
-): QuotaWaitApplied | null {
-  if (typeof stepRow !== 'object' || stepRow === null) return null;
-  const candidate = stepRow as { sessionId?: unknown; id?: unknown; teamId?: unknown };
-  const sessionId =
-    typeof candidate.sessionId === 'string'
-      ? candidate.sessionId
-      : typeof candidate.id === 'string'
-        ? candidate.id
-        : null;
-  if (sessionId === null) return null;
-  const row = sessionRow(deps, sessionId);
-  if (row === undefined) return null;
-  return applyOarQuotaWait(deps, { sessionId, teamId: row.teamId, block });
-}
-
 export function quotaWaitForSession(
   deps: Pick<QuotaWaitDeps, 'db'>,
   sessionId: string,
@@ -835,9 +812,6 @@ export async function sweepQuotaWaitSteps(
   }
   return released;
 }
-
-// Legacy SQL consumers keep a false condition; OAR quota state is queried by session id.
-export const parkedStepCondition = sql`1 = 0`;
 
 export async function releaseParkedSteps(
   deps: QuotaWaitDeps,
