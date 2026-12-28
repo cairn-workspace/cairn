@@ -379,6 +379,8 @@ export function locatePackagedAppRoot(extractDir) {
 
 export function findUpdaterConfigPath(installDir) {
   const candidates = [
+    path.join(installDir, 'nsh', 'assets', 'nsh-updater.json'),
+    path.join(installDir, 'assets', 'nsh-updater.json'),
     path.join(installDir, 'nsh', 'nsh-updater.json'),
     path.join(installDir, 'nsh-updater.json'),
   ];
@@ -799,6 +801,8 @@ export function readManifestVersion(manifestDir) {
 // copy of nsh.json inside workDir (never mutating repo source files).
 export function detectCandidateVersion({ candidateZip, candidateAppRoot }) {
   const candidateFiles = [
+    path.join(candidateAppRoot, 'nsh', 'assets', 'nsh-updater.json'),
+    path.join(candidateAppRoot, 'assets', 'nsh-updater.json'),
     path.join(candidateAppRoot, 'nsh', 'nsh.json'),
     path.join(candidateAppRoot, 'nsh', 'app.json'),
     path.join(candidateAppRoot, 'nsh', 'nsh-updater.json'),

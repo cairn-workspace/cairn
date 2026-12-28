@@ -253,6 +253,16 @@ test('locatePackagedAppRoot and findUpdaterConfigPath find nested layout and rep
   writeAppFixture(appRoot, 'old');
   assert.equal(locatePackagedAppRoot(path.join(dir, 'nested')), appRoot);
   assert.equal(findUpdaterConfigPath(appRoot), path.join(appRoot, 'nsh', 'nsh-updater.json'));
+  mkdirSync(path.join(appRoot, 'nsh', 'assets'), { recursive: true });
+  writeFileSync(
+    path.join(appRoot, 'nsh', 'assets', 'nsh-updater.json'),
+    '{"version":"0.1.9803","url":"https://example.invalid"}',
+  );
+  assert.equal(
+    findUpdaterConfigPath(appRoot),
+    path.join(appRoot, 'nsh', 'assets', 'nsh-updater.json'),
+    'shipped NSH layout nsh/assets/nsh-updater.json takes precedence',
+  );
   assert.throws(() => findUpdaterConfigPath(dir), /nsh-updater\.json not found/);
   assert.throws(
     () => locatePackagedAppRoot(path.join(dir, 'empty-nowhere')),
