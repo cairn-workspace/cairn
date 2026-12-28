@@ -102,9 +102,9 @@ test("ModelsSection renders compact icon refresh button with zero layout shift a
     "POST *machines/m1/accounts/antigravity/ag-unchecked/quota/refresh": () => {
       attempt += 1;
       if (attempt === 1) {
-        return { status: 200, delay: 300, body: { ok: false, retainedCache: false, errorCode: "timeout" } };
+        return { status: 200, delay: 1200, body: { ok: false, retainedCache: false, errorCode: "timeout" } };
       }
-      return { status: 200, delay: 300, body: { ok: true, retainedCache: false, usage: FRESH_USAGE } };
+      return { status: 200, delay: 400, body: { ok: true, retainedCache: false, usage: FRESH_USAGE } };
     },
   });
   await app.keyboard.press("mod+,");
