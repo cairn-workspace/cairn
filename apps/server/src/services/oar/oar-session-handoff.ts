@@ -63,7 +63,7 @@ export const oarHandoffRequestSchema = z.object({
 });
 export type OarHandoffRequest = z.infer<typeof oarHandoffRequestSchema>;
 
-export const oarHandoffSummaryKindSchema = z.enum(['compaction_model', 'deterministic']);
+export const oarHandoffSummaryKindSchema = z.enum(['native', 'deterministic']);
 export type OarHandoffSummaryKind = z.infer<typeof oarHandoffSummaryKindSchema>;
 
 export const oarHandoffResponseSchema = z.object({
@@ -86,6 +86,7 @@ export interface OarHandoffSummarizerInput {
   diffStat: string;
   /** The rate-limit error line that parked the session. */
   rateLimitLine: string;
+  targetAccountId?: string | undefined;
 }
 
 /**
@@ -562,7 +563,7 @@ export async function buildWorkerHandoffContinuationBrief(
           : String(redactSecrets(summarized).value).trim().slice(0, HANDOFF_BRIEF_MAX_CHARS);
       if (cleaned !== null && cleaned !== '') {
         brief = cleaned;
-        summaryKind = 'compaction_model';
+        summaryKind = 'native';
       }
     } catch (error) {
       deps.logger?.warn(
@@ -642,6 +643,7 @@ export async function handoffOarSession(
     tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
     diffStat: facts.diffStat,
     rateLimitLine: facts.rateLimitLine,
+    ...(targetAccountId !== undefined ? { targetAccountId } : {}),
   };
   let summaryKind: OarHandoffSummaryKind = 'deterministic';
   let brief: string | null = null;
@@ -671,7 +673,7 @@ export async function handoffOarSession(
         } else {
           brief = cleaned;
         }
-        summaryKind = 'compaction_model';
+        summaryKind = 'native';
       }
     } catch (error) {
       deps.logger?.warn(

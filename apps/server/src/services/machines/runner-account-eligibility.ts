@@ -2,9 +2,11 @@ import {
   type AccountRoutingMode,
   type AccountVendor,
   activeQuotaHoldUntil,
+  DEFAULT_ACCOUNT_ROUTING_MODE,
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineVendorAccounts,
+  normalizeAccountRoutingMode,
   quotaGroupOfModel,
   quotaWindowMetersModel,
 } from '@cairn/shared';
@@ -12,8 +14,7 @@ import { isAccountModelIneligible } from './account-model-ineligibility.js';
 import {
   type AccountRoutingRole,
   hasHeadroomForRole,
-  resolveRoutingQuotaGroup,
-  selectSwrrAccount,
+  selectBalancedAccount,
 } from './account-pool-routing.js';
 
 export interface AccountQuotaScope {
@@ -150,6 +151,7 @@ function pickFromTier(
     readonly activeAccountId: string | null;
     readonly selectionMode: AccountRoutingMode;
     readonly role: AccountRoutingRole;
+    readonly now: number;
     readonly machineId: string;
     readonly scope?: AccountQuotaScope | undefined;
     readonly inFlightByAccountId?: ReadonlyMap<string, number> | undefined;
@@ -157,13 +159,21 @@ function pickFromTier(
   },
 ): MachineAccountEntry | null {
   if (tier.length === 0) return null;
-  if (options.selectionMode === 'weight' && options.scope !== undefined) {
-    return selectSwrrAccount(tier, {
-      machineId: options.machineId,
-      vendor: options.scope.vendor,
-      quotaGroup: resolveRoutingQuotaGroup(options.scope.vendor, options.scope.model),
+  if (options.selectionMode === 'balanced') {
+    return selectBalancedAccount(tier, {
+      now: options.now,
+      scope: options.scope,
       inFlightByAccountId: options.inFlightByAccountId,
+      activeAccountId: options.activeAccountId,
+      preferActive: options.preferActive,
     });
+  }
+  if (options.selectionMode === 'manual') {
+    if (options.activeAccountId !== null) {
+      const active = tier.find((entry) => entry.id === options.activeAccountId);
+      if (active !== undefined) return active;
+    }
+    return tier[0] ?? null;
   }
   if (
     options.role === 'worker' &&
@@ -200,8 +210,9 @@ export function chooseRunnerVendorAccount(
   if (vendorAccounts === undefined || list === undefined || list.length === 0) return null;
   const usable = options.isUsable ?? isRunnerVendorAccountUsable;
   const role: AccountRoutingRole = options.role ?? 'worker';
-  const selectionMode: AccountRoutingMode =
-    options.selectionMode ?? vendorAccounts.routingMode ?? 'order';
+  const selectionMode: AccountRoutingMode = normalizeAccountRoutingMode(
+    options.selectionMode ?? vendorAccounts.routingMode ?? DEFAULT_ACCOUNT_ROUTING_MODE,
+  );
   const machineId = options.machineId ?? 'default';
   const excluded = options.excludeAccountIds;
 
@@ -265,6 +276,7 @@ export function chooseRunnerVendorAccount(
   return pickFromTier(chosenTier, {
     activeAccountId: vendorAccounts.activeAccountId,
     selectionMode,
+    now: options.now,
     role,
     machineId,
     scope: options.scope,
@@ -283,8 +295,9 @@ export function resolveNextRunnerVendorAccount(
   const list = vendorAccounts?.accounts;
   if (vendorAccounts === undefined || list === undefined || list.length === 0) return null;
   const role: AccountRoutingRole = options?.role ?? 'worker';
-  const selectionMode: AccountRoutingMode =
-    options?.selectionMode ?? vendorAccounts.routingMode ?? 'order';
+  const selectionMode: AccountRoutingMode = normalizeAccountRoutingMode(
+    options?.selectionMode ?? vendorAccounts.routingMode ?? DEFAULT_ACCOUNT_ROUTING_MODE,
+  );
   const machineId = options?.machineId ?? 'default';
   const excluded = options?.excludeAccountIds;
 
@@ -318,6 +331,7 @@ export function resolveNextRunnerVendorAccount(
   return pickFromTier(tier, {
     activeAccountId: null,
     selectionMode,
+    now,
     role,
     machineId,
     scope,
