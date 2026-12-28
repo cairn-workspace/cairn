@@ -34,7 +34,7 @@ import {
   loadOrCreateVapidKeys,
   sendPushToUser,
 } from '../src/services/notifications/push.js';
-import { finishTodoDone } from '../src/services/tasks/builds.js';
+import { finishTodoDone } from '../src/services/tasks/build-rows.js';
 import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
