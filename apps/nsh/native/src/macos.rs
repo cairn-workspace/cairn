@@ -350,6 +350,9 @@ define_class!(
                 && let Some(sheet) = self.window()
                 && let Some(parent) = self.ivars().parent.borrow_mut().take()
             {
+                if !sheet.isVisible() {
+                    return;
+                }
                 fade_away(&outermost(self), &sheet, &parent);
             }
         }
