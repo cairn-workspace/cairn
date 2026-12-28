@@ -6,7 +6,7 @@ import type { CairnTodo } from "../api/types";
 import { taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { liveStep } from "../store/app-store";
 import { EntityHover } from "../ui/entity-hover";
-import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { ExecutionMark, hasExecutionMark, Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { CARD_ROW } from "../ui/notice-card";
 import { signOf, StateSign } from "../ui/state-sign";
@@ -34,6 +34,12 @@ function splitCommandDetail(text: string): { lead: string; cmd: string } | null 
   return null;
 }
 
+function taskAgentTestId(execution: CairnTodo["execution"]): string {
+  const runtime = execution?.runtime ?? "";
+  const provider = execution?.provider ?? "";
+  return `task-agent-${runtime === "acp" && provider ? provider.replace(/[^a-zA-Z0-9_-]/g, "-") : runtime}`;
+}
+
 function TaskRow(props: { todo: CairnTodo }) {
   const t = () => props.todo;
   const sign = () => signOf(t());
@@ -52,12 +58,12 @@ function TaskRow(props: { todo: CairnTodo }) {
           class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${HOVER_FADE} hover:bg-foreground/[0.085]`}
         >
           <View class="h-[19px] shrink-0 justify-center">
-            <If when={hasEngineMark(t().execution?.runtime)}>
-              <View testID={`task-agent-${t().execution?.runtime}`}>
-                <EngineMark runtime={t().execution?.runtime} size={15} />
+            <If when={hasExecutionMark(t().execution)}>
+              <View testID={taskAgentTestId(t().execution)}>
+                <ExecutionMark execution={t().execution} size={15} />
               </View>
             </If>
-            <If when={!hasEngineMark(t().execution?.runtime)}>
+            <If when={!hasExecutionMark(t().execution)}>
               <Icon name="message" size={15} tone="muted" />
             </If>
           </View>

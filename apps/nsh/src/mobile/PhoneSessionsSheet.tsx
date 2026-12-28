@@ -16,7 +16,7 @@ import {
   sessionsSheetOpen,
   updateProjectGitSettings,
 } from "../store/app-store";
-import { EngineMark, hasEngineMark, Icon, MachineMark, SourceMark } from "../ui/icons";
+import { ExecutionMark, hasExecutionMark, Icon, MachineMark, SourceMark } from "../ui/icons";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { Spinner } from "../ui/loading";
 import { PhoneSheet } from "../ui/phone-sheet";
@@ -325,7 +325,7 @@ export function PhoneSessionsSheet() {
                   {(todo, idx) => (
                     <SessionRow
                       testID={`phone-session-active-${todo().id}`}
-                      icon={hasEngineMark(todo().execution?.runtime) ? <EngineMark runtime={todo().execution?.runtime} size={18} /> : <MachineMark machine={machineById(todo().execution?.machineId)} size={18} />}
+                      icon={hasExecutionMark(todo().execution) ? <ExecutionMark execution={todo().execution} size={18} /> : <MachineMark machine={machineById(todo().execution?.machineId)} size={18} />}
                       title={withLatinSpaces(todo().title)}
                       subtitle={withLatinSpaces(sessionSubtitle(todo()))}
                       divider={idx() > 0}
@@ -345,7 +345,7 @@ export function PhoneSessionsSheet() {
                   {(todo, idx) => (
                     <SessionRow
                       testID={`phone-session-recent-${todo().id}`}
-                      icon={hasEngineMark(todo().execution?.runtime) ? <EngineMark runtime={todo().execution?.runtime} size={18} /> : todo().execution?.provider ? <SourceMark provider={todo().execution?.provider} size={18} /> : <MachineMark machine={machineById(todo().execution?.machineId)} size={18} />}
+                      icon={hasExecutionMark(todo().execution) ? <ExecutionMark execution={todo().execution} size={18} /> : todo().execution?.provider ? <SourceMark provider={todo().execution?.provider} size={18} /> : <MachineMark machine={machineById(todo().execution?.machineId)} size={18} />}
                       title={withLatinSpaces(todo().title)}
                       subtitle={withLatinSpaces(sessionSubtitle(todo()))}
                       divider={idx() > 0}

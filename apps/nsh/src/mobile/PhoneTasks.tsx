@@ -9,7 +9,7 @@ import { footRoom } from "../lib/phone";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData, openPhoneDrawer, searchOpen, selectView, tasksBySection } from "../store/app-store";
 import { GlassFill } from "../ui/glass-fill";
-import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { ExecutionMark, hasExecutionMark, Icon } from "../ui/icons";
 import { TaskSkeletonRows } from "../ui/loading";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
 import { StateSign } from "../ui/state-sign";
@@ -159,7 +159,7 @@ export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }
                     <View style={index() > 0 ? { borderTopWidth: 0.5, borderTopColor: dark() ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)" } : undefined}>
                       <PhoneListRow
                         testID={`worker-row-${task().id}`}
-                        icon={hasEngineMark(task().execution?.runtime) ? <EngineMark runtime={task().execution?.runtime} size={20} /> : <StatusDot tone={taskTone(task())} size={8} />}
+                        icon={hasExecutionMark(task().execution) ? <ExecutionMark execution={task().execution} size={20} /> : <StatusDot tone={taskTone(task())} size={8} />}
                         title={withLatinSpaces(task().title)}
                         detail={withLatinSpaces(rowDetail(task(), projectName(task().projectId)))}
                         trailing={<StateSign state={signOf(task()).state} tone={signOf(task()).tone} />}

@@ -12,7 +12,7 @@ import deviceMacbookAirIcon from "../../assets/device-macbook-air.svg";
 import deviceMacbookProIcon from "../../assets/device-macbook-pro.svg";
 import doubaoMark from "../../assets/doubao.png";
 import type { ToastTone } from "../lib/toast";
-import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
+import { type BrandRef, engineBrand, executionBrand, type ExecutionIdentity, modelBrand, sourceBrand } from "../lib/brand-identity";
 import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbolTemplates } from "../lib/system-icons";
 import { BRAND_MARK_URIS } from "./brand-marks";
 import { BRAND_REGISTRY } from "./brand-registry";
@@ -648,4 +648,12 @@ export function SourceMark(props: { provider?: string | null; runtime?: string |
 
 export function hasEngineMark(runtime?: string | null): boolean {
   return brandUri(engineBrand(runtime), false) !== null;
+}
+
+export function ExecutionMark(props: { execution?: ExecutionIdentity | null; size?: number }) {
+  return <BrandIcon brand={executionBrand(props.execution)} size={props.size ?? 16} />;
+}
+
+export function hasExecutionMark(execution?: ExecutionIdentity | null): boolean {
+  return brandUri(executionBrand(execution), false) !== null;
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
-import { engineBrand, modelBrand, sourceBrand } from "../src/lib/brand-identity";
+import { engineBrand, executionBrand, modelBrand, sourceBrand } from "../src/lib/brand-identity";
 import { providerName } from "../src/lib/format";
-import { hasEngineMark } from "../src/ui/icons";
+import { hasEngineMark, hasExecutionMark } from "../src/ui/icons";
 
 test("a model shows its own family's mark, whichever provider serves it, as the web app does", () => {
   expect(modelBrand({ provider: "opencode-go", modelId: "claude-haiku-5-5" })).toEqual({ kind: "mark", key: "claude" });
@@ -49,4 +49,23 @@ test("every outside usage tool in the Tools tab resolves to a real brand mark", 
   for (const tool of ["claude", "codex", "opencode", "antigravity", "antigravity-acp", "devin", "codebuddy", "grok"]) {
     expect(hasEngineMark(tool)).toBe(true);
   }
+});
+
+test("an ACP task execution resolves its brand from the provider and keeps concrete runtimes and unknown ACP fallbacks", () => {
+  expect(hasEngineMark("acp")).toBe(false);
+  expect(executionBrand({ runtime: "acp", provider: "acp:doubao" })).toEqual({ kind: "harness", key: "doubao" });
+  expect(hasExecutionMark({ runtime: "acp", provider: "acp:doubao" })).toBe(true);
+  expect(executionBrand({ runtime: "acp", provider: "acp:kiro" })).toEqual({ kind: "harness", key: "kiro" });
+  expect(hasExecutionMark({ runtime: "acp", provider: "acp:kiro" })).toBe(true);
+
+  expect(executionBrand({ runtime: "claude", provider: "acp:doubao" })).toEqual({ kind: "mark", key: "claude" });
+  expect(executionBrand({ runtime: "codex", provider: "openai" })).toEqual({ kind: "mark", key: "openai" });
+  expect(hasExecutionMark({ runtime: "claude" })).toBe(true);
+  expect(hasExecutionMark({ runtime: "codex" })).toBe(true);
+
+  expect(hasExecutionMark({ runtime: "acp" })).toBe(false);
+  expect(hasExecutionMark({ runtime: "acp", provider: "acp:unknown-agent" })).toBe(false);
+  expect(executionBrand(null)).toEqual({ kind: "box" });
+  expect(hasExecutionMark(null)).toBe(false);
+  expect(hasExecutionMark(undefined)).toBe(false);
 });

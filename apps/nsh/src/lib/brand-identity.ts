@@ -132,3 +132,23 @@ export function sourceBrand(provider: string | null | undefined, runtime?: strin
   if (key.startsWith("opencode")) return { kind: "mark", key: "opencode" };
   return engineBrand(provider && acpAgentId(provider) ? provider : (runtime ?? provider));
 }
+
+export interface ExecutionIdentity {
+  runtime?: string | null;
+  provider?: string | null;
+}
+
+/**
+ * Brand for a task/session execution. ACP executions carry the generic transport runtime (`"acp"`) and
+ * name the concrete agent in `provider` (e.g. `"acp:doubao"`), so resolve through the provider when
+ * runtime is empty or `"acp"` and through `engineBrand(runtime)` otherwise.
+ */
+export function executionBrand(execution?: ExecutionIdentity | null): BrandRef {
+  const runtime = (execution?.runtime ?? "").trim();
+  const provider = (execution?.provider ?? "").trim();
+  if ((!runtime || runtime.toLowerCase() === "acp") && provider) {
+    const brand = sourceBrand(provider, runtime || undefined);
+    if (brand.kind !== "box") return brand;
+  }
+  return engineBrand(execution?.runtime);
+}

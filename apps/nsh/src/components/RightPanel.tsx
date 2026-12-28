@@ -90,7 +90,7 @@ import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FoldChevron } from "../ui/fold-chevron";
-import { EngineMark, hasEngineMark, Icon, MachineMark, Mark } from "../ui/icons";
+import { ExecutionMark, hasExecutionMark, Icon, MachineMark, Mark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
 import { KeyCaps } from "../ui/key-cap";
@@ -812,7 +812,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       ? allTodos().find((t) => t.id === props.tab.todoId)
       : undefined;
   const tabTitle = () => taskTodo()?.title ?? props.tab.title;
-  const taskRuntime = () => taskTodo()?.execution?.runtime;
+  const taskExecution = () => taskTodo()?.execution;
   const tabMenu = (): MenuItem[] => {
     const todo = taskTodo();
     return [
@@ -844,10 +844,10 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       dragValue={{ kind: "right-tab", id: props.tab.id } satisfies TabDrag}
       dragPreview={
         <View class="h-7 flex-row items-center gap-1.5 rounded-full bg-toolbar-tab px-3">
-          <If when={hasEngineMark(taskRuntime())}>
-            <EngineMark runtime={taskRuntime()} size={14} />
+          <If when={hasExecutionMark(taskExecution())}>
+            <ExecutionMark execution={taskExecution()} size={14} />
           </If>
-          <If when={!hasEngineMark(taskRuntime())}>
+          <If when={!hasExecutionMark(taskExecution())}>
             <Icon name={tabIconName(props.tab.kind)} size={16} tone="fg" />
           </If>
           <Text class="text-[13px] font-medium text-foreground">{tabTitle()}</Text>
@@ -880,10 +880,10 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           props.iconOnly ? "px-0" : "gap-1 px-6"
         } ${dimmedBehind()}`}
       >
-        <If when={hasEngineMark(taskRuntime())}>
-          <EngineMark runtime={taskRuntime()} size={14} />
+        <If when={hasExecutionMark(taskExecution())}>
+          <ExecutionMark execution={taskExecution()} size={14} />
         </If>
-        <If when={!hasEngineMark(taskRuntime())}>
+        <If when={!hasExecutionMark(taskExecution())}>
           <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         </If>
         <If when={!props.iconOnly}>
