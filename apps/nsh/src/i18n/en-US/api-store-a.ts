@@ -28,6 +28,7 @@ export const enUSApiStoreA: Record<keyof typeof zhCNApiStoreA, string> = {
   "appUpdate.failed": "Update failed",
   "appUpdate.retry": "Retry",
   "appUpdate.checkEllipsis": "Check for updates…",
+  "appUpdate.relaunchDidNotRestart": "App did not restart after install; please retry or restart Cairn manually.",
 
   "apiAuth.enterServerUrl": "Enter a server URL",
   "apiAuth.notCairnServer": "{host} is not a Cairn server. Check the URL.",

@@ -1,3 +1,4 @@
+import { getLocale, setLocale } from "../src/i18n";
 import { expect, test } from "nsh/test";
 import {
   CANARY_UPDATE_CHECK_INTERVAL_MS,
@@ -805,25 +806,40 @@ test("runInstallAndRestartWithRetry retries Windows file-lock errors and tolerat
 });
 
 test("relaunch watchdog recovers from silent non-exit after installAndRestart resolves", async () => {
-  const states: AppUpdateState[] = [];
-  const controller = createAppUpdateController(
-    {
-      check: async () => ({ version: "1.3.0", notes: "fix", canInstall: true }),
-      download: async (onProgress) => onProgress({ received: 10, total: 10 }),
-      installOnQuit: async () => {},
-      installAndRestart: async () => {},
-    },
-    (next) => states.push(next),
-    { relaunchWatchdogMs: 30 },
-  );
-  await controller.check();
-  await controller.relaunch();
-  expect(controller.state().phase).toBe("installing");
-  await new Promise((r) => setTimeout(r, 80));
-  expect(controller.state().phase).toBe("failed");
-  expect(controller.state().error).toMatch(/restart/i);
-  await controller.check();
-  expect(controller.state().phase).toBe("ready");
+  const previousLocale = getLocale();
+  try {
+    setLocale("en-US");
+    const states: AppUpdateState[] = [];
+    const controller = createAppUpdateController(
+      {
+        check: async () => ({ version: "1.3.0", notes: "fix", canInstall: true }),
+        download: async (onProgress) => onProgress({ received: 10, total: 10 }),
+        installOnQuit: async () => {},
+        installAndRestart: async () => {},
+      },
+      (next) => states.push(next),
+      { relaunchWatchdogMs: 30 },
+    );
+    await controller.check();
+    await controller.relaunch();
+    expect(controller.state().phase).toBe("installing");
+    await new Promise((r) => setTimeout(r, 80));
+    expect(controller.state().phase).toBe("failed");
+    expect(controller.state().error).toBe(
+      "App did not restart after install; please retry or restart Cairn manually.",
+    );
+    await controller.check();
+    expect(controller.state().phase).toBe("ready");
+
+    setLocale("zh-CN");
+    await controller.relaunch();
+    expect(controller.state().phase).toBe("installing");
+    await new Promise((r) => setTimeout(r, 80));
+    expect(controller.state().phase).toBe("failed");
+    expect(controller.state().error).toBe("安装后应用未自动重启，请重试或手动重启 Cairn。");
+  } finally {
+    setLocale(previousLocale);
+  }
 });
 
 test("background staging retries Windows access-denied (os error 5) locks and reaches ready", async () => {
