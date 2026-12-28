@@ -18,10 +18,10 @@ interface SessionSearchCliOptions {
 export function registerSessionSearchCommand(program: Command): void {
   program
     .command('session-search')
-    .description('Search local Claude, Codex, and Gemini CLI sessions read-only')
+    .description('Search local Claude, Codex, Gemini, OpenCode, and Antigravity sessions read-only')
     .argument('<query>', 'search query')
     .option('--enable-local-session-index', 'opt in to scanning local CLI session folders', false)
-    .option('--source <source>', 'filter by claude, codex, or gemini')
+    .option('--source <source>', 'filter by claude, codex, gemini, opencode, or antigravity')
     .option('--cwd <path>', 'filter by project directory substring')
     .option('--limit <n>', 'maximum matches to return', Number, 10)
     .option('--db <path>', 'index database file path')
@@ -30,7 +30,11 @@ export function registerSessionSearchCommand(program: Command): void {
     .action(async (query: string, opts: SessionSearchCliOptions) => {
       const config = loadDaemonConfig({});
       const source =
-        opts.source === 'claude' || opts.source === 'codex' || opts.source === 'gemini'
+        opts.source === 'claude' ||
+        opts.source === 'codex' ||
+        opts.source === 'gemini' ||
+        opts.source === 'opencode' ||
+        opts.source === 'antigravity'
           ? (opts.source as LocalSessionSource)
           : undefined;
       const index = new LocalSessionIndex({

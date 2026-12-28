@@ -364,7 +364,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             fileSource,
           });
           if (
-            kind !== 'automation_wake' &&
+            !explicitNotifyOnly &&
             pendingQuestionInThread(txDeps.db, row.buildId, { sinceCreatedAt: turnStartedAt }) ===
               null
           ) {
@@ -374,6 +374,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 row.buildId,
                 row.id,
                 result.suggestedReplies,
+                { minCreatedAt: replyCreatedAt },
               );
             } else if ((result.droppedSuggestedRepliesCount ?? 0) > 0) {
               logger.warn(

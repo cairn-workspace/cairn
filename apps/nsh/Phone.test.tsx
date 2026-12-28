@@ -166,12 +166,12 @@ test("settings usage/models sections open as pages", async () => {
   await verifyPrimarySettings(["usage", "models"]);
 });
 
-test("settings machines/skills/apps sections open as pages", async () => {
-  await verifyPrimarySettings(["machines", "skills", "apps"]);
+test("settings machines/skills/apps/automations sections open as pages", async () => {
+  await verifyPrimarySettings(["machines", "skills", "apps", "automations"]);
 });
 
-test("settings advanced voice/automations sections open as pages", async () => {
-  await verifyAdvancedSettings(["voice", "automations"]);
+test("settings advanced voice section opens as page", async () => {
+  await verifyAdvancedSettings(["voice"]);
 });
 
 test("settings advanced git/web-search sections open as pages", async () => {

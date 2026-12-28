@@ -34,8 +34,6 @@ const ALLOWED: Record<string, string> = {
     'whether a volume folds case is a filesystem fact shared by every instance',
   'apps/server/src/lib/remote-routes.ts:WILDCARD_HOSTS': 'constant lookup table',
   'apps/server/src/lib/token-auth.ts:READ_METHODS': 'constant lookup table',
-  'apps/server/src/services/conversations/document-preview.ts:TAG_NAME_END':
-    'constant lookup table',
   'apps/server/src/services/machines/browser-vault.ts:dispatchSecretGrants':
     'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/machines/browser-vault.ts:callRedactionValues':
@@ -139,6 +137,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
   'apps/server/src/services/integrations/mcp-http-transport.ts:detectedProtocolByUrl':
     'Bounded (max 256) process-wide cache of detected Streamable HTTP vs legacy SSE protocol per normalized external MCP URL',
+  'apps/server/src/services/machines/machine-account-quota-ensure-fresh.ts:preParkProbeLastAtByKey':
+    'coalesces concurrent pre-park Antigravity quota probes per (teamId, model) for 60s across the server process; prunes entries older than 10 min once over 512 keys',
 };
 
 function sources(dir: string): string[] {

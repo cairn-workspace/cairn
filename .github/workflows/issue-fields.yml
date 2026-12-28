@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   check-fields:
-    if: github.event.issue.state == 'open'
+    if: ${{ github.event.issue.state == 'open' && !contains(github.event.issue.labels.*.name, 'user-feedback') }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

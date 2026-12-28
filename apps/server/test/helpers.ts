@@ -34,10 +34,6 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import {
-  type CapturePage,
-  createPageThumbnails,
-} from '../src/services/conversations/page-thumbnails.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
@@ -161,6 +157,9 @@ export function bootServer(
     oauthClient?: AppContext['oauthClient'];
     oauthFetch?: AppContext['oauthFetch'];
     providerTestFetch?: AppContext['providerTestFetch'];
+    feedbackEndpoint?: AppContext['feedbackEndpoint'];
+    feedbackFetch?: AppContext['feedbackFetch'];
+    feedbackSyncTimeoutMs?: AppContext['feedbackSyncTimeoutMs'];
     webSearchFetch?: AppContext['webSearchFetch'];
     providerTestTimeoutMs?: number;
     authToken?: string | null;
@@ -180,7 +179,6 @@ export function bootServer(
     deployRecordPath?: string;
     hostUpdate?: AppContext['hostUpdate'];
     releaseWatcher?: AppContext['releaseWatcher'];
-    capturePage?: CapturePage;
     remote?: Partial<NonNullable<AppContext['remote']>>;
     im?: AppContext['im'];
     machineHub?: MachineWakeHub;
@@ -295,6 +293,11 @@ export function bootServer(
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),
       githubFetch: opts.githubFetch ?? rejectingGithubFetch,
+      feedbackEndpoint: opts.feedbackEndpoint !== undefined ? opts.feedbackEndpoint : null,
+      ...(opts.feedbackFetch !== undefined ? { feedbackFetch: opts.feedbackFetch } : {}),
+      ...(opts.feedbackSyncTimeoutMs !== undefined
+        ? { feedbackSyncTimeoutMs: opts.feedbackSyncTimeoutMs }
+        : {}),
       ...(opts.githubBaseFetch !== undefined ? { githubBaseFetch: opts.githubBaseFetch } : {}),
       ...(opts.githubAppTokenSocket !== undefined
         ? { githubAppTokenSocket: opts.githubAppTokenSocket }
@@ -310,7 +313,6 @@ export function bootServer(
       ...(opts.skillTrash !== undefined ? { skillTrash: opts.skillTrash } : {}),
       reposDir,
       attachmentsDir,
-      pageThumbnails: createPageThumbnails({ attachmentsDir, capture: opts.capturePage }),
       ...(opts.deployRecordPath !== undefined ? { deployRecordPath: opts.deployRecordPath } : {}),
       ...(opts.hostUpdate !== undefined ? { hostUpdate: opts.hostUpdate } : {}),
       ...(opts.releaseWatcher !== undefined ? { releaseWatcher: opts.releaseWatcher } : {}),

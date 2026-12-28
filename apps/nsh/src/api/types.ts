@@ -195,9 +195,11 @@ export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn
   activeAccountId?: string | null;
   accounts: MachineAccountEntry[];
   detected?: { identity?: string | null } | null;
+  routingMode?: AccountRoutingMode;
 };
 
 export type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
 import type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
 export type CleanupGroup = MachineCleanupGroup;
 
@@ -283,6 +285,8 @@ export interface CairnModelChoice {
   source?: string;
   thinkingLevel?: string | null;
   serviceTier?: string | null;
+  roleNote?: string | null;
+  tags?: string[];
 }
 
 export interface CairnModelSourceModel {
@@ -632,6 +636,7 @@ export interface ProviderModelGroup {
 export interface CairnSchedule {
   id: string;
   projectId: string | null;
+  machineId?: string | null;
   todoId: string | null;
   chiefThreadId: string | null;
   kind: string;
@@ -660,6 +665,7 @@ export interface CreateScheduleInput {
   at?: number;
   chiefThreadId: string;
   projectId?: string | null;
+  machineId?: string | null;
   tz: string;
   prompt: string;
 }

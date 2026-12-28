@@ -4,6 +4,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
   unlinkSync,
@@ -368,15 +369,37 @@ test('runner detection follows the pnpm shim target paths', async () => {
   assert.equal(mod.isVitestRunner(['node', '/repo/node_modules/.bin/../vitest/vitest.mjs']), true);
 });
 
-test('every vitest project config invokes the local heavy-run guard', () => {
-  for (const file of [
+test('every vitest project config invokes the local heavy-run guard and aligns maxWorkers', () => {
+  const globDirs = ['packages', 'infra/workers'].flatMap((parent) =>
+    readdirSync(join(repo, parent), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${parent}/${entry.name}/vitest.config.ts`),
+  );
+  const configs = [
     'vitest.config.ts',
     'apps/daemon/vitest.config.ts',
     'apps/server/vitest.config.ts',
     'integration/vitest.config.ts',
-    'packages/shared/vitest.config.ts',
     'eval/vitest.config.ts',
-  ]) {
-    assert.match(readFileSync(join(repo, file), 'utf8'), /assertLocalTestRunAllowed\(\)/);
+    ...globDirs,
+  ];
+  for (const file of configs) {
+    assert.equal(existsSync(join(repo, file)), true, `missing vitest config: ${file}`);
+    const content = readFileSync(join(repo, file), 'utf8');
+    assert.match(
+      content,
+      /assertLocalTestRunAllowed\(\)/,
+      `${file} must call assertLocalTestRunAllowed()`,
+    );
+    assert.match(
+      content,
+      /testRunWorkers\(\)/,
+      `${file} must derive maxWorkers from testRunWorkers()`,
+    );
+    assert.match(
+      content,
+      /maxWorkers:\s*workers/,
+      `${file} must set maxWorkers: workers to keep Vitest groupOrder aligned`,
+    );
   }
 });

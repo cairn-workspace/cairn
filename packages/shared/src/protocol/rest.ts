@@ -56,6 +56,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only ask every connected runner to look for CLI logins again (returns 202 { asked })',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/accounts/quota/ensure-fresh',
+    note: 'owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/account-syncs',
     note: 'owner-only syncs of a signed-in account to other runners, with per-runner state',
@@ -326,15 +331,9 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/projects', query: ['teamId'] },
   { method: 'GET', path: '/api/projects/{id}/todos' },
   { method: 'GET', path: '/api/projects/{id}/branches' },
-  { method: 'GET', path: '/api/projects/{id}/builds' },
   { method: 'GET', path: '/api/todos', query: ['teamId'] },
   { method: 'GET', path: '/api/tasks', query: ['teamId', 'sectioned'] },
   { method: 'GET', path: '/api/todos/{id}' },
-  {
-    method: 'POST',
-    path: '/api/todos/{id}/runner',
-    note: 'body {machineId}; runs a waiting task on that Runner this time; 409 once claimed, after a session, for a local-path project or when the Runner fails a hard gate',
-  },
   {
     method: 'POST',
     path: '/api/todos/{id}/messages',
@@ -392,16 +391,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/design/versions/{versionId}/page',
     note: 'the version HTML under the Open Design sandbox CSP; ?print=1 adds allow-modals and print()',
   },
-  {
-    method: 'GET',
-    path: '/api/attachments/{id}/document-preview',
-    note: 'docx, pptx, xlsx text sections (borrowed from Open Design)',
-  },
-  {
-    method: 'GET',
-    path: '/api/attachments/{id}/thumbnail',
-    note: 'JPEG of the first screen of a ready deliverable page, captured once by the desktop app; 404 without it',
-  },
   { method: 'POST', path: '/api/projects/{id}/archive', note: 'sets project.archivedAt' },
   { method: 'POST', path: '/api/projects/{id}/unarchive', note: 'clears project.archivedAt' },
   { method: 'GET', path: '/api/conversations/{id}/messages', note: 'chief 会话同族（r5 §3.6）' },
@@ -415,11 +404,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'PUT',
     path: '/api/streams/{connectionId}/conversations',
     note: '设定团队流连接订阅的会话集合，见 protocol/sse.ts',
-  },
-  {
-    method: 'GET',
-    path: '/api/documents/{id}/diff',
-    note: 'plan.md unified diff（02 §4.2/r5 §4）',
   },
   { method: 'GET', path: '/api/schedules', query: ['team'] },
   { method: 'POST', path: '/api/webhook/schedule/{token}' },

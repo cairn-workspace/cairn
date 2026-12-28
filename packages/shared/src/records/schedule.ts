@@ -8,6 +8,58 @@ import {
 } from '../event-triggers.js';
 import { dateRangeEpochMs, epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 
+export const SCHEDULE_MIN_INTERVAL_MINUTES = 5;
+export const SCHEDULE_MIN_INTERVAL_MS = SCHEDULE_MIN_INTERVAL_MINUTES * 60_000;
+
+function parseCronFieldValues(field: string, max: number): number[] | null {
+  const values = new Set<number>();
+  for (const rawPart of field.split(',')) {
+    const part = rawPart.trim();
+    if (part === '') return null;
+    const pieces = part.split('/');
+    if (pieces.length > 2 || pieces[0] === undefined) return null;
+    const step = pieces[1] === undefined ? 1 : Number(pieces[1]);
+    if (!Number.isInteger(step) || step <= 0) return null;
+    let start = 0;
+    let end = max;
+    if (pieces[0] !== '*') {
+      const m = /^(\d{1,2})(?:-(\d{1,2}))?$/.exec(pieces[0]);
+      if (!m) return null;
+      start = Number(m[1]);
+      end = m[2] === undefined ? (pieces[1] === undefined ? start : max) : Number(m[2]);
+      if (start < 0 || end > max || start > end) return null;
+    }
+    for (let v = start; v <= end; v += step) values.add(v);
+  }
+  return [...values].sort((a, b) => a - b);
+}
+
+function cronHoursCanBeAdjacent(hourField: string): boolean {
+  const hours = parseCronFieldValues(hourField.trim(), 23);
+  if (hours === null) return true;
+  for (let i = 1; i < hours.length; i++) {
+    if ((hours[i] ?? 0) - (hours[i - 1] ?? 0) === 1) return true;
+  }
+  return hours.length > 1 && hours[0] === 0 && hours[hours.length - 1] === 23;
+}
+
+function cronIntervalBelowMinimum(
+  cron: string,
+  minMinutes = SCHEDULE_MIN_INTERVAL_MINUTES,
+): boolean {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5) return false;
+  const minutes = parseCronFieldValues(fields[0] ?? '', 59);
+  if (minutes === null || minutes.length <= 1) return false;
+  for (let i = 1; i < minutes.length; i++) {
+    if ((minutes[i] ?? 0) - (minutes[i - 1] ?? 0) < minMinutes) return true;
+  }
+  if (cronHoursCanBeAdjacent(fields[1] ?? '')) {
+    if (60 - (minutes[minutes.length - 1] ?? 0) + (minutes[0] ?? 0) < minMinutes) return true;
+  }
+  return false;
+}
+
 export const scheduleKindSchema = z.enum([
   'once',
   'hourly',
@@ -64,6 +116,7 @@ const scheduleInputSchema = z.object({
   todoId: nonBlankText.optional(),
   chiefThreadId: nonBlankText.optional(),
   projectId: nonBlankText.nullable().optional(),
+  machineId: nonBlankText.nullable().optional(),
   tz: nonBlankText.optional(),
   prompt: z.string().optional(),
   enabled: z.boolean().optional(),
@@ -123,6 +176,13 @@ export const createScheduleBodySchema = z
         path: ['prompt'],
       });
     }
+    if (val.kind === 'cron' && cronIntervalBelowMinimum(val.cron)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `schedules require an interval of at least ${SCHEDULE_MIN_INTERVAL_MINUTES} minutes`,
+        path: ['cron'],
+      });
+    }
   });
 export type CreateScheduleBody = z.infer<typeof createScheduleBodySchema>;
 
@@ -177,6 +237,13 @@ export const updateScheduleBodySchema = z
         path: ['kind'],
       });
     }
+    if (val.kind === 'cron' && cronIntervalBelowMinimum(val.cron)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `schedules require an interval of at least ${SCHEDULE_MIN_INTERVAL_MINUTES} minutes`,
+        path: ['cron'],
+      });
+    }
   });
 export type UpdateScheduleBody = z.infer<typeof updateScheduleBodySchema>;
 
@@ -189,6 +256,7 @@ export const scheduleRecordSchema = z.object({
   projectId: recordId.nullable(),
   todoId: recordId.nullable(),
   chiefThreadId: recordId.nullable(),
+  machineId: recordId.nullable().optional(),
   kind: scheduleKindSchema,
   cron: z.string().nullable(),
   prompt: z.string(),

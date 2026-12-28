@@ -1,0 +1,1 @@
+ALTER TABLE `outside_usage` ADD `reportedAt` integer DEFAULT 0 NOT NULL;

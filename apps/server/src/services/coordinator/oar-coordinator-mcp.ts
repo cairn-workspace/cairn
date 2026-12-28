@@ -2,13 +2,17 @@ import { fileURLToPath } from 'node:url';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
-  CAIRN_MCP_SERVER_NAME,
   type HostToolDefinition,
   type HostToolsBridge,
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { CREATE_PROJECT_TOOL_DEF, MEMORY_TOOL_CATALOG, TOOL_NAMES } from '@cairn/shared';
+import {
+  CAIRN_COORDINATOR_MCP_SERVER_NAME,
+  CREATE_PROJECT_TOOL_DEF,
+  MEMORY_TOOL_CATALOG,
+  TOOL_NAMES,
+} from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -611,7 +615,7 @@ export async function mountCoordinatorMcpServers(
   },
 ): Promise<CoordinatorMcpMount> {
   let tools = buildCoordinatorMcpTools(deps);
-  const serverName = deps.serverName ?? CAIRN_MCP_SERVER_NAME;
+  const serverName = deps.serverName ?? CAIRN_COORDINATOR_MCP_SERVER_NAME;
   const bridge = await startHostToolsBridge({
     directory: deps.socketDirectory,
     sessionId: deps.sessionId,

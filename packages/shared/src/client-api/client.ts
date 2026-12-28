@@ -1,3 +1,4 @@
+import type { FeedbackStatusResponse, FeedbackSubmitResponse } from '../remote-access.js';
 import { CAIRN_API_OP_BY_ID, invokeCairnApiOp } from './registry.js';
 import type {
   CairnApiTransport,
@@ -102,6 +103,16 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
       btw: <T = unknown>(todoId: string, question: string, model?: string) =>
         call<T>('todos.btw', { todoId, question, ...(model ? { model } : {}) }),
       recap: <T = unknown>(todoId: string) => call<T>('todos.recap', { todoId }),
+    },
+    feedback: {
+      submit: (input: {
+        message: string;
+        route?: string;
+        errorSummary?: string;
+        includeLogs?: boolean;
+        reportId?: string;
+      }) => call<FeedbackSubmitResponse>('feedback.submit', { ...input }),
+      status: (reportId: string) => call<FeedbackStatusResponse>('feedback.status', { reportId }),
     },
     projects: {
       ls: <T = unknown>(opts?: { includeArchived?: boolean }) =>

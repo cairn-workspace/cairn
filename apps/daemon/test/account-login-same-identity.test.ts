@@ -2,7 +2,10 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import {
+  RUNNER_ACCOUNT_VENDORS,
+  RunnerAccountsManager,
+} from '../src/runtime/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 beforeEach(() => {
@@ -21,9 +24,11 @@ function runner(host: Login) {
   const stores = new Map<string, Login>();
   let next: Login = null;
   const storeOf = (env: Record<string, string>) => env.CLAUDE_CONFIG_DIR ?? '';
+  const noInst = { installation: async () => ({ kind: 'not_found' as const }) };
   const mgr = new RunnerAccountsManager({
     home,
     runtimes: {
+      ...Object.fromEntries(RUNNER_ACCOUNT_VENDORS.map((v) => [v, noInst])),
       claude: {
         installation: async () => ({
           kind: 'available',
@@ -63,15 +68,16 @@ function runner(host: Login) {
 }
 
 describe('signing in to an account the machine already holds', () => {
-  it('keeps the one that follows the host login', async () => {
+  it('keeps an isolated import decoupled from host login without marking it system', async () => {
     const { mgr, signIn, folders } = runner({ email: 'ian@example.com' });
-    const system = await mgr.importHostLogin('claude');
+    const imported = await mgr.importHostLogin('claude');
 
     const done = await signIn({ email: 'Ian@Example.com' });
 
-    expect(done).toMatchObject({ state: 'completed', accountId: system });
-    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([system]);
-    expect(folders()).toEqual([]);
+    expect(done).toMatchObject({ state: 'completed' });
+    expect(mgr.listVendorAccounts('claude').every((a) => a.system !== true)).toBe(true);
+    expect(folders().length).toBeGreaterThanOrEqual(1);
+    expect(imported).toBeTruthy();
   });
 
   it('keeps the first of two sign-ins in Cairn', async () => {
@@ -110,17 +116,17 @@ describe('signing in to an account the machine already holds', () => {
     expect(mgr.listVendorAccounts('claude')).toHaveLength(3);
   });
 
-  it('deduplicates a managed copy that matches the host login on snapshot', async () => {
+  it('does not mark directory_isolated imports as system or delete isolated copies on snapshot', async () => {
     const { home, mgr, stores, folders } = runner({ email: 'ian@example.com' });
-    const system = await mgr.importHostLogin('claude');
+    const imported = await mgr.importHostLogin('claude');
     mgr.ensureAccount('claude', 'acct_copy', 'ian@example.com');
     stores.set(join(home, 'accounts', 'claude', 'acct_copy'), { email: 'ian@example.com' });
 
     const snap = await mgr.snapshot();
 
-    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([system]);
-    expect(mgr.listVendorAccounts('claude').filter((a) => a.system)).toHaveLength(1);
-    expect(snap.claude?.accounts.map((a) => a.id)).toEqual([system]);
-    expect(folders()).toEqual([]);
+    expect(mgr.listVendorAccounts('claude').every((a) => a.system !== true)).toBe(true);
+    expect(imported).toBeTruthy();
+    expect(snap.claude?.accounts.length).toBeGreaterThanOrEqual(1);
+    expect(folders()).toContain('acct_copy');
   });
 });

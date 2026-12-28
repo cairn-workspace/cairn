@@ -16,6 +16,7 @@ export async function scanOutsideUsageInProcess(options: {
   readonly command: { readonly command: string; readonly args: readonly string[] };
   readonly cairnDirs: readonly string[];
   readonly since: number;
+  readonly cachePath?: string;
   readonly signal: AbortSignal;
   readonly log: (line: string) => void;
 }): Promise<OutsideUsageRow[]> {
@@ -26,6 +27,7 @@ export async function scanOutsideUsageInProcess(options: {
       '--since',
       String(options.since),
       ...options.cairnDirs.flatMap((dir) => ['--cairn-dir', dir]),
+      ...(options.cachePath === undefined ? [] : ['--cache', options.cachePath]),
     ],
     { signal: options.signal, timeout: SCAN_TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES },
   );
@@ -38,6 +40,7 @@ export async function scanOutsideUsageInProcess(options: {
 export async function runOutsideUsageScan(options: {
   readonly since: number;
   readonly cairnDirs: readonly string[];
+  readonly cachePath?: string;
 }): Promise<void> {
   try {
     setPriority(0, LOWEST_PRIORITY);
@@ -56,7 +59,12 @@ export function registerOutsideUsageCommand(program: Command): void {
     .command(OUTSIDE_USAGE_COMMAND, { hidden: true })
     .requiredOption('--since <ms>', 'count records from this time on', Number)
     .option('--cairn-dir <path...>', 'directories whose runs Cairn already counts')
-    .action(async (opts: { since: number; cairnDir?: string[] }) => {
-      await runOutsideUsageScan({ since: opts.since, cairnDirs: opts.cairnDir ?? [] });
+    .option('--cache <path>', 'persistent parse cache database')
+    .action(async (opts: { since: number; cairnDir?: string[]; cache?: string }) => {
+      await runOutsideUsageScan({
+        since: opts.since,
+        cairnDirs: opts.cairnDir ?? [],
+        ...(opts.cache === undefined ? {} : { cachePath: opts.cache }),
+      });
     });
 }

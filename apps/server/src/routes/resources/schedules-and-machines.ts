@@ -16,7 +16,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
-import { machine, provider, schedule, team, todo } from '../../db/schema.js';
+import { machine, provider, team, todo } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { peerHostOf } from '../../lib/peer-host.js';
@@ -38,7 +38,6 @@ import { search } from '../../services/memory/search.js';
 import { probeGuiSession } from '../../services/projects/fs-pick.js';
 import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
 import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
-import { listAutomationRuns } from '../../services/schedules/automation-pipeline.js';
 import { runScheduleNow } from '../../services/schedules/schedule-run.js';
 import {
   createSchedule,
@@ -49,35 +48,12 @@ import {
 } from '../../services/schedules/schedules.js';
 import { listTeamMachines } from '../../services/system/bootstrap.js';
 import type { MachinePresenceFacet } from '../../services/system/events.js';
-import { planDocumentDiff } from '../../services/tasks/documents.js';
-import {
-  integerQuery,
-  optionalNumber,
-  requestOrigin,
-  requireTeam,
-  svcOf,
-  zodJson,
-  zodQuery,
-} from '../helpers.js';
+import { requestOrigin, requireTeam, svcOf, zodJson, zodQuery } from '../helpers.js';
 
 export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
 
   return new Hono()
-    .get(
-      '/api/documents/:id/diff',
-      zodQuery(z.object({ againstVersion: integerQuery({ min: 1, max: 2_147_483_647 }) })),
-      (c) => {
-        const diff = planDocumentDiff(
-          ctx.db,
-          ctx.team.id,
-          c.req.param('id'),
-          optionalNumber(c.req.valid('query').againstVersion),
-        );
-        return c.json(diff);
-      },
-    )
-
     .get('/api/schedules', zodQuery(z.object({ team: z.string().optional() })), (c) => {
       const teamId = requireTeam(ctx, c.req.valid('query').team ?? ctx.team.id);
       return c.json(listSchedules(svc, teamId));
@@ -138,19 +114,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
 
     .post('/api/schedules/:id/run', (c) =>
       c.json(runScheduleNow(svc, ctx.team.id, c.req.param('id'))),
-    )
-
-    .get(
-      '/api/schedules/:id/runs',
-      zodQuery(z.object({ limit: integerQuery({ min: 1, max: 100 }) })),
-      (c) => {
-        const id = c.req.param('id');
-        const existing = ctx.db.select().from(schedule).where(eq(schedule.id, id)).get();
-        if (!existing || existing.teamId !== ctx.team.id) throw notFound(`schedule ${id}`);
-        return c.json(
-          listAutomationRuns(ctx.db, id, optionalNumber(c.req.valid('query').limit) ?? 20),
-        );
-      },
     )
 
     .get('/api/search', zodQuery(z.object({ q: z.string().optional() })), (c) =>

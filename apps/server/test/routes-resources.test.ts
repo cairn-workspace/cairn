@@ -24,10 +24,10 @@ describe('resource routes validate numerics and bodies', () => {
       tz: 'Asia/Shanghai',
     });
     const { id } = (await created.json()) as { id: string };
-    expect((await req(s.app, 'GET', `/api/schedules/${id}/runs?limit=5`)).status).toBe(200);
-    expect((await req(s.app, 'GET', `/api/schedules/${id}/runs`)).status).toBe(200);
-    expect((await req(s.app, 'GET', `/api/schedules/${id}/runs?limit=1.5`)).status).toBe(400);
-    expect((await req(s.app, 'GET', '/api/schedules/nope/runs')).status).toBe(404);
+    expect((await req(s.app, 'GET', `/api/schedules/${id}/runs`)).status).toBe(404);
+    expect((await req(s.app, 'GET', '/api/schedules/deliveries?limit=5')).status).toBe(200);
+    expect((await req(s.app, 'GET', '/api/schedules/deliveries')).status).toBe(200);
+    expect((await req(s.app, 'GET', '/api/schedules/deliveries?limit=1.5')).status).toBe(400);
   });
 
   test('runtime update: a machineId in the body is honoured, malformed JSON is 400', async () => {

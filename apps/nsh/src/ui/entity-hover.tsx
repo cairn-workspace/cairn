@@ -4,7 +4,9 @@ import { t } from "../i18n";
 import { effortDisplayLabel, formatRelativeAge, machineSpecs, projectSubtitle } from "../lib/format";
 import { aboutApp, CATEGORY_LABELS } from "../lib/mcp-directory";
 import type { Mention } from "../lib/mentions";
+import { fileTypeName } from "../lib/message-attachments";
 import { isFavoriteModel } from "../lib/model-settings";
+import type { QuestionAttachment } from "../lib/pending-question";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { skillGroupOf } from "../lib/settings-presenters";
 import { taskAsk, taskStanding, withLatinSpaces } from "../lib/task-standing";
@@ -27,7 +29,7 @@ import {
 } from "../store/app-store";
 import type { FloatingPlacement } from "./floating-primitives";
 import { AppMark, CairnMark, Icon, ProjectMark, SourceMark } from "./icons";
-import { appOf, machineOf, MentionIcon, modelMentionId, projectOf, resolveTodo, skillOf } from "./mention-icon";
+import { appOf, attachmentOf, machineOf, MentionIcon, modelMentionId, projectOf, resolveTodo, skillOf } from "./mention-icon";
 import { NativeTooltip } from "./native-tooltip";
 import { Tag } from "./primitives";
 import { reportSign, StateSign, TaskSign } from "./state-sign";
@@ -174,7 +176,7 @@ function projectCard(id: string): Card {
   };
 }
 
-function cardOf(entity: Entity, report?: ThreadReportItem, todos?: readonly CairnTodo[]): Card {
+function cardOf(entity: Entity, report?: ThreadReportItem, todos?: readonly CairnTodo[], attachments?: readonly QuestionAttachment[]): Card {
   switch (entity.kind) {
     case "coordinator":
       return coordinatorCard();
@@ -213,8 +215,17 @@ function cardOf(entity: Entity, report?: ThreadReportItem, todos?: readonly Cair
       };
     }
     case "agent":
-    case "attachment":
       return { rows: [] };
+    case "attachment": {
+      const att = attachmentOf(entity.id, attachments);
+      if (!att) return gone(t("hover.unusable"));
+      const kindLabel = fileTypeName(att.ext);
+      const tag = att.seq && att.seq > 0 ? `${kindLabel} · v${att.seq}` : kindLabel;
+      return {
+        tag,
+        rows: [[{ mark: glyph("paperclip"), text: att.label }]],
+      };
+    }
   }
 }
 
@@ -243,8 +254,8 @@ function CardTag(props: { label?: string | null }) {
   );
 }
 
-function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[] }) {
-  const card = () => cardOf(props.entity, props.report, props.todos);
+function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; attachments?: readonly QuestionAttachment[] }) {
+  const card = () => cardOf(props.entity, props.report, props.todos, props.attachments);
   effect(() => {
     if (props.entity.kind === "todo") void ensureTodoDetail(props.entity.id);
   });
@@ -262,7 +273,7 @@ function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: r
       <View class="flex-row items-start gap-2">
         <If when={!card().state}>
           <View class="h-[20px] w-[18px] shrink-0 items-center justify-center">
-            <CardMark entity={props.entity} />
+            <CardMark entity={props.entity} report={props.report} todos={props.todos} attachments={props.attachments} />
           </View>
         </If>
         <Text class="min-w-0 flex-1 text-[14px] leading-[20px] font-semibold text-popover-foreground" style={{ numberOfLines: 2 }}>
@@ -285,22 +296,22 @@ function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: r
   );
 }
 
-function CardMark(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[] }) {
+function CardMark(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; attachments?: readonly QuestionAttachment[] }) {
   return (
-    <If when={props.entity.kind === "coordinator"} else={<MentionIcon mention={props.entity as Mention} size={18} report={props.report} todos={props.todos} />}>
+    <If when={props.entity.kind === "coordinator"} else={<MentionIcon mention={props.entity as Mention} size={18} report={props.report} todos={props.todos} attachments={props.attachments} />}>
       <CairnMark size={18} tone="fg" />
     </If>
   );
 }
 
-export function EntityHover(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; placement?: FloatingPlacement; class?: string; children: JSX.Element }) {
+export function EntityHover(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; attachments?: readonly QuestionAttachment[]; placement?: FloatingPlacement; class?: string; children: JSX.Element }) {
   return (
     <NativeTooltip
       testID={`hover-${props.entity.kind}`}
       placement={props.placement}
       delay={CARD_DELAY_MS}
       class={props.class}
-      content={<HoverCard entity={props.entity} report={props.report} todos={props.todos} />}
+      content={<HoverCard entity={props.entity} report={props.report} todos={props.todos} attachments={props.attachments} />}
     >
       {props.children}
     </NativeTooltip>

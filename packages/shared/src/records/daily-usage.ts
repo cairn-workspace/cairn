@@ -15,8 +15,21 @@ const tokens = z.number().int().nonnegative();
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+export const outsideUsageHourSchema = z.object({
+  input: tokens,
+  output: tokens,
+  cacheRead: tokens,
+  cacheWrite: tokens,
+  costUsd: z.number().nonnegative().optional(),
+  thinking: tokens.optional(),
+  cacheWrite5m: tokens.optional(),
+  cacheWrite1h: tokens.optional(),
+});
+export type OutsideUsageHour = z.infer<typeof outsideUsageHourSchema>;
+
 export const outsideUsageRowSchema = z.object({
   tool: z.string().min(1).max(40),
+  provider: z.string().min(1).max(60).optional(),
   date,
   model: z.string().min(1).max(200),
   project: z.string().max(200),
@@ -24,11 +37,25 @@ export const outsideUsageRowSchema = z.object({
   output: tokens,
   cacheRead: tokens,
   cacheWrite: tokens,
+  /** Exact reported cost (Claude cost-state); when absent the server estimates from catalog rates. */
+  costUsd: z.number().nonnegative().optional(),
+  /** Subset of output tokens spent on thinking (never added on top of output). */
+  thinking: tokens.optional(),
+  cacheWrite5m: tokens.optional(),
+  cacheWrite1h: tokens.optional(),
+  speed: z.string().max(40).optional(),
+  serviceTier: z.string().max(40).optional(),
+  /** Privacy-preserving session identity (sha256 of tool:sessionId); deduped across machines. */
+  originKey: z.string().min(1).max(80).optional(),
+  /** Epoch-ms hour-start buckets keyed by string; let the server fold hours into its own tz day. */
+  hours: z.record(z.string(), outsideUsageHourSchema).optional(),
 });
 export type OutsideUsageRow = z.infer<typeof outsideUsageRowSchema>;
 
 export const machineOutsideUsageBodySchema = z.object({
   rows: z.array(outsideUsageRowSchema).max(50_000),
+  /** Epoch ms when the daemon produced the report; newer reports replace stored days. */
+  reportedAt: z.number().int().nonnegative().optional(),
 });
 export type MachineOutsideUsageBody = z.infer<typeof machineOutsideUsageBodySchema>;
 
@@ -44,6 +71,11 @@ export const dailyUsageDaySchema = z.object({
   models: z.record(z.string(), tokens),
   projects: z.record(z.string(), tokens),
   machines: z.record(z.string(), tokens),
+  /** Outside-Cairn tokens by tool id (claude, codex, opencode, antigravity, ...). */
+  tools: z.record(z.string(), tokens).optional(),
+  thinking: tokens.optional(),
+  cacheWrite5m: tokens.optional(),
+  cacheWrite1h: tokens.optional(),
   todos: z.array(z.string()),
   cost: z.number().nonnegative().nullable(),
 });

@@ -1,5 +1,5 @@
 export { isGithubRepoRef } from '@cairn/shared';
-export { readBranches, readFiles } from './git-read-ops.js';
+export { readBranches } from './git-read-ops.js';
 export {
   activeTeamGithubRepos,
   expandHomePath,

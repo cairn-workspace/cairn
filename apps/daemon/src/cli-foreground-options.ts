@@ -202,6 +202,7 @@ export function foregroundRunnerOptions(
           args: nodeCliArgv(process.argv[1] ?? '', [OUTSIDE_USAGE_COMMAND]),
         },
         cairnDirs: [input.paths.home, input.paths.workspacesDir],
+        cachePath: join(input.paths.home, 'outside-usage-cache.db'),
         since,
         signal,
         log: (line) => input.logger.machine(line),
@@ -276,6 +277,7 @@ export function foregroundRunnerOptions(
         }
         const helpersEnabled = worker.helperPolicy !== 'none';
         let helperCrew: HelperCrewManager | undefined;
+        let workerTools: readonly import('./runtime/oar/mcp.js').HostToolDefinition[] = [];
         if (helpersEnabled) {
           const runtimesRegistry = createOarHarnessRegistry();
           const reportHelperError = (error: unknown) =>
@@ -285,6 +287,13 @@ export function foregroundRunnerOptions(
           helperCrew = new HelperCrewManager({
             parentSessionId: worker.sessionId,
             parentCwd: worker.cwd,
+            helperMcp: {
+              directory: join(input.paths.home, 'oar', 'host-tools'),
+              runnerCommand: runner.command,
+              runnerArgs: runner.args,
+              ...(worker.secretNames !== undefined ? { secretNames: worker.secretNames } : {}),
+              getTools: () => [...workerTools, ...(live.getStdioMcpTools?.() ?? [])],
+            },
             subagentsOptions: {
               cwd: worker.cwd,
               runtimes: runtimesRegistry,
@@ -367,7 +376,7 @@ export function foregroundRunnerOptions(
           void helperCrew?.closeAll();
           live.onSessionClosed();
         };
-        return createOarHostTools(
+        workerTools = createOarHostTools(
           input.config,
           input.paths,
           {
@@ -383,6 +392,7 @@ export function foregroundRunnerOptions(
             ...(helperCrew !== undefined ? { helperCrew } : {}),
           },
         );
+        return workerTools;
       },
     }),
   };

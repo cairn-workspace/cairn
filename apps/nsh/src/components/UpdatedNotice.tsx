@@ -7,6 +7,7 @@ import {
   type ChannelReleasesMap,
   fetchAllChannelReleases,
   formatReleaseNoteItemMarkdown,
+  nonEmptyNotes,
   parseReleaseMeta,
   parseStructuredReleaseNotes,
   RELEASE_CHANNEL_LABELS,
@@ -25,6 +26,7 @@ import {
   configuredUpdaterManifestUrls,
   getAppVersionInfo,
   updatedMeta,
+  updatedNotesLoading,
   updatedTo,
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
@@ -127,6 +129,8 @@ export function UpdatedNotice() {
   const rawNotesZh = () => updatedMeta()?.notesZh ?? null;
   const activeNotes = () => resolveLocalizedReleaseNotes(rawNotes(), rawNotesZh(), locale());
   const meta = () => parseReleaseMeta(activeNotes());
+  const waitingForZhNotes = () =>
+    locale().trim().toLowerCase().startsWith("zh") && !nonEmptyNotes(rawNotesZh()) && updatedNotesLoading();
 
   const openChangelog = () => {
     sheetOpen.set(true);
@@ -151,21 +155,31 @@ export function UpdatedNotice() {
           <AppSheet
             testID="changelog-sheet"
             open={sheetOpen()}
-            label={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
+            label={waitingForZhNotes() ? t("updatedNotice.updatedTo", { version: version() }) : (meta().headline ?? t("updatedNotice.updatedTo", { version: version() }))}
             width={540}
             onClose={dismissAll}
           >
             <View class="gap-4">
               <AppScroll testID="changelog-scroll" style={{ maxHeight: 420 }} class="pr-1">
-                <ReleaseNotesBody
-                  title={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
-                  version={version()}
-                  channel={channel()}
-                  date={meta().date}
-                  notes={rawNotes()}
-                  notesZh={rawNotesZh()}
-                  locale={locale()}
-                />
+                <If
+                  when={waitingForZhNotes()}
+                  else={
+                    <ReleaseNotesBody
+                      title={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
+                      version={version()}
+                      channel={channel()}
+                      date={meta().date}
+                      notes={rawNotes()}
+                      notesZh={rawNotesZh()}
+                      locale={locale()}
+                    />
+                  }
+                >
+                  <View testID="changelog-sheet-loading" class="items-center justify-center gap-2 py-12">
+                    <Spinner size={18} />
+                    <Text class="text-[13px] text-muted-foreground">{t("updatedNotice.loading")}</Text>
+                  </View>
+                </If>
               </AppScroll>
 
               <View class="border-t-[0.5px] border-hairline">

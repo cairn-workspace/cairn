@@ -201,12 +201,43 @@ export interface LocalSessionSourceRoot {
   readonly source: 'claude' | 'codex' | 'gemini';
   readonly dir: string;
   readonly suffixes: readonly string[];
+  readonly requiredDirSegment?: string;
+}
+
+export interface LocalSessionSqliteLocations {
+  readonly opencodeDbPath: string;
+  readonly antigravityDirs: readonly string[];
 }
 
 export function localSessionSourceRoots(userHome: string): readonly LocalSessionSourceRoot[] {
   return [
     { source: 'claude', dir: join(userHome, '.claude', 'projects'), suffixes: ['.jsonl'] },
-    { source: 'codex', dir: join(userHome, '.codex', 'sessions'), suffixes: ['.jsonl'] },
-    { source: 'gemini', dir: join(userHome, '.gemini'), suffixes: ['.jsonl', '.json'] },
+    {
+      source: 'codex',
+      dir: join(userHome, '.codex', 'sessions'),
+      suffixes: ['.jsonl', '.jsonl.zst'],
+    },
+    {
+      source: 'codex',
+      dir: join(userHome, '.codex', 'archived_sessions'),
+      suffixes: ['.jsonl', '.jsonl.zst'],
+    },
+    { source: 'gemini', dir: join(userHome, '.gemini', 'chats'), suffixes: ['.jsonl', '.json'] },
+    {
+      source: 'gemini',
+      dir: join(userHome, '.gemini', 'tmp'),
+      suffixes: ['.jsonl', '.json'],
+      requiredDirSegment: 'chats',
+    },
   ];
+}
+
+export function localSessionSqliteLocations(userHome: string): LocalSessionSqliteLocations {
+  return {
+    opencodeDbPath: join(userHome, '.local', 'share', 'opencode', 'opencode.db'),
+    antigravityDirs: [
+      join(userHome, '.gemini', 'antigravity-cli', 'conversations'),
+      join(userHome, '.gemini', 'antigravity-acp', 'conversations'),
+    ],
+  };
 }

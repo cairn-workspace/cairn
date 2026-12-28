@@ -15,10 +15,8 @@ import {
   type ConnectorCallContext,
   connectorToolDefsForTeam,
   connectorToolDescriptorsForTeam,
-  createTokenBrokerFetch,
   type DnsLookupFn,
   executeConnectorToolCall,
-  OFFICIAL_SAAS_MCP_ENDPOINTS,
   sanitizeBrokerText,
 } from '../src/services/integrations/connector-broker.js';
 import {
@@ -796,53 +794,11 @@ describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
     expect(Object.keys(broker).filter((key) => /openapi/i.test(key))).toEqual([]);
   });
 
-  test('injects last-hop Bearer token from SecretBox, strips caller auth, and redacts errors', async () => {
-    const { s } = world();
+  test('sanitizeBrokerText strips Bearer tokens and auth headers', () => {
     const secretToken = 'lin_api_super_secret_token_999';
-    const cipher = s.secretBox.seal(secretToken);
-    let capturedAuth: string | null = null;
-    let capturedRedirect: RequestInit['redirect'];
-
-    const brokerFetch = createTokenBrokerFetch({
-      secretSource: { kind: 'sealed', box: s.secretBox, cipher },
-      dnsLookupFn: publicDns,
-      fetchImpl: async (_input, init) => {
-        capturedAuth = new Headers(init?.headers).get('authorization');
-        capturedRedirect = init?.redirect;
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
-      },
-    });
-
-    const res = await brokerFetch(OFFICIAL_SAAS_MCP_ENDPOINTS.linear, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer spoofed_caller_token', 'Content-Type': 'application/json' },
-      body: '{}',
-    });
-    expect(res.status).toBe(200);
-    expect(capturedAuth).toBe(`Bearer ${secretToken}`);
-    expect(capturedRedirect).toBe('manual');
-
-    // Error redaction strips literal token and auth headers
-    const failingFetch = createTokenBrokerFetch({
-      secretSource: { kind: 'sealed', box: s.secretBox, cipher },
-      dnsLookupFn: publicDns,
-      fetchImpl: async () => {
-        throw new Error(`network failure with Authorization: Bearer ${secretToken}`);
-      },
-    });
-    await expect(failingFetch(OFFICIAL_SAAS_MCP_ENDPOINTS.stripe)).rejects.toSatisfy(
-      (err: unknown) => {
-        expect(err).toBeInstanceOf(HttpError);
-        expect((err as HttpError).message).not.toContain(secretToken);
-        expect((err as HttpError).message).toContain('[REDACTED]');
-        return true;
-      },
-    );
-
     expect(sanitizeBrokerText(`Authorization: Bearer ${secretToken}`, [secretToken])).not.toContain(
       secretToken,
     );
-    s.dispose();
   });
 
   test('a caller-supplied fetch does not by itself permit private targets', async () => {
@@ -868,41 +824,6 @@ describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
     s.dispose();
   });
 
-  test('forwards a Request method and body through the token broker', async () => {
-    const { s } = world();
-    const secretToken = 'lin_api_secret_request_body';
-    const cipher = s.secretBox.seal(secretToken);
-    let captured: { method: string; body: string; auth: string | null } | null = null;
-
-    const brokerFetch = createTokenBrokerFetch({
-      secretSource: { kind: 'sealed', box: s.secretBox, cipher },
-      dnsLookupFn: publicDns,
-      fetchImpl: async (input, init) => {
-        const request = new Request(input, init);
-        captured = {
-          method: request.method,
-          body: await request.text(),
-          auth: request.headers.get('authorization'),
-        };
-        return new Response('ok');
-      },
-    });
-
-    const res = await brokerFetch(
-      new Request(OFFICIAL_SAAS_MCP_ENDPOINTS.linear, {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer spoofed_caller_token',
-          'content-type': 'application/json',
-        },
-        body: '{"q":1}',
-      }),
-    );
-    expect(res.status).toBe(200);
-    expect(captured).toEqual({ method: 'POST', body: '{"q":1}', auth: `Bearer ${secretToken}` });
-    s.dispose();
-  });
-
   test('blocks SSRF loopback, private CIDRs, link-local metadata, IPv6 ULA, and non-allowlisted hosts', async () => {
     const blockedUrls = [
       'https://127.0.0.1/mcp',
@@ -924,7 +845,7 @@ describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
 
     // DNS resolving to private IP is also blocked
     await expect(
-      assertBrokerUrlSafe(OFFICIAL_SAAS_MCP_ENDPOINTS.github, {
+      assertBrokerUrlSafe('https://api.githubcopilot.com/mcp/', {
         dnsLookupFn: async () => [{ address: '10.1.2.3', family: 4 }],
       }),
     ).rejects.toBeInstanceOf(HttpError);

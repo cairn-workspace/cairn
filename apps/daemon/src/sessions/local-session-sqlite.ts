@@ -1,0 +1,471 @@
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { localSessionSqliteLocations } from '@cairn/oar-runtime';
+import { ownedByCairn } from '@cairn/oar-runtime/outside-usage';
+import { buildParsedSession, type ParsedLocalSession } from './local-session-parsers.js';
+
+export interface StoredSessionMeta {
+  readonly file_path: string;
+  readonly mtime_ms: number;
+  readonly size: number;
+}
+
+export interface SqliteSessionEntry {
+  readonly virtualPath: string;
+  readonly mtimeMs: number;
+  readonly size: number;
+  readonly parsed: ParsedLocalSession;
+}
+
+export interface SqliteSessionScanResult {
+  readonly entries: SqliteSessionEntry[];
+  readonly seenPaths: Set<string>;
+  readonly skipped: number;
+  readonly errors: number;
+}
+
+interface DbSignature {
+  readonly mtimeMs: number;
+  readonly size: number;
+}
+
+function statOrNull(path: string): { mtimeMs: number; size: number } | null {
+  try {
+    const info = statSync(path);
+    return info.isFile() ? { mtimeMs: Math.floor(info.mtimeMs), size: info.size } : null;
+  } catch {
+    return null;
+  }
+}
+
+function dbSignature(dbPath: string): DbSignature | null {
+  const main = statOrNull(dbPath);
+  if (main === null || main.size === 0) return null;
+  const wal = statOrNull(`${dbPath}-wal`);
+  if (wal === null) return main;
+  return { mtimeMs: Math.max(main.mtimeMs, wal.mtimeMs), size: main.size + wal.size };
+}
+
+function withReadOnlySqliteSnapshot<T>(dbPath: string, read: (db: DatabaseSync) => T): T {
+  const walPath = `${dbPath}-wal`;
+  if (!existsSync(walPath)) {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      return read(db);
+    } finally {
+      db.close();
+    }
+  }
+  const snapDir = mkdtempSync(join(tmpdir(), 'cairn-sqlite-snap-'));
+  try {
+    const copyPath = join(snapDir, basename(dbPath));
+    copyFileSync(dbPath, copyPath);
+    copyFileSync(walPath, `${copyPath}-wal`);
+    const shmPath = `${dbPath}-shm`;
+    if (existsSync(shmPath)) copyFileSync(shmPath, `${copyPath}-shm`);
+    const db = new DatabaseSync(copyPath, { readOnly: true });
+    try {
+      return read(db);
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(snapDir, { recursive: true, force: true });
+  }
+}
+
+function tableColumns(db: DatabaseSync, table: string): Set<string> {
+  const cols = new Set<string>();
+  try {
+    const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: unknown }>;
+    for (const row of rows) {
+      if (typeof row.name === 'string') cols.add(row.name);
+    }
+  } catch {}
+  return cols;
+}
+
+function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeTs(value: unknown, fallbackMs: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value < 1e11 ? Math.round(value * 1000) : Math.round(value);
+  }
+  return fallbackMs;
+}
+
+function extractOpenCodeText(record: Record<string, unknown>): string {
+  const direct =
+    typeof record.text === 'string'
+      ? record.text
+      : typeof record.content === 'string'
+        ? record.content
+        : '';
+  if (direct.trim() !== '') return direct.trim();
+  if (Array.isArray(record.parts)) {
+    const texts: string[] = [];
+    for (const part of record.parts) {
+      if (typeof part === 'object' && part !== null && !Array.isArray(part)) {
+        const obj = part as Record<string, unknown>;
+        if (obj.type === 'text' && typeof obj.text === 'string' && obj.text.trim() !== '') {
+          texts.push(obj.text.trim());
+        }
+      }
+    }
+    return texts.join('\n').trim();
+  }
+  return '';
+}
+
+function scanOpenCodeDb(
+  dbPath: string,
+  existingByPath: ReadonlyMap<string, StoredSessionMeta>,
+  cairnDirs: readonly string[],
+  out: { entries: SqliteSessionEntry[]; seenPaths: Set<string>; skipped: number; errors: number },
+): void {
+  const sig = dbSignature(dbPath);
+  if (sig === null) return;
+  const prefix = `${dbPath}#`;
+  const existingForDb: StoredSessionMeta[] = [];
+  for (const row of existingByPath.values()) {
+    if (row.file_path.startsWith(prefix)) existingForDb.push(row);
+  }
+  if (
+    existingForDb.length > 0 &&
+    existingForDb.every((row) => row.mtime_ms === sig.mtimeMs && row.size === sig.size)
+  ) {
+    for (const row of existingForDb) out.seenPaths.add(row.file_path);
+    out.skipped += existingForDb.length;
+    return;
+  }
+  try {
+    withReadOnlySqliteSnapshot(dbPath, (db) => {
+      const sessionCols = tableColumns(db, 'session_v2');
+      if (!sessionCols.has('id')) return;
+      const selectCols = [
+        'id',
+        sessionCols.has('directory') ? 'directory' : "'' AS directory",
+        sessionCols.has('title') ? 'title' : "'' AS title",
+        sessionCols.has('time_updated')
+          ? 'time_updated'
+          : sessionCols.has('time_created')
+            ? 'time_created AS time_updated'
+            : '0 AS time_updated',
+      ];
+      const sessions = db
+        .prepare(`SELECT ${selectCols.join(', ')} FROM session_v2`)
+        .all() as Array<{
+        id: unknown;
+        directory: unknown;
+        title: unknown;
+        time_updated: unknown;
+      }>;
+      const turnsBySession = new Map<
+        string,
+        { firstUserText: string; turns: string[]; updatedAt: number }
+      >();
+      const pushTurn = (sessionId: string, role: string, text: string, ts: number) => {
+        if (text === '') return;
+        let bucket = turnsBySession.get(sessionId);
+        if (bucket === undefined) {
+          bucket = { firstUserText: '', turns: [], updatedAt: 0 };
+          turnsBySession.set(sessionId, bucket);
+        }
+        if (ts > bucket.updatedAt) bucket.updatedAt = ts;
+        if (role === 'user' && bucket.firstUserText === '') bucket.firstUserText = text;
+        if (bucket.turns.length < 200) bucket.turns.push(text);
+      };
+      const msgRoles = new Map<string, { sessionId: string; role: string; ts: number }>();
+      const msgCols = tableColumns(db, 'session_message');
+      if (msgCols.has('session_id') && msgCols.has('data')) {
+        const msgIdExpr = msgCols.has('id') ? 'id' : "'' AS id";
+        const msgTimeExpr = msgCols.has('time_created') ? 'time_created' : '0 AS time_created';
+        const orderCol = msgCols.has('time_created') ? 'time_created ASC' : 'rowid ASC';
+        const messages = db
+          .prepare(
+            `SELECT ${msgIdExpr}, session_id, ${msgTimeExpr}, data FROM session_message ORDER BY ${orderCol}`,
+          )
+          .all() as Array<{
+          id: unknown;
+          session_id: unknown;
+          time_created: unknown;
+          data: unknown;
+        }>;
+        for (const msg of messages) {
+          const sessionId = typeof msg.session_id === 'string' ? msg.session_id : '';
+          if (sessionId === '') continue;
+          const rec = parseJsonRecord(msg.data);
+          const role = typeof rec?.role === 'string' ? rec.role.toLowerCase() : 'assistant';
+          const ts = normalizeTs(msg.time_created, 0);
+          if (typeof msg.id === 'string' && msg.id !== '')
+            msgRoles.set(msg.id, { sessionId, role, ts });
+          if (rec !== null) {
+            const text = extractOpenCodeText(rec);
+            if (text !== '') pushTurn(sessionId, role, text, ts);
+          }
+        }
+      }
+      const partCols = tableColumns(db, 'part');
+      if (partCols.has('data') && (partCols.has('session_id') || partCols.has('message_id'))) {
+        const partSessionExpr = partCols.has('session_id') ? 'session_id' : "'' AS session_id";
+        const partMsgExpr = partCols.has('message_id') ? 'message_id' : "'' AS message_id";
+        const parts = db
+          .prepare(`SELECT ${partSessionExpr}, ${partMsgExpr}, data FROM part ORDER BY rowid ASC`)
+          .all() as Array<{ session_id: unknown; message_id: unknown; data: unknown }>;
+        for (const part of parts) {
+          const rec = parseJsonRecord(part.data);
+          if (rec === null || rec.type !== 'text' || typeof rec.text !== 'string') continue;
+          const text = rec.text.trim();
+          if (text === '') continue;
+          const msgInfo =
+            typeof part.message_id === 'string' ? msgRoles.get(part.message_id) : undefined;
+          const sessionId =
+            typeof part.session_id === 'string' && part.session_id !== ''
+              ? part.session_id
+              : (msgInfo?.sessionId ?? '');
+          if (sessionId === '') continue;
+          pushTurn(sessionId, msgInfo?.role ?? 'assistant', text, msgInfo?.ts ?? 0);
+        }
+      }
+      for (const s of sessions) {
+        const sessionId = typeof s.id === 'string' ? s.id.trim() : '';
+        if (sessionId === '') continue;
+        const cwd = typeof s.directory === 'string' ? s.directory.trim() : '';
+        if (cwd !== '' && ownedByCairn(cwd, cairnDirs)) {
+          out.skipped += 1;
+          continue;
+        }
+        const virtualPath = `${dbPath}#${sessionId}`;
+        out.seenPaths.add(virtualPath);
+        const titleText = typeof s.title === 'string' ? s.title.trim() : '';
+        const bucket = turnsBySession.get(sessionId);
+        const turns = bucket?.turns ? [...bucket.turns] : [];
+        if (titleText !== '' && !turns.includes(titleText)) turns.unshift(titleText);
+        const parsed = buildParsedSession('opencode', virtualPath, sig.mtimeMs, {
+          sessionId,
+          cwd,
+          updatedAt: Math.max(normalizeTs(s.time_updated, 0), bucket?.updatedAt ?? 0),
+          firstUserText: titleText !== '' ? titleText : (bucket?.firstUserText ?? ''),
+          turns,
+        });
+        if (parsed === null) {
+          out.skipped += 1;
+          continue;
+        }
+        out.entries.push({ virtualPath, mtimeMs: sig.mtimeMs, size: sig.size, parsed });
+      }
+    });
+  } catch {
+    out.errors += 1;
+  }
+}
+
+function readVarint(buf: Uint8Array, pos: number): { value: number; next: number } | null {
+  let value = 0;
+  let shift = 0;
+  let i = pos;
+  while (i < buf.length && shift < 53) {
+    const b = buf[i];
+    if (b === undefined) return null;
+    value += (b & 0x7f) * 2 ** shift;
+    i += 1;
+    if ((b & 0x80) === 0) return { value, next: i };
+    shift += 7;
+  }
+  return null;
+}
+
+function firstLengthDelimitedField(buf: Uint8Array, fieldNumber: number): Uint8Array | undefined {
+  let i = 0;
+  while (i < buf.length) {
+    const tag = readVarint(buf, i);
+    if (tag === null) return undefined;
+    i = tag.next;
+    const wire = tag.value & 7;
+    const num = Math.floor(tag.value / 8);
+    if (wire === 0) {
+      const v = readVarint(buf, i);
+      if (v === null) return undefined;
+      i = v.next;
+    } else if (wire === 1) {
+      i += 8;
+    } else if (wire === 2) {
+      const len = readVarint(buf, i);
+      if (len === null || len.next + len.value > buf.length) return undefined;
+      const slice = buf.subarray(len.next, len.next + len.value);
+      if (num === fieldNumber) return slice;
+      i = len.next + len.value;
+    } else if (wire === 5) {
+      i += 4;
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function isReadableUtf8Text(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length < 4 || trimmed.includes('\uFFFD')) return false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) return false;
+  }
+  return /[A-Za-z0-9\u4E00-\u9FFF]/.test(trimmed);
+}
+
+function collectProtobufStrings(buf: Uint8Array, out: string[], depth = 0): void {
+  if (depth > 4 || out.length >= 120) return;
+  let i = 0;
+  while (i < buf.length && out.length < 120) {
+    const tag = readVarint(buf, i);
+    if (tag === null || tag.value <= 0) return;
+    i = tag.next;
+    const wire = tag.value & 7;
+    if (wire === 0) {
+      const v = readVarint(buf, i);
+      if (v === null) return;
+      i = v.next;
+    } else if (wire === 1) {
+      i += 8;
+    } else if (wire === 2) {
+      const len = readVarint(buf, i);
+      if (len === null || len.next + len.value > buf.length) return;
+      const slice = buf.subarray(len.next, len.next + len.value);
+      i = len.next + len.value;
+      if (slice.length === 0) continue;
+      const asText = Buffer.from(slice).toString('utf8');
+      if (isReadableUtf8Text(asText) && !asText.startsWith('file://')) {
+        out.push(asText.trim());
+      } else {
+        collectProtobufStrings(slice, out, depth + 1);
+      }
+    } else if (wire === 5) {
+      i += 4;
+    } else {
+      return;
+    }
+  }
+}
+
+function extractAntigravityFolder(db: DatabaseSync): string {
+  try {
+    const row = db.prepare('SELECT data FROM trajectory_metadata_blob LIMIT 1').get() as
+      | { data?: unknown }
+      | undefined;
+    if (!(row?.data instanceof Uint8Array)) return '';
+    const workspace = firstLengthDelimitedField(row.data, 1);
+    const uri = workspace === undefined ? undefined : firstLengthDelimitedField(workspace, 1);
+    const url = uri === undefined ? '' : Buffer.from(uri).toString('utf8');
+    return URL.canParse(url) && url.startsWith('file:') ? fileURLToPath(url) : '';
+  } catch {
+    return '';
+  }
+}
+
+function scanAntigravityDb(
+  dbPath: string,
+  existingByPath: ReadonlyMap<string, StoredSessionMeta>,
+  cairnDirs: readonly string[],
+  out: { entries: SqliteSessionEntry[]; seenPaths: Set<string>; skipped: number; errors: number },
+): void {
+  const sig = dbSignature(dbPath);
+  if (sig === null) return;
+  const sessionId = basename(dbPath).replace(/\.db$/i, '');
+  const virtualPath = `${dbPath}#${sessionId}`;
+  out.seenPaths.add(virtualPath);
+  const prev = existingByPath.get(virtualPath);
+  if (prev !== undefined && prev.mtime_ms === sig.mtimeMs && prev.size === sig.size) {
+    out.skipped += 1;
+    return;
+  }
+  try {
+    withReadOnlySqliteSnapshot(dbPath, (db) => {
+      const cwd = extractAntigravityFolder(db);
+      if (cwd !== '' && ownedByCairn(cwd, cairnDirs)) {
+        out.skipped += 1;
+        return;
+      }
+      const stepCols = tableColumns(db, 'steps');
+      const turns: string[] = [];
+      if (stepCols.has('data')) {
+        const orderCol = stepCols.has('idx') ? 'idx ASC' : 'rowid ASC';
+        const rows = db.prepare(`SELECT data FROM steps ORDER BY ${orderCol}`).all() as Array<{
+          data?: unknown;
+        }>;
+        for (const row of rows) {
+          if (turns.length >= 120) break;
+          if (row.data instanceof Uint8Array) {
+            collectProtobufStrings(row.data, turns);
+          } else if (typeof row.data === 'string' && isReadableUtf8Text(row.data)) {
+            turns.push(row.data.trim());
+          }
+        }
+      }
+      const parsed = buildParsedSession('antigravity', virtualPath, sig.mtimeMs, {
+        sessionId,
+        cwd,
+        updatedAt: sig.mtimeMs,
+        firstUserText: turns[0] ?? '',
+        turns,
+      });
+      if (parsed === null) {
+        out.skipped += 1;
+        return;
+      }
+      out.entries.push({ virtualPath, mtimeMs: sig.mtimeMs, size: sig.size, parsed });
+    });
+  } catch {
+    out.errors += 1;
+  }
+}
+
+export function scanSqliteLocalSessions(
+  userHome: string,
+  cairnDirs: readonly string[],
+  existingByPath: ReadonlyMap<string, StoredSessionMeta>,
+): SqliteSessionScanResult {
+  const out = {
+    entries: [] as SqliteSessionEntry[],
+    seenPaths: new Set<string>(),
+    skipped: 0,
+    errors: 0,
+  };
+  const locations = localSessionSqliteLocations(userHome);
+  if (!ownedByCairn(locations.opencodeDbPath, cairnDirs)) {
+    scanOpenCodeDb(locations.opencodeDbPath, existingByPath, cairnDirs, out);
+  }
+  for (const dir of locations.antigravityDirs) {
+    if (!existsSync(dir)) continue;
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      out.errors += 1;
+      continue;
+    }
+    for (const name of names) {
+      if (!name.toLowerCase().endsWith('.db')) continue;
+      const dbPath = join(dir, name);
+      if (ownedByCairn(dbPath, cairnDirs)) {
+        out.skipped += 1;
+        continue;
+      }
+      scanAntigravityDb(dbPath, existingByPath, cairnDirs, out);
+    }
+  }
+  return out;
+}

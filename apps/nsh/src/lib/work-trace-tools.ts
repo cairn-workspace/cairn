@@ -1,5 +1,6 @@
 import { parseConnectorToolName } from "../../../../packages/shared/src/records/mcp-connector";
 import { gitReceiptOfStreamPayload } from "../../../../packages/shared/src/records/stream";
+import { workspaceCheckoutOfStreamPayload } from "../../../../packages/shared/src/records/stream-workspace-checkout";
 import type { OarStreamRecord } from "../api/types";
 import { type ToolIcon, type ToolId, toolEntry, toolIdOf } from "../i18n/tools";
 
@@ -94,11 +95,16 @@ export function stepMark(step: Pick<DescribedTool, "tool" | "icon">): ToolIcon |
 }
 
 export function taskCheckoutBranch(records: OarStreamRecord[]): string | null {
+  let fallback: string | null = null;
   for (const rec of records) {
     if (rec.kind !== "tool") continue;
-    const receipt = gitReceiptOfStreamPayload(rec.payload);
-    const branch = receipt?.branch?.trim();
-    if (branch) return branch;
+    const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
+    if (checkout?.status === "ok" && checkout.branch.trim()) return checkout.branch.trim();
+    if (!fallback) {
+      const receipt = gitReceiptOfStreamPayload(rec.payload);
+      const branch = receipt?.branch?.trim();
+      if (branch) fallback = branch;
+    }
   }
-  return null;
+  return fallback;
 }
