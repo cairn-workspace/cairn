@@ -74,6 +74,9 @@ test('relay-managed user-feedback issues never get type or Priority nag notes', 
   assert.deepEqual(missingIssueFields({ labels: [{ name: 'user-feedback' }] }), []);
   assert.deepEqual(missingIssueFields({ labels: ['user-feedback'] }), []);
   const { comments, check } = issueWithComments();
-  assert.equal(check({ type: null, issue_field_values: [], labels: ['user-feedback'] }), 'complete');
+  assert.equal(
+    check({ type: null, issue_field_values: [], labels: ['user-feedback'] }),
+    'complete',
+  );
   assert.equal(comments.length, 1);
 });
