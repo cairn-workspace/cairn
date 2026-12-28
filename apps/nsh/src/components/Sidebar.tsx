@@ -1,4 +1,5 @@
-import { MenuButton } from "../ui/menu-button";
+import { AccountMenu } from "./AccountMenu";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
@@ -8,7 +9,6 @@ import type {
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
-import { openCairnDocs } from "../lib/docs-links";
 import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
@@ -22,12 +22,9 @@ import {
   connectionState,
   currentMachine,
   isTodoManualUnread,
-  openChangelogWindow,
-  openOnboarding,
-  isDevelopmentBuild,
   openSettings,
+  runnersPopoverOpen,
   searchOpen,
-  traceLocale,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSidebarFailed,
@@ -71,7 +68,6 @@ import { withLatinSpaces } from "../lib/task-standing";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
-import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { AccountQuotaMetaRow, addAccount, hasRemainingCachedQuota, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
@@ -136,7 +132,7 @@ const SIDEBAR_ACTIONS_INSET = 10;
 export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
 export function TopActionsCapsule(props: { windowButtons?: boolean }) {
-  const open = signal(false);
+  const open = runnersPopoverOpen;
   const drillMachineId = signal<string | null>(null);
   const unmanagedOpen = signal(false);
   const machines = () => bootstrapData()?.machines ?? [];
@@ -165,6 +161,10 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
             shown={sidebarSlide.shown}
             testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
             accessibilityLabel={sidebarOpen() ? t("sidebar.collapse") : t("sidebar.expand")}
+            tooltip={sidebarOpen() ? t("sidebar.collapse") : t("sidebar.expand")}
+            tooltipKeys={SHORTCUTS.toggleSidebar.keys}
+            tooltipPlacement="bottom"
+            tooltipTestID="tooltip-sidebar-toggle"
             onPress={toggleSidebar}
           />
         </GlassPillGroup>
@@ -197,30 +197,24 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
         align="start"
         offset={8}
         trigger={({ measure, toggle, warmAnchor }) => (
-          <NativePressButton
-            testID="place-menu-trigger"
-            active={open()}
-            onHover={warmAnchor}
-            onPressDown={toggle}
-            accessibilityLabel={t("sidebar.viewRunners")}
-            class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
-          >
-            {measure}
-            <View class={`relative items-center justify-center ${dimmedBehind()}`}>
-              <Icon
-                name={machineIconName(active())}
-                size={TOOLBAR_ICON_SIZE}
-               
-                tone={active()?.online ? "fg" : "muted"}
-              />
-              <If when={anyAttention()}>
-                <View
-                  class="h-1.5 w-1.5 rounded-full bg-status-waiting"
-                  style={{ position: "absolute", top: -1, right: -2 }}
-                />
-              </If>
-            </View>
-          </NativePressButton>
+          <NativeTooltip text={t("sidebar.viewRunners")} keys={SHORTCUTS.openRunners.keys} disabled={open()} placement="bottom" testID="tooltip-runners">
+            <NativePressButton
+              testID="place-menu-trigger"
+              active={open()}
+              onHover={warmAnchor}
+              onPressDown={toggle}
+              accessibilityLabel={t("sidebar.viewRunners")}
+              class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
+            >
+              {measure}
+              <View class={`relative items-center justify-center ${dimmedBehind()}`}>
+                <Icon name={machineIconName(active())} size={TOOLBAR_ICON_SIZE} tone={active()?.online ? "fg" : "muted"} />
+                <If when={anyAttention()}>
+                  <View class="h-1.5 w-1.5 rounded-full bg-status-waiting" style={{ position: "absolute", top: -1, right: -2 }} />
+                </If>
+              </View>
+            </NativePressButton>
+          </NativeTooltip>
         )}
       >
         <View class="p-2">
@@ -545,39 +539,16 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
             testID="sidebar-search-btn"
             icon="search"
             accessibilityLabel={t("sidebar.searchLabel")}
+            tooltip={t("sidebar.searchLabel")}
+            tooltipKeys={SHORTCUTS.globalSearch.keys}
+            tooltipPlacement="bottom"
+            tooltipTestID="tooltip-sidebar-search"
             onPress={() => searchOpen.set("tasks")}
           />
         </If>
       </GlassPillGroup>
       </View>
     </>
-  );
-}
-
-function AccountMenu() {
-  const userName = () => {
-    const u = bootstrapData()?.user;
-    return u?.displayName ?? u?.name ?? u?.email ?? "Cairn";
-  };
-
-  return (
-    <MenuButton
-      testID="open-settings-btn"
-      above
-      accessibilityLabel={t("sidebar.accountMenuLabel")}
-      items={() => [
-        { label: t("sidebar.settings"), symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings() },
-        { label: t("sidebar.docs"), symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
-        ...(isDevelopmentBuild() ? [{ label: t("sidebar.onboarding"), symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
-        { label: t("sidebar.changelog"), symbol: "doc.text", onSelect: () => openChangelogWindow() },
-      ]}
-      class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-    >
-      <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
-      <Text class="shrink min-w-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-        {userName()}
-      </Text>
-    </MenuButton>
   );
 }
 
