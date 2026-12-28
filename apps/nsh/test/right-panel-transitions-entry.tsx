@@ -1,5 +1,6 @@
-import { mount, signal, View } from "nsh";
+import { batch, mount, signal, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { PopoverRoot } from "../src/ui/anchored-popover";
 import { ConversationPane } from "../src/components/ConversationPane";
 import { RightPanel, RightToolbar } from "../src/components/RightPanel";
 import { Sidebar } from "../src/components/Sidebar";
@@ -19,7 +20,7 @@ import {
   sidebarOpen,
   sidebarWidth,
 } from "../src/store/app-store/state";
-import { taskThreads } from "../src/store/app-store/task-threads";
+import { emptyTaskThread, taskThreads } from "../src/store/app-store/task-threads";
 import { rightSlide, sidebarSlide } from "../src/ui/panel-slide";
 import { SlidingPanel } from "../src/ui/sliding-panel";
 
@@ -27,7 +28,7 @@ const T0 = 1_790_000_000_000;
 const DIVIDER_PX = 1;
 const COLLAPSED_ACTIONS_RESERVE = 140;
 
-function seedWorkspace() {
+batch(() => {
   bootstrapData.set({
     teamId: "team-demo",
     user: { id: "u1", name: "Ian", locale: "zh-CN" },
@@ -68,15 +69,8 @@ function seedWorkspace() {
   ]);
   taskThreads.set({
     "todo-worker-1": {
-      todoId: "todo-worker-1",
+      ...emptyTaskThread("todo-worker-1"),
       sessionId: "sess-worker-1",
-      buildId: null,
-      records: [],
-      recordsLoading: false,
-      recordsError: null,
-      reconnecting: false,
-      earlierLoading: false,
-      session: null,
       messages: [
         { id: "wm1", role: "user", content: "检查 RightPanel 收起时 Worker 页面是否与顶部标签栏同步滑出。", createdAt: T0 + 3000 },
         {
@@ -86,19 +80,6 @@ function seedWorkspace() {
           createdAt: T0 + 4000,
         },
       ],
-      messagesLoading: false,
-      messagesError: null,
-      artifacts: [],
-      pendingInputs: [],
-      sending: false,
-      helperSessions: [],
-      nativeAgents: [],
-      helperView: null,
-      handoffTargets: [],
-      handoffTargetsLoading: false,
-      handoffTargetsError: null,
-      handoffBusyMachineId: null,
-      handoffError: null,
     },
   });
   sidebarOpen.set(true);
@@ -112,13 +93,29 @@ function seedWorkspace() {
   ]);
   activeRightTabId.set("tab-worker-1");
   rightOpen.set(true);
-}
+});
+
+const STEPS: Array<() => void> = [
+  () => toggleRightExpanded(),
+  () => toggleRightExpanded(),
+  () => toggleRightPanel(),
+  () => toggleRightPanel(),
+  () => toggleRightExpanded(),
+  () => toggleRightPanel(),
+  () => toggleRightPanel(),
+];
+
+let stepIndex = 0;
+setInterval(() => {
+  const step = STEPS[stepIndex % STEPS.length];
+  stepIndex += 1;
+  step?.();
+}, 1400);
 
 function RightPanelTransitionsScene() {
-  seedWorkspace();
   sidebarSlide.follow();
   rightSlide.follow();
-  const rootWidth = signal(1280);
+  const rootWidth = signal(1200);
   const sidebarLaid = signal(240);
   const railLaid = signal(380);
   const bounds = () =>
@@ -135,14 +132,6 @@ function RightPanelTransitionsScene() {
       laidOutRailWidth: railLaid(),
     });
 
-  setTimeout(() => toggleRightExpanded(), 1000);
-  setTimeout(() => toggleRightExpanded(), 2600);
-  setTimeout(() => toggleRightPanel(), 4200);
-  setTimeout(() => toggleRightPanel(), 5800);
-  setTimeout(() => toggleRightExpanded(), 7200);
-  setTimeout(() => toggleRightPanel(), 8600);
-  setTimeout(() => toggleRightPanel(), 10200);
-
   return (
     <View
       testID="right-panel-transitions-root"
@@ -151,34 +140,36 @@ function RightPanelTransitionsScene() {
         if (e.bounds.size.width > 0) rootWidth.set(e.bounds.size.width);
       }}
     >
-      <ResizablePanelGroup axis="horizontal" handleClass="w-[2px] bg-transparent" class="flex-1">
-        <ResizablePanel visible={sidebarSlide.mounted()} size={sidebarWidth()} minSize={bounds().sidebarMin} maxSize={bounds().sidebarMax}>
-          <View class="flex-1" onLayout={(e) => { if (e.bounds.size.width > 0) sidebarLaid.set(e.bounds.size.width); }}>
-            <SlidingPanel slide={sidebarSlide} side="left" width={sidebarLaid()}>
-              <Sidebar />
-            </SlidingPanel>
-          </View>
-        </ResizablePanel>
-        <ResizablePanel visible={!rightExpanded() || rightSlide.leaving()} minSize={rightSlide.leaving() ? 0 : bounds().centerMin} style={{ overflow: "visible" }}>
-          <View class="flex-1" style={{ marginRight: rightSlide.leaving() ? -(rightGeometry().panelWidth + DIVIDER_PX) : 0 }}>
-            <ConversationPane />
-          </View>
-        </ResizablePanel>
-        <ResizablePanel
-          visible={rightSlide.mounted()}
-          size={rightSlide.leaving() ? rightGeometry().panelWidth : rightExpanded() ? undefined : rightWidth()}
-          minSize={bounds().rightMin}
-          maxSize={rightExpanded() ? undefined : bounds().rightMax}
-          style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
-        >
-          <View class="flex-1" onLayout={(e) => { if (e.bounds.size.width > 0) railLaid.set(e.bounds.size.width); }}>
-            <SlidingPanel slide={rightSlide} side="right" width={rightGeometry().panelWidth}>
-              <RightPanel />
-            </SlidingPanel>
-          </View>
-        </ResizablePanel>
-      </ResizablePanelGroup>
-      <RightToolbar width={rightGeometry().toolbarWidth} slideWidth={rightGeometry().panelWidth} />
+      <PopoverRoot>
+        <ResizablePanelGroup axis="horizontal" handleClass="w-[2px] bg-transparent" class="flex-1">
+          <ResizablePanel visible={sidebarSlide.mounted()} size={sidebarWidth()} minSize={bounds().sidebarMin} maxSize={bounds().sidebarMax}>
+            <View class="flex-1" onLayout={(e) => { if (e.bounds.size.width > 0) sidebarLaid.set(e.bounds.size.width); }}>
+              <SlidingPanel slide={sidebarSlide} side="left" width={sidebarLaid()}>
+                <Sidebar />
+              </SlidingPanel>
+            </View>
+          </ResizablePanel>
+          <ResizablePanel visible={!rightExpanded() || rightSlide.leaving()} minSize={rightSlide.leaving() ? 0 : bounds().centerMin} style={{ overflow: "visible" }}>
+            <View class="flex-1" style={{ marginRight: rightSlide.leaving() ? -(rightGeometry().panelWidth + DIVIDER_PX) : 0 }}>
+              <ConversationPane />
+            </View>
+          </ResizablePanel>
+          <ResizablePanel
+            visible={rightSlide.mounted()}
+            size={rightSlide.leaving() ? rightGeometry().panelWidth : rightExpanded() ? undefined : rightWidth()}
+            minSize={bounds().rightMin}
+            maxSize={rightExpanded() ? undefined : bounds().rightMax}
+            style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
+          >
+            <View class="flex-1" onLayout={(e) => { if (e.bounds.size.width > 0) railLaid.set(e.bounds.size.width); }}>
+              <SlidingPanel slide={rightSlide} side="right" width={rightGeometry().panelWidth}>
+                <RightPanel />
+              </SlidingPanel>
+            </View>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+        <RightToolbar width={rightGeometry().toolbarWidth} slideWidth={rightGeometry().panelWidth} />
+      </PopoverRoot>
     </View>
   );
 }
