@@ -89,29 +89,48 @@ starlight-tabs [role="tablist"] {
   white-space: nowrap;
 }
 
-.sidebar-content a {
-  border-radius: var(--radius-control);
+.sidebar-content a, .right-sidebar-panel starlight-toc a {
+  position: relative;
+  padding-block: .3rem;
+  line-height: 1.55;
   color: var(--ink-2);
+  text-decoration: none;
 }
 
-.sidebar-content a:hover {
-  background-color: var(--hover);
+.sidebar-content a:is(:hover, [aria-current="page"]),
+.right-sidebar-panel starlight-toc a:is(:hover, [aria-current="true"]) {
   color: var(--ink);
+  background: transparent;
 }
 
 .sidebar-content a[aria-current="page"],
-.sidebar-content a[aria-current="page"]:hover,
-.sidebar-content a[aria-current="page"]:focus {
-  background-color: var(--hover);
-  color: var(--ink);
-  font-weight: 500;
+.right-sidebar-panel starlight-toc a[aria-current="true"] {
+  font-weight: 600;
+}
+
+.sidebar-content a[aria-current="page"]::before,
+.right-sidebar-panel starlight-toc a[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: .45rem;
+  inset-inline-start: -.28rem;
+  width: 4px;
+  background: var(--pen);
+  clip-path: polygon(22% 0, 80% 3%, 60% 63%, 100% 98%, 30% 100%, 0 58%);
 }
 
 .sidebar-content .large {
   font-size: var(--sl-text-sm);
-  font-weight: 500;
-  color: var(--ink-3);
+  font-weight: 550;
+  color: var(--ink-2);
 }
+
+.sidebar-content details[open] .large { color: var(--ink); }
+.right-sidebar-panel starlight-toc a { font-size: .85rem; }
+.page main .sl-markdown-content :is(p, li) { line-height: 1.85; }
+.page main .sl-markdown-content li + li { margin-top: .55em; }
+.page main .sl-markdown-content :is(th, td) { padding-block: .75em; }
+.page main .sl-markdown-content th { font-weight: 580; }
 
 .starlight-aside {
   border-inline-start: 0;
@@ -128,11 +147,6 @@ starlight-tabs [role="tablist"] {
   font-size: var(--sl-text-sm);
   font-weight: 500;
   color: var(--ink-3);
-}
-
-.right-sidebar-panel a[aria-current="true"] {
-  color: var(--ink);
-  font-weight: 500;
 }
 
 .pagination-links a {
@@ -236,3 +250,25 @@ starlight-tabs [role="tab"] {
   font-size: 0.78rem;
   line-height: 1.5;
 }
+:root{--sl-nav-height:4.25rem;--sl-color-bg-nav:var(--sheet);--sl-color-bg-sidebar:var(--sheet)}
+header.header{box-shadow:none;backdrop-filter:blur(18px);background:color-mix(in srgb,var(--sheet) 96%,transparent);border-color:var(--line)}
+h1#_top{display:inline-block;position:relative;line-height:1.35;font-size:clamp(32px,3.2vw,50px);font-weight:520;letter-spacing:-.04em}
+main .sl-markdown-content h2{letter-spacing:-.035em;font-weight:550}
+:root:has([data-log=yes]) .release .when time{font-size:15px;display:inline-block;width:fit-content;color:var(--ink);background:linear-gradient(transparent 53%,var(--marker) 53% 89%,transparent 89%)}
+:root:has([data-log=yes]) .release .what h2{font-size:clamp(25px,2.4vw,34px)}
+@media(min-width:800px){
+ .page .sidebar-pane,.page .right-sidebar{border:none;background:none}
+ .page .content-panel+.content-panel{border-top:0}
+ .page .main-pane .content-panel{padding-inline:clamp(20px,2.6vw,42px)}
+ .page .main-pane .content-panel:first-child{padding-bottom:14px}
+ .page .main-pane .content-panel:first-child + .content-panel{padding-top:20px}
+ .page .sidebar-content,.page .right-sidebar-panel{padding-top:42px}
+}
+.page .right-sidebar-panel{border:0}
+.page main .sl-markdown-content>p:first-child{color:var(--ink-2);font-size:1.08em;line-height:1.85}
+.page .sl-markdown-content .release{border-color:var(--line)}
+.page .sl-markdown-content .release h3{font-weight:500}
+.page main .content-panel:first-child .sl-container{position:relative}
+.page main .content-panel:first-child .sl-container:has(.intro-sketch){padding-right:110px}
+.intro-sketch{position:absolute;right:0;bottom:-9px;width:94px;height:69px;color:var(--ink)}
+@media(max-width:460px){.intro-sketch{width:65px;height:53px;bottom:-7px}.page main .content-panel:first-child .sl-container:has(.intro-sketch){padding-right:78px}}

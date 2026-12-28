@@ -30,7 +30,6 @@ function sketch(svg) {
 }
 
 export function scrollArt() {
-  const title = document.querySelector('.word-art');
   const product = document.querySelector('.product-window');
   const catalog = document.querySelector('#catalog');
   const drawings = [...document.querySelectorAll('.drawing')];
@@ -39,12 +38,6 @@ export function scrollArt() {
   function track(read, paint) {
     parts.push({ read, paint, value: null });
   }
-  track(
-    () => 1 - clamp(scrollY / (innerHeight * 0.65)),
-    (p) => {
-      title.style.transform = `scale(${0.945 + p * 0.055})`;
-    },
-  );
   track(
     () => progress(product.parentElement.getBoundingClientRect().top, innerHeight),
     (p) => {
@@ -61,6 +54,9 @@ export function scrollArt() {
     () => progress(signature.getBoundingClientRect().top, innerHeight * 1.06),
     sketch(signature),
   );
+  for (const trail of document.querySelectorAll('#start .flight-line')) {
+    track(() => progress(trail.getBoundingClientRect().top, innerHeight * 1.12), sketch(trail));
+  }
   let dispatch = 0;
   track(
     () => clamp((innerHeight - catalog.getBoundingClientRect().top + 80) / 230),

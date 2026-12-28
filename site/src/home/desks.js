@@ -31,6 +31,7 @@ export function desks(office, say) {
   const sheet = office.querySelector('.errands');
   const boss = office.querySelector('.boss .monitor');
   const seats = [...office.querySelectorAll('#catalog > li')];
+  const meters = seats.map((seat) => seat.querySelector('.work-line'));
   const queue = dispatch(TASKS.length);
   const rows = new Map();
   const errands = new Map();
@@ -116,7 +117,113 @@ export function desks(office, say) {
     drawing.style.opacity = fade;
   }
 
+  const peek = document.createElement('aside');
+  peek.className = 'peek';
+  peek.hidden = true;
+  peek.setAttribute('aria-live', 'polite');
+  const name = document.createElement('strong');
+  const stateLine = document.createElement('span');
+  const visit = document.createElement('a');
+  visit.target = '_blank';
+  visit.rel = 'noopener';
+  visit.textContent = say(['Visit site ↗', '访问官网 ↗']);
+  peek.append(name, stateLine, visit);
+  office.append(peek);
+  let selected = -1;
+  let picked;
+  let tapped = false;
+
+  function updatePeek() {
+    if (selected < 0) return;
+    const job = queue.jobs().find((j) => j.desk === selected);
+    const text = job
+      ? say(TASKS[job.task]) + ' · ' + say(STATES[job.phase])
+      : say(['Idle · Ready for work', '空闲 · 等待派活']);
+    if (stateLine.textContent !== text) stateLine.textContent = text;
+  }
+
+  function select(i, force = false) {
+    if (!force && i === selected) return;
+    seats[selected]?.classList.remove('watching');
+    selected = i;
+    picked?.remove();
+    peek.hidden = i < 0;
+    office.classList.toggle('exploring', i >= 0);
+    if (i < 0) {
+      tapped = false;
+      return;
+    }
+    const seat = seats[i];
+    seat.classList.add('watching');
+    name.textContent = seat.dataset.name;
+    visit.href = seat.querySelector('a').href;
+    visit.setAttribute('aria-label', seat.dataset.name + ' · ' + visit.textContent);
+    updatePeek();
+    const area = office.getBoundingClientRect();
+    const box = seat.getBoundingClientRect();
+    const right = box.left - area.left + box.width / 2;
+    const desk = office.querySelector('.desk').getBoundingClientRect();
+    const bubble = tapped || desk.bottom < 150;
+    peek.classList.toggle('touch', bubble);
+    visit.hidden = !tapped;
+    if (bubble) {
+      peek.style.left =
+        Math.max(0, Math.min(right - peek.offsetWidth / 2, area.width - peek.offsetWidth)) + 'px';
+      peek.style.top =
+        (box.bottom + peek.offsetHeight + 10 < innerHeight
+          ? box.bottom - area.top + 5
+          : box.top - area.top - peek.offsetHeight - 5) + 'px';
+    } else {
+      peek.style.left = desk.left - area.left + 'px';
+      peek.style.top = desk.top - area.top + (desk.height - peek.offsetHeight) / 2 + 'px';
+    }
+    picked = draw({ desk: i, id: i + 1 });
+    picked.classList.add('picked');
+  }
+  seats.forEach((seat, i) => {
+    const link = seat.querySelector('a');
+    seat.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') {
+        tapped = false;
+        select(i);
+      }
+    });
+    link.addEventListener('focus', () => {
+      if (!tapped && link.matches(':focus-visible')) select(i);
+    });
+    link.addEventListener('pointerdown', (e) => {
+      tapped = e.pointerType === 'touch' || e.pointerType === 'pen';
+    });
+    link.addEventListener('click', (e) => {
+      if (tapped && e.detail && selected !== i) {
+        e.preventDefault();
+        select(i);
+      }
+    });
+    seat.addEventListener('pointerleave', (e) => {
+      if (
+        e.pointerType === 'mouse' &&
+        !peek.contains(e.relatedTarget) &&
+        !seat.matches(':focus-within')
+      )
+        select(-1);
+    });
+  });
+  peek.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse' && !seats[selected]?.contains(e.relatedTarget)) select(-1);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#catalog a,.peek')) select(-1);
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!e.target.closest('#catalog a,.peek')) select(-1);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') select(-1);
+  });
+
   function render() {
+    updatePeek();
     const jobs = queue.jobs();
     const news = queue.news();
     for (const [id, drawing] of errands) {
@@ -159,7 +266,9 @@ export function desks(office, say) {
     seats.forEach((seat, desk) => {
       const job = jobs.findLast((entry) => entry.desk === desk);
       const phase = job?.phase ?? 'idle';
-      if (seat.className !== phase) seat.className = phase;
+      if (job) meters[desk].style.strokeDashoffset = 1 - queue.progress(job);
+      const classes = phase + (selected === desk ? ' watching' : '');
+      if (seat.className !== classes) seat.className = classes;
     });
   }
 
@@ -167,6 +276,7 @@ export function desks(office, say) {
     for (const drawing of errands.values()) drawing.remove();
     errands.clear();
     if (queue.jobs().length) render();
+    if (selected >= 0) select(selected, true);
   });
   layout.observe(office);
   layout.observe(boss);

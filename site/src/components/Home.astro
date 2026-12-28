@@ -5,6 +5,7 @@ import { inkCss } from '../lib/ink.mjs';
 import { manual } from '../lib/manual.mjs';
 import { SHARE_CARD_HEIGHT, SHARE_CARD_WIDTH, shareCardImageUrl } from '../lib/share-card.mjs';
 import homeCss from '../styles/home.css?raw';
+import SiteHeader from './SiteHeader.astro';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/styles/tokens.css?raw';
 import homeTemplate from './home-template.html?raw';
@@ -27,7 +28,7 @@ const meta = zh
       htmlLang: 'zh-CN',
       title: 'Cairn · 一个助手，调度所有 agents。',
       description:
-        '只跟一个助手说话，由它调度你已有的编程 agent、订阅和电脑。改动由你看过，再决定何时合并或发送。Cairn 开源，可自托管。',
+        '告诉 Cairn 你想做什么，它会安排你常用的编程 Agent 分头完成。改动由你看过，再决定何时合并或发送。Cairn 开源，可自托管。',
     }
   : {
       htmlLang: 'en',
@@ -75,7 +76,7 @@ const jsonLd = JSON.stringify({
   '@type': 'SoftwareApplication',
   name: 'Cairn',
   applicationCategory: 'DeveloperApplication',
-  operatingSystem: 'macOS, Windows, Linux',
+  operatingSystem: 'macOS, Windows x64',
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   license: 'https://www.apache.org/licenses/LICENSE-2.0',
   url: canonical,
@@ -148,6 +149,8 @@ const jsonLd = JSON.stringify({
     </script>
   </head>
   <body id="top">
+    <button type="button" class="skip-motion"></button>
+    <header><SiteHeader zh={zh} home /></header>
     <Fragment set:html={beforeDirectory} />
     <div class="guideTop">
       <h2>{zh ? '使用文档' : 'Documentation'}</h2>

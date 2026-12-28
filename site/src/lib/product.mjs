@@ -5,7 +5,7 @@ const still = (lang, theme) =>
 
 export function renderProduct(zh) {
   const lang = zh ? 'zh' : 'en';
-  return `<div class="product-window" aria-hidden="true">${still(lang, 'light')}${still(lang, 'dark')}<iframe data-src="/scene/?lang=${lang}" title="Cairn" tabindex="-1"></iframe></div><button type="button" class="motion"></button>`;
+  return `<div class="product-window" aria-hidden="true">${still(lang, 'light')}${still(lang, 'dark')}<iframe data-src="/scene/?lang=${lang}" title="Cairn" tabindex="-1"></iframe></div><figcaption><span>${zh ? 'Cairn 桌面端演示' : 'Cairn desktop demo'}</span><button type="button" class="motion"><svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-pause"/></svg><span></span></button></figcaption>`;
 }
 
 export function renderPartials() {

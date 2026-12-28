@@ -1,3 +1,4 @@
+import { brandImages } from './site-icons.mjs';
 import { BRAND_GLYPH } from '../../../packages/shared/src/brand-mark.ts';
 
 // One hand draws the homepage: the same ink width, the same wobble, the same pink pen.
@@ -56,7 +57,7 @@ const mark = (x, y, size) =>
   `<path class="pen" pathLength="1" transform="translate(${x} ${y}) scale(${size / 100})" stroke-width="${+(PEN / (size / 100) * 1.25).toFixed(1)}" d="${MARK}"/>`;
 
 const icon = (name, x, y, size) =>
-  `<svg class="icon" fill="currentColor" x="${x}" y="${y}" width="${size}" height="${size}"><use href="#a-${name}"/></svg>`;
+  `<svg class="icon" fill="currentColor" x="${x}" y="${y}" width="${size}" height="${size}">${brandImages(name)}</svg>`;
 
 /** `after` is when, in milliseconds, this part starts to draw once it is on screen. */
 const step = (after, ...parts) => `<g data-after="${after}">${parts.join('')}</g>`;
@@ -109,8 +110,8 @@ function parallel() {
       path('pen', PEN, 'M165 71C158 86 105 64 101 89', 'M91.5 80.5L100.5 90L110 81.5'),
       path('pen', PEN, 'M195 71C202 86 255 64 259 89', 'M250 81.5L259.5 90L268.5 80.5'),
     ),
-    seat(34, 'claude-acp', 1900),
-    seat(192, 'codex-acp', 2100),
+    seat(34, 'claude', 1900),
+    seat(192, 'codex', 2100),
   );
 }
 

@@ -52,3 +52,19 @@ test('the sketches sit on the page and the example has no send affordance', () =
   assert.match(example, /<u>/);
   assert.doesNotMatch(read('../styles/home.css'), /\.story\{[^}]*border:/);
 });
+
+test('footer art leaves the agent task progress lines in flow', () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('../styles/home.css'), /(?:^|[,\n])\s*\.trail\s*\{/);
+  assert.doesNotMatch(read('./scroll.js'), /querySelectorAll\('\.trail'\)/);
+});
+
+test('the plane leaves its own drawing and lands on the receipt in narrow and wide layouts', async () => {
+  const { itinerary } = await import('./flight.js');
+  for (const [x, y, endX, endY, narrow] of [[72, 44, 315, 370, true], [173, 202, 1170, 341, false]]) {
+    const path = itinerary(x, y, endX, endY, narrow);
+    assert.ok(path.startsWith(`M${x} ${y} `));
+    assert.ok(path.endsWith(` ${endX} ${endY}`));
+    assert.doesNotMatch(path, /NaN|undefined/);
+  }
+});

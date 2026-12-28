@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { selectChannelRelease } from '../lib/desktop-releases.mjs';
 import {
   buildPackagesMarkup,
   createDownloadController,
@@ -116,22 +117,21 @@ test('failed Canary request surfaces retry and Canary release page without subst
   assert.equal(recovered.release.version, 'v0.1.9877');
   assert.equal(recovered.release.packages.find((p) => p.system === 'mac-x64').available, false);
   assert.equal(recovered.release.packages.find((p) => p.system === 'mac-arm64').available, true);
-  assert.equal(recovered.release.packages.find((p) => p.system === 'win-x64').available, true);
+  assert.equal(recovered.release.packages.some((p) => p.system === 'win-x64' && p.available), true);
 });
 
-test('formatTerminalCommands returns separate macOS and Windows commands per channel', () => {
+test('formatTerminalCommands returns only macOS commands per channel', () => {
   const stable = formatTerminalCommands('stable');
   assert.equal(stable.mac, 'curl -fsSL https://cairne.org/install.sh | sh');
-  assert.equal(stable.win, 'irm https://cairne.org/install.ps1 | iex');
+  assert.deepEqual(Object.keys(stable), ['mac']);
 
   const canary = formatTerminalCommands('canary');
   assert.equal(canary.mac, 'curl -fsSL https://cairne.org/install.sh | sh -s -- --channel canary');
-  assert.equal(canary.win, "$env:CAIRN_CHANNEL='canary'; irm https://cairne.org/install.ps1 | iex");
+  assert.deepEqual(Object.keys(canary), ['mac']);
 });
 
 test('buildPackagesMarkup renders Intel Stable-only switch on Canary and unavailable release page link', () => {
   const L = (en) => en;
-  const icons = { apple: '<svg/>', win: '<svg/>', download: '<svg/>' };
   const canaryEmpty = buildPackagesMarkup({
     release: {
       channel: 'canary',
@@ -143,7 +143,6 @@ test('buildPackagesMarkup renders Intel Stable-only switch on Canary and unavail
     platform: '',
     detectedArch: '',
     L,
-    icons,
   });
   assert.ok(canaryEmpty.includes('releases/tag/nsh-canary'));
   assert.ok(!canaryEmpty.includes('nsh-stable'));
@@ -163,10 +162,12 @@ test('buildPackagesMarkup renders Intel Stable-only switch on Canary and unavail
     platform: 'mac',
     detectedArch: '',
     L,
-    icons,
   });
   assert.ok(canaryWithIntelMissing.includes('data-switch-channel="stable"'));
   assert.ok(canaryWithIntelMissing.includes('Switch to Stable'));
+  assert.deepEqual([...canaryWithIntelMissing.matchAll(/href="#device-([^"]+)"/g)].map((m) => m[1]), [
+    'mac-arm64', 'win-x64', 'mac-x64',
+  ]);
 
   const errHtml = renderStatusHtml({
     status: 'error',
@@ -176,4 +177,88 @@ test('buildPackagesMarkup renders Intel Stable-only switch on Canary and unavail
   });
   assert.ok(errHtml.includes('id="channel-retry"'));
   assert.ok(errHtml.includes('releases/tag/nsh-canary'));
+});
+
+test('a partial Stable release never sends a Windows visitor to a Mac installer', () => {
+  const stable = selectChannelRelease(STABLE_ASSETS.filter(({ name }) => name.endsWith('.dmg')), 'stable');
+  const ctrl = createDownloadController({ initialReleases: { stable } });
+  assert.equal(ctrl.getPackage('stable', 'win-x64'), null);
+  const html = buildPackagesMarkup({ release: stable, channel: 'stable', platform: 'win', detectedArch: 'x64' });
+  assert.doesNotMatch(html, /class="package suggested"|\.exe/);
+  assert.match(html, /Windows x64.*unavailable/i);
+  assert.match(html, /releases\/tag\/nsh-stable/);
+});
+
+test('Windows starts on Canary and keeps an explicit Stable selection', async () => {
+  const initialReleases = {
+    canary: selectChannelRelease(CANARY_ASSETS, 'canary'),
+    stable: selectChannelRelease(STABLE_ASSETS, 'stable'),
+  };
+  for (const platform of ['win', 'mac', '']) {
+    const ctrl = createDownloadController({ platform, initialReleases, fetchImpl: async () => ({ ok: false }) });
+    assert.equal(ctrl.getState().channel, platform === 'win' ? 'canary' : 'stable');
+    if (platform === 'win') {
+      assert.match(ctrl.getPackage('canary', 'win-x64').url, /nsh-canary.*setup\.exe$/);
+      await ctrl.selectChannel('stable');
+      assert.equal(ctrl.getState().channel, 'stable');
+      assert.match(ctrl.getPackage('stable', 'win-x64').url, /nsh-stable.*setup\.exe$/);
+    }
+  }
+});
+
+test('Windows Canary has its own installer, versioned feedback and missing-build destination', () => {
+  for (const complete of [true, false]) {
+    const assets = CANARY_ASSETS.filter(({ name }) => complete || name.endsWith('.dmg'));
+    const release = selectChannelRelease(assets, 'canary');
+    const html = buildPackagesMarkup({ release, channel: 'canary', platform: 'win', detectedArch: 'x64' });
+    assert.doesNotMatch(html, /nsh-stable/);
+    if (complete) {
+      assert.match(html, /class="package suggested" data-system="win-x64"/);
+      assert.match(html, /issues\/new.*bug_report.md.*Canary.*0\.1\.9877/);
+    } else {
+      assert.match(html, /Windows x64.*unavailable.*releases\/tag\/nsh-canary/i);
+      assert.doesNotMatch(html, /setup\.exe/);
+    }
+  }
+});
+
+test('the hero follows the channel for every desktop, including missing builds', async () => {
+  const ctrl = createDownloadController({
+    initialReleases: { stable: selectChannelRelease(STABLE_ASSETS), canary: selectChannelRelease(CANARY_ASSETS, 'canary') },
+    fetchImpl: async () => ({ok:false}),
+  });
+  for (const channel of ['stable', 'canary', 'stable']) {
+    await ctrl.selectChannel(channel);
+    for (const id of ['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', '']) {
+      const pkg = ctrl.selectedPackage(id);
+      if (id && id !== 'win-arm64' && !(channel === 'canary' && id === 'mac-x64')) {
+        assert.equal(pkg.channel, channel);
+        assert.equal(pkg.system, id);
+      } else assert.equal(pkg, null);
+    }
+  }
+});
+
+test('Windows comes first on Windows and notes belong to the dated installer', () => {
+  for (const notesVersion of ['0.1.9803', '0.1.9802', '']) {
+    const release = selectChannelRelease(STABLE_ASSETS.map(a=>({...a, updated_at:'2026-12-27T07:42:12Z'})), 'stable', '# Cairn Stable ' + notesVersion + '\n\nNew features');
+    const html=buildPackagesMarkup({release,channel:'stable',platform:'win',detectedArch:'x64'});
+    assert.ok(html.indexOf('data-system="win-x64"') < html.indexOf('data-system="mac-arm64"'));
+    assert.match(html, /2026-12-27/);
+    assert.equal(html.includes('本次更新'), notesVersion === '0.1.9803');
+  }
+});
+
+test('returning to a loaded channel ignores an aborted request from the other channel', async () => {
+  const ctrl = createDownloadController({
+    fetchImpl: (url, { signal }) => url.includes('nsh-stable')
+      ? Promise.resolve({ ok: true, json: async () => ({ assets: STABLE_ASSETS }) })
+      : new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),
+  });
+  await ctrl.selectChannel('stable');
+  const loading = ctrl.selectChannel('canary');
+  await ctrl.selectChannel('stable');
+  await loading;
+  assert.equal(ctrl.getState().status, 'ready');
+  assert.equal(ctrl.getState().error, null);
 });
