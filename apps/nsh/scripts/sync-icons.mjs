@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ICON_MODULES = process.env.ICON_MODULES_DIR ?? fileURLToPath(new URL("../../../node_modules", import.meta.url));
+const RAYCAST_SOURCE = readFileSync(`${ICON_MODULES}/@raycast/icons/dist/icons.cjs.development.js`, "utf8");
 const LUCIDE_NODES = JSON.parse(readFileSync(`${ICON_MODULES}/lucide-static/icon-nodes.json`, "utf8"));
 const simpleIconsPath = `${ICON_MODULES}/simple-icons/index.mjs`;
 const SIMPLE_ICONS = existsSync(simpleIconsPath) ? await import(pathToFileURL(simpleIconsPath).href) : null;
@@ -24,6 +25,23 @@ function element(tag, attrs, children = "") {
   return `<${tag} ${serialized}>${children}</${tag}>`;
 }
 
+function raycastBody(component, opts = {}) {
+  const start = RAYCAST_SOURCE.indexOf(`var Svg${component} = function`);
+  if (start < 0) throw new Error(`Cannot find @raycast/icons component: ${component}`);
+  const source = RAYCAST_SOURCE.slice(start, RAYCAST_SOURCE.indexOf("\n};\n", start));
+  const root = source.slice(source.indexOf("React.createElement"), source.lastIndexOf(";"));
+  const React = {
+    createElement: (tag, attrs, ...children) => {
+      if (tag === "svg") return children.join("");
+      const next = { ...attrs };
+      if (opts.filled && tag === "path") next.fill = "currentColor";
+      if (opts.thin && next.strokeWidth !== undefined) next.strokeWidth = THIN_STROKE;
+      return element(tag, next, children.join(""));
+    },
+  };
+  return Function("React", "props", `"use strict"; return (${root});`)(React, {});
+}
+
 function lucideBody(iconName) {
   const nodes = LUCIDE_NODES[iconName];
   if (!nodes) throw new Error(`Missing lucide-static icon: ${iconName}`);
@@ -31,12 +49,17 @@ function lucideBody(iconName) {
 }
 
 const scale = GRID / LUCIDE_GRID;
+const lucideStroke = Number(((STROKE * LUCIDE_GRID) / GRID).toFixed(2));
 const glyphs = {};
-for (const [key, , lucide, filled] of RAW_SPECS) {
-  const strokeWidth = Number((((key.endsWith("-20") ? THIN_STROKE : STROKE) * LUCIDE_GRID) / GRID).toFixed(2));
-  const fill = filled ? "currentColor" : "none";
-  glyphs[key] =
-    `<g transform="scale(${scale})" fill="${fill}" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${lucideBody(lucide)}</g>`;
+for (const [key, source, icon, opts = {}] of RAW_SPECS) {
+  if (source === "raycast") {
+    glyphs[key] = raycastBody(icon, opts);
+  } else {
+    const strokeWidth = opts.thin ? Number(((THIN_STROKE * LUCIDE_GRID) / GRID).toFixed(2)) : lucideStroke;
+    const fill = opts.filled ? "currentColor" : "none";
+    glyphs[key] =
+      `<g transform="scale(${scale})" fill="${fill}" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${lucideBody(icon)}</g>`;
+  }
 }
 
 const SIMPLE_MAP = {
@@ -175,4 +198,6 @@ if (SIMPLE_ICONS) {
   brandCount = Object.keys(brandsOut).length;
 }
 
-console.log(`lucide=${Object.keys(glyphs).length} brands=${brandCount}`);
+const raycastCount = RAW_SPECS.filter(([, source]) => source === "raycast").length;
+const lucideCount = RAW_SPECS.filter(([, source]) => source === "lucide").length;
+console.log(`raycast=${raycastCount} lucide=${lucideCount} brands=${brandCount}`);

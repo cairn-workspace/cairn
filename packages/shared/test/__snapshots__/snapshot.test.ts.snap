@@ -15535,6 +15535,110 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
       ],
       "type": "object",
     },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer",
+              },
+              "globalSeq": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer",
+              },
+              "kind": {
+                "enum": [
+                  "lifecycle",
+                  "user",
+                  "assistant",
+                  "thinking",
+                  "tool",
+                  "question",
+                  "approval",
+                  "usage",
+                  "error",
+                  "checkpoint",
+                  "raw",
+                ],
+                "type": "string",
+              },
+              "oarSeq": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "payload": {},
+              "runEpoch": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer",
+              },
+              "sessionId": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "oarSeq",
+              "at",
+              "kind",
+              "payload",
+              "sessionId",
+              "runEpoch",
+              "globalSeq",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.records",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "records",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "afterSeq": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "latestGlobalSeq": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.expired",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionId",
+      ],
+      "type": "object",
+    },
   ],
 }
 `;

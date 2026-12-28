@@ -709,7 +709,9 @@
     ],
     "src/ui/icon-registry.ts": [
       "ALL_SF_SYMBOLS",
-      "ICON_SPECS"
+      "ICON_SPECS",
+      "LUCIDE_FALLBACK_KEYS",
+      "RAYCAST_ICON_KEYS"
     ],
     "src/ui/icons.tsx": [
       "AppBrandTile",

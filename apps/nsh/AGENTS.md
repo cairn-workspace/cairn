@@ -33,6 +33,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command`; its items and actions come from `src/lib/search-items.ts`, and an action with a shortcut is bound in `App.tsx` with `overFocused`, or the message box keeps the key.
 - Where messages go: clicks→toast, connection/key checks→`ConnectionTest`, load failure→inline retry, failed turn→divider, lost link→pill, approval→`NoticeCard`, question→answers, disk/update→sidebar foot cards, invalid field→beside it.
+- Notification vs warning banner: transient success or non-blocking action results use an auto-dismiss toast (`showToast`); persistent risks or conditions requiring user action use a warning banner that stays until resolved; fallible action errors needing retry use compact `InlineError`.
 - Motion takes Raycast Agents' durations and curves: `FoldChevron` for every fold arrow, `animateLayout("fold")` for what it folds, `Appear` for a step arriving in a running trace.
 
 ## Native Controls, Forms & References
@@ -63,7 +64,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 
 ## Icons
-- Source of truth: `apps/nsh/scripts/sync-icons.mjs` generates `src/ui/glyph-registry.ts` (`@raycast/icons` + matched `lucide-react`) and `src/ui/brand-registry.ts` (`simple-icons` + Slack).
+- Source of truth: `apps/nsh/scripts/sync-icons.mjs` + `src/ui/icon-registry.ts` generate `src/ui/glyph-registry.ts` from installed `@raycast/icons` (unified across macOS, iOS, Windows, and Linux) with `lucide-static` strictly for documented gaps on the 16x16 grid, and `src/ui/brand-registry.ts` (`simple-icons` + Slack). Native SF Symbols (`SfSymbol`) are reserved solely for OS-native menus/tray.
 - Draw UI icons through `Icon`: 16 by default, 18 in toolbars, 12 for a mark inside something small. The stroke weight belongs to the set, so `IconSize` lists the sizes and there is no weight to pass.
 - Coloured settings tiles are `SettingsIconBadge`; `src/ui/badge-glyphs.ts` draws each tile whole. A tile picks one of its seven skins (never a new colour), pictures a concrete object, and tints the picture with the skin's ink.
 - App/connector tiles use `AppBrandTile` with strict 3-tier fallback: `BRAND_REGISTRY` vector → remote/Composio `logoUrl` `<Image>` with `failedLogoUrls` cache → neutral 2-letter monogram.

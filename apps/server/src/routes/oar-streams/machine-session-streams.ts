@@ -13,6 +13,7 @@ import {
 import type { Hono } from 'hono';
 import type { AppContext } from '../../context.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
+import { isModelConfirmationMismatchError } from '../../services/machines/account-model-ineligibility.js';
 import { publishLinkedTodo } from '../../services/machines/runner-offline.js';
 import {
   notifyHelperSlotChange,
@@ -39,6 +40,7 @@ import {
 import {
   holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
+  noteModelMismatchOnAppend,
   suspendAccountOnProviderVerdict,
 } from '../../services/providers/automatic-account-switch.js';
 import {
@@ -266,7 +268,14 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
         if (record.kind === 'error' && isRecord(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;
           suspendAccountOnProviderVerdict(ctx, { row, store: oarStreamStoreOf(ctx), payload });
-          if (isQuotaOrRateLimitError(payload)) {
+          if (isModelConfirmationMismatchError(payload)) {
+            noteModelMismatchOnAppend(ctx, {
+              row,
+              runEpoch: record.runEpoch,
+              store: oarStreamStoreOf(ctx),
+              payload,
+            });
+          } else if (isQuotaOrRateLimitError(payload)) {
             const autoQueued = noteConfirmedQuotaLimitOnAppend(ctx, {
               row,
               runEpoch: record.runEpoch,
