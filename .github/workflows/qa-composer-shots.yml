@@ -1,0 +1,52 @@
+name: QA Composer UI Shots (temporary)
+on:
+  push:
+    branches: ["qa/composer-ui-shots"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shoot:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Cache macOS nsh build artifacts
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-build-${{ runner.os }}-
+      - name: Materialize composer screenshot test
+        run: cp apps/nsh/composer-shots-template.txt apps/nsh/ComposerUiShotsMac.test.tsx
+      - name: Run macOS real-window composer screenshot capture
+        shell: bash
+        run: |
+          mkdir -p apps/nsh/dist/composer-shots
+          cd apps/nsh
+          nsh test ComposerUiShotsMac.test.tsx --target macos < /dev/null 2>&1 | tee dist/composer-shots/nsh-run.log
+        timeout-minutes: 25
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: composer-ui-shots
+          path: |
+            apps/nsh/dist/composer-shots/**/*.png
+            apps/nsh/dist/composer-shots/*.log
+          retention-days: 7

@@ -1,0 +1,135 @@
+import { expect, test } from "nsh/test";
+import { setLocale } from "./src/i18n";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { open } from "./test/open-app";
+
+const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
+const made = (id: string, result: unknown, at: number) =>
+  say(id, "assistant", { kind: "toolcall", call: { id, name: "dispatch_task", arguments: { title: id }, result, startedAt: at - 1, endedAt: at } }, at);
+const rec = (sessionId: string, globalSeq: number, kind: string, payload: Record<string, unknown>) => ({
+  sessionId, runEpoch: 1, oarSeq: globalSeq, globalSeq,
+  at: 1_790_000_000_000 + globalSeq * 1000, kind, payload,
+});
+const page = (...records: ReturnType<typeof rec>[]) => ({
+  status: 200, body: { records, summary: {}, latestGlobalSeq: records.at(-1)?.globalSeq ?? 0 },
+});
+const sse = () => ({ status: 200, headers: { "content-type": "text/event-stream" }, body: ": open\n\n", open: true });
+
+const TODOS = [
+  { id: "t-sleep", title: "修复 OAuth 登录跳转", projectId: "p1", section: "needs_input", phase: "needs_input", seqNum: 42, oarSessionId: "oar-sleep", hasChanges: true, execution: { runtime: "claude", modelId: "claude-sonnet-4-6", machineId: "m1" } },
+  { id: "t-active", title: "迁移账单重试 webhook", projectId: "p1", section: "working", phase: "building", seqNum: 43, oarSessionId: "oar-active", execution: { runtime: "codex", modelId: "gpt-5.4", machineId: "m1" } },
+];
+const SEL_TEXT = "这段助手回复足够长，专门用来演示在真实对话里选中一段文字之后弹出的浮动输入框长什么样子。";
+
+test("shoot all 4 locked composer UIs on real macOS window", async () => {
+  setLocale("zh-CN");
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1360,
+    height: 860,
+    colorScheme: "light",
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "Projects", baseBranch: "main" }],
+          todos: TODOS,
+          machines: [{ id: "m1", name: "Studio Mac", kind: "local", online: true }],
+          chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+          coordinatorChief: { threadId: "coord-1", chief: {} },
+          providers: { providers: [] },
+          models: { groups: [{ id: "g1", name: "Claude", models: [{ id: "claude-sonnet-4-6", label: "claude-sonnet-4-6", provider: "claude" }] }] },
+        },
+      },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: { messages: [
+          say("m1", "user", "帮我盯一下 OAuth 修复和 webhook 迁移这两件事。", 1_790_000_001_000),
+          say("m2", "assistant", SEL_TEXT, 1_790_000_002_000),
+          made("d1", { id: "t-sleep" }, 1_790_000_003_000),
+          made("d2", { id: "t-active" }, 1_790_000_004_000),
+        ] },
+      },
+      "GET *api/oar/sessions?kind=*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions/oar-sleep": { status: 200, body: { session: { id: "oar-sleep", runtime: "claude", status: "disposed", queuedInputs: [] } } },
+      "GET *api/oar/sessions/oar-active": { status: 200, body: { session: { id: "oar-active", runtime: "codex", status: "active", queuedInputs: [] } } },
+      "GET *api/oar/sessions/oar-sleep/records*": page(
+        rec("oar-sleep", 1, "user", { text: "保留 OAuth 登录回调里的 returnTo 查询参数。" }),
+        rec("oar-sleep", 2, "assistant", { text: "已在 routes/auth.ts 修好 returnTo 保留逻辑并补了回归测试，等你审阅后合并。" }),
+      ),
+      "GET *api/oar/sessions/oar-active/records*": page(
+        rec("oar-active", 1, "user", { text: "给账单 webhook 重试加幂等键。" }),
+        rec("oar-active", 2, "assistant", { text: "正在更新 webhook 重试处理逻辑并跑测试套件。" }),
+      ),
+      "GET *api/oar/sessions/*/events*": sse(),
+      "GET *api/todos/*/recap": {
+        status: 200,
+        body: { todoId: "t-sleep", sleeping: false, sessionStatus: "active", phase: "building", summary: "进行中", goal: "修复 OAuth", state: "进行中", nextStep: "等待审阅", wordCount: 3, source: "oar_records", cached: false, updatedAt: 1_790_000_005_000 },
+      },
+    } as Record<string, never>,
+  });
+
+  const shoot = async (name: string) => {
+    const b = await app.screenshot(`dist/composer-shots/${name}.png`);
+    expect(b.byteLength).toBeGreaterThan(1024);
+    console.log(`SHOT_OK ${name} bytes=${b.byteLength}`);
+  };
+  const logLayout = (label: string, ids: string[]) => {
+    const info: Record<string, unknown> = { shows: {} };
+    for (const id of ids) {
+      info[id] = (() => { try { return app.layout(id); } catch { return null; } })();
+      (info.shows as Record<string, boolean>)[id] = (() => { try { return app.shows(id); } catch { return false; } })();
+    }
+    console.log(`LAYOUT_JSON ${label} ${JSON.stringify(info)}`);
+  };
+
+  await app.waitFor("composer-bar", { timeout: 60000 });
+  await app.waitFor("open-settings-btn", { timeout: 30000 });
+  await app.wait(1600);
+  logLayout("1-coordinator", ["composer-bar", "composer-input", "model-picker-trigger", "composer-plus-btn"]);
+  await shoot("01-coordinator-main");
+
+  try {
+    await app.press("model-picker-trigger");
+    await app.wait(700);
+    await shoot("02-coordinator-model-picker");
+    await app.keyboard.press("escape");
+    await app.wait(400);
+  } catch (e) {
+    console.log("MODEL_PICKER_SKIP", String(e).slice(0, 120));
+  }
+
+  await app.waitFor("started-task-t-sleep", { timeout: 20000 });
+  await app.press("started-task-t-sleep");
+  await app.waitFor("task-thread-composer-bar", { timeout: 20000 });
+  await app.wait(1400);
+  logLayout("2-worker", ["task-thread-composer-bar", "task-thread-composer-input", "model-picker-trigger", "task-thread-menu-btn"]);
+  await shoot("03-worker-thread");
+
+  await app.press("right-toggle-btn");
+  await app.waitFor("right-newtab-btn", { timeout: 10000 });
+  await app.press("right-newtab-btn");
+  await app.waitFor("right-newtab-option-side-chat", { timeout: 10000 });
+  await app.press("right-newtab-option-side-chat");
+  await app.waitFor("side-chat-composer-bar", { timeout: 15000 });
+  await app.wait(1200);
+  logLayout("3-sidechat", ["side-chat-composer-bar", "side-chat-tab", "model-picker-trigger"]);
+  await shoot("04-side-chat");
+
+  try { await app.keyboard.press("escape"); } catch {}
+  try { await app.press("nav-coordinator"); } catch (e) { console.log("NAV_COORD_SKIP", String(e).slice(0, 80)); }
+  await app.waitFor(`text:${SEL_TEXT}`, { timeout: 20000 });
+  await app.wait(500);
+  await app.drag(`text:${SEL_TEXT}`, { x: 80 });
+  await app.waitFor("selection-comment-input", { timeout: 15000 });
+  await app.wait(500);
+  logLayout("4-inline", ["selection-comment", "selection-comment-input", "selection-comment-send"]);
+  await shoot("05-inline-selection");
+
+  await app.type("selection-comment-input", "这里为什么要先校验 returnTo？");
+  await app.wait(500);
+  await shoot("06-inline-selection-typed");
+}, 150000);
