@@ -52,6 +52,7 @@ Invariants for `apps/server` (SQLite + Drizzle control plane). Update this file 
 - Every machine name the Coordinator model reads (`list_machines`, the routing prompt section, `list_tasks`, `inspect_task`, `dispatch_task`) comes from `coordinatorMachineNames` (`apps/server/src/services/machines/machine-display.ts`, built on `cleanMachineDisplayName` in `@cairn/shared/machine-display-name`): owner alias, macOS computer name, `Windows 11`, or the Linux distro and version, never a raw hostname. Internal runners (`isInternalRunner`: `verify-mac-*` or tagged `internal`) are absent from all of them, `list_machines` carries no `hostname`, and a `dispatch_task` that names no machine returns no `machineName` (`coordinator-machine-names.test.ts`).
 
 ## Channels, questions, schedules, credentials, and usage
+- User feedback routes live in `src/routes/feedback.ts` over the SQLite `feedback_report` outbox (`src/services/system/feedback.ts`); never write `feedback.jsonl` and never pass `c.req.raw.signal` into outbox delivery (`test/feedback-outbox.test.ts`).
 
 - Inbound channels live in `apps/server/src/routes/im.ts` and `apps/server/src/routes/schedule-webhook.ts`; presence-aware outbound goes through `apps/server/src/services/notifications/notification-router.ts`.
 - Each worker session keeps one open question card and one open approval card via `apps/server/src/services/oar/worker-question-forward.ts` (`test/oar-host-tool-routes.test.ts`).
