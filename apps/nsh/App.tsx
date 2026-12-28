@@ -1,7 +1,7 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
 import { FeedbackSheet } from "./src/components/FeedbackSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
-import { cleanup, effect, fontScale, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
+import { cleanup, effect, fontScale, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View, windowSize } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, currentWindow, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
@@ -31,7 +31,7 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
-import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, rightPanelTargetGeometry, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { effectiveZoomedSize, MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, rightPanelTargetGeometry, zoomSurfaceStyle } from "./src/lib/window-layout";
 import { dragCollapseFloor, evaluatePanelDragCollapse, panelResizing, settlePanelDragWidth } from "./src/lib/panel-drag-collapse";
 import { handleWindowKeyDown, pasteToActiveShortcutTarget } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
@@ -242,7 +242,13 @@ function Workspace() {
     const side = sidebarOpen() ? sidebarWidth() : COLLAPSED_ACTIONS_RIGHT;
     return { right, room: Math.max(NOTICE_LEAST, rootSize().width - side - right - TITLE_ROOM) };
   };
-  const rootSize = signal({ width: 1280, height: 820 });
+  const measuredRootSize = signal<{ width: number; height: number } | null>(null);
+  const rootSize = () => {
+    const measured = measuredRootSize();
+    if (measured && measured.width > 0) return measured;
+    const seeded = effectiveZoomedSize(windowSize(), appZoom());
+    return seeded.width > 0 ? seeded : { width: 1280, height: 820 };
+  };
   effect(() => {
     if (needsPairing() || onboardingOpen() || searchOpen()) return;
     const next = () => switchRightTab(1);
@@ -320,7 +326,7 @@ function Workspace() {
       class="flex-1"
       focusable
       onKeyDown={handleWindowKeyDown}
-      onLayout={(e) => rootSize.set(e.bounds.size)}
+      onLayout={(e) => measuredRootSize.set(e.bounds.size)}
       style={zoomSurfaceStyle(appZoom())}
     >
       <PopoverRoot>

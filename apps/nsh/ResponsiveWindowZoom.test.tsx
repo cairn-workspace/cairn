@@ -54,4 +54,33 @@ test("main window and SettingsWindow adapt cleanly at narrow size and 1.2x zoom"
   expect(settingsPage.width).toBeGreaterThan(120);
   expect(settingsPage.x + settingsPage.width).toBeLessThanOrEqual(settingsWindow.x + settingsWindow.width + 2);
   await maybeShoot(app.window("settings"), "pr7703-settings-narrow-zoom");
+
+  await app.press("settings-nav-models");
+  await app.waitFor("models-split-card");
+  const modelsCardNarrow = app.layout("models-split-card")!;
+  const pageNarrow = app.layout("settings-page")!;
+  expect(modelsCardNarrow.width).toBeGreaterThan(120);
+  expect(modelsCardNarrow.x + modelsCardNarrow.width).toBeLessThanOrEqual(pageNarrow.x + pageNarrow.width + 2);
+  await maybeShoot(app.window("settings"), "pr7735-models-narrow-zoom");
+
+  await app.keyboard.press("mod+0");
+  await app.waitUntil(() => {
+    const afterReset = app.layout("models-split-card");
+    return Boolean(afterReset && afterReset.width >= modelsCardNarrow.width);
+  });
+  const modelsCardReset = app.layout("models-split-card")!;
+  const pageReset = app.layout("settings-page")!;
+  expect(modelsCardReset.width).toBeGreaterThanOrEqual(modelsCardNarrow.width);
+  expect(modelsCardReset.x + modelsCardReset.width).toBeLessThanOrEqual(pageReset.x + pageReset.width + 2);
+  await maybeShoot(app.window("settings"), "pr7735-models-reset-zoom");
+
+  await app.keyboard.press("mod+=");
+  await app.keyboard.press("mod+=");
+  await app.waitUntil(() => {
+    const zoomedCard = app.layout("models-split-card");
+    return Boolean(zoomedCard && zoomedCard.width > 120);
+  });
+  const modelsCardZoomed = app.layout("models-split-card")!;
+  const pageZoomed = app.layout("settings-page")!;
+  expect(modelsCardZoomed.x + modelsCardZoomed.width).toBeLessThanOrEqual(pageZoomed.x + pageZoomed.width + 2);
 });
