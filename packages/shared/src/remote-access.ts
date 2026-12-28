@@ -254,11 +254,6 @@ export const tailnetBootstrapStartBodySchema = z
   .strict();
 export type TailnetBootstrapStartBody = z.infer<typeof tailnetBootstrapStartBodySchema>;
 
-export const tailnetBootstrapRetryBodySchema = z
-  .object({ loginUser: tailnetLoginUserSchema.optional() })
-  .strict();
-export type TailnetBootstrapRetryBody = z.infer<typeof tailnetBootstrapRetryBodySchema>;
-
 export const deviceNameSchema = z.string().trim().min(1).max(DEVICE_NAME_MAX_CHARS);
 
 export const pairingCodeResponseSchema = z.object({

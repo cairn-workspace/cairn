@@ -2,12 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { provider } from '../src/db/schema.js';
 import { getModelRouting } from '../src/services/providers/model-routing.js';
 import { builtinModelIds } from '../src/services/providers/provider-catalog.js';
+import { listProviders } from '../src/services/providers/provider-harness-sources.js';
 import { testProviderConnection } from '../src/services/providers/provider-test.js';
 import {
   getModelSources,
   getProvidersEnvelope,
-  listProviders,
-  taskModelCandidates,
+  taskRunnableSources,
 } from '../src/services/providers/providers.js';
 import { defaultCoordinatorChoice } from '../src/services/providers/routing-rules.js';
 import { bootServer, req } from './helpers.js';
@@ -59,8 +59,8 @@ describe('deprecated preset model filtering for saved DB provider rows', () => {
     const envelope = getProvidersEnvelope(deps, s.team.id);
     expect(envelope.providers[0]?.models.map((m) => m.id)).toEqual(['glm-5']);
 
-    const candidates = taskModelCandidates(deps, s.team.id);
-    expect(candidates.map((c) => c.modelId)).toEqual(['glm-5']);
+    const candidates = taskRunnableSources(deps, s.team.id).flatMap((src) => src.models);
+    expect(candidates.map((c) => c.id)).toEqual(['glm-5']);
 
     const choice = defaultCoordinatorChoice(s.db, s.team.id);
     expect(choice).toMatchObject({ provider: 'opencode-go', modelId: 'glm-5' });
