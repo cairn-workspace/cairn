@@ -5,6 +5,7 @@ import type {
   HelperUpload,
   UploadableSession,
 } from '../helper-upload.js';
+import type { HelperMcpMountConfig } from './mcp-mount.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -276,6 +277,7 @@ export interface HelperCrewManagerOptions {
   readonly subagentsOptions?: SubagentsOptions;
   readonly createSubagents?: () => HelperSubagents;
   readonly gitExec?: GitExec;
+  readonly helperMcp?: HelperMcpMountConfig;
 }
 
 export interface TrackedHelper {
@@ -336,6 +338,7 @@ export interface HelperCrewContext {
   readonly onReportCallback?: (report: HelperReportPayload) => Promise<void> | void;
   readonly onErrorCallback?: (error: unknown) => void;
   readonly helpers: Map<string, TrackedHelper>;
+  readonly helperMcpCleanups: Array<() => Promise<void> | void>;
   readonly agentIdToHelperId: Map<string, string>;
   readonly earlyReports: Map<string, HelperSubagentReport[]>;
   readonly reportWaiters: Set<() => void>;
