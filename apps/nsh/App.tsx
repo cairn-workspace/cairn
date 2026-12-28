@@ -1,4 +1,5 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
+import { FeedbackSheet } from "./src/components/FeedbackSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, fontScale, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
@@ -501,6 +502,7 @@ function Workspace() {
         }}
       />
       <RenameTaskSheet />
+      <FeedbackSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
