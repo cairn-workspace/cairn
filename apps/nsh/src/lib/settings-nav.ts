@@ -23,6 +23,7 @@ export const PRIMARY_NAV_ITEMS: readonly SettingsNavItem[] = [
   { id: "machines", get label() { return t("settings.nav.machines"); }, icon: "monitor" },
   { id: "apps", get label() { return t("settings.nav.apps"); }, icon: "plug" },
   { id: "skills", get label() { return t("settings.nav.skills"); }, icon: "layers" },
+  { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock" },
   { id: "usage", get label() { return t("settings.nav.usage"); }, icon: "bar-chart" },
 ];
 
@@ -32,7 +33,6 @@ export const ADVANCED_NAV_ITEMS: readonly AdvancedNavItem[] = [
   { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe", get detail() { return t("settings.detail.remote"); } },
   { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key", get detail() { return t("settings.detail.secrets"); } },
   { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone", get detail() { return t("settings.detail.voice"); } },
-  { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock", get detail() { return t("settings.detail.automations"); } },
   { id: "tracing", get label() { return t("settings.nav.tracing"); }, icon: "route", get detail() { return t("settings.detail.tracing"); } },
   { id: "git", label: "Git", icon: "git-branch", get detail() { return t("settings.detail.git"); } },
 ];

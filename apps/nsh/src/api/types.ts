@@ -636,6 +636,7 @@ export interface ProviderModelGroup {
 export interface CairnSchedule {
   id: string;
   projectId: string | null;
+  machineId?: string | null;
   todoId: string | null;
   chiefThreadId: string | null;
   kind: string;
@@ -664,6 +665,7 @@ export interface CreateScheduleInput {
   at?: number;
   chiefThreadId: string;
   projectId?: string | null;
+  machineId?: string | null;
   tz: string;
   prompt: string;
 }
