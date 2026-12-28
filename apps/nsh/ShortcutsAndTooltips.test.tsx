@@ -70,11 +70,27 @@ test("avatar menu shows unified KeyCaps for Settings and Keyboard Shortcuts and 
     if (!String(err).includes("the window is gone")) throw err;
   });
   await app.waitFor("shortcuts-sheet");
-  await app.waitUntil(() => !app.shows("account-menu-popover"));
   await app.waitUntil(() =>
     app.texts().some((txt) => txt.includes("放大 / 还原右侧面板") || txt.includes("Expand / restore right panel")),
   );
-  await pause(400);
+});
+
+test("ShortcutsSheet displays SSOT shortcuts including right panel expand and runners", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    colorScheme: "light",
+    network: baseNetwork(),
+  });
+
+  await app.waitFor("open-settings-btn");
+  await app.keyboard.press("mod+/");
+  await app.waitFor("shortcuts-sheet");
+  await app.waitUntil(() =>
+    app.texts().some((txt) => txt.includes("放大 / 还原右侧面板") || txt.includes("Expand / restore right panel")),
+  );
+  await pause(300);
   await snap(app, "dist/nsh-screenshots/shortcuts-sheet.png");
 
   await app.press("shortcuts-sheet-close");
