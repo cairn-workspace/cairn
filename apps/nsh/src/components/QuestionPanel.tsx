@@ -11,6 +11,7 @@ import {
   linkedTodoOfCard,
   quickAnswersOf,
   reviseOptionOf,
+  splitTaskHeading,
   type QuestionAnswer,
   type QuestionCard,
   needsListedChoice,
@@ -18,11 +19,12 @@ import {
 import { activeTodos, answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
+import { NativeTooltip } from "../ui/native-tooltip";
 import { CardActionPill } from "../ui/action-card";
 import { SheetButton } from "../ui/settings-parts";
 import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
-import { FILL, OPTION_ROW } from "../ui/surface-tokens";
+import { FILL, HOVER_FADE, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
 export interface QuestionSession {
@@ -193,6 +195,7 @@ export function QuestionPanel(props: {
   typing: boolean;
   live: boolean;
   inTaskView?: boolean;
+  queuedCount?: number;
   onOpenTask?: (todo: CairnTodo) => void;
 }) {
   const open = signal(true);
@@ -201,7 +204,11 @@ export function QuestionPanel(props: {
   const prompt = () => card().questions[props.session.step()]!;
   const approval = () => asksApproval(prompt());
   const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
-  const heading = () => {
+  const clickableTask = () => (!props.inTaskView && props.onOpenTask ? linkedTodo() : null);
+  const headingTemplate = () =>
+    approval() ? t("approval.fromTask") : card().merge ? t("question.mergeFromTask") : t("question.fromTask");
+  const headingParts = () => splitTaskHeading(headingTemplate());
+  const plainHeading = () => {
     const task = linkedTodo();
     if (approval()) {
       return !props.inTaskView && task ? t("approval.fromTask", { task: withLatinSpaces(task.title) }) : t("approval.title");
@@ -214,6 +221,9 @@ export function QuestionPanel(props: {
     }
     return t("question.needsAnswer");
   };
+  const queuedCount = () => Math.max(0, props.queuedCount ?? 0);
+  const queuedLabel = () =>
+    queuedCount() === 1 ? t("question.moreQueuedOne") : t("question.moreQueued", { count: queuedCount() });
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
       <If when={props.live}>
@@ -221,25 +231,69 @@ export function QuestionPanel(props: {
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
-        <Text
-          testID="question-heading"
-          class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
-          style={{ numberOfLines: 1 }}
-        >
-          {open() ? heading() : withLatinSpaces(prompt().question)}
-        </Text>
-        <If when={!props.inTaskView && props.onOpenTask ? linkedTodo() : null}>
-          {(task) => (
-            <Button
-              testID="question-open-task"
-              accessibilityLabel={t("question.viewTask")}
-              onPress={() => props.onOpenTask?.(task())}
-              class={`h-6 shrink-0 flex-row items-center gap-1 rounded-full px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
+        <If
+          when={open() ? clickableTask() : null}
+          else={
+            <Text
+              testID="question-heading"
+              class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
+              style={{ numberOfLines: 1 }}
             >
-              <Text class="text-[12px] text-muted-foreground">{t("question.viewTask")}</Text>
-              <Icon name="chevron-right" size={12} tone="muted" />
-            </Button>
+              {open() ? plainHeading() : withLatinSpaces(prompt().question)}
+            </Text>
+          }
+        >
+          {(task) => (
+            <View testID="question-heading" class="min-w-0 flex-1 flex-row items-center">
+              <If when={headingParts().prefix.length > 0}>
+                <Text
+                  class={`shrink-0 text-[13px] text-muted-foreground ${headingParts().prefixSpace ? "mr-1" : ""}`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  {headingParts().prefix}
+                </Text>
+              </If>
+              <Button
+                testID="question-open-task"
+                accessibilityLabel={t("question.openTaskNamed", { task: withLatinSpaces(task().title) })}
+                onPress={() => props.onOpenTask?.(task())}
+                style={{ cursor: "default" }}
+                class="group min-w-0 shrink flex-row items-center active:opacity-70"
+              >
+                <Text
+                  testID="question-open-task-title"
+                  class={`min-w-0 shrink text-[13px] text-muted-foreground ${HOVER_FADE} group-hover:text-foreground`}
+                  style={{ numberOfLines: 1, cursor: "default" }}
+                >
+                  {withLatinSpaces(task().title)}
+                </Text>
+              </Button>
+              <If when={headingParts().suffix.length > 0}>
+                <Text
+                  class={`shrink-0 text-[13px] text-muted-foreground ${headingParts().suffixSpace ? "ml-1" : ""}`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  {headingParts().suffix}
+                </Text>
+              </If>
+            </View>
           )}
+        </If>
+        <If when={queuedCount() > 0}>
+          <NativeTooltip text={queuedLabel()} testID="tooltip-question-queue">
+            <View
+              testID="question-queue-count"
+              accessibilityLabel={queuedLabel()}
+              class="h-5 min-w-[22px] shrink-0 items-center justify-center rounded-full bg-foreground/[0.08] px-1.5"
+            >
+              <Text
+                class="text-[11px] font-medium text-muted-foreground"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
+                {`+${queuedCount()}`}
+              </Text>
+            </View>
+          </NativeTooltip>
         </If>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />

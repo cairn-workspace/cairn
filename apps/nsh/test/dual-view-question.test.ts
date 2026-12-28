@@ -8,8 +8,11 @@ import {
   isSupersededByDiscussion,
   linkedTodoOfCard,
   pendingQuestionForTask,
+  pendingQuestions,
+  pendingQuestionsForTask,
   questionCardOf,
   reviseOptionOf,
+  splitTaskHeading,
 } from "../src/lib/pending-question";
 
 const TODO: CairnTodo = {
@@ -270,4 +273,194 @@ test("isMarkdownFile recognizes md, markdown, and mdx case-insensitively", () =>
   expect(isMarkdownFile("mdx")).toBe(true);
   expect(isMarkdownFile("txt")).toBe(false);
   expect(isMarkdownFile("html")).toBe(false);
+});
+
+test("pendingQuestions preserves order, deduplicates requestId, and filters answered/cancelled/settled cards", () => {
+  const makeMsg = (requestId: string, status: "pending" | "answered" | "cancelled", header = "H"): CairnMessage => ({
+    id: requestId,
+    role: "assistant",
+    content: JSON.stringify({
+      kind: "ask_user_question",
+      requestId,
+      status,
+      questions: [{ header, question: `Q-${requestId}`, options: [{ label: "A" }] }],
+      answers: status === "answered" ? [{ header, choices: ["A"] }] : null,
+    }),
+  });
+  const list = pendingQuestions(
+    [
+      makeMsg("q-done", "answered"),
+      makeMsg("q-1", "pending"),
+      makeMsg("q-cancel", "cancelled"),
+      makeMsg("q-1", "pending"),
+      makeMsg("q-settled", "pending"),
+      makeMsg("q-2", "pending"),
+    ],
+    new Map([["q-settled", "dismissed"]]),
+  );
+  expect(list.map((c) => c.requestId)).toEqual(["q-1", "q-2"]);
+});
+
+test("pendingQuestionsForTask deduplicates across bootstrap and messages and excludes sibling tasks", () => {
+  const siblingTodo: CairnTodo = {
+    id: "todo-sibling-2",
+    title: "兄弟任务",
+    projectId: "proj-1",
+    phase: "needs_input",
+    mode: "plan",
+    oarSessionId: "oar-sess-2",
+    latestBuildId: "build-worker-2",
+  };
+  const sharedCard = {
+    kind: "ask_user_question",
+    requestId: "ask-dup-1",
+    status: "pending",
+    todoId: "todo-plan-1",
+    questions: [{ header: "H1", question: "重复卡片", options: [{ label: "A" }] }],
+    answers: null,
+  };
+  const secondCard = {
+    kind: "ask_user_question",
+    requestId: "ask-plan-2",
+    status: "pending",
+    askedFor: ["oar-question-session:oar-sess-1"],
+    questions: [{ header: "H2", question: "同任务第二张卡", options: [{ label: "B" }] }],
+    answers: null,
+  };
+  const siblingCard = {
+    kind: "ask_user_question",
+    requestId: "ask-sibling-1",
+    status: "pending",
+    todoId: "todo-sibling-2",
+    questions: [{ header: "HS", question: "兄弟任务卡片", options: [{ label: "C" }] }],
+    answers: null,
+  };
+  const queue = pendingQuestionsForTask({
+    todo: TODO,
+    messages: [
+      { id: "m1", role: "assistant", content: JSON.stringify(sharedCard) },
+      { id: "m2", role: "assistant", content: JSON.stringify(secondCard) },
+      { id: "m3", role: "assistant", content: JSON.stringify(siblingCard) },
+    ],
+    bootstrap: {
+      ...BOOTSTRAP,
+      todos: [TODO, siblingTodo],
+      tasks: {
+        entries: [
+          {
+            kind: "todo",
+            id: "todo-plan-1",
+            question: {
+              requestId: "ask-dup-1",
+              threadId: "chief-proj-1",
+              projectId: "proj-1",
+              text: "重复卡片",
+              content: sharedCard,
+            },
+          },
+          {
+            kind: "question",
+            requestId: "ask-dup-1",
+            threadId: "chief-global",
+            projectId: null,
+            title: "H1",
+            section: "needs_input",
+            createdAt: 1,
+            content: sharedCard,
+          },
+          {
+            kind: "todo",
+            id: "todo-sibling-2",
+            question: {
+              requestId: "ask-sibling-1",
+              threadId: "chief-global",
+              projectId: "proj-1",
+              text: "兄弟任务卡片",
+              content: siblingCard,
+            },
+          },
+        ],
+      },
+    },
+    settled: new Map(),
+  });
+  expect(queue.map((item) => [item.card.requestId, item.threadId])).toEqual([
+    ["ask-dup-1", "chief-proj-1"],
+    ["ask-plan-2", "chief-proj-1"],
+  ]);
+
+  const siblingQueue = pendingQuestionsForTask({
+    todo: siblingTodo,
+    messages: [
+      { id: "m1", role: "assistant", content: JSON.stringify(sharedCard) },
+      { id: "m2", role: "assistant", content: JSON.stringify(secondCard) },
+      { id: "m3", role: "assistant", content: JSON.stringify(siblingCard) },
+    ],
+    bootstrap: {
+      ...BOOTSTRAP,
+      todos: [TODO, siblingTodo],
+      tasks: {
+        entries: [
+          {
+            kind: "todo",
+            id: "todo-sibling-2",
+            question: {
+              requestId: "ask-sibling-1",
+              threadId: "chief-global",
+              projectId: "proj-1",
+              text: "兄弟任务卡片",
+              content: siblingCard,
+            },
+          },
+        ],
+      },
+    },
+    settled: new Map(),
+  });
+  expect(siblingQueue.map((item) => item.card.requestId)).toEqual(["ask-sibling-1"]);
+});
+
+test("splitTaskHeading splits all zh-CN and en-US task heading templates accurately", () => {
+  expect(splitTaskHeading("来自任务：{task}")).toEqual({
+    prefix: "来自任务：",
+    prefixSpace: false,
+    suffix: "",
+    suffixSpace: false,
+  });
+  expect(splitTaskHeading("确认合并：{task}")).toEqual({
+    prefix: "确认合并：",
+    prefixSpace: false,
+    suffix: "",
+    suffixSpace: false,
+  });
+  expect(splitTaskHeading("「{task}」需要你同意")).toEqual({
+    prefix: "「",
+    prefixSpace: false,
+    suffix: "」需要你同意",
+    suffixSpace: false,
+  });
+  expect(splitTaskHeading("From task: {task}")).toEqual({
+    prefix: "From task:",
+    prefixSpace: true,
+    suffix: "",
+    suffixSpace: false,
+  });
+  expect(splitTaskHeading("Confirm merge: {task}")).toEqual({
+    prefix: "Confirm merge:",
+    prefixSpace: true,
+    suffix: "",
+    suffixSpace: false,
+  });
+  expect(splitTaskHeading("“{task}” needs your approval")).toEqual({
+    prefix: "“",
+    prefixSpace: false,
+    suffix: "” needs your approval",
+    suffixSpace: false,
+  });
+  expect(splitTaskHeading("无占位符标题")).toEqual({
+    prefix: "无占位符标题",
+    prefixSpace: false,
+    suffix: "",
+    suffixSpace: false,
+  });
 });

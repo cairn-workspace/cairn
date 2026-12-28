@@ -208,13 +208,59 @@ export function settledCard(card: QuestionCard, settled: SettledQuestion | undef
   return settled === "dismissed" ? { ...card, status: "cancelled" } : { ...card, status: "answered", answers: [...settled.answers] };
 }
 
-export function firstPendingQuestion(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard | null {
+export function pendingQuestions(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard[] {
+  const result: QuestionCard[] = [];
+  const seen = new Set<string>();
   for (const message of messages) {
     const asked = questionCardOf(message.content);
     const card = asked && settledCard(asked, settled.get(asked.requestId));
-    if (card?.status === "pending") return card;
+    if (card?.status !== "pending" || seen.has(card.requestId)) continue;
+    seen.add(card.requestId);
+    result.push(card);
   }
-  return null;
+  return result;
+}
+
+export function firstPendingQuestion(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard | null {
+  return pendingQuestions(messages, settled)[0] ?? null;
+}
+
+export function pendingQuestionsForTask(input: {
+  todo: CairnTodo;
+  messages: readonly CairnMessage[];
+  bootstrap: CairnBootstrap | null;
+  settled: ReadonlyMap<string, SettledQuestion>;
+}): PendingTaskQuestion[] {
+  const { todo, messages, bootstrap, settled } = input;
+  const entries = bootstrap?.tasks?.entries ?? [];
+  const result: PendingTaskQuestion[] = [];
+  const seen = new Set<string>();
+  const push = (card: QuestionCard | null, threadId: string | null | undefined) => {
+    if (!card || card.status !== "pending" || !threadId || seen.has(card.requestId)) return;
+    seen.add(card.requestId);
+    result.push({ card, threadId });
+  };
+  for (const entry of entries) {
+    if (entry.kind === "todo" && entry.id === todo.id && entry.question?.content !== undefined) {
+      const asked = questionCardOf(entry.question.content);
+      const card = asked && settledCard(asked, settled.get(asked.requestId));
+      push(card, entry.question.threadId);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.kind === "question") {
+      const asked = questionCardOf(entry.content);
+      const card = asked && settledCard(asked, settled.get(asked.requestId));
+      if (card && cardMatchesTodo(card, todo)) push(card, entry.threadId);
+    }
+  }
+  const fallbackThreadId = chiefThreadIdForTodo(todo, bootstrap);
+  for (const message of messages) {
+    const asked = questionCardOf(message.content);
+    const card = asked && settledCard(asked, settled.get(asked.requestId));
+    if (card && cardMatchesTodo(card, todo)) push(card, fallbackThreadId);
+  }
+  return result;
 }
 
 export function pendingQuestionForTask(input: {
@@ -223,35 +269,30 @@ export function pendingQuestionForTask(input: {
   bootstrap: CairnBootstrap | null;
   settled: ReadonlyMap<string, SettledQuestion>;
 }): PendingTaskQuestion | null {
-  const { todo, messages, bootstrap, settled } = input;
-  const entries = bootstrap?.tasks?.entries ?? [];
-  for (const entry of entries) {
-    if (entry.kind === "todo" && entry.id === todo.id && entry.question?.content !== undefined) {
-      const asked = questionCardOf(entry.question.content);
-      const card = asked && settledCard(asked, settled.get(asked.requestId));
-      if (card?.status === "pending" && entry.question.threadId) {
-        return { card, threadId: entry.question.threadId };
-      }
-    }
+  return pendingQuestionsForTask(input)[0] ?? null;
+}
+
+export interface SplitTaskHeading {
+  prefix: string;
+  prefixSpace: boolean;
+  suffix: string;
+  suffixSpace: boolean;
+}
+
+export function splitTaskHeading(template: string): SplitTaskHeading {
+  const token = "{task}";
+  const idx = template.indexOf(token);
+  if (idx === -1) {
+    return { prefix: template, prefixSpace: false, suffix: "", suffixSpace: false };
   }
-  for (const entry of entries) {
-    if (entry.kind === "question") {
-      const asked = questionCardOf(entry.content);
-      const card = asked && settledCard(asked, settled.get(asked.requestId));
-      if (card?.status === "pending" && cardMatchesTodo(card, todo) && entry.threadId) {
-        return { card, threadId: entry.threadId };
-      }
-    }
-  }
-  for (const message of messages) {
-    const asked = questionCardOf(message.content);
-    const card = asked && settledCard(asked, settled.get(asked.requestId));
-    if (card?.status === "pending" && cardMatchesTodo(card, todo)) {
-      const threadId = chiefThreadIdForTodo(todo, bootstrap);
-      if (threadId) return { card, threadId };
-    }
-  }
-  return null;
+  const rawPrefix = template.slice(0, idx);
+  const rawSuffix = template.slice(idx + token.length);
+  return {
+    prefix: rawPrefix.trimEnd(),
+    prefixSpace: rawPrefix.endsWith(" "),
+    suffix: rawSuffix.trimStart(),
+    suffixSpace: rawSuffix.startsWith(" "),
+  };
 }
 
 const QUICK_OPTIONS = 3;

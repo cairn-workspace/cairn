@@ -218,11 +218,15 @@ test("dual-view task card attributes the task in main view, opens TaskThreadTab,
   });
 
   await app.waitFor("question-panel");
-  expect(app.texts().join(" ")).toContain("来自任务：任务完成判定与双端拍板方案");
+  expect(app.texts().join(" ")).not.toContain("查看任务");
+  expect(app.texts().join(" ")).toContain("来自任务：");
+  expect(app.texts().join(" ")).toContain("任务完成判定与双端拍板方案");
   expect(app.texts().join(" ")).toContain("已转入细节讨论");
   expect(app.shows("question-open-task")).toBe(true);
+  expect(app.shows("question-open-task-title")).toBe(true);
+  expect(app.shows("question-queue-count")).toBe(false);
   await snap(app, "after-main-card");
-  await recordAudit("Main Coordinator View", "Attributed task QuestionPanel", "question-open-task", "visible", "PASS: shows task title and Open task button");
+  await recordAudit("Main Coordinator View", "Attributed task title link", "question-open-task", "visible", "PASS: shows inline clickable task title without View task button");
 
   // Open the Markdown attachment in RightPanel and verify native MarkdownBody preview & comfortable width
   await app.press("reply-file-att-plan-md");
@@ -245,13 +249,13 @@ test("dual-view task card attributes the task in main view, opens TaskThreadTab,
   await app.waitFor("outputs-webview-container");
   await recordAudit("RightPanel Text Preview", "Open .txt attachment", "reply-file-att-notes-txt", "press", "PASS: stays in WebView text preview");
 
-  // Click "查看任务" on the main card to open TaskThreadTab with synchronized QuestionPanel
+  // Click the task title link on the main card to open TaskThreadTab with synchronized QuestionPanel
   await app.press("question-open-task");
   await app.waitFor(`task-thread-tab-${TODO_ID}`);
   await app.waitFor(`id:task-thread-tab-${TODO_ID} >> question-panel`);
   expect(app.shows(`id:task-thread-tab-${TODO_ID} >> question-open-task`)).toBe(false);
   await snap(app, "after-task-dual-card");
-  await recordAudit("TaskThreadTab", "Open task from card", "question-open-task", "press", "PASS: opens synchronized QuestionPanel in TaskThreadTab");
+  await recordAudit("TaskThreadTab", "Open task from title link", "question-open-task", "press", "PASS: opens synchronized QuestionPanel in TaskThreadTab");
 
   // Answer inside TaskThreadTab and verify routing to chief-1 (NOT worker buildId) and dual dismissal
   await app.press(`id:task-thread-tab-${TODO_ID} >> question-option-1`);
@@ -297,7 +301,9 @@ test("merge confirmation card enters inline revise mode and sends choices XOR te
   });
 
   await app.waitFor("question-panel");
-  expect(app.texts().join(" ")).toContain("确认合并：任务完成判定与双端拍板方案");
+  expect(app.texts().join(" ")).not.toContain("查看任务");
+  expect(app.texts().join(" ")).toContain("确认合并：");
+  expect(app.texts().join(" ")).toContain("任务完成判定与双端拍板方案");
   await app.press("question-option-2");
   await app.waitFor("question-revise-banner");
   await snap(app, "after-merge-revise");
@@ -406,4 +412,318 @@ test("task view opened from sidebar resolves pending card from bootstrap tasks.e
   expect(answersSent[0]!.body).toEqual({
     answers: [{ header: "节奏", choices: ["有分叉才出卡"] }],
   });
+});
+
+test("queued questions display +N count with tooltip, highlight only task title on hover, isolate sibling tasks, and decrement to zero", async () => {
+  const SIBLING_ID = "todo-sibling-2";
+  const SIBLING_SESSION = "oar-sess-2";
+  const todo1 = {
+    id: TODO_ID,
+    title: "任务完成判定与双端拍板方案",
+    projectId: "proj-1",
+    section: "needs_input",
+    phase: "needs_input",
+    mode: "plan",
+    oarSessionId: SESSION_ID,
+    latestBuildId: "build-worker-1",
+    seqNum: 42,
+  };
+  const todo2 = {
+    id: SIBLING_ID,
+    title: "补齐确认卡排队计数验收",
+    projectId: "proj-1",
+    section: "needs_input",
+    phase: "needs_input",
+    mode: "plan",
+    oarSessionId: SIBLING_SESSION,
+    latestBuildId: "build-worker-2",
+    seqNum: 43,
+  };
+  const cards: Record<string, Record<string, unknown>> = {
+    "ask-q-1": {
+      kind: "ask_user_question",
+      requestId: "ask-q-1",
+      status: "pending",
+      todoId: TODO_ID,
+      askedFor: [`oar-question-session:${SESSION_ID}`],
+      questions: [
+        {
+          header: "问题一",
+          question: "第一张卡：纯查询任务允许总管直接结项吗？",
+          options: [
+            { label: "允许结项", recommended: true, description: "核验无误后由总管收口" },
+            { label: "手动确认", description: "所有无改动任务停在确认" },
+          ],
+        },
+      ],
+      answers: null,
+    },
+    "ask-q-2": {
+      kind: "ask_user_question",
+      requestId: "ask-q-2",
+      status: "pending",
+      todoId: SIBLING_ID,
+      askedFor: [`oar-question-session:${SIBLING_SESSION}`],
+      questions: [
+        {
+          header: "问题二",
+          question: "第二张卡：兄弟任务是否保留单独计数？",
+          options: [
+            { label: "保留隔离", recommended: true, description: "各自只显示本任务待办数" },
+            { label: "合并计数", description: "全部任务共用同一个角标" },
+          ],
+        },
+      ],
+      answers: null,
+    },
+    "ask-q-3": {
+      kind: "ask_user_question",
+      requestId: "ask-q-3",
+      status: "pending",
+      questions: [
+        {
+          header: "问题三",
+          question: "第三张卡：是否收尾清理临时文件？",
+          options: [
+            { label: "立即清理", recommended: true, description: "保证提交前工作区干净" },
+            { label: "稍后处理", description: "先保留本地临时输出" },
+          ],
+        },
+      ],
+      answers: null,
+    },
+  };
+  const allTodos = [todo1, todo2];
+  const bootstrapBody = () => ({
+    teamId: "team-demo",
+    user: { id: "u1", name: "Alex Chen", locale: "zh" },
+    projects: [{ id: "proj-1", name: "cairn" }],
+    todos: allTodos,
+    tasks: {
+      entries: [
+        {
+          kind: "todo",
+          ...todo1,
+          ...(cards["ask-q-1"]!.status === "pending"
+            ? {
+                question: {
+                  requestId: "ask-q-1",
+                  threadId: CHIEF_THREAD,
+                  projectId: "proj-1",
+                  text: "第一张卡：纯查询任务允许总管直接结项吗？",
+                  content: cards["ask-q-1"],
+                },
+              }
+            : {}),
+        },
+        {
+          kind: "todo",
+          ...todo2,
+          ...(cards["ask-q-2"]!.status === "pending"
+            ? {
+                question: {
+                  requestId: "ask-q-2",
+                  threadId: CHIEF_THREAD,
+                  projectId: "proj-1",
+                  text: "第二张卡：兄弟任务是否保留单独计数？",
+                  content: cards["ask-q-2"],
+                },
+              }
+            : {}),
+        },
+      ],
+    },
+    machines: [{ id: "m1", name: "Mac mini", online: true }],
+    chiefThreads: [{ id: CHIEF_THREAD, projectId: null }],
+    coordinatorChief: { threadId: CHIEF_THREAD },
+  });
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": () => ({ status: 200, body: bootstrapBody() }),
+      "GET *conversations/chief-1/messages*": () => ({
+        status: 200,
+        body: {
+          messages: [
+            { id: "ask-q-1", role: "assistant", content: JSON.stringify(cards["ask-q-1"]), createdAt: 1000 },
+            { id: "ask-q-2", role: "assistant", content: JSON.stringify(cards["ask-q-2"]), createdAt: 2000 },
+            { id: "ask-q-3", role: "assistant", content: JSON.stringify(cards["ask-q-3"]), createdAt: 3000 },
+          ],
+        },
+      }),
+      "GET *api/oar/sessions?kind=*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions/oar-sess-1/records*": { status: 200, body: { records: [], hasMore: false } },
+      "GET *api/oar/sessions/oar-sess-2/records*": { status: 200, body: { records: [], hasMore: false } },
+      "GET *api/oar/sessions/oar-sess-1": { status: 200, body: { id: SESSION_ID, status: "warm_idle", runtime: "antigravity" } },
+      "GET *api/oar/sessions/oar-sess-2": { status: 200, body: { id: SIBLING_SESSION, status: "warm_idle", runtime: "antigravity" } },
+      "GET *api/todos/todo-plan-1": { status: 200, body: { ...todo1, session: { id: SESSION_ID, status: "warm_idle" } } },
+      "GET *api/todos/todo-sibling-2": { status: 200, body: { ...todo2, session: { id: SIBLING_SESSION, status: "warm_idle" } } },
+      "POST *questions/*/answer": (req) => {
+        const match = /questions\/([^/]+)\/answer/.exec(req.url);
+        const id = match?.[1] ?? "";
+        const body = JSON.parse(String(req.body)) as Record<string, unknown>;
+        if (cards[id]) cards[id] = { ...cards[id]!, status: "answered", answers: body.answers };
+        return { status: 200, body: cards[id] ?? {} };
+      },
+    },
+  });
+
+  await app.waitFor("question-queue-count");
+  expect(app.texts().join(" ")).not.toContain("查看任务");
+  expect(app.texts().join(" ")).toContain("+2");
+  expect(app.shows("question-open-task")).toBe(true);
+  await snap(app, "after-main-card-queued");
+
+  await app.hover("question-open-task");
+  await app.wait(180);
+  await snap(app, "after-main-card-hover-task");
+  await recordAudit("Main Coordinator View", "Hover task title", "question-open-task", "hover", "PASS: task title hover state active");
+
+  await app.hover("question-queue-count");
+  await app.wait(500);
+  expect(app.texts().join(" ")).toContain("后面还有 2 个问题");
+  await snap(app, "after-main-card-hover-queue");
+  await recordAudit("Main Coordinator View", "Hover +2 queue count", "question-queue-count", "hover", "PASS: tooltip shows remaining question count");
+
+  // Sibling task negative control: opening todo-plan-1 shows no open-task link and no queue badge
+  await app.press("question-open-task");
+  await app.waitFor(`task-thread-tab-${TODO_ID}`);
+  await app.waitFor(`id:task-thread-tab-${TODO_ID} >> question-panel`);
+  expect(app.shows(`id:task-thread-tab-${TODO_ID} >> question-open-task`)).toBe(false);
+  expect(app.shows(`id:task-thread-tab-${TODO_ID} >> question-queue-count`)).toBe(false);
+
+  // Answer card 1 -> advances to sibling card 2 with +1
+  await app.press(`id:task-thread-tab-${TODO_ID} >> question-option-1`);
+  await app.waitUntil(() => app.texts().join(" ").includes("第二张卡：兄弟任务是否保留单独计数？"));
+  await app.press("right-close-btn");
+  await app.waitUntil(() => app.texts().join(" ").includes("补齐确认卡排队计数验收"));
+  expect(app.texts().join(" ")).toContain("+1");
+
+  // Answer card 2 -> advances to coordinator card 3 with no queue badge and no task link
+  await app.press("question-open-task");
+  await app.waitFor(`task-thread-tab-${SIBLING_ID}`);
+  await app.waitFor(`id:task-thread-tab-${SIBLING_ID} >> question-panel`);
+  await app.press(`id:task-thread-tab-${SIBLING_ID} >> question-option-1`);
+  await app.waitUntil(() => app.texts().join(" ").includes("第三张卡：是否收尾清理临时文件？"));
+  expect(app.shows("question-queue-count")).toBe(false);
+  expect(app.shows("question-open-task")).toBe(false);
+});
+
+test("very long task title truncates on one line without squeezing queue count or collapse button", async () => {
+  const LONG_TITLE =
+    "这是一个非常非常长的任务标题用于验证单行省略号截断时不会换行也不会挤掉右侧排队角标与折叠按钮的超长中文标题样本";
+  const todo = {
+    id: TODO_ID,
+    title: LONG_TITLE,
+    projectId: "proj-1",
+    section: "needs_input",
+    phase: "needs_input",
+    mode: "plan",
+    oarSessionId: SESSION_ID,
+    latestBuildId: "build-worker-1",
+    seqNum: 42,
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "zh" },
+          projects: [{ id: "proj-1", name: "cairn" }],
+          todos: [todo],
+          tasks: { entries: [{ kind: "todo", ...todo }] },
+          machines: [],
+          chiefThreads: [{ id: CHIEF_THREAD, projectId: null }],
+          coordinatorChief: { threadId: CHIEF_THREAD },
+        },
+      },
+      "GET *conversations/chief-1/messages*": {
+        status: 200,
+        body: {
+          messages: [
+            {
+              id: "ask-long-1",
+              role: "assistant",
+              content: JSON.stringify({
+                kind: "ask_user_question",
+                requestId: "ask-long-1",
+                status: "pending",
+                todoId: TODO_ID,
+                questions: [
+                  {
+                    header: "长标题",
+                    question: "是否确认？",
+                    options: [
+                      { label: "确认", recommended: true, description: "继续执行当前方案" },
+                      { label: "取消", description: "暂不推进" },
+                    ],
+                  },
+                ],
+                answers: null,
+              }),
+              createdAt: 1000,
+            },
+            {
+              id: "ask-long-2",
+              role: "assistant",
+              content: JSON.stringify({
+                kind: "ask_user_question",
+                requestId: "ask-long-2",
+                status: "pending",
+                questions: [
+                  {
+                    header: "二",
+                    question: "第二题？",
+                    options: [
+                      { label: "是", description: "选项说明" },
+                      { label: "否", description: "选项说明" },
+                    ],
+                  },
+                ],
+                answers: null,
+              }),
+              createdAt: 2000,
+            },
+            {
+              id: "ask-long-3",
+              role: "assistant",
+              content: JSON.stringify({
+                kind: "ask_user_question",
+                requestId: "ask-long-3",
+                status: "pending",
+                questions: [
+                  {
+                    header: "三",
+                    question: "第三题？",
+                    options: [
+                      { label: "是", description: "选项说明" },
+                      { label: "否", description: "选项说明" },
+                    ],
+                  },
+                ],
+                answers: null,
+              }),
+              createdAt: 3000,
+            },
+          ],
+        },
+      },
+      "GET *api/oar/sessions?kind=*": { status: 200, body: { sessions: [] } },
+    },
+  });
+
+  await app.waitFor("question-queue-count");
+  await app.wait(100);
+  const headingHeight = app.layout("question-heading")?.height ?? 99;
+  expect(headingHeight <= 32).toBe(true);
+  expect(app.shows("question-queue-count")).toBe(true);
+  expect(app.shows("question-collapse")).toBe(true);
 });

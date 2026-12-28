@@ -23,7 +23,7 @@ import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format"
 import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { approvalCard } from "../lib/approval";
-import { pendingQuestionForTask } from "../lib/pending-question";
+import { pendingQuestionsForTask } from "../lib/pending-question";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
@@ -189,28 +189,41 @@ export function TaskThreadTab(props: { todoId: string }) {
   });
   cleanup(() => draftManager.dispose());
 
-  const askedApproval = computed(
-    () =>
-      helper()
-        ? null
-        : (groupedOar().findLast(
-            (row) => row.approval && !row.approval.answered && !settledQuestions().has(row.approval.requestId),
-          )?.approval ?? null),
-    { equals: (a, b) => a?.requestId === b?.requestId },
+  const pendingApprovals = computed(() =>
+    helper()
+      ? []
+      : groupedOar().flatMap((row) =>
+          row.approval && !row.approval.answered && !settledQuestions().has(row.approval.requestId)
+            ? [row.approval]
+            : [],
+        ),
   );
-  const pendingTaskCard = computed(
-    () => {
-      const current = todo();
-      if (helper() || !current) return null;
-      return pendingQuestionForTask({
-        todo: current,
-        messages: messages(),
-        bootstrap: bootstrapData(),
-        settled: settledQuestions(),
-      });
-    },
-    { equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId },
-  );
+  const askedApproval = computed(() => pendingApprovals().at(-1) ?? null, {
+    equals: (a, b) => a?.requestId === b?.requestId,
+  });
+  const pendingTaskQueue = computed(() => {
+    const current = todo();
+    if (helper() || !current) return [];
+    return pendingQuestionsForTask({
+      todo: current,
+      messages: messages(),
+      bootstrap: bootstrapData(),
+      settled: settledQuestions(),
+    });
+  });
+  const pendingTaskCard = computed(() => pendingTaskQueue()[0] ?? null, {
+    equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
+  });
+  const taskQueuedCount = () => {
+    const ask = askedApproval();
+    if (ask) {
+      const seen = new Set<string>([ask.requestId]);
+      for (const one of pendingApprovals()) seen.add(one.requestId);
+      for (const item of pendingTaskQueue()) seen.add(item.card.requestId);
+      return Math.max(0, seen.size - 1);
+    }
+    return Math.max(0, pendingTaskQueue().length - 1);
+  };
   const taskQuestion = computed<QuestionSession | null>(() => {
     const ask = askedApproval();
     if (ask) {
@@ -644,7 +657,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   {(session) => (
                     <Reveal open>
                       <View class="pb-2">
-                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live inTaskView />
+                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live inTaskView queuedCount={taskQueuedCount()} />
                       </View>
                     </Reveal>
                   )}

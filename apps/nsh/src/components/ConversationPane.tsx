@@ -40,7 +40,7 @@ import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
 import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
-import { firstPendingQuestion, pendingQuestionForTask, quickAnswersOf } from "../lib/pending-question";
+import { pendingQuestions, pendingQuestionsForTask, quickAnswersOf } from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeReportedTasks } from "../lib/reported-tasks";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -687,24 +687,25 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     draft().trim().length > 0 ||
     pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
 
-  const pendingCard = computed(
-    () => {
-      if (isOarView()) {
-        const todo = currentTodo();
-        if (!todo) return null;
-        return pendingQuestionForTask({
-          todo,
-          messages: messages(),
-          bootstrap: bootstrapData(),
-          settled: settledQuestions(),
-        });
-      }
-      const card = firstPendingQuestion(messages(), settledQuestions());
-      const threadId = currentConversationId();
-      return card && threadId ? { card, threadId } : null;
-    },
-    { equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId },
-  );
+  const pendingQueue = computed(() => {
+    if (isOarView()) {
+      const todo = currentTodo();
+      if (!todo) return [];
+      return pendingQuestionsForTask({
+        todo,
+        messages: messages(),
+        bootstrap: bootstrapData(),
+        settled: settledQuestions(),
+      });
+    }
+    const threadId = currentConversationId();
+    if (!threadId) return [];
+    return pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId }));
+  });
+  const pendingCard = computed(() => pendingQueue()[0] ?? null, {
+    equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
+  });
+  const queuedQuestionCount = () => Math.max(0, pendingQueue().length - 1);
   const asked = computed(() => {
     const found = pendingCard();
     if (!found) return null;
@@ -1071,6 +1072,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                       typing={draft().trim().length > 0}
                       live={question() !== null}
                       inTaskView={isOarView()}
+                      queuedCount={queuedQuestionCount()}
                       onOpenTask={(todo) => openTask(todo)}
                     />
                   </View>
