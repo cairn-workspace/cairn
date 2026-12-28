@@ -36,7 +36,6 @@
     "GET /api/teams/:id/subscription-quota/:kind/:accountId",
     "GET /api/teams/:team/machines/runner-update-all",
     "GET /api/threads/:id/design/:fileName/versions",
-    "GET /api/todos/:id/app/preview-target",
     "GET /api/todos/:id/design/:fileName/versions",
     "GET /api/todos/:id/model",
     "PATCH /api/teams/:id/account-syncs/:syncId",
@@ -81,7 +80,6 @@
     "POST /api/teams/:team/machines/runner-update-all",
     "POST /api/threads/:id/design/:fileName/versions",
     "POST /api/todos/:id/design/:fileName/versions",
-    "POST /api/todos/:id/runner",
     "PUT /api/teams/:id/subscription-models/:vendor",
     "PUT /api/todos/:id/model"
   ]
