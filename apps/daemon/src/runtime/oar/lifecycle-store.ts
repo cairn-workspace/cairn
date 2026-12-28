@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { openOarRuntimeSession } from '@cairn/oar-runtime';
 import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
 import { ProcessTree, SESSION_TREE_ENV } from '../../process-tree.js';
 import type { OarWorkerLifecycleAdapterOptions, OarWorkerReopenContext } from './worker-adapter.js';
@@ -258,10 +259,23 @@ export function productionOarLifecycleOptions(
     unackedBufferFor: store.unackedBufferFor,
     unackedSpoolFor: store.unackedSpoolFor,
     reopenSession: (nativeSessionId: string, context: OarWorkerReopenContext) =>
-      context.client.openSession(context.installation, {
-        ...context.sessionOptions,
-        resume: nativeSessionId,
-      }),
+      openOarRuntimeSession(
+        context.client,
+        context.installation,
+        {
+          ...context.sessionOptions,
+          resume: nativeSessionId,
+        },
+        (parts) => {
+          context.onLifecycleDrop?.(parts);
+        },
+        {
+          ...(context.allowRefusedDisallowedTools !== undefined
+            ? { allowRefusedDisallowedTools: context.allowRefusedDisallowedTools }
+            : {}),
+          ...(context.retry !== undefined ? { retry: context.retry } : {}),
+        },
+      ),
     cleanupDescendants: async (nativeSessionId: string) => {
       // Kill descendants carrying this session marker. Use a dummy root pid so we don't
       // signal our own process group; marker scan finds the real holders.

@@ -32,10 +32,26 @@ import { parseWorkerNeedsOwner } from './worker-hand-back.js';
 
 export const OAR_WORKER_RESULT_MAX_CHARS = 12_000;
 
+function isProtectedEmptyReceipt(receipt: GitReceipt): boolean {
+  return (
+    receipt.reason === 'commit_failed' ||
+    receipt.detail?.includes('file list unavailable') === true ||
+    receipt.detail?.includes('auto-commit failed') === true
+  );
+}
+
+export function isZeroFileNoChangeReceipt(receipt: GitReceipt | null): boolean {
+  if (receipt === null || receipt.headSha === null) return false;
+  if (receipt.files.length > 0 || isProtectedEmptyReceipt(receipt)) return false;
+  if (receipt.reason === 'no_changes') return true;
+  return receipt.reason === null && receipt.ship === undefined;
+}
+
 export function gitReceiptHasChanges(receipt: GitReceipt | null): boolean {
   if (receipt === null || receipt.headSha === null) return false;
   if (receipt.reason === 'no_changes' || receipt.reason === 'repo_missing') return false;
-  return receipt.ahead > 0 || receipt.files.length > 0;
+  if (receipt.files.length > 0) return true;
+  return receipt.ahead > 0 && isProtectedEmptyReceipt(receipt);
 }
 
 export function latestGitReceiptEntry(
@@ -72,6 +88,7 @@ export function hasUnmergedRepoChanges(input: {
   const { latestReceipt, settledShip, hasRecordedChanges, baseBranch } = input;
   const receipt = latestReceipt?.receipt ?? null;
   const receiptHasChanges = gitReceiptHasChanges(receipt);
+  if (isZeroFileNoChangeReceipt(receipt)) return false;
   if (!receiptHasChanges && !hasRecordedChanges) return false;
   if (settledShip === null || !shipLandedOnBase(settledShip, baseBranch)) {
     return !receiptLandedOnBase(receipt, baseBranch, hasRecordedChanges);
@@ -112,9 +129,13 @@ export function reconcileLandedWaitingMergeTodos(deps: {
         const receiptOfRecord = gitReceiptOfStreamPayload(record.payload);
         return receiptOfRecord !== null && gitReceiptHasChanges(receiptOfRecord);
       });
-    if (!receiptLandedOnBase(receipt, baseBranchOf(deps.db, row.projectId), hadChanges)) continue;
-    if (!settleLandedWaitingMergeTodo(deps, sessionId)) continue;
-    settled += 1;
+    if (receiptLandedOnBase(receipt, baseBranchOf(deps.db, row.projectId), hadChanges)) {
+      if (settleLandedWaitingMergeTodo(deps, sessionId)) settled += 1;
+      continue;
+    }
+    if (isZeroFileNoChangeReceipt(receipt)) {
+      if (settleLandedWaitingMergeTodo(deps, sessionId, { clearHasChanges: true })) settled += 1;
+    }
   }
   return settled;
 }

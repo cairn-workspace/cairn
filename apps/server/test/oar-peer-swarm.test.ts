@@ -53,6 +53,17 @@ describe('oar-peer-swarm gitReceiptHasChanges', () => {
         pushed: true,
         reason: null,
       }),
+    ).toBe(false);
+    expect(
+      gitReceiptHasChanges({
+        branch: 'cairn/task-1',
+        headSha: 'a'.repeat(40),
+        ahead: 1,
+        files: [],
+        pushed: true,
+        reason: null,
+        detail: 'file list unavailable: git diff failed',
+      }),
     ).toBe(true);
     expect(
       gitReceiptHasChanges({
