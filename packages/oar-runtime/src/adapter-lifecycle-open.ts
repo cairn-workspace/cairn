@@ -26,6 +26,8 @@ import type { McpServer } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
 
+export type OarResumeDisposition = 'direct-resumed' | 'cold-fallback' | 'fresh';
+
 export async function openAndBindAdapterLifecycle(params: {
   readonly runtime: NonNullable<OarWorkerRunInput['runtime']>;
   readonly client: OarRuntimeClient;
@@ -46,6 +48,7 @@ export async function openAndBindAdapterLifecycle(params: {
 }): Promise<{
   readonly lifecycle: OarWorkerLifecycle;
   readonly session: OarRuntimeSession;
+  readonly resumeDisposition: OarResumeDisposition;
 }> {
   const {
     runtime,
@@ -350,5 +353,10 @@ export async function openAndBindAdapterLifecycle(params: {
     }
   }
 
-  return { lifecycle, session: currentSession };
+  const resumeDisposition: OarResumeDisposition = directResumed
+    ? 'direct-resumed'
+    : coldFallbackForNewEpoch
+      ? 'cold-fallback'
+      : 'fresh';
+  return { lifecycle, session: currentSession, resumeDisposition };
 }
