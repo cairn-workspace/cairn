@@ -1,4 +1,4 @@
-import { accountRoutingModePath, chiefCompactionSummaryPath } from "@cairn/shared/client-api";
+import { accountRoutingModePath, chiefCompactionSummaryPath } from "../../../../packages/shared/src/client-api/types";
 import { accountLimitResetPath, accountLoginsRefreshPath } from "../../../../packages/shared/src/client-api/index";
 import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
 import type { CompactionSummaryResponse } from "../../../../packages/shared/src/records/message";
