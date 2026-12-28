@@ -305,6 +305,12 @@ jobs:
       - name: Test habits ratchet
         if: needs.changes.outputs.has-code != 'false'
         run: node scripts/gates/test-habits-ratchet.mjs
+      - name: Source layout and cross-app test import gates
+        if: needs.changes.outputs.has-code != 'false'
+        run: node --test scripts/gates/knip-production-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs
+      - name: Native client updater mirror gate
+        if: needs.changes.outputs.native-client == 'true'
+        run: pnpm exec tsx --test scripts/testing/nsh-update-mirror.test.mjs
       - name: Hotspot file size ratchet
         if: needs.changes.outputs.has-code != 'false'
         run: node scripts/gates/file-lines-ratchet.mjs
