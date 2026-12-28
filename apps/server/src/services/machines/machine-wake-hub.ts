@@ -39,8 +39,6 @@ export class MachineWakeHub {
     {
       teamId: string;
       connectionId: string;
-      // The computer the runner's stream comes from (`peerHostOf`), null when it cannot be told.
-      peerHost: string | null;
       send: (ev: MachineStreamEvent) => void;
       close: () => void;
       release: () => void;
@@ -128,7 +126,6 @@ export class MachineWakeHub {
     machineId: string,
     send: (ev: MachineStreamEvent) => void,
     close: () => void = () => {},
-    peerHost: string | null = null,
   ): () => void {
     this.revokeMachine(machineId);
     this.starting.delete(machineId);
@@ -145,22 +142,13 @@ export class MachineWakeHub {
         for (const listener of this.disconnectListeners) listener(machineId);
       }
     };
-    this.streamsByMachine.set(machineId, { teamId, connectionId, peerHost, send, close, release });
+    this.streamsByMachine.set(machineId, { teamId, connectionId, send, close, release });
     for (const listener of this.connectListeners) listener(machineId);
     return release;
   }
 
   connectionId(machineId: string): string | undefined {
     return this.streamsByMachine.get(machineId)?.connectionId;
-  }
-
-  // The team's connected runner on the computer `peerHost` names, when exactly one is; two runners behind one address
-  // cannot be told apart, so they name none.
-  machineAt(teamId: string, peerHost: string): string | null {
-    const found = [...this.streamsByMachine.entries()].filter(
-      ([, entry]) => entry.teamId === teamId && entry.peerHost === peerHost,
-    );
-    return found.length === 1 ? (found[0]?.[0] ?? null) : null;
   }
 
   dropConnection(machineId: string, connectionId: string, onExpire: () => void): boolean {

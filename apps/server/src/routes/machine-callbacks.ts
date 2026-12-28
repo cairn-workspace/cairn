@@ -27,8 +27,6 @@ import { Hono } from 'hono';
 import type { AppContext } from '../context.js';
 import { machine } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
-import { peerHostOf } from '../lib/peer-host.js';
-import { requestPeerOf } from '../lib/request-origin.js';
 import { openSseStream } from '../lib/sse-headers.js';
 import { isAuthenticatedCaller } from '../lib/token-auth.js';
 import { redeemBrowserSecretGrant } from '../services/machines/browser-vault.js';
@@ -88,7 +86,6 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           () => {
             void lastWrite.then(() => release());
           },
-          peerHostOf(requestPeerOf(c, ctx.trustedProxies)),
         );
         const connectionId = ctx.machineHub.connectionId(row.id) ?? '';
         markConnected(deps, row.id);
