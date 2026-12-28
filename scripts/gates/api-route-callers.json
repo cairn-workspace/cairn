@@ -17,7 +17,6 @@
     "GET /api/attachments/:id/thumbnail",
     "GET /api/conversations/:id/messages/:messageId/file/raw",
     "GET /api/documents/:id/diff",
-    "GET /api/fs/list",
     "GET /api/machines/:id/mobile/capabilities",
     "GET /api/oar/coordinator/threads/:threadId/records",
     "GET /api/oar/runtimes/antigravity",
