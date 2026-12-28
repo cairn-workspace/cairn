@@ -1,5 +1,5 @@
-import { parseStoredCapabilities } from '@cairn/shared';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { parseStoredCapabilities, quotaWindowMetersModel } from '@cairn/shared';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
 import { machine } from '../../db/schema.js';
 import { isServerHostMachineId } from './server-host-accounts-types.js';
@@ -10,6 +10,7 @@ export type EnsureFreshQuotaTrigger =
 export interface EnsureFreshAntigravityQuotaInput {
   readonly teamId: string;
   readonly machineIds?: readonly string[] | undefined;
+  readonly accountIds?: readonly string[] | undefined;
   readonly trigger?: EnsureFreshQuotaTrigger | undefined;
 }
 
@@ -20,6 +21,9 @@ export interface EnsureFreshAntigravityQuotaResult {
 }
 
 const MAX_ENSURE_FRESH_TARGETS = 32;
+const MAX_ACCOUNT_IDS_PER_FRAME = 64;
+const PRE_PARK_PROBE_MIN_INTERVAL_MS = 60_000;
+const preParkProbeLastAtByKey = new Map<string, number>();
 
 function hasAntigravityAccounts(
   capabilities: Parameters<typeof parseStoredCapabilities>[0],
@@ -33,13 +37,22 @@ function hasAntigravityAccounts(
  * runner's gated EventQuotaRefresher. Never waits for a probe and never forces periodic polling:
  * offline, retired and server-host machines are skipped, and cached rows keep rendering immediately.
  */
+type QuotaEnsureHub = Pick<AppContext['machineHub'], 'isConnected' | 'sendToMachine'>;
+
 export function ensureFreshAntigravityQuota(
-  ctx: AppContext,
+  ctx: Pick<AppContext, 'db'> & { readonly machineHub: QuotaEnsureHub },
   input: EnsureFreshAntigravityQuotaInput,
 ): EnsureFreshAntigravityQuotaResult {
   if (input.machineIds !== undefined && input.machineIds.length === 0) {
     return { ok: true, dispatched: 0, machineIds: [] };
   }
+  if (input.accountIds !== undefined && input.accountIds.length === 0) {
+    return { ok: true, dispatched: 0, machineIds: [] };
+  }
+  const accountIds =
+    input.accountIds !== undefined
+      ? [...new Set(input.accountIds)].slice(0, MAX_ACCOUNT_IDS_PER_FRAME)
+      : undefined;
 
   const conditions = [eq(machine.teamId, input.teamId), isNull(machine.retiredAt)];
   if (input.machineIds !== undefined) {
@@ -70,8 +83,104 @@ export function ensureFreshAntigravityQuota(
       type: 'machine.account.ensure_quota_fresh',
       vendor: 'antigravity',
       trigger,
+      ...(accountIds !== undefined ? { accountIds } : {}),
     }),
   );
 
   return { ok: true, dispatched: machineIds.length, machineIds };
+}
+
+interface PreParkQuotaProbeResult {
+  readonly dispatched: boolean;
+  readonly reason?: 'coalesced' | 'no_candidate' | 'not_sent';
+  readonly machineId?: string;
+  readonly accountId?: string;
+}
+
+type QuotaWindowLike = NonNullable<
+  NonNullable<
+    NonNullable<NonNullable<ReturnType<typeof parseStoredCapabilities>>['accounts']>['antigravity']
+  >['accounts']
+>[number]['usage'] extends infer U
+  ? U extends { windows: (infer W)[] }
+    ? W
+    : never
+  : never;
+
+function scopedResetScore(windows: readonly QuotaWindowLike[], model: string | undefined): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const w of windows) {
+    if (!quotaWindowMetersModel('antigravity', w, model)) continue;
+    if (w.resetsAt === undefined) continue;
+    const ms = Date.parse(w.resetsAt);
+    if (Number.isFinite(ms) && ms < best) best = ms;
+  }
+  return best;
+}
+
+/**
+ * Pre-park narrow probe for initial task dispatch: only fires when a new task's initial target
+ * selection already came back rate_limited. Picks the single signed-in/limited candidate whose
+ * earliest scoped reset is closest or already past, coalesces per (teamId, model) for 60s, and sends
+ * one account-scoped ensure frame without blocking dispatch. The runner's own 10m cooldown, 429
+ * backoff and machine concurrency cap still apply on top.
+ */
+export function schedulePreParkAntigravityQuotaProbe(
+  deps: { readonly db: AppContext['db']; readonly machineHub: QuotaEnsureHub },
+  input: { readonly teamId: string; readonly model?: string | undefined; readonly now?: number },
+): PreParkQuotaProbeResult {
+  const now = input.now ?? Date.now();
+  const key = `${input.teamId}\u0000${input.model ?? ''}`;
+  if (preParkProbeLastAtByKey.size > 512) {
+    for (const [k, at] of preParkProbeLastAtByKey) {
+      if (now - at >= PRE_PARK_PROBE_MIN_INTERVAL_MS * 10) preParkProbeLastAtByKey.delete(k);
+    }
+  }
+  const lastAt = preParkProbeLastAtByKey.get(key);
+  if (lastAt !== undefined && now - lastAt < PRE_PARK_PROBE_MIN_INTERVAL_MS) {
+    return { dispatched: false, reason: 'coalesced' };
+  }
+  preParkProbeLastAtByKey.set(key, now);
+
+  const rows = deps.db
+    .select({ id: machine.id, capabilities: machine.capabilities })
+    .from(machine)
+    .where(and(eq(machine.teamId, input.teamId), isNull(machine.retiredAt)))
+    .orderBy(asc(machine.id))
+    .all();
+
+  let best:
+    | { machineId: string; accountId: string; resetScore: number; activeRank: number }
+    | undefined;
+  for (const row of rows) {
+    if (isServerHostMachineId(row.id) || !deps.machineHub.isConnected(row.id)) continue;
+    const vendorAccounts = parseStoredCapabilities(row.capabilities)?.accounts?.antigravity;
+    for (const entry of vendorAccounts?.accounts ?? []) {
+      if (entry.paused || (entry.state !== 'signed-in' && entry.state !== 'limited')) continue;
+      const candidate = {
+        machineId: row.id,
+        accountId: entry.id,
+        resetScore: scopedResetScore(entry.usage?.windows ?? [], input.model),
+        activeRank: entry.id === vendorAccounts?.activeAccountId ? 0 : 1,
+      };
+      if (
+        best === undefined ||
+        candidate.resetScore < best.resetScore ||
+        (candidate.resetScore === best.resetScore && candidate.activeRank < best.activeRank)
+      ) {
+        best = candidate;
+      }
+    }
+  }
+
+  if (best === undefined) return { dispatched: false, reason: 'no_candidate' };
+  const sent = ensureFreshAntigravityQuota(deps, {
+    teamId: input.teamId,
+    machineIds: [best.machineId],
+    accountIds: [best.accountId],
+    trigger: 'manual_refresh',
+  });
+  return sent.dispatched > 0
+    ? { dispatched: true, machineId: best.machineId, accountId: best.accountId }
+    : { dispatched: false, reason: 'not_sent' };
 }
