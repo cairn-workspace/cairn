@@ -36,6 +36,10 @@ Enforced by CI:
 | `mcp-tool-economy.ts` | Keeps tool schemas and payload footprints compact to protect model context windows |
 | `repo-instructions.ts`, `tui-handoff.ts` | Loads repository `AGENTS.md` / instruction files and supports handing sessions back to interactive TUIs |
 
+
+**Native resume vs handoff Brief on account-switch epochs (`resume-handoff-prompt.ts`, `adapter-lifecycle-open.ts`, `adapter.ts`)**: `openAndBindAdapterLifecycle` reports `resumeDisposition` (`direct-resumed`, `cold-fallback`, or `fresh`). Direct native resume preserves `(runtime, accountId)` per `WorkerResumeAndEmptyCommit.tla` and already carries full conversation history in the native session, so when `direct-resumed` coincides with a pure system quota-switch Brief (`promptOrigin` equal to `SYSTEM_INPUT.quotaSwitched`, `kind: 'automation'`, `source: 'quota-switched'`) the adapter sends only `RESUMED_HANDOFF_CONTINUE_PROMPT` (a short English continue instruction) instead of re-sending the full Brief and re-warming prompt cache. Any `cold-fallback` or `fresh` open, and any prompt carrying owner follow-up text (which omits `quota-switched` `promptOrigin` or uses another source), still receives the complete `input.prompt` Brief unmodified.
+
+
 ## Capability Discovery Invariants
 
 Runner capability discovery follows Paseo (`getpaseo/paseo`: `provider-snapshot-manager.ts`, `provider-catalog-cache.ts`, `provider-refresh-schedule.ts`, `provider-manifest.ts`) and Pi (`ModelRegistry` zero-subprocess startup) rather than concurrency-capped cold spawns:

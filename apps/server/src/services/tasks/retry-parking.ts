@@ -25,19 +25,6 @@ import {
   workflowPushRefused,
 } from './retry-policy.js';
 
-export {
-  AUTOMATIC_RETRY_BASE_MS,
-  AUTOMATIC_RETRY_CAP_MS,
-  assertPermanentRefusalCleared,
-  automaticRestartBlocked,
-  automaticRetryDueAt,
-  automaticRetryOwed,
-  failureNeedsHuman,
-  RETRY_PARKED_MARK,
-  type RetryBuildSlice,
-  retryIsParked,
-} from './retry-policy.js';
-
 export function assertAutomaticRetryAllowed(deps: BuildDeps, todoId: string): void {
   const row = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();
   if (!row?.latestBuildId) return;

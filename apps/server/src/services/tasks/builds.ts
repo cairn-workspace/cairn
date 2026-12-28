@@ -7,48 +7,25 @@ import {
   BuildContinuationPhaseError,
   type BuildDeps,
   type BuildSteerOptions,
-  clearStop,
   type MergeRequestOutcome,
-  publishBuild,
 } from './build-core.js';
-import { mergedPrElsewhere } from './build-pr-probe.js';
 import { type BuildSteerResult, sendBuildSteer } from './build-steer.js';
-import { applyStoppedStep, stopUnclaimedGateSteps } from './build-stop.js';
 
-export { assertDeliveredBuild, buildRunsSession, restoreFailedReview } from './build-delivery.js';
+export { hasActiveStep } from './build-step-state.js';
 export {
-  githubPrOf,
-  INFO_CARD_MERGE_REFUSAL,
-  STEP_KIND_TEXT,
-} from './build-lookups.js';
-export { finishTodoDone, hasFailureRow, roundStart } from './build-rows.js';
-export {
-  assertParkedBuildIdle,
-  hasActiveStep,
-  mergingBuildsOf,
-} from './build-step-state.js';
-export {
-  cancelBuild,
   endDeadBuildTurn,
   prepareStopForDone,
-  requestBackgroundTaskStop,
-  requestStop,
   type StopAndMarkDoneResult,
   stopActiveStepsAfterExit,
   stopActiveStepsForArchive,
 } from './build-stop.js';
 export {
-  applyStoppedStep,
   BuildContinuationPhaseError,
   type BuildDeps,
   type BuildSteerOptions,
   type BuildSteerResult,
-  clearStop,
   type MergeRequestOutcome,
-  mergedPrElsewhere,
-  publishBuild,
   sendBuildSteer,
-  stopUnclaimedGateSteps,
 };
 
 export async function messageTodo(
@@ -87,14 +64,10 @@ export async function messageTodo(
 }
 
 export function sweepZombieQueuedTodos(_deps: BuildDeps, _now: number = nowMs()): number {
-  // Zombie detection depended on step rows to prove a queued build had no live
-  // step. Without the step table that proof is unavailable, so do not release
-  // anything: an absent step row is not evidence that execution stopped.
   return 0;
 }
 
 export function listSteps(_deps: BuildDeps, _buildId: string): StepJournalRow[] {
-  // Step journal rows were read from the dropped step table.
   return [];
 }
 

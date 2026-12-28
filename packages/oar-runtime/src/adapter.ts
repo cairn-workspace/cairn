@@ -1,4 +1,8 @@
-import { redactSecrets, type StreamRecordInput } from '@cairn/shared';
+import {
+  RESUMED_HANDOFF_CONTINUE_PROMPT,
+  redactSecrets,
+  type StreamRecordInput,
+} from '@cairn/shared';
 import { runBestEffort, runBestEffortSync } from './adapter-cleanup.js';
 import {
   createOarRuntimeClientFor,
@@ -445,11 +449,17 @@ export async function runOarWorkerSession(
               ...(promptImages !== undefined ? { images: promptImages } : {}),
               ...(input.promptOrigin !== undefined ? { origin: input.promptOrigin } : {}),
             };
-      const firstTurnPrompt = ownedFirstTurnPromptGuidanceForRuntime(
-        runtime,
-        input.prompt,
-        options.createClient === undefined,
-      );
+      const nativeSwitchResume =
+        bound.resumeDisposition === 'direct-resumed' &&
+        input.promptOrigin?.kind === 'automation' &&
+        input.promptOrigin.source === 'quota-switched';
+      const firstTurnPrompt = nativeSwitchResume
+        ? RESUMED_HANDOFF_CONTINUE_PROMPT
+        : ownedFirstTurnPromptGuidanceForRuntime(
+            runtime,
+            input.prompt,
+            options.createClient === undefined,
+          );
       const promptOutcome = await raceTerminal(
         session.prompt(firstTurnPrompt, promptOptions),
         terminalSeen,

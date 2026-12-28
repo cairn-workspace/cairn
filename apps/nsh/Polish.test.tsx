@@ -335,5 +335,6 @@ test("usage outside breakdown surfaces tools, thinking, 5m/1h cache split and re
   expect(summary.cost).toBe(2);
   expect(summary.costCoverage).toBe("full");
   expect(outsideToolLabel("claude")).toBe("Claude Code");
+  expect(outsideToolLabel("antigravity-acp")).toBe("Antigravity (ACP)");
   expect(outsideToolLabel("codebuddy")).toBe("CodeBuddy");
 });
