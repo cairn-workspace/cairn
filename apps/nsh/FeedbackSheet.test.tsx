@@ -1,5 +1,7 @@
 import { expect, test } from "nsh/test";
+import { t } from "./src/i18n";
 import { NETWORK, SIGNED_IN } from "./feature-map/world";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "./test/assert-layout-stability";
 import { open } from "./test/open-app";
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -43,9 +45,22 @@ test("feedback sheet submits through account menu with busy guard and settles wi
 
   await openMenuAndSheet(app);
   expect(app.enabled("feedback-sheet-confirm")).toBe(false);
+  expect(
+    app.texts().some((line) => line.includes("只在你点击提交后发送") || line.includes("Sent only when you press Submit")),
+  ).toBe(false);
+  expect(
+    app.texts().some((line) => line.includes("自动脱敏并截断") || line.includes("Automatically redacted and bounded")),
+  ).toBe(false);
+  const layoutOpts = {
+    siblingTestIds: ["feedback-message", "feedback-include-logs"],
+    actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
+  };
+  const formIdleSnap = captureLayoutSnapshot(app, layoutOpts);
+  const idleConfirmY = app.layout("feedback-sheet-confirm")!.y;
 
   await app.type("feedback-message", "Windows MCP helper failed to start");
   expect(app.enabled("feedback-sheet-confirm")).toBe(true);
+  assertZeroLayoutShift(formIdleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
   const idleConfirm = app.layout("feedback-sheet-confirm")!;
 
   await app.press("feedback-sheet-confirm");
@@ -65,10 +80,14 @@ test("feedback sheet submits through account menu with busy guard and settles wi
   expect(bodies[0]?.message).toBe("Windows MCP helper failed to start");
   expect(bodies[0]?.includeLogs).toBe(true);
   expect(app.shows("feedback-settled")).toBe(false);
+  assertZeroLayoutShift(formIdleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
 
   await app.waitFor("feedback-settled", { timeout: 15000 });
   expect(app.shows("feedback-view-issue")).toBe(true);
   expect(app.shows("feedback-sheet-cancel")).toBe(false);
+  const settledConfirmY = app.layout("feedback-sheet-confirm")!.y;
+  console.log(`SETTLED_CONFIRM_DELTA_Y=${Math.abs(settledConfirmY - idleConfirmY)}`);
+  expect(Math.abs(settledConfirmY - idleConfirmY)).toBeLessThanOrEqual(1);
   expect(bodies[0]?.reportId).toBeTruthy();
 
   await app.press("feedback-view-issue");
@@ -99,7 +118,12 @@ test("422 shows inline error with zero shift and draft intact until retry and re
         if (bodies.length === 1) {
           return {
             status: 422,
-            body: { error: "relay rejected report (HTTP 413)", reportId: body.reportId, status: "rejected" },
+            body: {
+              error: "relay rejected report (HTTP 413)",
+              code: "payload_too_large",
+              reportId: body.reportId,
+              status: "rejected",
+            },
           };
         }
         return {
@@ -112,19 +136,29 @@ test("422 shows inline error with zero shift and draft intact until retry and re
 
   await openMenuAndSheet(app);
   await app.type("feedback-message", "Keep my draft safe");
+  const idleSnap = captureLayoutSnapshot(app, {
+    siblingTestIds: ["feedback-message", "feedback-include-logs"],
+    actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
+  });
   const idleConfirm = app.layout("feedback-sheet-confirm")!;
   await app.press("feedback-sheet-confirm");
 
   await app.waitFor("feedback-sheet-error");
+  assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, {
+    siblingTestIds: ["feedback-message", "feedback-include-logs"],
+    actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
+  }), 0);
   const errorConfirm = app.layout("feedback-sheet-confirm")!;
-  expect(Math.abs(errorConfirm.y - idleConfirm.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(errorConfirm.width - idleConfirm.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(errorConfirm.y - idleConfirm.y)).toBeLessThanOrEqual(0);
+  expect(Math.abs(errorConfirm.width - idleConfirm.width)).toBeLessThanOrEqual(0);
   expect(app.shows("feedback-settled")).toBe(false);
   expect(app.value("feedback-message")).toBe("Keep my draft safe");
-  expect(app.texts().some((line) => line.includes("HTTP 413"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("HTTP 413") || line.includes("relay rejected report"))).toBe(false);
+  expect(app.texts().some((line) => line.includes(t("feedback.errTooLarge")))).toBe(true);
 
   await app.press("feedback-sheet-confirm");
   await app.waitFor("feedback-settled", { timeout: 15000 });
+  expect(Math.abs(app.layout("feedback-sheet-confirm")!.y - idleConfirm.y)).toBeLessThanOrEqual(1);
   expect(bodies.length).toBe(2);
   expect(bodies[0]?.reportId).toBe(bodies[1]?.reportId);
   expect(app.shows("feedback-view-issue")).toBe(false);
@@ -148,7 +182,7 @@ test("dismissing inline error keeps draft and clears error slot", async () => {
       ...NETWORK,
       "POST *api/feedback": {
         status: 422,
-        body: { error: "relay rejected report (HTTP 400)", status: "rejected" },
+        body: { error: "relay rejected report (HTTP 400)", code: "rejected", status: "rejected" },
       },
     },
   });
@@ -157,6 +191,8 @@ test("dismissing inline error keeps draft and clears error slot", async () => {
   await app.type("feedback-message", "Keep after dismiss");
   await app.press("feedback-sheet-confirm");
   await app.waitFor("feedback-sheet-error");
+  expect(app.texts().some((line) => line.includes("HTTP 400") || line.includes("relay rejected report"))).toBe(false);
+  expect(app.texts().some((line) => line.includes(t("feedback.errRejected")))).toBe(true);
   await app.press("feedback-sheet-error-dismiss");
   await app.waitUntil(() => !app.shows("feedback-sheet-error"));
   expect(app.value("feedback-message")).toBe("Keep after dismiss");
@@ -221,7 +257,12 @@ test("editing draft after 422 rejection mints a fresh reportId and settles as se
         if (bodies.length === 1) {
           return {
             status: 422,
-            body: { error: "relay rejected report (HTTP 413)", reportId: body.reportId, status: "rejected" },
+            body: {
+              error: "relay rejected report (HTTP 413)",
+              code: "payload_too_large",
+              reportId: body.reportId,
+              status: "rejected",
+            },
           };
         }
         return {
@@ -256,4 +297,53 @@ test("editing draft after 422 rejection mints a fresh reportId and settles as se
   expect(bodies[1]?.reportId).not.toBe(bodies[0]?.reportId);
   expect(bodies[1]?.message).toBe(editedText);
   expect(app.shows("feedback-view-issue")).toBe(true);
+});
+
+test("transient 5xx probes outbox status and settles as queued instead of showing raw error", async () => {
+  let postCount = 0;
+  const statusUrls: string[] = [];
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: {
+      ...NETWORK,
+      "POST *api/feedback": () => {
+        postCount += 1;
+        return { status: 503, body: { error: "relay unavailable upstream" } };
+      },
+      "GET *api/feedback/*": (req) => {
+        statusUrls.push(String(req.url ?? ""));
+        return {
+          status: 200,
+          body: {
+            reportId: "probe-1",
+            status: "queued",
+            issueUrl: null,
+            issueNumber: null,
+            attempts: 1,
+            nextAttemptAt: Date.now() + 5000,
+            lastError: "relay HTTP 503",
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+        };
+      },
+    },
+  });
+
+  await openMenuAndSheet(app);
+  await app.type("feedback-message", "Transient server 503 after saving to outbox");
+  const beforeY = app.layout("feedback-sheet-confirm")!.y;
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-settled", { timeout: 15000 });
+  expect(postCount).toBe(1);
+  expect(statusUrls.length).toBe(1);
+  expect(statusUrls[0]).toContain("/api/feedback/");
+  expect(app.shows("feedback-sheet-error")).toBe(false);
+  expect(app.texts().some((line) => line.includes("relay unavailable upstream"))).toBe(false);
+  expect(app.texts().some((line) => line.includes(t("feedback.queuedTitle")))).toBe(true);
+  expect(Math.abs(app.layout("feedback-sheet-confirm")!.y - beforeY)).toBeLessThanOrEqual(1);
 });

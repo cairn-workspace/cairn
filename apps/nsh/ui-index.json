@@ -19,6 +19,10 @@
       "name": "登录账号"
     },
     {
+      "id": "account-menu",
+      "name": "Account menu"
+    },
+    {
       "id": "add-machine",
       "name": "添加电脑"
     },
@@ -101,6 +105,10 @@
     {
       "id": "disk-cleanup",
       "name": "清理空间"
+    },
+    {
+      "id": "feedback",
+      "name": "意见反馈"
     },
     {
       "id": "find",
@@ -421,6 +429,10 @@
       "file": "src/components/AccountLoginSheet.tsx"
     },
     {
+      "testId": "account-menu-popover",
+      "file": "src/components/AccountMenu.tsx"
+    },
+    {
       "testId": "account-rename-sheet",
       "file": "src/components/ModelsSection.tsx"
     },
@@ -463,6 +475,10 @@
     {
       "testId": "disk-cleanup-sheet",
       "file": "src/components/DiskCleanupSheet.tsx"
+    },
+    {
+      "testId": "feedback-sheet",
+      "file": "src/components/FeedbackSheet.tsx"
     },
     {
       "testId": "file-drop-overlay",
@@ -755,6 +771,9 @@
       "Spinner",
       "TaskSkeletonRows"
     ],
+    "src/ui/markdown.tsx": [
+      "MarkdownBody"
+    ],
     "src/ui/marker-text.tsx": [
       "MarkerText"
     ],
@@ -799,9 +818,6 @@
       "OptionRow",
       "SegmentButton",
       "SegmentedControl"
-    ],
-    "src/ui/panel-slide.ts": [
-      "PANEL_SLIDE_MS"
     ],
     "src/ui/phone-sheet.tsx": [
       "PhoneSheet"
