@@ -1,0 +1,152 @@
+import { expect, open, test } from "nsh/test";
+import { t } from "./src/i18n";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
+
+const LIVE = __LIVE_CONFIG__ as { baseUrl: string; token: string };
+
+test("live Layer 3: clean FeedbackSheet -> real outbox -> zero-shift inline error -> retry -> view issue", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: {
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: LIVE.baseUrl, token: LIVE.token, name: "Isolated QA Server" }),
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+    },
+    network: "live",
+  });
+
+  const shootWin = async (name: string, winId?: string) => {
+    const path = `dist/feedback-live-qa/${name}.png`;
+    try {
+      const bytes = winId ? await app.window(winId).screenshot(path) : await app.screenshot(path);
+      expect(bytes.byteLength).toBeGreaterThan(1024);
+      console.log(`SHOT_OK ${name} (${winId ?? "main"}) ${bytes.byteLength}`);
+    } catch (err) {
+      const bytes = await app.screenshot(path);
+      expect(bytes.byteLength).toBeGreaterThan(1024);
+      console.log(`SHOT_FALLBACK ${name} ${String(err).slice(0, 120)} ${bytes.byteLength}`);
+    }
+  };
+
+  const safePress = async (id: string) => {
+    try {
+      await app.press(id);
+    } catch (err) {
+      console.log(`SAFE_PRESS_SKIPPED ${id} ${String(err).slice(0, 120)}`);
+    }
+  };
+
+  await app.waitFor("nav-coordinator", { timeout: 60000 });
+  await app.waitFor("open-settings-btn", { timeout: 30000 });
+  await app.wait(1500);
+  await shootWin("00-main-window");
+
+  await app.press("open-settings-btn");
+  await app.waitFor("account-menu-popover", { timeout: 10000 });
+  await app.waitFor("account-menu-feedback", { timeout: 10000 });
+  await app.wait(700);
+  console.log(`MARK account-menu-open ${(Date.now() / 1000).toFixed(3)}`);
+  await shootWin("01b-main-while-menu-open", "account-menu-popover");
+
+  await app.press("account-menu-feedback");
+  await app.waitFor("feedback-sheet", { timeout: 15000 });
+  await app.waitFor("feedback-sheet-confirm", { timeout: 10000 });
+  await app.wait(700);
+  expect(app.enabled("feedback-sheet-confirm")).toBe(false);
+
+  // No bottom privacy note or switch hint.
+  const allIdleTexts = app.texts().join("\n");
+  expect(allIdleTexts.includes("只在你点击提交后发送") || allIdleTexts.includes("Sent only when you press Submit")).toBe(false);
+  expect(allIdleTexts.includes("自动脱敏并截断") || allIdleTexts.includes("Automatically redacted and bounded")).toBe(false);
+
+  const idleConfirm = app.layout("feedback-sheet-confirm")!;
+  const idleInputY = app.layout("feedback-message")!.y;
+  console.log(`MEASURED_IDLE confirmY=${idleConfirm.y} confirmW=${idleConfirm.width} inputY=${idleInputY}`);
+  console.log(`MARK sheet-idle ${(Date.now() / 1000).toFixed(3)}`);
+  await shootWin("02-sheet-empty-idle", "feedback-sheet");
+
+  const slowText = "SLOW Windows Doubao MCP helper failed to start (HELPER_UNAVAILABLE) on launch";
+  await app.type("feedback-message", slowText);
+  await app.wait(300);
+  expect(app.enabled("feedback-sheet-confirm")).toBe(true);
+  expect(Math.abs(app.layout("feedback-message")!.y - idleInputY)).toBeLessThanOrEqual(0);
+  await shootWin("03-sheet-typed", "feedback-sheet");
+
+  await safePress("feedback-sheet-confirm");
+  await app.waitUntil(() => !app.enabled("feedback-sheet-confirm"), { timeout: 15000 });
+  await app.wait(1000);
+  const busyBox = app.layout("feedback-sheet-confirm")!;
+  expect(Math.abs(busyBox.y - idleConfirm.y)).toBeLessThanOrEqual(0);
+  expect(Math.abs(busyBox.width - idleConfirm.width)).toBeLessThanOrEqual(0);
+  console.log(`MEASURED_BUSY confirmY=${busyBox.y} confirmW=${busyBox.width}`);
+  console.log(`MARK sheet-sending ${(Date.now() / 1000).toFixed(3)}`);
+  await shootWin("04-sheet-sending-spinner", "feedback-sheet");
+  await safePress("feedback-sheet-confirm");
+
+  await app.waitFor("feedback-settled", { timeout: 40000 });
+  await app.wait(500);
+  expect(app.shows("feedback-view-issue")).toBe(true);
+  expect(app.shows("feedback-sheet-cancel")).toBe(false);
+  const sentConfirm = app.layout("feedback-sheet-confirm")!;
+  console.log(`MEASURED_SENT confirmY=${sentConfirm.y} deltaYfromIdle=${Math.abs(sentConfirm.y - idleConfirm.y)}`);
+  expect(Math.abs(sentConfirm.y - idleConfirm.y)).toBeLessThanOrEqual(1);
+  console.log(`MARK sheet-sent ${(Date.now() / 1000).toFixed(3)}`);
+  await shootWin("05-sheet-sent-settled", "feedback-sheet");
+
+  // Click GitHub issue link button and verify openUrl was invoked.
+  await app.press("feedback-view-issue");
+  await app.waitUntil(() => app.openedUrls().length >= 1, { timeout: 10000 });
+  const opened = app.openedUrls();
+  console.log(`OPENED_URLS ${JSON.stringify(opened)}`);
+  expect(opened).toContain("https://github.com/cairn-workspace/cairn/issues/4321");
+
+  await safePress("feedback-sheet-confirm");
+  await app.waitUntil(() => app.count("feedback-sheet") === 0, { timeout: 10000 });
+  await app.wait(500);
+
+  await app.press("open-settings-btn");
+  await app.waitFor("account-menu-feedback", { timeout: 10000 });
+  await app.press("account-menu-feedback");
+  await app.waitFor("feedback-sheet-confirm", { timeout: 10000 });
+  await app.wait(600);
+
+  const flakyText = "FLAKY Windows notification click does not open thread (retry path verification)";
+  await app.type("feedback-message", flakyText);
+  await app.wait(300);
+  const preFailBox = app.layout("feedback-sheet-confirm")!;
+  const preFailInputY = app.layout("feedback-message")!.y;
+
+  await safePress("feedback-sheet-confirm");
+  await app.waitFor("feedback-sheet-error", { timeout: 40000 });
+  await app.wait(500);
+  expect(app.value("feedback-message")).toContain("FLAKY Windows notification");
+  expect(app.shows("feedback-settled")).toBe(false);
+  const errTexts = app.texts();
+  expect(errTexts.some((l) => l.includes("HTTP 413") || l.includes("relay rejected report") || l.includes("payload too large"))).toBe(false);
+  expect(errTexts.some((l) => l.includes(t("feedback.errTooLarge")))).toBe(true);
+  const errBox = app.layout("feedback-sheet-confirm")!;
+  console.log(`MEASURED_ERROR confirmY=${errBox.y} confirmW=${errBox.width} deltaYfromPreFail=${Math.abs(errBox.y - preFailBox.y)}`);
+  expect(Math.abs(errBox.y - preFailBox.y)).toBeLessThanOrEqual(0);
+  expect(Math.abs(errBox.width - preFailBox.width)).toBeLessThanOrEqual(0);
+  expect(Math.abs(app.layout("feedback-message")!.y - preFailInputY)).toBeLessThanOrEqual(0);
+  console.log(`MARK sheet-error ${(Date.now() / 1000).toFixed(3)}`);
+  await shootWin("06-sheet-inline-error-retry", "feedback-sheet");
+
+  await safePress("feedback-sheet-confirm");
+  await app.waitFor("feedback-settled", { timeout: 40000 });
+  await app.wait(500);
+  expect(app.shows("feedback-view-issue")).toBe(true);
+  console.log(`MEASURED_RETRY_SENT confirmY=${app.layout("feedback-sheet-confirm")!.y}`);
+  console.log(`MARK sheet-retry-sent ${(Date.now() / 1000).toFixed(3)}`);
+  await shootWin("07-sheet-retry-sent-settled", "feedback-sheet");
+  await app.press("feedback-view-issue");
+  await app.waitUntil(() => app.openedUrls().length >= 2, { timeout: 10000 });
+  const openedAfterRetry = app.openedUrls();
+  console.log(`OPENED_URLS_RETRY ${JSON.stringify(openedAfterRetry)}`);
+  expect(openedAfterRetry).toContain("https://github.com/cairn-workspace/cairn/issues/4322");
+
+  await safePress("feedback-sheet-confirm");
+  await app.waitUntil(() => app.count("feedback-sheet") === 0, { timeout: 10000 });
+}, 150000);

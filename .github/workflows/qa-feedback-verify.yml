@@ -1,0 +1,225 @@
+name: QA Feedback Verify (temporary branch only)
+on:
+  push:
+    branches: ["qa/feedback-ui-verify"]
+permissions:
+  contents: read
+
+jobs:
+  headless-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Install ALSA headers for the microphone
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: ./.github/actions/nsh-rust-cache
+      - name: nsh check (type/capability check)
+        run: nsh check
+        working-directory: apps/nsh
+      - name: Headless FeedbackSheet tests (GREEN on HEAD)
+        shell: bash
+        run: nsh test FeedbackSheet.test.tsx < /dev/null 2>&1 | tee "$RUNNER_TEMP/feedback-headless.log"
+        working-directory: apps/nsh
+        timeout-minutes: 15
+      - name: Feature map walks feedback entry
+        shell: bash
+        run: nsh test feature-map/FeatureMap.test.tsx --filter feedback < /dev/null 2>&1 | tee "$RUNNER_TEMP/feedback-feature-map.log"
+        working-directory: apps/nsh
+      - name: Red-on-parent for FeedbackSheet.test.tsx
+        shell: bash
+        run: |
+          node scripts/testing/red-on-parent.mjs --base origin/feat/feedback-server-outbox -- bash -c 'cd apps/nsh && PATH="'"$RUNNER_TEMP"'/nsh:$PATH" nsh test FeedbackSheet.test.tsx < /dev/null' 2>&1 | tee "$RUNNER_TEMP/feedback-red-on-parent.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: feedback-headless-evidence
+          path: |
+            ${{ runner.temp }}/feedback-headless.log
+            ${{ runner.temp }}/feedback-feature-map.log
+            ${{ runner.temp }}/feedback-red-on-parent.log
+          retention-days: 7
+
+  live-macos-action-through:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Cache macOS nsh build artifacts
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-build-${{ runner.os }}-
+      - name: Install ffmpeg for H.264 recording encode
+        run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+      - name: Start isolated real server (file-backed SQLite) + loopback fake relay
+        run: |
+          mkdir -p apps/nsh/dist/feedback-live-qa
+          cd apps/server
+          nohup ../../node_modules/.bin/tsx scripts/qa-feedback-live-server.ts > "$GITHUB_WORKSPACE/apps/nsh/dist/feedback-live-qa/server-stdout.log" 2>&1 &
+          echo $! > /tmp/qa-live-server.pid
+          for i in $(seq 1 90); do
+            if [ -f "$GITHUB_WORKSPACE/apps/nsh/dist/feedback-live-qa/ready.json" ]; then
+              cat "$GITHUB_WORKSPACE/apps/nsh/dist/feedback-live-qa/ready.json"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$GITHUB_WORKSPACE/apps/nsh/dist/feedback-live-qa/server-stdout.log" || true
+          exit 1
+      - name: Materialize live capture test with connection info
+        run: |
+          node -e '
+            const fs = require("fs");
+            const ready = JSON.parse(fs.readFileSync("apps/nsh/dist/feedback-live-qa/ready.json", "utf8"));
+            const tpl = fs.readFileSync("apps/nsh/feedback-live-template.txt", "utf8");
+            fs.writeFileSync("apps/nsh/FeedbackLiveMac.test.tsx", tpl.replace("__LIVE_CONFIG__", JSON.stringify({ baseUrl: ready.baseUrl, token: ready.token })));
+          '
+      - name: Run macOS real-window action-through with desktop screen recording
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/desk-frames" "apps/nsh/dist/feedback-live-qa/desktop"
+          rm -f "$RUNNER_TEMP/desk-frames"/*
+          (
+            n=0
+            while [ ! -f "$RUNNER_TEMP/stop-capture" ]; do
+              f=$(printf "%s/desk-frames/frame-%05d.png" "$RUNNER_TEMP" "$n")
+              ts=$(python3 -c 'import time; print(f"{time.time():.3f}")')
+              /usr/sbin/screencapture -x -t png "$f" 2>/dev/null || true
+              echo "$ts $(basename "$f")" >> "$RUNNER_TEMP/desk-frames/timestamps.txt"
+              n=$((n+1))
+              sleep 0.35
+            done
+          ) &
+          CAP_PID=$!
+          set +e
+          (cd apps/nsh && nsh test FeedbackLiveMac.test.tsx --target macos < /dev/null) 2>&1 | tee "apps/nsh/dist/feedback-live-qa/nsh-macos-test.log"
+          TEST_RC=${PIPESTATUS[0]}
+          touch "$RUNNER_TEMP/stop-capture"
+          wait $CAP_PID || true
+          echo "NATIVE_TEST_RC=$TEST_RC"
+          ls -la "$RUNNER_TEMP/desk-frames" | head -5
+          # Save deduplicated desktop frames for inspection and MARK-based keyframe picking
+          python3 - <<'PYC'
+          import os, hashlib, shutil, re
+          src = os.path.join(os.environ["RUNNER_TEMP"], "desk-frames")
+          dst = os.path.join(os.environ["GITHUB_WORKSPACE"], "apps/nsh/dist/feedback-live-qa/desktop")
+          ts_lines = [l.strip().split(" ", 1) for l in open(os.path.join(src, "timestamps.txt")) if l.strip()]
+          saved = []
+          last_h = None
+          for ts_s, fn in ts_lines:
+              p = os.path.join(src, fn)
+              if not os.path.exists(p) or os.path.getsize(p) == 0:
+                  continue
+              h = hashlib.md5(open(p, "rb").read()).hexdigest()
+              if h != last_h:
+                  shutil.copy2(p, os.path.join(dst, fn))
+                  saved.append((float(ts_s), os.path.join(dst, fn)))
+                  last_h = h
+          log = open(os.path.join(os.environ["GITHUB_WORKSPACE"], "apps/nsh/dist/feedback-live-qa/nsh-macos-test.log")).read()
+          all_ts = []
+          for ts_s, fn in ts_lines:
+              p0 = os.path.join(src, fn)
+              if os.path.exists(p0) and os.path.getsize(p0) > 0:
+                  all_ts.append((float(ts_s), p0))
+          marks = re.findall(r"MARK ([a-z0-9-]+) ([0-9.]+)", log)
+          picked = []
+          for name, ts_s in marks:
+              t = float(ts_s)
+              target = t + 0.45
+              best = None
+              for ts, p in all_ts:
+                  if abs(ts - target) < (abs(best[0] - target) if best else 1e9):
+                      best = (ts, p)
+              if best:
+                  out = os.path.join(os.environ["GITHUB_WORKSPACE"], f"apps/nsh/dist/feedback-live-qa/desk-{name}.png")
+                  shutil.copy2(best[1], out)
+                  picked.append(out)
+                  print("PICKED_DESK_FRAME", name, os.path.basename(best[1]))
+          print("SAVED_UNIQUE_DESK_FRAMES", len(saved))
+          PYC
+          # Encode real desktop captures into H.264 MP4 (ffconcat with actual frame timestamps)
+          python3 - <<'PY'
+          import os, hashlib
+          d = os.path.join(os.environ["RUNNER_TEMP"], "desk-frames")
+          ts_file = os.path.join(d, "timestamps.txt")
+          lines = [l.strip().split(" ", 1) for l in open(ts_file) if l.strip()] if os.path.exists(ts_file) else []
+          entries = []
+          last_hash = None
+          for ts_s, fn in lines:
+              p = os.path.join(d, fn)
+              if not os.path.exists(p) or os.path.getsize(p) == 0:
+                  continue
+              h = hashlib.md5(open(p, "rb").read()).hexdigest()
+              entries.append((float(ts_s), fn, h, p))
+          if len(entries) < 2:
+              raise SystemExit("not enough desktop frames captured")
+          t0 = entries[0][0]
+          out = os.path.join(os.environ["GITHUB_WORKSPACE"], "apps/nsh/dist/feedback-live-qa/frames.ffconcat")
+          with open(out, "w") as f:
+              f.write("ffconcat version 1.0\n")
+              prev_ts = entries[0][0]
+              prev_p = entries[0][3]
+              kept = 0
+              for i, (ts, fn, h, p) in enumerate(entries[1:], start=1):
+                  dur = max(0.12, min(2.0, ts - prev_ts))
+                  f.write(f"file '{p}'\nduration {dur:.4f}\n")
+                  prev_ts = ts
+                  prev_p = p
+                  kept += 1
+              f.write(f"file '{prev_p}'\n")
+          print(f"ffconcat frames kept: {kept}")
+          PY
+          ffmpeg -y -loglevel warning -f concat -safe 0 -i "apps/nsh/dist/feedback-live-qa/frames.ffconcat" -vf "fps=30,scale=-2:'min(900,ih)',fps=30" -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p "apps/nsh/dist/feedback-live-qa/feedback-layer3-macos.mp4"
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,nb_frames -of json "apps/nsh/dist/feedback-live-qa/feedback-layer3-macos.mp4" | tee "apps/nsh/dist/feedback-live-qa/video-info.json"
+          exit $TEST_RC
+        timeout-minutes: 30
+      - name: Assert live server SQLite outbox state, relay calls and log redaction
+        if: always()
+        run: |
+          RELAY_URL=$(node -pe 'JSON.parse(require("fs").readFileSync("apps/nsh/dist/feedback-live-qa/ready.json","utf8")).relayUrl')
+          curl -s "${RELAY_URL}/__qa/state" > apps/nsh/dist/feedback-live-qa/qa-state.json
+          trap "kill $(cat /tmp/qa-live-server.pid) 2>/dev/null || true" EXIT
+          node scripts/testing/qa-feedback-assert-state.mjs "apps/nsh/dist/feedback-live-qa"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: feedback-live-macos
+          path: |
+            apps/nsh/dist/feedback-live-qa/**/*.png
+            apps/nsh/dist/feedback-live-qa/*.mp4
+            apps/nsh/dist/feedback-live-qa/*.json
+            apps/nsh/dist/feedback-live-qa/*.log
+          retention-days: 7
