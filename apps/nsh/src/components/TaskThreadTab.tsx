@@ -110,9 +110,12 @@ export function TaskThreadTab(props: { todoId: string }) {
   const todo = () => activeTodos().find((t) => t.id === props.todoId);
   effect(() => {
     const id = props.todoId;
+    const sessionId = todo()?.oarSessionId ?? null;
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId ?? null;
     untracked(() => {
       void ensureTodoDetail(id);
-      void loadTaskModel(id);
+      if (host && teamId && sessionId) void loadTaskModel(id);
     });
   });
   const thread = () => taskThreadOf(props.todoId);

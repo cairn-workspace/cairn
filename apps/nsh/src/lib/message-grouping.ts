@@ -76,6 +76,7 @@ export interface OarGroupableEntry {
   sender?: string;
   at?: TimestampInput;
   durationMs?: number;
+  state?: string;
 }
 
 const RESPONSE_CONTINUATION_KINDS = new Set(["work", "assistant", "approval", "question", "error"]);
@@ -101,7 +102,8 @@ export function shouldShowTurnTimeDivider(
 ): boolean {
   if (!prev || !curr) return false;
   if (prev.kind === "user" && RESPONSE_CONTINUATION_KINDS.has(curr.kind)) return false;
-  if (prev.kind === "work" && RESPONSE_CONTINUATION_KINDS.has(curr.kind)) return false;
+  if (RESPONSE_CONTINUATION_KINDS.has(prev.kind) && RESPONSE_CONTINUATION_KINDS.has(curr.kind)) return false;
+  if (prev.kind === "work" && prev.state === "active") return false;
   return shouldShowTimeDivider(entryEndMs(prev), curr.at);
 }
 

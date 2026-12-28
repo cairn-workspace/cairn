@@ -136,6 +136,30 @@ test("turn-based time dividers never split user -> work(用时) -> assistant and
   ]);
   expect(shouldShowTurnTimeDivider(entries[1], entries[2])).toBe(false);
   expect(
+    shouldShowTurnTimeDivider(
+      { kind: "approval", at: base },
+      { kind: "work", at: base + 7 * 60_000 },
+    ),
+  ).toBe(false);
+  expect(
+    shouldShowTurnTimeDivider(
+      { kind: "assistant", at: base },
+      { kind: "work", at: base + 7 * 60_000 },
+    ),
+  ).toBe(false);
+  expect(
+    shouldShowTurnTimeDivider(
+      { kind: "work", state: "active", at: base },
+      { kind: "user", at: base + 7 * 60_000 },
+    ),
+  ).toBe(false);
+  expect(
+    shouldShowTurnTimeDivider(
+      { kind: "work", at: base, durationMs: 60_000 },
+      { kind: "user", at: base + 7 * 60_000 },
+    ),
+  ).toBe(true);
+  expect(
     shouldShowChiefTimeDivider(
       { role: "user", at: base },
       { role: "assistant", at: base + 10 * 60_000 },
@@ -147,6 +171,58 @@ test("turn-based time dividers never split user -> work(用时) -> assistant and
       { role: "user", at: base + 6 * 60_000 },
     ),
   ).toBe(true);
+});
+
+test("top-of-reply keeps re-anchoring while streaming reply grows until settled, then stops", () => {
+  const ctrl = createTranscriptScrollState("top-of-reply");
+  ctrl.onScroll({
+    offsetY: 0,
+    viewportHeight: 600,
+    contentHeight: 700,
+    farFromLatest: false,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(ctrl.onReplyKey("reply-1").shouldAnchorReplyTop).toBe(true);
+  expect(ctrl.noteContentHeight(700).pendingReplyKey).toBe("reply-1");
+  expect(ctrl.noteContentHeight(1400).pendingReplyKey).toBe("reply-1");
+  ctrl.markReplyAnchorSettled(true);
+  expect(ctrl.noteContentHeight(2400).pendingReplyKey).toBeNull();
+  expect(
+    ctrl.shouldFollowBottomLayout({
+      running: true,
+      composerResized: false,
+      widthResized: false,
+      moved: 1000,
+    }),
+  ).toBe(false);
+
+  // Manual scroll up clears reply anchor so growth no longer scrolls
+  const ctrlManual = createTranscriptScrollState("top-of-reply");
+  ctrlManual.onScroll({
+    offsetY: 200,
+    viewportHeight: 600,
+    contentHeight: 1000,
+    farFromLatest: false,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(ctrlManual.onReplyKey("reply-2").shouldAnchorReplyTop).toBe(true);
+  ctrlManual.onScroll({
+    offsetY: 120,
+    viewportHeight: 600,
+    contentHeight: 1000,
+    farFromLatest: false,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(ctrlManual.noteContentHeight(1800).pendingReplyKey).toBeNull();
 });
 
 test("scroll helpers compute top-of-reply target, prepend anchor, and auto-load gating", () => {

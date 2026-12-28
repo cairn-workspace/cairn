@@ -347,7 +347,7 @@ test("TaskThreadTab auto-loads earlier records with pending & error/retry states
             rec("oar-t1", 1, "user", { text: "最初的历史提问", origin: "coordinator" }),
             rec("oar-t1", 2, "assistant", { text: "最初的历史回答。" }),
           ),
-          delay: 500,
+          delay: 1500,
         };
       }
       return page(
@@ -397,6 +397,7 @@ test("TaskThreadTab auto-loads earlier records with pending & error/retry states
   await app.waitFor("earlier-records-loading", { timeout: 5000 });
   await shoot(app, "08-auto-load-pending");
   await app.waitFor("最初的历史提问", { timeout: 5000 });
+  await shoot(app, "08b-auto-load-loaded");
   expect(app.shows("load-earlier-records")).toBe(false);
 });
 
@@ -491,7 +492,7 @@ test("main, task, and side-chat composers collapse back immediately on send befo
   await app.wait(100);
   expect(mainPosts).toBe(1);
   const mainAfterSendH = app.layout("composer-bar")!.height;
-  expect(mainAfterSendH).toBeLessThanOrEqual(mainIdleH + 28);
+  expect(mainAfterSendH).toBeLessThanOrEqual(mainIdleH + 4);
   await shoot(app, "10-main-composer-reset-inflight");
 
   // Task composer immediate reset
@@ -528,4 +529,46 @@ test("main, task, and side-chat composers collapse back immediately on send befo
   expect(btwPosts).toBe(1);
   const sideAfterSendH = app.layout("side-chat-composer-bar")!.height;
   expect(sideAfterSendH).toBeLessThanOrEqual(sideIdleH + 4);
+});
+
+test("main composer clears quote chip and collapses immediately in-flight on send", async () => {
+  let posts = 0;
+  const app = await startApp({
+    "GET *api/conversations/*/messages*": {
+      status: 200,
+      body: {
+        messages: [
+          { id: "m1", role: "user", content: "先看一下状态", createdAt: T_BASE },
+          { id: "m2", role: "assistant", content: "这是需要引用的回复内容。", createdAt: T_BASE + 1000 },
+        ],
+      },
+    },
+    "POST *api/conversations/*/messages": () => {
+      posts += 1;
+      return {
+        status: 201,
+        delay: 1500,
+        body: { message: { id: "m-quote", role: "user", content: "追问", createdAt: T_BASE + 5000 } },
+      };
+    },
+  });
+
+  await app.waitFor("composer-input");
+  const idleH = app.layout("composer-bar")!.height;
+  await app.waitFor("这是需要引用的回复内容。");
+  await app.rightClick("text:这是需要引用的回复内容。");
+  await app.waitUntil(() => app.menu() !== null, { timeout: 4000 });
+  await app.chooseMenuItem("引用追问");
+  await app.waitUntil(() => app.menu() === null, { timeout: 4000 });
+  await app.waitFor("composer-quote", { timeout: 4000 });
+  await app.type("composer-input", "第一行补充说明");
+  await app.keyboard.press("shift+enter");
+  await app.type("composer-input", "第二行补充说明");
+  await waitLayoutHeightOver(app, "composer-bar", idleH + 40);
+  await app.press("composer-send-btn");
+  await app.wait(120);
+  expect(posts).toBe(1);
+  expect(app.shows("composer-quote")).toBe(false);
+  expect(app.layout("composer-bar")!.height).toBeLessThanOrEqual(idleH + 4);
+  await shoot(app, "12-quote-inflight-reset");
 });

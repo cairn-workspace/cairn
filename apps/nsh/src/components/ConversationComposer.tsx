@@ -160,7 +160,7 @@ export function ModelPickerPopover(props: { notice: () => PickerNotice | null; i
       onOpenChange={(open) => modelPickerOpen.set(open)}
       selectedProvider={selectedModelChoice()?.provider}
       selectedModelId={selectedModelChoice()?.modelId}
-      selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : t("composer.selectModel"))}
+      selectedLabel={selectedModelLabel() || selectedModelChoice()?.label || selectedModelChoice()?.modelId || t("composer.selectModel")}
       unset={!selectedModelChoice()}
       selectedEffort={selectedThinkingLevel() ?? null}
       thinkingLevels={currentModelMeta()?.thinkingLevels}
@@ -203,7 +203,7 @@ export function TaskModelPicker(props: { todoId: string; notice?: () => PickerNo
       onOpenChange={(next) => open.set(next)}
       selectedProvider={choice()?.provider}
       selectedModelId={choice()?.modelId}
-      selectedLabel={choice()?.label || (choice() ? "" : t("composer.selectModel"))}
+      selectedLabel={choice()?.label || choice()?.modelId || t("composer.selectModel")}
       unset={!choice()}
       selectedEffort={choice()?.thinkingLevel ?? null}
       thinkingLevels={meta()?.thinkingLevels}
@@ -253,7 +253,7 @@ export function SideChatModelPicker(props: { scope: () => string; iconOnly?: boo
       onOpenChange={(next) => open.set(next)}
       selectedProvider={choice()?.provider}
       selectedModelId={choice()?.modelId}
-      selectedLabel={choice()?.label || (choice() ? "" : t("composer.selectModel"))}
+      selectedLabel={choice()?.label || choice()?.modelId || t("composer.selectModel")}
       unset={!choice()}
       selectedEffort={choice()?.thinkingLevel ?? null}
       thinkingLevels={meta()?.thinkingLevels}

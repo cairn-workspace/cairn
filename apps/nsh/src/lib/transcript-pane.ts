@@ -74,18 +74,23 @@ export async function scrollReplyTopIntoView(opts: {
   viewportHeight: number;
   stillActive: () => boolean;
   topInset?: number;
-}): Promise<void> {
-  if (opts.lastContentHeight <= 0) return;
+}): Promise<boolean> {
+  if (opts.lastContentHeight <= 0) return false;
   const [box, page] = await Promise.all([opts.replyView?.measure(), opts.scrollRef?.measure()]);
-  if (!box || !page || !opts.scrollRef || !opts.stillActive()) return;
+  if (!box || !page || !opts.scrollRef || !opts.stillActive()) return false;
   const replyContentY = opts.lastOffsetY + (box.pagePosition.y - page.pagePosition.y);
+  const topInset = opts.topInset ?? TOP_BAR_HEIGHT + 12;
+  const viewport = page.bounds.size.height || opts.viewportHeight;
+  const maxScrollY = Math.max(0, opts.lastContentHeight - viewport);
+  const replyTopY = Math.max(0, replyContentY - topInset);
   const targetY = computeReplyTopScrollTarget({
     replyContentY,
-    topInset: opts.topInset ?? TOP_BAR_HEIGHT + 12,
+    topInset,
     contentHeight: opts.lastContentHeight,
-    viewportHeight: page.bounds.size.height || opts.viewportHeight,
+    viewportHeight: viewport,
   });
   opts.scrollRef.scrollTo({ y: targetY, animated: false });
+  return maxScrollY >= replyTopY - 1;
 }
 
 export function createSubTranscriptScroller(opts: {
@@ -104,7 +109,7 @@ export function createSubTranscriptScroller(opts: {
   const anchorReplyTop = async (replyKey: string) => {
     const snap = opts.ctrl.snapshot();
     const contentHeight = Math.max(snap.lastContentHeight, snap.measuredContentHeight);
-    await scrollReplyTopIntoView({
+    const reachedTop = await scrollReplyTopIntoView({
       replyView: opts.getReplyView(replyKey),
       scrollRef: opts.getScrollRef(),
       lastOffsetY: snap.lastOffsetY,
@@ -115,6 +120,9 @@ export function createSubTranscriptScroller(opts: {
         return cur.pinned && !cur.held && cur.anchoredReplyKey === replyKey;
       },
     });
+    if (reachedTop && opts.ctrl.snapshot().anchoredReplyKey === replyKey) {
+      opts.ctrl.markReplyAnchorSettled(true);
+    }
   };
   const onScroll = (e: ScrollEvent) => {
     const far = screensFromEnd({ offset: e.offset.y, viewport: e.size.height, content: e.contentSize.height }) > 1;

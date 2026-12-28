@@ -119,6 +119,7 @@ export interface TranscriptScrollController {
     cancelEndFollow: boolean;
   };
   onReplyKey(replyKey: string | null): { shouldAnchorReplyTop: boolean };
+  markReplyAnchorSettled(settled: boolean): void;
   beginSettling(): void;
   clearSettling(): void;
   beginEarlierPrepend(): EarlierPrependAnchor;
@@ -145,6 +146,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
   let measuredContentHeight = 0;
   let viewportHeight = 0;
   let pendingReplyAnchor = false;
+  let replyAnchorSettled = false;
   let prependAnchor: EarlierPrependAnchor | null = null;
 
   return {
@@ -153,6 +155,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       if (mode === next) return;
       mode = next;
       anchoredReplyKey = null;
+      replyAnchorSettled = false;
     },
     snapshot: () => ({
       mode,
@@ -173,6 +176,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       settling = false;
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
+      replyAnchorSettled = false;
       farFromLatest = false;
       lastOffsetY = 0;
       lastContentHeight = 0;
@@ -185,28 +189,33 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       settling = false;
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
+      replyAnchorSettled = false;
     },
     onSend() {
       pinned = true;
       held = false;
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
+      replyAnchorSettled = false;
     },
     onJumpToLatest() {
       pinned = true;
       held = false;
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
+      replyAnchorSettled = false;
       farFromLatest = false;
     },
     noteContentHeight(height) {
+      const prevMeasured = measuredContentHeight;
       if (height > 0) measuredContentHeight = height;
       if (
         mode === "top-of-reply" &&
-        pendingReplyAnchor &&
         pinned &&
         !held &&
         anchoredReplyKey &&
+        !replyAnchorSettled &&
+        (pendingReplyAnchor || height > prevMeasured) &&
         Math.max(lastContentHeight, measuredContentHeight) > 0
       ) {
         pendingReplyAnchor = false;
@@ -250,6 +259,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       pinned = !held && staysPinned(pinned, atEnd, before, now);
       if (mode === "top-of-reply" && !held && moved < -1 && event.contentHeight === lastContentHeight) {
         anchoredReplyKey = null;
+        replyAnchorSettled = false;
       }
       lastOffsetY = event.offsetY;
       lastContentHeight = event.contentHeight;
@@ -275,14 +285,19 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       if (mode !== "top-of-reply") return { shouldAnchorReplyTop: false };
       if (!replyKey) {
         anchoredReplyKey = null;
+        replyAnchorSettled = false;
         return { shouldAnchorReplyTop: false };
       }
       if (!pinned || held || anchoredReplyKey === replyKey) {
         return { shouldAnchorReplyTop: false };
       }
       anchoredReplyKey = replyKey;
+      replyAnchorSettled = false;
       pendingReplyAnchor = Math.max(lastContentHeight, measuredContentHeight) <= 0;
       return { shouldAnchorReplyTop: true };
+    },
+    markReplyAnchorSettled(settled) {
+      replyAnchorSettled = settled;
     },
     beginSettling() {
       settling = true;

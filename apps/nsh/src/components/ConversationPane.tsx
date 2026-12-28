@@ -373,7 +373,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const anchorReplyTop = async (replyKey: string) => {
     const snap = scrollCtrl.snapshot();
-    await scrollReplyTopIntoView({
+    const reachedTop = await scrollReplyTopIntoView({
       replyView: assistantViews.get(replyKey),
       scrollRef,
       lastOffsetY: snap.lastOffsetY,
@@ -384,6 +384,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         return cur.pinned && !cur.held && cur.anchoredReplyKey === replyKey;
       },
     });
+    if (reachedTop && scrollCtrl.snapshot().anchoredReplyKey === replyKey) {
+      scrollCtrl.markReplyAnchorSettled(true);
+    }
   };
 
   const triggerEarlierLoad = (retry = false) => {
@@ -882,16 +885,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   };
 
   const overlayOpen = () =>
-    Boolean(
-      settingsOpen() ||
-        searchOpen() ||
-        modelPickerOpen() ||
-        mediaViewer() ||
-        isFindOpen() ||
-        onboardingOpen() ||
-        helperView() ||
-        question() !== null,
-    );
+    Boolean(settingsOpen() || searchOpen() || modelPickerOpen() || mediaViewer() || isFindOpen() || onboardingOpen() || helperView() || question() !== null);
 
   const handleQuoteSnippet = (snippet: { msgId: string; text: string }) => {
     quotedSnippet.set(snippet);
@@ -958,10 +952,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           taskReplies={taskReplies}
           taskAccount={taskAccount}
           taskRequest={taskRequest}
-          onQuoteSelection={(text) => {
-            quotedSnippet.set({ msgId: "menu", text });
-            focusComposer();
-          }}
+          onQuoteSelection={(text) => handleQuoteSnippet({ msgId: "menu", text })}
           onRetryEarlier={() => triggerEarlierLoad(true)}
           onAssistantView={(key, view) => {
             if (view) assistantViews.set(key, view);
