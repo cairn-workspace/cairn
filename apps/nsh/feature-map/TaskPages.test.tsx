@@ -5,6 +5,21 @@ import { visit } from "./walk";
 import { NETWORK, SIGNED_IN } from "./world";
 
 const task = FEATURES.find((feature) => feature.id === "task")!;
+
+async function capture(app: { screenshot: (path: string) => Promise<Uint8Array> }, name: string) {
+  const path = `dist/nsh-screenshots/${name}.png`;
+  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+    return;
+  }
+  try {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+    void 0;
+  }
+}
 const design = (pages: [string, string, number?, number?][]) => ({
   "GET *api/todos/t-merge/design": {
     status: 200,
@@ -76,6 +91,7 @@ test("a page a reply shows is not repeated", async () => {
   await app.waitFor("page-card-page-1");
   expect(app.count("page-card-page-1")).toBe(1);
   expect(app.shows("task-pages")).toBe(false);
+  await capture(app, "task-pages-two-turns-drawer");
 });
 
 test("multiple HTML artifacts remain immutable PageCards anchored at their originating turns", async () => {
@@ -101,8 +117,19 @@ test("a task opened in the middle shows its anchored page while the outputs tab 
     width: 1280,
     height: 820,
     storage: { ...SIGNED_IN, [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: "https://cairn.test", hostUrl: "https://cairn.test", data: (NETWORK as any)["GET *api/bootstrap"].body }), [STORAGE_KEYS.ACTIVE_VIEW]: JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t-merge" } }) },
-    network: { ...NETWORK, ...design([["page-1", "修复说明.html"]]) },
+    network: {
+      ...NETWORK,
+      ...twoTurnRecords,
+      ...design([
+        ["page-1", "方案一.html", 1, 1700000002500],
+        ["page-2", "方案二.html", 2, 1700000011500],
+      ]),
+    },
   });
   await app.waitFor("oar-work-group");
   await app.waitFor("page-card-page-1");
+  await app.waitFor("page-card-page-2");
+  expect(app.shows("reply-file-page-1")).toBe(false);
+  expect(app.shows("reply-file-page-2")).toBe(false);
+  await capture(app, "task-pages-two-turns-center");
 });
