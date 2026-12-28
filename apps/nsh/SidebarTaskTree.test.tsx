@@ -14,16 +14,22 @@ async function maybeShoot(target: { screenshot: (path?: string | null) => Promis
   }
 }
 
-test("unified sidebar task tree collapses completed tasks by default across Coordinator and Projects", async () => {
+test("left sidebar hides completed/archived tasks, orders active groups, folds up_next >3, and right panel unifies 已归档 · N", async () => {
   const todos = [
-    { id: "coord-work", projectId: null, title: "整理季度发布节奏", phase: "building", section: "working", seqNum: 10, lastRunAt: NOW - 60_000, phaseAt: NOW - 60_000 },
-    { id: "coord-wait", projectId: null, title: "确认上线审批单", phase: "needs_input", section: "needs_input", seqNum: 9, lastRunAt: NOW - 120_000, phaseAt: NOW - 120_000 },
-    { id: "coord-done-1", projectId: null, title: "同步周会纪要", phase: "done", section: "resolved", seqNum: 8, lastRunAt: NOW - 300_000, phaseAt: NOW - 300_000 },
-    { id: "coord-done-2", projectId: null, title: "汇总历史告警", phase: "done", section: "resolved", seqNum: 7, lastRunAt: NOW - 600_000, phaseAt: NOW - 600_000 },
-    { id: "p1-work", projectId: "p1", title: "修复侧边栏折叠态", phase: "building", section: "working", seqNum: 6, lastRunAt: NOW - 90_000, phaseAt: NOW - 90_000 },
-    { id: "p1-done-1", projectId: "p1", title: "清理过期缓存任务", phase: "done", section: "resolved", seqNum: 5, lastRunAt: NOW - 400_000, phaseAt: NOW - 400_000 },
-    { id: "p1-done-2", projectId: "p1", title: "补齐回归测试", phase: "done", section: "resolved", seqNum: 4, lastRunAt: NOW - 700_000, phaseAt: NOW - 700_000 },
-    { id: "p2-work", projectId: "p2", title: "更新接口文档", phase: "building", section: "working", seqNum: 3, lastRunAt: NOW - 150_000, phaseAt: NOW - 150_000 },
+    { id: "coord-work", projectId: null, title: "整理季度发布节奏", phase: "building", section: "working", seqNum: 15, lastRunAt: NOW - 60_000, phaseAt: NOW - 60_000 },
+    { id: "coord-wait", projectId: null, title: "确认上线审批单", phase: "needs_input", section: "needs_input", seqNum: 14, lastRunAt: NOW - 120_000, phaseAt: NOW - 120_000 },
+    { id: "coord-up-1", projectId: null, title: "梳理待办一", phase: "queued", section: "up_next", seqNum: 13, lastRunAt: NOW - 150_000, phaseAt: NOW - 150_000 },
+    { id: "coord-up-2", projectId: null, title: "梳理待办二", phase: "queued", section: "up_next", seqNum: 12, lastRunAt: NOW - 160_000, phaseAt: NOW - 160_000 },
+    { id: "coord-up-3", projectId: null, title: "梳理待办三", phase: "queued", section: "up_next", seqNum: 11, lastRunAt: NOW - 170_000, phaseAt: NOW - 170_000 },
+    { id: "coord-up-4", projectId: null, title: "梳理待办四", phase: "queued", section: "up_next", seqNum: 10, lastRunAt: NOW - 180_000, phaseAt: NOW - 180_000 },
+    { id: "coord-done-1", projectId: null, title: "同步周会纪要", phase: "done", section: "resolved", seqNum: 9, lastRunAt: NOW - 300_000, phaseAt: NOW - 300_000 },
+    { id: "p1-work", projectId: "p1", title: "修复侧边栏折叠态", phase: "building", section: "working", seqNum: 8, lastRunAt: NOW - 90_000, phaseAt: NOW - 90_000 },
+    { id: "p1-merged-1", projectId: "p1", title: "合并发布分支", phase: "merged", section: "", seqNum: 7, lastRunAt: NOW - 400_000, phaseAt: NOW - 400_000 },
+    { id: "p1-closed-1", projectId: "p1", title: "关闭旧需求单", phase: "closed", section: "closed", seqNum: 6, lastRunAt: NOW - 500_000, phaseAt: NOW - 500_000 },
+    { id: "p1-arch-1", projectId: "p1", title: "历史归档记录", phase: "done", section: "archived", archivedAt: NOW - 600_000, seqNum: 5, lastRunAt: NOW - 600_000, phaseAt: NOW - 600_000 },
+    { id: "p2-work", projectId: "p2", title: "更新接口文档", phase: "building", section: "working", seqNum: 4, lastRunAt: NOW - 150_000, phaseAt: NOW - 150_000 },
+    { id: "p2-up-1", projectId: "p2", title: "补充示例一", phase: "queued", section: "up_next", seqNum: 3, lastRunAt: NOW - 200_000, phaseAt: NOW - 200_000 },
+    { id: "p2-up-2", projectId: "p2", title: "补充示例二", phase: "queued", section: "up_next", seqNum: 2, lastRunAt: NOW - 210_000, phaseAt: NOW - 210_000 },
   ];
 
   const app = await open("./App.tsx", {
@@ -61,39 +67,53 @@ test("unified sidebar task tree collapses completed tasks by default across Coor
     },
   });
 
-  await app.waitFor("worker-row-coord-work");
   await app.waitFor("worker-row-coord-wait");
+  await app.waitFor("worker-row-coord-work");
   await app.waitFor("worker-row-p1-work");
   await app.press("project-fold-p2");
   await app.waitFor("worker-row-p2-work");
-  await app.waitFor("sidebar-completed-toggle-coordinator");
-  await app.waitFor("sidebar-completed-toggle-p1");
+  await app.waitFor("worker-row-p2-up-1");
+  await app.waitFor("worker-row-p2-up-2");
+  await app.waitFor("sidebar-up-next-toggle-coordinator");
 
+  expect(app.layout("worker-row-coord-wait")!.y).toBeLessThan(app.layout("worker-row-coord-work")!.y);
   expect(app.shows("worker-row-coord-done-1")).toBe(false);
-  expect(app.shows("worker-row-coord-done-2")).toBe(false);
-  expect(app.shows("worker-row-p1-done-1")).toBe(false);
-  expect(app.shows("sidebar-completed-toggle-p2")).toBe(false);
-  expect(app.texts().filter((line) => line === "已完成 · 2").length).toBe(2);
+  expect(app.shows("worker-row-p1-merged-1")).toBe(false);
+  expect(app.shows("worker-row-p1-closed-1")).toBe(false);
+  expect(app.shows("worker-row-p1-arch-1")).toBe(false);
+  expect(app.shows("sidebar-completed-toggle-coordinator")).toBe(false);
+  expect(app.shows("sidebar-completed-toggle-p1")).toBe(false);
+  expect(app.shows("sidebar-up-next-toggle-p2")).toBe(false);
+  expect(app.shows("worker-row-coord-up-1")).toBe(false);
+  expect(app.texts()).toContain("待开始 · 4");
+  expect(app.texts().some((line) => line.includes("已完成 ·"))).toBe(false);
 
-  await app.wait(1200);
-  await maybeShoot(app, "01-sidebar-collapsed");
+  await app.wait(600);
+  await maybeShoot(app, "01-sidebar-active-and-upnext-fold");
 
-  await app.press("sidebar-completed-toggle-coordinator");
-  await app.waitFor("worker-row-coord-done-1");
-  await app.waitFor("worker-row-coord-done-2");
-  await app.press("sidebar-completed-toggle-p1");
-  await app.waitFor("worker-row-p1-done-1");
-  await app.waitFor("worker-row-p1-done-2");
+  await app.press("sidebar-up-next-toggle-coordinator");
+  await app.waitFor("worker-row-coord-up-1");
+  await app.waitFor("worker-row-coord-up-4");
 
-  await app.wait(1200);
-  await maybeShoot(app, "02-sidebar-expanded");
+  await app.press("right-toggle-btn");
+  await app.waitFor("tasks-section-archived");
+  expect(app.shows("tasks-section-resolved")).toBe(false);
+  expect(app.shows("task-row-coord-done-1")).toBe(false);
+  expect(app.texts()).toContain("已归档 · 4");
+  expect(app.texts()).not.toContain("已解决");
 
-  await app.press("worker-row-coord-done-1");
-  await app.wait(800);
-  expect(app.shows("worker-row-coord-done-1")).toBe(true);
+  await app.wait(600);
+  await maybeShoot(app, "02-right-panel-archived-collapsed");
 
-  await app.press("sidebar-completed-toggle-p1");
-  await app.waitUntil(() => !app.shows("worker-row-p1-done-1"));
-  await app.wait(800);
-  await maybeShoot(app, "03-sidebar-selected-completed");
+  await app.press("tasks-section-archived");
+  await app.waitFor("task-row-coord-done-1");
+  await app.waitFor("task-row-p1-merged-1");
+  await app.waitFor("task-row-p1-closed-1");
+  await app.waitFor("task-row-p1-arch-1");
+
+  await app.wait(600);
+  await maybeShoot(app, "03-right-panel-archived-expanded");
+
+  await app.press("task-row-p1-arch-1");
+  await app.waitFor("task-thread-tab-p1-arch-1");
 });

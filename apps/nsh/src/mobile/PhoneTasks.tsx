@@ -17,7 +17,7 @@ import { glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface
 import { openTask, taskMenuItems } from "../ui/task-menu";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
-const TASK_SECTIONS = new Set(["failed", "needs_input", "working", "up_next", "resolved"]);
+const TASK_SECTIONS = new Set(["failed", "needs_input", "working", "up_next", "archived"]);
 const BUTTON_PX = 44;
 const ASK_PX = 52;
 const ASK_GAP_PX = 12;

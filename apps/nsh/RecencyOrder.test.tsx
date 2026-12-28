@@ -17,8 +17,8 @@ function makeBootstrap() {
     { id: "wait-new", projectId: "p1", title: "新待处理事项", phase: "needs_input", section: "needs_input", seqNum: 6, lastRunAt: SEVEN_HOURS_AGO, phaseAt: SEVEN_HOURS_AGO },
     { id: "work-old", projectId: "p1", title: "旧进行中事项", phase: "building", section: "working", seqNum: 7, lastRunAt: TWO_DAYS_AGO, phaseAt: TWO_DAYS_AGO },
     { id: "work-new", projectId: "p1", title: "新进行中事项", phase: "building", section: "working", seqNum: 8, lastRunAt: SEVEN_HOURS_AGO, phaseAt: SEVEN_HOURS_AGO },
-    { id: "coord-old", projectId: null, title: "旧总管事项", phase: "done", section: "resolved", seqNum: 9, lastRunAt: TWO_DAYS_AGO, phaseAt: TWO_DAYS_AGO },
-    { id: "coord-new", projectId: null, title: "新总管事项", phase: "done", section: "resolved", seqNum: 10, lastRunAt: SEVEN_HOURS_AGO, phaseAt: SEVEN_HOURS_AGO },
+    { id: "coord-old", projectId: null, title: "旧总管事项", phase: "building", section: "working", seqNum: 9, lastRunAt: TWO_DAYS_AGO, phaseAt: TWO_DAYS_AGO },
+    { id: "coord-new", projectId: null, title: "新总管事项", phase: "building", section: "working", seqNum: 10, lastRunAt: SEVEN_HOURS_AGO, phaseAt: SEVEN_HOURS_AGO },
   ];
   return {
     teamId: "team-demo",
@@ -56,8 +56,6 @@ test("desktop tasks panel, coordinator sidebar, project sidebar, and mentions so
     },
   });
 
-  await app.waitFor("sidebar-completed-toggle-coordinator");
-  await app.press("sidebar-completed-toggle-coordinator");
   await app.waitFor("worker-row-coord-new");
   await app.waitFor("worker-row-work-new");
 
@@ -69,8 +67,8 @@ test("desktop tasks panel, coordinator sidebar, project sidebar, and mentions so
 
   // Open right panel Tasks tab and expand resolved section.
   await app.press("right-toggle-btn");
-  await app.waitFor("tasks-section-resolved");
-  await app.press("tasks-section-resolved");
+  await app.waitFor("tasks-section-archived");
+  await app.press("tasks-section-archived");
   await app.waitFor("task-row-res-new");
   await app.waitFor("task-row-res-old");
 
