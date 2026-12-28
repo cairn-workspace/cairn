@@ -146,8 +146,12 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskThread.loadingMessages": "Loading conversation history",
   "taskThread.messagesError": "Failed to load messages",
   "taskThread.actionsLabel": "Task actions",
-  "taskThread.placeholder": "Follow up on this task…",
+  "taskThread.placeholder": "Discuss with this task (/btw to explain)…",
   "taskThread.stopLabel": "Stop task",
+  "rightPanel.emptyMarkdownTitle": "Empty document",
+  "rightPanel.emptyMarkdownDetail": "This Markdown file has no content yet.",
+  "rightPanel.copyMarkdown": "Copy Markdown",
+  "rightPanel.copiedMarkdown": "Copied Markdown",
 
   "tray.disconnected": "Disconnected",
   "tray.connecting": "Connecting…",

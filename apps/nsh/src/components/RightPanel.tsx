@@ -80,6 +80,7 @@ import { ComputerLive } from "./ComputerLive";
 import { MobileLiveTab } from "./MobileLiveTab";
 import { OutputCard, OutputFile } from "./MessageAttachments";
 import { AnnotatedPage } from "./AnnotatedPage";
+import { MarkdownPreviewPane } from "./MarkdownPreviewPane";
 import { appMenu, TaskAppCard, TaskAppTab } from "./TaskApp";
 import { SideChatTab } from "./SideChatTab";
 import { TaskThreadTab } from "./TaskThreadTab";
@@ -331,14 +332,21 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
   return (
     <If when={props.tab.outputItem}>
       {(art) => (
-        <View testID="outputs-webview-container" class="flex-1">
-          <AnnotatedPage testID="sandbox-webview" attachmentId={art().artifact.attachmentId} html={art().html} onLoad={() => loaded.set(true)} />
-          <If when={!loaded()}>
-            <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-              <Spinner size={18} />
+        <If
+          when={art().markdown !== undefined}
+          else={
+            <View testID="outputs-webview-container" class="flex-1">
+              <AnnotatedPage testID="sandbox-webview" attachmentId={art().artifact.attachmentId} html={art().html} onLoad={() => loaded.set(true)} />
+              <If when={!loaded()}>
+                <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+                  <Spinner size={18} />
+                </View>
+              </If>
             </View>
-          </If>
-        </View>
+          }
+        >
+          <MarkdownPreviewPane title={art().title} markdown={art().markdown ?? ""} />
+        </If>
       )}
     </If>
   );
@@ -780,7 +788,9 @@ const runningApp = (): string | null => {
 };
 
 const annotatable = (): string | null => {
-  const id = runningApp() ? appNoteId(runningApp()!) : rightOpen() ? activeRightTabObj()?.outputItem?.artifact.attachmentId : undefined;
+  const active = rightOpen() ? activeRightTabObj() : null;
+  if (!runningApp() && active?.outputItem?.markdown !== undefined) return null;
+  const id = runningApp() ? appNoteId(runningApp()!) : active?.outputItem?.artifact.attachmentId;
   return id && noteTargetOf(id) ? id : null;
 };
 

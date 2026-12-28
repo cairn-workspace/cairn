@@ -1,7 +1,20 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
-import { answerFor, answerText, asksApproval, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
+import type { CairnTodo } from "../api/types";
+import {
+  answerFor,
+  answerText,
+  asksApproval,
+  formatReviseFeedbackAnswer,
+  isSupersededByDiscussion,
+  linkedTodoOfCard,
+  quickAnswersOf,
+  reviseOptionOf,
+  type QuestionAnswer,
+  type QuestionCard,
+  needsListedChoice,
+} from "../lib/pending-question";
 import { activeTodos, answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
@@ -18,22 +31,34 @@ export interface QuestionSession {
   busy: () => boolean;
   highlighted: () => number;
   checked: () => readonly string[];
+  reviseLabel: () => string | null;
   goTo: (step: number) => void;
   move: (by: number) => void;
   pick: (index: number) => void;
   submit: (typed: string) => boolean;
+  startRevise: (label: string) => void;
+  cancelRevise: () => void;
+  submitPlainRevise: () => void;
   canDismiss: () => boolean;
   dismiss: () => void;
+}
+
+export interface QuestionSessionHooks {
+  onStartRevise?: (label: string) => void;
+  readDraft?: () => string;
 }
 
 export function createQuestionSession(
   card: QuestionCard,
   deliver: (answers: readonly QuestionAnswer[]) => Promise<unknown> = (answers) => answerQuestion(card.requestId, answers),
+  cancel: () => Promise<unknown> = () => dismissQuestion(card.requestId),
+  hooks?: QuestionSessionHooks,
 ): QuestionSession {
   const step = signal(0);
   const busy = signal(false);
   const highlighted = signal(0);
   const checked = signal<readonly string[]>([]);
+  const reviseLabel = signal<string | null>(null);
   const answers: (QuestionAnswer | undefined)[] = card.questions.map(() => undefined);
   const prompt = () => card.questions[step()]!;
   const canDismiss = () => !needsListedChoice(prompt());
@@ -45,8 +70,32 @@ export function createQuestionSession(
     checked.set(card.questions[to]!.multiSelect ? earlier : []);
     highlighted.set(Math.max(0, options.findIndex((o) => earlier.includes(o.label))));
   };
+  const deliverAnswers = (payload: readonly QuestionAnswer[]) => {
+    busy.set(true);
+    void deliver(payload).finally(() => {
+      busy.set(false);
+      reviseLabel.set(null);
+    });
+  };
+  const startRevise = (label: string) => {
+    reviseLabel.set(label);
+    hooks?.onStartRevise?.(label);
+  };
+  const cancelRevise = () => {
+    reviseLabel.set(null);
+  };
+  const submitPlainRevise = () => {
+    const label = reviseLabel();
+    if (!label || busy()) return;
+    deliverAnswers([formatReviseFeedbackAnswer(prompt().header, label, "")]);
+  };
   const submit = (typed: string): boolean => {
     if (busy()) return false;
+    const revising = reviseLabel();
+    if (revising !== null) {
+      deliverAnswers([formatReviseFeedbackAnswer(prompt().header, revising, typed)]);
+      return true;
+    }
     const answer = answerFor(prompt(), { typed, checked: checked(), highlighted: highlighted() });
     if (!answer) {
       if (typed.trim() && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
@@ -58,8 +107,7 @@ export function createQuestionSession(
       goTo(missing);
       return true;
     }
-    busy.set(true);
-    void deliver(answers as QuestionAnswer[]).then(() => busy.set(false));
+    deliverAnswers(answers as QuestionAnswer[]);
     return true;
   };
   return {
@@ -68,6 +116,7 @@ export function createQuestionSession(
     busy,
     highlighted,
     checked,
+    reviseLabel,
     goTo,
     move: (by) => {
       const count = prompt().options.length;
@@ -77,6 +126,16 @@ export function createQuestionSession(
       const option = prompt().options[index];
       if (!option || busy()) return;
       highlighted.set(index);
+      const reviseOpt = reviseOptionOf(card);
+      if (reviseOpt && option.label === reviseOpt.label) {
+        const draft = hooks?.readDraft?.().trim() ?? "";
+        if (draft.length > 0) {
+          deliverAnswers([formatReviseFeedbackAnswer(prompt().header, option.label, draft)]);
+        } else {
+          startRevise(option.label);
+        }
+        return;
+      }
       if (!prompt().multiSelect) {
         submit("");
         return;
@@ -84,11 +143,19 @@ export function createQuestionSession(
       checked.set(checked().includes(option.label) ? checked().filter((c) => c !== option.label) : [...checked(), option.label]);
     },
     submit,
+    startRevise,
+    cancelRevise,
+    submitPlainRevise,
     canDismiss,
     dismiss: () => {
-      if (busy() || !canDismiss()) return;
+      if (busy()) return;
+      if (reviseLabel() !== null) {
+        cancelRevise();
+        return;
+      }
+      if (!canDismiss()) return;
       busy.set(true);
-      void dismissQuestion(card.requestId).then(() => busy.set(false));
+      void cancel().finally(() => busy.set(false));
     },
   };
 }
@@ -121,16 +188,31 @@ function PagerButton(props: { testID: string; icon: string; label: string; disab
   );
 }
 
-export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean }) {
+export function QuestionPanel(props: {
+  session: QuestionSession;
+  typing: boolean;
+  live: boolean;
+  inTaskView?: boolean;
+  onOpenTask?: (todo: CairnTodo) => void;
+}) {
   const open = signal(true);
   const card = () => props.session.card;
   const total = () => card().questions.length;
   const prompt = () => card().questions[props.session.step()]!;
   const approval = () => asksApproval(prompt());
+  const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
   const heading = () => {
-    if (!approval()) return t("question.needsAnswer");
-    const task = activeTodos().find((todo) => todo.id === card().todoId)?.title;
-    return task ? t("approval.fromTask", { task: withLatinSpaces(task) }) : t("approval.title");
+    const task = linkedTodo();
+    if (approval()) {
+      return !props.inTaskView && task ? t("approval.fromTask", { task: withLatinSpaces(task.title) }) : t("approval.title");
+    }
+    if (card().merge) {
+      return !props.inTaskView && task ? t("question.mergeFromTask", { task: withLatinSpaces(task.title) }) : t("question.mergeTitle");
+    }
+    if (!props.inTaskView && task) {
+      return t("question.fromTask", { task: withLatinSpaces(task.title) });
+    }
+    return t("question.needsAnswer");
   };
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
@@ -138,7 +220,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <PanelKeys session={props.session} typing={props.typing} />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
-        <Icon name={approval() ? "shield" : "help"} size={16} tone="fg" />
+        <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
         <Text
           testID="question-heading"
           class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
@@ -146,6 +228,19 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         >
           {open() ? heading() : withLatinSpaces(prompt().question)}
         </Text>
+        <If when={!props.inTaskView && props.onOpenTask ? linkedTodo() : null}>
+          {(task) => (
+            <Button
+              testID="question-open-task"
+              accessibilityLabel={t("question.viewTask")}
+              onPress={() => props.onOpenTask?.(task())}
+              class={`h-6 shrink-0 flex-row items-center gap-1 rounded-full px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
+            >
+              <Text class="text-[12px] text-muted-foreground">{t("question.viewTask")}</Text>
+              <Icon name="chevron-right" size={12} tone="muted" />
+            </Button>
+          )}
+        </If>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
           <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -169,6 +264,35 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               >
                 {command()}
               </Text>
+            </View>
+          )}
+        </If>
+        <If when={props.session.reviseLabel()}>
+          {(label) => (
+            <View
+              testID="question-revise-banner"
+              class="mx-2 mb-2 flex-row flex-wrap items-center gap-2 rounded-[10px] bg-foreground/[0.05] px-3 py-2"
+              style={{ borderCurve: "continuous" }}
+            >
+              <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-foreground">
+                {t("question.reviseBanner", { label: withLatinSpaces(label()) })}
+              </Text>
+              <Button
+                testID="question-revise-send-plain"
+                disabled={props.session.busy()}
+                onPress={props.session.submitPlainRevise}
+                class={`h-6 shrink-0 items-center justify-center rounded-full px-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+              >
+                <Text class="text-[12px] text-foreground">{t("question.reviseSendPlain")}</Text>
+              </Button>
+              <Button
+                testID="question-revise-back"
+                disabled={props.session.busy()}
+                onPress={props.session.cancelRevise}
+                class={`h-6 shrink-0 items-center justify-center rounded-full px-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+              >
+                <Text class="text-[12px] text-muted-foreground">{t("question.reviseBack")}</Text>
+              </Button>
             </View>
           )}
         </If>
@@ -210,6 +334,10 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
 
 export function QuestionActions(props: { session: QuestionSession; onAnswer: () => void }) {
   const last = () => props.session.step() === props.session.card.questions.length - 1;
+  const label = () => {
+    if (props.session.reviseLabel() !== null) return t("question.reviseSubmit");
+    return last() ? t("question.answer") : t("question.nextQuestion");
+  };
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
       <If when={props.session.canDismiss()}>
@@ -223,7 +351,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
       </If>
       <SheetButton
         testID="question-answer"
-        label={last() ? t("question.answer") : t("question.nextQuestion")}
+        label={label()}
         keys={["↵"]}
         primary
         busy={props.session.busy()}
@@ -289,6 +417,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
 function outcomeOf(card: QuestionCard, index: number): string {
   if (card.status === "pending") return asksApproval(card.questions[index]!) ? t("approval.waiting") : t("question.pending");
   if (card.status === "answered") return answerText(card.answers[index]);
+  if (isSupersededByDiscussion(card)) return t("question.supersededByDiscussion");
   return card.replaced ? t("question.replaced") : t("question.unanswered");
 }
 

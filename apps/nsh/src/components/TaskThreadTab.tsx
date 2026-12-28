@@ -23,6 +23,7 @@ import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format"
 import { isGroupedUserPair, oarEntryGroupState, shouldShowTimeDivider } from "../lib/message-grouping";
 import { handleTypeToFocus } from "../lib/type-to-focus";
 import { approvalCard } from "../lib/approval";
+import { pendingQuestionForTask } from "../lib/pending-question";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
@@ -38,12 +39,15 @@ import {
 } from "../lib/work-trace";
 import {
   activeTodos,
+  answerQuestion,
   answerTaskApproval,
   bootstrapData,
+  dismissQuestion,
   ensureTodoDetail,
   traceLocale,
   hostConfig,
   mediaViewer,
+  messages,
   onboardingOpen,
   searchOpen,
   settingsOpen,
@@ -194,13 +198,35 @@ export function TaskThreadTab(props: { todoId: string }) {
           )?.approval ?? null),
     { equals: (a, b) => a?.requestId === b?.requestId },
   );
+  const pendingTaskCard = computed(
+    () => {
+      const current = todo();
+      if (helper() || !current) return null;
+      return pendingQuestionForTask({
+        todo: current,
+        messages: messages(),
+        bootstrap: bootstrapData(),
+        settled: settledQuestions(),
+      });
+    },
+    { equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId },
+  );
   const taskQuestion = computed<QuestionSession | null>(() => {
     const ask = askedApproval();
-    if (!ask) return null;
-    return createQuestionSession(approvalCard(ask, tr("approval.title")), async (answers) => {
-      const option = ask.options.find((one) => one.label === answers[0]?.choices?.[0]);
-      if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
-    });
+    if (ask) {
+      return createQuestionSession(approvalCard(ask, tr("approval.title")), async (answers) => {
+        const option = ask.options.find((one) => one.label === answers[0]?.choices?.[0]);
+        if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
+      });
+    }
+    const pending = pendingTaskCard();
+    if (!pending) return null;
+    return createQuestionSession(
+      pending.card,
+      (answers) => answerQuestion(pending.card.requestId, answers, pending.threadId),
+      () => dismissQuestion(pending.card.requestId, pending.threadId),
+      { onStartRevise: () => composer.editor.focus(), readDraft: () => untracked(composer.text) },
+    );
   });
   const answerTaskQuestion = (session: QuestionSession) => {
     if (session.submit(untracked(composer.text))) {
@@ -618,7 +644,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   {(session) => (
                     <Reveal open>
                       <View class="pb-2">
-                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live />
+                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live inTaskView />
                       </View>
                     </Reveal>
                   )}
@@ -633,9 +659,13 @@ export function TaskThreadTab(props: { todoId: string }) {
                   placeholder={
                     voice.active()
                       ? tr("convPane.placeholderListening")
-                      : taskQuestion()
-                        ? tr("approval.placeholder")
-                        : tr("taskThread.placeholder")
+                      : taskQuestion()?.reviseLabel()
+                        ? tr("convPane.placeholderRevise")
+                        : taskQuestion()
+                          ? askedApproval()
+                            ? tr("approval.placeholder")
+                            : tr("convPane.placeholderQuestionOptions")
+                          : tr("taskThread.placeholder")
                   }
                   voice={voice}
                   canSend={canSend()}

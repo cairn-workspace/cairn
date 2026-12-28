@@ -10,7 +10,7 @@ import { homedir } from "os";
 import { spawn } from "process";
 import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
-import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
+import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
@@ -419,8 +419,15 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
   const host = hostConfig();
   if (!host) return;
   try {
+    if (isMarkdownFile(file.ext)) {
+      const markdown = await fetchAttachmentText(host, file.attachmentId);
+      if (hostConfig() !== host) return;
+      openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html: "", markdown });
+      return;
+    }
     if (isTextFile(file.ext)) {
       const html = textPreviewHtml(await fetchAttachmentText(host, file.attachmentId));
+      if (hostConfig() !== host) return;
       openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html });
       return;
     }
@@ -455,6 +462,13 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
   const existing = rightTabs().find((t) => t.kind === "output-preview" && t.outputItem?.id === item.id);
   if (existing) {
     batch(() => {
+      if (
+        existing.outputItem?.html !== item.html ||
+        existing.outputItem?.markdown !== item.markdown ||
+        existing.title !== item.title
+      ) {
+        replaceOutputPreview(existing.id, item);
+      }
       activeRightTabId.set(existing.id);
       rightOpen.set(true);
     });

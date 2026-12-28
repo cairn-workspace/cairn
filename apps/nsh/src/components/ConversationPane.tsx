@@ -40,7 +40,7 @@ import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
 import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
-import { firstPendingQuestion, quickAnswersOf } from "../lib/pending-question";
+import { firstPendingQuestion, pendingQuestionForTask, quickAnswersOf } from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeReportedTasks } from "../lib/reported-tasks";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -67,6 +67,7 @@ import {
   activeRun,
   activeTodos,
   activeView,
+  answerQuestion,
   bootstrapData,
   connectionState,
   conversationContext,
@@ -76,6 +77,7 @@ import {
   currentOarSession,
   currentProject,
   currentTodo,
+  dismissQuestion,
   ensureTodoDetail,
   followArtifactNotes,
   followTaskApps,
@@ -297,10 +299,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
     }
     if (voice.active()) return t("convPane.placeholderListening");
+    if (question()?.reviseLabel()) return t("convPane.placeholderRevise");
     if (question()) {
       return question()!.card.questions[question()!.step()]!.options.length > 0
         ? t("convPane.placeholderQuestionOptions")
         : t("convPane.placeholderQuestion");
+    }
+    if (activeView().kind === "worker") {
+      return narrow() ? t("convPane.placeholderWorkerCompact") : t("convPane.placeholderWorker");
     }
     return narrow() ? t("convPane.placeholderCompact") : t("convPane.placeholderDefault");
   };
@@ -681,12 +687,37 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     draft().trim().length > 0 ||
     pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
 
-  const pendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages(), settledQuestions())), {
-    equals: (a, b) => a?.requestId === b?.requestId,
-  });
+  const pendingCard = computed(
+    () => {
+      if (isOarView()) {
+        const todo = currentTodo();
+        if (!todo) return null;
+        return pendingQuestionForTask({
+          todo,
+          messages: messages(),
+          bootstrap: bootstrapData(),
+          settled: settledQuestions(),
+        });
+      }
+      const card = firstPendingQuestion(messages(), settledQuestions());
+      const threadId = currentConversationId();
+      return card && threadId ? { card, threadId } : null;
+    },
+    { equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId },
+  );
   const asked = computed(() => {
-    const card = pendingCard();
-    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
+    const found = pendingCard();
+    if (!found) return null;
+    const quick = !isOarView() && !found.card.merge && quickAnswersOf(found.card) !== null;
+    return {
+      session: createQuestionSession(
+        found.card,
+        (answers) => answerQuestion(found.card.requestId, answers, found.threadId),
+        () => dismissQuestion(found.card.requestId, found.threadId),
+        { onStartRevise: () => focusComposer(), readDraft: () => untracked(draft) },
+      ),
+      quick,
+    };
   });
   const secretWanted = computed(() => (isOarView() ? null : waitingSecret(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
@@ -1035,7 +1066,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
                   <View class="pb-2">
-                    <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
+                    <QuestionPanel
+                      session={session()}
+                      typing={draft().trim().length > 0}
+                      live={question() !== null}
+                      inTaskView={isOarView()}
+                      onOpenTask={(todo) => openTask(todo)}
+                    />
                   </View>
                 </Reveal>
               )}
