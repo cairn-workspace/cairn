@@ -103,6 +103,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{id}/skills/{sid}',
   'PATCH /api/teams/{id}/skills/{sid}/state',
   'DELETE /api/teams/{id}/providers/{pid}',
+  'POST /api/teams/{id}/providers/batch-import',
   'POST /api/teams/{id}/providers/{pid}/test',
   'GET /api/teams/{id}/providers/{pid}/upstream-models',
   'POST /api/teams/{id}/providers/runtimes/check-updates',
