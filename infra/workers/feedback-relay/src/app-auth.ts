@@ -75,15 +75,9 @@ async function importSigningKey(pemInput: string): Promise<CryptoKey> {
   const task = (async () => {
     const pem = normalizePem(pemInput);
     let der: Uint8Array;
-    if (pem.includes('BEGIN RSA PRIVATE KEY')) {
-      const body = pem.replace('-----BEGIN RSA PRIVATE KEY-----', '').replace('-----END RSA PRIVATE KEY-----', '');
-      der = pkcs1DerToPkcs8Der(decodeBase64(body));
-    } else if (pem.includes('BEGIN PRIVATE KEY')) {
-      const body = pem.replace('-----BEGIN PRIVATE KEY-----', '').replace('-----END PRIVATE KEY-----', '');
-      der = decodeBase64(body);
-    } else {
-      der = decodeBase64(pem);
-    }
+    const isPkcs1 = pem.includes('BEGIN RSA PRIVATE KEY');
+    const body = pem.replace(/-----[^-]+-----/g, '');
+    der = isPkcs1 ? pkcs1DerToPkcs8Der(decodeBase64(body)) : decodeBase64(body);
     const buf = new ArrayBuffer(der.byteLength);
     new Uint8Array(buf).set(der);
     return crypto.subtle.importKey('pkcs8', buf, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
