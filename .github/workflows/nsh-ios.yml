@@ -3,10 +3,18 @@ name: nsh-ios
 on:
   pull_request:
     paths:
-      - 'apps/nsh/**'
+      - 'apps/nsh/src/mobile/**'
+      - 'apps/nsh/Phone*.test.tsx'
+      - 'apps/nsh/native/**'
+      - 'apps/nsh/nsh.json'
       - 'scripts/ops/release/nsh-ios-package.mjs'
       - 'scripts/testing/install-nsh.mjs'
       - '.github/workflows/nsh-ios.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/nsh/**'
   workflow_dispatch:
     inputs:
       version:
@@ -24,8 +32,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: nsh-ios-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && 'nsh-ios-pr-lane' || format('nsh-ios-{0}', github.ref) }}
+  cancel-in-progress: false
 
 jobs:
   ios-simulator-test:
