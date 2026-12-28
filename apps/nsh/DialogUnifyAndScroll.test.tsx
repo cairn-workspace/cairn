@@ -10,6 +10,18 @@ const shoot = async (app: Awaited<ReturnType<typeof open>>, name: string) => {
   await app.screenshot(`${SHOT_DIR}/${name}.png`).catch(() => undefined);
 };
 
+const waitLayoutHeightOver = async (
+  app: Awaited<ReturnType<typeof open>>,
+  testID: string,
+  minPx: number,
+) => {
+  for (let i = 0; i < 20; i++) {
+    if ((app.layout(testID)?.height ?? 0) > minPx) return;
+    await app.wait(100);
+  }
+  expect(app.layout(testID)?.height ?? 0).toBeGreaterThan(minPx);
+};
+
 const T_BASE = new Date(2026, 11, 28, 9, 25, 0, 0).getTime();
 const rec = (
   sessionId: string,
@@ -473,7 +485,7 @@ test("main, task, and side-chat composers collapse back immediately on send befo
     await app.keyboard.press("shift+enter");
     await app.type("composer-input", `第 ${i} 行长消息内容用于撑高输入框`);
   }
-  await app.waitUntil(() => (app.layout("composer-bar")?.height ?? 0) > 120, { timeout: 10_000 });
+  await waitLayoutHeightOver(app, "composer-bar", 120);
   await shoot(app, "09-main-composer-expanded");
   await app.press("composer-send-btn");
   await app.wait(100);
@@ -492,7 +504,7 @@ test("main, task, and side-chat composers collapse back immediately on send befo
     await app.keyboard.press("shift+enter");
     await app.type("task-thread-composer-input", `第 ${i} 行子对话框长消息用于撑高输入框`);
   }
-  await app.waitUntil(() => (app.layout("task-thread-composer-bar")?.height ?? 0) > 120, { timeout: 10_000 });
+  await waitLayoutHeightOver(app, "task-thread-composer-bar", 120);
   await app.press("task-thread-send-btn");
   await app.wait(100);
   expect(taskPosts).toBe(1);
@@ -510,7 +522,7 @@ test("main, task, and side-chat composers collapse back immediately on send befo
     await app.keyboard.press("shift+enter");
     await app.type("side-chat-composer-input", `第 ${i} 行插问长消息用于撑高输入框`);
   }
-  await app.waitUntil(() => (app.layout("side-chat-composer-bar")?.height ?? 0) > 120, { timeout: 10_000 });
+  await waitLayoutHeightOver(app, "side-chat-composer-bar", 120);
   await app.press("side-chat-send-btn");
   await app.wait(100);
   expect(btwPosts).toBe(1);
