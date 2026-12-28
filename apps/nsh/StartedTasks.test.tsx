@@ -131,9 +131,17 @@ test("each row says what the task needs from the owner, and opens the task", asy
 });
 
 test("each row carries the logo of the agent doing it", async () => {
-  const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);
-  await app.waitFor("started-task-t2");
-  expect(app.shows("task-agent-claude") && app.shows("task-agent-codex")).toBe(true);
+  const three = [ASK, PLAN, made("d1", { id: "t1" }, 3000), made("d2", { id: "t2" }, 4000), made("d3", { id: "t3" }, 4500)];
+  const app = await start(three, [
+    todo("t1", "修复登录"),
+    todo("t2", "写更新日志", { execution: { runtime: "codex" } }),
+    todo("t3", "豆包任务", { execution: { runtime: "acp", provider: "acp:doubao", modelId: "doubao-seed-code" } }),
+  ]);
+  await app.waitFor("started-task-t3");
+  expect(app.shows("task-agent-claude") && app.shows("task-agent-codex") && app.shows("task-agent-acp-doubao")).toBe(true);
+  await app.press("started-task-t3");
+  await app.waitFor("task-thread-tab-t3");
+  expect(app.shows("right-pill-task-thread")).toBe(true);
 });
 
 test("text that starts in Chinese keeps the Latin font's narrow space", () => {

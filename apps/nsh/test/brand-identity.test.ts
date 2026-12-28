@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { engineBrand, modelBrand, sourceBrand } from "../src/lib/brand-identity";
+import { engineBrand, executionEngineKey, modelBrand, sourceBrand } from "../src/lib/brand-identity";
 import { providerName } from "../src/lib/format";
 import { hasEngineMark } from "../src/ui/icons";
 
@@ -49,4 +49,15 @@ test("every outside usage tool in the Tools tab resolves to a real brand mark", 
   for (const tool of ["claude", "codex", "opencode", "antigravity", "antigravity-acp", "devin", "codebuddy", "grok"]) {
     expect(hasEngineMark(tool)).toBe(true);
   }
+});
+
+test("executionEngineKey resolves ACP providers like Doubao while preserving non-ACP runtimes", () => {
+  expect(executionEngineKey({ runtime: "acp", provider: "acp:doubao" })).toBe("acp:doubao");
+  expect(hasEngineMark(executionEngineKey({ runtime: "acp", provider: "acp:doubao" }))).toBe(true);
+  expect(engineBrand(executionEngineKey({ runtime: "acp", provider: "acp:doubao" }))).toEqual({ kind: "harness", key: "doubao" });
+  expect(executionEngineKey({ runtime: "acp", provider: "acp:kiro" })).toBe("acp:kiro");
+  expect(executionEngineKey({ runtime: "claude", provider: "anthropic" })).toBe("claude");
+  expect(executionEngineKey({ runtime: "codex", provider: "openai-codex" })).toBe("codex");
+  expect(executionEngineKey({ runtime: "acp" })).toBe("acp");
+  expect(hasEngineMark(executionEngineKey({ runtime: "acp" }))).toBe(false);
 });

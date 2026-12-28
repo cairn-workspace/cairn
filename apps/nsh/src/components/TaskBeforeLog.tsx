@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
+import { executionEngineKey } from "../lib/brand-identity";
 import { deviceName, formatRelativeAge, phaseTone } from "../lib/format";
 import { formatPreparingElapsed, preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData } from "../store/app-store";
@@ -45,8 +46,8 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
         {(model) => (
           <View testID="task-before-log-model" class="flex-row items-center gap-2">
             <View class="w-4 items-center">
-              <If when={hasEngineMark(execution()?.runtime)}>
-                <EngineMark runtime={execution()?.runtime} size={15} />
+              <If when={hasEngineMark(executionEngineKey(execution()))}>
+                <EngineMark runtime={executionEngineKey(execution())} size={15} />
               </If>
             </View>
             <Text class="font-mono text-[12px] leading-[19px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{model()}</Text>

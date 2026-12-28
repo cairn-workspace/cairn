@@ -90,6 +90,7 @@ import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FoldChevron } from "../ui/fold-chevron";
+import { executionEngineKey } from "../lib/brand-identity";
 import { EngineMark, hasEngineMark, Icon, MachineMark, Mark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
@@ -812,7 +813,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       ? allTodos().find((t) => t.id === props.tab.todoId)
       : undefined;
   const tabTitle = () => taskTodo()?.title ?? props.tab.title;
-  const taskRuntime = () => taskTodo()?.execution?.runtime;
+  const taskRuntime = () => executionEngineKey(taskTodo()?.execution);
   const tabMenu = (): MenuItem[] => {
     const todo = taskTodo();
     return [
