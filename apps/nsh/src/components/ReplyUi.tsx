@@ -1,6 +1,6 @@
-import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View, token } from "nsh";
+import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
 import { t } from "../i18n";
-import { Button, Checkbox, Input, TextView } from "nsh/base";
+import { Button, Checkbox, Input } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
 import { attachmentOf } from "../lib/message-attachments";
 import { tableOf, type UiItem, type UiView } from "../lib/reply-ui/element";
@@ -11,8 +11,8 @@ import { Icon } from "../ui/icons";
 import { GLYPHS } from "../ui/glyph-registry";
 import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
-import { buildReplyMarkdownStyles, codeBlockActions } from "../ui/reply-markdown-styles";
-import { FILL, HOVER_FADE, READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
+import { MarkdownBody } from "../ui/markdown";
+import { FILL, HOVER_FADE, READING } from "../ui/surface-tokens";
 import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
@@ -42,7 +42,7 @@ const TONE_FILLS: Record<string, string> = {
 const toneOf = (view: UiView) => ({ green: "good", success: "good", yellow: "warning", red: "bad", error: "bad" })[view.words("tone")] ?? view.words("tone");
 
 function Words(props: { text: string; class?: string; style?: TextStyle }) {
-  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} codeBlockActions={codeBlockActions()} class={`${READING} ${TEXT_SELECTION_CLASS} text-foreground ${props.class ?? ""}`} style={props.style} />;
+  return <MarkdownBody markdown={props.text} class={`${READING} text-foreground ${props.class ?? ""}`} style={props.style} />;
 }
 
 function Items(props: { items: UiItem[]; inRow?: boolean }) {
@@ -118,13 +118,9 @@ const alignOf = (view: UiView) => ({ center: "text-center", right: "text-right",
 const PlainText: Part = (props) => {
   const quiet = () => props.view.flag("muted") || props.view.node.name === "small";
   return (
-    <TextView
+    <MarkdownBody
       markdown={props.view.text()}
-      links="open"
-      selectable
-      styles={buildReplyMarkdownStyles(token("border"))}
-      codeBlockActions={codeBlockActions()}
-      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${TEXT_SELECTION_CLASS} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
+      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
     />
   );
 };

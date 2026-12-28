@@ -1,5 +1,5 @@
 import { effect, platform, signal, Text, untracked, View } from "nsh";
-import { TextView } from "nsh/base";
+import { MarkdownBody } from "../ui/markdown";
 import { Window } from "nsh/desktop";
 import { TYPE } from "../ui/typography-tokens";
 import { getLocale, t } from "../i18n";
@@ -30,7 +30,6 @@ import {
 import { AppScroll } from "../ui/app-scroll";
 import { AppSheet } from "../ui/app-sheet";
 import { Icon } from "../ui/icons";
-import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { Spinner } from "../ui/loading";
 import { NoticePill } from "../ui/notice-pill";
 import { TooltipZoom } from "../ui/native-tooltip";
@@ -101,10 +100,10 @@ export function ReleaseNotesBody(props: {
                     {(item) => (
                       <View class="flex-row items-start gap-2">
                         <Text class="mt-[1px] text-[13px] leading-[20px] text-foreground/70">•</Text>
-                        <TextView
-                          selectable
+                        <MarkdownBody
+                          compact
                           markdown={formatReleaseNoteItemMarkdown(item())}
-                          class={`min-w-0 flex-1 text-[13px] leading-[20px] text-foreground ${TEXT_SELECTION_CLASS}`}
+                          class="min-w-0 flex-1 text-[13px] leading-[20px] text-foreground"
                         />
                       </View>
                     )}
