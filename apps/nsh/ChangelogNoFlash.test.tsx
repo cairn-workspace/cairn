@@ -1,6 +1,7 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
 import { setLocale } from "./src/i18n";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { open } from "./test/open-app";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -22,18 +23,46 @@ const ZH_NOTES = [
 
 test("zh-CN changelog sheet shows compact loading state and transitions directly to Chinese notes without flashing English", async () => {
   setLocale("zh-CN");
-  const app = await open("./test/updated-notice-entry.tsx", {
+  const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
     storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
       [STORAGE_KEYS.APP_VERSION]: "0.1.9",
       [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
         version: "0.2.0",
         notes: EN_NOTES,
       }),
     },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "nsh/updater": {
+        shellInfo: () => ({ version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: true }),
+      },
+    },
     network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen" },
+          projects: [{ id: "p1", name: "cairn", path: "/tmp/cairn" }],
+          todos: [],
+          machines: [],
+          chiefThreads: [{ id: "chief-1", projectId: null }],
+          coordinatorChief: { threadId: "chief-1" },
+        },
+      },
+      "GET *conversations/chief-1/messages*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "m1", role: "user", content: "检查一下这次更新的中文更新日志。", createdAt: "2026-12-28T10:00:00.000Z" },
+            { id: "m2", role: "assistant", content: "已更新到 0.2.0，点击左下角查看更新即可查看中文说明。", createdAt: "2026-12-28T10:00:02.000Z" },
+          ],
+        },
+      },
       "GET *latest.json": {
         status: 200,
         delay: 2500,
