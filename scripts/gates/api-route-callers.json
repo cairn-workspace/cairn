@@ -13,8 +13,6 @@
     "DELETE /api/teams/:id/push/subscriptions",
     "GET /api/actions/journal",
     "GET /api/actions/proposals",
-    "GET /api/attachments/:id/document-preview",
-    "GET /api/attachments/:id/thumbnail",
     "GET /api/conversations/:id/messages/:messageId/file/raw",
     "GET /api/documents/:id/diff",
     "GET /api/machines/:id/mobile/capabilities",
