@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseSync } from 'oxc-parser';
@@ -664,4 +664,189 @@ test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving sk
   const leavingIdx = macos.indexOf('fn leaving(');
   assert.ok(leavingIdx >= 0, 'SheetAnchor::leaving missing');
   assert.equal(macos.slice(leavingIdx, leavingIdx + 500).includes('if !sheet.isVisible()'), true);
+});
+
+const NSH_SRC_DIR = join(APP, 'src');
+const VOICE_SOUNDS_PATH = join(NSH_SRC_DIR, 'lib/voice-sounds.ts');
+
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'target', '.nsh', 'native']);
+const AUDIO_EXT = '(?:wav|mp3|ogg|m4a|aiff|flac|caf|aac)';
+const BARE_AUDIO_ASSET_RE = new RegExp(
+  `(["'\`])(?:\\.?\\/?assets\\/[^"'\`\\s]+\\.${AUDIO_EXT})\\1`,
+  'gi',
+);
+const SOUND_OR_AUDIO_BARE_CALL_RE =
+  /\b(?:Sound\.load|new\s+AudioPlayer)\s*\(\s*(["'`])(?!file:\/\/|https?:\/\/)[^"'`]*assets\/[^"'`]+\1/g;
+const URL_AUDIO_IMPORT_RE = new RegExp(
+  `^import\\s+[A-Za-z_$][\\w$]*\\s+from\\s+["'](\\.\\.\\/[^"']+\\.${AUDIO_EXT})\\?url["'];?`,
+  'gm',
+);
+
+function walkTsFiles(dir, out = []) {
+  for (const entry of readdirSync(dir)) {
+    if (SKIP_DIRS.has(entry)) continue;
+    const full = join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) {
+      walkTsFiles(full, out);
+    } else if (entry.endsWith('.ts') || entry.endsWith('.tsx')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+export function findBareBundledAudioViolations(source, fileLabel) {
+  const violations = [];
+  const lines = source.split('\n');
+  lines.forEach((line, idx) => {
+    for (const match of line.matchAll(BARE_AUDIO_ASSET_RE)) {
+      violations.push(
+        `${fileLabel}:${idx + 1}: bare audio asset string ${match[0]} (use ES module ?url import)`,
+      );
+    }
+    for (const match of line.matchAll(SOUND_OR_AUDIO_BARE_CALL_RE)) {
+      violations.push(
+        `${fileLabel}:${idx + 1}: bare asset path passed to audio loader: ${match[0]}`,
+      );
+    }
+  });
+  return violations;
+}
+
+test('detector catches bare audio asset strings and Sound.load / AudioPlayer bare asset calls', () => {
+  const bad = [
+    'const x = "assets/sounds/dictation-start.wav";',
+    'void Sound.load("assets/sounds/talk-start.wav");',
+    'new AudioPlayer("assets/sounds/beep.mp3");',
+  ].join('\n');
+  const found = findBareBundledAudioViolations(bad, 'fixture.ts');
+  assert.ok(found.length >= 3, `expected >= 3 violations, got ${found.length}`);
+
+  const good = [
+    'import startUrl from "../../assets/sounds/dictation-start.wav?url";',
+    'void Sound.load(startUrl);',
+    'new AudioPlayer("file:///tmp/reply.wav");',
+  ].join('\n');
+  assert.deepEqual(findBareBundledAudioViolations(good, 'fixture.ts'), []);
+});
+
+test('apps/nsh/src bans bare assets/* audio strings and bare Sound.load / AudioPlayer asset paths', () => {
+  const violations = [];
+  for (const file of walkTsFiles(NSH_SRC_DIR)) {
+    const rel = relative(join(APP, '../..'), file);
+    violations.push(...findBareBundledAudioViolations(readFileSync(file, 'utf8'), rel));
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Found bare audio asset paths in apps/nsh/src:\n${violations.join('\n')}`,
+  );
+});
+
+test('apps/nsh/src/lib/voice-sounds.ts bundles .wav assets via ?url imports and plays by default without a toggle', () => {
+  assert.equal(
+    existsSync(VOICE_SOUNDS_PATH),
+    true,
+    'expected apps/nsh/src/lib/voice-sounds.ts to exist',
+  );
+  const src = readFileSync(VOICE_SOUNDS_PATH, 'utf8');
+  const imports = [...src.matchAll(URL_AUDIO_IMPORT_RE)].map((m) => m[1]);
+  assert.ok(
+    imports.length >= 4,
+    `expected at least 4 ?url .wav imports in voice-sounds.ts, found ${imports.length}`,
+  );
+  for (const relImport of imports) {
+    const resolved = resolve(dirname(VOICE_SOUNDS_PATH), relImport);
+    assert.equal(existsSync(resolved), true, `imported sound asset does not exist: ${relImport}`);
+  }
+  assert.equal(
+    src.includes('voicePrefs'),
+    false,
+    'voice-sounds.ts must play voice cues by default without gating on voicePrefs toggle',
+  );
+});
+
+const STANDARD_EDITING_SHORTCUTS = ['mod+v', 'mod+c', 'mod+x', 'mod+a', 'mod+z', 'mod+shift+z'];
+
+function extractBalancedCall(source, openParenIdx) {
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let i = openParenIdx; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote !== null) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return source.slice(openParenIdx, i + 1);
+    }
+  }
+  return source.slice(openParenIdx);
+}
+
+export function findEditingKeymapHijackViolations(source, fileLabel) {
+  const violations = [];
+  const bindRe = /\bkeymap\.bind\s*\(/g;
+  for (const match of source.matchAll(bindRe)) {
+    const startIdx = match.index ?? 0;
+    const openParen = source.indexOf('(', startIdx);
+    if (openParen < 0) continue;
+    const callText = extractBalancedCall(source, openParen);
+    if (!/\bwhen\s*:\s*["']always["']/.test(callText)) continue;
+    if (/\bpassThrough\s*:\s*true\b/.test(callText)) continue;
+    for (const shortcut of STANDARD_EDITING_SHORTCUTS) {
+      const escaped = shortcut.replaceAll('+', '\\+');
+      const keyRe = new RegExp(`["']${escaped}["']`, 'i');
+      if (keyRe.test(callText)) {
+        const line = source.slice(0, startIdx).split('\n').length;
+        violations.push(
+          `${fileLabel}:${line}: keymap.bind binds standard editing shortcut "${shortcut}" with when:"always" without passThrough:true`,
+        );
+      }
+    }
+  }
+  return violations;
+}
+
+test('detector blocks all standard editing shortcuts bound with when:"always" unless passThrough:true', () => {
+  for (const shortcut of STANDARD_EDITING_SHORTCUTS) {
+    const direct = `keymap.bind("${shortcut}", handler, { when: "always" });`;
+    assert.equal(findEditingKeymapHijackViolations(direct, 'fixture.tsx').length, 1, shortcut);
+
+    const mapForm = `keymap.bind({ "${shortcut}": handler }, { when: "always", overFocused: true });`;
+    assert.equal(findEditingKeymapHijackViolations(mapForm, 'fixture.tsx').length, 1, shortcut);
+
+    const passThrough = `keymap.bind("${shortcut}", handler, { when: "always", passThrough: true });`;
+    assert.deepEqual(findEditingKeymapHijackViolations(passThrough, 'fixture.tsx'), [], shortcut);
+
+    const scoped = `keymap.bind("${shortcut}", handler);`;
+    assert.deepEqual(findEditingKeymapHijackViolations(scoped, 'fixture.tsx'), [], shortcut);
+  }
+});
+
+test('apps/nsh/src does not hijack standard editing keymaps with when:"always" without passThrough:true', () => {
+  const violations = [];
+  for (const file of walkTsFiles(NSH_SRC_DIR)) {
+    const rel = relative(join(APP, '../..'), file);
+    violations.push(...findEditingKeymapHijackViolations(readFileSync(file, 'utf8'), rel));
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Found standard editing keymap hijacks in apps/nsh/src:\n${violations.join('\n')}`,
+  );
 });
