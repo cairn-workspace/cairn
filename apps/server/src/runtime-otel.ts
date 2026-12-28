@@ -18,7 +18,6 @@ import {
   otelEnvironment,
   otelErrorMessage,
   otelResourceAttributes,
-  runtimeBuildAttributes,
   type TokenCounts,
 } from '@cairn/shared/genai-conventions';
 import {
@@ -35,7 +34,7 @@ import {
 import type { PromptCacheAuditEntry } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from './db/client.js';
-import { build, coordinatorInput, todo } from './db/schema.js';
+import { coordinatorInput } from './db/schema.js';
 import { langfuseScoresTarget, noteDelivery, runtimeTarget } from './runtime-otel-target.js';
 import {
   extractRecordUsage,
@@ -237,49 +236,6 @@ export function emitRuntimeStepSpan(
     },
   };
   push(target, env, [span]);
-}
-
-export function emitRuntimeBuildSpan(
-  db: Db,
-  buildId: string,
-  outcome: 'done' | 'failed' | 'cancelled',
-  env: NodeJS.ProcessEnv = process.env,
-): void {
-  const target = runtimeTarget(env);
-  if (target === null) return;
-  const row = db.select().from(build).where(eq(build.id, buildId)).get();
-  if (!row) return;
-  const todoRow = db.select().from(todo).where(eq(todo.id, row.todoId)).get();
-  const errorMessage = outcome === 'done' ? undefined : otelErrorMessage(row.errorMessage);
-  const start = row.createdAt;
-  const end = Math.max(start, Date.now());
-  push(target, env, [
-    {
-      traceId: otlpTraceIdOfBuild(row.id),
-      spanId: otlpRootSpanIdOfBuild(row.id),
-      name: GENAI_OPERATION.invokeAgent,
-      kind: 'internal',
-      startMs: start,
-      endMs: end,
-      attributes: {
-        ...runtimeBuildAttributes({
-          buildId: row.id,
-          todoId: row.todoId,
-          errorMessage,
-          baseSha: row.baseSha,
-          harnessHash: row.harnessHash,
-          agentName: todoRow?.title,
-        }),
-        ...langfuseTraceAttributes({
-          name: 'build',
-          sessionId: row.todoId,
-          tags: ['cairn', 'build'],
-          environment: otelEnvironment(otelConfigEnv(env)),
-        }),
-      },
-      ...(outcome === 'done' ? {} : { error: errorMessage ?? outcome }),
-    },
-  ]);
 }
 
 export type CoordinatorTurnSpanRecord =

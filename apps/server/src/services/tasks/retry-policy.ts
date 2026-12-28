@@ -35,13 +35,6 @@ export function workflowPushRefused(error: string): boolean {
   );
 }
 
-export function automaticRestartBlocked(
-  error: string,
-  failureCode?: StepFailureCode | null,
-): boolean {
-  return workflowPushRefused(error) || retryIsParked(error, failureCode);
-}
-
 export function assertPermanentRefusalCleared(error: string | null): void {
   if (error !== null && workflowPushRefused(error)) throw new HttpError(409, WORKFLOW_PUSH_REFUSAL);
 }

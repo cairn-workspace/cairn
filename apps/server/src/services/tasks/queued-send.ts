@@ -193,14 +193,6 @@ export function workerSessionForBuild(
   return task === undefined ? undefined : workerSessionForTodo(db, task);
 }
 
-export function liveWorkerSessionForBuild(
-  db: Db,
-  buildRow: { id: string; todoId?: string },
-): ReturnType<typeof workerSessionById> {
-  const row = workerSessionForBuild(db, buildRow);
-  return row !== undefined && isLiveOarSessionStatus(row.status) ? row : undefined;
-}
-
 type OarMachineChannel = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 
 export interface OarSessionControlDeps {

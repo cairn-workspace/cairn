@@ -39,7 +39,11 @@ import {
 
 export { noteManualAccountSelection };
 
-import { buildWorkerHandoffContinuationBrief } from '../oar/oar-session-handoff.js';
+import {
+  buildWorkerHandoffContinuationBrief,
+  composeHandoffPromptWithOrigin,
+  coordinatorHandoffSummarizer,
+} from '../oar/oar-session-handoff.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
@@ -578,8 +582,22 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         store: input.store,
         teamId,
         logger: ctx.logger,
+        ...(targetRow.runtime === 'antigravity'
+          ? {
+              summarize:
+                ctx.oarHandoffSummarize ??
+                coordinatorHandoffSummarizer({
+                  db: ctx.db,
+                  box: input.dispatchDeps.secretBox,
+                }),
+            }
+          : {}),
       },
-      { sessionId: targetRow.id },
+      {
+        sessionId: targetRow.id,
+        runtime: targetRow.runtime,
+        targetAccountId: nextAccount.id,
+      },
     );
     const continuationPrompt = handoff.brief;
     if (targetRow.id === currentRow.id && primarySummary === undefined)
@@ -615,13 +633,19 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
           fromEpoch: settledEpoch,
           nextEpoch,
         });
+        const composedPrompt = composeHandoffPromptWithOrigin(
+          continuationPrompt,
+          epochRestart,
+          'verbatim',
+        );
         const workerEventPlan = buildOarWorkerEventPlan(input.dispatchDeps, {
           sessionId: targetRow.id,
           runtime: targetRow.runtime,
           runEpoch: nextEpoch,
           clientMessageId:
             epochRestart?.clientMessageId ?? `oar-autoswitch-${targetRow.id}-${nextEpoch}`,
-          prompt: epochRestart?.prompt ?? continuationPrompt,
+          prompt: composedPrompt.prompt,
+          promptOrigin: composedPrompt.promptOrigin,
           projectId,
           runner: machineRow,
           ...(typeof priorMeta?.model === 'string' ? { model: priorMeta.model } : {}),

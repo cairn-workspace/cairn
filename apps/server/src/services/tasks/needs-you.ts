@@ -9,10 +9,8 @@ import { OWNED_CANDIDATE, ownershipOf } from '../system/owner-state.js';
 import type { BuildDeps } from './build-core.js';
 import { applyBuildStepAction } from './build-step-action.js';
 import { PhaseTransitionError } from './phase.js';
-import { automaticRetryDueAt, automaticRetryOwed, failureNeedsHuman } from './retry-policy.js';
+import { automaticRetryDueAt, automaticRetryOwed } from './retry-policy.js';
 import { getTodo } from './todo-read.js';
-
-export { failureNeedsHuman };
 
 export const NEEDS_YOU_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 

@@ -79,7 +79,6 @@ import {
   type TodoDeps,
   type TodoRecordOptions,
   type TodoRow,
-  toTodoRecord,
   toTodoRecords,
 } from './todo-read.js';
 
@@ -90,7 +89,6 @@ export {
   type TodoDeps,
   type TodoRecordOptions,
   type TodoRow,
-  toTodoRecord,
   toTodoRecords,
 };
 
