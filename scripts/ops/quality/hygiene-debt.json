@@ -12,13 +12,6 @@
     "apps/server/src/services/coordinator/agent-settings-control-plane.ts": [
       "resolveCoordinatorRuntimeIdentity"
     ],
-    "apps/server/src/services/coordinator/coordinator-context.ts": [
-      "DEFAULT_CONTEXT_WINDOW",
-      "contextWindowOf",
-      "coordinatorCacheAuditSnapshot",
-      "lastContextBearingTurnUsage",
-      "lastTurnUsageForColdResume"
-    ],
     "apps/server/src/services/coordinator/coordinator-history.ts": [
       "channelMessages",
       "readHistory"
@@ -33,13 +26,8 @@
       "stoppedCoordinatorTurns",
       "traceDeliveredSteer"
     ],
-    "apps/server/src/services/coordinator/coordinator-steps.ts": [
-      "inOwnerLanguage",
-      "recordReusedInstructions"
-    ],
     "apps/server/src/services/coordinator/coordinator-turns.ts": [
       "hasEarlierLiveChiefStep",
-      "stopAbandonedChiefTurn",
       "waitingStepOf"
     ],
     "apps/server/src/services/coordinator/coordinator-workspace.ts": [
@@ -56,7 +44,6 @@
     "apps/server/src/services/memory/memory-corrections.ts": ["executeMemoryToolForStep"],
     "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
     "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
-    "apps/server/src/services/memory/memory-files.ts": ["reconcileMemoryFts", "searchMemoryFts"],
     "apps/server/src/services/memory/memory.ts": [
       "injectMemories",
       "memoriesInScope",

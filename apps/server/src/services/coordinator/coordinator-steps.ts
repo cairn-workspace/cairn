@@ -372,10 +372,6 @@ export function repliesInOwnerLanguage(
   return replies.filter((reply) => inScript(owner, reply));
 }
 
-export function inOwnerLanguage(db: Db, threadId: string, text: string): boolean {
-  return inScript(ownerScriptOf(db, threadId), text);
-}
-
 export function latestChiefMemoryUsage(_db: Db, _teamId: string) {
   // Per-turn memory traces lived in the dropped step side tables.
   return null;
@@ -680,8 +676,4 @@ export function recordStepUsage(
       // recorded on `token_usage` and `chief_turn_usage` above.
     }
   });
-}
-
-export function recordReusedInstructions(_db: Db, _stepId: string, _sentBy: string): void {
-  // Memory traces lived in the dropped step side tables.
 }

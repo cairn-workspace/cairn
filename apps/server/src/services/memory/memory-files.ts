@@ -23,7 +23,6 @@ import {
 import { removeMemoryFileFromFts, syncMemoryFile } from './memory-index.js';
 
 export * from './memory-file-layout.js';
-export { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
 
 export interface MemoryFileDeps {
   db: Db;
