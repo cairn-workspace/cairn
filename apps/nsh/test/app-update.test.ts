@@ -963,6 +963,7 @@ test("deterministic seeded interleaving of transient locks and staging retries s
       }
     }
   }
+});
 
 test("fetchAllChannelReleases hydrates notesZh from manifest in local fallback mode", async () => {
   const fetcher = async (input: string | URL) => {
