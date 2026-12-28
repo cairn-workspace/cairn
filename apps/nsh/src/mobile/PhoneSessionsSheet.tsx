@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { deviceName, machineActivity } from "../lib/format";
 import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { normalizeGithubRepoInput } from "../lib/git-settings";
+import { sortTodosByRecencyDesc } from "../lib/recency-order";
 import { withLatinSpaces } from "../lib/task-standing";
 import {
   activeTodos,
@@ -152,15 +153,15 @@ export function PhoneSessionsSheet() {
   const machineById = (id?: string | null) => machines().find((m) => m.id === id);
 
   const activeSessions = () =>
-    activeTodos()
-      .filter((todo) => todo.phase === "running" || todo.phase === "queued")
-      .slice(0, 6);
+    sortTodosByRecencyDesc(
+      activeTodos().filter((todo) => todo.phase === "running" || todo.phase === "queued"),
+    ).slice(0, 6);
 
   const recentSessions = () => {
     const activeIds = new Set(activeSessions().map((todo) => todo.id));
-    return activeTodos()
-      .filter((todo) => !activeIds.has(todo.id) && (Boolean(todo.projectId) || Boolean(todo.oarSessionId)))
-      .slice(0, 12);
+    return sortTodosByRecencyDesc(
+      activeTodos().filter((todo) => !activeIds.has(todo.id) && (Boolean(todo.projectId) || Boolean(todo.oarSessionId))),
+    ).slice(0, 12);
   };
 
   const sessionSubtitle = (todo: CairnTodo) => {

@@ -10,13 +10,13 @@ import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { CARD_ROW } from "../ui/notice-card";
 import { signOf, StateSign } from "../ui/state-sign";
-import { FILL } from "../ui/surface-tokens";
+import { HOVER_FADE } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 
 export { signOf };
 
 const ROW_WIDTH = 361;
-const ONE_LINE = { numberOfLines: 1 } as const;
+const ONE_LINE = { numberOfLines: 1, cursor: "default" } as const;
 
 const COMMAND_LEADS = [zhCN["taskGroup.runningCommand"], enUS["taskGroup.runningCommand"]];
 
@@ -48,8 +48,8 @@ function TaskRow(props: { todo: CairnTodo }) {
           accessibilityLabel={`${t().title}，${taskStanding(t())}`}
           onPress={() => openTask(t())}
           onContextMenu={(e) => openTaskMenu(t(), e)}
-          style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
-          class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
+          style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5, cursor: "default" }}
+          class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${HOVER_FADE} hover:bg-foreground/[0.085]`}
         >
           <View class="h-[19px] shrink-0 justify-center">
             <If when={hasEngineMark(t().execution?.runtime)}>

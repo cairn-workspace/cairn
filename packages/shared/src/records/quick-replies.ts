@@ -7,6 +7,8 @@ import {
   ASK_USER_QUESTION_KIND,
   CHIEF_DIGEST_KIND,
   CHIEF_MODEL_FALLBACK_KIND,
+  CHIEF_MODEL_RESTORED_KIND,
+  CHIEF_TURN_MACHINE_KIND,
   REPORT_ACK_KIND,
 } from './message.js';
 
@@ -132,7 +134,10 @@ function hasReplyText(content: unknown): boolean {
 const SILENT_SYSTEM_KINDS = new Set<unknown>([
   SKILL_INJECTION_CHECK_KIND,
   CHIEF_DIGEST_KIND,
+  CHIEF_MODEL_RESTORED_KIND,
+  CHIEF_TURN_MACHINE_KIND,
   REPORT_ACK_KIND,
+  'thread-report',
 ]);
 
 function isSilentSystemRow(row: QuickRepliesRow): boolean {
@@ -159,7 +164,6 @@ export function liveQuickReplies(
   rows: readonly QuickRepliesRow[],
   state: { running: boolean; runningStepId?: string | null },
 ): string[] {
-  if (rows.some(isPendingQuestion)) return [];
   const at = rows.findLastIndex(
     (row) =>
       row.role === 'system' &&
@@ -175,6 +179,7 @@ export function liveQuickReplies(
   if (after.some((row) => isLaterTurnReply(row, content.data.stepId))) return [];
   const turnStart = rows.slice(0, at).findLastIndex((row) => row.role === 'user');
   const turnRows = rows.slice(turnStart + 1);
+  if (turnRows.some(isPendingQuestion)) return [];
   const answered = turnRows.some((row) => row.role === 'assistant' && hasReplyText(row.content));
   return answered ? content.data.replies : [];
 }

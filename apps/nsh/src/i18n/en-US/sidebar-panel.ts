@@ -58,6 +58,7 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "sidebar.needsRelogin": "Sign-in required",
   "sidebar.collapse": "Collapse sidebar",
   "sidebar.expand": "Expand sidebar",
+  "sidebar.openCoordinator": "Open Coordinator chat",
   "sidebar.viewRunners": "View runners & accounts",
   "sidebar.runnersHeading": "Runners",
   "sidebar.onlineRatio": "{online}/{total} online",

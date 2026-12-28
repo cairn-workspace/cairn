@@ -4,6 +4,7 @@ import type { CairnMemory } from "../api/types";
 import { t } from "../i18n";
 import { formatRelativeAge } from "../lib/format";
 import { memoryPreview } from "../lib/memory-preview";
+import { sortByTimestampDesc } from "../lib/recency-order";
 import { bootstrapData, loadMemories, memories, memoriesError, memoriesLoading, removeMemoryResult, saveMemoryEdit } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { useFallibleAction } from "../ui/fallible-action";
@@ -110,7 +111,12 @@ const FIRST_MEMORIES = 3;
 export function ProjectMemories(props: { projectId: string }) {
   const editing = signal<CairnMemory | null>(null);
   const all = signal(false);
-  const mine = () => memories().filter((m) => m.projectId === props.projectId);
+  const mine = () =>
+    sortByTimestampDesc(
+      memories().filter((m) => m.projectId === props.projectId),
+      (m) => m.updatedAt,
+      (m) => m.id,
+    );
   const shown = () => (all() ? mine() : mine().slice(0, FIRST_MEMORIES));
   effect(() => {
     if (props.projectId) untracked(() => void loadMemories());
@@ -148,8 +154,12 @@ export function MemoryPanel() {
   const scope = (id?: string | null) => (id ? (bootstrapData()?.projects.find((p) => p.id === id)?.name ?? t("memories.scopeProjectFallback")) : t("memories.scopeGlobal"));
   const matches = () => {
     const wanted = query().trim().toLowerCase();
-    return memories().filter(
-      (m) => [scope(m.projectId), m.title, m.name, m.path, m.content, m.body].join(" ").toLowerCase().includes(wanted),
+    return sortByTimestampDesc(
+      memories().filter(
+        (m) => [scope(m.projectId), m.title, m.name, m.path, m.content, m.body].join(" ").toLowerCase().includes(wanted),
+      ),
+      (m) => m.updatedAt,
+      (m) => m.id,
     );
   };
   const groups = () => {

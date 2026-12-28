@@ -219,7 +219,7 @@ function Centered(props: { app: TaskApp; detail?: string; children?: JSX.Element
   );
 }
 
-function Running(props: { todoId: string; port: number }) {
+function Running(props: { todoId: string; port: number; active?: boolean }) {
   const loaded = signal(false);
   const id = props.todoId;
   cleanup(() => {
@@ -233,6 +233,7 @@ function Running(props: { todoId: string; port: number }) {
           testID="task-app-page"
           attachmentId={appNoteId(props.todoId)}
           url={appUrl(props.port)}
+          active={props.active}
           onPage={(page) => pages.update((all) => ({ ...all, [id]: page }))}
           onLoad={() => loaded.set(true)}
         />
@@ -249,7 +250,7 @@ function Running(props: { todoId: string; port: number }) {
   );
 }
 
-export function TaskAppTab(props: { todoId: string }) {
+export function TaskAppTab(props: { todoId: string; active?: boolean }) {
   const busy = signal(false);
   const run = (work: () => Promise<unknown>) => {
     if (busy()) return;
@@ -266,7 +267,7 @@ export function TaskAppTab(props: { todoId: string }) {
   return (
     <View testID="task-app-tab" class="flex-1">
       <Each of={running() ? [running()!] : []} key={(now) => now.key}>
-        {(now) => <Running todoId={props.todoId} port={now().port} />}
+        {(now) => <Running todoId={props.todoId} port={now().port} active={props.active} />}
       </Each>
       <If when={still()}>
         {(now) => {

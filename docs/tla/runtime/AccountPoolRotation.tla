@@ -15,6 +15,8 @@
 \*   "ignoreCoordinatorReserve" worker dispatch ignores 85% coordinator headroom reserve
 \*   "compactionOverridesPin"   handoff compaction reroutes a manually pinned coordinator session
 \*   "switchToPaused"           failover switches a session onto a paused account
+\*   "staleActiveOnAutoSwitch"  auto-switch forgets to move activeAcc to next
+\*   "ignoreCompactionHysteresis" opportunistic compaction reroute ignores cooldown/advantage guard
 
 EXTENDS Naturals, FiniteSets
 
@@ -42,13 +44,16 @@ VARIABLES
   groupHoldLeakedWide,
   workerIgnoredReserve,
   compactionOverrodePin,
-  switchedToPaused
+  switchedToPaused,
+  activeAccStaleAfterSwitch,
+  compactionIgnoredHysteresis
 
 vars == <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc,
           warmIdlePendingSwitch, paused, groupBlocked, atReserve,
           turnSwitches, tried, summarizedOnExhausted,
           eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide,
-          workerIgnoredReserve, compactionOverrodePin, switchedToPaused>>
+          workerIgnoredReserve, compactionOverrodePin, switchedToPaused,
+          activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 OtherAcc(a) == IF a = "a1" THEN "a2" ELSE "a1"
 OtherGroup(g) == IF g = "g1" THEN "g2" ELSE "g1"
@@ -73,6 +78,8 @@ Init ==
   /\ workerIgnoredReserve = FALSE
   /\ compactionOverrodePin = FALSE
   /\ switchedToPaused = FALSE
+  /\ activeAccStaleAfterSwitch = FALSE
+  /\ compactionIgnoredHysteresis = FALSE
 
 Hit429AndSwitch(a, g) ==
   /\ a = activeAcc
@@ -96,7 +103,8 @@ Hit429AndSwitch(a, g) ==
             THEN [groupBlocked EXCEPT ![<<a, g>>] = TRUE, ![<<a, otherG>>] = TRUE]
             ELSE [groupBlocked EXCEPT ![<<a, g>>] = TRUE]
      /\ groupHoldLeakedWide' = (groupHoldLeakedWide \/ (Mut = "groupHoldLeaksWide" /\ ~groupBlocked[<<a, otherG>>]))
-     /\ activeAcc' = next
+     /\ activeAcc' = IF Mut = "staleActiveOnAutoSwitch" THEN activeAcc ELSE next
+     /\ activeAccStaleAfterSwitch' = (activeAccStaleAfterSwitch \/ (Mut = "staleActiveOnAutoSwitch"))
      /\ workerAcc' = next
      /\ coordAcc' = IF coordPinned THEN coordAcc ELSE next
      /\ warmIdleAcc' = IF Mut = "eagerRestartWarmIdle" /\ warmIdleAcc = a THEN next ELSE warmIdleAcc
@@ -107,7 +115,7 @@ Hit429AndSwitch(a, g) ==
      /\ tried' = tried \cup {next}
      /\ pingPonged' = (pingPonged \/ (next \in tried) \/ (turnSwitches >= MaxSwitchesPerTurn))
      /\ switchedToPaused' = (switchedToPaused \/ paused[next])
-     /\ UNCHANGED <<coordPinned, paused, atReserve, workerIgnoredReserve, compactionOverrodePin>>
+     /\ UNCHANGED <<coordPinned, paused, atReserve, workerIgnoredReserve, compactionOverrodePin, compactionIgnoredHysteresis>>
 
 DispatchWorker(g) ==
   \E a \in Accounts :
@@ -117,7 +125,7 @@ DispatchWorker(g) ==
        /\ IF Mut = "ignoreCoordinatorReserve" THEN atReserve[a] /\ nonReservedAlt ELSE ~(atReserve[a] /\ nonReservedAlt)
        /\ workerAcc' = a
        /\ workerIgnoredReserve' = (workerIgnoredReserve \/ (atReserve[a] /\ nonReservedAlt))
-       /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, compactionOverrodePin, switchedToPaused>>
+       /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, compactionOverrodePin, switchedToPaused, activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 CoordinatorHandoffCompaction(g) ==
   LET cur == coordAcc
@@ -129,37 +137,38 @@ CoordinatorHandoffCompaction(g) ==
   /\ IF Mut = "compactionOverridesPin" THEN coordPinned ELSE ~coordPinned
   /\ coordAcc' = next
   /\ compactionOverrodePin' = (compactionOverrodePin \/ coordPinned)
-  /\ UNCHANGED <<activeAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, switchedToPaused>>
+  /\ compactionIgnoredHysteresis' = (compactionIgnoredHysteresis \/ (Mut = "ignoreCompactionHysteresis"))
+  /\ UNCHANGED <<activeAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, switchedToPaused, activeAccStaleAfterSwitch>>
 
 LazySwitchWarmIdle ==
   /\ warmIdlePendingSwitch
   /\ ~paused[activeAcc]
   /\ warmIdleAcc' = activeAcc
   /\ warmIdlePendingSwitch' = FALSE
-  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused>>
+  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused, activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 TogglePause(a) ==
   /\ paused' = [paused EXCEPT ![a] = ~paused[a]]
-  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused>>
+  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused, activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 TogglePin ==
   /\ coordPinned' = ~coordPinned
-  /\ UNCHANGED <<activeAcc, coordAcc, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused>>
+  /\ UNCHANGED <<activeAcc, coordAcc, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused, activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 ToggleReserve(a) ==
   /\ atReserve' = [atReserve EXCEPT ![a] = ~atReserve[a]]
-  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused>>
+  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused, activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 ClearGroupBlock(a, g) ==
   /\ groupBlocked[<<a, g>>]
   /\ groupBlocked' = [groupBlocked EXCEPT ![<<a, g>>] = FALSE]
-  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused>>
+  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, atReserve, turnSwitches, tried, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused, activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 ResetTurn ==
   /\ turnSwitches > 0
   /\ turnSwitches' = 0
   /\ tried' = {activeAcc}
-  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused>>
+  /\ UNCHANGED <<activeAcc, coordAcc, coordPinned, workerAcc, warmIdleAcc, warmIdlePendingSwitch, paused, groupBlocked, atReserve, summarizedOnExhausted, eagerlyRestartedWarmIdle, pingPonged, groupHoldLeakedWide, workerIgnoredReserve, compactionOverrodePin, switchedToPaused, activeAccStaleAfterSwitch, compactionIgnoredHysteresis>>
 
 Next ==
   \/ \E a \in Accounts, g \in Groups : Hit429AndSwitch(a, g)
@@ -193,6 +202,8 @@ TypeOK ==
   /\ workerIgnoredReserve \in BOOLEAN
   /\ compactionOverrodePin \in BOOLEAN
   /\ switchedToPaused \in BOOLEAN
+  /\ activeAccStaleAfterSwitch \in BOOLEAN
+  /\ compactionIgnoredHysteresis \in BOOLEAN
 
 InvSummaryNeverOnExhausted == ~summarizedOnExhausted
 InvNoEagerWarmIdleRestart == ~eagerlyRestartedWarmIdle
@@ -201,4 +212,6 @@ InvQuotaGroupIsolated == ~groupHoldLeakedWide
 InvCoordinatorReserveRespected == ~workerIgnoredReserve
 InvCompactionRespectsPin == ~compactionOverrodePin
 InvNeverSwitchToPaused == ~switchedToPaused
+InvActiveAccountSyncedOnAutoSwitch == ~activeAccStaleAfterSwitch
+InvCompactionHysteresisRespected == ~compactionIgnoredHysteresis
 ====

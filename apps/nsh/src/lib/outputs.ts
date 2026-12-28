@@ -2,6 +2,7 @@ import type { CairnArtifact, CairnMessage, CairnTodo, OarStreamRecord } from "..
 import { t } from "../i18n";
 import { extractMessageText } from "./format";
 import { type Attachment, isPageFile, isVideoFile, splitReply } from "./message-attachments";
+import { sortTodosByRecencyDesc } from "./recency-order";
 import { groupOarRecords } from "./work-trace";
 
 export type OutputType = "app" | "page" | "image" | "video" | "file";
@@ -46,7 +47,7 @@ export function replyTexts(messages: readonly CairnMessage[], records: OarStream
 
 export function collectOutputs(pages: readonly CairnArtifact[], replies: readonly string[], apps: readonly CairnTodo[] = []): Output[] {
   const found = new Map<string, Output>(
-    apps.flatMap((todo): [string, Output][] =>
+    sortTodosByRecencyDesc(apps).flatMap((todo): [string, Output][] =>
       todo.app ? [[`app:${todo.id}`, { key: `app-${todo.id}`, type: "app", name: todo.app.name, attachmentId: "", todoId: todo.id }]] : [],
     ),
   );

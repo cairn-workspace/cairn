@@ -351,6 +351,44 @@ describe('Doubao MCP HELPER_UNAVAILABLE diagnostics and recovery', () => {
     expect(fromPrograms.helperExists).toBe(true);
     expect(fromPrograms.helperDllPath).toBe(programsDll);
     expect(fromPrograms.helperDllExists).toBe(true);
+
+    const winPkgHelper =
+      'C:\\Users\\hui\\.local\\node_modules\\@bytedance\\doubao-cli-win32-x64\\bin\\doubao_mcp_helper.exe';
+    const winPkgDll =
+      'C:\\Users\\hui\\.local\\node_modules\\@bytedance\\doubao-cli-win32-x64\\bin\\mcp_helper.dll';
+    const fromWinPkg = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      env: { LocalAppData: 'C:\\Users\\hui\\AppData\\Local' },
+      exists: (target) =>
+        target === shimPath ||
+        target === jsEntry ||
+        target === winPkgHelper ||
+        target === winPkgDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromWinPkg.helperPath).toBe(winPkgHelper);
+    expect(fromWinPkg.helperExists).toBe(true);
+    expect(fromWinPkg.helperDllPath).toBe(winPkgDll);
+    expect(fromWinPkg.helperDllExists).toBe(true);
+
+    const localBinHelper = 'C:\\Users\\hui\\AppData\\Local\\doubao_cli\\bin\\doubao_mcp_helper.exe';
+    const localBinDll = 'C:\\Users\\hui\\AppData\\Local\\doubao_cli\\bin\\mcp_helper.dll';
+    const fromLocalBin = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      env: { LocalAppData: 'C:\\Users\\hui\\AppData\\Local' },
+      exists: (target) =>
+        target === shimPath ||
+        target === jsEntry ||
+        target === localBinHelper ||
+        target === localBinDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromLocalBin.helperPath).toBe(localBinHelper);
+    expect(fromLocalBin.helperExists).toBe(true);
+    expect(fromLocalBin.helperDllPath).toBe(localBinDll);
+    expect(fromLocalBin.helperDllExists).toBe(true);
   });
 
   test('preserves process env LOCALAPPDATA when session env overlay omits it during fallback', async () => {

@@ -266,6 +266,8 @@ export const quotaUsageRecapSchema = z.object({
   topConsumers: z.array(quotaRecapConsumerSchema).max(5),
   nextAccountLabel: z.string().min(1).optional(),
   nextAccountLeftPercent: z.number().min(0).max(100).optional(),
+  limitedModel: z.string().min(1).optional(),
+  limitReason: z.string().min(1).optional(),
 });
 export type QuotaUsageRecap = z.infer<typeof quotaUsageRecapSchema>;
 
@@ -282,6 +284,9 @@ export const accountSwitchedContentSchema = z.object({
   /** How many running tasks continue on the new account. */
   moved: z.number().int().nonnegative(),
   recap: quotaUsageRecapSchema.optional(),
+  summary: z.string().min(1).optional(),
+  limitedModel: z.string().min(1).optional(),
+  limitReason: z.string().min(1).optional(),
 });
 export type AccountSwitchedContent = z.infer<typeof accountSwitchedContentSchema>;
 

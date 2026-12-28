@@ -1,7 +1,10 @@
 import {
   type AccountVendor,
+  COORDINATOR_RESERVE_CAPACITY_FLOOR,
+  effectiveAccountPlanWeight,
+  effectiveCapacityScore,
+  effectiveRemainingCapacity,
   type MachineAccountEntry,
-  normalizeAccountWeight,
   quotaGroupOfModel,
   quotaWindowMetersModel,
 } from '@cairn/shared';
@@ -17,10 +20,7 @@ export interface AccountRoutingScope {
 }
 
 const swrrCursors = new Map<string, Map<string, number>>();
-
-function cursorKey(machineId: string, vendor: AccountVendor, quotaGroup: string): string {
-  return `${machineId}:${vendor}:${quotaGroup}`;
-}
+const CAPACITY_EPSILON = 1e-9;
 
 export function resolveRoutingQuotaGroup(vendor: AccountVendor, model: string | undefined): string {
   return quotaGroupOfModel(vendor, model) ?? 'default';
@@ -45,69 +45,82 @@ export function maxActiveWindowUsedPercent(
   return maxUsed;
 }
 
+function activeQuotaUsedPercentOrNull(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountRoutingScope,
+): number | null {
+  const windows = entry.usage?.windows;
+  if (windows === undefined || windows.length === 0) return null;
+  let matched = false;
+  let maxUsed = 0;
+  for (const w of windows) {
+    if (scope !== undefined && !quotaWindowMetersModel(scope.vendor, w, scope.model)) {
+      continue;
+    }
+    const resetMs = w.resetsAt !== undefined ? Date.parse(w.resetsAt) : Number.NaN;
+    if (Number.isFinite(resetMs) && resetMs <= now) continue;
+    matched = true;
+    if (w.usedPercent > maxUsed) maxUsed = w.usedPercent;
+  }
+  return matched ? maxUsed : null;
+}
+
+export function remainingEffectiveCapacity(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountRoutingScope,
+): number {
+  const planWeight = effectiveAccountPlanWeight(entry);
+  const usedPercent = activeQuotaUsedPercentOrNull(entry, now, scope);
+  return effectiveRemainingCapacity(planWeight, usedPercent);
+}
+
 export function hasHeadroomForRole(
   entry: MachineAccountEntry,
   now: number,
   scope: AccountRoutingScope | undefined,
   role: AccountRoutingRole,
 ): boolean {
-  const maxUsed = maxActiveWindowUsedPercent(entry, now, scope);
-  const threshold =
-    role === 'coordinator' ? COORDINATOR_SOFT_THRESHOLD_PERCENT : WORKER_RESERVE_THRESHOLD_PERCENT;
-  return maxUsed < threshold;
+  if (role === 'coordinator') {
+    return maxActiveWindowUsedPercent(entry, now, scope) < COORDINATOR_SOFT_THRESHOLD_PERCENT;
+  }
+  return (
+    remainingEffectiveCapacity(entry, now, scope) >
+    COORDINATOR_RESERVE_CAPACITY_FLOOR + CAPACITY_EPSILON
+  );
 }
 
-export function selectSwrrAccount(
+export function selectBalancedAccount(
   candidates: readonly MachineAccountEntry[],
   options: {
-    readonly machineId: string;
-    readonly vendor: AccountVendor;
-    readonly quotaGroup: string;
+    readonly now: number;
+    readonly scope?: AccountRoutingScope | undefined;
     readonly inFlightByAccountId?: ReadonlyMap<string, number> | undefined;
+    readonly activeAccountId?: string | null | undefined;
+    readonly preferActive?: boolean | undefined;
   },
 ): MachineAccountEntry | null {
   if (candidates.length === 0) return null;
   if (candidates.length === 1) return candidates[0] ?? null;
-
-  const key = cursorKey(options.machineId, options.vendor, options.quotaGroup);
-  let cursor = swrrCursors.get(key);
-  if (cursor === undefined) {
-    cursor = new Map<string, number>();
-    swrrCursors.set(key, cursor);
-  }
-
-  const candidateIds = new Set(candidates.map((c) => c.id));
-  for (const existingId of cursor.keys()) {
-    if (!candidateIds.has(existingId)) {
-      cursor.delete(existingId);
-    }
-  }
-
-  let totalWeight = 0;
-  const weights = new Map<string, number>();
-  for (const candidate of candidates) {
-    const w = normalizeAccountWeight(candidate.weight);
-    weights.set(candidate.id, w);
-    totalWeight += w;
-  }
-
   let best: MachineAccountEntry | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const candidate of candidates) {
-    const w = weights.get(candidate.id) ?? 1;
-    const nextCurrent = (cursor.get(candidate.id) ?? 0) + w;
-    cursor.set(candidate.id, nextCurrent);
+    const cap = remainingEffectiveCapacity(candidate, options.now, options.scope);
     const inFlight = options.inFlightByAccountId?.get(candidate.id) ?? 0;
-    const penalty = inFlight > 0 ? inFlight * (totalWeight / w) : 0;
-    const score = nextCurrent - penalty;
-    if (score > bestScore) {
+    const score = effectiveCapacityScore(cap, inFlight);
+    if (score > bestScore + CAPACITY_EPSILON) {
       bestScore = score;
       best = candidate;
+    } else if (
+      Math.abs(score - bestScore) <= CAPACITY_EPSILON &&
+      options.preferActive &&
+      options.activeAccountId !== undefined &&
+      options.activeAccountId !== null &&
+      candidate.id === options.activeAccountId
+    ) {
+      best = candidate;
     }
-  }
-
-  if (best !== null) {
-    cursor.set(best.id, (cursor.get(best.id) ?? 0) - totalWeight);
   }
   return best;
 }
@@ -121,8 +134,6 @@ export function pruneAccountRoutingCursors(
   for (const [key, cursor] of swrrCursors.entries()) {
     if (!key.startsWith(prefix)) continue;
     cursor.delete(accountId);
-    if (cursor.size === 0) {
-      swrrCursors.delete(key);
-    }
+    if (cursor.size === 0) swrrCursors.delete(key);
   }
 }

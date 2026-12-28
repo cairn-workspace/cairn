@@ -8,6 +8,7 @@ import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   ASK_USER_TOOL_INPUT_SCHEMA,
+  askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   BRAND,
   MACHINE_API_ROUTES,
@@ -253,6 +254,10 @@ export function createOarHostTools(
       inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
+        const attachmentIds =
+          args.attachmentIds === undefined
+            ? undefined
+            : askUserAttachmentIdsSchema.parse(args.attachmentIds);
         const result = await transport.post<{
           answer?: string;
           cancelled?: boolean;
@@ -262,6 +267,7 @@ export function createOarHostTools(
           ...sessionBinding(),
           requestId: requestIdOf(args),
           questions,
+          ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
         });
         if (result.parked === true) {
           return result.reason ?? OAR_WORKER_ASK_PARKED_REASON;

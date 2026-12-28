@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { deviceName } from "../lib/format";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
 import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
+import { sortTodosByRecencyDesc } from "../lib/recency-order";
 import {
   activeProjects,
   activeTodos,
@@ -119,7 +120,7 @@ const mentionRows = (searching: boolean): Row[] => [
       ...mentions({ kind: "machine", id: machine.id, label: deviceName(machine) }),
     }),
   ),
-  ...activeTodos().flatMap((todo): Row[] =>
+  ...sortTodosByRecencyDesc(activeTodos()).flatMap((todo): Row[] =>
     todo.seqNum
       ? [
           {
