@@ -29,17 +29,11 @@ test("zh-CN changelog sheet shows compact loading state and transitions directly
     height: 820,
     storage: {
       [STORAGE_KEYS.ONBOARDING_DONE]: "1",
-      [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+      [STORAGE_KEYS.APP_VERSION]: "0.0.9",
       [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
-        version: "0.2.0",
+        version: "0.1.0",
         notes: EN_NOTES,
       }),
-    },
-    modules: {
-      os: { homedir: () => "/nobody" },
-      "nsh/updater": {
-        shellInfo: () => ({ version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: true }),
-      },
     },
     network: {
       "GET *api/bootstrap": {
@@ -67,7 +61,7 @@ test("zh-CN changelog sheet shows compact loading state and transitions directly
         status: 200,
         delay: 2500,
         body: {
-          version: "0.2.0",
+          version: "0.1.0",
           notes: EN_NOTES,
           notesZh: ZH_NOTES,
         },
