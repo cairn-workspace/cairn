@@ -1,4 +1,3 @@
-import { Clipboard } from "nsh";
 import { expect, type OpenOptions, test } from "nsh/test";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
@@ -30,7 +29,12 @@ const start = (questions: unknown[]) => {
     },
     "GET *conversations/chief-1/messages*": () => ({
       status: 200,
-      body: { messages: [{ id: "ask-1", role: "assistant", content: JSON.stringify(card()), createdAt: 1 }] },
+      body: {
+        messages: [
+          { id: "a0", role: "assistant", content: "release-checklist-v2", createdAt: 0 },
+          { id: "ask-1", role: "assistant", content: JSON.stringify(card()), createdAt: 1 },
+        ],
+      },
     }),
     "POST *questions/ask-1/answer": (request) => {
       settled = { status: "answered", answers: JSON.parse(String(request.body)).answers };
@@ -73,9 +77,10 @@ test("unfocused QuestionPanel supports 1-9 selection, Enter submit, truthful opt
   expect(answers(app)[0].answers[0].choices).toEqual(["测试版"]);
 
   await app.waitUntil(() => !app.shows("question-panel"));
-  await Clipboard.writeText("pasted-from-clipboard");
+  await app.keyboard.press("mod+shift+c");
+  await app.waitUntil(() => app.clipboard() === "release-checklist-v2");
   await app.keyboard.press("mod+v");
-  await app.waitUntil(() => app.value("composer-input").includes("pasted-from-clipboard"));
+  await app.waitUntil(() => app.value("composer-input").includes("release-checklist-v2"));
   await app.screenshot("dist/nsh-screenshots/04-unfocused-cmd-v-paste.png").catch(() => {});
 
   const app2 = await start([CHANNEL]);
