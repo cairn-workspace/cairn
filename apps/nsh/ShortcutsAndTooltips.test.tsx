@@ -16,7 +16,11 @@ const BASE_BOOTSTRAP = {
   githubLogin: "octocat",
   user: { id: "u1", name: "Alex Chen", displayName: "Alex Chen", locale: "zh" },
   projects: [{ id: "p1", name: "cairn", baseBranch: "main" }],
-  todos: [],
+  todos: [
+    { id: "t1", projectId: "p1", title: "Audit desktop keyboard shortcuts", status: "running", updatedAt: 1735000000000 },
+    { id: "t2", projectId: "p1", title: "Unify NativeTooltip and KeyCaps hover style", status: "waiting", updatedAt: 1735000001000 },
+    { id: "t3", projectId: "p1", title: "Verify avatar menu shortcuts sheet entry", status: "idle", updatedAt: 1735000002000 },
+  ],
   machines: [{ id: "m1", name: "MacBook Pro", kind: "local", online: true }],
   chiefThreads: [{ id: "coord-1", projectId: null, title: "Coordinator" }],
   coordinatorChief: { threadId: "coord-1", chief: {} },
@@ -122,7 +126,6 @@ test("desktop shortcuts toggle right panel expand and runners popover", async ()
   await app.keyboard.press("mod+shift+e");
   await app.waitFor("place-popover-window");
   await pause(300);
-  await snap(app, "dist/nsh-screenshots/runners-popover-shortcut.png");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("place-popover-window"));
 });
