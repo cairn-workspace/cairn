@@ -747,7 +747,7 @@ test("a running thought names what it is about and settles into its time", async
       rec("oar-1", 2, "thinking", { text: "**Checking the sign-in flow**\n\nThe token" }),
     ),
     [LIVE]: sse([
-      { delay: 400, body: frame(rec("oar-1", 5, "assistant", { text: "查到了" })) },
+      { delay: 1200, body: frame(rec("oar-1", 5, "assistant", { text: "查到了" })) },
       { delay: 50, body: frame(rec("oar-1", 6, "lifecycle", { event: "turn_ended" })) },
     ]),
   });

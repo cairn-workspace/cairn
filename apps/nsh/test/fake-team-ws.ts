@@ -10,38 +10,54 @@ function findOarRoute(routes: Record<string, Route>, sessionId: string): Route |
   return routes["GET *api/oar/sessions/*/events*"];
 }
 
-function extractRecordsFrames(body: string, fallbackSessionId: string): string[] {
-  const out: string[] = [];
+function extractRecordsFrames(
+  body: string,
+  fallbackSessionId: string,
+): { frame: string; sessionId: string; maxSeq: number }[] {
+  const out: { frame: string; sessionId: string; maxSeq: number }[] = [];
   for (const line of body.split("\n")) {
     if (!line.startsWith("data:")) continue;
     try {
-      const parsed = JSON.parse(line.slice(5).trim()) as { type?: string; sessionId?: string; records?: unknown[] };
+      const parsed = JSON.parse(line.slice(5).trim()) as {
+        type?: string;
+        sessionId?: string;
+        records?: { globalSeq?: number }[];
+      };
       if (parsed.type === "records" && Array.isArray(parsed.records)) {
-        out.push(
-          JSON.stringify({
-            type: "oar.records",
-            sessionId: parsed.sessionId ?? fallbackSessionId,
-            records: parsed.records,
-          }),
-        );
+        const sid = parsed.sessionId ?? fallbackSessionId;
+        let maxSeq = 0;
+        for (const rec of parsed.records) {
+          if (typeof rec?.globalSeq === "number" && rec.globalSeq > maxSeq) maxSeq = rec.globalSeq;
+        }
+        out.push({
+          sessionId: sid,
+          maxSeq,
+          frame: JSON.stringify({ type: "oar.records", sessionId: sid, records: parsed.records }),
+        });
       }
     } catch {}
   }
   return out;
 }
 
+interface ScheduledTask {
+  timer: ReturnType<typeof setTimeout>;
+  at: number;
+}
 interface FakeConn {
   closed: boolean;
   queue: (string | null)[];
-  waiter: ((value: string | null) => void) | null;
-  timers: ReturnType<typeof setTimeout>[];
+  scheduled: ScheduledTask[];
   push: (frame: string | null) => void;
+  schedule: (delayMs: number, fn: () => void) => void;
+  nextDelayMs: () => number | null;
   close: () => void;
 }
 
 export function createFakeTeamWs(routes: Record<string, Route>) {
   let connections = 0;
   const conns = new Map<string, FakeConn>();
+  const maxDeliveredSeq = new Map<string, number>();
   let lastSub: { sessionId: string; afterSeq: number; viewKind: string } | null = null;
   let prefetchedRes: { sessionId: string; res: StubResponse } | null = null;
 
@@ -60,22 +76,33 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
     const conn: FakeConn = {
       closed: false,
       queue: [JSON.stringify({ type: "hello", connectionId: ticket })],
-      waiter: null,
-      timers: [],
+      scheduled: [],
       push(frame) {
-        if (conn.waiter) {
-          const resolve = conn.waiter;
-          conn.waiter = null;
-          resolve(frame);
-        } else {
-          conn.queue.push(frame);
+        conn.queue.push(frame);
+      },
+      schedule(delayMs, fn) {
+        const at = Date.now() + delayMs;
+        const entry: ScheduledTask = { timer: 0 as unknown as ReturnType<typeof setTimeout>, at };
+        entry.timer = setTimeout(() => {
+          const idx = conn.scheduled.indexOf(entry);
+          if (idx >= 0) conn.scheduled.splice(idx, 1);
+          if (!conn.closed) fn();
+        }, delayMs);
+        conn.scheduled.push(entry);
+      },
+      nextDelayMs() {
+        if (conn.scheduled.length === 0) return null;
+        let minAt = conn.scheduled[0]!.at;
+        for (let i = 1; i < conn.scheduled.length; i += 1) {
+          if (conn.scheduled[i]!.at < minAt) minAt = conn.scheduled[i]!.at;
         }
+        return Math.max(5, minAt - Date.now());
       },
       close() {
         if (conn.closed) return;
         conn.closed = true;
-        for (const timer of conn.timers) clearTimeout(timer);
-        conn.timers.length = 0;
+        for (const task of conn.scheduled) clearTimeout(task.timer);
+        conn.scheduled.length = 0;
         conn.push(null);
       },
     };
@@ -88,7 +115,8 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
     network: {
       "POST *api/auth/stream-ticket": async (): Promise<StubResponse> => {
         if (lastSub) {
-          const probe = await evalRoute(lastSub.sessionId, lastSub.afterSeq, lastSub.viewKind);
+          const effectiveAfterSeq = Math.max(lastSub.afterSeq, maxDeliveredSeq.get(lastSub.sessionId) ?? 0);
+          const probe = await evalRoute(lastSub.sessionId, effectiveAfterSeq, lastSub.viewKind);
           if (probe) {
             const status = probe.status ?? 200;
             if (status >= 500 || status === 0) {
@@ -110,7 +138,8 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
           return { status: 200, body: frame === null ? { closed: true } : { frame } };
         }
         if (conn.closed) return { status: 200, body: { closed: true } };
-        return { status: 200, body: { empty: true } };
+        const nextDelayMs = conn.nextDelayMs();
+        return { status: 200, body: nextDelayMs === null ? { empty: true } : { empty: true, nextDelayMs } };
       },
       "POST *api/teams/test-ws-stream*": async (req: StubRequest): Promise<StubResponse> => {
         const conn = conns.get(ticketOf(req));
@@ -157,17 +186,21 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
         for (const part of parts) {
           totalDelay += part.delay ?? 0;
           const body = typeof part.body === "string" ? part.body : "";
-          const timer = setTimeout(() => {
-            if (conn.closed) return;
-            for (const frame of extractRecordsFrames(body, sessionId)) conn.push(frame);
-          }, totalDelay);
-          conn.timers.push(timer);
+          const deliver = () => {
+            for (const item of extractRecordsFrames(body, sessionId)) {
+              if (item.maxSeq > (maxDeliveredSeq.get(item.sessionId) ?? 0)) {
+                maxDeliveredSeq.set(item.sessionId, item.maxSeq);
+              }
+              conn.push(item.frame);
+            }
+          };
+          if (totalDelay <= 0) deliver();
+          else conn.schedule(totalDelay, deliver);
         }
         if (res.open === false) {
-          const timer = setTimeout(() => {
+          conn.schedule(totalDelay + 20, () => {
             conn.close();
-          }, totalDelay + 20);
-          conn.timers.push(timer);
+          });
         }
         return { status: 200, body: { ok: true } };
       },

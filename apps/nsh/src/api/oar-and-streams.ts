@@ -297,16 +297,48 @@ export function connectTeamStream(
       const conn: WebSocketConnection = ticketReply.testStreamPath
         ? (() => {
             let localClosed = false;
+            let wakeRead: (() => void) | null = null;
+            let pendingNudge = false;
+            const nudgeRead = () => {
+              const fn = wakeRead;
+              if (fn) {
+                wakeRead = null;
+                fn();
+              } else {
+                pendingNudge = true;
+              }
+            };
             return {
               read: async () => {
                 while (!localClosed && !closed) {
-                  const res = await cairnFetch<{ frame?: string | null; closed?: boolean; empty?: boolean }>(
+                  pendingNudge = false;
+                  const res = await cairnFetch<{
+                    frame?: string | null;
+                    closed?: boolean;
+                    empty?: boolean;
+                    nextDelayMs?: number;
+                  }>(
                     host,
                     `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`,
                   );
                   if (res.closed) return null;
                   if (res.empty) {
-                    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+                    if (pendingNudge) continue;
+                    await new Promise<void>((resolve) => {
+                      let timer: ReturnType<typeof setTimeout> | null = null;
+                      const done = () => {
+                        if (timer !== null) {
+                          clearTimeout(timer);
+                          timer = null;
+                        }
+                        if (wakeRead === done) wakeRead = null;
+                        resolve();
+                      };
+                      wakeRead = done;
+                      if (typeof res.nextDelayMs === "number") {
+                        timer = setTimeout(done, Math.max(5, res.nextDelayMs));
+                      }
+                    });
                     continue;
                   }
                   return res.frame ?? null;
@@ -318,9 +350,11 @@ export function connectTeamStream(
                   method: "POST",
                   body: { frame },
                 });
+                nudgeRead();
               },
               close: async () => {
                 localClosed = true;
+                nudgeRead();
                 await cairnFetch(host, `${ticketReply.testStreamPath}?ticket=${encodeURIComponent(ticket)}`, {
                   method: "DELETE",
                 }).catch(() => {});
