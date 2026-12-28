@@ -3,96 +3,96 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   isCompletedSidebarTodo,
-  partitionSidebarTodos,
-  resolveCompletedExpanded,
+  planSidebarTaskTree,
+  resolveUpNextExpanded,
+  SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD,
 } from '../src/sidebar-task-tree.js';
 
 describe('sidebar-task-tree', () => {
-  it('classifies done and resolved tasks as completed and keeps active tasks visible', () => {
+  it('classifies done, resolved, merged, closed, and archived tasks as excluded from sidebar', () => {
     expect(isCompletedSidebarTodo({ section: 'resolved', phase: 'done' })).toBe(true);
     expect(isCompletedSidebarTodo({ section: 'done', phase: 'done' })).toBe(true);
+    expect(isCompletedSidebarTodo({ section: 'archived', phase: 'closed' })).toBe(true);
+    expect(isCompletedSidebarTodo({ section: 'closed', phase: 'closed' })).toBe(true);
+    expect(isCompletedSidebarTodo({ section: 'merged', phase: 'merged' })).toBe(true);
     expect(isCompletedSidebarTodo({ section: '', phase: 'completed' })).toBe(true);
     expect(isCompletedSidebarTodo({ section: '', phase: 'merged' })).toBe(true);
-    expect(isCompletedSidebarTodo({ section: 'working', phase: 'building' })).toBe(false);
+    expect(isCompletedSidebarTodo({ section: '', phase: 'closed' })).toBe(true);
+    expect(isCompletedSidebarTodo({ section: '', phase: 'archived' })).toBe(true);
+    expect(
+      isCompletedSidebarTodo({ section: 'working', phase: 'building', archivedAt: 1700000000 }),
+    ).toBe(true);
+    expect(
+      isCompletedSidebarTodo({
+        section: 'working',
+        phase: 'building',
+        archivedAt: '2026-12-28T00:00:00Z',
+      }),
+    ).toBe(true);
+    expect(
+      isCompletedSidebarTodo({ section: 'working', phase: 'building', archivedAt: null }),
+    ).toBe(false);
     expect(isCompletedSidebarTodo({ section: 'needs_input', phase: 'waiting' })).toBe(false);
     expect(isCompletedSidebarTodo({ section: 'failed', phase: 'error' })).toBe(false);
     expect(isCompletedSidebarTodo({ section: 'up_next', phase: 'queued' })).toBe(false);
   });
 
-  it('partitions active and completed tasks preserving recency order', () => {
+  it('removes completed/archived tasks and orders active groups failed -> needs_input -> working -> up_next', () => {
     const todos = [
+      { id: 'u1', section: 'up_next', phase: 'queued' },
       { id: 'w1', section: 'working', phase: 'building' },
       { id: 'd1', section: 'resolved', phase: 'done' },
       { id: 'n1', section: 'needs_input', phase: 'waiting' },
-      { id: 'd2', section: 'done', phase: 'done' },
+      { id: 'f1', section: 'failed', phase: 'error' },
+      { id: 'a1', section: 'working', phase: 'building', archivedAt: 1700000001 },
+      { id: 'm1', section: '', phase: 'merged' },
+      { id: 'c1', section: '', phase: 'closed' },
+      { id: 'w2', section: 'working', phase: 'building' },
+      { id: 'u2', section: 'up_next', phase: 'queued' },
     ];
-    const parts = partitionSidebarTodos(todos);
-    expect(parts.active.map((t) => t.id)).toEqual(['w1', 'n1']);
-    expect(parts.completed.map((t) => t.id)).toEqual(['d1', 'd2']);
+    const plan = planSidebarTaskTree(todos);
+    expect(plan.primary.map((t) => t.id)).toEqual(['f1', 'n1', 'w1', 'w2']);
+    expect(plan.upNext.map((t) => t.id)).toEqual(['u1', 'u2']);
+    expect(plan.foldUpNextByDefault).toBe(false);
   });
 
-  it('collapses completed group by default and hides when zero completed tasks exist', () => {
+  it('folds up_next only when count exceeds threshold (3)', () => {
+    expect(SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD).toBe(3);
+    const three = [1, 2, 3].map((n) => ({ id: `u${n}`, section: 'up_next', phase: 'queued' }));
+    expect(planSidebarTaskTree(three).foldUpNextByDefault).toBe(false);
+
+    const four = [1, 2, 3, 4].map((n) => ({ id: `u${n}`, section: 'up_next', phase: 'queued' }));
+    expect(planSidebarTaskTree(four).foldUpNextByDefault).toBe(true);
+  });
+
+  it('auto-expands folded up_next when selected task is in up_next and respects manual toggle', () => {
+    const upNextIds = ['u1', 'u2', 'u3', 'u4'];
+    expect(resolveUpNextExpanded({ upNextIds, activeTodoId: 'w1', manual: null })).toBe(false);
+    expect(resolveUpNextExpanded({ upNextIds, activeTodoId: 'u2', manual: null })).toBe(true);
     expect(
-      resolveCompletedExpanded({
-        completedIds: ['d1', 'd2'],
-        activeTodoId: 'w1',
-        manual: null,
+      resolveUpNextExpanded({
+        upNextIds,
+        activeTodoId: 'u2',
+        manual: { activeId: 'u2', expanded: false },
       }),
     ).toBe(false);
     expect(
-      resolveCompletedExpanded({
-        completedIds: [],
-        activeTodoId: 'd1',
-        manual: { activeId: 'd1', expanded: true },
-      }),
-    ).toBe(false);
-  });
-
-  it('auto-expands when the selected task is completed and respects manual toggles', () => {
-    expect(
-      resolveCompletedExpanded({
-        completedIds: ['d1', 'd2'],
-        activeTodoId: 'd1',
-        manual: null,
+      resolveUpNextExpanded({
+        upNextIds,
+        activeTodoId: 'u3',
+        manual: { activeId: 'u2', expanded: false },
       }),
     ).toBe(true);
     expect(
-      resolveCompletedExpanded({
-        completedIds: ['d1', 'd2'],
-        activeTodoId: 'd1',
-        manual: { activeId: 'd1', expanded: false },
-      }),
-    ).toBe(false);
-    expect(
-      resolveCompletedExpanded({
-        completedIds: ['d1', 'd2'],
-        activeTodoId: 'd2',
-        manual: { activeId: 'd1', expanded: false },
-      }),
-    ).toBe(true);
-    expect(
-      resolveCompletedExpanded({
-        completedIds: ['d1', 'd2'],
+      resolveUpNextExpanded({
+        upNextIds,
         activeTodoId: 'w1',
         manual: { activeId: 'w1', expanded: true },
       }),
     ).toBe(true);
-  });
-
-  it('updates completed count immediately when a completed task is archived', () => {
-    const before = [
-      { id: 'w1', section: 'working', phase: 'building', archivedAt: null as string | null },
-      { id: 'd1', section: 'resolved', phase: 'done', archivedAt: null as string | null },
-      { id: 'd2', section: 'resolved', phase: 'done', archivedAt: null as string | null },
-    ];
-    const activeBefore = before.filter((t) => !t.archivedAt);
-    expect(partitionSidebarTodos(activeBefore).completed).toHaveLength(2);
-
-    const after = before.map((t) =>
-      t.id === 'd1' ? { ...t, archivedAt: '2026-12-28T08:00:00Z' } : t,
-    );
-    const activeAfter = after.filter((t) => !t.archivedAt);
-    expect(partitionSidebarTodos(activeAfter).completed.map((t) => t.id)).toEqual(['d2']);
+    expect(
+      resolveUpNextExpanded({ upNextIds: ['u1', 'u2', 'u3'], activeTodoId: 'w1', manual: null }),
+    ).toBe(true);
   });
 
   it('shares one SidebarTaskTree component across Sidebar, SidebarProjectsSection, and PhoneDrawer', () => {

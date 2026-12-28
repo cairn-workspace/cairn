@@ -38,7 +38,7 @@ import {
   visibleReply,
 } from "../lib/work-trace";
 import {
-  activeTodos,
+  allTodos,
   answerTaskApproval,
   bootstrapData,
   ensureTodoDetail,
@@ -100,7 +100,7 @@ import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
-  const todo = () => activeTodos().find((t) => t.id === props.todoId);
+  const todo = () => allTodos().find((t) => t.id === props.todoId);
   effect(() => {
     void ensureTodoDetail(props.todoId);
   });
