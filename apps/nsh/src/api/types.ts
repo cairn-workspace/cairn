@@ -283,6 +283,8 @@ export interface CairnModelChoice {
   source?: string;
   thinkingLevel?: string | null;
   serviceTier?: string | null;
+  roleNote?: string | null;
+  tags?: string[];
 }
 
 export interface CairnModelSourceModel {
