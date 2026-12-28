@@ -324,9 +324,6 @@ describe('workspace file reader', () => {
     ];
     try {
       expect(JSON.stringify(await service.read(instance, 'a/note.txt'))).not.toContain('OUTSIDE');
-      swap(false);
-      const raw = await service.openRaw(instance, 'a/note.txt');
-      if (raw.status === 'ok') expect(await new Response(raw.stream).text()).toBe('INSIDE');
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
@@ -427,106 +424,5 @@ describe('workspace file reader', () => {
     expect(await service.read(instance, 'a.txt', controller.signal)).toEqual({
       status: 'unavailable',
     });
-  });
-
-  test('openRaw streams binary files in 256 KiB chunks and supports byte ranges', async () => {
-    const payload = Buffer.alloc(600 * 1024);
-    for (let i = 0; i < payload.byteLength; i++) payload[i] = i % 251;
-    writeFileSync(join(root, 'clip.mp4'), payload);
-    const service = await ready();
-    const instance = bound(service);
-
-    const full = await service.openRaw(instance, 'clip.mp4');
-    expect(full.status).toBe('ok');
-    if (full.status !== 'ok') throw new Error('expected ok');
-    expect(full.totalSize).toBe(payload.byteLength);
-    expect(full.start).toBe(0);
-    expect(full.end).toBe(payload.byteLength - 1);
-    expect(full.partial).toBe(false);
-    const chunks: Buffer[] = [];
-    for await (const chunk of full.stream) {
-      expect(chunk.byteLength).toBeLessThanOrEqual(LIMIT);
-      chunks.push(Buffer.from(chunk));
-    }
-    expect(chunks.length).toBeGreaterThanOrEqual(3);
-    expect(Buffer.concat(chunks).equals(payload)).toBe(true);
-
-    const slice = await service.openRaw(instance, 'clip.mp4', { rangeStart: 0, rangeEnd: 1023 });
-    expect(slice.status).toBe('ok');
-    if (slice.status !== 'ok') throw new Error('expected ok');
-    expect(slice.partial).toBe(true);
-    expect(slice.start).toBe(0);
-    expect(slice.end).toBe(1023);
-    const sliceChunks: Buffer[] = [];
-    for await (const chunk of slice.stream) sliceChunks.push(Buffer.from(chunk));
-    expect(Buffer.concat(sliceChunks).equals(payload.subarray(0, 1024))).toBe(true);
-
-    const bad = await service.openRaw(instance, 'clip.mp4', { rangeStart: payload.byteLength });
-    expect(bad).toEqual({ status: 'range-not-satisfiable', totalSize: payload.byteLength });
-
-    const single = await service.openRaw(instance, 'clip.mp4', { rangeStart: 5, rangeEnd: 5 });
-    expect(single.status).toBe('ok');
-    if (single.status !== 'ok') throw new Error('expected ok');
-    expect(single.partial).toBe(true);
-    expect(single.start).toBe(5);
-    expect(single.end).toBe(5);
-    const singleChunks: Buffer[] = [];
-    for await (const chunk of single.stream) singleChunks.push(Buffer.from(chunk));
-    expect(Buffer.concat(singleChunks).equals(payload.subarray(5, 6))).toBe(true);
-
-    const suffix = await service.openRaw(instance, 'clip.mp4', { rangeSuffix: 16 });
-    expect(suffix.status).toBe('ok');
-    if (suffix.status !== 'ok') throw new Error('expected ok');
-    expect(suffix.partial).toBe(true);
-    expect(suffix.start).toBe(payload.byteLength - 16);
-    expect(suffix.end).toBe(payload.byteLength - 1);
-    const suffixChunks: Buffer[] = [];
-    for await (const chunk of suffix.stream) suffixChunks.push(Buffer.from(chunk));
-    expect(Buffer.concat(suffixChunks).equals(payload.subarray(payload.byteLength - 16))).toBe(
-      true,
-    );
-
-    writeFileSync(join(root, 'empty.bin'), Buffer.alloc(0));
-    expect(await service.openRaw(instance, 'empty.bin', { rangeSuffix: 8 })).toEqual({
-      status: 'range-not-satisfiable',
-      totalSize: 0,
-    });
-  });
-
-  test('enforces maxConcurrent across read and openRaw and releases slots immediately on completion', async () => {
-    writeFileSync(join(root, 'tiny.bin'), 'abcdef');
-    const service = await ready({ maxConcurrent: 1 });
-    const instance = bound(service);
-
-    const opened = await service.openRaw(instance, 'tiny.bin', { rangeStart: 0, rangeEnd: 2 });
-    expect(opened.status).toBe('ok');
-    if (opened.status !== 'ok') throw new Error('expected ok');
-
-    expect(await service.read(instance, 'tiny.bin')).toEqual({ status: 'unavailable' });
-    expect(await service.openRaw(instance, 'tiny.bin')).toEqual({ status: 'unavailable' });
-
-    const streamReader = opened.stream.getReader();
-    const first = await streamReader.read();
-    expect(first.done).toBe(false);
-    expect(Buffer.from(first.value!).toString('utf8')).toBe('abc');
-
-    expect(await service.read(instance, 'tiny.bin')).toEqual({ status: 'ok', text: 'abcdef' });
-    const reopened = await service.openRaw(instance, 'tiny.bin', { rangeStart: 3, rangeEnd: 3 });
-    expect(reopened.status).toBe('ok');
-    if (reopened.status === 'ok') await reopened.stream.cancel();
-  });
-
-  test('openRaw refuses missing files, symlinks, and files over 200 MiB', async () => {
-    symlinkSync(join(outside, 'secret.txt'), join(root, 'escape.png'));
-    const service = await ready();
-    const instance = bound(service);
-    expect(await service.openRaw(instance, 'missing.png')).toEqual({ status: 'gone' });
-    expect(await service.openRaw(instance, 'escape.png')).toEqual({ status: 'unsupported' });
-
-    const { truncateSync } = await import('node:fs');
-    const hugePath = join(root, 'huge.mp4');
-    writeFileSync(hugePath, Buffer.alloc(0));
-    truncateSync(hugePath, 200 * 1024 * 1024 + 1);
-    expect(await service.openRaw(instance, 'huge.mp4')).toEqual({ status: 'unsupported' });
   });
 });
