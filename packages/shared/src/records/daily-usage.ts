@@ -30,6 +30,8 @@ export type OutsideUsageRow = z.infer<typeof outsideUsageRowSchema>;
 
 export const machineOutsideUsageBodySchema = z.object({
   rows: z.array(outsideUsageRowSchema).max(50_000),
+  /** Epoch ms when the daemon produced the report; newer reports replace stored days. */
+  reportedAt: z.number().int().nonnegative().optional(),
 });
 export type MachineOutsideUsageBody = z.infer<typeof machineOutsideUsageBodySchema>;
 

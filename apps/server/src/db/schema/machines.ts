@@ -89,6 +89,7 @@ export const outsideUsage = sqliteTable(
     output: integer('output').notNull(),
     cacheRead: integer('cacheRead').notNull(),
     cacheWrite: integer('cacheWrite').notNull(),
+    reportedAt: integer('reportedAt').notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.machineId, t.tool, t.provider, t.date, t.model, t.project] }),

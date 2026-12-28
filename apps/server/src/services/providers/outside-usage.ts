@@ -15,6 +15,7 @@ export function storeOutsideUsage(
   db: Db,
   machineId: string,
   rows: readonly OutsideUsageRow[],
+  reportedAt = 0,
 ): void {
   const reported = new Map<string, OutsideUsageRow[]>();
   for (const row of rows) {
@@ -34,11 +35,18 @@ export function storeOutsideUsage(
       const total = (
         list: readonly Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>[],
       ) => list.reduce((sum, row) => sum + rowTokens(row), 0);
-      if (total(group) < total(stored)) continue;
+      const storedReportedAt = stored.reduce((max, row) => Math.max(max, row.reportedAt), 0);
+      // A newer timestamped report replaces the day even when it counts fewer
+      // tokens (corrected logs, pruned history). Older reports (offline
+      // backfill arriving late) never overwrite newer data; untimestamped
+      // legacy reports keep the non-shrinking rule until a timestamped report lands.
+      const newer = reportedAt > storedReportedAt;
+      const sameBatchLarger = reportedAt === storedReportedAt && total(group) >= total(stored);
+      if (!newer && !sameBatchLarger) continue;
       tx.delete(outsideUsage).where(sameDay).run();
       for (const row of group) {
         tx.insert(outsideUsage)
-          .values({ machineId, ...row, provider: outsideRowProvider(row) })
+          .values({ machineId, ...row, provider: outsideRowProvider(row), reportedAt })
           .onConflictDoNothing()
           .run();
       }

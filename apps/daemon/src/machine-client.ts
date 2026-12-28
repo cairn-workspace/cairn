@@ -392,7 +392,7 @@ export class MachineClient implements MachineApi {
 
   async outsideUsage(rows: OutsideUsageRow[], signal?: AbortSignal): Promise<void> {
     await this.request('POST', MACHINE_API_ROUTES.outsideUsage, {
-      body: { rows },
+      body: { rows, reportedAt: Date.now() },
       ...(signal ? { signal } : {}),
       parse: () => undefined,
     });

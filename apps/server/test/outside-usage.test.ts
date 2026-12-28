@@ -61,13 +61,30 @@ test('usage two machines had outside Cairn joins the day, split by machine, mode
   ]);
 });
 
-test('a later report replaces the day, but one that lost pruned logs does not shrink it', () => {
+test('a newer report corrects a day downward or after offline backfill, and an older report cannot overwrite it', () => {
+  const id = insertMachine(s, { name: 'tw-dev' });
+  storeOutsideUsage(s.db, id, [row(), row({ project: 'site' })], NOW);
+  storeOutsideUsage(s.db, id, [row({ output: 105 }), row({ project: 'site' })], NOW + 1_000);
+  expect(read().days[0]?.outside).toBe(300);
+  // Corrected downward on a fresh rescan.
+  storeOutsideUsage(s.db, id, [row({ output: 40 })], NOW + 2_000);
+  expect(read().days[0]?.outside).toBe(135);
+  // An offline machine returning with an older snapshot cannot raise it back.
+  storeOutsideUsage(s.db, id, [row(), row({ project: 'site' })], NOW + 1_000);
+  expect(read().days[0]?.outside).toBe(135);
+});
+
+test('reports without a reportedAt timestamp keep the non-shrinking guard against legacy callers', () => {
   const id = insertMachine(s, { name: 'tw-dev' });
   storeOutsideUsage(s.db, id, [row(), row({ project: 'site' })]);
   storeOutsideUsage(s.db, id, [row({ output: 105 }), row({ project: 'site' })]);
   expect(read().days[0]?.outside).toBe(300);
   storeOutsideUsage(s.db, id, [row({ output: 105 })]);
   expect(read().days[0]?.outside).toBe(300);
+  // A legacy report without timestamp also cannot overwrite a timestamped report.
+  storeOutsideUsage(s.db, id, [row()], NOW);
+  storeOutsideUsage(s.db, id, [row(), row({ project: 'site' })]);
+  expect(read().days[0]?.outside).toBe(100);
 });
 
 test('the runner route stores its own machine rows, and another team does not see them', async () => {
@@ -84,8 +101,12 @@ test('the runner route stores its own machine rows, and another team does not se
       body: JSON.stringify(body),
     });
   expect((await send({ rows: [row({ date: 'yesterday' })] })).status).toBe(400);
-  expect((await send({ rows: [row()] })).status).toBe(200);
+  expect((await send({ rows: [row()], reportedAt: NOW })).status).toBe(200);
   expect(read().days[0]?.machines).toEqual({ [id]: 100 });
+  expect((await send({ rows: [row({ input: 1 })], reportedAt: NOW + 10_000 })).status).toBe(200);
+  expect(read().days[0]?.outside).toBe(91);
+  expect((await send({ rows: [row({ input: 500 })], reportedAt: NOW - 10_000 })).status).toBe(200);
+  expect(read().days[0]?.outside).toBe(91);
   expect(dailyUsage(s.db, 'other-team', { days: 30, tz: 'UTC', now: NOW }).days).toEqual([]);
   expect(s.db.select().from(machine).all()).toHaveLength(1);
 });
