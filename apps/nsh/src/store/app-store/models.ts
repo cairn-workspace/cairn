@@ -12,7 +12,7 @@ import {
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
 import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
-import { toggleFavoriteModelList } from "../../lib/model-settings";
+import { toggleFavoriteModelList, updateFavoriteModelMeta } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
@@ -74,10 +74,69 @@ export function catalogLabel(provider: string, id: string) {
 
 let favoriteSaves: Promise<unknown> = Promise.resolve();
 
+export type FavoriteRoleSaveResult =
+  | { ok: true }
+  | { ok: false; conflict: boolean; message: string };
+
 export function toggleFavoriteModel(provider: string, modelId: string, thinkingLevel: string | null = null): Promise<boolean> {
   const saved = favoriteSaves.then(() => saveFavoriteToggle(provider, modelId, thinkingLevel));
   favoriteSaves = saved;
   return saved;
+}
+
+export function updateFavoriteModelRole(
+  provider: string,
+  modelId: string,
+  patch: { roleNote: string | null; tags: readonly string[] },
+): Promise<FavoriteRoleSaveResult> {
+  const saved = favoriteSaves.then(() => saveFavoriteRole(provider, modelId, patch));
+  favoriteSaves = saved;
+  return saved;
+}
+
+async function saveFavoriteRole(
+  provider: string,
+  modelId: string,
+  patch: { roleNote: string | null; tags: readonly string[] },
+): Promise<FavoriteRoleSaveResult> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    const message = t("storeModels.connectFirst");
+    showToast(message);
+    return { ok: false, conflict: false, message };
+  }
+  const previous = data.topModels ?? null;
+  const previousUpdatedAt = previous?.updatedAt ?? null;
+  const nextModels = updateFavoriteModelMeta(previous?.models, { provider, modelId }, patch);
+  bootstrapData.update((cur) =>
+    cur
+      ? {
+          ...cur,
+          topModels: {
+            models: nextModels,
+            updatedAt: previousUpdatedAt,
+          },
+        }
+      : cur,
+  );
+  try {
+    const saved = await putTopModels(host, teamId, nextModels, previousUpdatedAt);
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
+    }
+    return { ok: true };
+  } catch (err) {
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
+    }
+    const moved = isConflict(err);
+    if (moved) await sessionBridge.refreshBootstrapQuiet();
+    const message = moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved");
+    showToast(message);
+    return { ok: false, conflict: moved, message };
+  }
 }
 
 async function saveFavoriteToggle(provider: string, modelId: string, thinkingLevel: string | null): Promise<boolean> {

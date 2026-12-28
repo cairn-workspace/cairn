@@ -216,6 +216,7 @@ export {
   reorderProviders,
   catalogLabel,
   toggleFavoriteModel,
+  updateFavoriteModelRole,
   resetProjectModelOverride,
   saveCoordinator,
   modelCatalog,
