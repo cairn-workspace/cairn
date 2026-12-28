@@ -6,7 +6,7 @@ import { open } from "./test/open-app";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const EN_NOTES = [
-  "## What's New",
+  "# Cairn Stable 0.1.9410",
   "### New",
   "- Bilingual changelog generated automatically (#7902)",
   "### Fixed",
@@ -14,37 +14,20 @@ const EN_NOTES = [
 ].join("\n");
 
 const ZH_NOTES = [
-  "## What's New",
+  "# Cairn Stable 0.1.9410",
   "### New",
   "- 新增自动生成的双语更新日志（#7902）",
   "### Fixed",
   "- 修复中文环境下打开更新日志时短暂闪现英文说明的问题（#7902）",
 ].join("\n");
 
-test("zh-CN changelog sheet shows compact loading state and transitions directly to Chinese notes without flashing English", async () => {
+test("zh-CN ChangelogWindow shows loading state while notesZh hydrates and transitions directly to Chinese notes without flashing English", async () => {
   setLocale("zh-CN");
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: {
-      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
-      [STORAGE_KEYS.APP_VERSION]: "0.1.9",
-      [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
-        version: "0.2.0",
-        notes: EN_NOTES,
-      }),
-    },
-    modules: {
-      os: { homedir: () => "/nobody" },
-      "nsh/updater": {
-        shellInfo: () => ({ version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: true }),
-        checkForUpdate: async () => null,
-        downloadUpdate: async () => {},
-        installOnQuit: async () => {},
-        installAndRestart: async () => {},
-      },
-    },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -63,15 +46,29 @@ test("zh-CN changelog sheet shows compact loading state and transitions directly
         body: {
           messages: [
             { id: "m1", role: "user", content: "检查一下这次更新的中文更新日志。", createdAt: "2026-12-28T10:00:00.000Z" },
-            { id: "m2", role: "assistant", content: "已更新到 0.2.0，点击左下角查看更新即可查看中文说明。", createdAt: "2026-12-28T10:00:02.000Z" },
+            { id: "m2", role: "assistant", content: "点击左下角菜单中的更新日志即可查看中文说明。", createdAt: "2026-12-28T10:00:02.000Z" },
           ],
         },
       },
+      "GET *api.github.com/repos/cairn-workspace/cairn/releases*": {
+        status: 200,
+        body: [
+          {
+            tag_name: "nsh-stable",
+            name: "Cairn Native stable (0.1.9410)",
+            prerelease: true,
+            draft: false,
+            published_at: "2026-12-28T10:00:00Z",
+            body: EN_NOTES,
+            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable",
+          },
+        ],
+      },
       "GET *latest.json": {
         status: 200,
-        delay: 2500,
+        delay: 1800,
         body: {
-          version: "0.2.0",
+          version: "0.1.9410",
           notes: EN_NOTES,
           notesZh: ZH_NOTES,
         },
@@ -79,19 +76,22 @@ test("zh-CN changelog sheet shows compact loading state and transitions directly
     },
   });
 
-  await app.waitFor("updated-notice");
+  await app.waitFor("open-settings-btn");
   await sleep(600);
-  await app.press("updated-notice-open");
-  await app.waitFor("changelog-sheet");
-  await app.waitFor("changelog-sheet-loading");
+  await app.press("open-settings-btn");
+  await app.waitFor("account-menu-changelog");
+  await sleep(400);
+  await app.press("account-menu-changelog");
+  await app.waitFor("changelog-window");
+  await app.waitFor("changelog-window-loading");
   const loadingText = app.texts().join(" ");
   expect(loadingText).not.toContain("Bilingual changelog generated automatically");
-  await app.screenshot("dist/nsh-screenshots/7902-01-loading-no-english-flash.png").catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/7902-01-changelog-loading.png").catch(() => undefined);
 
   await app.waitUntil(() => app.texts().join(" ").includes("新增自动生成的双语更新日志"), { timeout: 6000 });
-  expect(app.shows("changelog-sheet-loading")).toBe(false);
+  expect(app.shows("changelog-window-loading")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("Bilingual changelog generated automatically");
   await sleep(1200);
-  await app.screenshot("dist/nsh-screenshots/7902-02-chinese-notes-loaded.png").catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/7902-02-changelog-zh-loaded.png").catch(() => undefined);
   await sleep(1200);
 });
