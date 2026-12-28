@@ -32,6 +32,7 @@ jobs:
       native-client: ${{ steps.classify.outputs.native-client }}
       eval-overfit: ${{ steps.classify.outputs.eval-overfit }}
       cross-os: ${{ steps.classify.outputs.cross-os }}
+      macos-cross-os: ${{ steps.classify.outputs.macos-cross-os }}
       windows-daemon: ${{ steps.classify.outputs.windows-daemon }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -119,9 +120,9 @@ jobs:
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
           printf 'tla-tlc=%s\n' "$tla_tlc" >> "$GITHUB_OUTPUT"
           printf 'native-client=%s\n' "$native_client" >> "$GITHUB_OUTPUT"
-          cross_os=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|apps/nsh/|packages/shared/|packages/oar-runtime/|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
-            cross_os=true
+          macos_cross_os=false
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|packages/shared/src/shell-env|packages/shared/test/shell-env|apps/server/src/lib/env-proxy|apps/server/test/env-proxy|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
+            macos_cross_os=true
           fi
 
           windows_daemon=false
@@ -129,8 +130,14 @@ jobs:
             windows_daemon=true
           fi
 
+          cross_os=false
+          if [ "$macos_cross_os" = true ] || [ "$windows_daemon" = true ]; then
+            cross_os=true
+          fi
+
           printf 'eval-overfit=%s\n' "$eval_overfit" >> "$GITHUB_OUTPUT"
           printf 'cross-os=%s\n' "$cross_os" >> "$GITHUB_OUTPUT"
+          printf 'macos-cross-os=%s\n' "$macos_cross_os" >> "$GITHUB_OUTPUT"
           printf 'windows-daemon=%s\n' "$windows_daemon" >> "$GITHUB_OUTPUT"
 
   verify-core:
@@ -596,7 +603,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.changes.outputs.macos-cross-os == 'true' && '["macos-latest","windows-latest"]' || '["windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
