@@ -105,6 +105,20 @@ test('the gate script itself is protected by the same label', () => {
   );
 });
 
+test('workflow files under .github/workflows/ require the approved label', () => {
+  assert.equal(
+    evaluatePromptApproval({ changedFiles: ['.github/workflows/ci.yml'], labels: [] }).ok,
+    false,
+  );
+  assert.equal(
+    evaluatePromptApproval({
+      changedFiles: ['.github/workflows/ci.yml'],
+      labels: [APPROVAL_LABEL],
+    }).ok,
+    true,
+  );
+});
+
 test('only the registry directories and the gate script are protected, matched by exact prefix', () => {
   for (const path of [
     'packages/shared/src/prompts/index.ts',
