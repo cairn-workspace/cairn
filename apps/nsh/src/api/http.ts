@@ -73,10 +73,32 @@ function timeoutError(path: string, timeoutMs: number): Error {
   return err;
 }
 
+export type LocalHostReattachHandler = (staleHost: HostConfig) => Promise<HostConfig | null>;
+
+let localHostReattachHandler: LocalHostReattachHandler | null = null;
+
+export function setLocalHostReattachHandler(handler: LocalHostReattachHandler | null): void {
+  localHostReattachHandler = handler;
+}
+
+async function tryReattachLocalHost(
+  host: HostConfig,
+  override?: LocalHostReattachHandler | null,
+): Promise<HostConfig | null> {
+  if (host.source !== "this-computer") return null;
+  const handler = override === undefined ? localHostReattachHandler : override;
+  if (!handler) return null;
+  const refreshed = await handler(host).catch(() => null);
+  if (!isReadyHostConfig(refreshed)) return null;
+  if (refreshed.url.trim().replace(/\/+$/, "") === host.url.trim().replace(/\/+$/, "")) return null;
+  return refreshed;
+}
+
 export async function cairnFetch<T>(
   host: HostConfig,
   path: string,
   init?: { method?: string; body?: unknown; headers?: Record<string, string>; timeoutMs?: number },
+  reattachOverride?: LocalHostReattachHandler | null,
 ): Promise<T> {
   if (!isReadyHostConfig(host)) {
     throw unreachableError(path);
@@ -112,6 +134,10 @@ export async function cairnFetch<T>(
   } catch {
     if (timedOut && timeoutMs !== undefined) {
       throw timeoutError(path, timeoutMs);
+    }
+    const refreshed = await tryReattachLocalHost(host, reattachOverride);
+    if (refreshed) {
+      return cairnFetch<T>(refreshed, path, init, null);
     }
     throw unreachableError(url);
   } finally {
@@ -158,9 +184,23 @@ export async function fetchBootstrapIfChanged(
     "X-Cairn-Bootstrap-Mode": "skeleton",
   };
   if (priorEtag !== null) headers["If-None-Match"] = priorEtag;
-  const res = await fetch(url, { method: "GET", headers }).catch(() => {
-    throw unreachableError(url);
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", headers });
+  } catch {
+    const refreshed = await tryReattachLocalHost(host);
+    if (refreshed) {
+      const retryUrl = `${refreshed.url.replace(/\/+$/, "")}/api/bootstrap`;
+      res = await fetch(retryUrl, {
+        method: "GET",
+        headers: { ...headers, Authorization: `Bearer ${refreshed.token}` },
+      }).catch(() => {
+        throw unreachableError(retryUrl);
+      });
+    } else {
+      throw unreachableError(url);
+    }
+  }
   if (res.status === 304) {
     if (priorEtag === null) throw requestError(304, "");
     return { status: "unchanged", etag: priorEtag };

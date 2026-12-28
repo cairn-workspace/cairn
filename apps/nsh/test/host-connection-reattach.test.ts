@@ -1,0 +1,121 @@
+import { expect, test } from "nsh/test";
+import { cairnFetch, fetchBootstrapIfChanged } from "../src/api/http";
+import type { HostConfig } from "../src/api/types";
+import { reattachLocalHost } from "../src/store/app-store/host-connection";
+import { hostConfig, selectedHost } from "../src/store/app-store/state";
+
+function localHost(port: number): HostConfig {
+  return {
+    id: "this-computer",
+    name: "This computer",
+    url: `http://127.0.0.1:${port}`,
+    token: "this-computer",
+    source: "this-computer",
+  };
+}
+
+test("cairnFetch auto-reattaches stale this-computer port and retries in-flight request", async () => {
+  const originalFetch = globalThis.fetch;
+  const stale = localHost(41001);
+  const fresh = localHost(42002);
+  hostConfig.set(stale);
+  selectedHost.set(stale);
+
+  const calledUrls: string[] = [];
+  globalThis.fetch = (async (input: unknown) => {
+    const url = String(input);
+    calledUrls.push(url);
+    if (url.startsWith(stale.url)) {
+      throw new TypeError("fetch failed: ECONNREFUSED");
+    }
+    if (url === `${fresh.url}/api/accounts/login`) {
+      return new Response(JSON.stringify({ ok: true, port: 42002 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response("not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  try {
+    let reattachCalls = 0;
+    const result = await cairnFetch<{ ok: boolean; port: number }>(
+      stale,
+      "/api/accounts/login",
+      { method: "POST", body: { vendor: "codex" } },
+      async (badHost) => {
+        reattachCalls += 1;
+        expect(badHost.url).toBe(stale.url);
+        hostConfig.set(fresh);
+        selectedHost.set(fresh);
+        return fresh;
+      },
+    );
+    expect(result).toEqual({ ok: true, port: 42002 });
+    expect(reattachCalls).toBe(1);
+    expect(hostConfig()?.url).toBe(fresh.url);
+    expect(calledUrls).toEqual([
+      `${stale.url}/api/accounts/login`,
+      `${fresh.url}/api/accounts/login`,
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    hostConfig.set(null);
+    selectedHost.set(null);
+  }
+});
+
+test("reattachLocalHost deduplicates concurrent callers and updates hostConfig to refreshed port", async () => {
+  const stale = localHost(41011);
+  const fresh = localHost(42022);
+  hostConfig.set(stale);
+  selectedHost.set(stale);
+
+  let startCalls = 0;
+  const startStub = async () => {
+    startCalls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return fresh;
+  };
+
+  try {
+    const [a, b] = await Promise.all([
+      reattachLocalHost(stale, { start: startStub }),
+      reattachLocalHost(stale, { start: startStub }),
+    ]);
+    expect(startCalls).toBe(1);
+    expect(a?.url).toBe(fresh.url);
+    expect(b?.url).toBe(fresh.url);
+    expect(hostConfig()?.url).toBe(fresh.url);
+    expect(selectedHost()?.url).toBe(fresh.url);
+  } finally {
+    hostConfig.set(null);
+    selectedHost.set(null);
+  }
+});
+
+test("fetchBootstrapIfChanged does not reattach paired remote hosts on network failure", async () => {
+  const originalFetch = globalThis.fetch;
+  const remote: HostConfig = {
+    id: "remote-1",
+    name: "Remote",
+    url: "https://remote.example.test",
+    token: "tok",
+    source: "paired",
+  };
+  globalThis.fetch = (async () => {
+    throw new TypeError("network down");
+  }) as unknown as typeof fetch;
+
+  try {
+    let caughtStatus: number | null = null;
+    try {
+      await fetchBootstrapIfChanged(remote, null);
+    } catch (err) {
+      caughtStatus = (err as { status?: number }).status ?? null;
+    }
+    expect(caughtStatus).toBe(0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

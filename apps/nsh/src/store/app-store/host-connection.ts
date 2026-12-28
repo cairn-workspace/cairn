@@ -8,6 +8,7 @@ import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOu
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
 import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
+import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, pendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
@@ -517,6 +518,59 @@ export async function connect(chosen?: SavedHostEntry) {
   }
 }
 
+let localReattachFlight: Promise<HostConfig | null> | null = null;
+
+function normalizeOrigin(url: string | null | undefined): string {
+  return (url ?? "").trim().replace(/\/+$/, "");
+}
+
+export async function reattachLocalHost(
+  staleHost?: HostConfig,
+  deps?: { start?: () => Promise<HostConfig> },
+): Promise<HostConfig | null> {
+  const current = hostConfig();
+  const target = staleHost ?? current;
+  if (!target || target.source !== "this-computer") return null;
+  if (
+    current &&
+    current.source === "this-computer" &&
+    staleHost &&
+    normalizeOrigin(current.url) !== normalizeOrigin(staleHost.url)
+  ) {
+    return current;
+  }
+  if (localReattachFlight) return localReattachFlight;
+  const startFn = deps?.start ?? startThisComputer;
+  localReattachFlight = (async () => {
+    try {
+      const refreshed = await startFn();
+      if (!isReadyHostConfig(refreshed)) return null;
+      const latest = hostConfig();
+      if (latest && latest.source !== "this-computer") return null;
+      const changed = normalizeOrigin(latest?.url ?? target.url) !== normalizeOrigin(refreshed.url);
+      if (changed) {
+        serverAccounts.set(null);
+        settingsCache.set({});
+      }
+      selectedHost.set(refreshed);
+      hostConfig.set(refreshed);
+      const teamId = bootstrapData()?.teamId;
+      if (changed && teamId) {
+        ensureLiveStream(refreshed, teamId);
+        startHostEventStream();
+      }
+      return refreshed;
+    } catch {
+      return null;
+    } finally {
+      localReattachFlight = null;
+    }
+  })();
+  return localReattachFlight;
+}
+
+setLocalHostReattachHandler((stale) => reattachLocalHost(stale));
 sessionBridge.connect = connect;
 sessionBridge.connectAndBootstrap = connectAndBootstrap;
 sessionBridge.signInTo = signInTo;
+sessionBridge.reattachLocalHost = reattachLocalHost;
