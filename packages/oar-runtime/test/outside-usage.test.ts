@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -376,4 +384,152 @@ test('OpenCode records data.model.providerID, skips zero-token auth-error rows, 
       cacheWrite: 0,
     },
   ]);
+});
+
+function age(path: string): void {
+  const file = join(home, path);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(file, old, old);
+}
+
+function restoreMtime(path: string, atime: Date, mtime: Date): void {
+  utimesSync(join(home, path), atime, mtime);
+}
+
+async function scanCached(cachePath: string, since = AT - 86_400_000) {
+  const failed: string[] = [];
+  const rows = await scanOutsideUsage(
+    { userHome: home, cairnDirs: [join(home, 'custom-home')], since, cachePath },
+    (tool) => failed.push(tool),
+  );
+  return { rows, failed };
+}
+
+const summed = (rows: Awaited<ReturnType<typeof scanCached>>['rows']) =>
+  rows.reduce(
+    (total, row) => ({
+      input: total.input + row.input,
+      output: total.output + row.output,
+      cacheRead: total.cacheRead + row.cacheRead,
+      cacheWrite: total.cacheWrite + row.cacheWrite,
+    }),
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  );
+
+test('a persistent cache resumes appended Claude logs, waits for a half-written line, and never double counts', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  put('.claude/projects/p/a.jsonl', [claude('m1', 5, 'code/app')]);
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), '\n');
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(5);
+
+  const second = JSON.stringify(claude('m2', 7, 'code/app'));
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), second);
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(12);
+
+  appendFileSync(
+    join(home, '.claude/projects/p/a.jsonl'),
+    `\n${JSON.stringify(claude('m3', 9, 'code/app'))}\n`,
+  );
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows)).toEqual({
+    input: 30,
+    output: 21,
+    cacheRead: 21,
+    cacheWrite: 9,
+  });
+
+  const fourth = JSON.stringify(claude('m4', 11, 'code/app'));
+  const halfway = Math.floor(fourth.length / 2);
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), fourth.slice(0, halfway));
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(21);
+  appendFileSync(join(home, '.claude/projects/p/a.jsonl'), `${fourth.slice(halfway)}\n`);
+  age('.claude/projects/p/a.jsonl');
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(32);
+});
+
+test('an unchanged cleared log is skipped, while a same-size rewrite resets through the guard hash and a truncation resets by size', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const path = '.claude/projects/p/a.jsonl';
+  put(path, [claude('m1', 5, 'code/app')]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(5);
+
+  const before = statSync(join(home, path));
+  writeFileSync(join(home, path), Buffer.alloc(before.size, 0x20));
+  restoreMtime(path, before.atime, before.mtime);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(5);
+
+  put(path, [claude('m2', 8, 'code/app')]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(8);
+
+  put(path, [claude('m3', 3, 'code/app')]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(3);
+});
+
+test('the cache continues Codex cumulative token counts across appends and swaps to records once a usage record appears', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const path = '.codex/sessions/s.jsonl';
+  put(path, [{ ...codex(100, 60, 40, 60), timestamp: ISO }]);
+  appendFileSync(join(home, path), '\n');
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows)).toMatchObject({
+    input: 20,
+    output: 60,
+    cacheRead: 40,
+  });
+
+  const second = {
+    ...codex(150, 30, 10, 20),
+    timestamp: new Date(AT + 1_000).toISOString(),
+  };
+  appendFileSync(join(home, path), `${JSON.stringify(second)}\n`);
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows)).toMatchObject({
+    input: 40,
+    output: 80,
+    cacheRead: 50,
+  });
+
+  const duplicate = {
+    ...codex(150, 30, 10, 20),
+    timestamp: new Date(AT + 2_000).toISOString(),
+  };
+  appendFileSync(join(home, path), `${JSON.stringify(duplicate)}\n`);
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(80);
+
+  appendFileSync(
+    join(home, path),
+    `${JSON.stringify(codexRecord('r1', 50, 10, 5, 'gpt-5-codex'))}\n`,
+  );
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows)).toEqual({
+    input: 40,
+    output: 5,
+    cacheRead: 10,
+    cacheWrite: 0,
+  });
+});
+
+test('an unchanged compressed Codex archive is skipped without decompressing it again', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const path = '.codex/archived_sessions/a.jsonl.zst';
+  putZst(path, [codexRecord('r1', 30, 10, 12, 'gpt-5-codex')]);
+  age(path);
+  expect(summed((await scanCached(cachePath)).rows).output).toBe(12);
+
+  const before = statSync(join(home, path));
+  writeFileSync(join(home, path), Buffer.alloc(before.size));
+  restoreMtime(path, before.atime, before.mtime);
+  const { rows, failed } = await scanCached(cachePath);
+  expect(failed).toEqual([]);
+  expect(summed(rows).output).toBe(12);
 });
