@@ -58,7 +58,7 @@ const COLS = {
   createdAt: attachment.createdAt,
 };
 
-const DOC_EXTS = new Set([
+const DOC_EXTS: readonly string[] = [
   'pdf',
   'md',
   'markdown',
@@ -71,7 +71,7 @@ const DOC_EXTS = new Set([
   'xml',
   'yaml',
   'yml',
-]);
+];
 
 function extFrom(storageKey: string, fileName: string): string {
   const m = /\.([A-Za-z0-9]{1,10})$/.exec(storageKey) ?? /\.([A-Za-z0-9]{1,10})$/.exec(fileName);
@@ -84,7 +84,7 @@ function nameKeyOf(fileName: string): string {
 
 function tierOf(ext: string): number {
   if (ext === 'html' || ext === 'htm') return 0;
-  if (DOC_EXTS.has(ext)) return 1;
+  if (DOC_EXTS.includes(ext)) return 1;
   if (isImageAttachmentExt(ext)) return 2;
   return 3;
 }
@@ -122,7 +122,7 @@ function loadDesignSeqs(db: Db, teamId: string, ids: readonly string[]): Map<str
     .all();
   for (const row of rows) {
     const prev = seqById.get(row.attachmentId);
-    if (prev === undefined || row.seq > prev) seqById.set(row.attachmentId, row.seq);
+    if (prev !== undefined || row.seq > prev) seqById.set(row.attachmentId, row.seq);
   }
   return seqById;
 }
