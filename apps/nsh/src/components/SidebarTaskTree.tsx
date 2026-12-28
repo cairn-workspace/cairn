@@ -2,9 +2,9 @@ import { Image, signal, Text, View } from "nsh";
 import type { ContextMenuEvent } from "nsh";
 import { Button } from "nsh/base";
 import {
-  type CompletedToggleManualState,
-  partitionSidebarTodos,
-  resolveCompletedExpanded,
+  planSidebarTaskTree,
+  resolveUpNextExpanded,
+  type UpNextToggleManualState,
 } from "../../../../packages/shared/src/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
@@ -25,21 +25,23 @@ export type SidebarTaskTreeProps = {
 };
 
 export function SidebarTaskTree(props: SidebarTaskTreeProps) {
-  const manual = signal<CompletedToggleManualState | null>(null);
-  const partitioned = () => partitionSidebarTodos(props.todos);
-  const active = () => partitioned().active;
-  const completed = () => partitioned().completed;
+  const manual = signal<UpNextToggleManualState | null>(null);
+  const plan = () => planSidebarTaskTree(props.todos);
+  const primary = () => plan().primary;
+  const upNext = () => plan().upNext;
+  const shouldFoldUpNext = () => plan().foldUpNextByDefault;
   const currentActiveId = () => activeTaskTodo()?.id ?? null;
-  const expanded = () =>
-    resolveCompletedExpanded({
-      completedIds: completed().map((item) => item.id),
+  const upNextExpanded = () =>
+    resolveUpNextExpanded({
+      upNextIds: upNext().map((item) => item.id),
       activeTodoId: currentActiveId(),
       manual: manual(),
     });
-  const toggleCompleted = () => {
-    manual.set({ activeId: currentActiveId(), expanded: !expanded() });
+  const toggleUpNext = () => {
+    manual.set({ activeId: currentActiveId(), expanded: !upNextExpanded() });
   };
-  const completedLabel = () => t("sidebar.completedCount", { count: completed().length });
+  const upNextLabel = () => t("sidebar.upNextCount", { count: upNext().length });
+  const hasVisibleRows = () => primary().length > 0 || upNext().length > 0;
 
   const renderMobileRow = (w: () => CairnTodo) => {
     const selected = () => activeTaskTodo()?.id === w().id;
@@ -61,29 +63,29 @@ export function SidebarTaskTree(props: SidebarTaskTreeProps) {
 
   if (props.variant === "mobile") {
     return (
-      <If when={props.todos.length > 0}>
+      <If when={hasVisibleRows()}>
         <View class="gap-0.5 pl-4">
-          <Each of={active()} key={(w) => w.id}>
+          <Each of={primary()} key={(w) => w.id}>
             {(w) => renderMobileRow(w)}
           </Each>
-          <If when={completed().length > 0}>
+          <If when={shouldFoldUpNext()}>
             <Button
-              testID={`sidebar-completed-toggle-${props.scopeKey}`}
-              accessibilityLabel={completedLabel()}
-              onPress={toggleCompleted}
+              testID={`sidebar-up-next-toggle-${props.scopeKey}`}
+              accessibilityLabel={upNextLabel()}
+              onPress={toggleUpNext}
               class="min-h-[44px] flex-row items-center justify-between gap-2 rounded-[12px] px-3 active:bg-foreground/[0.06]"
             >
               <Text
                 class="min-w-0 flex-1 text-[13px] font-medium tabular-nums"
                 style={{ color: props.secondaryInk, numberOfLines: 1 }}
               >
-                {completedLabel()}
+                {upNextLabel()}
               </Text>
-              <FoldChevron open={expanded()} size={16} />
+              <FoldChevron open={upNextExpanded()} size={16} />
             </Button>
           </If>
-          <If when={expanded()}>
-            <Each of={completed()} key={(w) => w.id}>
+          <If when={upNextExpanded()}>
+            <Each of={upNext()} key={(w) => w.id}>
               {(w) => renderMobileRow(w)}
             </Each>
           </If>
@@ -109,33 +111,33 @@ export function SidebarTaskTree(props: SidebarTaskTreeProps) {
   );
 
   return (
-    <If when={props.todos.length > 0}>
+    <If when={hasVisibleRows()}>
       <View class="pl-2 gap-0">
-        <Each of={active()} key={(w) => w.id}>
-          {(w, idx) => renderDesktopRow(w, () => idx() === active().length - 1 && completed().length === 0)}
+        <Each of={primary()} key={(w) => w.id}>
+          {(w, idx) => renderDesktopRow(w, () => idx() === primary().length - 1 && upNext().length === 0)}
         </Each>
-        <If when={completed().length > 0}>
+        <If when={shouldFoldUpNext()}>
           <View class="flex-row items-center pl-1">
-            <Image src={treeConnectorUri(!expanded(), 28)} style={{ width: 20, height: 28 }} />
+            <Image src={treeConnectorUri(!upNextExpanded(), 28)} style={{ width: 20, height: 28 }} />
             <Button
-              testID={`sidebar-completed-toggle-${props.scopeKey}`}
-              accessibilityLabel={completedLabel()}
-              onPress={toggleCompleted}
+              testID={`sidebar-up-next-toggle-${props.scopeKey}`}
+              accessibilityLabel={upNextLabel()}
+              onPress={toggleUpNext}
               class="h-7 flex-1 min-w-0 flex-row items-center gap-1.5 rounded-[8px] pl-1.5 pr-2 hover:bg-foreground/[0.055]"
             >
-              <FoldChevron open={expanded()} size={12} />
+              <FoldChevron open={upNextExpanded()} size={12} />
               <Text
                 class="min-w-0 flex-1 text-[12px] text-muted-foreground"
                 style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
               >
-                {completedLabel()}
+                {upNextLabel()}
               </Text>
             </Button>
           </View>
         </If>
-        <If when={expanded()}>
-          <Each of={completed()} key={(w) => w.id}>
-            {(w, idx) => renderDesktopRow(w, () => idx() === completed().length - 1)}
+        <If when={upNextExpanded()}>
+          <Each of={upNext()} key={(w) => w.id}>
+            {(w, idx) => renderDesktopRow(w, () => idx() === upNext().length - 1)}
           </Each>
         </If>
       </View>

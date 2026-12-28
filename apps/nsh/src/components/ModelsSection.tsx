@@ -48,7 +48,7 @@ import {
   switchMachineAccount,
   testModelConnection,
 } from "../store/app-store";
-import { automaticSwitching, setAutomaticSwitching } from "../store/account-switching";
+import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { ClippedText } from "../ui/clipped-text";
 import { EmptyLine } from "../ui/feedback";
@@ -401,26 +401,6 @@ function AccountRow(props: {
   );
 }
 
-function AutomaticSwitching() {
-  return (
-    <If when={automaticSwitching() !== null}>
-      <SettingsGroup>
-        <SettingsRow
-          label={t("models.autoSwitchLabel")}
-          description={t("models.autoSwitchDesc")}
-        >
-          <ToggleSwitch
-            testID="auto-switch-toggle"
-            accessibilityLabel={t("models.autoSwitchA11y")}
-            checked={Boolean(automaticSwitching())}
-            onChange={(on) => void setAutomaticSwitching(on)}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-    </If>
-  );
-}
-
 function VendorAccounts(props: { vendor: string }) {
   const held = () => accountsOnHosts(accountDisplayHosts(), props.vendor);
   const offers = () => signInItems(props.vendor, "settings");
@@ -483,6 +463,9 @@ function VendorAccounts(props: { vendor: string }) {
           </View>
         )}
       </Each>
+      <View class="pt-1.5">
+        <MultiAccountPolicyRow vendor={props.vendor} />
+      </View>
     </View>
   );
 }
@@ -798,7 +781,6 @@ export function ModelsSection() {
           </If>
         </View>
       </View>
-      <AutomaticSwitching />
       <AddProviderSheet open={adding()} onClose={() => adding.set(false)} onAdded={(providerId) => picked.set(providerId)} />
       <RenameAccountSheet />
     </View>

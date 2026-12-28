@@ -98,12 +98,12 @@ export function MarkerText(props: { runs: MarkerRun[]; on: boolean; class: strin
     }
   });
   const boxes = () => frozenBoxes() ?? liveBoxes();
-  const began = untracked(() => props.on);
-  const shown = signal(began);
-  let shownFor = began;
-  const ink = createMotion({ initial: { opacity: 1 } });
+  const initialOn = untracked(() => props.on);
+  const shown = signal(initialOn);
+  let shownFor = initialOn;
+  const ink = createMotion({ initial: { opacity: initialOn ? 1 : 0 } });
   effect(() => {
-    if (!began || props.on === shownFor) return;
+    if (props.on === shownFor) return;
     shownFor = props.on;
     if (shownFor) shown.set(true);
     void ink

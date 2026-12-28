@@ -1,6 +1,7 @@
 import {
   ACCOUNT_CHANGE_ERRORS,
   ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL,
+  type AccountRoutingMode,
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
   accountIdentityKey,
@@ -684,6 +685,37 @@ export async function patchMachineVendorAccount(
     };
   });
   return { ok: true };
+}
+
+export async function setMachineVendorRoutingMode(
+  ctx: AppContext,
+  input: {
+    teamId: string;
+    machineId: string;
+    vendor: AccountVendor;
+    routingMode: AccountRoutingMode;
+  },
+): Promise<{ ok: true; routingMode: AccountRoutingMode }> {
+  if (isServerHostMachineId(input.machineId)) {
+    if (ctx.serverAccounts === undefined) throw notFound('server accounts');
+    return ctx.serverAccounts.setRoutingMode(input.teamId, input.vendor, input.routingMode);
+  }
+  const row = requireActiveMachine(ctx, input.teamId, input.machineId);
+  updateStoredAccounts(ctx, row, (caps) => {
+    const existingVendor = caps.accounts?.[input.vendor];
+    if (!existingVendor) return null;
+    return {
+      ...caps,
+      accounts: {
+        ...caps.accounts,
+        [input.vendor]: {
+          ...existingVendor,
+          routingMode: input.routingMode,
+        },
+      },
+    };
+  });
+  return { ok: true, routingMode: input.routingMode };
 }
 
 export async function reorderMachineVendorAccounts(

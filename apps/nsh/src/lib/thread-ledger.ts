@@ -1,3 +1,4 @@
+import { isChiefReplyId, isChiefStepReplyId } from "../../../../packages/shared/src/records/chief-reply-ids";
 import type { CairnMessage } from "../api/types";
 import { extractMessageText } from "./format";
 
@@ -204,4 +205,25 @@ export function reconcileFetchedSnapshot(
     merged = applyIncomingStreamMessage(merged, incoming, tombstones);
   }
   return merged;
+}
+
+export function shouldClearActiveRunOnSettledMessage(
+  currentActiveRun: unknown,
+  list: readonly CairnMessage[],
+  incoming: Pick<CairnMessage, "id" | "role">,
+): boolean {
+  if (incoming.role !== "assistant") return false;
+  if (currentActiveRun === null || currentActiveRun === undefined) return false;
+  const stepId =
+    typeof currentActiveRun === "object" &&
+    "stepId" in currentActiveRun &&
+    typeof (currentActiveRun as { stepId?: unknown }).stepId === "string"
+      ? (currentActiveRun as { stepId: string }).stepId.trim()
+      : "";
+  if (stepId.length > 0 && isChiefReplyId(incoming.id) && !isChiefStepReplyId(incoming.id, stepId)) {
+    return false;
+  }
+  const incomingIndex = list.findLastIndex((m) => m.id === incoming.id);
+  if (incomingIndex < 0) return false;
+  return !list.slice(incomingIndex + 1).some((m) => m.role === "user");
 }

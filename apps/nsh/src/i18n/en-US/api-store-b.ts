@@ -52,7 +52,7 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storeProjects.sec.needsInput": "Needs you",
   "storeProjects.sec.working": "In progress",
   "storeProjects.sec.upNext": "Up next",
-  "storeProjects.sec.resolved": "Resolved",
+  "storeProjects.sec.archived": "Archived",
   "storeProjects.moveFailed": "Could not move project; please retry",
   "storeProjects.renameFailed": "Failed to rename project; please retry",
   "storeProjects.renameGroupFailed": "Failed to rename group; please retry",

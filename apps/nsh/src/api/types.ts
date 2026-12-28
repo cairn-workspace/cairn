@@ -195,9 +195,11 @@ export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn
   activeAccountId?: string | null;
   accounts: MachineAccountEntry[];
   detected?: { identity?: string | null } | null;
+  routingMode?: AccountRoutingMode;
 };
 
 export type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
 import type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
 export type CleanupGroup = MachineCleanupGroup;
 

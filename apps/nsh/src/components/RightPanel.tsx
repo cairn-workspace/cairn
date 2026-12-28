@@ -44,6 +44,7 @@ import {
   runsHere,
   taskAppOf,
   activeTodos,
+  allTodos,
   activeView,
   activeTaskTodo,
   activateRightTab,
@@ -213,7 +214,7 @@ function NewTabMenu() {
   );
 }
 
-export const foldedTaskSections = signal<Record<string, boolean>>({ resolved: true });
+export const foldedTaskSections = signal<Record<string, boolean>>({ archived: true });
 
 function TasksTab() {
   const sections = () => tasksBySection();
@@ -241,10 +242,17 @@ function TasksTab() {
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
-                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
-                  <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
-                </View>
+                <If when={sec().id === "archived"}>
+                  <Text class="text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                    {t("rightPanel.archivedCount", { count: sec().items.length })}
+                  </Text>
+                </If>
+                <If when={sec().id !== "archived"}>
+                  <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
+                  <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
+                    <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
+                  </View>
+                </If>
               </Button>
               <If when={!isFolded()}>
                 <View class="gap-0 pl-2.5">
@@ -801,7 +809,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   const dropEdge = signal<"before" | "after" | null>(null);
   const taskTodo = () =>
     props.tab.kind === "task-thread" && props.tab.todoId
-      ? activeTodos().find((t) => t.id === props.tab.todoId)
+      ? allTodos().find((t) => t.id === props.tab.todoId)
       : undefined;
   const tabTitle = () => taskTodo()?.title ?? props.tab.title;
   const taskRuntime = () => taskTodo()?.execution?.runtime;
