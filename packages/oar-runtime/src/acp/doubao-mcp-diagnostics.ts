@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 import { DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
 import { resolveAcpSpawnCommand } from './platform.js';
-import { type AcpProcess, AcpRequestRejectError } from './process.js';
+import { type AcpProcess, AcpRequestRejectError, acpChildEnv } from './process.js';
 import { AcpOpenError, mergeAgentEnv } from './wire-helpers.js';
 
 const HELPER_ERROR_RE = /HELPER_UNAVAILABLE|MCP_HELPER|doubao_mcp_helper/i;
@@ -98,23 +98,69 @@ function toProcessEnv(
   return out;
 }
 
-function resolveEffectiveCommand(
+function resolveLocalAppDataDir(
+  opts: CollectDoubaoMcpHelperDiagnosticsOptions,
+  isWindows: boolean,
+): string | undefined {
+  const localAppData = readEnvValue(opts.env, 'LOCALAPPDATA', isWindows, isWindows);
+  if (localAppData !== undefined) return localAppData;
+  if (!isWindows) return undefined;
+  const userProfile = readEnvValue(opts.env, 'USERPROFILE', true, true);
+  if (userProfile === undefined) return undefined;
+  return pathApiFor(userProfile).join(userProfile, 'AppData', 'Local');
+}
+
+function resolveCandidateHelperDirs(
   opts: CollectDoubaoMcpHelperDiagnosticsOptions,
   platform: NodeJS.Platform,
   isWindows: boolean,
-): string {
+): readonly string[] {
   const command = opts.command.trim();
   const hasSep = command.includes('/') || (isWindows && command.includes('\\'));
-  if (hasSep && !(isWindows && WIN_SHIM_RE.test(command))) return command;
-  const exists = opts.exists ?? existsSync;
-  const resolved = resolveAcpSpawnCommand(command, [], {
-    platform,
-    ...(opts.env !== undefined ? { env: toProcessEnv(opts.env) } : {}),
-    ...(opts.exists !== undefined ? { isExecutableFile: exists, fileExists: exists } : {}),
-    ...(opts.readShim !== undefined ? { readShim: opts.readShim } : {}),
-  });
-  if (resolved === null) return command;
-  return NODE_BIN_RE.test(resolved.command) ? resolved.resolvedPath : resolved.command;
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  const pushDir = (dir: string | undefined) => {
+    if (dir === undefined || dir.trim() === '') return;
+    const key = isWindows ? dir.toLowerCase() : dir;
+    if (seen.has(key)) return;
+    seen.add(key);
+    dirs.push(dir);
+  };
+
+  if (hasSep && !(isWindows && WIN_SHIM_RE.test(command))) {
+    pushDir(pathApiFor(command).dirname(command));
+  } else {
+    const exists = opts.exists ?? existsSync;
+    const resolved = resolveAcpSpawnCommand(command, [], {
+      platform,
+      ...(opts.env !== undefined ? { env: toProcessEnv(opts.env) } : {}),
+      ...(opts.exists !== undefined ? { isExecutableFile: exists, fileExists: exists } : {}),
+      ...(opts.readShim !== undefined ? { readShim: opts.readShim } : {}),
+    });
+    if (resolved === null) {
+      pushDir(pathApiFor(command).dirname(command));
+    } else if (NODE_BIN_RE.test(resolved.command)) {
+      const scriptArg = resolved.args[0];
+      if (typeof scriptArg === 'string' && scriptArg.trim() !== '') {
+        const scriptApi = pathApiFor(scriptArg);
+        const scriptDir = scriptApi.dirname(scriptArg);
+        pushDir(scriptDir);
+        const parentDir = scriptApi.dirname(scriptDir);
+        if (parentDir !== scriptDir) pushDir(parentDir);
+      }
+      pushDir(pathApiFor(resolved.resolvedPath).dirname(resolved.resolvedPath));
+    } else {
+      pushDir(pathApiFor(resolved.command).dirname(resolved.command));
+    }
+  }
+
+  if (isWindows) {
+    const localAppData = resolveLocalAppDataDir(opts, true);
+    if (localAppData !== undefined) {
+      pushDir(pathApiFor(localAppData).join(localAppData, 'Programs', 'doubao'));
+    }
+  }
+  return dirs;
 }
 
 function resolveNativeLogDir(
@@ -122,23 +168,9 @@ function resolveNativeLogDir(
   isWindows: boolean,
 ): string | undefined {
   if (opts.logDir !== undefined && opts.logDir.trim() !== '') return opts.logDir;
-  const localAppData = readEnvValue(opts.env, 'LOCALAPPDATA', isWindows, isWindows);
-  if (localAppData !== undefined) {
-    return pathApiFor(localAppData).join(localAppData, 'doubao_cli', 'logs', 'native');
-  }
-  if (!isWindows) return undefined;
-  const userProfile = readEnvValue(opts.env, 'USERPROFILE', true, true);
-  if (userProfile !== undefined) {
-    return pathApiFor(userProfile).join(
-      userProfile,
-      'AppData',
-      'Local',
-      'doubao_cli',
-      'logs',
-      'native',
-    );
-  }
-  return undefined;
+  const localAppData = resolveLocalAppDataDir(opts, isWindows);
+  if (localAppData === undefined) return undefined;
+  return pathApiFor(localAppData).join(localAppData, 'doubao_cli', 'logs', 'native');
 }
 
 function listRecentNativeLogs(logDir: string): readonly string[] {
@@ -208,13 +240,22 @@ export function collectDoubaoMcpHelperDiagnostics(
     WIN_EXECUTABLE_RE.test(opts.command) ||
     isWindowsStylePath(opts.command);
   const helperName = isWindows ? 'doubao_mcp_helper.exe' : 'doubao_mcp_helper';
-  const effectiveCommand = resolveEffectiveCommand(opts, platform, isWindows);
-  const api = pathApiFor(effectiveCommand);
   const exists = opts.exists ?? existsSync;
-  const baseDir = api.dirname(effectiveCommand);
-  const helperPath = api.join(baseDir, helperName);
+  const candidateDirs = resolveCandidateHelperDirs(opts, platform, isWindows);
+  const selectedDir =
+    candidateDirs.find((dir) => {
+      const dirApi = pathApiFor(dir);
+      return (
+        exists(dirApi.join(dir, helperName)) ||
+        (isWindows && exists(dirApi.join(dir, 'mcp_helper.dll')))
+      );
+    }) ??
+    candidateDirs[0] ??
+    pathApiFor(opts.command).dirname(opts.command);
+  const api = pathApiFor(selectedDir);
+  const helperPath = api.join(selectedDir, helperName);
   const helperExists = exists(helperPath);
-  const helperDllPath = isWindows ? api.join(baseDir, 'mcp_helper.dll') : undefined;
+  const helperDllPath = isWindows ? api.join(selectedDir, 'mcp_helper.dll') : undefined;
   const helperDllExists = helperDllPath !== undefined ? exists(helperDllPath) : undefined;
   const logDir = resolveNativeLogDir(opts, isWindows);
   const maxLines = opts.maxLogLines ?? DEFAULT_MAX_LOG_LINES;
@@ -266,7 +307,7 @@ export async function sendAcpSessionOpenWithDoubaoFallback(args: {
     }
     const diag = collectDoubaoMcpHelperDiagnostics({
       command: args.command,
-      env: mergeAgentEnv(args.agentEnv, args.sessionEnv),
+      env: acpChildEnv(mergeAgentEnv(args.agentEnv, args.sessionEnv)),
     });
     if (args.acpMcpServers.length === 0) {
       throw new AcpOpenError(
