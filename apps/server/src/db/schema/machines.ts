@@ -81,6 +81,7 @@ export const outsideUsage = sqliteTable(
       .notNull()
       .references(() => machine.id, { onDelete: 'cascade' }),
     tool: text('tool').notNull(),
+    provider: text('provider').notNull().default(''),
     date: text('date').notNull(),
     model: text('model').notNull(),
     project: text('project').notNull(),
@@ -90,7 +91,7 @@ export const outsideUsage = sqliteTable(
     cacheWrite: integer('cacheWrite').notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.machineId, t.tool, t.date, t.model, t.project] }),
+    primaryKey({ columns: [t.machineId, t.tool, t.provider, t.date, t.model, t.project] }),
     index('outside_usage_date_idx').on(t.date),
   ],
 );

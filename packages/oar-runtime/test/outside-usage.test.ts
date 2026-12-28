@@ -105,6 +105,7 @@ test('each Claude reply counts once across copied logs, and runs Cairn started a
   expect(rows).toEqual([
     {
       tool: 'claude',
+      provider: 'claude',
       date: '2026-12-19',
       model: 'claude-opus-5-5',
       project: 'app',
@@ -162,6 +163,7 @@ test('Antigravity replies are read from their records and dated by the step they
   expect(rows).toEqual([
     {
       tool: 'antigravity',
+      provider: 'antigravity',
       date: '2026-12-19',
       model: 'gemini-4-neon',
       project: 'app',
@@ -220,6 +222,7 @@ test('Claude keeps the fullest snapshot per message id even when a smaller snaps
   expect(rows).toEqual([
     {
       tool: 'claude',
+      provider: 'claude',
       date: '2026-12-19',
       model: 'claude-opus-5-5',
       project: 'app',
@@ -248,6 +251,7 @@ test('Codex decompresses .jsonl.zst rollouts in sessions and archived_sessions w
   expect(rows).toEqual([
     {
       tool: 'codex',
+      provider: 'codex',
       date: '2026-12-19',
       model: 'gpt-6.3-astra',
       project: 'app',
@@ -277,12 +281,98 @@ test('Codex picks token_usage_record over coexisting token_count and dedupes res
   expect(rows).toEqual([
     {
       tool: 'codex',
+      provider: 'codex',
       date: '2026-12-19',
       model: 'gpt-6.3-astra',
       project: 'app',
       input: 350,
       output: 105,
       cacheRead: 350,
+      cacheWrite: 0,
+    },
+  ]);
+});
+
+test('OpenCode records data.model.providerID, skips zero-token auth-error rows, and falls back to opencode', async () => {
+  const dir = join(home, '.local/share/opencode');
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, 'opencode.db'));
+  db.exec(`CREATE TABLE session_v2 (id text, directory text);
+    CREATE TABLE session_message (id text, session_id text, time_created integer, data text);`);
+  const folder = join(home, 'code/app');
+  db.prepare('INSERT INTO session_v2 VALUES (?, ?)').run('s1', folder);
+  const insert = db.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?)');
+  insert.run(
+    'm1',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'deepseek-v4.1-flash', providerID: 'opencode-go' },
+      tokens: { input: 400, output: 100, reasoning: 20, cache: { read: 50, write: 10 } },
+    }),
+  );
+  insert.run(
+    'm2',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'deepseek-v4.1-flash', providerID: 'opencode' },
+      tokens: { input: 200, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
+    }),
+  );
+  insert.run(
+    'm3',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'hungerg-free', providerID: 'opencode' },
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }),
+  );
+  insert.run(
+    'm4',
+    's1',
+    AT,
+    JSON.stringify({
+      model: { id: 'deepseek-v4-pro' },
+      tokens: { input: 30, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+    }),
+  );
+  db.close();
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(rows).toEqual([
+    {
+      tool: 'opencode',
+      provider: 'opencode-go',
+      date: '2026-12-19',
+      model: 'deepseek-v4.1-flash',
+      project: 'app',
+      input: 400,
+      output: 120,
+      cacheRead: 50,
+      cacheWrite: 10,
+    },
+    {
+      tool: 'opencode',
+      provider: 'opencode',
+      date: '2026-12-19',
+      model: 'deepseek-v4.1-flash',
+      project: 'app',
+      input: 200,
+      output: 50,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+    {
+      tool: 'opencode',
+      provider: 'opencode',
+      date: '2026-12-19',
+      model: 'deepseek-v4-pro',
+      project: 'app',
+      input: 30,
+      output: 10,
+      cacheRead: 0,
       cacheWrite: 0,
     },
   ]);
