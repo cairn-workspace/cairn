@@ -104,6 +104,9 @@ export function createRuntimeEnvResolver(
         env.NO_PROXY = noProxy;
         env.no_proxy = noProxy;
       }
+      if (input.runtime === 'antigravity') {
+        env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
+      }
       if (options.accounts !== undefined && isRunnerAccountVendor(input.runtime)) {
         const resolved = options.accounts.resolveLaunchEnv(input.runtime, input.accountId);
         if (resolved !== null) {
