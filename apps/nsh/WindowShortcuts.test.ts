@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
-import { isOptionVisuallyHighlighted } from "./src/components/QuestionPanel";
 import {
   dispatchWindowKey,
+  isOptionVisuallyHighlighted,
   markActiveShortcutTarget,
   pasteClipboardToTarget,
   registerShortcutTarget,
@@ -12,7 +12,7 @@ import {
   type WindowShortcutTarget,
 } from "./src/lib/window-shortcuts";
 
-const M = { shift: false, control: false, alt: false, platform: false };
+const M = { shift: false, control: false, alt: false, platform: false, altGraph: false };
 const ev = (key: string, extra: Partial<{ modifiers: typeof M; isComposing: boolean; defaultPrevented: boolean }> = {}) => ({
   key,
   modifiers: M,

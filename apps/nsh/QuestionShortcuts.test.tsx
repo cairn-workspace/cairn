@@ -80,7 +80,7 @@ test("unfocused QuestionPanel supports 1-9 selection, Enter submit, truthful opt
   await app.keyboard.press("mod+shift+c");
   await app.waitUntil(() => app.clipboard() === "release-checklist-v2");
   await app.keyboard.press("mod+v");
-  await app.waitUntil(() => app.value("composer-input").includes("release-checklist-v2"));
+  await app.waitUntil(() => (app.value("composer-input") ?? "").includes("release-checklist-v2"));
   await app.screenshot("dist/nsh-screenshots/04-unfocused-cmd-v-paste.png").catch(() => {});
 
   const app2 = await start([CHANNEL]);

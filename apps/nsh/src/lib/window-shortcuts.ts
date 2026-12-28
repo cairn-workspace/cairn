@@ -254,3 +254,6 @@ export function handleWindowKeyDown(event: KeyEvent): WindowKeyOutcome {
     activeQuestion: target.activeQuestion(),
   });
 }
+
+export const isOptionVisuallyHighlighted = (focused: boolean, typing: boolean, composerFocused: boolean): boolean =>
+  focused && !typing && !composerFocused;
