@@ -85,13 +85,15 @@ export function TaskLimitNotice(props: {
       };
     });
 
+  const nothingToDecide = () => st().switching || (armed() && spares().length === 0);
+
   return (
     <If when={waiting() !== null || atLimit()}>
       <View
-        testID="task-account-limit-notice"
+        testID={nothingToDecide() ? "task-limit-line" : "task-account-limit-notice"}
         class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
       >
-        <Icon name="info" size={14} tone="muted" />
+        <Icon name="info" size={15} tone="muted" />
         <Text
           testID="task-account-limit-title"
           class="min-w-0 flex-1 text-[13px] text-foreground"
@@ -133,7 +135,7 @@ export function TaskLimitNotice(props: {
                 <Text class="text-[12px] font-medium text-background">
                   {switchingSessionAccount() !== null ? t("taskAccount.switching") : t("taskAccount.switchAccount")}
                 </Text>
-                <Icon name="chevron-down" size={11} tone="bg" />
+                <Icon name="chevron-down" size={12} tone="primary-fg" />
               </MenuButton>
             </If>
             <If when={spares().length === 0 && st().status === "no-other-account" && st().canSignIn}>
@@ -143,17 +145,25 @@ export function TaskLimitNotice(props: {
                 onPress={() => triggerTaskAccountLogin(st())}
               />
             </If>
+            <If when={waiting() !== null && !armed()}>
+              <LineAction
+                testID="task-quota-resume-enable"
+                label={t("quotaResume.enableButton")}
+                disabled={updating()}
+                onPress={() => void toggleTodoQuotaResume(waiting()!.id, true)}
+              />
+            </If>
             <ModelPickerPopover
               open={() => pickerOpen()}
               onOpenChange={(open) => pickerOpen.set(open)}
+              notice={() => limitSignIn(st())}
               placement="bottom"
               popoverTestID="task-limit-model-picker"
               triggerTestID="task-account-limit-model"
               offset={8}
-              renderTrigger={({ measure, toggle, warmAnchor }) => (
+              renderTrigger={({ measure, toggle }) => (
                 <Button
                   testID="task-account-limit-model"
-                  onHover={warmAnchor}
                   onPress={toggle}
                   class={`h-6 shrink-0 flex-row items-center justify-center rounded-[7px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
                 >

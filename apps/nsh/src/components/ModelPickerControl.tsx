@@ -524,7 +524,7 @@ export function ModelPickerControl(props: {
                         m().provider,
                         m().modelId,
                         bootstrapData()?.machines ?? [],
-                        bootstrapData()?.serverHost ?? null,
+                        null,
                       )}
                       checked={isCurrent(m().provider, m().modelId, m().label)}
                       onPress={() => choose(m())}

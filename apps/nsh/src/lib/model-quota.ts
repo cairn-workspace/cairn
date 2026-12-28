@@ -48,14 +48,9 @@ function formatWindowsSummary(windows: readonly MachineAccountWindow[], now: num
 
 export function eligibleSpareAccounts(
   accounts: readonly MachineAccountEntry[],
-  now: number = Date.now(),
+  _now: number = Date.now(),
 ): MachineAccountEntry[] {
-  return accounts.filter((account) => {
-    if (account.paused) return false;
-    if (account.state !== "signed-in") return false;
-    if (typeof account.limitedUntil === "number" && account.limitedUntil > now) return false;
-    return true;
-  });
+  return accounts.filter((account) => account.state === "signed-in");
 }
 
 export function accountRemainingSummary(
@@ -104,7 +99,15 @@ export function modelQuotaBadgeText(
   }
   const account = candidates[0];
   if (!account?.usage?.windows?.length) return null;
-  const matched = account.usage.windows.filter((w) => quotaWindowMetersModel(vendor, w, modelId));
+  const matched = account.usage.windows.filter((w) => {
+    const scope =
+      w.scope?.kind === "account"
+        ? ({ kind: "account" } as const)
+        : (w.scope?.kind === "model" || w.scope?.kind === "models") && typeof w.scope.name === "string"
+          ? ({ kind: w.scope.kind, name: w.scope.name } as const)
+          : undefined;
+    return quotaWindowMetersModel(vendor, { id: w.id, scope }, modelId);
+  });
   if (matched.length === 0) return null;
   return formatWindowsSummary(matched, now);
 }
