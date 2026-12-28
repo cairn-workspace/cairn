@@ -1,7 +1,6 @@
 export type { FetchLike } from './fetch-type.js';
 export {
   createOctokit,
-  GithubRateLimitedError,
   paginateOctokit,
   parseMaybeJson,
 } from './github/client.js';
@@ -38,10 +37,8 @@ export type {
 } from './github/pulls.js';
 export {
   githubCommitCheckRuns,
-  githubPull,
   githubPullPanel,
   githubPullState,
-  isFullSha,
 } from './github/pulls.js';
 export type {
   GithubAppRepoList,
