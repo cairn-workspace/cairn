@@ -255,6 +255,10 @@
       "name": "查看图片"
     },
     {
+      "id": "project-delete",
+      "name": "设置 → 项目 → 删除确认"
+    },
+    {
       "id": "project-icon",
       "name": "项目图标与颜色"
     },
