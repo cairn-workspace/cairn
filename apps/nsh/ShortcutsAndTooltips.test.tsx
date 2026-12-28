@@ -1,6 +1,8 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function snap(app: Awaited<ReturnType<typeof open>>, path: string) {
   try {
     await app.screenshot(path);
@@ -61,18 +63,19 @@ test("avatar menu shows unified KeyCaps for Settings and Keyboard Shortcuts and 
   await app.waitFor("account-menu-popover");
   await app.waitFor("account-menu-settings");
   await app.waitFor("account-menu-shortcuts");
+  await pause(300);
   await snap(app, "dist/nsh-screenshots/avatar-menu-shortcuts.png");
 
   await app.press("account-menu-shortcuts");
+  await app.waitFor("shortcuts-sheet");
   await app.waitUntil(() =>
     app.texts().some((txt) => txt.includes("放大 / 还原右侧面板") || txt.includes("Expand / restore right panel")),
   );
+  await pause(400);
   await snap(app, "dist/nsh-screenshots/shortcuts-sheet.png");
 
-  await app.keyboard.press("escape");
-  await app.waitUntil(() =>
-    !app.texts().some((txt) => txt.includes("放大 / 还原右侧面板") || txt.includes("Expand / restore right panel")),
-  );
+  await app.press("shortcuts-sheet-close");
+  await app.waitUntil(() => !app.shows("shortcuts-sheet"));
 });
 
 test("desktop shortcuts toggle right panel expand and runners popover", async () => {
@@ -91,6 +94,7 @@ test("desktop shortcuts toggle right panel expand and runners popover", async ()
   const before = app.layout("right-panel")!.width;
   await app.keyboard.press("mod+shift+.");
   await app.waitUntil(() => (app.layout("right-panel")?.width ?? 0) > before + 40);
+  await pause(300);
   await snap(app, "dist/nsh-screenshots/right-panel-expanded.png");
 
   await app.keyboard.press("mod+shift+.");
@@ -98,6 +102,7 @@ test("desktop shortcuts toggle right panel expand and runners popover", async ()
 
   await app.keyboard.press("mod+shift+e");
   await app.waitFor("place-popover-window");
+  await pause(300);
   await snap(app, "dist/nsh-screenshots/runners-popover-shortcut.png");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("place-popover-window"));
