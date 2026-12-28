@@ -9,6 +9,7 @@ import {
   submitAccountSyncCodeBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { AppContext } from '../../context.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
@@ -19,6 +20,7 @@ import {
   startMachineAccountLogin,
   submitMachineAccountLoginCode,
 } from '../../services/machines/machine-account-login.js';
+import { ensureFreshAntigravityQuota } from '../../services/machines/machine-account-quota-ensure-fresh.js';
 import { refreshMachineVendorAccountQuota } from '../../services/machines/machine-account-quota-refresh.js';
 import {
   deleteMachineVendorAccount,
@@ -41,6 +43,12 @@ import {
 import { getSubscriptionQuota } from '../../services/providers/subscription-quota.js';
 import { jsonBody, requireTeam } from '../helpers.js';
 
+const ensureFreshQuotaBodySchema = z.object({
+  machineIds: z.array(z.string().trim().min(1)).max(32).optional(),
+  accountIds: z.array(z.string().trim().min(1)).max(64).optional(),
+  trigger: z.enum(['panel_open', 'workbench_visible', 'tray_open', 'manual_refresh']).optional(),
+});
+
 export function createAccountResourceRoutes(ctx: AppContext) {
   const keysvc = { db: ctx.db, box: ctx.secretBox };
 
@@ -55,6 +63,20 @@ export function createAccountResourceRoutes(ctx: AppContext) {
     .post('/api/teams/:id/account-logins/refresh', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(refreshRunnerLogins(ctx, teamId), 202);
+    })
+
+    .post('/api/teams/:id/accounts/quota/ensure-fresh', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(ensureFreshQuotaBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      return c.json(
+        ensureFreshAntigravityQuota(ctx, {
+          teamId,
+          ...(body.machineIds !== undefined ? { machineIds: body.machineIds } : {}),
+          ...(body.accountIds !== undefined ? { accountIds: body.accountIds } : {}),
+          ...(body.trigger !== undefined ? { trigger: body.trigger } : {}),
+        }),
+        202,
+      );
     })
 
     .get('/api/teams/:id/account-syncs', (c) => {

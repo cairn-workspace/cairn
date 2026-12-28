@@ -56,6 +56,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only ask every connected runner to look for CLI logins again (returns 202 { asked })',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/accounts/quota/ensure-fresh',
+    note: 'owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/account-syncs',
     note: 'owner-only syncs of a signed-in account to other runners, with per-runner state',

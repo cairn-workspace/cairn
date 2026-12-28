@@ -16455,6 +16455,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/account-logins/refresh",
   },
   {
+    "method": "POST",
+    "note": "owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })",
+    "path": "/api/teams/{id}/accounts/quota/ensure-fresh",
+  },
+  {
     "method": "GET",
     "note": "owner-only syncs of a signed-in account to other runners, with per-runner state",
     "path": "/api/teams/{id}/account-syncs",

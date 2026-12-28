@@ -188,6 +188,10 @@ export function accountLoginsRefreshPath(teamId: string): string {
   return `/api/teams/${enc(teamId, 'teamId')}/account-logins/refresh`;
 }
 
+export function accountQuotaEnsureFreshPath(teamId: string): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/accounts/quota/ensure-fresh`;
+}
+
 export function oarApprovalPath(sessionId: string, requestId: string): string {
   return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/approvals/${enc(requestId, 'requestId')}`;
 }
