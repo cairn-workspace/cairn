@@ -373,10 +373,17 @@ function isAbort(err: unknown): boolean {
 export function createAppUpdateController(
   api: AppUpdateApi,
   publish: (state: AppUpdateState) => void,
-  options?: { relaunchRecheckTimeoutMs?: number; relaunchWatchdogMs?: number },
+  options?: {
+    relaunchRecheckTimeoutMs?: number;
+    relaunchWatchdogMs?: number;
+    stageRetryMaxAttempts?: number;
+    stageRetryDelayMs?: number;
+  },
 ) {
   const relaunchRecheckTimeoutMs = options?.relaunchRecheckTimeoutMs ?? DEFAULT_RELAUNCH_RECHECK_TIMEOUT_MS;
   const relaunchWatchdogMs = options?.relaunchWatchdogMs ?? 0;
+  const stageRetryMaxAttempts = options?.stageRetryMaxAttempts ?? 3;
+  const stageRetryDelayMs = options?.stageRetryDelayMs ?? 300;
   let state = IDLE_APP_UPDATE;
   let busy = false;
   let download: AbortController | null = null;
@@ -424,7 +431,11 @@ export function createAppUpdateController(
     } finally {
       download = null;
     }
-    await api.installOnQuit();
+    await runInstallOnQuitWithRetry({
+      installOnQuit: () => api.installOnQuit(),
+      maxAttempts: stageRetryMaxAttempts,
+      retryDelayMs: stageRetryDelayMs,
+    });
     set({ phase: "ready", progress: 1, error: null });
     return true;
   }
@@ -612,10 +623,24 @@ export async function runInstallAndRestartWithRetry(args: {
     }
   };
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    await runPrepare();
-    try {
+  await withWindowsFileLockRetry(
+    async () => {
+      await runPrepare();
       await args.installAndRestart();
+    },
+    maxAttempts,
+    retryDelayMs,
+  );
+}
+
+async function withWindowsFileLockRetry(
+  run: () => Promise<void>,
+  maxAttempts: number,
+  retryDelayMs: number,
+): Promise<void> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await run();
       return;
     } catch (err) {
       if (attempt >= maxAttempts || !isWindowsFileLockError(err)) {
@@ -626,6 +651,18 @@ export async function runInstallAndRestartWithRetry(args: {
       }
     }
   }
+}
+
+export async function runInstallOnQuitWithRetry(args: {
+  readonly installOnQuit: () => Promise<void>;
+  readonly maxAttempts?: number;
+  readonly retryDelayMs?: number;
+}): Promise<void> {
+  await withWindowsFileLockRetry(
+    args.installOnQuit,
+    Math.max(1, args.maxAttempts ?? 3),
+    Math.max(0, args.retryDelayMs ?? 300),
+  );
 }
 
 export function isSignatureVerificationError(err: unknown): boolean {
