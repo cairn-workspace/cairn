@@ -16,6 +16,8 @@ export interface LocalSessionIndexOptions {
   readonly cairnDirs?: readonly string[];
   readonly maxFilesPerScan?: number;
   readonly maxBytesPerFile?: number;
+  readonly maxFileUpdatesPerScan?: number;
+  readonly maxAntigravityDbsPerScan?: number;
 }
 
 export interface LocalSessionScanStats {
@@ -223,6 +225,11 @@ function initSchema(db: DatabaseSync): void {
       content,
       tokenize='unicode61'
     );
+    CREATE TABLE IF NOT EXISTS local_session_db_seen (
+      db_path TEXT PRIMARY KEY,
+      mtime_ms INTEGER NOT NULL,
+      size INTEGER NOT NULL
+    );
   `);
 }
 
@@ -233,6 +240,9 @@ export class LocalSessionIndex {
   private readonly cairnDirs: readonly string[];
   private readonly maxFilesPerScan: number;
   private readonly maxBytesPerFile: number;
+  private readonly maxFileUpdatesPerScan: number;
+  private readonly maxAntigravityDbsPerScan: number;
+  private backlogRemaining = false;
   private db: DatabaseSync | null = null;
 
   constructor(options: LocalSessionIndexOptions) {
@@ -242,6 +252,12 @@ export class LocalSessionIndex {
     this.cairnDirs = options.cairnDirs ?? [];
     this.maxFilesPerScan = options.maxFilesPerScan ?? DEFAULT_MAX_FILES_PER_SCAN;
     this.maxBytesPerFile = options.maxBytesPerFile ?? DEFAULT_MAX_BYTES_PER_FILE;
+    this.maxFileUpdatesPerScan = options.maxFileUpdatesPerScan ?? Number.POSITIVE_INFINITY;
+    this.maxAntigravityDbsPerScan = options.maxAntigravityDbsPerScan ?? Number.POSITIVE_INFINITY;
+  }
+
+  pendingBacklog(): boolean {
+    return this.backlogRemaining;
   }
 
   private openDb(): DatabaseSync {
@@ -250,6 +266,10 @@ export class LocalSessionIndex {
       mkdirSync(dirname(this.dbPath), { recursive: true });
     }
     const db = new DatabaseSync(this.dbPath);
+    if (this.dbPath !== ':memory:') {
+      db.exec('PRAGMA busy_timeout = 3000;');
+      db.exec('PRAGMA journal_mode = WAL;');
+    }
     initSchema(db);
     this.db = db;
     return db;
@@ -279,7 +299,29 @@ export class LocalSessionIndex {
       .all() as unknown as StoredSessionMeta[];
     const existingByPath = new Map(existingRows.map((row) => [row.file_path, row]));
 
-    const sqliteResult = scanSqliteLocalSessions(this.userHome, this.cairnDirs, existingByPath);
+    const dbSigRows = db
+      .prepare('SELECT db_path, mtime_ms, size FROM local_session_db_seen')
+      .all() as Array<{ db_path?: unknown; mtime_ms?: unknown; size?: unknown }>;
+    const dbSignatures = new Map<string, { mtime_ms: number; size: number }>();
+    for (const r of dbSigRows) {
+      dbSignatures.set(String(r.db_path), {
+        mtime_ms: Number(r.mtime_ms),
+        size: Number(r.size),
+      });
+    }
+    const sqliteResult = scanSqliteLocalSessions(this.userHome, this.cairnDirs, existingByPath, {
+      maxAntigravityDbs: this.maxAntigravityDbsPerScan,
+      dbSignatures,
+    });
+    if (sqliteResult.examinedAntigravityDbs.length > 0) {
+      const upsertSeenDb = db.prepare(`
+        INSERT INTO local_session_db_seen (db_path, mtime_ms, size) VALUES (?, ?, ?)
+        ON CONFLICT(db_path) DO UPDATE SET mtime_ms = excluded.mtime_ms, size = excluded.size
+      `);
+      for (const item of sqliteResult.examinedAntigravityDbs) {
+        upsertSeenDb.run(item.dbPath, item.mtimeMs, item.size);
+      }
+    }
     for (const virtualPath of sqliteResult.seenPaths) {
       seen.add(virtualPath);
     }
@@ -317,7 +359,9 @@ export class LocalSessionIndex {
       }
     }
 
+    let fileUpdates = 0;
     for (const candidate of candidates) {
+      if (fileUpdates >= this.maxFileUpdatesPerScan) break;
       const prev = existingByPath.get(candidate.filePath);
       if (
         prev !== undefined &&
@@ -369,6 +413,10 @@ export class LocalSessionIndex {
         tokenizeCjkBigrams(parsed.searchableText).join(' '),
       );
       indexed += 1;
+      fileUpdates += 1;
+      if (this.maxFileUpdatesPerScan !== Number.POSITIVE_INFINITY && fileUpdates % 8 === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
     }
 
     for (const entry of sqliteResult.entries) {
@@ -393,6 +441,11 @@ export class LocalSessionIndex {
       );
       indexed += 1;
     }
+
+    this.backlogRemaining =
+      sqliteResult.deferredAntigravityDbs > 0 ||
+      (this.maxFileUpdatesPerScan !== Number.POSITIVE_INFINITY &&
+        fileUpdates >= this.maxFileUpdatesPerScan);
 
     return {
       scanned: candidates.length + sqliteResult.entries.length,

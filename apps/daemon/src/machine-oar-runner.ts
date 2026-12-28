@@ -73,6 +73,7 @@ import {
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
+import { startLocalSessionAutoIndex } from './sessions/local-session-auto-index.js';
 import { TaskApps } from './task-apps.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
@@ -617,6 +618,11 @@ export async function connectOarMachineRunner(
       log: (line) => options.logger.machine(line),
     });
   }
+  startLocalSessionAutoIndex({
+    cairnHome: options.paths.home,
+    signal: provisionSignal,
+    log: (line) => options.logger.machine(line),
+  });
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
     signal: options.signal,
