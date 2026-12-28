@@ -58,7 +58,7 @@ export const ASK_USER_TOOL_INPUT_SCHEMA = {
             type: 'string',
             minLength: 1,
             description:
-              'Concise plain/inline question text only; never embed attachment tokens, images, or HTML prototypes.',
+              'Concise plain/inline question text (inline [label](attachment:<attachmentId>) refs allowed); never embed block ![...](attachment:...) images or HTML prototypes.',
           },
           options: {
             type: 'array',
@@ -76,6 +76,13 @@ export const ASK_USER_TOOL_INPUT_SCHEMA = {
           multiSelect: { type: 'boolean' },
         },
       },
+    },
+    attachmentIds: {
+      type: 'array',
+      maxItems: 8,
+      items: { type: 'string', minLength: 1 },
+      description:
+        'Optional attachmentIds returned by attach_file to bind directly to this Needs You card (max 8).',
     },
     requestId: { type: 'string', minLength: 1 },
   },
