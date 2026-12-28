@@ -1,14 +1,8 @@
 {
   "clones": [],
   "unusedExports": {
-    "apps/server/src/db/client.ts": [
-      "createDb",
-      "openMemoryDb",
-      "warmMemoryDbImage"
-    ],
-    "apps/server/src/lib/errors.ts": [
-      "forbidden"
-    ],
+    "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
+    "apps/server/src/lib/errors.ts": ["forbidden"],
     "apps/server/src/lib/git.ts": [
       "commitTree",
       "diffTreeChanges",
@@ -17,13 +11,8 @@
       "runGit",
       "swapBranchRef"
     ],
-    "apps/server/src/lib/github-feedback.ts": [
-      "filterGithubFeedbackByOwner",
-      "githubPrFeedback"
-    ],
-    "apps/server/src/lib/github-token.ts": [
-      "githubUnattributedCounts"
-    ],
+    "apps/server/src/lib/github-feedback.ts": ["filterGithubFeedbackByOwner", "githubPrFeedback"],
+    "apps/server/src/lib/github-token.ts": ["githubUnattributedCounts"],
     "apps/server/src/lib/github.ts": [
       "GithubRateLimitedError",
       "WRITE_AUTHOR_ASSOCIATIONS",
@@ -59,22 +48,11 @@
       "githubListPulls",
       "githubListWorkflowRuns"
     ],
-    "apps/server/src/lib/keys.ts": [
-      "newDeviceId"
-    ],
-    "apps/server/src/lib/secret-box.ts": [
-      "createEphemeralSecretBox"
-    ],
-    "apps/server/src/lib/ui.ts": [
-      "tx"
-    ],
-    "apps/server/src/routes/helpers.ts": [
-      "verifyGitBasicAuth"
-    ],
-    "apps/server/src/runtime-otel.ts": [
-      "emitCompactionSpan",
-      "flushRuntimeOtel"
-    ],
+    "apps/server/src/lib/keys.ts": ["newDeviceId"],
+    "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
+    "apps/server/src/lib/ui.ts": ["tx"],
+    "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
+    "apps/server/src/runtime-otel.ts": ["emitCompactionSpan", "flushRuntimeOtel"],
     "apps/server/src/services/conversations/agent-attachments.ts": [
       "attachCoordinatorFile",
       "attachWorkerFile"
@@ -114,9 +92,7 @@
       "inOwnerLanguage",
       "recordReusedInstructions"
     ],
-    "apps/server/src/services/coordinator/coordinator-store.ts": [
-      "chiefMessageStored"
-    ],
+    "apps/server/src/services/coordinator/coordinator-store.ts": ["chiefMessageStored"],
     "apps/server/src/services/coordinator/coordinator-turn-capture.ts": [
       "captureCoordinatorClaim",
       "capturePreCallWorld",
@@ -132,12 +108,8 @@
       "coordinatorWorkspaceOffered",
       "coordinatorWorkspaceTarget"
     ],
-    "apps/server/src/services/coordinator/holding-updates.ts": [
-      "clearSmartPresenceAndHolding"
-    ],
-    "apps/server/src/services/coordinator/info-handoff.ts": [
-      "storeInfoReport"
-    ],
+    "apps/server/src/services/coordinator/holding-updates.ts": ["clearSmartPresenceAndHolding"],
+    "apps/server/src/services/coordinator/info-handoff.ts": ["storeInfoReport"],
     "apps/server/src/services/coordinator/oar-coordinator-mcp-dispatch.ts": [
       "supersedePriorFailedTodos"
     ],
@@ -162,9 +134,7 @@
       "wakeProvenance",
       "watchProvenance"
     ],
-    "apps/server/src/services/coordinator/steps.ts": [
-      "messageProvenance"
-    ],
+    "apps/server/src/services/coordinator/steps.ts": ["messageProvenance"],
     "apps/server/src/services/coordinator/wakes.ts": [
       "clearChiefWake",
       "enqueueWorkerHandBackWake",
@@ -178,30 +148,18 @@
       "githubTokenOrNull",
       "openGithubToken"
     ],
-    "apps/server/src/services/integrations/mcp-servers-runtime.ts": [
-      "stepConnectorEndpoints"
-    ],
-    "apps/server/src/services/integrations/skill-import/operations.ts": [
-      "importSkillFromGit"
-    ],
+    "apps/server/src/services/integrations/mcp-servers-runtime.ts": ["stepConnectorEndpoints"],
+    "apps/server/src/services/integrations/skill-import/operations.ts": ["importSkillFromGit"],
     "apps/server/src/services/integrations/skill-lifecycle.ts": [
       "REFLEXION_ORIGIN_MARKER",
       "distillReflexionCandidate",
       "evaluateReflexionReplay",
       "gateAndPromoteReflexion"
     ],
-    "apps/server/src/services/integrations/skills-discovery.ts": [
-      "discoverAgentSkills"
-    ],
-    "apps/server/src/services/memory/memory-corrections.ts": [
-      "executeMemoryToolForStep"
-    ],
-    "apps/server/src/services/memory/memory-documents.ts": [
-      "appendMemoryIndex"
-    ],
-    "apps/server/src/services/memory/memory-edit.ts": [
-      "executeMemoryEditTool"
-    ],
+    "apps/server/src/services/integrations/skills-discovery.ts": ["discoverAgentSkills"],
+    "apps/server/src/services/memory/memory-corrections.ts": ["executeMemoryToolForStep"],
+    "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
+    "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
     "apps/server/src/services/memory/memory-files.ts": [
       "purgeExpiredRemovedMemory",
       "rebuildMemoryIndex",
@@ -210,23 +168,15 @@
       "searchMemoryFts",
       "softDeleteMemoryDocument"
     ],
-    "apps/server/src/services/memory/memory-stale-rules.ts": [
-      "STALE_MEMORY_MARKER_RE"
-    ],
+    "apps/server/src/services/memory/memory-stale-rules.ts": ["STALE_MEMORY_MARKER_RE"],
     "apps/server/src/services/memory/memory.ts": [
       "injectMemories",
       "memoriesInScope",
       "saveMemoryEntry"
     ],
-    "apps/server/src/services/memory/subdir-agents-lazyload.ts": [
-      "withSubdirAgentsLazyLoad"
-    ],
-    "apps/server/src/services/notifications/push.ts": [
-      "pushToUserSafely"
-    ],
-    "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": [
-      "clearWorkerWakeCoalesceTimers"
-    ],
+    "apps/server/src/services/memory/subdir-agents-lazyload.ts": ["withSubdirAgentsLazyLoad"],
+    "apps/server/src/services/notifications/push.ts": ["pushToUserSafely"],
+    "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
     "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [
       "setOarInputDeliveryTimeoutMsForTest"
     ],
@@ -237,12 +187,8 @@
       "askWorkerQuestion",
       "recordThreadReportLine"
     ],
-    "apps/server/src/services/providers/model-fallback.ts": [
-      "effectiveModel"
-    ],
-    "apps/server/src/services/providers/model-pick.ts": [
-      "stoppedBuildModel"
-    ],
+    "apps/server/src/services/providers/model-fallback.ts": ["effectiveModel"],
+    "apps/server/src/services/providers/model-pick.ts": ["stoppedBuildModel"],
     "apps/server/src/services/providers/providers.ts": [
       "listAcpSources",
       "listAntigravitySources",
@@ -262,24 +208,14 @@
       "publishStepRow",
       "quotaWaitForSession"
     ],
-    "apps/server/src/services/providers/top-models.ts": [
-      "isTopModelMember"
-    ],
-    "apps/server/src/services/tasks/active-records.ts": [
-      "activeProjectRows"
-    ],
-    "apps/server/src/services/tasks/build-delivery.ts": [
-      "buildRunsSession",
-      "restoreFailedReview"
-    ],
+    "apps/server/src/services/providers/top-models.ts": ["isTopModelMember"],
+    "apps/server/src/services/tasks/active-records.ts": ["activeProjectRows"],
+    "apps/server/src/services/tasks/build-delivery.ts": ["buildRunsSession", "restoreFailedReview"],
     "apps/server/src/services/tasks/build-lookups.ts": [
       "INFO_CARD_MERGE_REFUSAL",
       "STEP_KIND_TEXT"
     ],
-    "apps/server/src/services/tasks/build-rows.ts": [
-      "finishTodoDone",
-      "roundStart"
-    ],
+    "apps/server/src/services/tasks/build-rows.ts": ["finishTodoDone", "roundStart"],
     "apps/server/src/services/tasks/build-stop.ts": [
       "cancelBuild",
       "hasLeftExecution",
@@ -318,12 +254,8 @@
       "isClaimedStepDead",
       "quotaHoldBackoffMs"
     ],
-    "apps/server/src/services/tasks/needs-you.ts": [
-      "failureNeedsHuman"
-    ],
-    "apps/server/src/services/tasks/phase.ts": [
-      "stopReturnPhase"
-    ],
+    "apps/server/src/services/tasks/needs-you.ts": ["failureNeedsHuman"],
+    "apps/server/src/services/tasks/phase.ts": ["stopReturnPhase"],
     "apps/server/src/services/tasks/retry-parking.ts": [
       "AUTOMATIC_RETRY_BASE_MS",
       "AUTOMATIC_RETRY_CAP_MS",
@@ -335,17 +267,9 @@
       "failureNeedsHuman",
       "retryIsParked"
     ],
-    "apps/server/src/services/tasks/retry-policy.ts": [
-      "automaticRestartBlocked"
-    ],
-    "apps/server/src/services/tasks/task-message-queue.ts": [
-      "drainTaskMessageQueue"
-    ],
-    "apps/server/src/services/tasks/todos.ts": [
-      "toTodoRecord"
-    ],
-    "apps/server/src/services/tasks/tool-guards.ts": [
-      "requireProjectRow"
-    ]
+    "apps/server/src/services/tasks/retry-policy.ts": ["automaticRestartBlocked"],
+    "apps/server/src/services/tasks/task-message-queue.ts": ["drainTaskMessageQueue"],
+    "apps/server/src/services/tasks/todos.ts": ["toTodoRecord"],
+    "apps/server/src/services/tasks/tool-guards.ts": ["requireProjectRow"]
   }
 }
