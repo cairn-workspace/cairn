@@ -360,6 +360,7 @@ test('OpenCode records data.model.providerID, skips zero-token auth-error rows, 
       output: 120,
       cacheRead: 50,
       cacheWrite: 10,
+      thinking: 20,
     },
     {
       tool: 'opencode',
@@ -532,4 +533,53 @@ test('an unchanged compressed Codex archive is skipped without decompressing it 
   const { rows, failed } = await scanCached(cachePath);
   expect(failed).toEqual([]);
   expect(summed(rows).output).toBe(12);
+});
+
+test('Claude cost-state adds per-model cost without double counting tokens, and usage keeps thinking, 5m/1h split and service tier', async () => {
+  const costState = (cost: number) => ({
+    type: 'cost-state',
+    sessionId: 'sess-1',
+    totalCostUSD: cost,
+    startTime: AT - 3600_000,
+    modelUsage: {
+      'claude-opus-5-5': {
+        inputTokens: 10,
+        outputTokens: 50,
+        thinkingTokens: 20,
+        cacheCreationEphemeral5mInputTokens: 30,
+        cacheCreationEphemeral1hInputTokens: 70,
+        costUSD: cost,
+      },
+    },
+  });
+  const msg = claude('m1', 50, 'code/app') as Record<string, unknown>;
+  (msg.message as { usage: Record<string, unknown> }).usage = {
+    ...(msg.message as { usage: Record<string, unknown> }).usage,
+    output_tokens_details: { thinking_tokens: 20 },
+    cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 70 },
+    speed: 'fast',
+    service_tier: 'priority',
+  };
+  put('.claude/projects/p/a.jsonl', [costState(1.25), msg, costState(2.5)]);
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  expect(rows).toEqual([
+    {
+      tool: 'claude',
+      provider: 'claude',
+      date: '2026-12-19',
+      model: 'claude-opus-5-5',
+      project: 'app',
+      input: 10,
+      output: 50,
+      cacheRead: 7,
+      cacheWrite: 3,
+      costUsd: 2.5,
+      thinking: 20,
+      cacheWrite5m: 30,
+      cacheWrite1h: 70,
+      speed: 'fast',
+      serviceTier: 'priority',
+    },
+  ]);
 });

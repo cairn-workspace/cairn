@@ -242,32 +242,90 @@ async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail
   const files = await recentFiles(join(scan.userHome, '.claude', 'projects'), '.jsonl', scan.since);
   for (const file of files) {
     try {
-      await scanAppendableFile('claude', file, cache, () => ({
-        line: (raw) => {
-          if (!raw.includes('"type":"assistant"') || !raw.includes('"usage":{')) return;
-          const row = parsed(raw);
-          const message = record(row?.message);
-          const usage = record(message.usage);
-          const id = text(message.id);
-          const model = text(message.model);
-          const at = Date.parse(text(row?.timestamp));
-          if (id === '' || model === '' || model.startsWith('<') || !Number.isFinite(at)) return;
-          cache.putRecord({
-            tool: 'claude',
-            dedupeKey: id,
-            file,
-            at,
-            model,
-            folder: text(row?.cwd),
-            provider: 'claude',
-            input: count(usage.input_tokens),
-            output: count(usage.output_tokens),
-            cacheRead: count(usage.cache_read_input_tokens),
-            cacheWrite: count(usage.cache_creation_input_tokens),
-          });
-        },
-        finish: () => ({ mode: '', lastTotal: 0 }),
-      }));
+      await scanAppendableFile('claude', file, cache, () => {
+        let folder = '';
+        let lastAt = 0;
+        const costs = new Map<
+          string,
+          { sessionId: string; model: string; costUsd: number; startTime: number }
+        >();
+        return {
+          line: (raw) => {
+            if (raw.includes('"type":"cost-state"')) {
+              const row = parsed(raw);
+              if (row?.type !== 'cost-state') return;
+              const sessionId = text(row.sessionId);
+              if (sessionId === '') return;
+              const startTime = Number(row.startTime);
+              const models = record(row.modelUsage);
+              for (const [model, value] of Object.entries(models)) {
+                const costUsd = Number(record(value).costUSD);
+                if (!Number.isFinite(costUsd) || costUsd <= 0) continue;
+                const key = `${sessionId}:${model}`;
+                const prev = costs.get(key);
+                costs.set(key, {
+                  sessionId,
+                  model,
+                  costUsd: Math.max(costUsd, prev?.costUsd ?? 0),
+                  startTime: Number.isFinite(startTime) ? startTime : (prev?.startTime ?? 0),
+                });
+              }
+              return;
+            }
+            if (!raw.includes('"type":"assistant"') || !raw.includes('"usage":{')) return;
+            const row = parsed(raw);
+            const message = record(row?.message);
+            const usage = record(message.usage);
+            const id = text(message.id);
+            const model = text(message.model);
+            const at = Date.parse(text(row?.timestamp));
+            if (id === '' || model === '' || model.startsWith('<') || !Number.isFinite(at)) return;
+            folder = text(row?.cwd) || folder;
+            lastAt = Math.max(lastAt, at);
+            const cacheCreation = record(usage.cache_creation);
+            const details = record(usage.output_tokens_details);
+            cache.putRecord({
+              tool: 'claude',
+              dedupeKey: id,
+              file,
+              at,
+              model,
+              folder: text(row?.cwd),
+              provider: 'claude',
+              input: count(usage.input_tokens),
+              output: count(usage.output_tokens),
+              cacheRead: count(usage.cache_read_input_tokens),
+              cacheWrite: count(usage.cache_creation_input_tokens),
+              thinking: count(details.thinking_tokens),
+              cacheWrite5m: count(cacheCreation.ephemeral_5m_input_tokens),
+              cacheWrite1h: count(cacheCreation.ephemeral_1h_input_tokens),
+              speed: text(usage.speed),
+              serviceTier: text(usage.service_tier),
+            });
+          },
+          finish: () => {
+            for (const entry of costs.values()) {
+              const at = lastAt || entry.startTime;
+              if (!(at > 0)) continue;
+              cache.putRecord({
+                tool: 'claude',
+                dedupeKey: `cost:${entry.sessionId}:${entry.model}`,
+                file,
+                at,
+                model: entry.model,
+                folder,
+                provider: 'claude',
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                costUsd: entry.costUsd,
+              });
+            }
+            return { mode: '', lastTotal: 0 };
+          },
+        };
+      });
     } catch (error) {
       fail(error);
     }
@@ -445,6 +503,7 @@ async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): P
           output: count(tokens.output) + count(tokens.reasoning),
           cacheRead: count(cacheTokens.read),
           cacheWrite: count(cacheTokens.write),
+          thinking: count(tokens.reasoning),
         });
       }
     });
@@ -580,16 +639,14 @@ export async function scanOutsideUsage(
     }
     const sums = new Map<string, OutsideUsageRow>();
     const projects = new Map<string, string>();
-    const add = (
-      tool: string,
-      provider: string,
-      at: number,
-      model: string,
-      folder: string,
-      counts: Counts,
-    ) => {
-      if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) return;
-      if (counts.input + counts.output + counts.cacheRead + counts.cacheWrite === 0) return;
+    const speeds = new Map<string, Set<string>>();
+    const tiers = new Map<string, Set<string>>();
+    for (const entry of cache.rowsSince(scan.since)) {
+      const { tool, provider, at, model, folder } = entry;
+      if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) continue;
+      const costUsd = entry.costUsd ?? 0;
+      if (entry.input + entry.output + entry.cacheRead + entry.cacheWrite === 0 && !(costUsd > 0))
+        continue;
       const date = hostDay(at);
       const project = projects.get(folder) ?? usageProjectName(folder, scan.userHome);
       projects.set(folder, project);
@@ -605,14 +662,34 @@ export async function scanOutsideUsage(
         cacheRead: 0,
         cacheWrite: 0,
       };
-      row.input += counts.input;
-      row.output += counts.output;
-      row.cacheRead += counts.cacheRead;
-      row.cacheWrite += counts.cacheWrite;
+      row.input += entry.input;
+      row.output += entry.output;
+      row.cacheRead += entry.cacheRead;
+      row.cacheWrite += entry.cacheWrite;
+      const thinking = entry.thinking ?? 0;
+      const write5m = entry.cacheWrite5m ?? 0;
+      const write1h = entry.cacheWrite1h ?? 0;
+      if (thinking > 0) row.thinking = (row.thinking ?? 0) + thinking;
+      if (write5m > 0) row.cacheWrite5m = (row.cacheWrite5m ?? 0) + write5m;
+      if (write1h > 0) row.cacheWrite1h = (row.cacheWrite1h ?? 0) + write1h;
+      if (costUsd > 0) row.costUsd = (row.costUsd ?? 0) + costUsd;
+      if (entry.speed !== undefined && entry.speed !== '') {
+        const set = speeds.get(key) ?? new Set<string>();
+        set.add(entry.speed);
+        speeds.set(key, set);
+      }
+      if (entry.serviceTier !== undefined && entry.serviceTier !== '') {
+        const set = tiers.get(key) ?? new Set<string>();
+        set.add(entry.serviceTier);
+        tiers.set(key, set);
+      }
       sums.set(key, row);
-    };
-    for (const row of cache.rowsSince(scan.since)) {
-      add(row.tool, row.provider, row.at, row.model, row.folder, row);
+    }
+    for (const [key, row] of sums) {
+      const speed = speeds.get(key);
+      if (speed?.size === 1) row.speed = [...speed][0];
+      const tier = tiers.get(key);
+      if (tier?.size === 1) row.serviceTier = [...tier][0];
     }
     return [...sums.values()];
   } finally {

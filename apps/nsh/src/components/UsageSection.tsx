@@ -7,6 +7,7 @@ import { t } from "../i18n";
 import { formatCompactTokens, providerName } from "../lib/format";
 import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import {
+  outsideToolLabel,
   filterDaysByRange,
   formatUsageCostSummary,
   localDay,
@@ -46,7 +47,7 @@ const CHART_HEIGHT = 128;
 const ROWS_SHOWN = 8;
 
 type SourceId = "coordinator" | "tasks" | "outside";
-type Breakdown = "models" | "projects" | "providers" | "machines" | "kinds" | "conversations";
+type Breakdown = "models" | "projects" | "providers" | "machines" | "kinds" | "conversations" | "tools";
 
 const SOURCES: readonly { id: SourceId; label: string; fill: string }[] = [
   { id: "coordinator", get label() { return t("usage.kind.coordinator"); }, fill: "bg-heat-4" },
@@ -264,12 +265,22 @@ export function UsageSection() {
         return s.providers.map((p) => ({ id: p.provider, label: p.label, tokens: p.tokens, mark: () => <SourceMark provider={p.provider} size={15} /> }));
       case "machines":
         return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <MachineMark machine={machineOf(m.id)} size={18} /> }));
+      case "tools":
+        return s.tools.map((tool) => ({ id: tool.id, label: outsideToolLabel(tool.id), tokens: tool.tokens, mark: () => <Icon name="terminal" size={16} tone="muted" /> }));
       case "kinds":
         return [
           { id: "input", label: t("usage.token.input"), tokens: s.input },
           { id: "output", label: t("usage.token.output"), tokens: s.output },
           { id: "cache-read", label: t("usage.token.cacheRead"), tokens: s.cacheRead },
-          { id: "cache-write", label: t("usage.token.cacheWrite"), tokens: s.cacheWrite },
+          {
+            id: "cache-write",
+            label: t("usage.token.cacheWrite"),
+            tokens: s.cacheWrite,
+            ...(s.cacheWrite5m > 0 || s.cacheWrite1h > 0
+              ? { note: `5m ${formatCompactTokens(s.cacheWrite5m)} / 1h ${formatCompactTokens(s.cacheWrite1h)}` }
+              : {}),
+          },
+          { id: "thinking", label: t("usage.token.thinking"), tokens: s.thinking },
         ].filter((k) => k.tokens > 0);
       case "conversations":
         return (conversationUsage()?.conversations ?? []).map((c) => ({
@@ -549,11 +560,13 @@ export function UsageSection() {
         <View class="flex-row items-center px-1 pt-1">
           <SegmentedControl
             testIDPrefix="usage-breakdown"
+            size="sm"
             value={breakdown()}
             options={[
               { id: "models", label: t("usage.tab.models") },
               { id: "projects", label: t("usage.tab.projects") },
               { id: "providers", label: t("usage.tab.providers") },
+              { id: "tools", label: t("usage.tab.tools") },
               { id: "machines", label: t("usage.tab.machines") },
               { id: "kinds", label: t("usage.tab.kinds") },
               { id: "conversations", label: t("usage.tab.conversations") },
@@ -562,7 +575,7 @@ export function UsageSection() {
           />
           <If when={!isPhone}>
             <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
-              {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : shownRange().title}
+              {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : breakdown() === "tools" ? t("usage.noteTools", { title: shownRange().title }) : shownRange().title}
             </Text>
           </If>
         </View>

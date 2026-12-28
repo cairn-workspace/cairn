@@ -46,7 +46,25 @@ export function storeOutsideUsage(
       tx.delete(outsideUsage).where(sameDay).run();
       for (const row of group) {
         tx.insert(outsideUsage)
-          .values({ machineId, ...row, provider: outsideRowProvider(row), reportedAt })
+          .values({
+            machineId,
+            tool: row.tool,
+            provider: outsideRowProvider(row),
+            date: row.date,
+            model: row.model,
+            project: row.project,
+            input: row.input,
+            output: row.output,
+            cacheRead: row.cacheRead,
+            cacheWrite: row.cacheWrite,
+            costUsd: row.costUsd ?? null,
+            thinking: row.thinking ?? null,
+            cacheWrite5m: row.cacheWrite5m ?? null,
+            cacheWrite1h: row.cacheWrite1h ?? null,
+            speed: row.speed ?? null,
+            serviceTier: row.serviceTier ?? null,
+            reportedAt,
+          })
           .onConflictDoNothing()
           .run();
       }
@@ -81,7 +99,15 @@ export function readOutsideUsage(
     .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
     .all();
   return {
-    rows: found.map(({ row }) => row),
+    rows: found.map(({ row }) => ({
+      ...row,
+      costUsd: row.costUsd ?? undefined,
+      thinking: row.thinking ?? undefined,
+      cacheWrite5m: row.cacheWrite5m ?? undefined,
+      cacheWrite1h: row.cacheWrite1h ?? undefined,
+      speed: row.speed ?? undefined,
+      serviceTier: row.serviceTier ?? undefined,
+    })),
     machines: [...names].map(([id, name]) => ({ id, name })),
     projectIds: new Map(known.map((entry) => [entry.name.toLowerCase(), entry.id])),
   };
@@ -111,6 +137,7 @@ export function outsideModelProviders(window: OutsideUsageWindow): Map<string, s
 export function addOutsideUsage(
   days: readonly DailyUsageDay[],
   window: OutsideUsageWindow,
+  costForRow?: (row: OutsideUsageRow) => number,
 ): DailyUsageDay[] {
   const byDate = new Map(days.map((day) => [day.date, structuredClone(day)]));
   for (const row of window.rows) {
@@ -127,6 +154,7 @@ export function addOutsideUsage(
       models: {},
       projects: {},
       machines: {},
+      tools: {},
       todos: [],
       cost: null,
     };
@@ -141,6 +169,17 @@ export function addOutsideUsage(
     add(day.models, outsideModelKey(outsideRowProvider(row), row.model));
     add(day.projects, outsideProjectId(window, row.project));
     add(day.machines, row.machineId);
+    day.tools ??= {};
+    add(day.tools, row.tool);
+    if (row.thinking !== undefined) day.thinking = (day.thinking ?? 0) + row.thinking;
+    if (row.cacheWrite5m !== undefined)
+      day.cacheWrite5m = (day.cacheWrite5m ?? 0) + row.cacheWrite5m;
+    if (row.cacheWrite1h !== undefined)
+      day.cacheWrite1h = (day.cacheWrite1h ?? 0) + row.cacheWrite1h;
+    // Exact cost-state USD wins for models that report it; other models use catalog rates.
+    const cost =
+      row.costUsd !== undefined && row.costUsd > 0 ? row.costUsd : (costForRow?.(row) ?? 0);
+    if (cost > 0) day.cost = (day.cost ?? 0) + cost;
     byDate.set(row.date, day);
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
