@@ -1,7 +1,7 @@
 import { scheduleRecordSchema, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { project, schedule, session, team } from '../src/db/schema.js';
+import { build, project, schedule, session, team } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { computeNextRunAt, createSchedule } from '../src/services/schedules/schedules.js';
@@ -223,9 +223,7 @@ describe('cron cadence in Asia/Shanghai', () => {
     expect(response.status).toBe(201);
     const record = scheduleRecordSchema.parse(await response.json());
     await createScheduler(s.svc, { tickMs: 60_000 }).tick(record.nextRunAt as number);
-    expect(await (await req(s.app, 'GET', `/api/projects/${s.projectId}/builds`)).json()).toEqual(
-      [],
-    );
+    expect(s.db.select().from(build).all()).toEqual([]);
     expect(s.db.select().from(schedule).get()?.nextRunAt).toBe(record.nextRunAt);
   });
   test('a stored cadence that no longer parses pauses the schedule without dispatching', async () => {
@@ -242,9 +240,7 @@ describe('cron cadence in Asia/Shanghai', () => {
     const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
     await expect(scheduler.tick(record.nextRunAt as number)).resolves.toBeUndefined();
     await expect(scheduler.tick((record.nextRunAt as number) + 600_000)).resolves.toBeUndefined();
-    expect(await (await req(s.app, 'GET', `/api/projects/${s.projectId}/builds`)).json()).toEqual(
-      [],
-    );
+    expect(s.db.select().from(build).all()).toEqual([]);
     expect(s.db.select().from(schedule).get()).toMatchObject({
       enabled: false,
       nextRunAt: null,

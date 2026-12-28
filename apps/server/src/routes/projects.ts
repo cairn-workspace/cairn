@@ -6,11 +6,11 @@ import {
   patchProjectBodySchema,
   projectCreateAnswerSchema,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
-import { actionJournal, actionProposal, build, project, todo } from '../db/schema.js';
+import { actionJournal, actionProposal, project } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
@@ -31,7 +31,6 @@ import {
 } from '../services/projects/projects.js';
 import { listTeamProjects } from '../services/system/bootstrap.js';
 import { runDataMigrationOnce } from '../services/system/data-migrations.js';
-import { toBuildRecord } from '../services/tasks/builds.js';
 import { listTodos } from '../services/tasks/todos.js';
 import {
   githubAppOf,
@@ -139,18 +138,6 @@ export function createProjectRoutes(ctx: AppContext) {
     .get('/api/projects/:id/todos', conditionalGet(), (c) => {
       const row = requireProject(ctx, c.req.param('id'));
       return c.json(listTodos(svc, { projectId: row.id }));
-    })
-    .get('/api/projects/:id/builds', conditionalGet(), (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      const todoIds = ctx.db
-        .select({ id: todo.id })
-        .from(todo)
-        .where(and(eq(todo.projectId, row.id), isNull(todo.archivedAt)))
-        .all()
-        .map((r) => r.id);
-      if (todoIds.length === 0) return c.json([]);
-      const builds = ctx.db.select().from(build).where(inArray(build.todoId, todoIds)).all();
-      return c.json(builds.map(toBuildRecord));
     })
     .get('/api/projects/:id/branches', async (c) => {
       const row = requireProject(ctx, c.req.param('id'));

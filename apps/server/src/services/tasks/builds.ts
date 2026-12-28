@@ -10,7 +10,6 @@ import {
   clearStop,
   type MergeRequestOutcome,
   publishBuild,
-  toBuildRecord,
 } from './build-core.js';
 import { mergedPrElsewhere } from './build-pr-probe.js';
 import { type BuildSteerResult, sendBuildSteer } from './build-steer.js';
@@ -50,7 +49,6 @@ export {
   publishBuild,
   sendBuildSteer,
   stopUnclaimedGateSteps,
-  toBuildRecord,
 };
 
 export async function messageTodo(
