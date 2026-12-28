@@ -68,6 +68,7 @@ test("shows unified multi-account policy menu row with balanced default and no s
   const allText = app.texts().join(" ");
   expect(allText).toContain("多账号策略");
   expect(allText).toContain("均衡分配");
+  await app.screenshot("dist/nsh-screenshots/7786-01-policy-balanced.png").catch(() => undefined);
 });
 
 test("keeps policy row visible and disabled with hint when vendor has only 1 account", async () => {
@@ -77,6 +78,7 @@ test("keeps policy row visible and disabled with hint when vendor has only 1 acc
   const allText = app.texts().join(" ");
   expect(allText).toContain("多账号策略");
   expect(allText).toContain("再添加 1 个账号即可启用多账号均衡分配与自动换号");
+  await app.screenshot("dist/nsh-screenshots/7786-02-policy-single-account.png").catch(() => undefined);
 });
 
 test("keeps policy row visible and disabled with single-OS-login hint for cursor", async () => {
@@ -86,6 +88,7 @@ test("keeps policy row visible and disabled with single-OS-login hint for cursor
   const allText = app.texts().join(" ");
   expect(allText).toContain("多账号策略");
   expect(allText).toContain("该工具在当前系统仅支持单账号登录，无法在本机自动切换");
+  await app.screenshot("dist/nsh-screenshots/7786-03-policy-single-os-login.png").catch(() => undefined);
 });
 
 test("reflects order and manual routing modes from server state", async () => {

@@ -4,7 +4,6 @@ import { open } from "./test/open-app";
 
 async function openThreadWithDividers() {
   const app = await open("./App.tsx", {
-    platform: "macos",
     width: 1200,
     height: 900,
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
@@ -122,4 +121,5 @@ test("renders full email addresses without current-session noise and expands uni
   await app.waitFor("summary-card-m-compact-1");
   await app.waitFor("summary-markdown-m-compact-1");
   await app.waitUntil(() => app.texts().join(" ").includes("已压缩 18 条消息"));
+  await app.screenshot("dist/nsh-screenshots/7786-04-summary-cards-expanded.png").catch(() => undefined);
 });
