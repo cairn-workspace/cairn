@@ -26,7 +26,7 @@ function favoriteRoleBootstrap(options: {
           modelId: "claude-sonnet-4-6",
           thinkingLevel: "high",
           roleNote: "Complex architecture & planning",
-          tags: ["planning", "coding"],
+          tags: ["planning", "coding", "review"],
         },
       ],
       updatedAt: options.topModelsUpdatedAt ?? 100,
@@ -102,7 +102,7 @@ test("starring another model preserves existing favorite roleNote and tags in PU
             modelId: "claude-sonnet-4-6",
             thinkingLevel: "high",
             roleNote: "Complex architecture & planning",
-            tags: ["planning", "coding"],
+            tags: ["planning", "coding", "review"],
           },
           {
             provider: "openai",
@@ -132,7 +132,7 @@ test("starring another model preserves existing favorite roleNote and tags in PU
         modelId: "claude-sonnet-4-6",
         thinkingLevel: "high",
         roleNote: "Complex architecture & planning",
-        tags: ["planning", "coding"],
+        tags: ["planning", "coding", "review"],
       },
       {
         provider: "openai",
@@ -153,7 +153,7 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
           modelId: "claude-sonnet-4-6",
           thinkingLevel: "high",
           roleNote: "Complex architecture & planning",
-          tags: ["planning", "coding"],
+          tags: ["planning", "coding", "review"],
         },
         {
           provider: "openai",
@@ -172,7 +172,7 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
               modelId: "claude-sonnet-4-6",
               thinkingLevel: "high",
               roleNote: "Complex architecture & planning",
-              tags: ["planning", "coding"],
+              tags: ["planning", "coding", "review"],
             },
             {
               provider: "openai",
@@ -188,16 +188,23 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
     },
   );
 
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   await app.waitFor("favorite-model-row-gpt-5.4");
-  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7863-01-preview.png").catch(() => undefined);
+  await app.waitFor("favorite-model-tag-claude-sonnet-4-6-planning");
+  await app.waitFor("favorite-model-tag-claude-sonnet-4-6-coding");
+  await app.waitFor("favorite-model-tags-more-claude-sonnet-4-6");
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7903-01-strip.png").catch(() => undefined);
+  await pause(900);
 
   await app.press("favorite-model-edit-gpt-5.4");
   await app.waitFor("favorite-role-editor-gpt-5.4");
-  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7863-02-editing.png").catch(() => undefined);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7903-02-popover.png").catch(() => undefined);
+  await pause(900);
 
-  await app.type("favorite-role-note-input-gpt-5.4", "Fast lightweight edits");
   await app.type("favorite-role-tags-input-gpt-5.4", "fast, edits");
-  await app.press("favorite-role-save-gpt-5.4");
+  await app.type("favorite-role-note-input-gpt-5.4", "Fast lightweight edits");
+  await pause(500);
+  await app.keyboard.press("enter");
 
   await app.waitFor("favorite-role-saved-gpt-5.4");
   const putReq = app
@@ -210,7 +217,7 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
         modelId: "claude-sonnet-4-6",
         thinkingLevel: "high",
         roleNote: "Complex architecture & planning",
-        tags: ["planning", "coding"],
+        tags: ["planning", "coding", "review"],
       },
       {
         provider: "openai",
@@ -222,9 +229,15 @@ test("edits favorite model roleNote and tags inline and captures screenshots", a
     ],
     updatedAt: 100,
   });
-  await app.waitFor("Fast lightweight edits");
   await app.waitFor("favorite-model-tag-gpt-5.4-fast");
-  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7863-03-saved.png").catch(() => undefined);
+  await app.waitFor("favorite-model-tag-gpt-5.4-edits");
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-7903-03-saved.png").catch(() => undefined);
+  await pause(900);
+
+  await app.press("favorite-model-tag-gpt-5.4-fast");
+  await app.waitFor("favorite-role-editor-gpt-5.4");
+  await pause(500);
+  await app.press("favorite-role-cancel-gpt-5.4");
 });
 
 test("rolls back optimistic roleNote edit and shows inline error on 409 conflict", async () => {
@@ -235,12 +248,12 @@ test("rolls back optimistic roleNote edit and shows inline error on 409 conflict
     },
   });
 
-  await app.press("favorite-model-edit-claude-sonnet-4-6");
+  await app.press("favorite-model-tag-claude-sonnet-4-6-planning");
   await app.waitFor("favorite-role-editor-claude-sonnet-4-6");
   await app.type("favorite-role-note-input-claude-sonnet-4-6", " conflicting");
   await app.press("favorite-role-save-claude-sonnet-4-6");
 
   await app.waitFor("favorite-role-error-claude-sonnet-4-6");
   await app.press("favorite-role-cancel-claude-sonnet-4-6");
-  await app.waitFor("Complex architecture & planning");
+  await app.waitFor("favorite-model-tag-claude-sonnet-4-6-planning");
 });
