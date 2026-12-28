@@ -1,4 +1,6 @@
 import { expect, test } from "nsh/test";
+import process from "process";
+import nshConfig from "./nsh.json";
 import { t } from "./src/i18n";
 import { NETWORK, SIGNED_IN } from "./feature-map/world";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "./test/assert-layout-stability";
@@ -354,7 +356,11 @@ test("transient 5xx probes outbox status and settles as queued instead of showin
 test("Windows shows the submitted desktop environment even without logs", async () => {
   const reports: Array<{ route?: string; includeLogs: boolean; message: string }> = [];
   const app = await open("./App.tsx", {
-    platform: "windows", width: 980, height: 690, colorScheme: "light", storage: SIGNED_IN,
+    platform: "windows",
+    width: 980,
+    height: 690,
+    colorScheme: "light",
+    storage: SIGNED_IN,
     network: {
       ...NETWORK,
       "POST *api/feedback": (req) => {
@@ -365,8 +371,9 @@ test("Windows shows the submitted desktop environment even without logs", async 
   });
   await openMenuAndSheet(app);
   expect(reports.length).toBe(0);
-  const context = app.texts().find(line => line.includes("Windows") && line.includes("Cairn"));
-  expect(context).toBeTruthy();
+  const context = app.texts().find((line) => line.includes("Windows") && line.includes("Cairn"));
+  expect(context).toContain(`Cairn Stable ${nshConfig.version}`);
+  expect(context).toContain(process.arch);
   await app.press("feedback-include-logs");
   await app.type("feedback-message", "Opening a task is slow");
   await app.press("feedback-sheet-confirm");
