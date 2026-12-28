@@ -3,7 +3,7 @@ import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-
 import { t } from "../i18n";
 import { codeCardOf, isCardMessage, projectCreateCardOf } from "../lib/code-card";
 import { extractAccountSwitchedNotice, extractCompactionNotice, extractMessageText, extractQuotaExhaustedNotice, extractRunnerOfflineNotice, turnFailureOf } from "../lib/format";
-import { isGroupedUserPair, shouldShowTimeDivider } from "../lib/message-grouping";
+import { isGroupedUserPair, shouldShowChiefTimeDivider } from "../lib/message-grouping";
 import { questionCardOf, settledCard } from "../lib/pending-question";
 import { readableReply } from "../lib/reply-ui/readable";
 import type { placeReportedTasks } from "../lib/reported-tasks";
@@ -11,7 +11,8 @@ import { secretCardOf } from "../lib/secret-card";
 import type { placeStartedTasks } from "../lib/started-tasks";
 import { takeoverCardOf } from "../lib/takeover-card";
 import { extractMessageWorkSteps, messageDuration, type placeCoordinatorWork, type TraceItem, visibleReply, type WorkStep } from "../lib/work-trace";
-import { connectionState, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, openNativeMenu, type outboxForConversation, quotedSnippet, retryOfflineMessage, selectionQuote, sendingMessage, sendQueuedChiefMessage, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage } from "../store/app-store";
+import { createSelectionHandlers } from "../lib/transcript-pane";
+import { connectionState, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, openNativeMenu, type outboxForConversation, quotedSnippet, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage } from "../store/app-store";
 import { ShimmerText, SkeletonMessages } from "../ui/loading";
 import { NoticeCard } from "../ui/notice-card";
 import { ReplyChips } from "../ui/reply-chips";
@@ -63,6 +64,13 @@ interface ConversationChiefTranscriptProps {
 }
 
 export function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
+  const selectionHandlers = createSelectionHandlers(
+    () => "main",
+    (text) => {
+      quotedSnippet.set({ msgId: "menu", text });
+      focusComposer();
+    },
+  );
   return (
     <If when={!props.isOarView()}>
       <If when={messagesLoading()}>
@@ -80,25 +88,8 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
   
       <View
         selectable
-        onSelectionChange={(e) => {
-          if (e.dragging) return;
-          const t = e.text.trim();
-          selectionQuote.set(t.length > 0 ? { text: t, pageBounds: e.pageBounds } : null);
-        }}
-        selectionMenu={[
-          {
-            label: t("convPane.quoteFollowup"),
-            symbol: "quote.bubble",
-            onSelect: () => {
-              const s = selectionQuote();
-              if (s) {
-                selectionQuote.set(null);
-                quotedSnippet.set({ msgId: "menu", text: s.text });
-                focusComposer();
-              }
-            },
-          },
-        ]}
+        onSelectionChange={selectionHandlers.onSelectionChange}
+        selectionMenu={selectionHandlers.selectionMenu}
         class={`gap-4 ${TEXT_SELECTION_CLASS}`}
       >
         <Each of={props.switchMarksAfter(null)} key={(m) => m.id}>
@@ -149,7 +140,13 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
                       props.reportedTasks().standaloneBefore.has(next.id))),
               );
             };
-            const showDivider = () => shouldShowTimeDivider(prevMsg()?.createdAt, msg().createdAt);
+            const showDivider = () => {
+              const prev = prevMsg();
+              return shouldShowChiefTimeDivider(
+                prev ? { role: prev.role, at: prev.createdAt } : null,
+                { role: msg().role, at: msg().createdAt },
+              );
+            };
             const groupedPrev = () => {
               const prev = prevMsg();
               if (!prev) return false;

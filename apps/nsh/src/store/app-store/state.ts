@@ -95,6 +95,8 @@ export const oarError = signal<string | null>(null);
 
 export const earlierLoading = signal(false);
 
+export const earlierError = signal<string | null>(null);
+
 export const handoffTargets = signal<OarHandoffTarget[]>([]);
 
 export const handoffTargetsLoading = signal(false);
@@ -161,6 +163,7 @@ export const computerScreenSessions = signal<
 export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null);
 
 export const selectionQuote = signal<{
+  source: string;
   text: string;
   pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
 } | null>(null);

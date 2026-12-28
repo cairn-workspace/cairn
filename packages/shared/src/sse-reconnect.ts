@@ -35,6 +35,7 @@ export interface FastReconnectSseOptions {
   readonly maxBackoffMs?: number;
   readonly onOpen?: () => void;
   readonly onEvent: (frame: SseFrame) => void;
+  readonly onHeartbeat?: () => void;
   readonly onCursorExpired?: () => void | Promise<void>;
   readonly onError?: (error: unknown) => void;
   readonly onStateChange?: (state: FastReconnectSseState) => void;
@@ -106,6 +107,7 @@ async function readSseStream(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   onFrame: (frame: SseFrame) => void,
+  onComment?: () => void,
 ): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -139,6 +141,7 @@ async function readSseStream(
       return;
     }
     if (line.startsWith(':')) {
+      onComment?.();
       return;
     }
     const colonIdx = line.indexOf(':');
@@ -298,11 +301,20 @@ export function openFastReconnectSse(options: FastReconnectSseOptions): FastReco
       options.onOpen?.();
 
       if (response.body) {
-        await readSseStream(response.body, controller.signal, (frame) => {
-          if (!disposed && gen === generation) {
-            handleFrame(frame);
-          }
-        });
+        await readSseStream(
+          response.body,
+          controller.signal,
+          (frame) => {
+            if (!disposed && gen === generation) {
+              handleFrame(frame);
+            }
+          },
+          () => {
+            if (!disposed && gen === generation) {
+              options.onHeartbeat?.();
+            }
+          },
+        );
       }
 
       if (!disposed && gen === generation) {
