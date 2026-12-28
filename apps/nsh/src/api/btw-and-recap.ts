@@ -1,3 +1,7 @@
+import {
+  type CairnHttpMethod,
+  createCairnApiClient,
+} from "../../../../packages/shared/src/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
 import { nshApiClient } from "./http";
 import { type HostConfig, isReadyHostConfig } from "./types";
@@ -83,8 +87,9 @@ function parseSseChunk(
 
 async function postBtw(
   host: HostConfig,
+  method: CairnHttpMethod,
   path: string,
-  question: string,
+  baseBody: unknown,
   options?: BtwAskOptions,
 ): Promise<BtwSideQuestionResult> {
   if (!isReadyHostConfig(host)) {
@@ -92,7 +97,9 @@ async function postBtw(
   }
   const url = `${host.url.trim().replace(/\/+$/, "")}${path}`;
   const wantsStream = Boolean(options?.onDelta);
-  const bodyPayload: Record<string, unknown> = { question };
+  const bodyPayload: Record<string, unknown> =
+    baseBody && typeof baseBody === "object" ? { ...(baseBody as Record<string, unknown>) } : {};
+  const question = typeof bodyPayload.question === "string" ? bodyPayload.question : "";
   if (options?.history && options.history.length > 0) {
     bodyPayload.history = options.history;
   }
@@ -102,7 +109,7 @@ async function postBtw(
   let res: Response;
   try {
     res = await fetch(url, {
-      method: "POST",
+      method,
       headers: {
         Authorization: `Bearer ${host.token}`,
         Accept: wantsStream ? "text/event-stream, application/json" : "application/json",
@@ -157,16 +164,22 @@ async function postBtw(
   };
 }
 
+function btwClient(host: HostConfig, options?: BtwAskOptions) {
+  if (!options?.onDelta && (!options?.history || options.history.length === 0)) {
+    return nshApiClient(host);
+  }
+  return createCairnApiClient(<T = unknown>(method: CairnHttpMethod, path: string, body?: unknown) =>
+    postBtw(host, method, path, body, options) as Promise<T>,
+  );
+}
+
 export function askOarBtw(
   host: HostConfig,
   sessionId: string,
   question: string,
   options?: BtwAskOptions,
 ): Promise<BtwSideQuestionResult> {
-  if (!options?.onDelta && (!options?.history || options.history.length === 0)) {
-    return nshApiClient(host).oar.btw<BtwSideQuestionResult>(sessionId, question);
-  }
-  return postBtw(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/btw`, question, options);
+  return btwClient(host, options).oar.btw<BtwSideQuestionResult>(sessionId, question);
 }
 
 export function askChiefBtw(
@@ -176,15 +189,7 @@ export function askChiefBtw(
   question: string,
   options?: BtwAskOptions,
 ): Promise<BtwSideQuestionResult> {
-  if (!options?.onDelta && (!options?.history || options.history.length === 0)) {
-    return nshApiClient(host).chief.btw<BtwSideQuestionResult>(teamId, threadId, question);
-  }
-  return postBtw(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/btw`,
-    question,
-    options,
-  );
+  return btwClient(host, options).chief.btw<BtwSideQuestionResult>(teamId, threadId, question);
 }
 
 export function askTodoBtw(
@@ -193,8 +198,5 @@ export function askTodoBtw(
   question: string,
   options?: BtwAskOptions,
 ): Promise<BtwSideQuestionResult> {
-  if (!options?.onDelta && (!options?.history || options.history.length === 0)) {
-    return nshApiClient(host).todos.btw<BtwSideQuestionResult>(todoId, question);
-  }
-  return postBtw(host, `/api/todos/${encodeURIComponent(todoId)}/btw`, question, options);
+  return btwClient(host, options).todos.btw<BtwSideQuestionResult>(todoId, question);
 }
