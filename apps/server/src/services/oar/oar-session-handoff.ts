@@ -1,5 +1,7 @@
 import {
+  accountVendorOfHarnessRuntime,
   type HarnessRuntime,
+  type InputOrigin,
   type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
   type RequiredCapabilities,
@@ -7,6 +9,7 @@ import {
   redactSecrets,
   type SecretBox,
   SSE_EVENT_TYPES,
+  SYSTEM_INPUT,
   type TopModel,
   thinkingLevelSchema,
   topModelSchema,
@@ -30,6 +33,10 @@ import { createLightweightModels, summarizerFor } from '../providers/lightweight
 import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
+import {
+  estimateSessionContextForHandoff,
+  selectHandoffCompactionTier,
+} from './handoff-compaction-policy.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
@@ -352,9 +359,108 @@ export async function oarHandoffTargets(
  * the run resumes under an incremented `runEpoch` on the same `sessionId`
  * JSONL and SQLite row.
  */
+type HandoffEpochRestart = NonNullable<ReturnType<typeof resolveFollowupEpochRestartInTransaction>>;
+
+/**
+ * Compose the next-epoch prompt and origin shared by manual handoff and automatic account switch.
+ * Only a pure system Brief (no queued owner follow-up) carries `SYSTEM_INPUT.quotaSwitched`, so the
+ * runtime adapter may shorten it only on a true native direct resume without ever eating owner input.
+ * `verbatim` replays a durable automatic-switch follow-up unchanged under its own clientMessageId;
+ * `append_brief` keeps manual handoff's Brief + [Queued follow-up] framing.
+ */
+export function composeHandoffPromptWithOrigin(
+  brief: string,
+  epochRestart: HandoffEpochRestart | undefined,
+  followupMode: 'verbatim' | 'append_brief',
+): { readonly prompt: string; readonly promptOrigin: InputOrigin | undefined } {
+  if (epochRestart === undefined) {
+    return { prompt: brief, promptOrigin: SYSTEM_INPUT.quotaSwitched };
+  }
+  if (followupMode === 'verbatim' || epochRestart.ship !== undefined) {
+    return { prompt: epochRestart.prompt, promptOrigin: undefined };
+  }
+  const prompt = brief.includes(epochRestart.prompt)
+    ? brief
+    : `${brief}\n\n[Queued follow-up to address now]\n${epochRestart.prompt}`;
+  return { prompt, promptOrigin: undefined };
+}
+
+interface AssembleHandoffBriefArgs {
+  readonly facts: HandoffFacts;
+  readonly sessionId: string;
+  readonly runtime: string | null | undefined;
+  readonly projectId: string | null;
+  readonly targetAccountId?: string | undefined;
+}
+
+/** Single Brief assembler for both handoffOarSession and automatic account-switch continuation. */
+async function assembleHandoffBrief(
+  deps: Pick<OarSessionHandoffDeps, 'store' | 'teamId' | 'summarize' | 'logger'>,
+  args: AssembleHandoffBriefArgs,
+): Promise<{
+  readonly brief: string;
+  readonly summaryKind: OarHandoffSummaryKind;
+  readonly diffStat: string;
+}> {
+  const facts = args.facts;
+  const { contextTokens, contextWindow } = estimateSessionContextForHandoff(
+    deps.store,
+    args.sessionId,
+  );
+  const tier = selectHandoffCompactionTier(args.runtime, contextTokens, contextWindow);
+  let summaryKind: OarHandoffSummaryKind = 'deterministic';
+  let brief: string | null = null;
+  if (tier === 'summary' && deps.summarize !== undefined) {
+    try {
+      const summarized = await deps.summarize({
+        teamId: deps.teamId,
+        projectId: args.projectId,
+        goal: facts.goal,
+        tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
+        diffStat: facts.diffStat,
+        rateLimitLine: facts.rateLimitLine,
+        ...(args.targetAccountId !== undefined ? { targetAccountId: args.targetAccountId } : {}),
+      });
+      const rawSummaryText =
+        summarized === null ? '' : String(redactSecrets(summarized).value ?? '').trim();
+      if (rawSummaryText !== '') {
+        const redactedGoal =
+          facts.goal === '(no goal recorded)'
+            ? ''
+            : String(redactSecrets(facts.goal).value ?? '').trim();
+        const goalBlock =
+          redactedGoal !== '' && !rawSummaryText.includes(redactedGoal)
+            ? historyExcerpt(redactedGoal, Math.min(redactedGoal.length, 4_000), 'goal clipped')
+            : '';
+        const header = goalBlock !== '' ? 'Original task request:\n' : '';
+        const divider = goalBlock !== '' ? '\n\nHandoff summary:\n' : '';
+        const summaryBudget = Math.max(
+          1,
+          HANDOFF_BRIEF_MAX_CHARS - header.length - goalBlock.length - divider.length,
+        );
+        const cleaned = historyExcerpt(rawSummaryText, summaryBudget, 'summary clipped');
+        brief = `${header}${goalBlock}${divider}${cleaned}`.slice(0, HANDOFF_BRIEF_MAX_CHARS);
+        summaryKind = 'native';
+      }
+    } catch (error) {
+      deps.logger?.warn(
+        { component: 'oar-session-handoff', event: 'compaction_summary_failed', err: error },
+        'OAR handoff compaction summary failed; using the deterministic fallback',
+      );
+    }
+  }
+  if (brief === null) brief = deterministicHandoffBrief(facts);
+  return { brief, summaryKind, diffStat: facts.diffStat };
+}
+
 export async function buildWorkerHandoffContinuationBrief(
   deps: Pick<OarSessionHandoffDeps, 'db' | 'store' | 'teamId' | 'summarize' | 'logger'>,
-  input: { readonly sessionId: string; readonly linkedTodoRow?: TodoRow | undefined },
+  input: {
+    readonly sessionId: string;
+    readonly linkedTodoRow?: TodoRow | undefined;
+    readonly runtime?: string | undefined;
+    readonly targetAccountId?: string | undefined;
+  },
 ): Promise<{
   readonly brief: string;
   readonly summaryKind: OarHandoffSummaryKind;
@@ -367,35 +473,21 @@ export async function buildWorkerHandoffContinuationBrief(
     sessionId: input.sessionId,
     linkedTodoRow,
   });
-  let summaryKind: OarHandoffSummaryKind = 'deterministic';
-  let brief: string | null = null;
-  if (deps.summarize !== undefined) {
-    try {
-      const summarized = await deps.summarize({
-        teamId: deps.teamId,
-        projectId,
-        goal: facts.goal,
-        tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
-        diffStat: facts.diffStat,
-        rateLimitLine: facts.rateLimitLine,
-      });
-      const cleaned =
-        summarized === null
-          ? null
-          : String(redactSecrets(summarized).value).trim().slice(0, HANDOFF_BRIEF_MAX_CHARS);
-      if (cleaned !== null && cleaned !== '') {
-        brief = cleaned;
-        summaryKind = 'native';
-      }
-    } catch (error) {
-      deps.logger?.warn(
-        { component: 'oar-session-handoff', event: 'compaction_summary_failed', err: error },
-        'OAR handoff compaction summary failed; using the deterministic fallback',
-      );
-    }
-  }
-  if (brief === null) brief = deterministicHandoffBrief(facts);
-  return { brief, summaryKind, diffStat: facts.diffStat };
+  const runtime =
+    input.runtime ??
+    deps.db
+      .select({ runtime: session.runtime })
+      .from(session)
+      .where(eq(session.id, input.sessionId))
+      .get()?.runtime ??
+    null;
+  return assembleHandoffBrief(deps, {
+    facts,
+    sessionId: input.sessionId,
+    runtime,
+    projectId,
+    ...(input.targetAccountId !== undefined ? { targetAccountId: input.targetAccountId } : {}),
+  });
 }
 
 export async function handoffOarSession(
@@ -448,63 +540,43 @@ export async function handoffOarSession(
       'handoff_work_stays',
     );
   }
+  const currentAccountEntry = (() => {
+    const vendor = accountVendorOfHarnessRuntime(route.runtime);
+    const currentId = metadata?.accountId;
+    if (vendor === null || currentId === undefined) return undefined;
+    return runner.capabilities?.accounts?.[vendor]?.accounts?.find(
+      (entry) => entry.id === currentId,
+    );
+  })();
+  const currentStillUsable =
+    metadata?.accountId !== undefined &&
+    (currentAccountEntry === undefined ||
+      (!currentAccountEntry.paused &&
+        currentAccountEntry.state === 'signed-in' &&
+        !(
+          typeof currentAccountEntry.limitedUntil === 'number' &&
+          currentAccountEntry.limitedUntil > nowMs()
+        )));
   const targetAccountId =
     input.accountId !== undefined
       ? input.accountId
       : movesRunner || route.runtimeChanged
         ? workerAccountOnRunner(deps, runner, route.runtime, route.wireModel)
-        : metadata?.accountId;
+        : currentStillUsable
+          ? metadata?.accountId
+          : (workerAccountOnRunner(deps, runner, route.runtime, route.wireModel) ??
+            metadata?.accountId);
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
     linkedTodoRow,
   });
-  const summarizeInput: OarHandoffSummarizerInput = {
-    teamId: deps.teamId,
+  const { brief, summaryKind } = await assembleHandoffBrief(deps, {
+    facts,
+    sessionId: input.sessionId,
+    runtime: route.runtime,
     projectId,
-    goal: facts.goal,
-    tail: facts.stepLines.join('\n') || '(no prior steps recorded)',
-    diffStat: facts.diffStat,
-    rateLimitLine: facts.rateLimitLine,
     ...(targetAccountId !== undefined ? { targetAccountId } : {}),
-  };
-  let summaryKind: OarHandoffSummaryKind = 'deterministic';
-  let brief: string | null = null;
-  if (deps.summarize !== undefined) {
-    try {
-      const summarized = await deps.summarize(summarizeInput);
-      const cleaned =
-        summarized === null
-          ? null
-          : String(redactSecrets(summarized).value).trim().slice(0, HANDOFF_BRIEF_MAX_CHARS);
-      if (cleaned !== null && cleaned !== '') {
-        if (facts.goal !== '(no goal recorded)') {
-          const redactedGoal = String(redactSecrets(facts.goal).value).trim();
-          if (redactedGoal !== '' && !cleaned.includes(redactedGoal)) {
-            const header = 'Original task request:\n';
-            const divider = `\n\nHandoff summary:\n${cleaned}`;
-            const goalBudget = HANDOFF_BRIEF_MAX_CHARS - header.length - divider.length;
-            const boundedGoal =
-              goalBudget > 0 ? historyExcerpt(redactedGoal, goalBudget, 'goal clipped') : '';
-            brief = (boundedGoal === '' ? cleaned : `${header}${boundedGoal}${divider}`).slice(
-              0,
-              HANDOFF_BRIEF_MAX_CHARS,
-            );
-          } else {
-            brief = cleaned;
-          }
-        } else {
-          brief = cleaned;
-        }
-        summaryKind = 'native';
-      }
-    } catch (error) {
-      deps.logger?.warn(
-        { component: 'oar-session-handoff', event: 'compaction_summary_failed', err: error },
-        'OAR handoff compaction summary failed; using the deterministic fallback',
-      );
-    }
-  }
-  if (brief === null) brief = deterministicHandoffBrief(facts);
+  });
 
   const nextEpoch = row.runEpoch + 1;
   const committed = deps.db.transaction(
@@ -561,18 +633,12 @@ export async function handoffOarSession(
         fromEpoch: row.runEpoch,
         nextEpoch,
       });
-      const handoffPrompt =
-        epochRestart === undefined
-          ? brief
-          : epochRestart.ship !== undefined
-            ? epochRestart.prompt
-            : brief.includes(epochRestart.prompt)
-              ? brief
-              : `${brief}\n\n[Queued follow-up to address now]\n${epochRestart.prompt}`;
+      const composedPrompt = composeHandoffPromptWithOrigin(brief, epochRestart, 'append_brief');
       const eventPlan = buildOarWorkerEventPlan(deps, {
         sessionId: input.sessionId,
         runtime: route.runtime,
-        prompt: handoffPrompt,
+        prompt: composedPrompt.prompt,
+        promptOrigin: composedPrompt.promptOrigin,
         runEpoch: nextEpoch,
         clientMessageId:
           epochRestart?.clientMessageId ?? `oar-handoff-${input.sessionId}-${nextEpoch}`,
