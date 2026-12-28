@@ -1,4 +1,5 @@
 import { computed, signal } from "nsh";
+import { requestQuotaEnsureFresh } from "./quota-ensure";
 import {
   type BootState,
   canUseThisComputer,
@@ -269,6 +270,9 @@ export async function syncDesktopPresence(
   };
   if (userActivity || (!prev.windowFocused && next.windowFocused)) {
     lastPresenceActivityAt = Date.now();
+  }
+  if (!prev.windowFocused && next.windowFocused && next.mainWindowOpen) {
+    requestQuotaEnsureFresh("foreground", "workbench_visible");
   }
   desktopPresence.set(next);
   const host = hostConfig();

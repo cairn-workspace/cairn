@@ -11,7 +11,9 @@ import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
   accountsOnHosts,
+  accountQuotaExhaustedNow,
   accountTrouble,
+  cachedQuotaWindowsAllExpired,
   accountVendorOf,
   configuredProviderKeySet,
   connectedAccountsOnHosts,
@@ -34,6 +36,7 @@ import {
   catalogLabel,
   modelCatalog,
   modelMetaOf,
+  requestQuotaEnsureFresh,
   pendingAddProvider,
   pickableModelGroups,
   providerOrderOverride,
@@ -61,7 +64,7 @@ import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountDisplayHosts, AccountQuotaMetaRow, DetectedAccountImportRow, hasRemainingCachedQuota, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { accountDisplayHosts, DetectedAccountImportRow, hostTitle, QuotaPending, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -284,7 +287,7 @@ function AccountRow(props: {
   onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
   const info = () => accountDisplay(props.account, props.vendor);
-  const trouble = () => (props.account.state === "limited" && hasRemainingCachedQuota(quotas()) ? null : accountTrouble(props.account));
+  const trouble = () => (props.account.state === "limited" && !accountQuotaExhaustedNow(props.account) ? null : accountTrouble(props.account));
   const quotas = () => quotaLines(props.account);
   return (
     <ReorderableRow
@@ -390,13 +393,12 @@ function AccountRow(props: {
       <Each of={quotas()} key={(q) => q.id}>
         {(q) => <QuotaRow line={q()} barWidth={72} />}
       </Each>
-      <AccountQuotaMetaRow
-        host={props.host}
-        vendor={props.vendor}
-        account={props.account}
-        quotas={quotas()}
-        supportsQuota={info().supportsQuota}
-      />
+      <If when={cachedQuotaWindowsAllExpired(props.account)}>
+        <Text testID={`account-quota-syncing-${props.account.id}`} class="h-[18px] text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {t("accountParts.quotaSyncing")}
+        </Text>
+      </If>
+      <QuotaPending accountId={props.account.id} />
       <LimitResetRow host={props.host} vendor={props.vendor} account={props.account} name={info().primary} />
     </ReorderableRow>
   );
@@ -644,6 +646,9 @@ function ProjectModelOverrides() {
 }
 
 export function ModelsSection() {
+  effect(() => {
+    requestQuotaEnsureFresh("open", "panel_open");
+  });
   const picked = signal("");
   const adding = signal(false);
   let mounted = true;

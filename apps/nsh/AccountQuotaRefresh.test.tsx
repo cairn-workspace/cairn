@@ -1,9 +1,30 @@
-import { expect, type OpenOptions, test } from "nsh/test";
+import { type OpenOptions, expect, test } from "nsh/test";
+import { setLocale, t } from "./src/i18n";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { assertZeroLayoutShift, captureLayoutSnapshot } from "./test/assert-layout-stability";
 import { open } from "./test/open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
+
+interface RequestLike {
+  method: string;
+  url: string;
+  body?: string | null;
+}
+
+function ensureCalls(
+  app: { requests: () => RequestLike[] },
+  trigger?: string,
+) {
+  return app.requests().filter((r) => {
+    if (r.method !== "POST" || !r.url.includes("accounts/quota/ensure-fresh")) return false;
+    if (trigger === undefined) return true;
+    try {
+      return (JSON.parse(r.body ?? "{}") as { trigger?: string }).trigger === trigger;
+    } catch {
+      return false;
+    }
+  });
+}
 
 async function maybeShoot(
   target: { screenshot: (path?: string | null) => Promise<Uint8Array> },
@@ -18,35 +39,75 @@ async function maybeShoot(
       !msg.includes("real platform") &&
       !msg.includes("headless") &&
       !msg.includes("draws nothing") &&
-      !msg.includes("unsupported")
+      !msg.includes("unsupported") &&
+      !msg.includes("No such file or directory")
     ) {
       throw err;
     }
   }
 }
 
-function assertCompactSquareButton(
-  app: { layout: (selector: string) => { x: number; y: number; width: number; height: number } | null },
-  testId: string,
-) {
-  const rect = app.layout(testId);
-  expect(rect).not.toBeNull();
-  if (!rect) return;
-  expect(rect.width).toBeGreaterThanOrEqual(24);
-  expect(rect.width).toBeLessThanOrEqual(32);
-  expect(rect.height).toBeGreaterThanOrEqual(24);
-  expect(rect.height).toBeLessThanOrEqual(32);
-  expect(Math.abs(rect.width - rect.height)).toBeLessThanOrEqual(1);
+function scopedMachineIds(app: { requests: () => RequestLike[] }): string[][] {
+  const out: string[][] = [];
+  for (const r of ensureCalls(app)) {
+    try {
+      const body = JSON.parse(r.body ?? "{}") as { machineIds?: unknown };
+      if (Array.isArray(body.machineIds)) {
+        out.push(body.machineIds.map((x) => String(x)));
+      }
+    } catch {
+      // Ignore non-JSON bodies in unrelated traffic.
+    }
+  }
+  return out;
 }
 
-const FRESH_USAGE = {
-  updatedAt: Date.UTC(2026, 11, 27, 18, 0, 0),
+const NOW = Date.now();
+
+const HEALTHY_USAGE = {
+  updatedAt: NOW,
   windows: [
     {
-      usedPercent: 30,
+      id: "agy-5h",
       durationMs: 18_000_000,
-      resetsAt: Date.UTC(2026, 11, 27, 23, 0, 0),
-      scope: { id: "claude", name: "Claude" },
+      usedPercent: 15,
+      resetsAt: new Date(NOW + 2 * 3_600_000).toISOString(),
+    },
+    {
+      id: "agy-weekly",
+      durationMs: 604_800_000,
+      usedPercent: 35,
+      resetsAt: new Date(NOW + 4 * 86_400_000).toISOString(),
+    },
+  ],
+};
+
+const EXPIRED_FULL_USAGE = {
+  updatedAt: NOW - 2 * 3_600_000,
+  windows: [
+    {
+      id: "agy-5h-old",
+      durationMs: 18_000_000,
+      usedPercent: 100,
+      resetsAt: new Date(NOW - 2 * 3_600_000).toISOString(),
+    },
+    {
+      id: "agy-weekly-old",
+      durationMs: 604_800_000,
+      usedPercent: 100,
+      resetsAt: new Date(NOW - 3_600_000).toISOString(),
+    },
+  ],
+};
+
+const LIVE_FULL_USAGE = {
+  updatedAt: NOW,
+  windows: [
+    {
+      id: "agy-live-weekly",
+      durationMs: 604_800_000,
+      usedPercent: 100,
+      resetsAt: new Date(NOW + 3 * 86_400_000).toISOString(),
     },
   ],
 };
@@ -66,10 +127,55 @@ function makeBootstrap() {
         capabilities: {
           accounts: {
             antigravity: {
-              activeAccountId: "ag-unchecked",
+              activeAccountId: "ag-healthy",
               accounts: [
-                { id: "ag-unchecked", label: "Work AGY", identity: "work@example.com", state: "signed-in" },
-                { id: "ag-cached", label: "Cached AGY", identity: "cached@example.com", state: "limited", usage: FRESH_USAGE },
+                {
+                  id: "ag-healthy",
+                  label: "Healthy AGY",
+                  identity: "healthy@example.com",
+                  state: "signed-in",
+                  usage: HEALTHY_USAGE,
+                },
+                {
+                  id: "ag-expired-lim",
+                  label: "Resetting AGY",
+                  identity: "reset@example.com",
+                  state: "limited",
+                  usage: EXPIRED_FULL_USAGE,
+                },
+                {
+                  id: "ag-live-limited",
+                  label: "Limited AGY",
+                  identity: "limited@example.com",
+                  state: "limited",
+                  usage: LIVE_FULL_USAGE,
+                },
+                {
+                  id: "ag-unchecked",
+                  label: "Unchecked AGY",
+                  identity: "new@example.com",
+                  state: "signed-in",
+                },
+              ],
+            },
+          },
+        },
+      },
+      {
+        id: "m2",
+        name: "Studio Mac Pro",
+        online: true,
+        capabilities: {
+          accounts: {
+            antigravity: {
+              activeAccountId: "ag-m2",
+              accounts: [
+                {
+                  id: "ag-m2",
+                  label: "Studio AGY",
+                  identity: "studio@example.com",
+                  state: "signed-in",
+                },
               ],
             },
           },
@@ -83,12 +189,19 @@ function makeBootstrap() {
 async function openApp(network: Network = {}) {
   const app = await open("./App.tsx", {
     platform: "macos",
+    colorScheme: "light",
     width: 1200,
     height: 900,
-    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
     network: {
       "GET *api/bootstrap": { status: 200, body: makeBootstrap() },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
+      "POST *accounts/quota/ensure-fresh": {
+        status: 202,
+        body: { ok: true, dispatched: 1, machineIds: ["m1"] },
+      },
+      "POST *account-logins/refresh*": { status: 200, body: { asked: 1 } },
+      "POST *logins*": { status: 200, body: { asked: 1 } },
       ...network,
     },
   });
@@ -96,99 +209,91 @@ async function openApp(network: Network = {}) {
   return app;
 }
 
-test("ModelsSection renders compact icon refresh button with zero layout shift across idle, pending, error, and success", async () => {
-  let attempt = 0;
-  const app = await openApp({
-    "POST *machines/m1/accounts/antigravity/ag-unchecked/quota/refresh": () => {
-      attempt += 1;
-      if (attempt === 1) {
-        return { status: 200, delay: 1200, body: { ok: false, retainedCache: false, errorCode: "timeout" } };
-      }
-      return { status: 200, delay: 400, body: { ok: true, retainedCache: false, usage: FRESH_USAGE } };
-    },
-  });
+test("ModelsSection removes manual quota icon rows, shows syncing only for expired cache, and coalesces T1", async () => {
+  setLocale("zh-CN");
+  const app = await openApp();
   await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-models");
   await app.press("settings-nav-models");
-  await app.waitFor("account-quota-unchecked-ag-unchecked");
-  expect(app.texts().join(" ")).not.toContain("已达上限");
-
-  const btnIds = ["account-quota-refresh-ag-unchecked", "account-quota-refresh-ag-cached"];
-  assertCompactSquareButton(app, btnIds[0]);
-  assertCompactSquareButton(app, btnIds[1]);
-  const idle = captureLayoutSnapshot(app, { actionButtonTestIds: btnIds });
-  const idleH = app.layout(btnIds[0])?.height ?? 0;
-
-  await app.press(btnIds[0]);
-  await app.waitFor("account-quota-pending-ag-unchecked");
-  expect(app.shows("account-quota-pending-ag-cached")).toBe(false);
-  assertZeroLayoutShift(idle, captureLayoutSnapshot(app, { actionButtonTestIds: btnIds }));
-  expect(Math.abs((app.layout(btnIds[0])?.height ?? 0) - idleH)).toBeLessThanOrEqual(1);
-
-  let duplicateBlocked = false;
-  try {
-    await app.press(btnIds[0]);
-  } catch {
-    duplicateBlocked = true;
+  await app.waitUntil(
+    () => app.shows("account-quota-syncing-ag-expired-lim") || app.shows("source-antigravity"),
+  );
+  if (!app.shows("account-quota-syncing-ag-expired-lim") && app.shows("source-antigravity")) {
+    await app.press("source-antigravity");
   }
-  expect(duplicateBlocked).toBe(true);
+  await app.waitFor("account-quota-syncing-ag-expired-lim");
+  await app.waitFor("account-m1-ag-expired-lim");
 
-  await app.waitFor("account-quota-feedback-ag-unchecked-error");
-  expect(app.shows("account-quota-feedback-ag-cached-error")).toBe(false);
-  assertZeroLayoutShift(idle, captureLayoutSnapshot(app, { actionButtonTestIds: btnIds }));
-  expect(Math.abs((app.layout(btnIds[0])?.height ?? 0) - idleH)).toBeLessThanOrEqual(1);
+  for (const id of [
+    "ag-healthy",
+    "ag-expired-lim",
+    "ag-live-limited",
+    "ag-unchecked",
+  ]) {
+    expect(app.shows(`account-quota-refresh-${id}`)).toBe(false);
+    expect(app.shows(`account-quota-meta-${id}`)).toBe(false);
+    expect(app.shows(`account-quota-unchecked-${id}`)).toBe(false);
+  }
 
-  await app.press("account-quota-feedback-ag-unchecked-error-retry");
-  await app.waitFor("toast-banner");
-  expect(app.shows("account-quota-success-ag-unchecked")).toBe(false);
-  expect(app.shows("account-quota-feedback-ag-unchecked-error")).toBe(false);
-  expect(app.texts().join(" ")).toContain("70%");
-  await maybeShoot(app, "7762-models-quota-refresh");
+  const syncingRect = app.layout("account-quota-syncing-ag-expired-lim");
+  expect(syncingRect).not.toBeNull();
+  expect(Math.abs((syncingRect?.height ?? 0) - 18)).toBeLessThanOrEqual(1);
+  expect(app.shows("account-quota-syncing-ag-healthy")).toBe(false);
+  expect(app.shows("account-quota-syncing-ag-live-limited")).toBe(false);
+  expect(app.texts()).toContain(t("accountParts.quotaSyncing"));
+  expect(app.texts()).toContain("reset@example.com");
+  expect(app.texts()).toContain(t("accountParts.quotaLeft", { left: "65" }));
 
-  assertZeroLayoutShift(idle, captureLayoutSnapshot(app, { actionButtonTestIds: btnIds }));
-  expect(Math.abs((app.layout(btnIds[0])?.height ?? 0) - idleH)).toBeLessThanOrEqual(1);
+  await app.waitUntil(() => ensureCalls(app).length >= 1);
+  expect(ensureCalls(app, "panel_open").length).toBe(1);
 
-  const calls = app.requests().filter((r) => r.method === "POST" && r.url.includes("/ag-unchecked/quota/refresh"));
-  expect(calls.length).toBe(2);
-});
-
-test("ModelsSection keeps cached bars on rate-limited failure and persists inline error until Dismiss", async () => {
-  const app = await openApp({
-    "POST *machines/m1/accounts/antigravity/ag-cached/quota/refresh": {
-      status: 200,
-      body: { ok: false, retainedCache: true, errorCode: "rate_limited", usage: FRESH_USAGE },
-    },
-  });
-  await app.keyboard.press("mod+,");
+  await app.press("settings-nav-general");
   await app.press("settings-nav-models");
-  await app.waitFor("account-quota-refresh-ag-cached");
-  assertCompactSquareButton(app, "account-quota-refresh-ag-cached");
-  const before = captureLayoutSnapshot(app, { actionButtonTestIds: ["account-quota-refresh-ag-cached"] });
-  await app.press("account-quota-refresh-ag-cached");
-  await app.waitFor("account-quota-feedback-ag-cached-error");
-  expect(app.texts().join(" ")).toContain("70%");
-  assertZeroLayoutShift(before, captureLayoutSnapshot(app, { actionButtonTestIds: ["account-quota-refresh-ag-cached"] }));
-  await maybeShoot(app, "7762-models-quota-error");
+  await app.waitFor("account-quota-syncing-ag-expired-lim");
+  expect(ensureCalls(app, "panel_open").length).toBe(1);
 
-  await app.press("account-quota-feedback-ag-cached-error-dismiss");
-  await app.waitUntil(() => !app.shows("account-quota-feedback-ag-cached-error"));
+  await app.press("models-refresh");
+  await app.waitUntil(() => ensureCalls(app, "manual_refresh").length >= 1);
+
+  await maybeShoot(app, "7845-models-quota");
 });
 
-test("Sidebar accounts popover renders compact icon refresh button and confirms success with toast", async () => {
-  const app = await openApp({
-    "POST *machines/m1/accounts/antigravity/ag-unchecked/quota/refresh": {
-      status: 200,
-      body: { ok: true, retainedCache: false, usage: FRESH_USAGE },
-    },
-  });
+test("Sidebar device drill-down targets only that machine and labels expired-limited as signed in", async () => {
+  setLocale("zh-CN");
+  const app = await openApp();
+  await app.waitFor("place-menu-trigger");
   await app.press("place-menu-trigger");
   await app.waitFor("place-popover-list");
-  await app.press("Office Mac mini");
+  await app.press("place-option-m1");
   await app.waitFor("place-popover-accounts");
-  await app.waitFor("account-quota-unchecked-ag-unchecked");
-  expect(app.texts().join(" ")).not.toContain("额度用完");
-  assertCompactSquareButton(app, "account-quota-refresh-ag-unchecked");
-  await app.press("account-quota-refresh-ag-unchecked");
-  await app.waitFor("toast-banner");
-  expect(app.shows("account-quota-success-ag-unchecked")).toBe(false);
-  await maybeShoot(app, "7762-sidebar-quota-refresh");
+  await app.waitUntil(() => app.texts().includes("reset@example.com"));
+
+  await app.waitUntil(() => scopedMachineIds(app).length >= 1);
+  const scopes = scopedMachineIds(app);
+  expect(scopes.some((ids) => ids.length === 1 && ids[0] === "m1")).toBe(true);
+  expect(scopes.every((ids) => !ids.includes("m2"))).toBe(true);
+
+  expect(app.shows("account-quota-refresh-ag-expired-lim")).toBe(false);
+  const texts = app.texts();
+  expect(texts.filter((x) => x === t("sidebar.exhausted")).length).toBe(1);
+  expect(texts.some((x) => x === t("sidebar.signedIn"))).toBe(true);
+
+  const popWinIds = app.windowIds().filter((id) => id !== "main");
+  await maybeShoot(popWinIds.length > 0 ? app.window(popWinIds[0]!) : app, "7845-sidebar-quota");
+});
+
+test("Tray popover sends tray_open, shows weekly remaining and syncing without false exhausted labels", async () => {
+  setLocale("zh-CN");
+  const app = await openApp();
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("tray-popover");
+  await app.waitUntil(() => ensureCalls(app, "tray_open").length >= 1);
+
+  const texts = app.texts();
+  expect(texts).toContain(t("trayStatus.weeklyLeft", { pct: "65" }));
+  expect(texts).toContain(t("trayStatus.syncing"));
+  expect(texts.filter((x) => x === t("trayStatus.limited")).length).toBe(1);
+
+  await app.waitUntil(() => app.windowIds().includes("tray-popover"));
+  await maybeShoot(app.window("tray-popover"), "7845-tray-quota");
 });

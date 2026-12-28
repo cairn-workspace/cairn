@@ -35,6 +35,7 @@ sequenceDiagram
 - **主机迁移（`apps/server/src/services/system/host-migration.ts`、`apps/nsh/src/lib/machine-handoff.ts`）**：支持从本机开局平滑迁移到常驻服务器。
 - **后台自动更新（`apps/nsh/src/lib/app-update.ts`、`apps/nsh/src/store/app-store.ts`）**：后台静默下载并在退出时安装；UI 层严禁直接引用 `nsh/updater`。
 - **离线缓存与深链**：`apps/nsh/src/lib/offline-cache.ts`、`live-link.ts`、`deep-link.ts` 与语音输入 `voice-input.ts`。
+- **Antigravity 额度展示与事件触发（`apps/nsh/src/lib/quota-ensure.ts`、`store/app-store/quota-ensure.ts`、`lib/tray-status.ts`、`lib/accounts.ts`）**：Settings「模型与账号」、侧栏设备钻入（`place-popover-accounts`）和 macOS `TrayPopover` 均先用缓存秒开渲染，绝不直接拉起 `agy`；统一经共享 `quota-ensure` 闸门调用 `POST /accounts/quota/ensure-fresh`：打开面板 30 秒内合并为一次请求，切回前台需有额度面板可见且距上次请求满 10 分钟，只有顶部手动刷新绕开 30s 合并（仍受服务端与 runner 冷却约束，见 [06](./06-models-accounts-and-routing.md)）。彻底移除单账号手动刷新小图标行；缓存窗口 `resetsAt` 均已过期（不含无 `resetsAt` 或 `ms <= 0` 哨兵）时显示固定行高 `h-[18px]` 的“同步额度中”，不画红条也不误报耗尽；菜单栏托盘对 Antigravity 展示未过期周窗口剩余额度（`trayStatus.weeklyLeft`），全部缓存过期则显示 `trayStatus.syncing`。
 
 ## 远程访问传输层
 

@@ -2,7 +2,7 @@ import { AccountMenu } from "./AccountMenu";
 import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
-import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { cleanup, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
   CairnMachine,
@@ -11,7 +11,7 @@ import type {
 } from "../api/types";
 import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
-import { quotaLines } from "../lib/accounts";
+import { accountQuotaExhaustedNow, quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   activeTaskTodo,
@@ -25,7 +25,9 @@ import {
   isTodoManualUnread,
   openNativeMenu,
   openSettings,
+  requestQuotaEnsureFresh,
   runnersPopoverOpen,
+  sidebarAccountsDetailOpen,
   searchOpen,
   appUpdatePhase,
   appUpdateProgress,
@@ -73,7 +75,7 @@ import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
-import { AccountQuotaMetaRow, addAccount, hasRemainingCachedQuota, QuotaRow } from "./AccountParts";
+import { QuotaPending, addAccount, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
@@ -137,6 +139,14 @@ export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
 export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   const open = runnersPopoverOpen;
+  effect(() => {
+    const m = drilledMachine();
+    sidebarAccountsDetailOpen.set(Boolean(open() && m));
+    if (open() && m?.online) requestQuotaEnsureFresh("open", "panel_open", [m.id]);
+  });
+  cleanup(() => {
+    sidebarAccountsDetailOpen.set(false);
+  });
   const drillMachineId = signal<string | null>(null);
   const unmanagedOpen = signal(false);
   const machines = () => bootstrapData()?.machines ?? [];
@@ -426,13 +436,13 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                         {acc().plan ||
                                           (acc().state === "signed-in"
                                             ? t("sidebar.signedIn")
-                                            : acc().state === "limited" && !hasRemainingCachedQuota(quotaLines(acc()))
+                                            : accountQuotaExhaustedNow(acc())
                                               ? t("sidebar.exhausted")
                                               : acc().state === "limited"
                                                 ? t("sidebar.signedIn")
-                                              : acc().state === "expired"
-                                                ? t("sidebar.loginExpired")
-                                                : t("sidebar.accountFallback"))}
+                                                : acc().state === "expired"
+                                                  ? t("sidebar.loginExpired")
+                                                  : t("sidebar.accountFallback"))}
                                       </Text>
                                     </View>
                                     <If when={isCurrent()}>
@@ -443,14 +453,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                     <Each of={quotaLines(acc())} key={(q) => q.id}>
                                       {(q) => <QuotaRow line={q()} />}
                                     </Each>
-                                    <AccountQuotaMetaRow
-                                      host={m()}
-                                      vendor={vendor()}
-                                      account={acc()}
-                                      quotas={quotaLines(acc())}
-                                      supportsQuota={true}
-                                      compact
-                                    />
+                                    <QuotaPending accountId={acc().id} />
                                   </View>
                                 </View>
                               );

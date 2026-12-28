@@ -291,25 +291,21 @@ export async function probeLocalModels(kind: LocalServerKind, address: string, a
   }
 }
 
-export interface AccountQuotaRefreshResult {
-  ok: boolean;
-  retainedCache: boolean;
-  errorCode?: "rate_limited" | "timeout" | "probe_failed";
-  detail?: string;
-  usage?: MachineAccountEntry["usage"];
-}
+export type EnsureFreshQuotaTrigger =
+  | "panel_open"
+  | "workbench_visible"
+  | "tray_open"
+  | "manual_refresh";
 
-export function refreshMachineAccountQuota(
+export function ensureFreshMachineQuota(
   host: HostConfig,
   teamId: string,
-  machineId: string,
-  vendor: string,
-  accountId: string,
-): Promise<AccountQuotaRefreshResult> {
+  input: { trigger: EnsureFreshQuotaTrigger; machineIds?: string[] },
+): Promise<{ ok: true; dispatched: number; machineIds: string[] }> {
   return cairnFetch(
     host,
-    `${accountsPath(teamId, machineId)}/${encodeURIComponent(vendor)}/${encodeURIComponent(accountId)}/quota/refresh`,
-    { method: "POST" },
+    `/api/teams/${encodeURIComponent(teamId)}/accounts/quota/ensure-fresh`,
+    { method: "POST", body: input },
   );
 }
 

@@ -181,9 +181,15 @@ export function quotaPeriod(w: MachineAccountWindow) {
   return scope ? `${scope} · ${period}` : period;
 }
 
+function hasResetPassed(w: MachineAccountWindow, now: number): boolean {
+  if (!w.resetsAt) return false;
+  const ms = new Date(w.resetsAt).getTime();
+  return Number.isFinite(ms) && ms > 0 && ms <= now;
+}
+
 export function quotaLines(account: MachineAccountEntry, now: number = Date.now()): QuotaLine[] {
   return (account.usage?.windows ?? []).flatMap((w, i) => {
-    if (typeof w.usedPercent !== "number") return [];
+    if (typeof w.usedPercent !== "number" || hasResetPassed(w, now)) return [];
     const left = Math.round(Math.max(0, Math.min(100, 100 - w.usedPercent)) * 10) / 10;
     return [
       {
@@ -196,6 +202,17 @@ export function quotaLines(account: MachineAccountEntry, now: number = Date.now(
       },
     ];
   });
+}
+
+export function cachedQuotaWindowsAllExpired(account: MachineAccountEntry, now: number = Date.now()): boolean {
+  const windows = account.usage?.windows ?? [];
+  return windows.length > 0 && quotaLines(account, now).length === 0;
+}
+
+export function accountQuotaExhaustedNow(account: MachineAccountEntry, now: number = Date.now()): boolean {
+  if (account.state !== "limited" || cachedQuotaWindowsAllExpired(account, now)) return false;
+  const lines = quotaLines(account, now);
+  return lines.length === 0 || !lines.some((line) => line.left > 0);
 }
 
 export function pruneAccountFromMap<T extends Record<string, MachineVendorAccounts | undefined>>(

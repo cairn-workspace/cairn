@@ -111,6 +111,8 @@ export const zhCNLibSearchVoice = {
   "trayStatus.needsSignIn": "需重新登录",
   "trayStatus.error": "异常",
   "trayStatus.leftPct": "剩 {pct}%",
+  "trayStatus.weeklyLeft": "周 {pct}%",
+  "trayStatus.syncing": "同步中",
   "trayStatus.ok": "正常",
   "trayStatus.cpuCores": "{cores}\u00a0核",
   "trayStatus.diskFree": "余 {gb}\u00a0GB",
