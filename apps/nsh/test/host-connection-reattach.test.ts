@@ -119,3 +119,20 @@ test("fetchBootstrapIfChanged does not reattach paired remote hosts on network f
     globalThis.fetch = originalFetch;
   }
 });
+
+test("reattachLocalHost does not restart this-computer after sign-out clears hostConfig", async () => {
+  const stale = localHost(41099);
+  hostConfig.set(null);
+  selectedHost.set(null);
+
+  let startCalls = 0;
+  const result = await reattachLocalHost(stale, {
+    start: async () => {
+      startCalls += 1;
+      return localHost(42099);
+    },
+  });
+  expect(result).toBe(null);
+  expect(startCalls).toBe(0);
+  expect(hostConfig()).toBe(null);
+});
