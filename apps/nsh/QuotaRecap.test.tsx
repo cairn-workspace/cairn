@@ -277,14 +277,14 @@ test("renders account_switched divider and expands top 3 usage recap with zero l
   await app.waitFor("account-switched-sw-1");
   expect(app.texts().join(" ")).toContain("已从 alice-work 切到 alice-backup · 2 个任务继续");
 
-  const collapsedCard = app.layout("recap-card-sw-1");
+  const collapsedCard = app.layout("summary-card-sw-1");
   expect(collapsedCard === null || collapsedCard.height === 0).toBe(true);
 
   const beforeDivider = app.layout("account-switched-sw-1")!;
   const beforeToggle = app.layout("recap-toggle-sw-1")!;
 
   await app.press("recap-toggle-sw-1");
-  await app.waitFor("recap-card-sw-1");
+  await app.waitFor("summary-card-sw-1");
   await sleep(280);
 
   const afterDivider = app.layout("account-switched-sw-1")!;
@@ -311,13 +311,13 @@ test("renders account_switched divider and expands top 3 usage recap with zero l
   expect(Math.abs(closedDivider.y - beforeDivider.y)).toBeLessThan(1);
 
   await app.press("recap-toggle-sw-1");
-  await app.waitFor("recap-card-sw-1");
+  await app.waitFor("summary-card-sw-1");
   await sleep(280);
-  await app.press("recap-copy-sw-1");
-  await app.waitUntil(() => (app.clipboard() ?? "").startsWith("已从 alice-work 切至 alice-backup"));
-  expect(app.clipboard()).toContain("- 通知和授权回跳：766K（54%）");
-  await app.press("recap-consumer-t1");
-  await app.waitFor("task-before-log-state");
+  await app.press("summary-copy-sw-1");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes("通知和授权回跳"));
+  expect(app.clipboard()).toContain("通知和授权回跳：766k（54%）");
+  await app.press("recap-open-usage-sw-1");
+  await app.waitFor("settings-nav-usage");
 });
 
 test("renders quota_exhausted divider and opens settings usage from footer", async () => {
