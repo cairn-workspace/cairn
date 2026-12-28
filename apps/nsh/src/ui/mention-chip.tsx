@@ -2,16 +2,13 @@ import { effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
 import type { Mention } from "../lib/mentions";
-import {
-  type QuestionAttachment,
-  questionAttachmentToAttachment,
-} from "../lib/pending-question";
+import { openQuestionAttachment } from "../lib/open-mention-attachment";
+import type { QuestionAttachment } from "../lib/pending-question";
 import { isPhone } from "../lib/phone";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import {
   activeRightTabObj,
   loadSettingsSection,
-  openAttachment,
   openMachineSettings,
   openSettings,
   openSkillSettings,
@@ -83,9 +80,7 @@ function openerOf(
   if (mention.kind === "attachment") {
     const att = attachmentOf(mention.id, attachments);
     if (!att) return null;
-    const all = (attachments ?? [att]).map(questionAttachmentToAttachment);
-    const target = questionAttachmentToAttachment(att);
-    return () => openAttachment(target, all);
+    return () => openQuestionAttachment(att, attachments);
   }
   if (mention.kind === "project" && projectOf(mention.id)) return () => selectView({ kind: "project", projectId: mention.id });
   if (mention.kind === "machine" && machineOf(mention.id)) return () => openMachineSettings(mention.id);

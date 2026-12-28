@@ -130,7 +130,8 @@ import {
   modelPickerOpen, ComposerQuoteChip, ModelPickerPopover, SelectionCommentOverlay} from "./ConversationComposer";
 import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
 import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
-import { ConversationFind, findBarRoom, isFindOpen, LatestButton} from "./ConversationFind";
+import { withLatinSpaces } from "../lib/task-standing";
+import { ConversationFind, findBarRoom, isFindOpen, LatestButton, plainFindText } from "./ConversationFind";
 import { drawnPages, replyFindBlocks, userFindBlock } from "./ConversationMessageParts";
 import { createQuestionSession, QuestionPanel, type QuestionSession, QuestionActions} from "./QuestionPanel";
 import { handKeyToCard } from "./SecretCard";
