@@ -869,7 +869,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     <View
       testID="conversation-pane"
       focusable
-      onPointerDown={() => markActiveShortcutTarget("conversation")}
+      onFocus={() => markActiveShortcutTarget("conversation")}
       onFileDragEnter={() => fileDropActive.set(true)}
       onFileDragLeave={() => fileDropActive.set(false)}
       onFileDrop={(e) => {

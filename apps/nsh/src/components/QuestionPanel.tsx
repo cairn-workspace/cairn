@@ -131,19 +131,25 @@ function PanelKeys(props: {
 }
 
 function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () => void }) {
-  const bindings: Record<string, () => void> = {
-    up: () => {
-      props.onReturnToOptions?.();
-      props.session.move(-1);
-    },
-    down: () => {
-      props.onReturnToOptions?.();
-      props.session.move(1);
-    },
-  };
+  cleanup(
+    keymap.bind(
+      {
+        up: () => {
+          props.onReturnToOptions?.();
+          props.session.move(-1);
+        },
+        down: () => {
+          props.onReturnToOptions?.();
+          props.session.move(1);
+        },
+      },
+      { when: "always", overFocused: true },
+    ),
+  );
+  const digitBindings: Record<string, () => void> = {};
   for (let n = 1; n <= 9; n += 1) {
     const idx = n - 1;
-    bindings[String(n)] = () => {
+    digitBindings[String(n)] = () => {
       const options = props.session.card.questions[props.session.step()]?.options ?? [];
       if (idx < options.length) {
         props.onReturnToOptions?.();
@@ -151,7 +157,7 @@ function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () =>
       }
     };
   }
-  cleanup(keymap.bind(bindings, { when: "always" }));
+  cleanup(keymap.bind(digitBindings, { when: "always" }));
   return null;
 }
 

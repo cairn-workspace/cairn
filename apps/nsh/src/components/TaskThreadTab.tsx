@@ -402,7 +402,7 @@ export function TaskThreadTab(props: { todoId: string }) {
     <View
       testID={`task-thread-tab-${props.todoId}`}
       focusable
-      onPointerDown={() => markActiveShortcutTarget(shortcutTargetId)}
+      onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
       class="flex-1"
     >
       <If when={!todo()}>
