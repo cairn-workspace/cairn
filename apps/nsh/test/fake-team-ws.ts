@@ -84,7 +84,8 @@ export function createFakeTeamWs(routes: Record<string, Route>) {
         push(JSON.stringify({ type: "oar.expired", sessionId: msg.sessionId }));
         return;
       }
-      if (res.status >= 500 || res.status === 0) {
+      const status = res.status ?? 200;
+      if (status >= 500 || status === 0) {
         void close();
         return;
       }

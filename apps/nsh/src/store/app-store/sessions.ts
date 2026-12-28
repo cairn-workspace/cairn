@@ -399,7 +399,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
   });
-  activeStream = { ...handle, link, teamId, url: host.url };
+  activeStream = { ...handle, link, mux, teamId, url: host.url };
 }
 
 const viewBackStack = signal<ActiveView[]>([]);
