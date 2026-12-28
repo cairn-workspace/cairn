@@ -25,8 +25,10 @@ import {
   toolOutputOfPayload,
 } from '../../../apps/server/src/services/oar/run-timeline-shared.js';
 import { insertMachine, type TestServer } from '../../../apps/server/test/helpers.js';
+import { seedDoubaoAcpCoordinatorRoute } from '../../harness/acp-coordinator.js';
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { isClaudeModelSpec, isDoubaoModelSpec } from '../../harness/cli-model.js';
+import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
 import {
   createEvalChainMonitor,
@@ -409,10 +411,12 @@ export async function runReadCaseViaRealCoordinator(options: {
   if (models.length === 0) {
     throw new Error('No runnable model available for real Coordinator memory eval');
   }
-  const shimDir = mkdtempSync(join(tmpdir(), 'cairn-mem-shim-'));
+  const primaryModel = models[0] ?? '';
+  const useDirectAcp = isDoubaoModelSpec(primaryModel);
+  const shimDir = useDirectAcp ? '' : mkdtempSync(join(tmpdir(), 'cairn-mem-shim-'));
   const storageDir = mkdtempSync(join(tmpdir(), 'cairn-mem-coord-'));
-  const bridge = await startShimBridge(shimDir, models);
-  const lane = bridge.openCase();
+  const bridge = useDirectAcp ? null : await startShimBridge(shimDir, models);
+  const lane = bridge ? bridge.openCase() : null;
   const driver = await startCairnCliDriver();
   const monitor = createEvalChainMonitor({
     workDir: driver.homeDir,
@@ -423,20 +427,30 @@ export async function runReadCaseViaRealCoordinator(options: {
   monitor.recordTouchedPath(storageDir);
   const s = driver.server;
   let coordinator: Coordinator | undefined;
+  let acpSlotLease: Awaited<ReturnType<typeof acquireEvalSlot>> | undefined;
+  const mcpCallHitLists: string[][] = [];
+  const mcpObservedCalls: ObservedMemoryToolCall[] = [];
 
   try {
     const machineId = insertMachine(s, { name: 'eval-mem-machine' });
     s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
     const relPathToEntryId = seedTeamMemoryHaystack(s, options.testCase);
 
-    seedBrokeredRoute(s, s.team.id, {
-      providerId: 'mem-eval-gw',
-      label: 'Memory Eval Real Coordinator Bridge',
-      baseUrl: lane.url,
-      api: 'openai-completions',
-      apiKey: 'eval-stub-key',
-      modelId: 'mem-eval-model',
-    });
+    const acpRoute = useDirectAcp
+      ? seedDoubaoAcpCoordinatorRoute(s, primaryModel, { dataDir: driver.homeDir })
+      : null;
+    if (!useDirectAcp && lane !== null) {
+      seedBrokeredRoute(s, s.team.id, {
+        providerId: 'mem-eval-gw',
+        label: 'Memory Eval Real Coordinator Bridge',
+        baseUrl: lane.url,
+        api: 'openai-completions',
+        apiKey: 'eval-stub-key',
+        modelId: 'mem-eval-model',
+      });
+    } else {
+      acpSlotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+    }
 
     const store = oarStreamStoreOf(s.ctx);
     coordinator = startCoordinator({
@@ -455,6 +469,22 @@ export async function runReadCaseViaRealCoordinator(options: {
       },
       storageDir,
       oarStreamStore: store,
+      ...(acpRoute !== null ? { oarRegistry: acpRoute.oarRegistry } : {}),
+      onMcpToolCall: (event) => {
+        const name = bareToolName(event.name);
+        mcpObservedCalls.push({
+          name,
+          arguments: event.arguments,
+          ...(event.isError ? { isError: true } : {}),
+        });
+        if (name !== 'memory_search' || event.isError) return;
+        const callIds: string[] = [];
+        for (const relPath of extractPathsFromToolResult(event.result)) {
+          const entryId = relPathToEntryId.get(relPath);
+          if (entryId !== undefined) callIds.push(entryId);
+        }
+        if (callIds.length > 0) mcpCallHitLists.push(callIds);
+      },
       logger: options.logger ?? SILENT_LOGGER,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
@@ -517,19 +547,28 @@ export async function runReadCaseViaRealCoordinator(options: {
         ],
         strict: true,
       });
+      const mcpRetrievedIds = mergeRankedMemoryCallHits(mcpCallHitLists);
       const fromStream = extractMemorySearchIdsFromStreamRecords(streamRecords, relPathToEntryId);
       const fromMessages = extractMemorySearchIdsFromMessages(messages, relPathToEntryId);
       const retrievedIds =
-        fromStream.retrievedIds.length > 0 ? fromStream.retrievedIds : fromMessages.retrievedIds;
+        mcpRetrievedIds.length > 0
+          ? mcpRetrievedIds
+          : fromStream.retrievedIds.length > 0
+            ? fromStream.retrievedIds
+            : fromMessages.retrievedIds;
       const toolCalls =
-        fromStream.toolCalls.length > 0 ? fromStream.toolCalls : fromMessages.toolCalls;
+        mcpObservedCalls.length > 0
+          ? mcpObservedCalls
+          : fromStream.toolCalls.length > 0
+            ? fromStream.toolCalls
+            : fromMessages.toolCalls;
 
-      const bridgeErr = lane.lastBridgeError?.();
+      const bridgeErr = lane?.lastBridgeError?.();
       const answer = extractCoordinatorReplyText(messages);
       if (answer === '' && bridgeErr) {
         throw new Error(`real_coordinator_bridge_error: ${bridgeErr}`);
       }
-      const actualModel = bridge.getActiveModel();
+      const actualModel = bridge ? bridge.getActiveModel() : primaryModel;
       return {
         retrievedIds,
         answer,
@@ -547,9 +586,10 @@ export async function runReadCaseViaRealCoordinator(options: {
     }
   } finally {
     await coordinator?.close().catch(() => {});
-    await bridge.close().catch(() => {});
+    acpSlotLease?.release();
+    await bridge?.close().catch(() => {});
     await driver.close();
     rmSync(storageDir, { recursive: true, force: true });
-    rmSync(shimDir, { recursive: true, force: true });
+    if (shimDir) rmSync(shimDir, { recursive: true, force: true });
   }
 }

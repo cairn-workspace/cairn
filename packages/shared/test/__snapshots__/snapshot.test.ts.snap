@@ -2733,6 +2733,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "items": {
             "additionalProperties": false,
             "properties": {
+              "free": {
+                "type": "boolean",
+              },
               "id": {
                 "minLength": 1,
                 "type": "string",
@@ -3099,6 +3102,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "items": {
             "additionalProperties": false,
             "properties": {
+              "free": {
+                "type": "boolean",
+              },
               "id": {
                 "minLength": 1,
                 "type": "string",
@@ -6238,13 +6244,46 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
         "type": {
-          "const": "machine.sync.clean_broken_symlinks",
+          "const": "machine.account.refresh_quota",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "codebuddy",
+            "xai",
+            "grok",
+            "copilot",
+            "doubao",
+            "cursor",
+            "qwen",
+            "kimi",
+            "minimax-code",
+            "qoder",
+            "z-ai",
+            "factory",
+          ],
           "type": "string",
         },
       },
       "required": [
         "type",
+        "vendor",
+        "accountId",
       ],
       "type": "object",
     },
@@ -6715,6 +6754,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                       "cacheWrite",
                     ],
                     "type": "object",
+                  },
+                  "free": {
+                    "type": "boolean",
                   },
                   "id": {
                     "minLength": 1,
@@ -16233,6 +16275,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
   },
   {
+    "method": "POST",
+    "note": "owner-only per-account manual quota refresh on a specific runner",
+    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh",
+  },
+  {
     "method": "GET",
     "note": "owner-only unified runner account login relay state snapshot",
     "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}",
@@ -16316,6 +16363,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "GET",
     "note": "build version, short commit, busy flag and host updater status",
     "path": "/api/server/version",
+  },
+  {
+    "method": "GET",
+    "note": "exact zero-cooldown counts of active coordinator turns, worker sessions, and computer calls",
+    "path": "/api/server/drain-status",
   },
   {
     "method": "POST",
@@ -16577,19 +16629,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   {
     "method": "GET",
     "path": "/api/projects/{id}/builds",
-  },
-  {
-    "method": "GET",
-    "note": "mints a short-lived preview token and strict-CSP preview URL (/preview/projects/{projectId}[/versions/{versionId}])",
-    "path": "/api/projects/{id}/preview-token",
-    "query": [
-      "ref",
-    ],
-  },
-  {
-    "method": "POST",
-    "note": "mints a short-lived preview token and strict-CSP preview URL (body: optional versionId, ref, ttlMs)",
-    "path": "/api/projects/{id}/preview-token",
   },
   {
     "method": "GET",
@@ -18176,6 +18215,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -18213,6 +18257,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -18515,6 +18566,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -18552,6 +18608,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -18854,6 +18917,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -18891,6 +18959,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -19193,6 +19268,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -19230,6 +19310,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -19532,6 +19619,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -19569,6 +19661,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -19871,6 +19970,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -19908,6 +20012,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -20210,6 +20321,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -20247,6 +20363,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -20549,6 +20672,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -20586,6 +20714,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -20888,6 +21023,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -20925,6 +21065,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -21227,6 +21374,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -21264,6 +21416,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -21566,6 +21725,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -21603,6 +21767,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -21905,6 +22076,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -21942,6 +22118,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -22244,6 +22427,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -22281,6 +22469,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -22583,6 +22778,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -22620,6 +22820,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -22922,6 +23129,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -22959,6 +23171,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -23261,6 +23480,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -23298,6 +23522,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                         },
                       },
                       "type": "object",
+                    },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
                     },
                   },
                   "required": [
@@ -23600,6 +23831,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             ],
                             "type": "object",
                           },
+                          "weight": {
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer",
+                          },
                         },
                         "required": [
                           "id",
@@ -23638,6 +23874,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       },
                       "type": "object",
                     },
+                    "routingMode": {
+                      "enum": [
+                        "order",
+                        "weight",
+                      ],
+                      "type": "string",
+                    },
                   },
                   "required": [
                     "activeAccountId",
@@ -23666,6 +23909,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "items": {
                               "additionalProperties": false,
                               "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
                                 "id": {
                                   "maxLength": 256,
                                   "minLength": 1,
@@ -24238,6 +24484,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   "items": {
                     "additionalProperties": false,
                     "properties": {
+                      "free": {
+                        "type": "boolean",
+                      },
                       "id": {
                         "minLength": 1,
                         "type": "string",
@@ -25010,6 +25259,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "free": {
+                          "type": "boolean",
+                        },
                         "id": {
                           "maxLength": 256,
                           "minLength": 1,
@@ -26549,6 +26801,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
               "cacheWrite",
             ],
             "type": "object",
+          },
+          "free": {
+            "type": "boolean",
           },
           "id": {
             "minLength": 1,

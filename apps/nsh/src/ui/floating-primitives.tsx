@@ -159,7 +159,7 @@ export function FloatingSurface(props: {
       ]}
     >
       <If when={clips && isGlassPreset(props.preset)}>
-        <GlassFill frosted corner={Number(overrideRadius() ?? 0)} />
+        <GlassFill corner={Number(overrideRadius() ?? 0)} />
       </If>
       <View
         testID={props.testID}

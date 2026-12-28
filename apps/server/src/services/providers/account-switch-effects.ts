@@ -4,12 +4,10 @@ import {
   type AccountVendor,
   accountSwitchedContentSchema,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
-  everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineStreamEvent,
   QUOTA_EXHAUSTED_KIND,
-  type QuotaGroup,
   type QuotaUsageRecap,
   quotaExhaustedContentSchema,
   quotaGroupOfModel,
@@ -23,6 +21,12 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
 import { buildAccountQuotaRecap } from './quota-usage-recap.js';
+import {
+  applyQuotaHoldToAccount,
+  normalizeAccountIdentity,
+  propagateSharedIdentityHold,
+  sharedCooldownKey,
+} from './shared-identity-cooldown.js';
 
 type MachineRow = typeof machine.$inferSelect;
 
@@ -42,26 +46,6 @@ export function isTeamAutomaticAccountSwitchingEnabled(
     .where(eq(team.id, teamId))
     .get();
   return row?.enabled === true;
-}
-
-function heldAccount(
-  acc: MachineAccountEntry,
-  quotaGroup: QuotaGroup | null,
-  limitedUntil: number,
-  cooldownUntil: number,
-  now: number,
-): MachineAccountEntry {
-  const held: MachineAccountEntry =
-    quotaGroup === null
-      ? { ...acc, limitedUntil, cooldownUntil, heldAt: now }
-      : {
-          ...acc,
-          groupHolds: {
-            ...acc.groupHolds,
-            [quotaGroup]: { limitedUntil, cooldownUntil, heldAt: now },
-          },
-        };
-  return everyQuotaGroupHeld(held, now) ? { ...held, state: 'limited' } : held;
 }
 
 function publishRunnerAccounts(
@@ -153,14 +137,35 @@ export function retireRunnerAccountOnQuota(
     });
   }
   const existingVendor = caps?.accounts?.[vendor];
+  const sourceEntry = existingVendor?.accounts.find((acc) => acc.id === fromAccountId);
   if (caps !== undefined && caps !== null && existingVendor !== undefined) {
     publishRunnerAccounts(ctx, machineRow, caps, vendor, {
       ...existingVendor,
       accounts: existingVendor.accounts.map((acc) =>
         acc.id === fromAccountId
-          ? heldAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
+          ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
           : acc,
       ),
+    });
+  }
+  const cooldownKey = sharedCooldownKey({
+    vendor,
+    identity: sourceEntry?.identity,
+    machineId: machineRow.id,
+    accountId: fromAccountId,
+    quotaGroup,
+  });
+  const normalizedIdentity = normalizeAccountIdentity(sourceEntry?.identity);
+  if (cooldownKey.startsWith('id:') && normalizedIdentity !== null) {
+    propagateSharedIdentityHold(ctx, {
+      teamId: machineRow.teamId,
+      sourceMachineId: machineRow.id,
+      vendor,
+      normalizedIdentity,
+      quotaGroup,
+      limitedUntil,
+      cooldownUntil,
+      now,
     });
   }
 }

@@ -152,6 +152,9 @@ function runCli() {
     for (const v of result.violations) {
       console.error(`  - ${v.file}: ${v.count} > baseline ${v.ceiling} (+${v.count - v.ceiling})`);
     }
+    console.error(
+      'See docs/ops/verification-3-layer.md; re-run `node scripts/gates/api-route-ssot-ratchet.mjs`.',
+    );
     process.exit(1);
   }
 }

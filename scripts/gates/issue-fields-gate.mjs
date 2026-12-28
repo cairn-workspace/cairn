@@ -14,7 +14,7 @@ export function missingIssueFields(issue) {
 }
 
 export function issueFieldsNote(missing) {
-  return `${ISSUE_FIELDS_MARKER}\nThis issue has no ${missing.join(' and no ')}. Set it in the sidebar; this note then goes away.`;
+  return `${ISSUE_FIELDS_MARKER}\nThis issue has no ${missing.join(' and no ')}. Set it in the sidebar (see docs/ops/landing.md; re-run \`node scripts/gates/issue-fields-gate.mjs\`); this note then goes away.`;
 }
 
 export function reconcileIssueNote({

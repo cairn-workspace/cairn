@@ -8,7 +8,7 @@ import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/styles/tokens.css?raw';
 import homeTemplate from './home-template.html?raw';
-import { fetchDesktopPackages, renderPackagesHtml } from '../lib/desktop-releases.mjs';
+import { fallbackPackagesForChannel, fetchChannelReleases, renderPackagesHtml } from '../lib/desktop-releases.mjs';
 import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
 import type { Lang } from './copy';
 
@@ -35,7 +35,11 @@ const meta = zh
       description:
         'Talk to one assistant that runs your coding agents on the subscriptions and computers you already have. Review every change before it ships. Open source and self-hosted.',
     };
-const desktopPackages = await fetchDesktopPackages();
+const channelReleases = await fetchChannelReleases();
+const desktopPackages = channelReleases.stable.available
+  ? channelReleases.stable.packages
+  : fallbackPackagesForChannel('stable');
+const releaseDataJson = JSON.stringify(channelReleases).replace(/</g, '\\u003c');
 const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
 if (!packagesPattern.test(homeTemplate)) {
   throw new Error('home-template.html is missing the #packages container');
@@ -158,6 +162,7 @@ const jsonLd = JSON.stringify({
       ))}
     </div>
     <Fragment set:html={afterDirectory} />
+    <script id="release-data" type="application/json" set:html={releaseDataJson}></script>
     <script src="../home/home.js"></script>
   </body>
 </html>

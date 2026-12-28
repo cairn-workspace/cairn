@@ -257,13 +257,15 @@ export async function probeRunnerAccount(
     shouldProbeAccountUsage({
       vendor,
       forceRefresh,
+      ...(options?.manualRefresh !== undefined ? { manualRefresh: options.manualRefresh } : {}),
       nowMs: probeStartedAt,
       lastActiveProbeAt: previousUsageRecord?.lastActiveProbeAt,
       cachedUsage: previousUsageRecord?.usage,
       rateLimitBlockedUntil: ctx.rateLimitTracker?.blockedUntil(accountKey),
     });
+  const usageTimeoutToken = Symbol('usage-timeout');
   const usagePromise = shouldProbeUsage
-    ? withTimeout(
+    ? withTimeout<unknown>(
         (
           runtime.accountUsage as unknown as (
             installation: unknown,
@@ -271,11 +273,13 @@ export async function probeRunnerAccount(
           ) => Promise<unknown>
         )(inst, { env: probeEnv, timeoutMs: ctx.usageProbeTimeoutMs }).catch(noteFailure),
         ctx.usageProbeTimeoutMs,
-        null,
+        usageTimeoutToken,
       )
-    : Promise.resolve(null);
+    : Promise.resolve<unknown>(null);
 
-  const [authRaw, usageRaw] = await Promise.all([authPromise, usagePromise]);
+  const [authRaw, usageRawOrTimeout] = await Promise.all([authPromise, usagePromise]);
+  const usageTimedOut = usageRawOrTimeout === usageTimeoutToken;
+  const usageRaw = usageTimedOut ? null : usageRawOrTimeout;
   const nowMs = ctx.now();
 
   const hasAuthProbe =
@@ -727,6 +731,32 @@ export async function probeRunnerAccount(
   ) {
     ctx.lastProbedUsage.delete(accountKey);
     ctx.rateLimitTracker?.clear(accountKey);
+  }
+
+  if (shouldProbeUsage && options?.onUsageOutcome !== undefined) {
+    if (probedWindows !== undefined && probedWindows.length > 0) {
+      options.onUsageOutcome({ ok: true });
+    } else if (usageRateLimited) {
+      const lastFailure = probeFailures.at(-1);
+      options.onUsageOutcome({
+        ok: false,
+        errorCode: 'rate_limited',
+        detail: lastFailure instanceof Error ? lastFailure.message : 'Usage probe rate-limited.',
+      });
+    } else if (usageTimedOut || probeFailures.some((e) => failureReason(e) === 'timeout')) {
+      options.onUsageOutcome({
+        ok: false,
+        errorCode: 'timeout',
+        detail: 'Usage probe timed out.',
+      });
+    } else {
+      const lastFailure = probeFailures.at(-1);
+      options.onUsageOutcome({
+        ok: false,
+        errorCode: 'probe_failed',
+        detail: lastFailure instanceof Error ? lastFailure.message : 'Usage probe failed.',
+      });
+    }
   }
 
   if (currentProbe) {

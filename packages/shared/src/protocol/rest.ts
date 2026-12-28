@@ -31,6 +31,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only unified runner account login relay start (returns 202 { loginId })',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh',
+    note: 'owner-only per-account manual quota refresh on a specific runner',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}',
     note: 'owner-only unified runner account login relay state snapshot',
@@ -110,6 +115,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'GET',
     path: '/api/server/version',
     note: 'build version, short commit, busy flag and host updater status',
+  },
+  {
+    method: 'GET',
+    path: '/api/server/drain-status',
+    note: 'exact zero-cooldown counts of active coordinator turns, worker sessions, and computer calls',
   },
   {
     method: 'POST',
@@ -317,17 +327,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/projects/{id}/todos' },
   { method: 'GET', path: '/api/projects/{id}/branches' },
   { method: 'GET', path: '/api/projects/{id}/builds' },
-  {
-    method: 'GET',
-    path: '/api/projects/{id}/preview-token',
-    query: ['ref'],
-    note: 'mints a short-lived preview token and strict-CSP preview URL (/preview/projects/{projectId}[/versions/{versionId}])',
-  },
-  {
-    method: 'POST',
-    path: '/api/projects/{id}/preview-token',
-    note: 'mints a short-lived preview token and strict-CSP preview URL (body: optional versionId, ref, ttlMs)',
-  },
   { method: 'GET', path: '/api/todos', query: ['teamId'] },
   { method: 'GET', path: '/api/tasks', query: ['teamId', 'sectioned'] },
   { method: 'GET', path: '/api/todos/{id}' },

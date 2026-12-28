@@ -250,7 +250,7 @@ export function runIssueRefGate({
     return { code: 0, ok: true, mode, result };
   }
 
-  const message = `[issue-ref-gate] ${mode === 'enforce' ? 'FAIL' : 'WARN'}: ${result.reason}`;
+  const message = `[issue-ref-gate] ${mode === 'enforce' ? 'FAIL' : 'WARN'}: ${result.reason} (see docs/ops/landing.md; re-run \`node scripts/gates/issue-ref-gate.mjs\`)`;
   if (mode === 'enforce') {
     error(message);
     return { code: 1, ok: false, mode, result };

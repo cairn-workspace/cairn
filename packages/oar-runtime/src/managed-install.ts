@@ -13,11 +13,13 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  isFreeModel,
   isManagedCliRuntime,
   MANAGED_CLI_DESCRIPTORS,
   MANAGED_INSTALL_RUNTIME_IDS,
   type ManagedCliRuntime,
   type ManagedInstallRuntime,
+  type ModelFreeMetadata,
   modelSupportsFastMode,
   normalizeModelDisplayName,
   OAR_HARNESS_CATALOG,
@@ -235,6 +237,22 @@ const MAX_REASON_LEN = 400;
 const MAX_ACCOUNT_LEN = 200;
 const MAX_MODELS = 200;
 
+export const CORE_STARTUP_CATALOG_RUNTIMES: readonly ManagedInstallRuntime[] = Object.freeze([
+  'claude',
+  'codex',
+  'antigravity',
+  'opencode',
+  'pi',
+]);
+
+const CORE_STARTUP_CATALOG_SET: ReadonlySet<string> = new Set(CORE_STARTUP_CATALOG_RUNTIMES);
+
+export function isCoreStartupCatalogRuntime(runtime: ManagedInstallRuntime): boolean {
+  return CORE_STARTUP_CATALOG_SET.has(runtime);
+}
+
+export type ManagedRuntimeCatalogPolicy = 'all' | 'core_when_logged_in';
+
 export interface ManagedRuntimeRegistryOverrides {
   readonly piRuntime?: ManagedRuntimeLike;
   readonly runtimes?: Readonly<Partial<Record<ManagedInstallRuntime, ManagedRuntimeLike>>>;
@@ -244,6 +262,7 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly timeoutMs?: number;
   readonly now?: () => number;
   readonly includeModels?: boolean;
+  readonly catalogPolicy?: ManagedRuntimeCatalogPolicy;
   readonly forceRefresh?: boolean;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
@@ -392,19 +411,21 @@ export async function probeManagedRuntime(
   let models: OarRuntimeModel[] | undefined;
   const authFn = rt.authStatus;
   const listModelsFn = rt.listModels;
+  const catalogPolicy = opts?.catalogPolicy ?? 'all';
   const canProbeAuth =
     typeof authFn === 'function' && snapshot !== undefined && snapshot.kind === 'available';
   const canProbeModels =
     opts?.includeModels === true &&
     snapshot !== undefined &&
     snapshot.kind === 'available' &&
-    typeof listModelsFn === 'function';
+    typeof listModelsFn === 'function' &&
+    (catalogPolicy === 'all' || isCoreStartupCatalogRuntime(runtime));
 
   if (typeof authFn === 'function' && !canProbeAuth) {
     authState = 'unknown';
   }
 
-  const [auth, rawResult] = await Promise.all([
+  const runAuthProbe = () =>
     canProbeAuth && snapshot.kind === 'available'
       ? withTimeout(
           singleFlightRuntimeProbe(
@@ -424,7 +445,9 @@ export async function probeManagedRuntime(
           timeoutMs,
           undefined,
         )
-      : Promise.resolve(undefined),
+      : Promise.resolve(undefined);
+
+  const runModelsProbe = () =>
     canProbeModels && snapshot.kind === 'available'
       ? withTimeout(
           singleFlightRuntimeProbe(
@@ -444,8 +467,12 @@ export async function probeManagedRuntime(
           timeoutMs,
           undefined,
         )
-      : Promise.resolve(undefined),
-  ]);
+      : Promise.resolve(undefined);
+
+  const [auth, concurrentRawResult] =
+    catalogPolicy === 'all'
+      ? await Promise.all([runAuthProbe(), runModelsProbe()])
+      : [await runAuthProbe(), undefined];
 
   if (canProbeAuth) {
     if (auth === undefined) {
@@ -492,7 +519,18 @@ export async function probeManagedRuntime(
     }
   }
 
-  if (canProbeModels) {
+  const shouldProbeDeferredModels =
+    catalogPolicy !== 'all' &&
+    canProbeModels &&
+    (authState === 'logged_in' || (!canProbeAuth && runtime !== 'opencode'));
+  const rawResult =
+    catalogPolicy === 'all'
+      ? concurrentRawResult
+      : shouldProbeDeferredModels
+        ? await runModelsProbe()
+        : undefined;
+
+  if (canProbeModels && (catalogPolicy === 'all' || shouldProbeDeferredModels)) {
     const rawModels = Array.isArray(rawResult)
       ? rawResult
       : rawResult !== undefined && 'models' in rawResult && Array.isArray(rawResult.models)
@@ -504,7 +542,9 @@ export async function probeManagedRuntime(
         if (mapped.length >= MAX_MODELS) break;
         const id = m.id?.trim().slice(0, 256);
         if (!id) continue;
-        const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
+        const freeMeta = m as ModelFreeMetadata;
+        const free = isFreeModel(id, m.displayName, freeMeta);
+        const name = normalizeModelDisplayName(id, m.displayName, freeMeta).slice(0, 256) || id;
         const thinkingDetails = mapThinkingDetails(m.effortDetails);
         const serviceTierDetails = mapServiceTierDetails(m.serviceTierDetails, m.serviceTiers);
         const supportsFastMode = modelSupportsFastMode(id, {
@@ -517,6 +557,7 @@ export async function probeManagedRuntime(
           ...reportedThinking(m),
           ...(thinkingDetails !== undefined ? { thinkingDetails } : {}),
           ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+          ...(free ? { free: true as const } : {}),
           ...(serviceTierDetails !== undefined ? { serviceTierDetails } : {}),
         });
       }

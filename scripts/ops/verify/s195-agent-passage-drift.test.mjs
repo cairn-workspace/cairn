@@ -5,7 +5,7 @@ import { evaluateDeployAlignment } from './agent-passage.mjs';
 test('agent-passage evaluateDeployAlignment fails on harness version drift and passes when matched', () => {
   const sha = 'ff0049032f1b54c0f0826ddc1a2a1247017bfe40';
   const failResult = evaluateDeployAlignment({
-    target: 'prod',
+    target: 'local',
     deploySha: sha,
     deployRecordSha: sha,
     versionCommit: sha.slice(0, 7),
@@ -30,7 +30,7 @@ test('agent-passage evaluateDeployAlignment fails on harness version drift and p
   assert.equal(failResult.checks.find((c) => c.id === 'harness-version-drift')?.ok, false);
 
   const passResult = evaluateDeployAlignment({
-    target: 'prod',
+    target: 'local',
     deploySha: sha,
     deployRecordSha: sha,
     versionCommit: sha.slice(0, 7),

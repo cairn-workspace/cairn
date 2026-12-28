@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
+import { isDoubaoModelSpec } from '../../harness/cli-model.js';
 import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
 import { type BehaviorCase, behaviorCaseSchema, type PriorMessage } from '../coordinator/schema.js';
 import {
@@ -214,8 +215,9 @@ export async function runSuggestRepliesSuite(opts: {
       ? [opts.fallbackModel]
       : []),
   ];
-  const shimDir = mkdtempSync(join(tmpdir(), 'suggest-replies-shim-'));
-  const bridge = await startShimBridge(shimDir, models);
+  const useDirectAcp = isDoubaoModelSpec(opts.model);
+  const shimDir = useDirectAcp ? '' : mkdtempSync(join(tmpdir(), 'suggest-replies-shim-'));
+  const bridge = useDirectAcp ? null : await startShimBridge(shimDir, models);
   setCoordinatorWake(() => {});
 
   const trials: SuggestReplyTrialResult[] = [];
@@ -234,7 +236,12 @@ export async function runSuggestRepliesSuite(opts: {
     for (const testCase of selected) {
       const behaviorCase = toCoordinatorCase(testCase);
       for (let repeatIndex = 0; repeatIndex < repeats; repeatIndex += 1) {
-        const obs = await runBehaviorCase(behaviorCase, bridge.openCase(), opts.model, false);
+        const obs = await runBehaviorCase(
+          behaviorCase,
+          bridge ? bridge.openCase() : null,
+          opts.model,
+          false,
+        );
         const graded = gradeSuggestReplyTrial(
           testCase,
           {
@@ -267,8 +274,8 @@ export async function runSuggestRepliesSuite(opts: {
       }
     }
   } finally {
-    await bridge.close();
-    rmSync(shimDir, { recursive: true, force: true });
+    await bridge?.close();
+    if (shimDir) rmSync(shimDir, { recursive: true, force: true });
   }
 
   const output = {

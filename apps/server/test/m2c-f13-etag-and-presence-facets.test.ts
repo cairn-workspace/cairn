@@ -9,11 +9,8 @@ import {
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
 import { patchMachineVendorAccount } from '../src/services/machines/machine-accounts.js';
-import {
-  markOffline,
-  markPresence,
-  normalizeAccountsForDiff,
-} from '../src/services/machines/machines.js';
+import { normalizeAccountsForDiff } from '../src/services/machines/machine-records.js';
+import { markOffline, markPresence } from '../src/services/machines/machines.js';
 import {
   bootServer,
   insertMachine,

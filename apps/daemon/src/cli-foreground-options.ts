@@ -221,6 +221,7 @@ export function foregroundRunnerOptions(
           probeAllManagedRuntimes({
             timeoutMs: defaultRuntimeProbeTimeoutMs(),
             includeModels: true,
+            catalogPolicy: 'core_when_logged_in',
             envForRuntime: envForManagedRuntime,
             onInstallation: recordInstallation,
           }),
@@ -229,6 +230,7 @@ export function foregroundRunnerOptions(
             ? await probeManagedRuntime(runtimeId, {
                 timeoutMs: defaultRuntimeProbeTimeoutMs(),
                 includeModels: true,
+                catalogPolicy: 'core_when_logged_in',
                 forceRefresh: true,
                 envForRuntime: envForManagedRuntime,
                 onInstallation: recordInstallation,
@@ -329,6 +331,7 @@ export function foregroundRunnerOptions(
                 const probed = await probeAllManagedRuntimes({
                   timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
                   includeModels: true,
+                  catalogPolicy: 'core_when_logged_in',
                   envForRuntime: (runtimeId) =>
                     isRunnerAccountVendor(runtimeId)
                       ? accounts.resolveProbeEnv(runtimeId)

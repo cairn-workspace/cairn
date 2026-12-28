@@ -1,6 +1,8 @@
+import { modelsSplitLayout } from "../lib/window-layout";
 import { fieldWidth, isPhone } from "../lib/phone";
 import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { t } from "../i18n";
@@ -19,7 +21,6 @@ import {
   sourceOfVendor,
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
-import { formatAccountIdentity } from "../lib/format-account-identity";
 import {
   isFavoriteModel,
   isModelUnavailable,
@@ -56,11 +57,11 @@ import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
 import { LoadingLine } from "../ui/loading";
-import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountDisplayHosts, addAccount, hostTitle, QuotaPending, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { accountDisplayHosts, AccountQuotaMetaRow, DetectedAccountImportRow, hasRemainingCachedQuota, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -283,7 +284,7 @@ function AccountRow(props: {
   onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
   const info = () => accountDisplay(props.account, props.vendor);
-  const trouble = () => accountTrouble(props.account);
+  const trouble = () => (props.account.state === "limited" && hasRemainingCachedQuota(quotas()) ? null : accountTrouble(props.account));
   const quotas = () => quotaLines(props.account);
   return (
     <ReorderableRow
@@ -386,19 +387,22 @@ function AccountRow(props: {
           ]}
         />
       </View>
-      <If when={quotas().length === 0}>
-        <QuotaPending accountId={props.account.id} />
-      </If>
       <Each of={quotas()} key={(q) => q.id}>
         {(q) => <QuotaRow line={q()} barWidth={72} />}
       </Each>
+      <AccountQuotaMetaRow
+        host={props.host}
+        vendor={props.vendor}
+        account={props.account}
+        quotas={quotas()}
+        supportsQuota={info().supportsQuota}
+      />
       <LimitResetRow host={props.host} vendor={props.vendor} account={props.account} name={info().primary} />
     </ReorderableRow>
   );
 }
 
 function AutomaticSwitching() {
-  const asking = signal(false);
   return (
     <If when={automaticSwitching() !== null}>
       <SettingsGroup>
@@ -409,40 +413,11 @@ function AutomaticSwitching() {
           <ToggleSwitch
             testID="auto-switch-toggle"
             accessibilityLabel={t("models.autoSwitchA11y")}
-            checked={Boolean(automaticSwitching()) || asking()}
-            onChange={(on) => {
-              if (on) asking.set(true);
-              else void setAutomaticSwitching(false);
-            }}
+            checked={Boolean(automaticSwitching())}
+            onChange={(on) => void setAutomaticSwitching(on)}
           />
         </SettingsRow>
       </SettingsGroup>
-      <FormSheet
-        testID="auto-switch-confirm-sheet"
-        open={asking()}
-        width={440}
-        closeOnBackdropPress
-        title={t("models.autoSwitchConfirmTitle")}
-        onClose={() => asking.set(false)}
-        actions={
-          <>
-            <SheetButton testID="auto-switch-cancel" label={t("models.autoSwitchCancel")} onPress={() => asking.set(false)} />
-            <SheetButton
-              testID="auto-switch-confirm"
-              label={t("models.autoSwitchEnable")}
-              primary
-              onPress={() => {
-                void setAutomaticSwitching(true);
-                asking.set(false);
-              }}
-            />
-          </>
-        }
-      >
-        <Text class="text-[13px] leading-[20px] text-muted-foreground">
-          {t("models.autoSwitchBody")}
-        </Text>
-      </FormSheet>
     </If>
   );
 }
@@ -498,15 +473,11 @@ function VendorAccounts(props: { vendor: string }) {
               </Each>
               <If when={h().slot.accounts.length === 0 ? h().slot.detected : null}>
                 {(found) => (
-                  <View class="min-h-[38px] flex-row items-center gap-2">
-                    <ClippedText class="text-[13px] text-foreground" boxClass="flex-1" text={formatAccountIdentity(found().identity) ?? t("models.detectedLogin")} />
-                    <MacButton
-                      testID={`account-import-${h().host.id}-${props.vendor}`}
-                      label={t("models.import")}
-                      disabled={!h().host.online}
-                      onPress={() => void addAccount(h().host, props.vendor, "settings")}
-                    />
-                  </View>
+                  <DetectedAccountImportRow
+                    host={h().host}
+                    vendor={props.vendor}
+                    identity={found().identity ?? undefined}
+                  />
                 )}
               </If>
             </View>
@@ -563,13 +534,18 @@ function ModelLine(props: {
   subscriptionVendor?: string | null;
 }) {
   const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
+  const isFree = () => props.model.free === true || isFreeModel(props.model.modelId, props.model.label);
+  const displayLabel = () => (isFree() ? stripFreeModelLabel(props.model.label) : props.model.label);
 
   return (
     <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
       <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
-        {props.model.label}
+        {displayLabel()}
       </Text>
+      <If when={isFree()}>
+        <Tag testID={`model-free-badge-${props.model.modelId}`} label="Free" />
+      </If>
       <If when={props.model.runnable === false}>
         <Text class="shrink-0 text-[11px] text-muted-foreground">{t("models.unavailable")}</Text>
       </If>
@@ -699,6 +675,8 @@ export function ModelsSection() {
   );
   const current = () => shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ?? shown()[0] ?? null;
   const canReorderProviders = () => !filter() && sources().length > 1;
+  const splitWidth = signal(0);
+  const splitLayout = () => modelsSplitLayout(splitWidth(), isPhone);
 
   return (
     <View class="gap-5">
@@ -708,8 +686,9 @@ export function ModelsSection() {
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
         <View
           testID="models-split-card"
-          class={`${isPhone ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
-          style={{ ...(isPhone ? {} : { height: 460 }), borderCurve: "continuous" }}
+          onLayout={(e) => splitWidth.set(e.bounds.size.width)}
+          class={`${splitLayout().stacked ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
+          style={{ ...(splitLayout().stacked ? {} : { height: 460 }), borderCurve: "continuous" }}
         >
           <If when={modelsCollectionState(sources().length) === "loading"}><ModelsLoadingRows /></If>
           <If when={modelsCollectionState(sources().length) === "empty"}>
@@ -745,7 +724,10 @@ export function ModelsSection() {
             </View>
           </If>
           <If when={sources().length > 0}>
-            <View class={`${isPhone ? "border-b-[0.5px]" : "w-[188px] border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}>
+            <View
+              style={splitLayout().stacked ? { maxHeight: 200 } : { width: splitLayout().providerListWidth }}
+              class={`${splitLayout().stacked ? "border-b-[0.5px]" : "border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}
+            >
               <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
                 <Each of={shown()} key={(s) => s.key}>
                   {(s) => (

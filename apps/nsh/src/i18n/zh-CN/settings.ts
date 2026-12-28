@@ -114,6 +114,11 @@ export const zhCNSettings = {
   "settings.notify.openSettings": "打开系统设置",
 
   "settings.app.group": "应用",
+  "settings.app.closeBehavior": "关闭窗口时",
+  "settings.app.closeBehaviorDesc": "点击主窗口关闭按钮（×）时的行为",
+  "settings.app.closeBehaviorA11y": "关闭窗口时的行为",
+  "settings.app.closeToTray": "最小化到托盘",
+  "settings.app.closeToQuit": "退出应用",
   "settings.app.onboarding": "引导流程",
   "settings.app.onboardingDesc": "模型、工具与权限设置",
   "settings.app.reopen": "重新打开",

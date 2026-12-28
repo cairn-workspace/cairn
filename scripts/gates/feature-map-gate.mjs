@@ -23,5 +23,8 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const result = evaluateFeatureMap(process.cwd());
   console.log(JSON.stringify(result, null, 2));
-  if (!result.ok) process.exit(1);
+  if (!result.ok) {
+    console.error('See apps/nsh/AGENTS.md; re-run `node scripts/gates/feature-map-gate.mjs`.');
+    process.exit(1);
+  }
 }

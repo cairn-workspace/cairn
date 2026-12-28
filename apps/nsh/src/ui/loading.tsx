@@ -37,6 +37,15 @@ const GLINT_TRAVEL = 720;
 const GLINT_MS = 1500;
 
 export function ShimmerText(props: { children: string; class: string; style?: TextStyle; testID?: string }) {
+  if (platform.os === "windows") {
+    return (
+      <View class="relative overflow-hidden">
+        <Text testID={props.testID} class={`${props.class} text-foreground/65`} style={props.style}>
+          {props.children}
+        </Text>
+      </View>
+    );
+  }
   const width = signal(0);
   const staticText = () => reduceMotion() || platform.os === "windows";
   const glint = createMotion({ initial: { translateX: -GLINT } });
@@ -59,6 +68,7 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
       </Text>
       <If when={width() > 0 && !staticText()}>
         <View
+          testID="shimmer-overlay"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           class="absolute bottom-0 left-0 top-0 overflow-hidden"

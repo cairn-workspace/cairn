@@ -678,7 +678,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     requestId: accountChangeRequestIdSchema.optional(),
   }),
   ...machineAccountChangeStreamEventSchemas,
-  z.object({ type: z.literal('machine.sync.clean_broken_symlinks') }),
   z.object({ type: z.literal('machine.accounts.refresh') }),
   ...machineAccountSyncStreamEventSchemas,
 ]);

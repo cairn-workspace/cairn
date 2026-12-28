@@ -13,20 +13,9 @@ import { registerMachineOarSessionStatusRoutes } from './oar-streams/machine-ses
 import { registerMachineOarSessionStreamRoutes } from './oar-streams/machine-session-streams.js';
 import { createOwnerOarControlRoutes, stopOarSessionByOwner } from './oar-streams/owner-control.js';
 import { createOwnerOarSseReplayRoutes } from './oar-streams/owner-sse-replay.js';
-import {
-  type CoordinatorStreamRecordsOptions,
-  oarWorkerTodoSyncDepsOf,
-  projectCoordinatorEntriesToStreamRecords,
-} from './oar-streams/shared.js';
+import { oarWorkerTodoSyncDepsOf } from './oar-streams/shared.js';
 
-export {
-  type CoordinatorStreamRecordsOptions,
-  oarStreamStoreOf,
-  oarWorkerDispatchOf,
-  oarWorkerTodoSyncDepsOf,
-  projectCoordinatorEntriesToStreamRecords,
-  stopOarSessionByOwner,
-};
+export { oarStreamStoreOf, oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf, stopOarSessionByOwner };
 
 export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void {
   registerMachineOarSessionStreamRoutes(app, ctx);

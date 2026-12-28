@@ -518,24 +518,21 @@ const endsThought = (rec: OarStreamRecord): boolean => {
   if (rec.kind === "lifecycle") return TURN_ENDS.includes(str(obj(rec.payload).event));
   if (rec.kind === "assistant") {
     const p = obj(rec.payload);
-    const text = typeof p.text === "string" ? p.text : str(p.content);
-    return text.trim().length > 0;
+    return str(p.text, p.content, obj(p.content).text) !== "" || plainWords(p.content) !== "";
   }
-  return ["tool", "user", "error", "question", "approval"].includes(rec.kind);
+  return rec.kind === "user" || rec.kind === "tool" || rec.kind === "error";
 };
 
-function appendWorkStep(steps: WorkStep[], next: WorkStep) {
+function appendCoalescedStep(steps: WorkStep[], step: WorkStep): WorkStep | null {
   const prev = steps.at(-1);
-  if (next.kind === "thinking" && prev?.kind === "thinking") {
-    const addDetail = next.detail.trim();
-    if (addDetail) {
-      prev.detail = prev.detail.trim() ? `${prev.detail.trim()}\n\n${addDetail}` : addDetail;
-    }
-    prev.durationMs = (prev.durationMs ?? 0) + (next.durationMs ?? 0);
-    if (next.underway) prev.underway = true;
-    return;
+  if (step.kind === "thinking" && prev?.kind === "thinking") {
+    if (step.detail) prev.detail = prev.detail ? `${prev.detail}\n\n${step.detail}` : step.detail;
+    prev.durationMs = (prev.durationMs ?? 0) + (step.durationMs ?? 0);
+    prev.underway = Boolean(prev.underway || step.underway);
+    return prev;
   }
-  steps.push(next);
+  steps.push(step);
+  return null;
 }
 
 const isRunning = (item: TraceItem) => item.steps?.some((s) => s.status === "running") ?? false;
@@ -641,7 +638,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         if (thought) steps.push(thought);
       }
       if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
-        for (const step of steps) appendWorkStep(prev.steps!, step);
+        for (const step of steps) appendCoalescedStep(prev.steps!, step);
         prev.durationMs = elapsed(at);
       } else if (steps.length) out.push({ key, at: startedAt, kind: "work", text: "", steps, durationMs: elapsed(at) });
       else if (underway) underway.durationMs = elapsed(at);
@@ -726,7 +723,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       prior.key.slice(0, prior.key.lastIndexOf("-")) ===
         item.key.slice(0, item.key.lastIndexOf("-"))
     ) {
-      prior.steps.push(...steps);
+      for (const s of steps) appendCoalescedStep(prior.steps, s);
       prior.durationMs =
         prior.at === undefined || item.at === undefined || item.durationMs === undefined
           ? undefined
@@ -892,13 +889,6 @@ export function placeCoordinatorWork(
     } else rows.push({ id: m.id, at });
   }
   const rowTimes = rows.map((row) => row.at);
-  const lastRowOfTurn = (n: number) => {
-    const start = turnStarts[n - 1] ?? Number.POSITIVE_INFINITY;
-    const end = turnStarts[n] ?? Number.POSITIVE_INFINITY;
-    const idx = firstAtOrAfter(rowTimes, end) - 1;
-    if (idx < 0 || rowTimes[idx] < start) return undefined;
-    return rows[idx];
-  };
   const answers: { id: string; at: number }[] = [];
   const answerById = new Map<string, number>();
   for (const m of messages) {
@@ -914,7 +904,7 @@ export function placeCoordinatorWork(
     const end = turnStarts[n] ?? Number.POSITIVE_INFINITY;
     const idx = firstAtOrAfter(answerTimes, end) - 1;
     if (idx < 0 || answerTimes[idx] < start) return undefined;
-    return answerTimes[idx];
+    return answers[idx];
   };
   const workBegan = (span: { turn: number; startedAt: number }) => {
     const turnFloor = turnStarts[span.turn - 1] ?? span.startedAt;
@@ -932,16 +922,17 @@ export function placeCoordinatorWork(
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
-    if (step.kind === "thinking" && !step.underway) {
-      const lastAnswer = lastAnswerOfTurn(span.turn);
-      if (lastAnswer !== undefined && lastAnswer <= span.startedAt) continue;
-    }
+    if (step.kind === "thinking" && !step.underway && (lastAnswerOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt) continue;
     if (cards.has(step.tool) || !worthShowing(step)) continue;
     const nextIdx = step.status === "running" || step.underway ? rows.length : firstAfter(rowTimes, span.endedAt);
     const next = nextIdx < rows.length ? rows[nextIdx] : undefined;
     const group = next ? before.get(next.id) : trailing;
     if (group) {
-      appendWorkStep(group.steps, step);
+      const mergedInto = appendCoalescedStep(group.steps, step);
+      if (mergedInto) {
+        const mergedSpan = spans.get(mergedInto);
+        if (mergedSpan) mergedSpan.endedAt = Math.max(mergedSpan.endedAt, span.endedAt);
+      }
       const from = last?.group === group && last.turn === span.turn ? last.endedAt : workBegan(span);
       group.durationMs += Math.max(0, span.endedAt - from);
       last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };

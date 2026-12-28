@@ -103,10 +103,23 @@ async function requestBridge<T>(method: "GET" | "POST" | "DELETE", path: string,
   return askLocalHost<T>(await launch(), method, path, body);
 }
 
+let bootStateListener: ((boot: BootState) => void) | null = null;
+
+export function setBootStateListener(listener: ((boot: BootState) => void) | null): void {
+  bootStateListener = listener;
+}
+
+export async function fetchHostBootState(): Promise<BootState> {
+  const boot = await requestBridge<BootState>("GET", "/host/boot");
+  bootStateListener?.(boot);
+  return boot;
+}
+
 export async function startThisComputer(): Promise<HostConfig> {
   const address = await launch();
   const found = await askLocalHost<BootState>(address, "GET", "/host/boot");
   const boot = found.serverRunning ? found : await askLocalHost<BootState>(address, "POST", "/host/boot/retry");
+  bootStateListener?.(boot);
   if (!boot.serverRunning || !boot.origin) throw startError(boot.lastBootError?.message);
   const resolved: HostConfig = { ...savedThisComputer, url: boot.origin.trim() };
   if (!isReadyHostConfig(resolved)) throw startError(boot.lastBootError?.message);
@@ -116,6 +129,11 @@ export async function startThisComputer(): Promise<HostConfig> {
 export async function runTasksHereFor(host: HostConfig): Promise<void> {
   await askLocalHost<BootState>(await launch(), "POST", "/host/remote-runner", { origin: host.url, token: host.token });
 }
+
+export const detachThisComputer = (): Promise<void> => {
+  const host = LocalHost as typeof LocalHost & { detach?: () => Promise<void> };
+  return typeof host.detach === "function" ? host.detach() : Promise.resolve();
+};
 
 export const stopThisComputer = (): Promise<void> => LocalHost.stop();
 

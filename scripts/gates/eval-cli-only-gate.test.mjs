@@ -20,6 +20,8 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     mkdirSync(join(tmp, 'eval/suites/worker-tools'), { recursive: true });
     mkdirSync(join(tmp, 'eval/suites/coordinator'), { recursive: true });
     mkdirSync(join(tmp, 'eval/suites/suggest-replies'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/reply-drawing'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/unclosed-monitor'), { recursive: true });
     mkdirSync(join(tmp, 'eval/suites/unregistered'), { recursive: true });
     mkdirSync(join(tmp, 'eval/suites/missing-runner'), { recursive: true });
     mkdirSync(join(tmp, 'eval/suites/fake-runner'), { recursive: true });
@@ -30,7 +32,7 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     writeFileSync(join(tmp, 'eval/rogue-suite/runner.ts'), 'startCairnCliDriver();');
     writeFileSync(
       join(tmp, 'eval/cli/index.ts'),
-      "const s = ['coordinator', 'memory', 'worker-tools', 'suggest-replies', 'fake-runner'];",
+      "const s = ['coordinator', 'memory', 'worker-tools', 'suggest-replies', 'reply-drawing', 'unclosed-monitor', 'fake-runner'];",
     );
     writeFileSync(join(tmp, 'eval/suites/memory/runner.ts'), "if (mode === 'prompt') {}");
     writeFileSync(
@@ -39,7 +41,7 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     );
     writeFileSync(
       join(tmp, 'eval/suites/coordinator/runner.ts'),
-      "await req(s.app, 'POST', '/api/teams/1/chief/threads', {});",
+      "await req(s.app, 'POST', '/api/teams/1/chief/threads', {}); runDoubaoPrompt();",
     );
     writeFileSync(
       join(tmp, 'eval/suites/memory/real-coordinator.ts'),
@@ -48,6 +50,15 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     writeFileSync(
       join(tmp, 'eval/suites/worker-tools/real-cli-driver.ts'),
       's.machineHub.subscribeMachine(t, m, () => {});',
+    );
+    writeFileSync(
+      join(tmp, 'eval/suites/reply-drawing/model.ts'),
+      'export const call = () => runDoubaoPrompt({});',
+    );
+    writeFileSync(join(tmp, 'eval/suites/reply-drawing/runner.ts'), 'runBehaviorCase();');
+    writeFileSync(
+      join(tmp, 'eval/suites/unclosed-monitor/runner.ts'),
+      'startCairnCliDriver(); createEvalChainMonitor({});',
     );
     writeFileSync(join(tmp, 'eval/suites/unregistered/runner.ts'), 'runBehaviorCase();');
     writeFileSync(join(tmp, 'eval/suites/fake-runner/runner.ts'), 'console.log("fake");');
@@ -65,6 +76,13 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     assert.ok(res.violations.some((v) => v.includes('--mode prompt')));
     assert.ok(res.violations.some((v) => v.includes('--mode synthetic')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/coordinator/runner.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/reply-drawing/model.ts')));
+    assert.ok(
+      res.violations.some(
+        (v) => v.includes('eval/suites/unclosed-monitor/') && v.includes('createEvalChainMonitor'),
+      ),
+    );
+    assert.ok(res.violations.some((v) => v.includes('packages/oar-runtime ACP')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/memory/real-coordinator.ts')));
     assert.ok(res.violations.some((v) => v.includes('connectOarMachineRunner')));
     assert.ok(res.violations.some((v) => v.includes('subscribeMachine')));

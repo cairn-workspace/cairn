@@ -22,10 +22,17 @@ export interface TeamModelCatalog {
   runtimeModels: Map<string, Map<string, string>>;
 }
 
-function addModels(target: Map<string, string>, rows: readonly { id: string; name: string }[]) {
+function addModels(
+  target: Map<string, string>,
+  rows: readonly { id: string; name: string; free?: boolean }[],
+) {
   for (const row of rows) {
     if (row.id === '') continue;
-    const normalized = normalizeModelDisplayName(row.id, row.name);
+    const normalized = normalizeModelDisplayName(
+      row.id,
+      row.name,
+      row.free !== undefined ? { free: row.free } : undefined,
+    );
     if (normalized !== '') target.set(row.id, normalized);
   }
 }

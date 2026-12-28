@@ -203,35 +203,48 @@ export function closeCoordinatorStream() {
   coordinatorSessions.set([]);
 }
 
-const QUIET_RECORD_KINDS = new Set<string>(["thinking", "usage", "raw"]);
-const COORDINATOR_BATCH_MS = 80;
+const COORDINATOR_THINKING_BATCH_MS = 80;
+
+const isBatchableCoordinatorRecord = (rec: OarStreamRecord): boolean =>
+  rec.kind === "thinking" || rec.kind === "usage" || rec.kind === "raw";
+
+export function createCoordinatorChunkBatcher(
+  onFlush: (records: OarStreamRecord[]) => void,
+  delayMs = COORDINATOR_THINKING_BATCH_MS,
+) {
+  let pending: OarStreamRecord[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pending.length === 0) return;
+    const records = pending;
+    pending = [];
+    onFlush(records);
+  };
+  return {
+    push(records: OarStreamRecord[]) {
+      if (records.length === 0) return;
+      for (const rec of records) pending.push(rec);
+      if (records.every(isBatchableCoordinatorRecord)) {
+        if (!timer) timer = setTimeout(flush, delayMs);
+        return;
+      }
+      flush();
+    },
+    close: flush,
+  };
+}
 
 function followCoordinatorSession(host: HostConfig, threadId: string, sessionId: string, afterSeq: number) {
   coordinatorStream?.close();
-  let pending: OarStreamRecord[] = [];
-  let flushTimer: ReturnType<typeof setTimeout> | null = null;
-  const flush = () => {
-    if (flushTimer !== null) {
-      clearTimeout(flushTimer);
-      flushTimer = null;
-    }
-    if (pending.length === 0) return;
-    const batch = pending;
-    pending = [];
-    coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], batch)]);
-  };
+  const batcher = createCoordinatorChunkBatcher((records) => {
+    coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]);
+  });
   const stream = openRecordStream(host, sessionId, afterSeq, {
-    onRecords: (records) => {
-      if (records.length === 0) return;
-      pending.push(...records);
-      if (records.some((r) => !QUIET_RECORD_KINDS.has(r.kind))) {
-        flush();
-        return;
-      }
-      if (flushTimer === null) {
-        flushTimer = setTimeout(flush, COORDINATOR_BATCH_MS);
-      }
-    },
+    onRecords: (records) => batcher.push(records),
     onReconnecting: () => {},
     onExpired: () => {
       closeCoordinatorStream();
@@ -243,7 +256,7 @@ function followCoordinatorSession(host: HostConfig, threadId: string, sessionId:
     sessionId,
     hostUrl: host.url,
     close: () => {
-      flush();
+      batcher.close();
       stream.close();
     },
   };

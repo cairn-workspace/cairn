@@ -66,7 +66,7 @@ The label `ready-for-agent` means the owner has agreed to the work and the issue
 
 ## Pull requests
 
-Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light`, `ops-tests` and `native-client` (the last two when their inputs changed) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
+Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light`, `ops-tests`, `native-client`, `tla-tlc` and `cross-os` (path-filtered to their inputs) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
 
 ## CI evidence for main
 

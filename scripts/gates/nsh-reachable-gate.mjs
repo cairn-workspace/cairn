@@ -132,6 +132,7 @@ function main() {
       );
       for (const f of res.stale) console.error(`  - ${f}`);
     }
+    console.error('See apps/nsh/AGENTS.md; re-run `node scripts/gates/nsh-reachable-gate.mjs`.');
     process.exit(1);
   }
   console.log(

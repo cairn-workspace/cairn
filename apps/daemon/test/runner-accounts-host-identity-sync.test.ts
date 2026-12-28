@@ -125,12 +125,19 @@ describe('runner-accounts host-login identity sync', () => {
       expiresAt: nowMs + 300_000,
     });
 
-    const entry = await probeRunnerAccount(ctx, 'antigravity', meta, {
-      kind: 'available',
-      via: 'executable',
-      command: '',
-      version: '1.0.0',
-    });
+    const entry = await probeRunnerAccount(
+      ctx,
+      'antigravity',
+      meta,
+      {
+        kind: 'available',
+        via: 'executable',
+        command: '',
+        version: '1.0.0',
+      },
+      undefined,
+      { manualRefresh: true },
+    );
 
     expect(entry.state).toBe('signed-in');
     expect(entry.label).toBe('second@example.com');

@@ -11,6 +11,7 @@ import {
   type QuotaUsageRecap,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import { isCardMessage } from "./code-card";
+import { machineOfflineAgeLabel, machineOfflineLabel, normalizeOfflineReason } from "./machine-offline";
 import { parseJsonObject } from "./json-object";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
@@ -178,6 +179,7 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
     machineId: obj.machineId,
     machineName: obj.machineName,
     lastSeenAt: typeof obj.lastSeenAt === "number" ? obj.lastSeenAt : 0,
+    offlineReason: normalizeOfflineReason(obj.offlineReason),
     todos,
     backAt: typeof obj.backAt === "number" ? obj.backAt : null,
     recoveredAt: typeof obj.recoveredAt === "number" ? obj.recoveredAt : null,
@@ -538,7 +540,7 @@ export function machineActivity(machine: CairnMachine) {
   if (!machine.online) {
     if (machine.starting) return t("format.machine.starting");
     const age = formatRelativeAge(machine.lastSeenAt);
-    return age ? t("format.machine.offlineAge", { age }) : t("format.machine.offline");
+    return machineOfflineAgeLabel(machine.offlineReason, age);
   }
   const running = machine.running?.length ?? 0;
   return running > 0 ? t("format.machine.runningCount", { count: running }) : t("format.machine.idle");
@@ -604,7 +606,7 @@ function machineSystem(machine: CairnMachine): string {
 const machineState = (machine: CairnMachine) => {
   const running = machine.running?.length ?? 0;
   return !machine.online
-    ? t("format.machine.offline")
+    ? machineOfflineLabel(machine.offlineReason)
     : running > 0
       ? t("format.machine.runningCount", { count: running })
       : t("format.machine.idle");

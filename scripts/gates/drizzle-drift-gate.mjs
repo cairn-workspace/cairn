@@ -23,7 +23,7 @@ if (status.status !== 0) {
 if (status.stdout.trim() !== '') {
   process.stdout.write(status.stdout);
   console.error(
-    'drizzle-drift gate: apps/server/drizzle has uncommitted output; run pnpm --filter @xiechimon/cairn db:generate and commit the result',
+    'drizzle-drift gate: apps/server/drizzle has uncommitted output; see docs/ops/database-backup.md and run `pnpm --filter @xiechimon/cairn db:generate` then `node scripts/gates/drizzle-drift-gate.mjs`',
   );
   process.exit(1);
 }

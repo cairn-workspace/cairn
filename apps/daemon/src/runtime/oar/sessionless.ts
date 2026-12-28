@@ -28,7 +28,7 @@ import {
   checkSuggestedVersion,
   type SuggestedVersionAdvice,
 } from '@botiverse/oar/suggested-versions';
-import { MACHINE_API_ROUTES, redactText } from '@cairn/shared';
+import { isFreeModelMetadata, type ModelFreeMetadata, redactText } from '@cairn/shared';
 
 /**
  * The subset of an OAR {@link Runtime} that AGY sessionless operations need.
@@ -99,6 +99,7 @@ export interface ModelSummary {
   readonly defaultEffort?: string;
   readonly effortUnavailableReason?: string;
   readonly serviceTiers?: readonly string[];
+  readonly free?: true;
   readonly provider?: string;
 }
 
@@ -344,6 +345,7 @@ function summarizeModel(model: ModelEntry): ModelSummary {
       ? { effortUnavailableReason: scrub(model.effortUnavailableReason) }
       : {}),
     ...(model.serviceTiers !== undefined ? { serviceTiers: [...model.serviceTiers] } : {}),
+    ...(isFreeModelMetadata(model as ModelFreeMetadata) ? { free: true as const } : {}),
     ...(model.provider !== undefined
       ? { provider: scrub(model.provider.displayName ?? model.provider.id) }
       : {}),
@@ -794,10 +796,6 @@ export function createAgySessionlessOperations(
   };
 }
 
-/** The default AGY implementation backed by the pinned OAR runtime. */
-export const agySessionlessOperations = createAgySessionlessOperations();
-
-/** The six redacted facets the server stores from a daemon report. */
 export interface AgySessionlessInventorySnapshot {
   readonly installation: SessionlessResult<InstallationSummary>;
   readonly capabilities: SessionlessResult<SessionCapabilityDeclaration>;
@@ -805,53 +803,4 @@ export interface AgySessionlessInventorySnapshot {
   readonly auth: SessionlessResult<AuthStatusSummary>;
   readonly quota: SessionlessResult<AccountUsageSummary>;
   readonly update: SessionlessResult<UpdateCheckSummary>;
-}
-
-/** Collect every facet the server keeps; the operations already scrub their values. */
-export async function collectAgySessionlessInventory(
-  operations: AgySessionlessOperations = agySessionlessOperations,
-): Promise<AgySessionlessInventorySnapshot> {
-  const [installation, capabilities, models, auth, quota, update] = await Promise.all([
-    operations.installation(),
-    operations.installedSessionCapabilities(),
-    operations.listModels(),
-    operations.authStatus(),
-    operations.accountUsage(),
-    operations.checkUpdate(),
-  ]);
-  return { installation, capabilities, models, auth, quota, update };
-}
-
-export interface PushAntigravityInventoryOptions {
-  /** Server origin the machine is enrolled with. */
-  readonly serverUrl: string;
-  /** Machine access token minted during enrollment. */
-  readonly machineToken: string;
-  readonly fetch?: typeof fetch;
-  readonly operations?: AgySessionlessOperations;
-}
-
-/**
- * Read the redacted AGY sessionless snapshot and report it to the machine route.
- * The server re-validates and deep-redacts; this helper never sends raw emails,
- * paths, tokens, or credentials because the operations already scrub them.
- */
-export async function pushAntigravityInventory(
-  options: PushAntigravityInventoryOptions,
-): Promise<void> {
-  const inventory = await collectAgySessionlessInventory(options.operations);
-  const endpoint = new URL(MACHINE_API_ROUTES.oarRuntimesAntigravity, options.serverUrl).toString();
-  const response = await (options.fetch ?? globalThis.fetch)(endpoint, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${options.machineToken}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(inventory),
-  });
-  if (!response.ok) {
-    throw new Error(
-      `pushing the AGY sessionless inventory failed: ${response.status} ${response.statusText}`.trim(),
-    );
-  }
 }

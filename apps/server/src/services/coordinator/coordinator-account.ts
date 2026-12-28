@@ -158,6 +158,8 @@ export function selectCoordinatorAccount(
     now,
     scope,
     isUsable: isCoordinatorLaunchable,
+    role: 'coordinator',
+    machineId: row.id,
   });
   if (account === null) {
     if (!pool.accounts.some((entry) => isRunnerVendorAccountQuotaBlocked(entry, now, scope))) {

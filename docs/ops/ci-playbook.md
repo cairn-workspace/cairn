@@ -22,3 +22,12 @@ Rules for adding or changing checks in `.github/workflows/ci.yml` so pull reques
 | `apps/server/src/` runtime changes | `scripts/gates/backend-layer3-evidence-gate.mjs` |
 | `apps/nsh/` visual changes | `scripts/gates/nsh-visual-evidence-gate.mjs` |
 | `packages/oar-runtime/` boundaries | `scripts/gates/oar-boundary-gate.mjs` |
+| Cross-OS & Windows daemon compatibility | `cross-os` matrix job in `.github/workflows/ci.yml` (`macos-latest`, `windows-latest`) |
+
+## Workflow Tiers
+
+GitHub Actions workflows follow a three-tier layout with a single required PR/merge-queue check (`check` from `.github/workflows/ci.yml`):
+
+1. **Single PR & merge-queue gate**: `.github/workflows/ci.yml` (path-filtered Linux, macOS, and Windows checks aggregated into `check`; retired overlapping `cross-os-ci.yml` and `windows-test.yml` are folded into `cross-os`).
+2. **Dedicated OS packaging & release workflows**: `nsh-build.yml`, `nsh-canary.yml`, `nsh-ios.yml`, `runner-release.yml`.
+3. **Scheduled & post-merge safety-net workflows**: `daily-eval.yml`, `main-safety-net.yml`, `weekly-clock-skew.yml`.

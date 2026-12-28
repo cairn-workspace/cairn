@@ -25,7 +25,7 @@ import {
   sweepExpiredActionProposals,
 } from '../src/services/actions/action-proposals.js';
 import { executeAction } from '../src/services/actions/action-registry.js';
-import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
+import { endingText, proposeAction } from '../src/services/actions/proposal-store.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -938,7 +938,7 @@ describe('outbound mail approval', () => {
         .get()?.content,
     );
     expect(declinedCard?.answers?.[0]?.choices).toEqual([DECLINE_SEND_CHOICE]);
-    expect(declinedCard?.cancelReason).toBe(CARD_ENDINGS.refused);
+    expect(declinedCard?.cancelReason).toBe(endingText('zh', 'refused'));
     s.dispose();
   });
 
@@ -980,7 +980,7 @@ describe('outbound mail approval', () => {
         .get()?.content,
     );
     expect(approvedCard?.answers?.[0]?.choices).toEqual([SEND_CHOICE]);
-    expect(approvedCard?.cancelReason).toBe(CARD_ENDINGS.executed);
+    expect(approvedCard?.cancelReason).toBe(endingText('zh', 'executed'));
     s.dispose();
   });
 

@@ -66,9 +66,6 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
   ) => void | Promise<void>;
-  readonly onCleanBrokenSymlinks?: (
-    event: Extract<MachineStreamEvent, { type: 'machine.sync.clean_broken_symlinks' }>,
-  ) => void | Promise<void>;
   readonly onRuntimeReconcile?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.reconcile' }>,
   ) => void | Promise<void>;
@@ -137,6 +134,9 @@ export interface OarWorkerStreamCallbackOptions {
   ) => void | Promise<void>;
   readonly onAccountRedeemLimitReset?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.redeem_limit_reset' }>,
+  ) => void | Promise<void>;
+  readonly onAccountRefreshQuota?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.refresh_quota' }>,
   ) => void | Promise<void>;
   readonly onAccountsRefresh?: () => void;
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
@@ -231,9 +231,6 @@ export function createOarWorkerStreamEventHandler(
       case 'runtime.reconcile':
         runAsync(() => options.onRuntimeReconcile?.(event));
         return;
-      case 'machine.sync.clean_broken_symlinks':
-        runAsync(() => options.onCleanBrokenSymlinks?.(event));
-        return;
       case 'acp.agent.add':
         runAsync(() => options.onAcpAgentAdd?.(event));
         return;
@@ -296,6 +293,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.account.redeem_limit_reset':
         runAsync(() => options.onAccountRedeemLimitReset?.(event));
+        return;
+      case 'machine.account.refresh_quota':
+        runAsync(() => options.onAccountRefreshQuota?.(event));
         return;
       case 'machine.accounts.refresh':
         runAsync(() => options.onAccountsRefresh?.());

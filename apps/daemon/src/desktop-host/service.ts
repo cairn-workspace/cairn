@@ -3,7 +3,18 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
 import { browseLanCairnHosts } from '../mdns-discovery.js';
-import { resolveDesktopHostMachineId, writeRuntimeFile } from './runner-machine-id.js';
+import { DAEMON_VERSION } from '../version.js';
+import {
+  createDesktopHostLifecycle,
+  type DesktopHostLifecycle,
+  fetchLocalServerInFlight,
+  type ParentWatcherFactory,
+} from './lifecycle.js';
+import {
+  removeRuntimeFile,
+  resolveDesktopHostMachineId,
+  writeRuntimeFile,
+} from './runner-machine-id.js';
 
 const DESKTOP_HOST_HEALTH_TIMEOUT_MS = 4_000;
 const DESKTOP_HOST_PROBE_TIMEOUT_MS = 2_500;
@@ -76,6 +87,14 @@ export interface DesktopHostServiceOptions {
     options?: { refresh?: boolean; excludeInstanceIds?: Iterable<string> },
   ) => Promise<readonly DiscoveredLanHost[]>;
   readonly bonjourBrowse?: (timeoutMs: number) => Promise<readonly DiscoveredLanHost[]>;
+  readonly parentPid?: number | null;
+  readonly runtimeVersion?: string;
+  readonly entryPath?: string;
+  readonly drainPollMs?: number;
+  readonly watchParent?: ParentWatcherFactory;
+  readonly readLocalServerInFlight?: () => Promise<number>;
+  readonly readRunnerInFlight?: () => number;
+  readonly onLifecycleShutdown?: () => void | Promise<void>;
 }
 
 export interface DesktopHostController {
@@ -156,6 +175,8 @@ export interface DesktopHostController {
     token?: string;
   }): Promise<{ ok: boolean; status: number }>;
   subscribe(listener: (event: string, data: unknown) => void): () => void;
+  runnerInFlightCount(): number;
+  localDrainTarget(): Promise<{ origin: string; token: string | null } | null>;
   close(): Promise<void>;
 }
 
@@ -164,6 +185,7 @@ export interface DesktopHostServerHandle {
   readonly port: number;
   readonly url: string;
   readonly token: string;
+  readonly lifecycle: DesktopHostLifecycle;
   close(): Promise<void>;
 }
 
@@ -537,6 +559,13 @@ export function createDesktopHostController(
         listeners.delete(listener);
       };
     },
+    runnerInFlightCount: () => sidecar.runnerInFlightCount(),
+    localDrainTarget: async () => {
+      const snap = sidecar.getState();
+      if (snap.serverPid === null || snap.origin === null) return null;
+      const storedToken = await tokenStore.getToken({ origin: snap.origin }).catch(() => null);
+      return { origin: snap.origin, token: storedToken };
+    },
     close: async () => {
       unsubscribeSidecar();
       tray.dispose();
@@ -552,6 +581,36 @@ export async function startDesktopHostServer(
 ): Promise<DesktopHostServerHandle> {
   const controller = createDesktopHostController(options);
   const token = options.token ?? randomBytes(32).toString('base64url');
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const runtimeVersion = options.runtimeVersion ?? DAEMON_VERSION;
+  const entryPath = options.entryPath ?? process.argv[1] ?? '';
+  let closeHandle: (() => Promise<void>) | null = null;
+  const lifecycle = createDesktopHostLifecycle({
+    appDataDir: controller.paths.appDataDir,
+    runtimeVersion,
+    entryPath,
+    ...(options.parentPid !== undefined ? { initialParentPid: options.parentPid } : {}),
+    ...(options.drainPollMs !== undefined ? { drainPollMs: options.drainPollMs } : {}),
+    ...(options.watchParent ? { watchParent: options.watchParent } : {}),
+    readLocalServerInFlight:
+      options.readLocalServerInFlight ??
+      (async () => {
+        const target = await controller.localDrainTarget();
+        return target
+          ? fetchLocalServerInFlight({ origin: target.origin, token: target.token, fetchImpl })
+          : 0;
+      }),
+    readRunnerInFlight: options.readRunnerInFlight ?? (() => controller.runnerInFlightCount()),
+    isServerRunning: () => controller.bootState().serverRunning,
+    isRunnerRunning: () => controller.bootState().runnerRunning,
+    onShutdown: async () => {
+      if (options.onLifecycleShutdown) {
+        await options.onLifecycleShutdown();
+        return;
+      }
+      if (closeHandle) await closeHandle();
+    },
+  });
   const sseClients = new Set<ServerResponse>();
   const unsubscribe = controller.subscribe((event, data) => {
     const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -582,6 +641,38 @@ export async function startDesktopHostServer(
     const method = (req.method ?? 'GET').toUpperCase();
 
     try {
+      if (method === 'GET' && path === '/health') {
+        sendJson(res, 200, await lifecycle.health());
+        return;
+      }
+      if (method === 'POST' && path === '/host/attach') {
+        const body = await readJsonBody(req);
+        sendJson(
+          res,
+          200,
+          await lifecycle.attach({
+            ...(typeof body.parentPid === 'number' ? { parentPid: body.parentPid } : {}),
+            ...(typeof body.clientVersion === 'string'
+              ? { clientVersion: body.clientVersion }
+              : {}),
+            ...(typeof body.entryPath === 'string' ? { entryPath: body.entryPath } : {}),
+          }),
+        );
+        return;
+      }
+      if (method === 'POST' && path === '/host/shutdown-if-idle') {
+        const body = await readJsonBody(req);
+        sendJson(
+          res,
+          200,
+          await lifecycle.shutdownIfIdle({
+            ...(typeof body.markPendingIfBusy === 'boolean'
+              ? { markPendingIfBusy: body.markPendingIfBusy }
+              : {}),
+          }),
+        );
+        return;
+      }
       if (method === 'GET' && path === '/host/events') {
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
@@ -815,7 +906,15 @@ export async function startDesktopHostServer(
   const address = server.address() as AddressInfo;
   const port = address.port;
   const url = `http://127.0.0.1:${port}`;
-  writeRuntimeFile(controller.paths.runtimeFile, { url, port, token });
+  writeRuntimeFile(controller.paths.runtimeFile, {
+    url,
+    port,
+    token,
+    pid: process.pid,
+    appDataDir: controller.paths.appDataDir,
+    runtimeVersion,
+    entryPath,
+  });
 
   if (options.autoBoot !== false) {
     try {
@@ -827,25 +926,27 @@ export async function startDesktopHostServer(
     }
   }
 
-  return {
-    controller,
-    port,
-    url,
-    token,
-    close: async () => {
-      unsubscribe();
-      for (const client of sseClients) {
-        try {
-          client.end();
-        } catch (err) {
-          console.warn('[desktop-host] failed to end SSE client on shutdown', {
-            err: err instanceof Error ? err.message : String(err),
-          });
-        }
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    lifecycle.dispose();
+    removeRuntimeFile(controller.paths.runtimeFile);
+    unsubscribe();
+    for (const client of sseClients) {
+      try {
+        client.end();
+      } catch (err) {
+        console.warn('[desktop-host] failed to end SSE client on shutdown', {
+          err: err instanceof Error ? err.message : String(err),
+        });
       }
-      sseClients.clear();
-      await controller.close();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
+    }
+    sseClients.clear();
+    await controller.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   };
+  closeHandle = close;
+
+  return { controller, port, url, token, lifecycle, close };
 }

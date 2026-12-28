@@ -23,12 +23,25 @@ import {
   resolveFollowupEpochRestartInTransaction,
 } from '../oar/oar-worker-dispatch.js';
 import {
+  currentManualSelectionSeq,
+  currentSettingDisableSeq,
+  noteAutomaticSwitchingDisabled,
+  noteManualAccountSelection,
+  recordTurnAccountFailure,
+  recordTurnAccountSwitchCommit,
+  recordVendorRateLimitFailure,
+  revalidateSwitchDestination,
+} from './account-circuit-breaker.js';
+
+export { noteManualAccountSelection };
+
+import { buildWorkerHandoffContinuationBrief } from '../oar/oar-session-handoff.js';
+import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
   writeCoordinatorAccountSwitchedNotice,
 } from './account-switch-effects.js';
 import {
-  buildAccountSwitchContinuationPrompt,
   evaluateSessionAccountSwitchEligibility,
   sessionProjectId,
   withOarSessionAccount,
@@ -46,7 +59,6 @@ import { type QuotaWaitDeps, releaseOarQuotaWaitForHandoff } from './quota-wait.
 
 export {
   accountVendorOfHarnessRuntime,
-  buildAccountSwitchContinuationPrompt,
   evaluateSessionAccountSwitchEligibility,
   holdAccountUntilQuotaReset,
   suspendAccountOnProviderVerdict,
@@ -70,27 +82,8 @@ interface PendingAutomaticAccountSwitch {
 }
 
 const pendingAutomaticSwitches = new Map<string, PendingAutomaticAccountSwitch>();
-const manualSelectionSeqByScope = new Map<string, number>();
-const settingDisableSeqByTeam = new Map<string, number>();
-
-function selectionScopeKey(teamId: string, machineId: string, vendor: AccountVendor): string {
-  return `${teamId}:${machineId}:${vendor}`;
-}
-
 function pendingSwitchKey(sessionId: string, runEpoch: number): string {
   return `${sessionId}:${runEpoch}`;
-}
-
-function currentManualSelectionSeq(
-  teamId: string,
-  machineId: string,
-  vendor: AccountVendor,
-): number {
-  return manualSelectionSeqByScope.get(selectionScopeKey(teamId, machineId, vendor)) ?? 0;
-}
-
-function currentSettingDisableSeq(teamId: string): number {
-  return settingDisableSeqByTeam.get(teamId) ?? 0;
 }
 
 function hasOtherAccountFor(
@@ -107,19 +100,10 @@ function hasOtherAccountFor(
 }
 
 /** Record an explicit owner active-account selection change so in-flight automatic switches abort. */
-export function noteManualAccountSelection(
-  teamId: string,
-  machineId: string,
-  vendor: AccountVendor,
-): void {
-  const key = selectionScopeKey(teamId, machineId, vendor);
-  manualSelectionSeqByScope.set(key, (manualSelectionSeqByScope.get(key) ?? 0) + 1);
-}
-
 /** Record an owner change to `automaticAccountSwitching` (Orca setting disable floor). */
 export function noteAutomaticAccountSwitchingChanged(teamId: string, enabled: boolean): void {
   if (!enabled) {
-    settingDisableSeqByTeam.set(teamId, (settingDisableSeqByTeam.get(teamId) ?? 0) + 1);
+    noteAutomaticSwitchingDisabled(teamId);
   }
 }
 
@@ -362,26 +346,63 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
 
-  // 4. Resolve next eligible account in owner's order (not paused, not in 5h cooldown, signed-in with quota).
   const now = nowMs();
+  const turnKey = currentRow.id;
+  const turnAttempt = recordTurnAccountFailure(turnKey, fromAccountId);
+  const breaker = recordVendorRateLimitFailure({
+    teamId,
+    vendor,
+    model: quotaScope.model,
+    accountId: fromAccountId,
+    errorPayload: pending.errorPayload,
+    now,
+  });
+  if (turnAttempt.capReached || breaker.tripped) {
+    return abortOrBlock('blocked', 'no-account');
+  }
   const vendorAccounts = caps?.accounts?.[vendor];
   const currentActiveEntry =
     vendorAccounts?.activeAccountId !== null &&
     vendorAccounts?.activeAccountId !== undefined &&
-    vendorAccounts.activeAccountId !== fromAccountId
+    vendorAccounts.activeAccountId !== fromAccountId &&
+    !turnAttempt.triedAccountIds.has(vendorAccounts.activeAccountId)
       ? vendorAccounts.accounts.find((a) => a.id === vendorAccounts.activeAccountId)
       : undefined;
-  const nextAccount =
+  const candidateAccount =
     currentActiveEntry !== undefined &&
     isRunnerVendorAccountSwitchDestination(currentActiveEntry, now, quotaScope, fromAccountId)
       ? currentActiveEntry
-      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope);
+      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope, {
+          role: 'worker',
+          machineId: machineRow.id,
+          excludeAccountIds: turnAttempt.triedAccountIds,
+        });
 
-  if (nextAccount === null) {
+  if (candidateAccount === null) {
     return abortOrBlock('blocked', 'no-account');
   }
+  const validated = revalidateSwitchDestination({
+    db: ctx.db,
+    machineId: machineRow.id,
+    vendor,
+    accountId: candidateAccount.id,
+    now,
+    scope: quotaScope,
+    isAutomaticSwitchingEnabled: isTeamAutomaticAccountSwitchingEnabled(ctx, teamId),
+    baselineSettingDisableSeq: pending.baselineSettingDisableSeq,
+    currentSettingDisableSeq: currentSettingDisableSeq(teamId),
+    baselineManualSelectionSeq: pending.baselineManualSelectionSeq,
+    currentManualSelectionSeq: currentManualSelectionSeq(teamId, machineId, vendor),
+  });
+  if (!validated.ok) {
+    if (validated.reason === 'setting-disabled' || validated.reason === 'owner-changed-selection') {
+      return abortOrBlock('aborted', validated.reason);
+    }
+    return abortOrBlock('blocked', 'no-account');
+  }
+  const nextAccount = validated.account;
+  recordTurnAccountSwitchCommit(turnKey, nextAccount.id);
 
-  // 5. Put old account into 5h cooldown + limited; only the owner changes the active account.
   retireRunnerAccountOnQuota(ctx, {
     machineRow,
     caps,
@@ -399,9 +420,17 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     settledEpoch: number,
   ): Promise<SessionRow | null> => {
     const priorMeta = input.store.readSessionMetadata(targetRow.id);
-    const priorRecords = input.store.readAll(targetRow.id);
     const projectId = sessionProjectId(ctx, targetRow, priorMeta);
-    const continuationPrompt = buildAccountSwitchContinuationPrompt(priorRecords, priorMeta);
+    const handoff = await buildWorkerHandoffContinuationBrief(
+      {
+        db: ctx.db,
+        store: input.store,
+        teamId,
+        logger: ctx.logger,
+      },
+      { sessionId: targetRow.id },
+    );
+    const continuationPrompt = handoff.brief;
     const nextEpoch = settledEpoch + 1;
 
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
@@ -529,12 +558,14 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     });
     if (!siblingElig.ok) continue;
     if (sibling.status === 'warm_idle') {
-      ctx.machineHub.sendToMachine(machineRow.id, {
-        type: 'oar.worker.dispose',
-        sessionId: sibling.id,
-        runEpoch: sibling.runEpoch,
+      input.store.writeSessionMetadata(sibling.id, {
+        ...(siblingMeta ?? {}),
+        pendingAccountSwitchEpoch: sibling.runEpoch,
+        pendingAccountSwitchToId: nextAccount.id,
       });
-    } else if (sibling.status === 'rate_limited') {
+      continue;
+    }
+    if (sibling.status === 'rate_limited') {
       try {
         releaseOarQuotaWaitForHandoff(input.quotaDeps, sibling.id);
       } catch (err) {

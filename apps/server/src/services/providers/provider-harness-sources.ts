@@ -8,6 +8,7 @@ import {
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
   devinInferredThinking,
+  isFreeModel,
   type ModelSourceModel,
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
@@ -191,7 +192,8 @@ export function listDevinSources(
     machineId: row.id,
     models: catalogOf(row.capabilities?.devin?.models ?? []).map((model) => ({
       ...model,
-      name: normalizeModelDisplayName(model.id, model.name),
+      name: normalizeModelDisplayName(model.id, model.name, model),
+      ...(isFreeModel(model.id, model.name, model) ? { free: true as const } : {}),
     })),
     ...(row.capabilities?.devin?.version !== undefined
       ? { version: row.capabilities.devin.version }
@@ -222,7 +224,8 @@ export function listAntigravitySources(
         machineId: row.id,
         models: models.map((model) => ({
           ...model,
-          name: normalizeModelDisplayName(model.id, model.name),
+          name: normalizeModelDisplayName(model.id, model.name, model),
+          ...(isFreeModel(model.id, model.name, model) ? { free: true as const } : {}),
           slot: 'builtin' as const,
         })),
       },
@@ -249,7 +252,8 @@ export function listAcpSources(
         models: agent.models?.length
           ? uniqueModels(agent.models).map((m) => ({
               ...m,
-              name: normalizeModelDisplayName(m.id, m.name),
+              name: normalizeModelDisplayName(m.id, m.name, m),
+              ...(isFreeModel(m.id, m.name, m) ? { free: true as const } : {}),
             }))
           : [{ id: 'default', name: agent.name }],
       });
@@ -309,15 +313,17 @@ export function listCatalogOarHarnessSources(
         const supportsFastMode =
           m.supportsFastMode === true ||
           modelSupportsFastMode(m.id, { runtime: harness.id, provider: harness.id });
+        const free = isFreeModel(m.id, m.name, m);
         return {
           id: m.id,
-          name: normalizeModelDisplayName(m.id, m.name),
+          name: normalizeModelDisplayName(m.id, m.name, m),
           liveness: getModelLiveness(teamId, harness.id, m.id),
           ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
           ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),
           ...(m.thinkingDetails !== undefined ? { thinkingDetails: m.thinkingDetails } : {}),
           ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
           ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+          ...(free ? { free: true as const } : {}),
           ...(m.serviceTierDetails !== undefined
             ? { serviceTierDetails: m.serviceTierDetails }
             : {}),

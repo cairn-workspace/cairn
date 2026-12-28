@@ -450,9 +450,22 @@ async function relayFollowupToLiveSession(
   const isShipFollowup =
     meta?.pendingShip != null &&
     followup.clientMessageId === shipClientMessageId(meta.pendingShip.shipId);
+  const needsWarmIdleAccountSwitch =
+    row.status === 'warm_idle' && meta?.pendingAccountSwitchEpoch === row.runEpoch;
   const needsWarmIdleReset =
-    row.status === 'warm_idle' && meta?.pendingModelSwitchEpoch === row.runEpoch;
+    row.status === 'warm_idle' &&
+    (meta?.pendingModelSwitchEpoch === row.runEpoch || needsWarmIdleAccountSwitch);
   if (isShipFollowup || needsWarmIdleReset) {
+    if (needsWarmIdleAccountSwitch && meta !== null) {
+      deps.store.writeSessionMetadata(row.id, {
+        ...meta,
+        ...(meta.pendingAccountSwitchToId !== undefined
+          ? { accountId: meta.pendingAccountSwitchToId }
+          : {}),
+        pendingAccountSwitchEpoch: undefined,
+        pendingAccountSwitchToId: undefined,
+      });
+    }
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
     if (row.status === 'warm_idle') disposeWarmIdleForShip(deps, row);
     return { ok: true, queued: true };

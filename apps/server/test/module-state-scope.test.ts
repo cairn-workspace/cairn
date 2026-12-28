@@ -117,10 +117,16 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/routes/message-files.ts:SANDBOXED_EXTS': 'constant lookup table',
   'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',
-  'apps/server/src/services/providers/automatic-account-switch.ts:manualSelectionSeqByScope':
+  'apps/server/src/services/providers/account-circuit-breaker.ts:manualSelectionSeqByScope':
     'monotonic manual account selection counters keyed on unique teamId:machineId:vendor',
-  'apps/server/src/services/providers/automatic-account-switch.ts:settingDisableSeqByTeam':
+  'apps/server/src/services/providers/account-circuit-breaker.ts:settingDisableSeqByTeam':
     'monotonic automatic-switch disable counters keyed on unique teamId',
+  'apps/server/src/services/providers/account-circuit-breaker.ts:turnAttempts':
+    'per-turn account switch attempt counters keyed on unique turnKey; pruned on reset',
+  'apps/server/src/services/providers/account-circuit-breaker.ts:vendorBreakers':
+    'per-vendor anti-ping-pong circuit breaker timestamps keyed on unique teamId:vendor:quotaGroup',
+  'apps/server/src/services/machines/account-pool-routing.ts:swrrCursors':
+    'in-memory SWRR routing cursors keyed on unique machineId:vendor:quotaGroup; pruned on account deletion',
   'apps/server/src/services/oar/worker-artifact-check.ts:DIAGRAM_EXTS': 'constant lookup table',
   'apps/server/src/services/oar/worker-artifact-check.ts:RASTER_IMAGE_EXTS':
     'constant lookup table',

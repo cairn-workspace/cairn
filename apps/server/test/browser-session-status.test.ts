@@ -6,7 +6,7 @@ import { Hono } from 'hono';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { registerTokenAuth } from '../src/lib/token-auth.js';
-import { registerCoreRoutes } from '../src/routes/core.js';
+import { createCoreRoutes } from '../src/routes/core.js';
 import {
   AUTH_COOKIE,
   type ResolvedBrowserSession,
@@ -60,7 +60,7 @@ function sessionRoutes(
 ) {
   const app = new Hono();
   registerTokenAuth(app, authEnabled ? 'owner-fixture' : null, { resolveSession });
-  registerCoreRoutes(app, { user: { id: 'user-fixture' } } as AppContext);
+  app.route('/', createCoreRoutes({ user: { id: 'user-fixture' } } as AppContext));
   return app;
 }
 

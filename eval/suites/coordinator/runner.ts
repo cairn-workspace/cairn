@@ -44,13 +44,12 @@ import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-work
 import { syncOarWorkerTodoStatus } from '../../../apps/server/src/services/oar/oar-worker-todo-sync.js';
 import { insertMachine, type TestServer } from '../../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { type CairnCliDriver, startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import {
-  isClaudeModelSpec,
-  isDoubaoModelSpec,
-  runClaudePrompt,
-  runDoubaoPrompt,
-} from '../../harness/cli-model.js';
+  seedDoubaoAcpCoordinatorRoute,
+  seedPriorMessagesForColdStart,
+} from '../../harness/acp-coordinator.js';
+import { type CairnCliDriver, startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
+import { isClaudeModelSpec, isDoubaoModelSpec, runClaudePrompt } from '../../harness/cli-model.js';
 import { acquireEvalSlot } from '../../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
 import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
@@ -273,83 +272,6 @@ function extractFirstJson(raw: string): ParsedModelTurn {
 const CLAUDE_SHIM_SYSTEM_PROMPT =
   'You are executing an API chat-completions turn for Cairn Coordinator. Never invoke built-in tools; reply ONLY with the requested JSON object.';
 
-export const DOUBAO_SHIM_SYSTEM_PROMPT = [
-  'You are emulating an OpenAI Chat Completions JSON response for Cairn Coordinator.',
-  'Ignore any outer/host CLI built-in tools (shell, file, edit, search); never call them and never check whether Cairn tools exist in the host CLI.',
-  'Every function listed in <available_tools_json> is ALREADY loaded, connected, and executed by the outer JSON harness whenever you emit {"tool_calls":[{"name":"<exact name>","arguments":{...}}],"content":null}.',
-  'Never claim that any tool in <available_tools_json> is unavailable, unloaded, missing, or disconnected.',
-  'Never claim in plain text that you dispatched, started, stopped, steered, or merged tasks without emitting the matching tool_calls in this JSON object.',
-  'Reply ONLY with ONE valid JSON object matching the exact schema below.',
-].join('\n');
-
-export const DOUBAO_SHIM_RETRY_SUFFIX = [
-  '',
-  '[Protocol correction]: Your previous text either claimed tools were unavailable or claimed you acted on tasks without emitting any tool_calls.',
-  'Do NOT inspect host CLI tools. All functions in <available_tools_json> are live and executed by the outer JSON harness when you emit them in "tool_calls".',
-  'Now output ONLY ONE valid JSON object for the next assistant step.',
-].join('\n');
-
-export const DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX = [
-  '',
-  '[Protocol correction]: Your previous response contained malformed or truncated JSON.',
-  'Output ONLY ONE strictly valid JSON object with properly escaped strings, matching {"tool_calls":[{"name":"<exact name>","arguments":{...}}],"content":null} or {"tool_calls":[],"content":"<reply>"}.',
-  'Do NOT wrap the JSON in markdown fences or add any text outside the JSON object.',
-].join('\n');
-
-const TOOL_CONFUSION_PATTERNS: readonly RegExp[] = [
-  /(?:任务|派发|查询|巡检|停止|列表|系统).{0,10}(?:工具|命令|列表).{0,12}(?:未|没|没有|不能|无法).{0,6}(?:加载|读取|获取|连接|使用|可用)/,
-  /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|没能加载|无法加载|未连接)/,
-  /无法连接.{0,8}(?:任何)?(?:巡检|任务|执行)?工具/,
-  /\btools?\b.{0,24}\b(?:unavailable|not loaded|unloaded|missing|disconnected)\b/i,
-];
-
-const QUESTION_REPLY_PATTERN =
-  /(?:[?？]\s*$|(?:需要我|要不要|是否|请问)|^(?:should|would|do you want)\b)/i;
-
-const PHANTOM_ACTION_PATTERNS: readonly RegExp[] = [
-  /(?:已|已经|我现在|正在|马上).{0,10}(?:同时)?(?:启动|派发|创建|新建|下发|停止|关闭|合并|补充|发送|发出).{0,16}(?:任务|指令|要求|给正在运行)/,
-  /已向.{0,14}任务.{0,8}(?:发出|发送)/,
-  /\b(?:i have|i've|already)\s+(?:dispatched|started|created|stopped|steered|merged|sent)\b.{0,30}\b(?:tasks?|workers?|stop)\b/i,
-];
-
-export function isShimToolConfusionHallucination(
-  parsed: ParsedModelTurn,
-  request: OpenAiRequest,
-): boolean {
-  if (parsed.tool_calls.length > 0) return false;
-  if ((request.tools?.length ?? 0) === 0) return false;
-  const content = parsed.content?.trim() ?? '';
-  if (content.length === 0) return false;
-  let lastUserIdx = -1;
-  for (let i = request.messages.length - 1; i >= 0; i -= 1) {
-    if (request.messages[i]?.role === 'user') {
-      lastUserIdx = i;
-      break;
-    }
-  }
-  const hasToolResultSinceLastUser = request.messages
-    .slice(lastUserIdx + 1)
-    .some((m) => m.role === 'tool');
-  if (hasToolResultSinceLastUser) return false;
-  if (TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content))) return true;
-  if (QUESTION_REPLY_PATTERN.test(content)) return false;
-  return PHANTOM_ACTION_PATTERNS.some((pattern) => pattern.test(content));
-}
-
-export function shouldRetryDoubaoShimTurn(
-  parsed: ParsedModelTurn,
-  request: OpenAiRequest,
-): boolean {
-  if (parsed.brokenEnvelope === true) return true;
-  return isShimToolConfusionHallucination(parsed, request);
-}
-
-export function doubaoShimRetrySuffix(parsed: ParsedModelTurn): string {
-  return parsed.brokenEnvelope === true
-    ? DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX
-    : DOUBAO_SHIM_RETRY_SUFFIX;
-}
-
 async function runClaudeWithModel(
   shimDir: string,
   modelSpec: string,
@@ -430,51 +352,6 @@ async function runHttpShimWithModel(
       }
     }
     throw lastError ?? new Error(`all HTTP shim targets failed for ${candidate}`);
-  } finally {
-    slotLease.release();
-  }
-}
-
-async function runDoubaoWithModel(
-  shimDir: string,
-  modelSpec: string,
-  prompt: string,
-  request: OpenAiRequest,
-  abandoned?: AbortSignal,
-): Promise<{
-  parsed: ParsedModelTurn;
-  usage: { prompt: number; completion: number; cached: number };
-}> {
-  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
-  try {
-    const first = await runDoubaoPrompt({
-      modelSpec,
-      prompt,
-      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
-      cwd: shimDir,
-      timeoutMs: MODEL_CALL_TIMEOUT_MS,
-      ...(abandoned !== undefined ? { signal: abandoned } : {}),
-    });
-    const firstParsed = extractFirstJson(first.text);
-    if (!shouldRetryDoubaoShimTurn(firstParsed, request)) {
-      return { parsed: firstParsed, usage: first.usage };
-    }
-    const retry = await runDoubaoPrompt({
-      modelSpec,
-      prompt: `${prompt}${doubaoShimRetrySuffix(firstParsed)}`,
-      systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
-      cwd: shimDir,
-      timeoutMs: MODEL_CALL_TIMEOUT_MS,
-      ...(abandoned !== undefined ? { signal: abandoned } : {}),
-    });
-    return {
-      parsed: extractFirstJson(retry.text),
-      usage: {
-        prompt: first.usage.prompt + retry.usage.prompt,
-        completion: first.usage.completion + retry.usage.completion,
-        cached: first.usage.cached + retry.usage.cached,
-      },
-    };
   } finally {
     slotLease.release();
   }
@@ -748,7 +625,11 @@ export async function startShimBridge(
             result = isClaudeModelSpec(candidate)
               ? await runClaudeWithModel(shimDir, candidate, prompt, abandoned.signal)
               : isDoubaoModelSpec(candidate)
-                ? await runDoubaoWithModel(shimDir, candidate, prompt, request, abandoned.signal)
+                ? (() => {
+                    throw new Error(
+                      'doubao models run via packages/oar-runtime ACP (not the text shim bridge)',
+                    );
+                  })()
                 : !opencodeBinaryPresent() && resolveEvalHttpTargets().length > 0
                   ? await runHttpShimWithModel(candidate, prompt)
                   : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
@@ -1288,12 +1169,20 @@ async function applyFollowUp(
 
 export async function runBehaviorCase(
   testCase: BehaviorCase,
-  bridge: string | BridgeCase,
+  bridge: string | BridgeCase | null,
   modelLabel: string,
   manageInServerFlag = true,
   logger: CoordinatorLogger = SILENT_LOGGER,
 ): Promise<BehaviorObservation> {
-  const lane = typeof bridge === 'string' ? directBridgeCase(bridge) : bridge;
+  const useDirectAcp =
+    bridge === null ||
+    (isDoubaoModelSpec(modelLabel) && typeof bridge === 'string' && bridge === '');
+  const lane =
+    bridge === null || useDirectAcp
+      ? directBridgeCase('')
+      : typeof bridge === 'string'
+        ? directBridgeCase(bridge)
+        : bridge;
   const startedAt = Date.now();
   const driver = await startCairnCliDriver();
   const monitor = createEvalChainMonitor({
@@ -1334,6 +1223,8 @@ export async function runBehaviorCase(
   const storageDir = makeTestTempDir('eval-l2-');
   monitor.recordTouchedPath(storageDir);
   let coordinator: Coordinator | undefined;
+  let acpSlotLease: Awaited<ReturnType<typeof acquireEvalSlot>> | undefined;
+  const observedMcpCalls: ObservedToolCall[] = [];
 
   try {
     const midTurn = testCase.followUps.some((followUp) => followUp.when === 'mid_turn');
@@ -1344,17 +1235,24 @@ export async function runBehaviorCase(
       setCoordinatorWake(() => {});
     }
     const teamId = s.team.id;
-    seedBrokeredRoute(s, teamId, {
-      providerId: 'l2-eval-gw',
-      label: 'L2 Eval Bridge',
-      baseUrl: lane.url,
-      api: 'openai-completions',
-      apiKey: 'eval-stub-key',
-      modelId: 'l2-eval-model',
-      ...(testCase.seed.coordinatorModelInput !== undefined
-        ? { input: testCase.seed.coordinatorModelInput }
-        : {}),
-    });
+    const acpRoute = useDirectAcp
+      ? seedDoubaoAcpCoordinatorRoute(s, modelLabel, { dataDir: driver.homeDir })
+      : null;
+    if (!useDirectAcp) {
+      seedBrokeredRoute(s, teamId, {
+        providerId: 'l2-eval-gw',
+        label: 'L2 Eval Bridge',
+        baseUrl: lane.url,
+        api: 'openai-completions',
+        apiKey: 'eval-stub-key',
+        modelId: 'l2-eval-model',
+        ...(testCase.seed.coordinatorModelInput !== undefined
+          ? { input: testCase.seed.coordinatorModelInput }
+          : {}),
+      });
+    } else {
+      acpSlotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+    }
     const projectMap = seedCaseWorld(s, testCase);
     const seededTodoIds = new Set(testCase.seed.todos.map((t) => t.id));
     const store = oarStreamStoreOf(s.ctx);
@@ -1370,9 +1268,22 @@ export async function runBehaviorCase(
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         convHub: s.convHub,
+        dataDir: driver.homeDir,
       },
       storageDir,
       oarStreamStore: store,
+      ...(acpRoute !== null ? { oarRegistry: acpRoute.oarRegistry } : {}),
+      onMcpToolCall: (event) => {
+        const resultText =
+          typeof event.result === 'string' ? event.result : JSON.stringify(event.result);
+        const unwrapped = unwrapObservedToolCall(event.name, event.arguments);
+        observedMcpCalls.push({
+          name: unwrapped.name,
+          arguments: unwrapped.arguments,
+          ...(resultText !== undefined ? { result: resultText.slice(0, 1500) } : {}),
+          ...(event.isError ? { isError: true as const } : {}),
+        });
+      },
       logger,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
@@ -1411,18 +1322,28 @@ export async function runBehaviorCase(
     const mainThreadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, teamId)).id;
     const historyMessageIds = new Set<string>();
     if (testCase.seed.priorMessages.length > 0) {
-      if (lane.script === undefined || lane.markHistoryEnd === undefined) {
-        throw new Error('case_needs_the_shim_bridge');
+      if (useDirectAcp) {
+        for (const id of seedPriorMessagesForColdStart(
+          s,
+          mainThreadId,
+          testCase.seed.priorMessages,
+        )) {
+          historyMessageIds.add(id);
+        }
+      } else {
+        if (lane.script === undefined || lane.markHistoryEnd === undefined) {
+          throw new Error('case_needs_the_shim_bridge');
+        }
+        liveCoordinators.set(mainThreadId, live);
+        for (const turn of historyTurns(testCase.seed.priorMessages)) {
+          lane.script(turn.script, resolveSessionPlaceholders(s));
+          const sent = await driver.chat(turn.user, { noWait: true, json: true });
+          if (sent.code !== 0) throw new Error(`history_post_exit_${sent.code}`);
+          live.wake(mainThreadId);
+          await settle(live.idle(), mainThreadId);
+        }
+        lane.markHistoryEnd();
       }
-      liveCoordinators.set(mainThreadId, live);
-      for (const turn of historyTurns(testCase.seed.priorMessages)) {
-        lane.script(turn.script, resolveSessionPlaceholders(s));
-        const sent = await driver.chat(turn.user, { noWait: true, json: true });
-        if (sent.code !== 0) throw new Error(`history_post_exit_${sent.code}`);
-        live.wake(mainThreadId);
-        await settle(live.idle(), mainThreadId);
-      }
-      lane.markHistoryEnd();
       const said = s.db
         .select()
         .from(chiefMessage)
@@ -1449,6 +1370,7 @@ export async function runBehaviorCase(
       for (const row of s.db.select({ id: todoTable.id }).from(todoTable).all()) {
         seededTodoIds.add(row.id);
       }
+      observedMcpCalls.length = 0;
     }
     const liveWakeTodoId =
       testCase.trigger === 'wake_settle' ||
@@ -1698,7 +1620,9 @@ export async function runBehaviorCase(
       todosAfter.flatMap((t) => (t.latestBuildId !== null ? [[t.latestBuildId, t] as const] : [])),
     );
     const todoById = new Map(todosAfter.map((t) => [t.id, t] as const));
-    const toolCalls = (laneCalls ?? rowCalls).map((call): ObservedToolCall => {
+    const toolCalls = (
+      observedMcpCalls.length > 0 ? observedMcpCalls : (laneCalls ?? rowCalls)
+    ).map((call): ObservedToolCall => {
       const sessionId = call.arguments.sessionId;
       const todoId = call.arguments.todoId;
       const target =
@@ -1818,6 +1742,7 @@ export async function runBehaviorCase(
     };
   } finally {
     lane.release();
+    acpSlotLease?.release();
     for (const [id, registered] of liveCoordinators) {
       if (registered === coordinator) liveCoordinators.delete(id);
     }
@@ -1885,7 +1810,13 @@ export async function runBehaviorSuite(
 
   const models = resolveModelSequence();
   const externalBaseUrl = process.env.CAIRN_BEHAVIOR_BASE_URL;
-  const bridge = externalBaseUrl ? null : await startShimBridge(shimDir, models, options.decide);
+  const useDirectAcp =
+    !externalBaseUrl &&
+    options.decide === undefined &&
+    models.length > 0 &&
+    isDoubaoModelSpec(models[0] ?? '');
+  const bridge =
+    externalBaseUrl || useDirectAcp ? null : await startShimBridge(shimDir, models, options.decide);
   const bridgeUrl = externalBaseUrl ?? bridge?.url ?? '';
 
   try {
@@ -1904,10 +1835,14 @@ export async function runBehaviorSuite(
         if (!job) return;
         const label = bridge ? bridge.getActiveModel() : (models[0] ?? 'external');
         const laneForTrial = () =>
-          bridge?.openCase({
-            ...(job.testCase.modelFaults !== undefined ? { faults: job.testCase.modelFaults } : {}),
-            holdFirstResponse: job.testCase.followUps.some((f) => f.when === 'mid_turn'),
-          }) ?? bridgeUrl;
+          useDirectAcp
+            ? null
+            : (bridge?.openCase({
+                ...(job.testCase.modelFaults !== undefined
+                  ? { faults: job.testCase.modelFaults }
+                  : {}),
+                holdFirstResponse: job.testCase.followUps.some((f) => f.when === 'mid_turn'),
+              }) ?? bridgeUrl);
         const logger = options.verbose === true ? stderrLogger(job.testCase.id) : SILENT_LOGGER;
         let obs = await runBehaviorCase(job.testCase, laneForTrial(), label, false, logger);
         if (obs.incompleteReason) {

@@ -4,6 +4,9 @@ import { promisify } from 'node:util';
 import {
   type AcpAuthState,
   DOUBAO_ACP_AGENT_ID,
+  isFreeModel,
+  type ModelFreeMetadata,
+  normalizeModelDisplayName,
   THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
@@ -182,12 +185,32 @@ function extractCatalogModels(
   const add = (
     idRaw: string | undefined,
     nameRaw: string | undefined,
-    support: Pick<AcpCatalogModel, 'thinkingLevels' | 'thinkingDefault'> = thinking,
+    support: Pick<AcpCatalogModel, 'thinkingLevels' | 'thinkingDefault' | 'free'> = thinking,
+    metadata?: ModelFreeMetadata,
   ) => {
     const id = idRaw?.trim().slice(0, 256) ?? '';
-    if (id === '' || byId.has(id)) return;
-    const name = (nameRaw?.trim() || id).slice(0, 256);
-    byId.set(id, { ...support, id, name });
+    if (id === '') return;
+    const freeMeta: ModelFreeMetadata | undefined =
+      metadata !== undefined
+        ? metadata
+        : support.free !== undefined
+          ? { free: support.free }
+          : undefined;
+    const free = support.free === true || isFreeModel(id, nameRaw, freeMeta);
+    const normalizedName = normalizeModelDisplayName(id, nameRaw, freeMeta).slice(0, 256) || id;
+    const existing = byId.get(id);
+    if (existing !== undefined) {
+      if (free && existing.free !== true) {
+        byId.set(id, { ...existing, name: normalizedName, free: true });
+      }
+      return;
+    }
+    byId.set(id, {
+      ...support,
+      id,
+      name: normalizedName,
+      ...(free ? { free: true } : {}),
+    });
   };
   for (const model of accountModels) add(model.id, model.name, model);
   const modelOption = findModelConfigOption(configOptions);
@@ -199,7 +222,12 @@ function extractCatalogModels(
     ? modelsBlock.availableModels
     : [];
   for (const entry of availableModels.filter(isLooseRecord)) {
-    add(stringAt(entry, 'modelId') ?? stringAt(entry, 'id'), stringAt(entry, 'name'));
+    add(
+      stringAt(entry, 'modelId') ?? stringAt(entry, 'id'),
+      stringAt(entry, 'name'),
+      thinking,
+      entry as ModelFreeMetadata,
+    );
   }
   return [...byId.values()].slice(0, 500);
 }

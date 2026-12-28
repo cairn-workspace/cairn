@@ -20,6 +20,7 @@ import type { CairnMachine } from "../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, nbUnit, providerName, versionNumber } from "../lib/format";
+import { machineOfflineCheckHint } from "../lib/machine-offline";
 import { machineSubtitleLine } from "../lib/machine-subtitle";
 import {
   buildStdioConnectorBody,
@@ -63,6 +64,7 @@ import { SegmentedControl } from "../ui/option-row";
 import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusBadge, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
+import { useFallibleAction } from "../ui/fallible-action";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
 import { TABULAR_STYLE } from "../ui/typography-tokens";
@@ -188,7 +190,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const mcpLabel = signal("");
   const mcpCommand = signal("");
   const mcpArgs = signal("");
-  const mcpSaving = signal(false);
+  const mcpAction = useFallibleAction({ resetOn: () => [mcpPreset()?.slug, mcpLabel(), mcpCommand(), mcpArgs()] });
 
   const connectors = () => parseConnectedLocalMcps(settingsCache().apps?.data);
   const visiblePresets = () => localMcpPresetsForOs();
@@ -220,22 +222,24 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     mcpLabel.set("");
     mcpCommand.set("");
     mcpArgs.set("");
-    mcpSaving.set(false);
+    mcpAction.clearError();
   };
 
   const submitLocalMcp = async () => {
     const preset = mcpPreset();
-    if (!preset || !mcpLabel().trim() || !mcpCommand().trim() || mcpSaving()) return;
-    mcpSaving.set(true);
-    const ok = await connectLocalMcp(
-      buildStdioConnectorBody({
-        slug: preset.slug,
-        label: mcpLabel(),
-        command: mcpCommand(),
-        argsText: mcpArgs(),
-      }),
+    if (!preset || !mcpLabel().trim() || !mcpCommand().trim()) return;
+    const ok = await mcpAction.run(
+      () =>
+        connectLocalMcp(
+          buildStdioConnectorBody({
+            slug: preset.slug,
+            label: mcpLabel(),
+            command: mcpCommand(),
+            argsText: mcpArgs(),
+          }),
+        ),
+      { fallbackError: t("storeSettings.connectMcpFailed", { label: mcpLabel() }) },
     );
-    mcpSaving.set(false);
     if (ok) closeLocalMcp();
   };
 
@@ -414,11 +418,16 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         </If>
                       </View>
                       <If when={Boolean(machineSubtitleLine({ title: deviceName(m()), spec: spec(), hostname: m().hostname, id: m().id }))}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{machineSubtitleLine({ title: deviceName(m()), spec: spec(), hostname: m().hostname, id: m().id })}</Text></If>
+                      <If when={!m().online && Boolean(machineOfflineCheckHint(m().offlineReason))}>
+                        <Text testID={`machine-offline-hint-${m().id}`} class="text-[11px] text-muted-foreground">
+                          {machineOfflineCheckHint(m().offlineReason)}
+                        </Text>
+                      </If>
                     </View>
                     <View class="shrink-0 flex-row items-center gap-1.5">
                       <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
-                      <Text class="text-[12px] text-muted-foreground">
-                        {m().online ? machineActivity(m()) : m().starting ? t("machinesSec.starting") : t("machinesSec.offline")}
+                      <Text testID={`machine-status-${m().id}`} class="text-[12px] text-muted-foreground">
+                        {m().starting && !m().online ? t("machinesSec.starting") : machineActivity(m())}
                       </Text>
                     </View>
                     <RowMenuButton
@@ -562,11 +571,16 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         tone={machine().online ? "running" : machine().starting ? "waiting" : "neutral"}
                         size={7}
                       />
-                      <Text class="text-[12px] text-muted-foreground">
-                        {machine().online ? machineActivity(machine()) : machine().starting ? t("machinesSec.starting") : t("machinesSec.offline")}
+                      <Text testID={`machine-detail-status-${machine().id}`} class="text-[12px] text-muted-foreground">
+                        {machine().starting && !machine().online ? t("machinesSec.starting") : machineActivity(machine())}
                       </Text>
                     </View>
                     <If when={Boolean(machineSubtitleLine({ title: deviceName(machine()), spec: spec(), hostname: machine().hostname, id: machine().id }))}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{machineSubtitleLine({ title: deviceName(machine()), spec: spec(), hostname: machine().hostname, id: machine().id })}</Text></If>
+                    <If when={!machine().online && Boolean(machineOfflineCheckHint(machine().offlineReason))}>
+                      <Text testID={`machine-detail-hint-${machine().id}`} class="text-[11px] text-muted-foreground">
+                        {machineOfflineCheckHint(machine().offlineReason)}
+                      </Text>
+                    </If>
                   </View>
                 </View>
                 <View class="pb-1 border-t-[0.5px] border-hairline">
@@ -1017,9 +1031,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         width={580}
         icon={mcpPreset() ? <LocalMcpIcon id={mcpPreset()!.id} size={24} /> : undefined}
         title={t("machinesSec.mcpConnectTitle", { name: mcpPreset()?.name ?? "" })}
-        confirm={mcpSaving() ? t("machinesSec.mcpConnecting") : t("machinesSec.mcpConnect")}
-        busy={mcpSaving()}
+        confirm={t("machinesSec.mcpConnect")}
+        busy={mcpAction.pending()}
         disabled={!mcpLabel().trim() || !mcpCommand().trim()}
+        error={mcpAction.error()}
+        onDismissError={mcpAction.clearError}
         footer={
           mcpPreset() ? (
             <GithubLinkButton

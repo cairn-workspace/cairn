@@ -31,7 +31,7 @@ function TextButton(props: { testID: string; label: string; onPress: () => void 
   );
 }
 
-function Welcome(props: { onServer: () => void }) {
+function Welcome(props: { onServer: () => void; connected?: boolean; onContinue?: () => void }) {
   return (
     <View testID="welcome" class="max-h-full w-full max-w-[560px] items-center">
       <WelcomeScene />
@@ -49,7 +49,13 @@ function Welcome(props: { onServer: () => void }) {
             label={t("pairing.startLocal")}
             accessibilityLabel={t("pairing.startLocalLabel")}
             busy={pairingBusy()}
-            onPress={() => void useThisComputer()}
+            onPress={() => {
+              if (props.connected && props.onContinue) {
+                props.onContinue();
+                return;
+              }
+              void useThisComputer();
+            }}
           />
         </NativeTooltip>
         <NativeTooltip text={t("pairing.serverAbout")} placement="bottom" class="self-center">
@@ -65,48 +71,62 @@ function Welcome(props: { onServer: () => void }) {
   );
 }
 
-export function PairingView() {
+export function PairingContent(props: {
+  connected?: boolean;
+  onContinue?: () => void;
+  onServerPageChange?: (onServer: boolean) => void;
+}) {
   const lastServer = hostConfig()?.source === "this-computer" ? "" : (hostConfig()?.url ?? "");
-  const onServerPage = signal(lastServer !== "" || !canUseThisComputer());
+  const initialServerPage = !props.connected && (lastServer !== "" || !canUseThisComputer());
+  const onServerPage = signal(initialServerPage);
   const savedLogin = signal(false);
   void loadLocalHostConfig().then((found) => savedLogin.set(found !== null));
   const show = (serverPage: boolean) => {
     connectionError.set(null);
     onServerPage.set(serverPage);
+    props.onServerPageChange?.(serverPage);
   };
+  props.onServerPageChange?.(initialServerPage);
 
   return (
-    <View testID="pairing-view" class={`flex-1 ${onServerPage() ? "bg-background" : "bg-onboard-bg"}`}>
+    <View class={`flex-1 w-full items-center px-6 ${isPhone ? "" : "justify-center pb-12"}`} style={{ paddingTop: props.connected ? 0 : barTop() }}>
+      <If when={!onServerPage()}>
+        <Welcome onServer={() => show(true)} connected={props.connected} onContinue={props.onContinue} />
+      </If>
+      <If when={onServerPage()}>
+        <View class="w-full max-w-[340px]" style={{ height: FORM_HEIGHT }}>
+          <View class="items-center gap-3 pb-3">
+            <CairnMark size={36} tone="fg" />
+            <Text class={`${TYPE.pageTitle} text-foreground`}>{t("pairing.connectServer")}</Text>
+          </View>
+          <SignInForm url={lastServer} label={t("pairing.connect")} buttonClass={BIG_BUTTON} onSubmit={signInTo} />
+          <View class="gap-2 pt-2">
+            <If when={savedLogin()}>
+              <MacButton
+                testID="pairing-saved-btn"
+                class={BIG_BUTTON}
+                label={t("pairing.useSavedLogin")}
+                onPress={() => void connectAndBootstrap()}
+              />
+            </If>
+            <If when={canUseThisComputer() || Boolean(props.connected)}>
+              <TextButton testID="pairing-back-btn" label={t("pairing.back")} onPress={() => show(false)} />
+            </If>
+          </View>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+export function PairingView() {
+  const onServer = signal(false);
+  return (
+    <View testID="pairing-view" class={`flex-1 ${onServer() ? "bg-background" : "bg-onboard-bg"}`}>
       <If when={!isPhone}>
         <TitleBar class="h-[48px] w-full" />
       </If>
-      <View class={`flex-1 items-center px-6 ${isPhone ? "" : "justify-center pb-12"}`} style={{ paddingTop: barTop() }}>
-        <If when={!onServerPage()}>
-          <Welcome onServer={() => show(true)} />
-        </If>
-        <If when={onServerPage()}>
-          <View class="w-full max-w-[340px]" style={{ height: FORM_HEIGHT }}>
-            <View class="items-center gap-3 pb-3">
-              <CairnMark size={36} tone="fg" />
-              <Text class={`${TYPE.pageTitle} text-foreground`}>{t("pairing.connectServer")}</Text>
-            </View>
-            <SignInForm url={lastServer} label={t("pairing.connect")} buttonClass={BIG_BUTTON} onSubmit={signInTo} />
-            <View class="gap-2 pt-2">
-              <If when={savedLogin()}>
-                <MacButton
-                  testID="pairing-saved-btn"
-                  class={BIG_BUTTON}
-                  label={t("pairing.useSavedLogin")}
-                  onPress={() => void connectAndBootstrap()}
-                />
-              </If>
-              <If when={canUseThisComputer()}>
-                <TextButton testID="pairing-back-btn" label={t("pairing.back")} onPress={() => show(false)} />
-              </If>
-            </View>
-          </View>
-        </If>
-      </View>
+      <PairingContent onServerPageChange={(v) => onServer.set(v)} />
     </View>
   );
 }

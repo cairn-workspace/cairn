@@ -19,6 +19,7 @@ import { userRecordSchema } from './user.js';
 
 export * from './account-suspension.js';
 export * from './account-sync.js';
+export * from './account-weight.js';
 export * from './acp-config.js';
 export * from './agent.js';
 export * from './api-key.js';

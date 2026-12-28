@@ -345,6 +345,109 @@ jobs:
             dist/nsh-release/*.zip
             dist/nsh-release/SHA256SUMS-*.txt
 
+  build-linux:
+    needs: [decide]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    environment: desktop-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev dpkg-dev
+
+      - name: Install appimagetool (sha256-verified)
+        run: node scripts/release/install-appimagetool.mjs --dest "$RUNNER_TEMP/appimagetool" >> "$GITHUB_PATH"
+
+      - name: Cache nsh Rust build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: nsh-release-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Stamp the release version and updater source into nsh.json
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          NSH_CHANNEL: canary
+        run: |
+          set -euo pipefail
+          node scripts/release/nsh-stamp-release.mjs \
+            --config apps/nsh/nsh.json \
+            --version "$BUILD_VERSION" \
+            --build "${BUILD_VERSION##*.}" \
+            --repo "${{ github.repository }}" \
+            --channel "$NSH_CHANNEL"
+
+      - name: Build the server and Runner that ship inside the app
+        run: |
+          set -euo pipefail
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+          node scripts/release/stage-local-host.mjs --platform linux --arch x64 --out dist/nsh-local-host
+
+      - name: Package the Linux desktop AppImage and Debian package
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          if ! command -v nsh >/dev/null 2>&1; then
+            echo "::error::nsh CLI is missing after install-nsh.mjs"
+            exit 1
+          fi
+          if ! command -v appimagetool >/dev/null 2>&1; then
+            echo "::error::appimagetool is missing after install-appimagetool.mjs"
+            exit 1
+          fi
+          PKG_OUT="dist/nsh-release/pkg"
+          rm -rf dist/nsh-release
+          mkdir -p "$PKG_OUT"
+          nsh package apps/nsh --target linux --format appimage --out "$PKG_OUT"
+          nsh package apps/nsh --target linux --format deb --out "$PKG_OUT"
+          APPIMAGE_FILE=$(find "$PKG_OUT" -maxdepth 2 -name '*.AppImage' | head -n 1)
+          DEB_FILE=$(find "$PKG_OUT" -maxdepth 2 -name '*.deb' | head -n 1)
+          test -n "$APPIMAGE_FILE"
+          test -n "$DEB_FILE"
+          cp "$APPIMAGE_FILE" "dist/nsh-release/Cairn-${BUILD_VERSION}-linux-x86_64.AppImage"
+          cp "$DEB_FILE" "dist/nsh-release/Cairn-${BUILD_VERSION}-linux-x86_64.deb"
+          (cd dist/nsh-release && sha256sum "Cairn-${BUILD_VERSION}-linux-x86_64.AppImage" "Cairn-${BUILD_VERSION}-linux-x86_64.deb" > SHA256SUMS-linux-x86_64.txt)
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cairn-nsh-canary-linux-x86_64
+          path: |
+            dist/nsh-release/*.AppImage
+            dist/nsh-release/*.deb
+            dist/nsh-release/SHA256SUMS-*.txt
+
   screenshots-macos:
     needs: [decide]
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
@@ -462,7 +565,7 @@ jobs:
           path: apps/nsh/dist/nsh-screenshots/*.png
 
   release:
-    needs: [decide, build-macos, build-windows]
+    needs: [decide, build-macos, build-windows, build-linux]
     environment: desktop-release
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -614,6 +717,8 @@ jobs:
             dist/nsh-release/*.tar.gz \
             dist/nsh-release/*.exe \
             dist/nsh-release/*.zip \
+            dist/nsh-release/*.AppImage \
+            dist/nsh-release/*.deb \
             dist/nsh-release/SHA256SUMS-*.txt \
             dist/nsh-manifest/latest.json \
             dist/nsh-manifest/latest.json.sig \

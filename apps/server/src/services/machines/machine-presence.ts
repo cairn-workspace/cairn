@@ -13,6 +13,7 @@ import { chiefThread, machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { KeyedWakeup } from '../../lib/wait-signal.js';
 import { prewarmCoordinator } from '../coordinator/coordinator-context.js';
+import { reconcileSharedIdentityCooldownsOnPresence } from '../providers/shared-identity-cooldown.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import { NotFoundError } from '../tasks/builds.js';
 import { syncAgentBrowserComputers } from './agent-browser-computer.js';
@@ -91,9 +92,17 @@ export function markPresence(
       previousLogin?.expiresAt !== reportedLogin?.expiresAt);
   const capabilities = parseCapabilitiesField(body.capabilities);
   const previousCapabilities = parseStoredCapabilities(row.capabilities) ?? null;
-  const merged =
+  const presenceNow = nowMs();
+  const baseMerged =
     capabilities !== undefined
-      ? mergeReportedCapabilities(previousCapabilities, capabilities, nowMs())
+      ? mergeReportedCapabilities(previousCapabilities, capabilities, presenceNow)
+      : undefined;
+  const merged =
+    baseMerged !== undefined
+      ? reconcileSharedIdentityCooldownsOnPresence(
+          { db, hub, machineHub: deps.machineHub },
+          { teamId: row.teamId, machineId, merged: baseMerged, now: presenceNow },
+        )
       : undefined;
   const reportedHostKey = body.hostKey ?? null;
   const legacyHostKeys = body.legacyHostKeys ?? [];

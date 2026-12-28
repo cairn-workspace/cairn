@@ -3,11 +3,11 @@ import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -58,6 +58,8 @@ function triggerSectionLoad(sec: SettingsSectionId) {
     void loadSchedules();
   } else if (sec === "git") {
     void sessionBridge.refreshBootstrapQuiet();
+  } else if (sec === "skills") {
+    void loadArchivedSkills();
   } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
     void loadSettingsSection(sec);
   }
@@ -120,32 +122,36 @@ export async function saveMemoryEdit(
   memoryId: string,
   content: string,
   title?: string,
-): Promise<boolean> {
+): Promise<HostActionResult> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
+  if (!host || !teamId) return { ok: false, error: t("storeModels.saveFailed", { message: "" }) };
   try {
     await patchMemory(host, teamId, memoryId, { title, content });
     await loadMemories();
-    return true;
+    return { ok: true };
   } catch (err) {
-    showToast(t("storeModels.saveFailed", { message: errorText(err) }));
-    return false;
+    return { ok: false, error: t("storeModels.saveFailed", { message: errorText(err) }) };
+  }
+}
+
+export async function removeMemoryResult(memoryId: string): Promise<HostActionResult> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { ok: false, error: t("storeSettings.deleteFailed", { message: "" }) };
+  try {
+    await deleteMemory(host, teamId, memoryId);
+    await loadMemories();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: t("storeSettings.deleteFailed", { message: errorText(err) }) };
   }
 }
 
 export async function removeMemory(memoryId: string): Promise<boolean> {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
-  try {
-    await deleteMemory(host, teamId, memoryId);
-    await loadMemories();
-    return true;
-  } catch (err) {
-    showToast(t("storeSettings.deleteFailed", { message: errorText(err) }));
-    return false;
-  }
+  const res = await removeMemoryResult(memoryId);
+  if (!res.ok) showToast(res.error);
+  return res.ok;
 }
 
 export async function loadDailyUsage() {
@@ -431,29 +437,65 @@ export async function removeApp(connectorId: string) {
   if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
 }
 
-export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<boolean> {
-  const ok = await withHost(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
+export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
     createStdioMcpConnector(host, teamId, input),
   );
-  if (ok) {
+  if (res.ok) {
     showToast(t("storeSettings.connectedMcp", { label: input.label }));
     await loadSettingsSection("apps", { force: true });
   }
-  return ok;
+  return res;
 }
 
 export async function toggleSkill(skillId: string, enabled: boolean) {
   if (await withHost(t("storeSettings.saveFailedShort"), (host, teamId) => setSkillEnabled(host, teamId, skillId, enabled))) await sessionBridge.refreshBootstrapQuiet();
 }
 
-export async function removeSkill(skillId: string) {
-  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) await sessionBridge.refreshBootstrapQuiet();
+export async function loadArchivedSkills() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  try {
+    const list = await fetchArchivedSkills(host, teamId);
+    archivedSkills.set(Array.isArray(list) ? list : []);
+  } catch {
+    archivedSkills.set([]);
+  }
 }
 
-export async function addSkill(source: { url: string } | { localPath: string }): Promise<boolean> {
-  const added = await withHost(t("storeSettings.importFailed"), (host, teamId) => importSkill(host, teamId, source));
-  if (added) await sessionBridge.refreshBootstrapQuiet();
-  return added;
+export async function removeSkill(skillId: string, name: string) {
+  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) {
+    showToast(t("storeProjSet.archived", { name }), {
+      tone: "ok",
+      action: {
+        label: t("storeProjSet.undo"),
+        testID: "skill-archive-undo",
+        onPress: () =>
+          void restoreSkill(skillId).then((res) => {
+            if (!res.ok) showToast(res.error);
+          }),
+      },
+    });
+    await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
+  }
+}
+
+export async function restoreSkill(skillId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.restoreSkillFailed"), (host, teamId) =>
+    restoreArchivedSkill(host, teamId, skillId),
+  );
+  if (res.ok) {
+    showToast(t("storeSettings.skillRestored"), { tone: "ok" });
+    await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
+  }
+  return res;
+}
+
+export async function addSkill(source: { url: string } | { localPath: string }): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.importFailed"), (host, teamId) => importSkill(host, teamId, source));
+  if (res.ok) await sessionBridge.refreshBootstrapQuiet();
+  return res;
 }
 
 export async function readSkill(skillId: string): Promise<string | null> {
@@ -517,16 +559,22 @@ async function waitForWechat(host: HostConfig, teamId: string, loginId: string) 
   }
 }
 
-export async function removeIm(id: string) {
-  if (await withHost(t("storeSettings.disconnectFailed"), (host, teamId) => deleteImConnection(host, teamId, id))) await loadSettingsSection("im", { force: true });
+export async function removeIm(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.disconnectFailed"), (host, teamId) => deleteImConnection(host, teamId, id));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
-export async function retryIm(id: string) {
-  if (await withHost(t("storeSettings.reconnectFailed"), (host, teamId) => reconnectIm(host, teamId, id))) await loadSettingsSection("im", { force: true });
+export async function retryIm(id: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.reconnectFailed"), (host, teamId) => reconnectIm(host, teamId, id));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
-export async function answerImRequest(id: string, decision: "approve" | "reject") {
-  if (await withHost(t("storeSettings.handleRequestFailed"), (host, teamId) => decideImRequest(host, teamId, id, decision))) await loadSettingsSection("im", { force: true });
+export async function answerImRequest(id: string, decision: "approve" | "reject"): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSettings.handleRequestFailed"), (host, teamId) => decideImRequest(host, teamId, id, decision));
+  if (res.ok) await loadSettingsSection("im", { force: true });
+  return res;
 }
 
 export async function openGlobalInstructions() {

@@ -31,6 +31,8 @@ jobs:
       tla-tlc: ${{ steps.classify.outputs.tla-tlc }}
       native-client: ${{ steps.classify.outputs.native-client }}
       eval-overfit: ${{ steps.classify.outputs.eval-overfit }}
+      cross-os: ${{ steps.classify.outputs.cross-os }}
+      windows-daemon: ${{ steps.classify.outputs.windows-daemon }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,7 +119,19 @@ jobs:
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
           printf 'tla-tlc=%s\n' "$tla_tlc" >> "$GITHUB_OUTPUT"
           printf 'native-client=%s\n' "$native_client" >> "$GITHUB_OUTPUT"
+          cross_os=false
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|apps/nsh/|packages/shared/|packages/oar-runtime/|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
+            cross_os=true
+          fi
+
+          windows_daemon=false
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/daemon/|packages/oar-runtime/|packages/shared/|\.github/workflows/ci\.yml$)'; then
+            windows_daemon=true
+          fi
+
           printf 'eval-overfit=%s\n' "$eval_overfit" >> "$GITHUB_OUTPUT"
+          printf 'cross-os=%s\n' "$cross_os" >> "$GITHUB_OUTPUT"
+          printf 'windows-daemon=%s\n' "$windows_daemon" >> "$GITHUB_OUTPUT"
 
   verify-core:
     needs: changes
@@ -173,7 +187,15 @@ jobs:
       - name: API route single-source ratchet gate
         run: node --test scripts/gates/api-route-ssot-ratchet.test.mjs
       - name: Every API route has a caller
-        run: node --test scripts/gates/api-route-caller-gate.test.mjs
+        run: |
+          node scripts/gates/api-route-caller-gate.mjs
+          node --test scripts/gates/api-route-caller-gate.test.mjs
+      - name: Architecture doc sync gate
+        run: |
+          node scripts/gates/arch-doc-sync-gate.mjs
+          node --test scripts/gates/arch-doc-sync-gate.test.mjs
+      - name: README hero locale gate
+        run: node --test scripts/gates/readme-hero-locale.test.mjs
       - name: Eval Cairn-CLI-only gate
         if: needs.changes.outputs.eval-overfit == 'true'
         run: node --test scripts/gates/eval-cli-only-gate.test.mjs
@@ -210,6 +232,20 @@ jobs:
             jq -r '.body // ""' "$RUNNER_TEMP/pull.json"
             echo "$end"
           } >> "$GITHUB_OUTPUT"
+      - name: Unicode text matching gate
+        run: node scripts/gates/unicode-text-matching-gate.mjs
+      - name: Spawn ownership gate
+        run: node --test scripts/testing/spawn-ownership.test.mjs
+      - name: Migration main gate
+        run: node scripts/gates/migration-main-gate.mjs
+      - name: Feature map gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: node scripts/gates/feature-map-gate.mjs
+      - name: Integration spec parse gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: pnpm spec:parse
+      - name: Site, workflow, and native client metadata gates
+        run: node --test scripts/gates/mobile-install-guide.test.mjs scripts/gates/nsh-feature-map.test.mjs scripts/gates/nsh-ssot-drift.test.mjs scripts/gates/nsh-window-title-bar-gate.test.mjs scripts/gates/site-config-gate.test.mjs scripts/gates/workflow-concurrency.test.mjs scripts/gates/workflow-scalars.test.mjs
       - name: Native client visual evidence gate
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.changes.outputs.native-client == 'true'
         env:
@@ -230,6 +266,27 @@ jobs:
           PR_BODY: ${{ steps.pr-text.outputs.body }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/gates/backend-layer3-evidence-gate.mjs
+      - name: TLA+ state-machine gate
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ steps.pr-text.outputs.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/gates/tla-state-machine-gate.mjs
+      - name: Red-on-parent evidence gate
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ steps.pr-text.outputs.title }}
+          PR_BODY: ${{ steps.pr-text.outputs.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/gates/red-on-parent-evidence-gate.mjs
       - name: OAR boundary gate
         run: pnpm check:oar-boundary
       - name: Import cycle gate
@@ -255,6 +312,11 @@ jobs:
         run: |
           node scripts/gates/nsh-reachable-gate.mjs
           node --test scripts/gates/nsh-reachable-gate.test.mjs
+      - name: Native client UI SSOT gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/gates/nsh-ui-ssot-gate.mjs
+          node --test scripts/gates/nsh-ui-ssot-gate.test.mjs
       - name: Verify cairn nsh harness
         if: needs.changes.outputs.has-code != 'false'
         run: node --test scripts/testing/verify-cairn-nsh.test.mjs
@@ -286,6 +348,8 @@ jobs:
         run: node scripts/gates/public-content-gate.mjs
       - name: No retired web client gate
         run: node scripts/gates/no-retired-web-client-gate.mjs
+      - name: Workflow silent-skip lint gate
+        run: node scripts/gates/workflow-silent-skip-gate.mjs
       - name: Issue reference gate (warn-only)
         if: github.event_name == 'pull_request'
         env:
@@ -318,8 +382,7 @@ jobs:
         if: needs.changes.outputs.has-code != 'false'
         run: |
           pnpm --filter @xiechimon/cairn db:generate
-          git add -N apps/server/drizzle
-          git diff --exit-code apps/server/drizzle
+          node scripts/gates/drizzle-drift-gate.mjs
 
   ops-tests:
     needs: changes
@@ -346,7 +409,9 @@ jobs:
       - name: Production operations tests
         run: node --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/issue-fields-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/eval-overfit-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-retired-web-client-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/issue-fields-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/tla-state-machine-gate.test.mjs scripts/gates/red-on-parent-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/eval-overfit-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-retired-web-client-gate.test.mjs scripts/gates/nsh-ui-ssot-gate.test.mjs scripts/gates/workflow-silent-skip-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/gates/feature-map-gate.test.mjs scripts/gates/migration-main-gate.test.mjs scripts/gates/unicode-text-matching-gate.test.mjs scripts/testing/clock-skew.test.mjs scripts/testing/install-nsh.test.mjs scripts/testing/install-ps1.test.mjs scripts/testing/install-sh.test.mjs scripts/testing/nsh-automation-ledger.test.mjs scripts/testing/nsh-first-ten-minutes.test.mjs scripts/testing/nsh-window-title-bar.test.mjs scripts/testing/scrub-git-env.test.mjs scripts/testing/temp-environment.test.mjs scripts/testing/test-temp-run-runners.test.mjs scripts/testing/test-temp-run.test.mjs scripts/testing/test-tmpdir.test.mjs scripts/testing/verify-stack-isolation.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+      - name: Native client updater mirror tests
+        run: pnpm exec tsx --test scripts/testing/nsh-update-mirror.test.mjs
 
   vitest-light:
     needs: changes
@@ -512,8 +577,71 @@ jobs:
       - name: Run TLC baseline and Mut checks
         run: node scripts/gates/tla-tlc-check.mjs --download --jar "$RUNNER_TEMP/tla2tools-v1.7.4.jar" --concurrency 4
 
+  cross-os:
+    needs: changes
+    if: needs.changes.outputs.cross-os == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Cross-OS shared shell-env test
+        run: pnpm --filter @cairn/shared exec vitest run test/shell-env.test.ts
+      - name: Cross-OS server env-proxy test
+        run: pnpm --filter @xiechimon/cairn exec vitest run test/env-proxy.test.ts
+      - name: Install nsh (sha256-verified)
+        shell: bash
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Verify nsh check across desktop OSes
+        shell: bash
+        working-directory: apps/nsh
+        run: nsh check
+      - name: Windows workspace-hooks test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
+      - name: Windows skills-mcp-sync test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/skills-mcp-sync.test.ts
+      - name: Windows CodeBuddy oar-runtime compat test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @cairn/oar-runtime exec vitest run test/codebuddy-windows-compat.test.ts
+      - name: Windows CodeBuddy and desktop compat tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts test/windows-desktop-capture.test.ts
+      - name: Install Doubao CLI for Windows account login tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        run: npm install -g @bytedance/doubao-cli
+      - name: Windows managed Doubao runtime test
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        shell: pwsh
+        env:
+          CAIRN_WINDOWS_DOUBAO_CLI: '1'
+        run: |
+          Remove-Item Env:OAR_DOUBAO_BIN -ErrorAction SilentlyContinue
+          $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @cairn/oar-runtime exec vitest run test/doubao-managed-runtime.test.ts
+      - name: Windows account login and import-replace tests
+        if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
+        shell: pwsh
+        env:
+          CAIRN_WINDOWS_DOUBAO_CLI: '1'
+        run: |
+          Remove-Item Env:OAR_DOUBAO_BIN -ErrorAction SilentlyContinue
+          $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts
+
   check:
-    needs: [changes, verify-core, ops-tests, tla-tlc, vitest-light, vitest-integration, pack-smoke, nsh-build, native-client]
+    needs: [changes, verify-core, ops-tests, tla-tlc, cross-os, vitest-light, vitest-integration, pack-smoke, nsh-build, native-client]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -523,6 +651,7 @@ jobs:
           VERIFY_CORE_RESULT: ${{ needs.verify-core.result }}
           OPS_TESTS_RESULT: ${{ needs.ops-tests.result }}
           TLA_TLC_RESULT: ${{ needs.tla-tlc.result }}
+          CROSS_OS_RESULT: ${{ needs.cross-os.result }}
           VITEST_LIGHT_RESULT: ${{ needs.vitest-light.result }}
           VITEST_INTEGRATION_RESULT: ${{ needs.vitest-integration.result }}
           PACK_SMOKE_RESULT: ${{ needs.pack-smoke.result }}
@@ -534,6 +663,7 @@ jobs:
           NEEDS_INTEGRATION: ${{ needs.changes.outputs.needs-integration }}
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
           TLA_TLC_ENABLED: ${{ needs.changes.outputs.tla-tlc }}
+          CROSS_OS_ENABLED: ${{ needs.changes.outputs.cross-os }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           [ "$CHANGES_RESULT" = success ]
@@ -549,6 +679,7 @@ jobs:
           case "$NATIVE_CLIENT_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$TLA_TLC_RESULT/$TLA_TLC_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
+          case "$CROSS_OS_RESULT/$CROSS_OS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           if [ "$EVENT_NAME" = pull_request ]; then
             case "$VITEST_LIGHT_RESULT/$VITEST_LIGHT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
             for result in "$VITEST_INTEGRATION_RESULT" "$PACK_SMOKE_RESULT"; do

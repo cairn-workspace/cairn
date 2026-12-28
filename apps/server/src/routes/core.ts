@@ -66,7 +66,6 @@ import {
   revokeBrowserSession,
   setAuthCookie,
 } from '../services/machines/browser-session.js';
-import { createDesktopReleaseReader } from '../services/machines/desktop-release.js';
 import {
   listTeamWorktrees,
   requestRemoveMachineWorktree,
@@ -105,6 +104,7 @@ import {
   hostMigrationStatus as readHostMigrationStatus,
 } from '../services/system/host-migration.js';
 import { createPasswordAttempts } from '../services/system/owner-password.js';
+import { readServerDrainStatus } from '../services/system/server-drain-status.js';
 import {
   buildServerVersionResponse,
   requestHostUpdate,
@@ -129,7 +129,6 @@ const CLERK_REFUSALS = {
 export function createCoreRoutes(ctx: AppContext) {
   const streamSessions = streamSessionsOf(ctx);
   const passwordAttempts = createPasswordAttempts();
-  const readDesktopRelease = createDesktopReleaseReader();
 
   const authRoutes = new Hono()
     .get('/api/auth/session', (c) => c.body(null, 204))
@@ -456,6 +455,10 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json(ctx.localApi.status());
     })
     .get('/api/server/deploy', (c) => c.json(readDeployStatus(ctx.deployRecordPath)))
+    .get('/api/server/drain-status', (c) => {
+      c.header('cache-control', 'no-store');
+      return c.json(readServerDrainStatus(ctx.db));
+    })
     .get('/api/server/version', conditionalGet(), (c) => {
       const schemaVersion = c.req.query('schema') === '2' ? 2 : 1;
       return c.json(
@@ -557,7 +560,6 @@ export function createCoreRoutes(ctx: AppContext) {
         singleUser: true,
       });
     })
-    .get('/api/release/desktop', conditionalGet(), async (c) => c.json(await readDesktopRelease()))
     .get('/api/teams', conditionalGet(), (c) => {
       const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
       return c.json(row === undefined ? [] : [toTeamRecord(row)]);
@@ -775,8 +777,4 @@ export function createCoreRoutes(ctx: AppContext) {
     );
 
   return new Hono().route('/', authRoutes).route('/', serverRoutes).route('/', teamCoreRoutes);
-}
-
-export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
-  app.route('/', createCoreRoutes(ctx));
 }

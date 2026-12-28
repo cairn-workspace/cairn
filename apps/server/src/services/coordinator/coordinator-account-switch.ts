@@ -15,6 +15,15 @@ import {
   resolveNextRunnerVendorAccount,
 } from '../machines/runner-account-eligibility.js';
 import {
+  currentManualSelectionSeq,
+  currentSettingDisableSeq,
+  recordTurnAccountFailure,
+  recordTurnAccountSwitchCommit,
+  recordVendorRateLimitFailure,
+  revalidateSwitchDestination,
+  vendorCircuitBreakerOpenUntil,
+} from '../providers/account-circuit-breaker.js';
+import {
   type AccountSwitchHost,
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
@@ -84,6 +93,10 @@ export function settleCoordinatorQuotaFailure(
     readonly boundAccountId: string | undefined;
     readonly model: string | undefined;
     readonly resetsAt: number | null;
+    readonly turnKey?: string | undefined;
+    readonly errorPayload?: unknown;
+    readonly baselineManualSelectionSeq?: number | undefined;
+    readonly baselineSettingDisableSeq?: number | undefined;
   },
 ): CoordinatorQuotaSettlement {
   const vendor = accountVendorOfHarnessRuntime(input.runtime);
@@ -98,12 +111,67 @@ export function settleCoordinatorQuotaFailure(
   if (!isTeamAutomaticAccountSwitchingEnabled(ctx, input.teamId)) {
     return { kind: 'exhausted', retryAt: input.resetsAt, pausedAlternatives: false };
   }
-  const bound = pool.accounts.find((entry) => entry.id === input.boundAccountId);
-  const nextAccount =
-    bound !== undefined &&
-    isRunnerVendorAccountSwitchDestination(bound, now, scope, input.fromAccountId)
-      ? bound
-      : resolveNextRunnerVendorAccount(pool, input.fromAccountId, now, scope);
+  const turnAttempt =
+    input.turnKey !== undefined
+      ? recordTurnAccountFailure(input.turnKey, input.fromAccountId)
+      : null;
+  const breaker =
+    input.errorPayload !== undefined
+      ? recordVendorRateLimitFailure({
+          teamId: input.teamId,
+          vendor,
+          model: input.model,
+          accountId: input.fromAccountId,
+          errorPayload: input.errorPayload,
+          now,
+        })
+      : (() => {
+          const openUntil = vendorCircuitBreakerOpenUntil({
+            teamId: input.teamId,
+            vendor,
+            model: input.model,
+            now,
+          });
+          return { tripped: openUntil !== null, openUntil };
+        })();
+  const candidateAccount =
+    turnAttempt?.capReached || breaker.tripped
+      ? null
+      : (() => {
+          const bound = pool.accounts.find((entry) => entry.id === input.boundAccountId);
+          if (
+            bound !== undefined &&
+            !(turnAttempt?.triedAccountIds.has(bound.id) ?? false) &&
+            isRunnerVendorAccountSwitchDestination(bound, now, scope, input.fromAccountId)
+          ) {
+            return bound;
+          }
+          return resolveNextRunnerVendorAccount(pool, input.fromAccountId, now, scope, {
+            role: 'coordinator',
+            machineId: row.id,
+            excludeAccountIds: turnAttempt?.triedAccountIds,
+          });
+        })();
+  const validated =
+    candidateAccount === null
+      ? null
+      : revalidateSwitchDestination({
+          db: ctx.db,
+          machineId: row.id,
+          vendor,
+          accountId: candidateAccount.id,
+          now,
+          scope,
+          isAutomaticSwitchingEnabled: isTeamAutomaticAccountSwitchingEnabled(ctx, input.teamId),
+          baselineSettingDisableSeq:
+            input.baselineSettingDisableSeq ?? currentSettingDisableSeq(input.teamId),
+          currentSettingDisableSeq: currentSettingDisableSeq(input.teamId),
+          baselineManualSelectionSeq:
+            input.baselineManualSelectionSeq ??
+            currentManualSelectionSeq(input.teamId, row.id, vendor),
+          currentManualSelectionSeq: currentManualSelectionSeq(input.teamId, row.id, vendor),
+        });
+  const nextAccount = validated?.ok ? validated.account : null;
   retireRunnerAccountOnQuota(ctx, {
     machineRow: row,
     caps,
@@ -111,9 +179,12 @@ export function settleCoordinatorQuotaFailure(
     fromAccountId: input.fromAccountId,
     nextAccount,
     model: input.model,
-    resetsAt: input.resetsAt,
+    resetsAt: breaker.openUntil ?? input.resetsAt,
     now,
   });
+  if (nextAccount !== null && input.turnKey !== undefined) {
+    recordTurnAccountSwitchCommit(input.turnKey, nextAccount.id);
+  }
   if (nextAccount === null) {
     const refreshed = parseStoredCapabilities(
       localMachineRow(ctx.db, input.teamId, vendor)?.capabilities,

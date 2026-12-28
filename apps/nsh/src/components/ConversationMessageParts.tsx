@@ -14,6 +14,7 @@ import {
   turnFailureText,
 } from "../lib/format";
 import { t } from "../i18n";
+import { machineOfflineCheckHint, runnerOfflineTitle } from "../lib/machine-offline";
 import { onlyPage, readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { fillWords, UiView } from "../lib/reply-ui/element";
@@ -436,7 +437,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
     <View testID="chief-runner-offline" class="w-full gap-1">
       <EventDivider testID="chief-runner-offline-divider">
         <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {n().backAt !== null ? t("convParts.runnerOnline", { name: n().machineName }) : t("convParts.runnerOffline", { name: n().machineName })}
+          {n().backAt !== null ? t("convParts.runnerOnline", { name: n().machineName }) : runnerOfflineTitle(n().machineName, n().offlineReason)}
         </Text>
         <If when={n().todos.length > 0}>
           <Each of={n().todos} key={(todo) => todo.id}>
@@ -463,6 +464,11 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
               })
             : t("convParts.notConnected")}
       </Text>
+      <If when={n().backAt === null && Boolean(machineOfflineCheckHint(n().offlineReason))}>
+        <Text testID="chief-runner-offline-hint" class="self-center max-w-[560px] text-center text-[12px] leading-[17px] text-muted-foreground">
+          {machineOfflineCheckHint(n().offlineReason)}
+        </Text>
+      </If>
     </View>
   );
 }
