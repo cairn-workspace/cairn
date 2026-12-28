@@ -13,6 +13,7 @@ import {
   taskBranchForSession,
   workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
+import { MemoryHold } from './backend/memory-hold.js';
 import {
   baseBranchGuardEnv,
   baseGuardGitProblem,
@@ -638,6 +639,10 @@ export async function connectOarMachineRunner(
       : {}),
   });
   presence.setDispatcher(stream.dispatcher as unknown as DispatcherRef);
+  const memoryHold = new MemoryHold({
+    releaseIdleSessions: () => stream.dispatcher.reclaimIdleSessions(),
+  });
+  memoryHold.start();
 
   return createRunnerLifecycle({
     machineId: authenticated.machineId,
@@ -659,6 +664,7 @@ export async function connectOarMachineRunner(
     machineTools: options.machineTools,
     ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
     isRelaysIdle: handlers.isRelaysIdle,
+    stopMemoryHold: () => memoryHold.stop(),
     onDisposeStart: () => {
       runnerDisposeStarted = true;
     },

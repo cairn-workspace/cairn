@@ -165,7 +165,7 @@ export class OarWorkerLifecycle {
       .sort((a, b) => a.globalSeq - b.globalSeq);
     this.nextGlobalSeq =
       Math.max(this.ackedGlobalSeq, ...this.buffer.map((record) => record.globalSeq)) + 1;
-    this.unackedSpool?.trim(this.buffer);
+    if ((options.unackedBuffer?.length ?? 0) > 0) this.unackedSpool?.trim(this.buffer);
     // After every record in an epoch has been acked the buffer is empty, so the persisted
     // high-water mark is what keeps oarSeq from restarting at 0.
     // The snapshot is only written on ack and phase changes, so records spooled since then hold
@@ -368,6 +368,7 @@ export class OarWorkerLifecycle {
         `ack watermark regressed from ${this.ackedGlobalSeq} to ${lastAckedGlobalSeq}`,
       );
     }
+    if (lastAckedGlobalSeq === this.ackedGlobalSeq && this.buffer.length === 0) return;
     this.ackedGlobalSeq = lastAckedGlobalSeq;
     this.buffer = this.buffer.filter((record) => record.globalSeq > lastAckedGlobalSeq);
     // Snapshot first: a crash before the trim leaves acked lines in the spool that the
