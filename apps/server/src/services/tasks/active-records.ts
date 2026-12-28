@@ -1,23 +1,11 @@
-import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, isNull, type SQL, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../../db/client.js';
-import { chiefThread, project, todo } from '../../db/schema.js';
+import { chiefThread, todo } from '../../db/schema.js';
 import { outsideArchivedProject } from '../projects/project-visibility.js';
-
-export function activeProjectScope(): SQL {
-  return isNull(project.archivedAt);
-}
 
 export function includingArchived(): SQL {
   return sql`1 = 1`;
-}
-
-export function activeProjectRows(db: Pick<Db, 'select'>, teamId: string) {
-  return db
-    .select()
-    .from(project)
-    .where(and(eq(project.teamId, teamId), activeProjectScope()))
-    .all();
 }
 
 export function activeTodoScope(

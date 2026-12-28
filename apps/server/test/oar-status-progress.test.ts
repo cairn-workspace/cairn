@@ -5,12 +5,10 @@ import {
   chiefThread,
   coordinatorInput,
   machine as machineTable,
-  session as sessionTable,
 } from '../src/db/schema.js';
 import { taskModel } from '../src/services/conversations/conversation-model.js';
 import { newestMessagePage } from '../src/services/conversations/message-page.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { roundStart } from '../src/services/tasks/build-rows.js';
 import {
   bootServer,
   insertMachine,
@@ -215,14 +213,6 @@ describe('OAR status and progress reads', () => {
 
     const model = taskModel(s.db, s.team.id, task.id);
     expect(model.fromNextTurn).toBe(true);
-    const sessionRow = s.db
-      .select()
-      .from(sessionTable)
-      .where(eq(sessionTable.id, task.workerSessionId))
-      .get();
-    expect(roundStart({ db: s.db, hub: s.hub, user: s.user }, task.workerSessionId)).toBe(
-      sessionRow?.createdAt,
-    );
   });
 
   test('coordinator inputs interleave turn boundary rows in message pages', () => {

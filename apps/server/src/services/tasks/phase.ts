@@ -28,11 +28,6 @@ export function canStopTransitionPhase(from: Phase, to: Phase): boolean {
   return !STOP_SETTLED_PHASES.includes(from) && STOP_RETURN_PHASES.includes(to);
 }
 
-export function stopReturnPhase(lastDoneKind: string | null): Phase {
-  if (lastDoneKind === 'plan') return 'confirm';
-  return 'stopped';
-}
-
 export function canTransitionPhase(from: Phase, to: Phase): boolean {
   return PHASE_TRANSITIONS[from].includes(to);
 }

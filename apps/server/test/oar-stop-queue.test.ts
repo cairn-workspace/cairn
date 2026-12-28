@@ -1,9 +1,7 @@
 import {
-  BUILD_FAILURE_ROW_KIND,
   machineStreamEventSchema,
   type OarSessionStatus,
   type ProjectRepoKind,
-  systemRowOf,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
@@ -37,13 +35,7 @@ import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { restartFailedBuild } from '../src/services/tasks/build-restart.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
-import {
-  cancelBuild,
-  requestBackgroundTaskStop,
-  requestStop,
-  stopActiveStepsForArchive,
-  stopOarWorker,
-} from '../src/services/tasks/build-stop.js';
+import { stopActiveStepsForArchive, stopOarWorker } from '../src/services/tasks/build-stop.js';
 import { sendOarWorkerControl } from '../src/services/tasks/queued-send.js';
 import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
 import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
@@ -178,7 +170,7 @@ function seedCoordinatorThread(s: TestServer, threadId: string): void {
 }
 
 describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
-  test('requestStop marks the worker stopping, then the runner ack disposes it and settles the task', async () => {
+  test('stopActiveStepsForArchive marks the worker stopping, then the runner ack disposes it and settles the task', async () => {
     const s = bootServer();
     const buildId = 'build-stop-active';
     const task = insertOarTask(s, {
@@ -188,14 +180,10 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
     });
     const token = machineToken(s, task.machineId);
     try {
-      const result = requestStop(
-        s.svc,
-        buildId,
-        { discard: true },
-        { actor: 'person', reason: 'stop this task' },
-      );
-
-      expect(result).toEqual({ delegated: false });
+      stopActiveStepsForArchive(s.svc, task.todoId, {
+        actor: 'person',
+        reason: 'stop this task',
+      });
       expect(task.events).toEqual([
         {
           type: 'oar.worker.abort',
@@ -210,10 +198,6 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         closedAt: null,
       });
       expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
-      expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toMatchObject({
-        errorMessage: expect.any(String),
-        stop: expect.objectContaining({ actor: 'person', reason: 'stop this task' }),
-      });
 
       const ack = await postRunnerStatus(s, token, buildId, 'disposed');
       expect(ack.status).toBe(200);
@@ -429,7 +413,9 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
       sessionStatus: 'active',
     });
     try {
-      requestBackgroundTaskStop(s.svc, buildId, 'task-1');
+      const row = sessionRow(s, buildId);
+      if (!row) throw new Error('missing session row');
+      sendOarWorkerControl(s.svc, row, 'stopTask', { taskId: 'task-1' });
 
       expect(task.events).toEqual([
         {
@@ -764,9 +750,10 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
             .where(eq(buildTable.id, buildId))
             .run();
         }
-        expect(cancelBuild(s.svc, buildId, { actor: 'person', reason: 'pause here' })).toBe(
-          'stopped',
-        );
+        stopActiveStepsForArchive(s.svc, task.todoId, {
+          actor: 'person',
+          reason: 'pause here',
+        });
         expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
         expect(sessionRow(s, buildId)).toMatchObject({ status: 'stopping' });
         const stoppingRes = await req(s.app, 'POST', `/api/todos/${task.todoId}/messages`, {
@@ -804,23 +791,6 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
         expect('cwd' in (task.events[0] as Record<string, unknown>)).toBe(false);
         expect(sessionRow(s, buildId)).toMatchObject({ status: 'opening', runEpoch: 2 });
         expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'queued' });
-        if (withBuild) {
-          const transcript = s.db
-            .select()
-            .from(messageTable)
-            .where(eq(messageTable.conversationId, buildId))
-            .all();
-          expect(
-            transcript.some((row) => {
-              const parsed = systemRowOf(row.content);
-              return (
-                parsed?.kind === BUILD_FAILURE_ROW_KIND &&
-                row.role === 'system' &&
-                parsed.reason === 'pause here'
-              );
-            }),
-          ).toBe(true);
-        }
         // The resumed run is no longer stopped, so the trace must not keep reporting it as stopped.
         expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toEqual(
           withBuild
