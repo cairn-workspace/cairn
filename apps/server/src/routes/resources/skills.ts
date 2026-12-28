@@ -5,7 +5,6 @@ import {
   nonBlankText,
   patchSkillStateBodySchema,
   refreshSkillBodySchema,
-  resolveGlobalInstructionsConflictBodySchema,
   SKILL_ENTRY_FILE,
   skillRecordSchema,
   updateGlobalInstructionsBodySchema,
@@ -45,7 +44,6 @@ import {
 } from '../../services/integrations/skills.js';
 import {
   getTeamGlobalInstructions,
-  resolveTeamGlobalInstructionsConflict,
   updateTeamGlobalInstructions,
 } from '../../services/integrations/skills-sync.js';
 import {
@@ -339,15 +337,5 @@ export function createSkillResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(updateTeamGlobalInstructions(ctx.db, teamId, body.content));
-    })
-
-    .post(
-      '/api/teams/:id/global-instructions/resolve',
-      zodJson(resolveGlobalInstructionsConflictBodySchema),
-      (c) => {
-        const teamId = requireTeam(ctx, c.req.param('id'));
-        const body = c.req.valid('json');
-        return c.json(resolveTeamGlobalInstructionsConflict(ctx.db, teamId, body));
-      },
-    );
+    });
 }

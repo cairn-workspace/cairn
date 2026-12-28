@@ -20,7 +20,6 @@ import type {
   MachineSyncPayload,
   MachineSyncResponse,
   MachineSyncSkillFile,
-  ResolveGlobalInstructionsConflictBody,
   TeamGlobalInstructionsRecord,
 } from '@cairn/shared';
 import { MAX_SYNC_SKILL_FILE_BYTES } from '@cairn/shared';
@@ -39,7 +38,6 @@ export interface SecretBox {
   open(ciphertext: string): string;
 }
 
-import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import { normalizeLocalSlug } from './local-slug.js';
@@ -833,74 +831,5 @@ export function updateTeamGlobalInstructions(
       .where(eq(teamGlobalInstructions.teamId, teamId))
       .run();
   }
-  return getTeamGlobalInstructions(db, teamId);
-}
-
-export function resolveTeamGlobalInstructionsConflict(
-  db: Db,
-  teamId: string,
-  body: ResolveGlobalInstructionsConflictBody,
-): TeamGlobalInstructionsRecord {
-  const row = db
-    .select()
-    .from(teamGlobalInstructions)
-    .where(eq(teamGlobalInstructions.teamId, teamId))
-    .get();
-  if (!row) throw notFound('global instructions');
-  const conflict = row.conflicts.find((c) => c.id === body.conflictId);
-  if (!conflict) throw notFound(`global instructions conflict ${body.conflictId}`);
-  const remaining = row.conflicts.filter((c) => c.id !== body.conflictId);
-  const now = nowMs();
-
-  if (body.resolution === 'keep_canonical') {
-    if (row.content === null || row.contentHash === null) {
-      throw new HttpError(400, 'canonical global instructions are empty');
-    }
-    const nextForceIds = row.forceApplyMachineIds.includes(conflict.machineId)
-      ? row.forceApplyMachineIds
-      : [...row.forceApplyMachineIds, conflict.machineId];
-    db.update(teamGlobalInstructions)
-      .set({ conflicts: remaining, forceApplyMachineIds: nextForceIds })
-      .where(eq(teamGlobalInstructions.teamId, teamId))
-      .run();
-    return getTeamGlobalInstructions(db, teamId);
-  }
-
-  if (body.resolution === 'use_machine') {
-    const nextContent = conflict.content;
-    const nextHash = conflict.contentHash;
-    db.update(teamGlobalInstructions)
-      .set({
-        content: nextContent,
-        contentHash: nextHash,
-        updatedAt: now,
-        updatedByMachineId: conflict.machineId,
-        conflicts: remaining.filter((c) => c.contentHash !== nextHash),
-        forceApplyMachineIds: row.forceApplyMachineIds.filter((id) => id !== conflict.machineId),
-      })
-      .where(eq(teamGlobalInstructions.teamId, teamId))
-      .run();
-    return getTeamGlobalInstructions(db, teamId);
-  }
-
-  if (body.customContent === undefined) {
-    throw new HttpError(400, 'customContent is required for custom resolution');
-  }
-  const nextContent = body.customContent;
-  const nextHash = sha256Text(nextContent);
-  const nextForceIds = row.forceApplyMachineIds.includes(conflict.machineId)
-    ? row.forceApplyMachineIds
-    : [...row.forceApplyMachineIds, conflict.machineId];
-  db.update(teamGlobalInstructions)
-    .set({
-      content: nextContent,
-      contentHash: nextHash,
-      updatedAt: now,
-      updatedByMachineId: null,
-      conflicts: remaining.filter((c) => c.contentHash !== nextHash),
-      forceApplyMachineIds: nextForceIds,
-    })
-    .where(eq(teamGlobalInstructions.teamId, teamId))
-    .run();
   return getTeamGlobalInstructions(db, teamId);
 }

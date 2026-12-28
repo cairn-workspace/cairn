@@ -81,14 +81,3 @@ export const oarHostToolConnectorCallBodySchema = z.object({
   toolName: z.string().min(1).max(256),
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
-
-export const coordinatorRecordsQuerySchema = z
-  .object({
-    afterSeq: z.coerce.number().int().min(0).optional(),
-    beforeSeq: z.coerce.number().int().positive().optional(),
-    limit: z.coerce.number().int().positive().max(1000).default(200),
-  })
-  .refine((query) => query.afterSeq === undefined || query.beforeSeq === undefined, {
-    message: 'afterSeq and beforeSeq are exclusive windows',
-    path: ['beforeSeq'],
-  });
