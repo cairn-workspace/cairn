@@ -43,6 +43,7 @@ import { jsonBody, requireTeam } from '../helpers.js';
 
 const ensureFreshQuotaBodySchema = z.object({
   machineIds: z.array(z.string().trim().min(1)).max(32).optional(),
+  accountIds: z.array(z.string().trim().min(1)).max(64).optional(),
   trigger: z.enum(['panel_open', 'workbench_visible', 'tray_open', 'manual_refresh']).optional(),
 });
 
@@ -69,6 +70,7 @@ export function createAccountResourceRoutes(ctx: AppContext) {
         ensureFreshAntigravityQuota(ctx, {
           teamId,
           ...(body.machineIds !== undefined ? { machineIds: body.machineIds } : {}),
+          ...(body.accountIds !== undefined ? { accountIds: body.accountIds } : {}),
           ...(body.trigger !== undefined ? { trigger: body.trigger } : {}),
         }),
         202,

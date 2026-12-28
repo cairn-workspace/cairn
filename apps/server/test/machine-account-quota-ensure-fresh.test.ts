@@ -187,4 +187,41 @@ describe('POST /api/teams/:id/accounts/quota/ensure-fresh', () => {
     ).toBe(400);
     expect(ensureFrames(frames)).toHaveLength(0);
   });
+
+  it('honors HTTP accountIds scope on the wire, keeps siblings idle, and bounds list size and emptiness', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const m1 = insertMachine(s, { name: 'm1', capabilities: agyCaps(3) });
+    const m2 = insertMachine(s, { name: 'm2', capabilities: agyCaps(3) });
+    const f1 = listen(s, m1);
+    const f2 = listen(s, m2);
+
+    const empty = await postEnsure(s, { machineIds: [m1], accountIds: [] });
+    expect(empty.status).toBe(202);
+    expect(await empty.json()).toEqual({ ok: true, dispatched: 0, machineIds: [] });
+
+    const res = await postEnsure(s, {
+      machineIds: [m1],
+      accountIds: ['acct-2', 'acct-2'],
+      trigger: 'panel_open',
+    });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true, dispatched: 1, machineIds: [m1] });
+    expect(ensureFrames(f1)).toEqual([
+      {
+        type: 'machine.account.ensure_quota_fresh',
+        vendor: 'antigravity',
+        trigger: 'panel_open',
+        accountIds: ['acct-2'],
+      },
+    ]);
+    expect(ensureFrames(f2)).toHaveLength(0);
+
+    const over = await postEnsure(s, {
+      machineIds: [m1],
+      accountIds: Array.from({ length: 65 }, (_, i) => `acct-${i}`),
+    });
+    expect(over.status).toBe(400);
+    expect(ensureFrames(f2)).toHaveLength(0);
+  });
 });
