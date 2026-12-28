@@ -78,6 +78,7 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/limit-reset',
   'PUT /api/teams/{id}/machines/{mid}/accounts/{vendor}/active',
   'PUT /api/teams/{id}/machines/{mid}/accounts/{vendor}/order',
+  'PUT /api/teams/{id}/machines/{mid}/accounts/{vendor}/routing-mode',
   'GET /api/conversations/{id}/messages/{messageId}/file/raw',
   'GET /api/teams/{id}/projects',
   'POST /api/teams/{id}/projects',
