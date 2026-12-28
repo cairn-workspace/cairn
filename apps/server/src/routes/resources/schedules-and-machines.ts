@@ -19,8 +19,6 @@ import type { AppContext } from '../../context.js';
 import { machine, provider, team, todo } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { peerHostOf } from '../../lib/peer-host.js';
-import { requestPeerOf } from '../../lib/request-origin.js';
 import { pairedDeviceIdOf } from '../../lib/token-auth.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
 import { githubConnectionInstallUrl } from '../../services/integrations/github-connection-device.js';
@@ -204,14 +202,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       return c.json(result, 202);
     })
 
-    .get('/api/teams/:id/machines/here', (c) => {
-      const id = c.req.param('id');
-      requireTeam(ctx, id);
-      c.header('cache-control', 'no-store');
-      const host = peerHostOf(requestPeerOf(c, ctx.trustedProxies));
-      return c.json({ machineId: host === null ? null : ctx.machineHub.machineAt(id, host) });
-    })
-
     .patch('/api/machines/:id', zodJson(patchMachineBodySchema), (c) => {
       const id = c.req.param('id');
       const row = ctx.db
@@ -319,50 +309,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
         type: 'machine.speech_model',
         modelId,
         action: c.req.method === 'POST' ? 'install' : 'remove',
-      });
-      if (!sent) throw new HttpError(409, 'machine is offline');
-      return c.json({ ok: true as const }, 202);
-    })
-
-    .post('/api/machines/:id/desktop/permission-settings', async (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
-        throw new HttpError(409, 'machine is offline');
-      }
-      const rawBody = await c.req.json().catch(() => ({}));
-      const parsed = z
-        .object({
-          permission: z.enum(['accessibility', 'screenRecording']).optional(),
-        })
-        .safeParse(rawBody ?? {});
-      if (!parsed.success) throw new HttpError(400, 'invalid permission-settings body');
-      const sent = ctx.machineHub.sendToMachine(row.id, {
-        type: 'machine.desktop.permission_settings',
-        ...(parsed.data.permission !== undefined ? { permission: parsed.data.permission } : {}),
-      });
-      if (!sent) throw new HttpError(409, 'machine is offline');
-      return c.json({ ok: true as const }, 202);
-    })
-
-    .post('/api/machines/:id/desktop/start-driver', (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
-        throw new HttpError(409, 'machine is offline');
-      }
-      if (row.capabilities?.osPlatform !== undefined && row.capabilities.osPlatform !== 'darwin') {
-        throw new HttpError(409, 'start-driver is only supported on macOS');
-      }
-      if (row.capabilities?.desktop?.reason === 'not-installed') {
-        throw new HttpError(409, 'CuaDriver is not installed on this machine');
-      }
-      const sent = ctx.machineHub.sendToMachine(row.id, {
-        type: 'machine.desktop.start_driver',
       });
       if (!sent) throw new HttpError(409, 'machine is offline');
       return c.json({ ok: true as const }, 202);

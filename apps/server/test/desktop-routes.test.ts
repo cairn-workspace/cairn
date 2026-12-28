@@ -5,7 +5,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { markPresence } from '../src/services/machines/machines.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -35,7 +34,7 @@ function ownerPost(s: TestServer, path: string, body?: unknown): Promise<Respons
   );
 }
 
-describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
+describe('POST /api/machines/:id/desktop/install', () => {
   test('enforces owner auth, 404 for unknown/other-team machine, 409 when offline, and 202 with WS dispatch + installing progress', async () => {
     const s = boot(OWNER_TOKEN);
     const machineId = insertMachine(s, {
@@ -99,99 +98,22 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
         ready: false,
         reason: 'installing',
       });
-
-      // Runner reports needs-permission via presence, then owner opens permission-settings
-      markPresence(
-        {
-          db: s.db,
-          box: s.secretBox,
-          hub: s.hub,
-          machineHub: s.machineHub,
-          user: s.user,
-          reposDir: s.reposDir,
-          attachmentsDir: s.attachmentsDir,
-          skillsDir: s.skillsDir,
-        },
-        machineId,
-        {
-          capabilities: {
-            mcpServers: [],
-            skills: [],
-            osPlatform: 'darwin',
-            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
-            desktop: {
-              ready: false,
-              reason: 'needs-permission',
-              detail: 'Missing macOS Screen Recording permission for CuaDriver.app',
-              permissions: { accessibility: 'granted', screenRecording: 'denied' },
-            },
-          },
-        },
-      );
-
-      const permRes = await ownerPost(s, `/api/machines/${machineId}/desktop/permission-settings`, {
-        permission: 'screenRecording',
-      });
-      expect(permRes.status).toBe(202);
-      expect(await permRes.json()).toEqual({ ok: true });
-      expect(frames).toContainEqual({
-        type: 'machine.desktop.permission_settings',
-        permission: 'screenRecording',
-      });
-
-      // Also works with empty body
-      const permDefaultRes = await ownerPost(
-        s,
-        `/api/machines/${machineId}/desktop/permission-settings`,
-      );
-      expect(permDefaultRes.status).toBe(202);
-      expect(frames).toContainEqual({
-        type: 'machine.desktop.permission_settings',
-      });
-
-      const startDriverRes = await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`);
-      expect(startDriverRes.status).toBe(202);
-      expect(frames).toContainEqual({
-        type: 'machine.desktop.start_driver',
-      });
-
-      s.db
-        .update(machineTable)
-        .set({
-          capabilities: {
-            osPlatform: 'darwin',
-            mcpServers: [],
-            skills: [],
-            desktop: { ready: false, reason: 'not-installed' },
-          },
-        })
-        .where(eq(machineTable.id, machineId))
-        .run();
-      expect((await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`)).status).toBe(
-        409,
-      );
-
-      s.db
-        .update(machineTable)
-        .set({
-          capabilities: {
-            osPlatform: 'linux',
-            mcpServers: [],
-            skills: [],
-            desktop: { ready: true },
-          },
-        })
-        .where(eq(machineTable.id, machineId))
-        .run();
-      expect((await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`)).status).toBe(
-        409,
-      );
     } finally {
       unsub();
     }
-    expect((await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`)).status).toBe(
-      409,
-    );
+  });
+
+  test('removed machine-here and desktop permission/start-driver routes return 404', async () => {
+    const s = boot();
+    const machineId = insertMachine(s, { name: 'macmini-removed' });
+    const hereRes = await s.app.request(`/api/teams/${s.team.id}/machines/here`);
+    expect(hereRes.status).toBe(404);
+    const permRes = await ownerPost(s, `/api/machines/${machineId}/desktop/permission-settings`, {
+      permission: 'screenRecording',
+    });
+    expect(permRes.status).toBe(404);
+    const startRes = await ownerPost(s, `/api/machines/${machineId}/desktop/start-driver`);
+    expect(startRes.status).toBe(404);
   });
 
   test('accepts legacy protocol-6 presence with desktop.reason = no-vnc-server without 400', async () => {
