@@ -55,5 +55,6 @@ export function approvalCard(ask: ApprovalAsk, title: string): QuestionCard {
       },
     ],
     answers: ask.answered ? [{ header: title, choices: [ask.answered] }] : [],
+    attachments: [],
   };
 }
