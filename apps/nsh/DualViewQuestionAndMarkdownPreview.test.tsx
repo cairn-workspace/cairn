@@ -8,9 +8,12 @@ const CAPTURE_DIR = process.env.CAIRN_CAPTURE_DIR?.trim() || "";
 const audit: { surface: string; control: string; testID: string; action: string; result: string }[] = [];
 
 async function snap(app: Awaited<ReturnType<typeof open>>, name: string) {
-  if (!CAPTURE_DIR) return;
-  await mkdir(CAPTURE_DIR, { recursive: true });
-  await app.screenshot(`${CAPTURE_DIR}/${name}.png`);
+  if (CAPTURE_DIR) {
+    await mkdir(CAPTURE_DIR, { recursive: true });
+    await app.screenshot(`${CAPTURE_DIR}/${name}.png`);
+    return;
+  }
+  await app.screenshot(`dist/nsh-screenshots/7817-${name}.png`).catch(() => {});
 }
 
 async function recordAudit(surface: string, control: string, testID: string, action: string, result: string) {

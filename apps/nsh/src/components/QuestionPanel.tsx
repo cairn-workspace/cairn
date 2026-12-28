@@ -183,7 +183,7 @@ function PanelKeys(props: {
     ),
   );
   return (
-    <If when={!props.typing}>
+    <If when={!props.typing && props.session.reviseLabel() === null}>
       <OptionKeys session={props.session} onReturnToOptions={props.onReturnToOptions} />
     </If>
   );
@@ -216,7 +216,7 @@ function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () =>
       }
     };
   }
-  cleanup(keymap.bind(digitBindings, { when: "always" }));
+  cleanup(keymap.bind(digitBindings, { when: "notEditing" }));
   return null;
 }
 
