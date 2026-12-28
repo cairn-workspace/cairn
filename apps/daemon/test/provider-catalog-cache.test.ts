@@ -127,4 +127,36 @@ describe('provider catalog cache', () => {
     recovered.invalidate('claude');
     expect(recovered.snapshot()).toEqual([]);
   });
+  it('drops retired or unknown runtime entries when loading persisted cache from disk', () => {
+    const dir = makeTempDir();
+    const cachePath = join(dir, 'cache.json');
+    const binPath = join(dir, 'claude');
+    writeFileSync(binPath, 'bin');
+    const fp = computeBinaryFingerprint(binPath, '1.0.0');
+    writeFileSync(
+      cachePath,
+      JSON.stringify({
+        version: 1,
+        entries: {
+          claude: {
+            runtime: 'claude',
+            command: binPath,
+            fingerprint: fp,
+            cachedAt: 1_750_000_000_000,
+            entry: entryFor('claude'),
+          },
+          'retired-non-mcp-harness': {
+            runtime: 'retired-non-mcp-harness',
+            command: binPath,
+            fingerprint: fp,
+            cachedAt: 1_750_000_000_000,
+            entry: { ...entryFor('claude'), runtime: 'retired-non-mcp-harness' },
+          },
+        },
+      }),
+    );
+
+    const loaded = createProviderCatalogCache({ filePath: cachePath });
+    expect(loaded.snapshot().map((e) => e.runtime)).toEqual(['claude']);
+  });
 });

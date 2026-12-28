@@ -99,7 +99,7 @@ export async function dispatchOarWorkerControlWithResult(
   if (!machineId || !ctx.machineHub.isConnected(machineId)) {
     throw new HttpError(409, 'OAR runner is offline');
   }
-  if (row.runtime !== null && row.runtime !== undefined && !isHarnessRuntime(row.runtime)) {
+  if (typeof row.runtime === 'string' && !isHarnessRuntime(row.runtime)) {
     throw new HttpError(409, `Session runtime "${row.runtime}" is no longer supported`);
   }
   const requestId = `ctrl-${randomUUID()}`;
