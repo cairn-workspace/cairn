@@ -268,7 +268,7 @@ function Workspace() {
   }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
-  cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "always" }));
+  cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
   const rightGeometry = () => rightPanelTargetGeometry({
