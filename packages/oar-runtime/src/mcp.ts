@@ -188,6 +188,7 @@ class UnixSocketServerTransport implements Transport {
           this.onmessage?.(message);
         } catch (error) {
           this.onerror?.(error instanceof Error ? error : new Error(String(error)));
+          break;
         }
       }
     });

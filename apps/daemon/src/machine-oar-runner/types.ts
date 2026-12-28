@@ -96,7 +96,10 @@ export interface OarMachineRunnerHandle {
   readonly stream: OarWorkerMachineStreamHandle;
   readonly done: Promise<void>;
   readonly selfUpdateExitCode: number | null;
-  dispose(): Promise<void>;
+  dispose(
+    reason?: import('@cairn/shared').MachineGoodbyeReason,
+    options?: { readonly force?: boolean },
+  ): Promise<void>;
 }
 
 export interface CachedAccountProber {
