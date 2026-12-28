@@ -653,3 +653,6 @@ test('RightTabPill activates synchronously on press down without FILL.idle fade 
     'RightTabPill must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
   );
 });
+
+import './nsh-bundled-sound-asset-gate.test.mjs';
+import './nsh-cmdv-paste-gate.test.mjs';

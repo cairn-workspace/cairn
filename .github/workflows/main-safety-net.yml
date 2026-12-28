@@ -45,8 +45,6 @@ jobs:
           node --test scripts/gates/pink-gate.test.mjs
           node --test scripts/gates/nsh-composer-lock.test.mjs
           node --test scripts/gates/nsh-storage-keys-gate.test.mjs
-          node --test scripts/gates/nsh-bundled-sound-asset-gate.test.mjs
-          node --test scripts/gates/nsh-cmdv-paste-gate.test.mjs
           node --test scripts/gates/nsh-file-card-gate.test.mjs
           node --test scripts/gates/nsh-i18n-gate.test.mjs
           node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
