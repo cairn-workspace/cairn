@@ -11,7 +11,7 @@ import { SentMention } from "../ui/mention-chip";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { GlassFill } from "../ui/glass-fill";
 import { FILL, SURFACE_PRESETS, surfaceShellClass, TEXT_SELECTION_CLASS, textSelectionStyle } from "../ui/surface-tokens";
-import { buildReplyMarkdownStyles, codeBlockActions } from "../ui/reply-markdown-styles";
+import { MarkdownBody } from "../ui/markdown";
 import { barHeight } from "../lib/phone";
 
 const open = signal(false);
@@ -283,7 +283,7 @@ export function FindableText(
         <Text class={`${props.class} ${TEXT_SELECTION_CLASS}`} style={textSelectionStyle()}>{props.plain}</Text>
       </If>
       <If when={!simple()}>
-        <TextView
+        <MarkdownBody
           ref={(view) => {
             if (props.findKey) views.set(props.findKey, view);
           }}
@@ -296,9 +296,8 @@ export function FindableText(
           onContextMenuSelect={props.onContextMenuSelect}
           searchMatches={own()}
           currentSearchMatch={at()}
-          styles={buildReplyMarkdownStyles(token("border"), matchStyles())}
-          codeBlockActions={codeBlockActions()}
-          class={`${props.class} ${TEXT_SELECTION_CLASS}`}
+          styles={matchStyles()}
+          class={props.class}
         />
       </If>
     </View>
