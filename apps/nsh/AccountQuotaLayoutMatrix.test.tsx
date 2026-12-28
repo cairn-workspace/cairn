@@ -1,6 +1,7 @@
 import { expect, test, type OpenOptions, type StubResponse } from "nsh/test";
 import { setLocale, t } from "./src/i18n";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { accountQuotaBodyHeightPx, QUOTA_STACK_GAP_PX } from "./src/lib/accounts";
 import { assertStableAcrossTransition } from "./test/assert-layout-stability";
 import { open } from "./test/open-app";
 
@@ -399,6 +400,13 @@ test("Layout L1: Antigravity 4-window load never grows card or shifts downstream
   expect(app.shows("account-quota-syncing-ag-probe")).toBe(false);
   expect(app.texts()).toContain(t("accountParts.quotaLeft", { left: "80" }));
   expect(app.texts()).toContain(t("accountParts.quotaLeft", { left: "70" }));
+  // Claude/GPT shared pool (3p) windows must ALSO be directly visible, never hidden behind tooltip.
+  expect(app.texts()).toContain(t("accountParts.quotaLeft", { left: "60" }));
+  expect(app.texts()).toContain(t("accountParts.quotaLeft", { left: "50" }));
+  expect(app.texts()).toContain(`Gemini · ${t("libAccounts.period.fiveHours")}`);
+  expect(app.texts()).toContain(`Gemini · ${t("libAccounts.period.weekly")}`);
+  expect(app.texts()).toContain(`Claude/GPT · ${t("libAccounts.period.fiveHours")}`);
+  expect(app.texts()).toContain(`Claude/GPT · ${t("libAccounts.period.weekly")}`);
 });
 
 test("Layout L2: 5h reset boundary dropping from 2 windows to 1 never collapses card height", async () => {
@@ -477,7 +485,7 @@ interface MatrixState {
   syncingVisible: boolean;
 }
 
-const EXPECTED_SLOT_H = 40;
+const EXPECTED_AGY_BODY_H = accountQuotaBodyHeightPx(4, QUOTA_STACK_GAP_PX);
 
 const MATRIX_STATES: MatrixState[] = [
   {
@@ -565,8 +573,10 @@ for (let fromIdx = 0; fromIdx < MATRIX_STATES.length; fromIdx++) {
     await app.waitUntil(() => app.texts().includes(`MP${fromIdx}`), { timeout: 15_000 });
     await new Promise((resolve) => setTimeout(resolve, 250));
 
-    const EXPECTED_BODY_H = EXPECTED_SLOT_H;
-    const refCardH = 90.5;
+    const EXPECTED_BODY_H = EXPECTED_AGY_BODY_H;
+    const initialCard = app.layout("account-m1-ag-probe");
+    if (!initialCard) throw new Error("initial probe card not mounted");
+    const refCardH = initialCard.height;
     let completed = 0;
     let maxObservedBodyDelta = 0;
     const failures: string[] = [];
@@ -854,7 +864,7 @@ test("Layout Resilience: 500, offline-style slow bootstrap and concurrent SSE pu
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
     const bodyMid = app.layout("account-quota-body-ag-probe");
-    if (!bodyMid || Math.round(bodyMid.height) !== Math.round(EXPECTED_SLOT_H)) {
+    if (!bodyMid || Math.round(bodyMid.height) !== Math.round(EXPECTED_AGY_BODY_H)) {
       throw new Error(`mid-flight quota body geometry changed: ${JSON.stringify(bodyMid)}`);
     }
     if (!app.texts().includes(t("accountParts.quotaLeft", { left: "65" }))) {

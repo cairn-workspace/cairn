@@ -17,7 +17,9 @@ import {
   connectedAccountsOnHosts,
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
-  QUOTA_BODY_MODELS_HEIGHT_PX,
+  accountQuotaBodyHeightPx,
+  accountQuotaSlotCount,
+  QUOTA_STACK_GAP_PX,
   sourceOfVendor,
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
@@ -393,7 +395,7 @@ function AccountRow(props: {
       <View
         testID={`account-quota-body-${props.account.id}`}
         class="flex-col"
-        style={{ height: QUOTA_BODY_MODELS_HEIGHT_PX }}
+        style={{ height: accountQuotaBodyHeightPx(accountQuotaSlotCount(props.account, props.vendor), QUOTA_STACK_GAP_PX) }}
       >
         <AccountQuotaBodyContent
           account={props.account}

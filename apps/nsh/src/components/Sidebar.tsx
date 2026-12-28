@@ -11,7 +11,7 @@ import type {
 } from "../api/types";
 import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
-import { accountQuotaStatusTagKey, QUOTA_BODY_SIDEBAR_HEIGHT_PX } from "../lib/accounts";
+import { accountQuotaBodyHeightPx, accountQuotaSlotCount, accountQuotaStatusTagKey } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   activeTaskTodo,
@@ -453,7 +453,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                   <View
                                     testID={`sidebar-account-quota-${acc().id}`}
                                     class="px-2"
-                                    style={{ height: QUOTA_BODY_SIDEBAR_HEIGHT_PX }}
+                                    style={{ height: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }}
                                   >
                                     <AccountQuotaBodyContent
                                       account={acc()}

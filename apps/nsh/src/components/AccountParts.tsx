@@ -8,6 +8,7 @@ import {
   accountTitle,
   canSignIn,
   QUOTA_ROW_HEIGHT_PX,
+  type AccountQuotaSlot,
   type QuotaLine,
 } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
@@ -141,8 +142,15 @@ function QuotaSkeletonColumns(props: { barWidth: number }) {
   );
 }
 
-export function QuotaSyncingBlock(props: { accountId: string; barWidth?: number; gapClass?: string; testID?: string }) {
+export function QuotaSyncingBlock(props: {
+  accountId: string;
+  barWidth?: number;
+  gapClass?: string;
+  rows?: number;
+  testID?: string;
+}) {
   const width = () => props.barWidth ?? 64;
+  const rowIndices = () => Array.from({ length: props.rows ?? 2 }, (_, i) => i);
   return (
     <View
       testID={props.testID ?? `account-quota-syncing-${props.accountId}`}
@@ -150,57 +158,152 @@ export function QuotaSyncingBlock(props: { accountId: string; barWidth?: number;
       accessibilityLabel={t("accountParts.quotaSyncing")}
       class={`flex-col ${props.gapClass ?? ""}`}
     >
-      <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-        <View testID={`account-quota-pending-${props.accountId}`} class="min-w-0 flex-1 flex-row items-center gap-1.5">
-          <Spinner size={11} />
-          <ShimmerText class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-            {t("accountParts.quotaSyncing")}
-          </ShimmerText>
+      <Each of={rowIndices()} key={(r) => r}>
+        {(idx) => (
+          <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+            <If when={idx() === 0}>
+              <View
+                testID={`account-quota-pending-${props.accountId}`}
+                class="min-w-0 flex-1 flex-row items-center gap-1.5"
+              >
+                <Spinner size={11} />
+                <ShimmerText class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {t("accountParts.quotaSyncing")}
+                </ShimmerText>
+              </View>
+            </If>
+            <If when={idx() !== 0}>
+              <View class="min-w-0 flex-1 flex-row items-center">
+                <Skeleton width={34} height={7} radius={3.5} />
+              </View>
+            </If>
+            <QuotaSkeletonColumns barWidth={width()} />
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+export function QuotaRow(props: {
+  line: QuotaLine;
+  barWidth?: number;
+  labelTestID?: string;
+  valueTestID?: string;
+}) {
+  const width = () => props.barWidth ?? 64;
+  return (
+    <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+      <Text testID={props.labelTestID} class="shrink-0 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        {props.line.label}
+      </Text>
+      <View class="ml-auto flex-row shrink-0 items-center gap-2">
+        <View class="h-1.5 shrink-0 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
+          <View
+            style={{ width: (width() * props.line.left) / 100 }}
+            class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
+          />
         </View>
-        <QuotaSkeletonColumns barWidth={width()} />
-      </View>
-      <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-        <View class="min-w-0 flex-1 flex-row items-center">
-          <Skeleton width={34} height={7} radius={3.5} />
+        <Text
+          testID={props.valueTestID}
+          class="w-[46px] shrink-0 text-right font-mono text-[11px] text-foreground"
+          style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+        >
+          {t("accountParts.quotaLeft", { left: props.line.leftText })}
+        </Text>
+        <View class="w-[58px] shrink-0 items-end justify-center">
+          <If when={props.line.reset}>
+            {(resetText) => (
+              <NativeTooltip text={props.line.resetTitle} disabled={!props.line.resetTitle}>
+                <Text
+                  class="text-right font-mono text-[11px] text-muted-foreground"
+                  style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+                >
+                  {resetText()}
+                </Text>
+              </NativeTooltip>
+            )}
+          </If>
         </View>
-        <QuotaSkeletonColumns barWidth={width()} />
       </View>
     </View>
   );
 }
 
-export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
+function QuotaPlaceholderRow(props: {
+  label: string;
+  barWidth?: number;
+  labelTestID?: string;
+  valueTestID?: string;
+}) {
   const width = () => props.barWidth ?? 64;
   return (
     <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-      <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-        {props.line.label}
+      <Text testID={props.labelTestID} class="shrink-0 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        {props.label}
       </Text>
-      <View class="h-1.5 shrink-0 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
-        <View
-          style={{ width: (width() * props.line.left) / 100 }}
-          class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
-        />
-      </View>
-      <Text class="w-[46px] shrink-0 text-right font-mono text-[11px] text-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
-        {t("accountParts.quotaLeft", { left: props.line.leftText })}
-      </Text>
-      <View class="w-[58px] shrink-0 items-end justify-center">
-        <If when={props.line.reset}>
-          {(resetText) => (
-            <NativeTooltip text={props.line.resetTitle} disabled={!props.line.resetTitle}>
-              <Text
-                class="text-right font-mono text-[11px] text-muted-foreground"
-                style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
-              >
-                {resetText()}
-              </Text>
-            </NativeTooltip>
-          )}
-        </If>
+      <View class="ml-auto flex-row shrink-0 items-center gap-2">
+        <View class="h-1.5 shrink-0 rounded-full bg-foreground/[0.09]" style={{ width: width() }} />
+        <Text
+          testID={props.valueTestID}
+          class="w-[46px] shrink-0 text-right font-mono text-[11px] text-muted-foreground"
+          style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+        >
+          {"—"}
+        </Text>
+        <View class="w-[58px] shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />
       </View>
     </View>
   );
+}
+
+function AccountQuotaRowSlot(props: {
+  slot: AccountQuotaSlot;
+  index: number;
+  accountId: string;
+  barWidth?: number;
+}) {
+  const line = () => {
+    const s = props.slot;
+    return s.kind === "line" ? s.line : null;
+  };
+  const placeholderLabel = () => {
+    const s = props.slot;
+    return s.kind === "placeholder" ? s.label : null;
+  };
+  return (
+    <View
+      testID={`account-quota-slot-${props.index}-${props.accountId}`}
+      class="shrink-0"
+      style={{ height: QUOTA_ROW_HEIGHT_PX }}
+    >
+      <If when={line()}>
+        {(l) => (
+          <QuotaRow
+            line={l()}
+            barWidth={props.barWidth}
+            labelTestID={`account-quota-label-${props.index}-${props.accountId}`}
+            valueTestID={`account-quota-value-${props.index}-${props.accountId}`}
+          />
+        )}
+      </If>
+      <If when={placeholderLabel()}>
+        {(label) => (
+          <QuotaPlaceholderRow
+            label={label()}
+            barWidth={props.barWidth}
+            labelTestID={`account-quota-label-${props.index}-${props.accountId}`}
+            valueTestID={`account-quota-value-${props.index}-${props.accountId}`}
+          />
+        )}
+      </If>
+    </View>
+  );
+}
+
+
+function extraRowIndices(count: number): number[] {
+  return Array.from({ length: Math.max(0, count) }, (_, i) => i);
 }
 
 export function AccountQuotaBodyContent(props: {
@@ -214,11 +317,18 @@ export function AccountQuotaBodyContent(props: {
   gapClass?: string;
   window?: LoginSheetWindow;
 }) {
-  const model = () => accountQuotaBodyModel(props.account, props.supportsQuota ?? true);
+  const model = () =>
+    accountQuotaBodyModel(props.account, props.supportsQuota ?? true, Date.now(), props.vendor);
   const kind = () => model().kind;
-  const rowsModel = () => {
+  const slotItems = () => {
     const m = model();
-    return m.kind === "rows" ? m : null;
+    if (m.kind !== "rows") return [];
+    // Key by fixed semantic slot index, never by line id: rows update in place.
+    return m.slots.map((slot, index) => ({ index, slot }));
+  };
+  const slotCount = () => {
+    const m = model();
+    return m.kind === "rows" ? m.slots.length : m.slotCount;
   };
   const tooltipText = () => {
     const m = model();
@@ -239,46 +349,22 @@ export function AccountQuotaBodyContent(props: {
       accountId: props.accountId,
     });
   };
-  const slotLine = (index: 0 | 1): QuotaLine | undefined => {
-    const m = rowsModel();
-    if (!m) return undefined;
-    const slot = index === 0 ? m.slot0 : m.slot1;
-    return slot.kind === "line" ? slot.line : undefined;
-  };
 
   return (
     <NativeTooltip text={tooltipText()} disabled={tooltipText() === ""}>
-      <View class="flex-col">
+      <View class="flex-col" style={{ height: "100%" }}>
         <If when={kind() === "rows"}>
           <View class={`flex-col ${props.gapClass ?? ""}`}>
-            <If when={slotLine(0)}>
-              {(line) => (
-                <View testID={`account-quota-slot-0-${props.accountId}`}>
-                  <QuotaRow line={line()} barWidth={props.barWidth} />
-                </View>
+            <Each of={slotItems()} key={(item) => item.index}>
+              {(item) => (
+                <AccountQuotaRowSlot
+                  slot={item().slot}
+                  index={item().index}
+                  accountId={props.accountId}
+                  barWidth={props.barWidth}
+                />
               )}
-            </If>
-            <If when={slotLine(0) === undefined}>
-              <View
-                testID={`account-quota-slot-empty-0-${props.accountId}`}
-                class="shrink-0"
-                style={{ height: QUOTA_ROW_HEIGHT_PX }}
-              />
-            </If>
-            <If when={slotLine(1)}>
-              {(line) => (
-                <View testID={`account-quota-slot-1-${props.accountId}`}>
-                  <QuotaRow line={line()} barWidth={props.barWidth} />
-                </View>
-              )}
-            </If>
-            <If when={slotLine(1) === undefined}>
-              <View
-                testID={`account-quota-slot-empty-1-${props.accountId}`}
-                class="shrink-0"
-                style={{ height: QUOTA_ROW_HEIGHT_PX }}
-              />
-            </If>
+            </Each>
           </View>
         </If>
         <If when={kind() === "syncing"}>
@@ -286,6 +372,7 @@ export function AccountQuotaBodyContent(props: {
             accountId={props.accountId}
             barWidth={props.barWidth}
             gapClass={props.gapClass}
+            rows={slotCount()}
           />
         </If>
         <If when={kind() === "auth"}>
@@ -307,6 +394,9 @@ export function AccountQuotaBodyContent(props: {
                 {t("accountParts.quotaReauthHint")}
               </Text>
             </View>
+            <Each of={extraRowIndices(slotCount() - 2)} key={(i) => i}>
+              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
+            </Each>
           </View>
         </If>
         <If when={kind() === "unsupported"}>
@@ -316,7 +406,9 @@ export function AccountQuotaBodyContent(props: {
                 {t("models.quotaUnsupported")}
               </Text>
             </View>
-            <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />
+            <Each of={extraRowIndices(slotCount() - 1)} key={(i) => i}>
+              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
+            </Each>
           </View>
         </If>
       </View>

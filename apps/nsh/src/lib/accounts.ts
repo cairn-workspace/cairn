@@ -187,21 +187,64 @@ function hasResetPassed(w: MachineAccountWindow, now: number): boolean {
   return Number.isFinite(ms) && ms > 0 && ms <= now;
 }
 
-export function quotaLines(account: MachineAccountEntry, now: number = Date.now()): QuotaLine[] {
+export type AccountQuotaPoolId = "gemini" | "3p";
+
+interface QuotaWindowEntry {
+  line: QuotaLine;
+  pool: AccountQuotaPoolId | null;
+  period: "fiveHour" | "weekly" | "other";
+}
+
+/**
+ * Resolves Antigravity's two shared quota pools: `gemini` (Gemini Models) and `3p`
+ * (Claude and GPT models share one pool). Never matches bare "claude" so Claude Code
+ * account windows stay single-pool.
+ */
+export function antigravityPoolOfWindow(w: MachineAccountWindow): AccountQuotaPoolId | null {
+  const id = w.id?.toLowerCase() ?? "";
+  if (id.startsWith("gemini-")) return "gemini";
+  if (id.startsWith("3p-") || id.startsWith("3p")) return "3p";
+  const scopeName = w.scope?.kind !== "account" ? w.scope?.name?.trim().toLowerCase() : undefined;
+  if (scopeName === "gemini models" || scopeName === "gemini") return "gemini";
+  if (scopeName === "claude and gpt models") return "3p";
+  const hay = `${w.name ?? ""} ${w.scope?.kind !== "account" ? (w.scope?.name ?? "") : ""}`.toLowerCase();
+  if (hay.includes("gemini")) return "gemini";
+  if (hay.includes("claude and gpt")) return "3p";
+  return null;
+}
+
+function quotaWindowPeriod(w: MachineAccountWindow): "fiveHour" | "weekly" | "other" {
+  if (w.durationMs === SEVEN_DAY_MS) return "weekly";
+  if (w.durationMs === FIVE_HOUR_MS) return "fiveHour";
+  const tag = `${w.id ?? ""} ${w.name ?? ""}`.toLowerCase();
+  if (tag.includes("weekly") || tag.includes("seven_day")) return "weekly";
+  if (tag.includes("5h") || tag.includes("five hour") || tag.includes("five_hour")) return "fiveHour";
+  return "other";
+}
+
+function visibleQuotaEntries(account: MachineAccountEntry, now: number): QuotaWindowEntry[] {
   return (account.usage?.windows ?? []).flatMap((w, i) => {
     if (typeof w.usedPercent !== "number" || hasResetPassed(w, now)) return [];
     const left = Math.round(Math.max(0, Math.min(100, 100 - w.usedPercent)) * 10) / 10;
     return [
       {
-        id: w.id ?? w.name ?? String(i),
-        label: quotaPeriod(w),
-        left,
-        leftText: formatQuotaPercent(left),
-        reset: formatQuotaResetCountdown(w.resetsAt, now),
-        resetTitle: formatQuotaResetAbsolute(w.resetsAt, now),
+        pool: antigravityPoolOfWindow(w),
+        period: quotaWindowPeriod(w),
+        line: {
+          id: w.id ?? w.name ?? String(i),
+          label: quotaPeriod(w),
+          left,
+          leftText: formatQuotaPercent(left),
+          reset: formatQuotaResetCountdown(w.resetsAt, now),
+          resetTitle: formatQuotaResetAbsolute(w.resetsAt, now),
+        },
       },
     ];
   });
+}
+
+export function quotaLines(account: MachineAccountEntry, now: number = Date.now()): QuotaLine[] {
+  return visibleQuotaEntries(account, now).map((e) => e.line);
 }
 
 export function cachedQuotaWindowsAllExpired(account: MachineAccountEntry, now: number = Date.now()): boolean {
@@ -224,72 +267,160 @@ export function accountQuotaStatusTagKey(account: MachineAccountEntry, now: numb
   return null;
 }
 
-// Single numeric source of truth for the fixed-height quota slot in both UI surfaces.
-// Card slot = 2 rows + 1 inner gap = 40px; sidebar slot = 2 rows (no inner gap) = 36px.
+// Single numeric source of truth for fixed-height quota slots in both UI surfaces.
+// Slot count and order are derived from the provider's quota schema (Antigravity has
+// two independent pools x two periods = 4 semantic slots; single-pool providers have
+// 2 slots), never from runtime response array length or order.
 export const QUOTA_ROW_HEIGHT_PX = 18;
 export const QUOTA_STACK_GAP_PX = 4;
-export const QUOTA_BODY_MODELS_HEIGHT_PX = 2 * QUOTA_ROW_HEIGHT_PX + QUOTA_STACK_GAP_PX;
-export const QUOTA_BODY_SIDEBAR_HEIGHT_PX = 2 * QUOTA_ROW_HEIGHT_PX;
+
+interface QuotaSlotSpec {
+  key: string;
+  pool: AccountQuotaPoolId | null;
+  period: "fiveHour" | "weekly";
+  label: string;
+}
 
 export type AccountQuotaSlot =
   | { kind: "line"; line: QuotaLine }
-  | { kind: "placeholder" };
+  | { kind: "placeholder"; key: string; label: string };
 
 export type AccountQuotaBodyModel =
-  | { kind: "unsupported" }
-  | { kind: "syncing" }
-  | { kind: "auth" }
+  | { kind: "unsupported"; slotCount: number }
+  | { kind: "syncing"; slotCount: number }
+  | { kind: "auth"; slotCount: number }
   | {
       kind: "rows";
-      slot0: AccountQuotaSlot;
-      slot1: AccountQuotaSlot;
+      slots: readonly AccountQuotaSlot[];
       allLines: readonly QuotaLine[];
     };
+
+function isDualPoolQuotaAccount(account: MachineAccountEntry, vendor?: string): boolean {
+  if (vendor === "antigravity") return true;
+  return (account.usage?.windows ?? []).some((w) => antigravityPoolOfWindow(w) !== null);
+}
+
+function quotaSlotSpecs(account: MachineAccountEntry, vendor?: string): readonly QuotaSlotSpec[] {
+  const fiveH = t("libAccounts.period.fiveHours");
+  const weekly = t("libAccounts.period.weekly");
+  if (isDualPoolQuotaAccount(account, vendor)) {
+    return [
+      { key: "gemini:5h", pool: "gemini", period: "fiveHour", label: `Gemini · ${fiveH}` },
+      { key: "gemini:week", pool: "gemini", period: "weekly", label: `Gemini · ${weekly}` },
+      { key: "3p:5h", pool: "3p", period: "fiveHour", label: `Claude/GPT · ${fiveH}` },
+      { key: "3p:week", pool: "3p", period: "weekly", label: `Claude/GPT · ${weekly}` },
+    ];
+  }
+  return [
+    { key: "short", pool: null, period: "fiveHour", label: fiveH },
+    { key: "weekly", pool: null, period: "weekly", label: weekly },
+  ];
+}
+
+export function accountQuotaSlotCount(account: MachineAccountEntry, vendor?: string): number {
+  return quotaSlotSpecs(account, vendor).length;
+}
+
+export function accountQuotaBodyHeightPx(slotCount: number, gapPx: number): number {
+  return slotCount * QUOTA_ROW_HEIGHT_PX + Math.max(0, slotCount - 1) * gapPx;
+}
+
+function lineSlot(entry: QuotaWindowEntry, label?: string): AccountQuotaSlot {
+  return { kind: "line", line: label === undefined ? entry.line : { ...entry.line, label } };
+}
+
+function placeholderSlot(spec: QuotaSlotSpec): AccountQuotaSlot {
+  return { kind: "placeholder", key: spec.key, label: spec.label };
+}
 
 /**
  * Pure, mutually exclusive view-model for the fixed-height quota slot shared by
  * Models settings and the sidebar drill-down. Invariants:
- * - `rows`: exactly two fixed-height slots (`slot0`/`slot1`) plus `allLines` for hover breakdown.
- *   A short window (5h) owns row 0 when present; weekly stays in row 1 so an expiring 5h window
- *   leaves a spacer in row 0 instead of shifting "weekly" up or dropping body height.
- * - `auth`: auth-trouble state with no visible non-expired windows; renders a static re-login
- *   affordance in the same fixed box (never a spinner that fakes probing).
- * - `syncing`: non-auth account without visible windows (never checked, unknown, or all cached
- *   windows past `resetsAt`); renders the fixed two-row loading placeholder in the same box.
+ * - Slot count and positions are a pure function of provider quota schema
+ *   (`quotaSlotSpecs`): Antigravity ALWAYS has 4 semantic slots in canonical order
+ *   (Gemini 5h, Gemini weekly, Claude/GPT 5h, Claude/GPT weekly); single-pool
+ *   providers ALWAYS have 2 slots (short window, weekly window).
+ * - A slot's mapping never depends on server array order or sibling expiry. Expired
+ *   or missing windows render a placeholder row in their own slot with the exact
+ *   same label and geometry, never dropping live Claude/GPT or weekly windows into
+ *   tooltip-only and never moving sibling rows.
+ * - `allLines` carries every live window for the hover detail tooltip only.
+ * - `auth` / `syncing` / `unsupported` also report `slotCount` so callers render the
+ *   exact same number of rows inside the schema-sized outer box (zero CLS).
  */
 export function accountQuotaBodyModel(
   account: MachineAccountEntry,
   supportsQuota = true,
   now: number = Date.now(),
+  vendor?: string,
 ): AccountQuotaBodyModel {
-  if (!supportsQuota) return { kind: "unsupported" };
-  const lines = quotaLines(account, now);
-  if (lines.length > 0) {
-    const weeklyIds = new Set<string>();
-    (account.usage?.windows ?? []).forEach((w, i) => {
-      if (typeof w.usedPercent !== "number" || hasResetPassed(w, now)) return;
-      if (w.durationMs === SEVEN_DAY_MS) weeklyIds.add(w.id ?? w.name ?? String(i));
-    });
-    const shortLines = lines.filter((l) => !weeklyIds.has(l.id));
-    const weeklyLines = lines.filter((l) => weeklyIds.has(l.id));
-
-    const primaryShort = shortLines[0];
-    const primaryWeekly = weeklyLines[0];
-    let slot0: AccountQuotaSlot = { kind: "placeholder" };
-    let slot1: AccountQuotaSlot = { kind: "placeholder" };
-    if (primaryShort) {
-      slot0 = { kind: "line", line: primaryShort };
-      const secondLine = primaryWeekly ?? shortLines[1];
-      if (secondLine) slot1 = { kind: "line", line: secondLine };
-    } else if (primaryWeekly) {
-      slot1 = { kind: "line", line: primaryWeekly };
+  const specs = quotaSlotSpecs(account, vendor);
+  if (!supportsQuota) return { kind: "unsupported", slotCount: specs.length };
+  const entries = visibleQuotaEntries(account, now);
+  if (entries.length === 0) {
+    if (account.state && QUOTA_AUTH_TROUBLE_STATES.has(account.state)) {
+      return { kind: "auth", slotCount: specs.length };
     }
-    return { kind: "rows", slot0, slot1, allLines: lines };
+    return { kind: "syncing", slotCount: specs.length };
   }
-  if (account.state && QUOTA_AUTH_TROUBLE_STATES.has(account.state)) {
-    return { kind: "auth" };
+  if (isDualPoolQuotaAccount(account, vendor)) {
+    const assigned: Record<string, AccountQuotaSlot> = {};
+    const used = new Set<QuotaWindowEntry>();
+    // Pass 1: match pool + period identity (5h may fall back to another period in same pool).
+    for (const spec of specs) {
+      const exact = entries.find(
+        (e) => !used.has(e) && e.pool === spec.pool && e.period === spec.period,
+      );
+      const fallback =
+        !exact && spec.period === "fiveHour"
+          ? entries.find((e) => !used.has(e) && e.pool === spec.pool && e.period === "other")
+          : undefined;
+      const found = exact ?? fallback;
+      if (found) {
+        used.add(found);
+        assigned[spec.key] = lineSlot(found, spec.label);
+      }
+    }
+    // Pass 2: live windows lacking pool metadata still fill their matching period slots in
+    // deterministic order, so no live window is ever hidden just because pool tags are absent.
+    const fillGroup = (group: readonly QuotaWindowEntry[], wantPeriod: "fiveHour" | "weekly") => {
+      let cursor = 0;
+      for (const spec of specs) {
+        if (cursor >= group.length) break;
+        if (assigned[spec.key] || spec.period !== wantPeriod) continue;
+        const entry = group[cursor];
+        cursor += 1;
+        if (!entry) continue;
+        used.add(entry);
+        assigned[spec.key] = lineSlot(entry);
+      }
+    };
+    const unusedSorted = (weekly: boolean) =>
+      entries
+        .filter((e) => !used.has(e) && (e.period === "weekly") === weekly)
+        .sort((a, b) => a.line.id.localeCompare(b.line.id));
+    fillGroup(unusedSorted(false), "fiveHour");
+    fillGroup(unusedSorted(true), "weekly");
+    const slots = specs.map((spec) => assigned[spec.key] ?? placeholderSlot(spec));
+    return { kind: "rows", slots, allLines: entries.map((e) => e.line) };
   }
-  return { kind: "syncing" };
+  const shortLines = entries.filter((e) => e.period !== "weekly");
+  const weeklyLines = entries.filter((e) => e.period === "weekly");
+  const primaryShort = shortLines[0];
+  const primaryWeekly = weeklyLines[0];
+  const s0 = specs[0];
+  const s1 = specs[1];
+  if (!s0 || !s1) return { kind: "rows", slots: [], allLines: entries.map((e) => e.line) };
+  let slot0: AccountQuotaSlot = placeholderSlot(s0);
+  let slot1: AccountQuotaSlot = placeholderSlot(s1);
+  if (primaryShort) {
+    slot0 = lineSlot(primaryShort);
+    const second = primaryWeekly ?? shortLines[1];
+    if (second) slot1 = lineSlot(second);
+  } else if (primaryWeekly) {
+    slot1 = lineSlot(primaryWeekly);
+  }
+  return { kind: "rows", slots: [slot0, slot1], allLines: entries.map((e) => e.line) };
 }
 
 export function showQuotaSyncingPlaceholder(
