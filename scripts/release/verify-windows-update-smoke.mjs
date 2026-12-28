@@ -824,11 +824,20 @@ export function detectCandidateVersion({ candidateZip, candidateAppRoot }) {
   );
 }
 
-export function prepareStampedManifestEntry({ entry, repoRoot, version, targetDir }) {
+export function prepareStampedManifestEntry({
+  entry,
+  repoRoot,
+  version,
+  targetDir,
+  updaterPublicKey,
+}) {
   const entryAbs = path.resolve(repoRoot, entry);
   const nshJsonPath = fs.statSync(entryAbs).isFile() ? entryAbs : path.join(entryAbs, 'nsh.json');
   const config = JSON.parse(fs.readFileSync(nshJsonPath, 'utf8'));
   const nextConfig = { ...config, version };
+  if (typeof updaterPublicKey === 'string' && updaterPublicKey.trim() !== '') {
+    nextConfig.updater = { ...(config.updater ?? {}), publicKey: updaterPublicKey.trim() };
+  }
   fs.mkdirSync(targetDir, { recursive: true });
   const targetFile = path.join(targetDir, 'nsh.json');
   fs.writeFileSync(targetFile, `${JSON.stringify(nextConfig, null, 2)}\n`, 'utf8');
@@ -1104,12 +1113,6 @@ export async function executeSmoke(argv, deps = {}) {
       candidateZip: opts.candidateZip,
       candidateAppRoot,
     });
-    const stampedEntry = stampEntry({
-      entry: opts.entry,
-      repoRoot: opts.repoRoot,
-      version: candidateVersion,
-      targetDir: path.join(workDir, 'manifest-entry'),
-    });
     const expectedHashes = computeRelativeSha256Map(candidateAppRoot);
 
     const manifestDir = path.join(workDir, 'manifest');
@@ -1129,6 +1132,14 @@ export async function executeSmoke(argv, deps = {}) {
       keyFile = `${keyBase}.secret`;
       publicKey = fs.readFileSync(`${keyBase}.pub`, 'utf8').trim();
     }
+
+    const stampedEntry = stampEntry({
+      entry: opts.entry,
+      repoRoot: opts.repoRoot,
+      version: candidateVersion,
+      targetDir: path.join(workDir, 'manifest-entry'),
+      updaterPublicKey: opts.ephemeralKey ? publicKey : undefined,
+    });
 
     buildManifest({
       candidateZip: opts.candidateZip,

@@ -470,8 +470,13 @@ test('executeSmoke with --ephemeral-key uses nsh keygen pair and never needs pro
     ],
     {
       extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
-      buildUpdateManifest: ({ manifestDir, keyFile }) => {
+      buildUpdateManifest: ({ manifestDir, keyFile, entry }) => {
         seenKeyFile = keyFile;
+        const stamped = JSON.parse(
+          readFileSync(path.join(path.dirname(entry), 'nsh.json'), 'utf8'),
+        );
+        assert.equal(stamped.updater.publicKey, 'EPH-PUBLIC-KEY');
+        assert.equal(stamped.version, '0.2.0');
         writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
         writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
       },
@@ -729,6 +734,17 @@ test('prepareStampedManifestEntry stamps version into an isolated nsh.json witho
   assert.deepEqual(written, { ...sourceConfig, version: '0.1.10014' });
   assert.equal(stamped.entryPath, path.join(targetDir, 'App.tsx'));
   assert.equal(statSync(stamped.entryPath).isFile(), true);
+
+  prepareStampedManifestEntry({
+    entry: entryDir,
+    repoRoot: dir,
+    version: '0.1.10014',
+    targetDir,
+    updaterPublicKey: 'EPH-PUBLIC-KEY',
+  });
+  const withKey = JSON.parse(readFileSync(path.join(targetDir, 'nsh.json'), 'utf8'));
+  assert.equal(withKey.updater.publicKey, 'EPH-PUBLIC-KEY');
+  assert.equal(withKey.updater.url, sourceConfig.updater.url);
 });
 
 test('executeSmoke signs with stamped candidate-version entry and rejects manifest version drift', async (t) => {
