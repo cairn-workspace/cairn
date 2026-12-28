@@ -3,7 +3,9 @@ import {
   ASK_USER_QUESTION_KIND,
   CHIEF_DIGEST_KIND,
   CHIEF_MODEL_FALLBACK_KIND,
+  CHIEF_MODEL_RESTORED_KIND,
   CHIEF_NOTICE_KIND,
+  CHIEF_TURN_MACHINE_KIND,
   liveQuickReplies,
   QUICK_REPLIES_KIND,
   type QuickRepliesRow,
@@ -233,12 +235,15 @@ describe('liveQuickReplies lifecycle', () => {
     ).toEqual([]);
   });
 
-  it('row 4: hidden while a question is pending, shown again once it is answered', () => {
+  it('row 4: hidden while a current-turn question is pending, not suppressed by an older unrelated pending question', () => {
     expect(liveQuickReplies([...TURN, question('pending')], idle)).toEqual([]);
     expect(
       liveQuickReplies([...TURN, question('pending')], { running: true, runningStepId: 's1' }),
     ).toEqual([]);
-    expect(liveQuickReplies([question('pending'), ...TURN], idle)).toEqual([]);
+    expect(liveQuickReplies([question('pending'), ...TURN], idle)).toEqual([
+      '好，等你汇报',
+      '先只看 README',
+    ]);
     expect(liveQuickReplies([question('answered'), ...TURN], idle)).toEqual([
       '好，等你汇报',
       '先只看 README',
@@ -315,10 +320,43 @@ describe('liveQuickReplies lifecycle', () => {
       '好，等你汇报',
       '先只看 README',
     ]);
-    expect(liveQuickReplies([...TURN, digest, ack, unannouncedFallback], idle)).toEqual([
-      '好，等你汇报',
-      '先只看 README',
-    ]);
+    const threadReport: QuickRepliesRow = {
+      id: 'thread-report-1',
+      role: 'system',
+      content: JSON.stringify({
+        kind: 'thread-report',
+        stepId: 's1',
+        todoId: 't1',
+        title: 'Task 1',
+        phase: 'done',
+      }),
+    };
+    const turnMachine: QuickRepliesRow = {
+      id: 'chief-turn-machine-1',
+      role: 'system',
+      content: JSON.stringify({
+        kind: CHIEF_TURN_MACHINE_KIND,
+        stepId: 's1',
+        machineId: 'm1',
+        machineName: 'dev',
+      }),
+    };
+    const modelRestored: QuickRepliesRow = {
+      id: 'chief-model-restored-1',
+      role: 'system',
+      content: JSON.stringify({
+        kind: CHIEF_MODEL_RESTORED_KIND,
+        from: 'a/b',
+        to: 'c/d',
+        stepId: 's1',
+      }),
+    };
+    expect(
+      liveQuickReplies(
+        [...TURN, digest, ack, unannouncedFallback, threadReport, turnMachine, modelRestored],
+        idle,
+      ),
+    ).toEqual(['好，等你汇报', '先只看 README']);
   });
 
   it('row 6: hidden when the turn wrote no reply text', () => {

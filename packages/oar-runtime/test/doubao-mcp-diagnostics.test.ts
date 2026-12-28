@@ -259,4 +259,170 @@ describe('Doubao MCP HELPER_UNAVAILABLE diagnostics and recovery', () => {
     expect(diag.logDir).toBe(nativeLogDir);
     expect(diag.logLines).toEqual(['ERROR MCP_HELPER handshake timeout']);
   });
+
+  test('checks companion mcp_helper.dll presence on Windows and includes it in summary', () => {
+    const nativeExe = 'C:\\Users\\hui\\Programs\\doubao\\doubao.exe';
+    const helperExe = 'C:\\Users\\hui\\Programs\\doubao\\doubao_mcp_helper.exe';
+    const helperDll = 'C:\\Users\\hui\\Programs\\doubao\\mcp_helper.dll';
+
+    const quarantinedDll = collectDoubaoMcpHelperDiagnostics({
+      command: nativeExe,
+      platform: 'win32',
+      exists: (p) => p === nativeExe || p === helperExe,
+    });
+    expect(quarantinedDll.helperExists).toBe(true);
+    expect(quarantinedDll.helperDllPath).toBe(helperDll);
+    expect(quarantinedDll.helperDllExists).toBe(false);
+    expect(quarantinedDll.summary).toContain(`dll=${helperDll} (missing)`);
+
+    const bothPresent = collectDoubaoMcpHelperDiagnostics({
+      command: nativeExe,
+      platform: 'win32',
+      exists: (p) => p === nativeExe || p === helperExe || p === helperDll,
+    });
+    expect(bothPresent.helperDllExists).toBe(true);
+    expect(bothPresent.summary).toContain(`dll=${helperDll} (present)`);
+
+    const nonWindows = collectDoubaoMcpHelperDiagnostics({
+      command: '/usr/local/bin/doubao',
+      platform: 'darwin',
+      exists: () => true,
+    });
+    expect(nonWindows.helperDllPath).toBeUndefined();
+    expect(nonWindows.helperDllExists).toBeUndefined();
+  });
+
+  test('scans recent rotated native logs when the newest log has no helper error lines', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-doubao-rotated-log-'));
+    tempDirs.push(dir);
+    const nativeLogDir = join(dir, 'doubao_cli', 'logs', 'native');
+    mkdirSync(nativeLogDir, { recursive: true });
+    const olderLog = join(nativeLogDir, 'doubao-20261227-01.log');
+    const newerLog = join(nativeLogDir, 'doubao-20261227-02.log');
+    writeFileSync(olderLog, 'ERROR MCP_HELPER pipe failed (err=5)\n');
+    writeFileSync(newerLog, 'INFO rotated session startup ok\n');
+
+    const diag = collectDoubaoMcpHelperDiagnostics({
+      command: join(dir, 'doubao.exe'),
+      platform: 'win32',
+      env: { LOCALAPPDATA: dir },
+    });
+    expect(diag.logFile).toBe(olderLog);
+    expect(diag.logLines).toEqual(['ERROR MCP_HELPER pipe failed (err=5)']);
+  });
+
+  test('locates Windows helper and dll for npm JS-wrapper .cmd shims and LocalAppData Programs install', () => {
+    const shimPath = 'C:\\Users\\hui\\.local\\doubao.cmd';
+    const jsEntry = 'C:\\Users\\hui\\.local\\node_modules\\@bytedance\\doubao-cli\\bin\\doubao.js';
+    const jsHelper =
+      'C:\\Users\\hui\\.local\\node_modules\\@bytedance\\doubao-cli\\bin\\doubao_mcp_helper.exe';
+    const jsDll =
+      'C:\\Users\\hui\\.local\\node_modules\\@bytedance\\doubao-cli\\bin\\mcp_helper.dll';
+    const shimText =
+      '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@bytedance\\doubao-cli\\bin\\doubao.js" %*\r\n';
+
+    const fromJsPkg = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      exists: (target) =>
+        target === shimPath || target === jsEntry || target === jsHelper || target === jsDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromJsPkg.helperPath).toBe(jsHelper);
+    expect(fromJsPkg.helperExists).toBe(true);
+    expect(fromJsPkg.helperDllPath).toBe(jsDll);
+    expect(fromJsPkg.helperDllExists).toBe(true);
+
+    const programsHelper =
+      'C:\\Users\\hui\\AppData\\Local\\Programs\\doubao\\doubao_mcp_helper.exe';
+    const programsDll = 'C:\\Users\\hui\\AppData\\Local\\Programs\\doubao\\mcp_helper.dll';
+    const fromPrograms = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      env: { LocalAppData: 'C:\\Users\\hui\\AppData\\Local' },
+      exists: (target) =>
+        target === shimPath ||
+        target === jsEntry ||
+        target === programsHelper ||
+        target === programsDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromPrograms.helperPath).toBe(programsHelper);
+    expect(fromPrograms.helperExists).toBe(true);
+    expect(fromPrograms.helperDllPath).toBe(programsDll);
+    expect(fromPrograms.helperDllExists).toBe(true);
+
+    const winPkgHelper =
+      'C:\\Users\\hui\\.local\\node_modules\\@bytedance\\doubao-cli-win32-x64\\bin\\doubao_mcp_helper.exe';
+    const winPkgDll =
+      'C:\\Users\\hui\\.local\\node_modules\\@bytedance\\doubao-cli-win32-x64\\bin\\mcp_helper.dll';
+    const fromWinPkg = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      env: { LocalAppData: 'C:\\Users\\hui\\AppData\\Local' },
+      exists: (target) =>
+        target === shimPath ||
+        target === jsEntry ||
+        target === winPkgHelper ||
+        target === winPkgDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromWinPkg.helperPath).toBe(winPkgHelper);
+    expect(fromWinPkg.helperExists).toBe(true);
+    expect(fromWinPkg.helperDllPath).toBe(winPkgDll);
+    expect(fromWinPkg.helperDllExists).toBe(true);
+
+    const localBinHelper = 'C:\\Users\\hui\\AppData\\Local\\doubao_cli\\bin\\doubao_mcp_helper.exe';
+    const localBinDll = 'C:\\Users\\hui\\AppData\\Local\\doubao_cli\\bin\\mcp_helper.dll';
+    const fromLocalBin = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      env: { LocalAppData: 'C:\\Users\\hui\\AppData\\Local' },
+      exists: (target) =>
+        target === shimPath ||
+        target === jsEntry ||
+        target === localBinHelper ||
+        target === localBinDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromLocalBin.helperPath).toBe(localBinHelper);
+    expect(fromLocalBin.helperExists).toBe(true);
+    expect(fromLocalBin.helperDllPath).toBe(localBinDll);
+    expect(fromLocalBin.helperDllExists).toBe(true);
+  });
+
+  test('preserves process env LOCALAPPDATA when session env overlay omits it during fallback', async () => {
+    const f = createFakeDoubaoAgent({ failNewWithMcp: true });
+    const prevLocalAppData = process.env.LOCALAPPDATA;
+    process.env.LOCALAPPDATA = f.dir;
+    try {
+      const records: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+      const runtime = new AcpSessionRuntime({
+        agents: [{ id: 'doubao', name: 'Doubao', command: process.execPath, args: [f.scriptPath] }],
+      });
+      const session = await runtime.openSession({
+        agentId: 'doubao',
+        cwd: f.dir,
+        env: { CAIRN_OVERLAY_ONLY: '1' },
+        mcpServers: [
+          {
+            name: 'cairn-host',
+            command: process.execPath,
+            args: ['mcp-bridge', '--socket', '/tmp/s.sock'],
+          },
+        ],
+        events: {
+          onRecord: (part) =>
+            records.push(part as { kind: string; payload: Record<string, unknown> }),
+        },
+      });
+      const fb = records.find((r) => r.kind === 'lifecycle' && r.payload.event === 'mcp_fallback');
+      expect(fb?.payload.reason).toBe('HELPER_UNAVAILABLE');
+      expect(String(fb?.payload.diagnostics)).toContain('MCP_HELPER');
+      await session.dispose();
+    } finally {
+      if (prevLocalAppData === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = prevLocalAppData;
+    }
+  });
 });

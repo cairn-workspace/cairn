@@ -47,6 +47,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
+  'apps/server/src/services/machines/account-model-ineligibility.ts:ineligibleUntilByKey':
+    'TTL-bounded model ineligibility cache keyed on unique machineId+vendor+accountId+model; cleared via clearAccountModelIneligibility()',
   'apps/server/src/services/machines/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
   'apps/server/src/services/integrations/mcp-icons.ts:ICON_TYPES': 'constant lookup table',
   'apps/server/src/services/integrations/mcp-package.ts:SCRIPT_RUNNERS': 'constant lookup table',

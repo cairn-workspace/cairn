@@ -56,3 +56,7 @@ Unbounded tool outputs silently degrade coding-agent reasoning and burn context 
 
 - [06. Models, Accounts, Quota & Routing](./06-models-accounts-and-routing.md)
 - [07. Storage, Memory, AutoDream & Skills](./07-storage-memory-and-skills.md)
+
+## Per-Session MCP Support Invariant
+
+Every Cairn-managed harness in `OAR_HARNESS_CATALOG` must support per-session MCP server attachment (`mcpServers`). Harnesses that refuse `mcpServers` are excluded from Cairn rather than maintained under a separate non-MCP tier. Rolling-upgrade guards filter retired runtime entries out of `machine.capabilities` (`runtimes`/`harnesses`), daemon `ProviderCatalogCache`, and historical session control routes.

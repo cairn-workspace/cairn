@@ -1,8 +1,6 @@
-import { type TurnOrigin, WAKE_PROMPT_PREFIX, WAKE_PROVENANCE_LINE_RE } from '@cairn/shared';
-import type { Db } from '../../db/client.js';
+import { WAKE_PROMPT_PREFIX, WAKE_PROVENANCE_LINE_RE } from '@cairn/shared';
 
 export { WAKE_PROMPT_PREFIX };
-export const CHIEF_ABANDONED_STEP_MS = 120_000;
 export const HAND_BACK_PROVENANCE_PREFIX = 'handback:';
 
 export function turnProvenance(prompt: string | null): string | null {
@@ -15,13 +13,4 @@ export function handBackProvenance(todoId: string): string {
 
 export function isHandBackPrompt(prompt: string | null): boolean {
   return turnProvenance(prompt)?.startsWith(HAND_BACK_PROVENANCE_PREFIX) === true;
-}
-
-export function turnOriginOf(row: { turnOrigin: TurnOrigin | null | undefined }): TurnOrigin {
-  return row.turnOrigin === 'typed' ? 'typed' : 'woken';
-}
-
-export function turnOriginOfStep(_db: Pick<Db, 'select'>, _stepId: string | undefined): TurnOrigin {
-  // The step table is retired; no record is left to say whether the turn was typed or woken.
-  return 'woken';
 }

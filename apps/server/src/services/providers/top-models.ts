@@ -1,5 +1,4 @@
 import {
-  AGENT_FAVORITE_LIST_CORRUPT,
   devinSweVariant,
   devinWireModelAtEffort,
   modelSourceVendor,
@@ -140,26 +139,6 @@ function favoriteModelOf(
     (model) =>
       model.provider === ref.provider &&
       canonicalModelId(model.provider, model.modelId) === targetId,
-  );
-}
-
-export function isTopModelMember(
-  db: FavoriteStore,
-  teamId: string,
-  modelRef: string | undefined,
-): boolean {
-  if (!modelRef) return false;
-  const trimmed = modelRef.trim();
-  if (!trimmed) return false;
-  const models = readTopModels(db, teamId).models ?? [];
-  const slash = trimmed.indexOf('/');
-  if (slash > 0) {
-    const provider = trimmed.slice(0, slash);
-    const modelId = trimmed.slice(slash + 1);
-    return favoriteModelOf(models, { provider, modelId }) !== undefined;
-  }
-  return models.some(
-    (m) => canonicalModelId(m.provider, m.modelId) === canonicalModelId(m.provider, trimmed),
   );
 }
 

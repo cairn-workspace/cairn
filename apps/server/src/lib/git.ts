@@ -4,7 +4,6 @@ export {
   type GitRunResult,
   type GitTreeChange,
   isSafeRepoPath,
-  looksBinary,
   lsFilesRecursive,
   runGit,
   swapBranchRef,

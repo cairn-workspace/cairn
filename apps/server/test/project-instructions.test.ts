@@ -2,10 +2,7 @@ import { BRIEF_MARKER_END, PROJECT_INSTRUCTIONS_MAX, PROJECT_MEMORY_HEADING } fr
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { agentMemory, project } from '../src/db/schema.js';
-import {
-  projectTurnContext,
-  projectTurnContextTraced,
-} from '../src/services/projects/project-instructions.js';
+import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const RULES = 'Repository content is English. Never force push.';
@@ -62,14 +59,14 @@ describe('instructions cannot break the worker brief (D74 P1)', () => {
   });
 });
 
-describe('projectTurnContext and projectTurnContextTraced', () => {
+describe('projectTurnContextTraced', () => {
   test('returns null for null projectId, unknown projectId, or empty instructions without agentId', async () => {
     const id = await createProject('empty-proj');
     const teamId =
       s.db.select({ teamId: project.teamId }).from(project).where(eq(project.id, id)).get()
         ?.teamId ?? '';
     expect(
-      projectTurnContext(s.db, {
+      projectTurnContextTraced(s.db, {
         teamId,
         agentId: 'agent-1',
         projectId: null,
@@ -166,13 +163,5 @@ describe('projectTurnContext and projectTurnContextTraced', () => {
     });
     expect(withoutThread?.memoryIds).not.toContain('mem-proj-pad');
     expect(withoutThread?.memoryIds).toHaveLength(1);
-    expect(
-      projectTurnContext(s.db, {
-        teamId,
-        agentId: 'agent-1',
-        projectId: id,
-        threadId: 'thr-1',
-      }),
-    ).toBe(withThread?.text);
   });
 });

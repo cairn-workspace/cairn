@@ -1,7 +1,7 @@
 import { cleanup, computed, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { holdTraceScroll } from "../lib/trace-scroll-hold";
-import { Button, Collapsible, TextView } from "nsh/base";
+import { Button, Collapsible } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, longStepDuration, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { stepImagePath, stepMark, type TraceItem, type WorkStep } from "../lib/work-trace";
@@ -12,12 +12,12 @@ import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
-import { READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
+import { READING } from "../ui/surface-tokens";
 import { MEASURE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 import { isRememberedStep } from "../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
-import { codeBlockActions } from "../ui/reply-markdown-styles";
+import { MarkdownBody } from "../ui/markdown";
 import { StepExpandCard } from "./StepExpandCard";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
@@ -103,12 +103,11 @@ function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean) => void 
       content={
         <View testID="work-thought-text" class="flex-row min-w-0">
           <View class="ml-2 w-0.5 shrink-0 rounded-[1px] bg-foreground/[0.08]" />
-          <TextView
+          <MarkdownBody
+            compact
             markdown={words()}
-            selectable
             options={{ streaming: s().underway === true }}
-            codeBlockActions={codeBlockActions()}
-            class={`ml-4 mr-4 min-w-0 flex-1 text-[13px] text-muted-foreground leading-[20px] ${TEXT_SELECTION_CLASS}`}
+            class="ml-4 mr-4 min-w-0 flex-1 text-[13px] text-muted-foreground leading-[20px]"
           />
         </View>
       }

@@ -13,10 +13,7 @@ import {
   routeOarLifecycleOutcome,
   settleOarApproval,
 } from '../src/services/oar/oar-control-plane-hooks.js';
-import {
-  projectTurnContext,
-  projectTurnContextTraced,
-} from '../src/services/projects/project-instructions.js';
+import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
 import { bootServer } from './helpers.js';
 
@@ -190,7 +187,6 @@ describe('OAR append-only project instructions', () => {
     const built = buildOarAppendSystemPrompt(s.db, scope);
     expect(built.replaced).toBe(false);
     expect(built.appendSystemPrompt).toBe(traced?.text);
-    expect(built.appendSystemPrompt).toBe(projectTurnContext(s.db, scope));
     expect(built.appendSystemPrompt).toContain('Always run the focused test before committing.');
 
     const appended = buildOarAppendSystemPrompt(s.db, {

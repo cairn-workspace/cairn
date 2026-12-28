@@ -145,6 +145,7 @@ function runnerAccountEligibility(
   explicitAccountId?: string,
   model?: string,
   now: number = nowMs(),
+  inFlightByAccountId?: ReadonlyMap<string, number> | undefined,
 ): RunnerAccountEligibility {
   if (runtime === undefined) return { kind: 'eligible' };
   const vendor = accountVendorOfHarnessRuntime(runtime);
@@ -168,6 +169,7 @@ function runnerAccountEligibility(
           scope: { vendor, model },
           role: 'worker',
           machineId: runner.id,
+          inFlightByAccountId,
         })?.id
       : undefined) ??
     vendorState.activeAccountId;
@@ -279,17 +281,40 @@ export function runnerDispatchAccountEligibility(
 }
 
 export function workerAccountOnRunner(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId'> &
+    Partial<Pick<OarWorkerDispatchDeps, 'store'>>,
   runner: FullMachineRow,
   runtime: HarnessRuntime,
   model: string | undefined,
 ): string | undefined {
+  const inFlightByAccountId = new Map<string, number>();
+  if (deps.store !== undefined) {
+    const activeRows = deps.db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.teamId, deps.teamId),
+          eq(session.machineId, runner.id),
+          eq(session.kind, 'worker'),
+          eq(session.runtime, runtime),
+          inArray(session.status, ['opening', 'active']),
+        ),
+      )
+      .all();
+    for (const activeRow of activeRows) {
+      const acctId = deps.store.readSessionMetadata(activeRow.id)?.accountId?.trim();
+      if (acctId) inFlightByAccountId.set(acctId, (inFlightByAccountId.get(acctId) ?? 0) + 1);
+    }
+  }
   const account = runnerAccountEligibility(
     runner,
     runtime,
     isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
     undefined,
     model,
+    nowMs(),
+    inFlightByAccountId,
   );
   if (account.kind === 'eligible' && account.accountId !== undefined) return account.accountId;
   const vendor = accountVendorOfHarnessRuntime(runtime);

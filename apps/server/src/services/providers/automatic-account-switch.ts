@@ -9,6 +9,10 @@ import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import {
+  isModelConfirmationMismatchError,
+  markAccountModelIneligible,
+} from '../machines/account-model-ineligibility.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import {
   isRunnerVendorAccountSwitchDestination,
@@ -79,6 +83,7 @@ interface PendingAutomaticAccountSwitch {
   readonly baselineSettingDisableSeq: number;
   readonly resetsAt: number | null;
   readonly errorPayload: Record<string, unknown>;
+  readonly failoverKind?: 'quota' | 'model_mismatch' | undefined;
 }
 
 const pendingAutomaticSwitches = new Map<string, PendingAutomaticAccountSwitch>();
@@ -92,10 +97,14 @@ function hasOtherAccountFor(
   caps: ReturnType<typeof parseStoredCapabilities>,
   vendor: AccountVendor,
   fromAccountId: string,
+  machineId: string,
 ): boolean {
   const scope = { vendor, model: store.readSessionMetadata(sessionId)?.model };
   return (
-    resolveNextRunnerVendorAccount(caps?.accounts?.[vendor], fromAccountId, nowMs(), scope) !== null
+    resolveNextRunnerVendorAccount(caps?.accounts?.[vendor], fromAccountId, nowMs(), scope, {
+      machineId,
+      role: 'worker',
+    }) !== null
   );
 }
 
@@ -142,7 +151,9 @@ export function noteConfirmedQuotaLimitOnAppend(
     .get();
   const caps = parseStoredCapabilities(machineRow?.capabilities);
   const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
-  if (!hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId)) {
+  if (
+    !hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId, input.row.machineId)
+  ) {
     return { handledByAutomaticSwitch: false };
   }
   pendingAutomaticSwitches.set(key, {
@@ -162,6 +173,79 @@ export function noteConfirmedQuotaLimitOnAppend(
     errorPayload: input.payload,
   });
 
+  publishTeamAccountSwitchEvent(ctx, {
+    teamId: input.row.teamId,
+    machineId: input.row.machineId,
+    vendor,
+    fromAccountId,
+    state: 'switching',
+    automatic: true,
+    sessionIds: [input.row.id],
+  });
+  return { handledByAutomaticSwitch: true };
+}
+
+export function noteModelMismatchOnAppend(
+  ctx: AppContext,
+  input: {
+    row: SessionRow;
+    runEpoch: number;
+    store: OarStreamStore;
+    payload: Record<string, unknown>;
+  },
+): { handledByAutomaticSwitch: boolean } {
+  if (input.row.kind !== 'worker' || input.row.machineId === null) {
+    return { handledByAutomaticSwitch: false };
+  }
+  const vendor = accountVendorOfHarnessRuntime(input.row.runtime);
+  if (vendor === null || !isModelConfirmationMismatchError(input.payload)) {
+    return { handledByAutomaticSwitch: false };
+  }
+  const machineRow = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.id, input.row.machineId), eq(machine.teamId, input.row.teamId)))
+    .get();
+  const caps = parseStoredCapabilities(machineRow?.capabilities);
+  const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
+  const model = input.store.readSessionMetadata(input.row.id)?.model;
+  if (fromAccountId) {
+    markAccountModelIneligible({
+      machineId: input.row.machineId,
+      vendor,
+      accountId: fromAccountId,
+      model,
+    });
+  }
+  if (!isTeamAutomaticAccountSwitchingEnabled(ctx, input.row.teamId)) {
+    return { handledByAutomaticSwitch: false };
+  }
+  const key = pendingSwitchKey(input.row.id, input.runEpoch);
+  if (pendingAutomaticSwitches.has(key)) {
+    return { handledByAutomaticSwitch: true };
+  }
+  if (
+    !hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId, input.row.machineId)
+  ) {
+    return { handledByAutomaticSwitch: false };
+  }
+  pendingAutomaticSwitches.set(key, {
+    sessionId: input.row.id,
+    runEpoch: input.runEpoch,
+    teamId: input.row.teamId,
+    machineId: input.row.machineId,
+    vendor,
+    fromAccountId,
+    baselineManualSelectionSeq: currentManualSelectionSeq(
+      input.row.teamId,
+      input.row.machineId,
+      vendor,
+    ),
+    baselineSettingDisableSeq: currentSettingDisableSeq(input.row.teamId),
+    resetsAt: null,
+    errorPayload: input.payload,
+    failoverKind: 'model_mismatch',
+  });
   publishTeamAccountSwitchEvent(ctx, {
     teamId: input.row.teamId,
     machineId: input.row.machineId,
@@ -224,7 +308,17 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       .get();
     const caps = parseStoredCapabilities(machineRow?.capabilities);
     const fromAccountId = resolveSessionFromAccountId(input.store, input.row.id, caps, vendor);
-    if (!hasOtherAccountFor(input.store, input.row.id, caps, vendor, fromAccountId)) return null;
+    if (
+      !hasOtherAccountFor(
+        input.store,
+        input.row.id,
+        caps,
+        vendor,
+        fromAccountId,
+        input.row.machineId,
+      )
+    )
+      return null;
     pending = {
       sessionId: input.row.id,
       runEpoch: input.runEpoch,
@@ -349,14 +443,17 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const now = nowMs();
   const turnKey = currentRow.id;
   const turnAttempt = recordTurnAccountFailure(turnKey, fromAccountId);
-  const breaker = recordVendorRateLimitFailure({
-    teamId,
-    vendor,
-    model: quotaScope.model,
-    accountId: fromAccountId,
-    errorPayload: pending.errorPayload,
-    now,
-  });
+  const isModelMismatch = pending.failoverKind === 'model_mismatch';
+  const breaker = isModelMismatch
+    ? { tripped: false, openUntil: null }
+    : recordVendorRateLimitFailure({
+        teamId,
+        vendor,
+        model: quotaScope.model,
+        accountId: fromAccountId,
+        errorPayload: pending.errorPayload,
+        now,
+      });
   if (turnAttempt.capReached || breaker.tripped) {
     return abortOrBlock('blocked', 'no-account');
   }
@@ -403,18 +500,21 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const nextAccount = validated.account;
   recordTurnAccountSwitchCommit(turnKey, nextAccount.id);
 
-  retireRunnerAccountOnQuota(ctx, {
-    machineRow,
-    caps,
-    vendor,
-    fromAccountId,
-    nextAccount,
-    model: quotaScope.model,
-    resetsAt: pending.resetsAt,
-    now,
-  });
+  if (!isModelMismatch) {
+    retireRunnerAccountOnQuota(ctx, {
+      machineRow,
+      caps,
+      vendor,
+      fromAccountId,
+      nextAccount,
+      model: quotaScope.model,
+      resetsAt: pending.resetsAt,
+      now,
+    });
+  }
 
   // 6. Restart and resume the rate-limited session (plus any idle/parked sibling sessions on fromAccountId).
+  let primarySummary: string | undefined;
   const restartSessionOnNewAccount = async (
     targetRow: SessionRow,
     settledEpoch: number,
@@ -431,6 +531,8 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       { sessionId: targetRow.id },
     );
     const continuationPrompt = handoff.brief;
+    if (targetRow.id === currentRow.id && primarySummary === undefined)
+      primarySummary = handoff.brief;
     const nextEpoch = settledEpoch + 1;
 
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
@@ -607,6 +709,15 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       fromAccountId,
       machineRow,
       nextAccount,
+      ...(primarySummary !== undefined ? { summary: primarySummary } : {}),
+      ...(quotaScope.model !== undefined ? { limitedModel: quotaScope.model } : {}),
+      ...(typeof pending.errorPayload.reason === 'string' &&
+      pending.errorPayload.reason.trim() !== ''
+        ? { limitReason: pending.errorPayload.reason.trim().slice(0, 300) }
+        : typeof pending.errorPayload.message === 'string' &&
+            pending.errorPayload.message.trim() !== ''
+          ? { limitReason: pending.errorPayload.message.trim().slice(0, 300) }
+          : {}),
     });
   } catch (err) {
     ctx.logger?.warn({ err, machineId: machineRow.id }, 'failed to write account_switched notice');

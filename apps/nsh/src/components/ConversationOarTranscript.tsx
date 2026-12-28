@@ -38,7 +38,8 @@ import { OfflineOutboxList } from "./OfflineOutboxList";
 import { TaskAppCards } from "./TaskApp";
 import { TaskLimitNotice } from "./TaskLimitNotice";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
-import { TaskPages } from "./TaskPages";
+import { anchorTaskArtifacts } from "../lib/task-artifact-anchors";
+import { PageCard } from "./MessageAttachments";
 import { TraceReconnecting, traceText } from "./WorkTrace";
 
 interface ConversationOarTranscriptProps {
@@ -56,6 +57,7 @@ interface ConversationOarTranscriptProps {
 }
 
 export function ConversationOarTranscript(props: ConversationOarTranscriptProps) {
+  const anchoredArtifacts = computed(() => anchorTaskArtifacts(props.groupedOar(), artifacts(), props.taskReplies()));
   return (
     <>
     <If when={props.isOarView()}>
@@ -123,6 +125,13 @@ export function ConversationOarTranscript(props: ConversationOarTranscriptProps)
                     coordinatorOrigin={props.taskOrigin()}
                   />
                   <TaskFirstRequestMeta show={() => group().isFirstUser} branch={props.checkoutBranch} />
+                  <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
+                    <View class="w-full gap-2 pr-6">
+                      <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
+                        {(page) => <PageCard part={page()} drawn />}
+                      </Each>
+                    </View>
+                  </If>
                 </View>
               );
             }}
@@ -138,7 +147,13 @@ export function ConversationOarTranscript(props: ConversationOarTranscriptProps)
           <If when={oarReconnecting()}>
             <TraceReconnecting />
           </If>
-          <TaskPages items={artifacts()} replies={props.taskReplies} />
+          <If when={anchoredArtifacts().unanchored.length > 0}>
+            <View class="w-full gap-2 pr-6">
+              <Each of={anchoredArtifacts().unanchored} key={(page) => page.key}>
+                {(page) => <PageCard part={page()} drawn />}
+              </Each>
+            </View>
+          </If>
           <If when={currentTodo()?.app && !helperView()}>
             <TaskAppCards todoIds={[currentTodo()!.id]} />
           </If>

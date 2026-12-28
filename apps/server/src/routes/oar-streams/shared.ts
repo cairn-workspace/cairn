@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   CLIENT_ERROR_CODES,
+  isHarnessRuntime,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
   machineOarWorkerControlEventSchema,
-  type StreamRecord,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -99,6 +99,9 @@ export async function dispatchOarWorkerControlWithResult(
   if (!machineId || !ctx.machineHub.isConnected(machineId)) {
     throw new HttpError(409, 'OAR runner is offline');
   }
+  if (typeof row.runtime === 'string' && !isHarnessRuntime(row.runtime)) {
+    throw new HttpError(409, `Session runtime "${row.runtime}" is no longer supported`);
+  }
   const requestId = `ctrl-${randomUUID()}`;
   const event = machineOarWorkerControlEventSchema.parse({
     type: 'oar.worker.control',
@@ -121,27 +124,6 @@ export async function dispatchOarWorkerControlWithResult(
       reject(new HttpError(409, 'OAR runner is offline'));
     }
   });
-}
-
-export interface CoordinatorStreamRecordsOptions {
-  sessionId: string;
-  runEpoch?: number;
-  firstOarSeq?: number;
-  firstGlobalSeq?: number;
-}
-
-export function projectCoordinatorEntriesToStreamRecords(
-  entries: readonly StreamRecord[],
-  options: CoordinatorStreamRecordsOptions,
-): StreamRecord[] {
-  const runEpoch = options.runEpoch ?? 1;
-  const firstGlobalSeq = options.firstGlobalSeq ?? 1;
-  return entries.map((record, index) => ({
-    ...record,
-    sessionId: options.sessionId,
-    runEpoch,
-    globalSeq: firstGlobalSeq + index,
-  }));
 }
 
 export function sessionRow(ctx: AppContext, sessionId: string) {

@@ -163,7 +163,9 @@ export interface CairnTodo {
   v?: number;
   output?: unknown;
   lastRunAt?: string | number | null;
+  phaseAt?: string | number | null;
   seqNum?: number | null;
+  orderIndex?: number | null;
   sourceTodo?: string | null;
   sourceKind?: string | null;
   sourceRef?: string | null;
@@ -455,6 +457,7 @@ export interface CairnArtifact {
   fileName: string;
   attachmentId: string;
   seq: number;
+  createdAt?: number;
 }
 
 export type OarStreamRecordKind = StreamRecordKind;
@@ -642,6 +645,7 @@ export interface CairnSchedule {
   lastRunStatus: string | null;
   lastRunError?: string | null;
   pausedReason: string | null;
+  createdAt?: number | null;
   todo: { title: string; projectName: string } | null;
   thread: { title: string; projectName: string } | null;
   webhookUrl?: string | null;

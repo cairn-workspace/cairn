@@ -1,12 +1,19 @@
 import {
   accountVendorOfHarnessRuntime,
   isRecord,
+  parseStoredCapabilities,
   quotaGroupOfModel,
   type StreamRecord,
 } from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
-import type { session } from '../../db/schema.js';
+import { machine, type session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import {
+  isModelConfirmationMismatchError,
+  markAccountModelIneligible,
+} from '../../services/machines/account-model-ineligibility.js';
+import { resolveNextRunnerVendorAccount } from '../../services/machines/runner-account-eligibility.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
 import { noteModelFailure } from '../../services/providers/model-liveness.js';
 import type { ProviderFailureEvidence } from '../../services/providers/provider-state-machine.js';
@@ -132,6 +139,35 @@ export function recordWorkerFailure(
     const vendor = accountVendorOfHarnessRuntime(row.runtime);
     const quotaGroup = vendor !== null ? quotaGroupOfModel(vendor, meta?.model) : null;
     const accountId = meta?.accountId?.trim() || undefined;
+    if (
+      isModelConfirmationMismatchError(evidence) &&
+      row.machineId !== null &&
+      vendor !== null &&
+      accountId !== undefined
+    ) {
+      const now = nowMs();
+      markAccountModelIneligible({
+        machineId: row.machineId,
+        vendor,
+        accountId,
+        model: meta?.model,
+        now,
+      });
+      const machineRow = ctx.db
+        .select({ capabilities: machine.capabilities })
+        .from(machine)
+        .where(and(eq(machine.id, row.machineId), eq(machine.teamId, row.teamId)))
+        .get();
+      const vendorAccounts = parseStoredCapabilities(machineRow?.capabilities)?.accounts?.[vendor];
+      const fallback = resolveNextRunnerVendorAccount(
+        vendorAccounts,
+        accountId,
+        now,
+        { vendor, model: meta?.model },
+        { machineId: row.machineId, role: 'worker' },
+      );
+      if (fallback !== null) return;
+    }
     const enriched = {
       ...evidence,
       ...(row.machineId !== null ? { machineId: row.machineId } : {}),

@@ -11,18 +11,6 @@ import { injectMemoryDocuments } from '../memory/memory.js';
 import { repositoriesOfProjectRow } from './git.js';
 import { listedProjects } from './project-scope.js';
 
-export function projectTurnContext(
-  db: Db,
-  scope: {
-    teamId: string;
-    agentId: string | null;
-    projectId: string | null;
-    threadId?: string;
-  },
-): string | null {
-  return projectTurnContextTraced(db, scope)?.text ?? null;
-}
-
 export function projectTurnContextTraced(
   db: Db,
   scope: {

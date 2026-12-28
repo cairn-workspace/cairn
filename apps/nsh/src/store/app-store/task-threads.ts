@@ -553,7 +553,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
         } catch (err) {
           patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
           if (isOfflineRetryableError(err)) {
-            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival });
+            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival, error: errorText(err) });
             return true;
           }
           throw err;
@@ -573,7 +573,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
           pendingInputs: prev.pendingInputs.filter((p) => p.id !== cid),
         }));
         if (isOfflineRetryableError(err)) {
-          enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival });
+          enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival, error: errorText(err) });
           return true;
         }
         throw err;
@@ -585,7 +585,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
       await sendTodoMessage(host, todoId, content, fallbackCid);
     } catch (err) {
       if (isOfflineRetryableError(err)) {
-        enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId, oarSessionId: null }, content, arrival });
+        enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId, oarSessionId: null }, content, arrival, error: errorText(err) });
         return true;
       }
       throw err;

@@ -57,8 +57,6 @@ const STEERED_HOLD = 'steer';
 const STEER_SENT_HOLD = 'steer_sent';
 export const STEER_HOLDS = [STEERED_HOLD, STEER_SENT_HOLD, STEER_WITHDRAW_HOLD];
 
-export { CHIEF_ABANDONED_STEP_MS } from '../oar/turn-provenance.js';
-
 export const CHIEF_TURN_MAX_MS = 30 * 60_000;
 export const CHIEF_TURN_STOP_GRACE_MS = 120_000;
 

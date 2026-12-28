@@ -28,13 +28,6 @@ export function isGitFailure(message: string): boolean {
   return GIT_FAILURE_PREFIX_RE.test(message.trim());
 }
 
-export function effectiveModel(
-  agentRow: Pick<AgentRow, 'provider' | 'modelId'>,
-  stepRow: Pick<StepRow, 'fallback'>,
-): { provider: string | null; modelId: string | null } {
-  return stepRow.fallback?.model ?? { provider: agentRow.provider, modelId: agentRow.modelId };
-}
-
 export function ranModel(
   agentRow: Pick<AgentRow, 'provider' | 'modelId'> | null | undefined,
   stepRow: Pick<StepRow, 'ranModel' | 'fallback'>,

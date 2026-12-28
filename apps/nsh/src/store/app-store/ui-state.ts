@@ -12,7 +12,7 @@ import { checkUpdateWithFallback, createAppUpdateController, DEFAULT_RELAUNCH_WA
 import nshConfig from "../../../nsh.json";
 import { detachThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
-import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedCoordinator, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 export type PhoneRootTab = "chat" | "tasks" | "tabs";
@@ -127,6 +127,11 @@ export function togglePhoneDrawer() {
 export function toggleProjectFold(projectId: string) {
   animateLayout("fold");
   foldedProjects.update((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
+}
+
+export function toggleCoordinatorFold() {
+  animateLayout("fold");
+  foldedCoordinator.update((prev) => !prev);
 }
 
 export function toggleGroupFold(groupName: string) {

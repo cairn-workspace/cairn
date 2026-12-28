@@ -6,7 +6,7 @@ import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { readFile, readFiles } from '../src/services/projects/git-read-ops.js';
+import { readFiles } from '../src/services/projects/git-read-ops.js';
 import { bootServer, postProject } from './helpers.js';
 
 const tempDirs: string[] = [];
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe('git-read-ops', () => {
-  test('readFiles and readFile support plain local folders and limit truncation', async () => {
+  test('readFiles supports plain local folders and limit truncation', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-git-plain-'));
     tempDirs.push(dir);
     writeFileSync(join(dir, 'a.txt'), 'alpha\n', 'utf8');
@@ -39,15 +39,12 @@ describe('git-read-ops', () => {
       const limited = await readFiles(srv.ctx, projectId, undefined, '1');
       expect(limited.files).toHaveLength(1);
       expect(limited.truncated).toBe(true);
-
-      const content = await readFile(srv.ctx, projectId, 'a.txt');
-      expect(content.content).toBe('alpha\n');
     } finally {
       srv.dispose();
     }
   });
 
-  test('readFiles and readFile read committed git blobs and enforce maxBytes and 404', async () => {
+  test('readFiles reads committed git blobs and enforces limit', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-git-repo-'));
     tempDirs.push(dir);
     execFileSync('git', ['init', '-b', 'main'], { cwd: dir });
@@ -69,28 +66,12 @@ describe('git-read-ops', () => {
       expect(listed.commit).toMatch(/^[0-9a-f]{40}$/);
       expect(listed.files).toHaveLength(1);
       expect(listed.truncated).toBe(true);
-
-      const okFile = await readFile(srv.ctx, projectId, 'README.md', 'HEAD', { maxBytes: 1024 });
-      expect(okFile.content).toBe('hello world\n');
-      expect(okFile.encoding).toBe('utf-8');
-
-      await expect(
-        readFile(srv.ctx, projectId, 'README.md', 'HEAD', { maxBytes: 4 }),
-      ).rejects.toMatchObject({ status: 413 });
-
-      await expect(
-        readFile(srv.ctx, projectId, 'missing.md', 'HEAD', { maxBytes: 1024 }),
-      ).rejects.toMatchObject({ status: 404 });
-
-      await expect(readFile(srv.ctx, projectId, 'missing.md', 'HEAD')).rejects.toMatchObject({
-        status: 404,
-      });
     } finally {
       srv.dispose();
     }
   });
 
-  test('readFiles and readFile read cached github repositories and return 404 on unknown refs', async () => {
+  test('readFiles reads cached github repositories and returns 404 on unknown refs', async () => {
     const srv = bootServer();
     try {
       const projectId = await postProject(srv.app, 'gh-cache-proj');
@@ -117,13 +98,7 @@ describe('git-read-ops', () => {
       const listed = await readFiles(srv.ctx, projectId, 'HEAD');
       expect(listed.files.map((f) => f.path)).toEqual(['index.ts']);
 
-      const content = await readFile(srv.ctx, projectId, 'index.ts');
-      expect(content.content).toBe('export const ok = 1;\n');
-
       await expect(readFiles(srv.ctx, projectId, 'no-such-ref')).rejects.toMatchObject({
-        status: 404,
-      });
-      await expect(readFile(srv.ctx, projectId, 'index.ts', 'no-such-ref')).rejects.toMatchObject({
         status: 404,
       });
     } finally {

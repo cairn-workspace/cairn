@@ -126,6 +126,10 @@ export class OarStreamStore implements RecordStream {
     };
   }
 
+  subscriberCount(sessionId: string): number {
+    return this.listeners.get(sessionId)?.size ?? 0;
+  }
+
   private publish(sessionId: string, event: StreamServerEvent): void {
     for (const listener of this.listeners.get(sessionId) ?? []) listener(event);
   }

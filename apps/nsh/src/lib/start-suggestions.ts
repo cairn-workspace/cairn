@@ -1,6 +1,7 @@
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { phaseTone } from "./format";
+import { sortTodosByRecencyDesc, todoRecencyMs } from "./recency-order";
 
 export type StartSuggestion = { id: string; icon: string; label: string } & (
   | { open: CairnTodo }
@@ -8,7 +9,6 @@ export type StartSuggestion = { id: string; icon: string; label: string } & (
 );
 
 const LIMIT = 3;
-const lastActive = (todo: CairnTodo) => (todo.lastRunAt ? new Date(todo.lastRunAt).getTime() || 0 : 0);
 const waits = (todo: CairnTodo) => todo.section === "needs_input" || phaseTone(todo.phase) === "waiting";
 const runs = (todo: CairnTodo) => phaseTone(todo.phase) === "running";
 
@@ -17,11 +17,11 @@ export function startSuggestions(input: {
   projectId: string | null;
   hasRepo: boolean;
 }): StartSuggestion[] {
-  const todos = input.todos
-    .filter((todo) => !todo.archivedAt && (input.projectId === null || todo.projectId === input.projectId))
-    .sort((a, b) => lastActive(b) - lastActive(a));
+  const todos = sortTodosByRecencyDesc(
+    input.todos.filter((todo) => !todo.archivedAt && (input.projectId === null || todo.projectId === input.projectId)),
+  );
   const waiting = todos.find(waits);
-  const latest = todos.find((todo) => todo !== waiting && lastActive(todo) > 0);
+  const latest = todos.find((todo) => todo !== waiting && todoRecencyMs(todo) > 0);
   const running = todos.filter(runs).length;
   const all: (StartSuggestion | false | undefined)[] = [
     waiting && { id: "waiting", icon: "help", label: t("start.handleWaiting", { title: waiting.title }), open: waiting },

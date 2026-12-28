@@ -3,7 +3,6 @@ import { inspectRepoInstructionFiles } from '@cairn/oar-runtime';
 import {
   codeRequestAnswerSchema,
   createProjectBodySchema,
-  type FsListResult,
   type FsPickResult,
   type ProjectRepoInstructionFile,
   patchProjectBodySchema,
@@ -20,13 +19,11 @@ import { HttpError, notFound } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { answerProposal } from '../services/actions/action-proposals.js';
 import { executeAction, undoJournalEntry } from '../services/actions/action-registry.js';
-import { PREVIEW_CSP } from '../services/conversations/preview-tokens.js';
 import { answerCodeCard } from '../services/coordinator/code-cards.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { answerProjectCreateCard } from '../services/coordinator/project-create-cards.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
-import { listDir } from '../services/projects/fs-list.js';
 import { pickFolder } from '../services/projects/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from '../services/projects/git.js';
 import {
@@ -37,7 +34,6 @@ import {
 } from '../services/projects/projects.js';
 import { listTeamProjects } from '../services/system/bootstrap.js';
 import { runDataMigrationOnce } from '../services/system/data-migrations.js';
-import { requireProjectDesignVersion } from '../services/tasks/artifact-versions.js';
 import { toBuildRecord } from '../services/tasks/builds.js';
 import { listTodos } from '../services/tasks/todos.js';
 import {
@@ -59,7 +55,6 @@ const projectFilesQuerySchema = z.object({
   ref: z.string().optional(),
   limit: z.string().optional(),
 });
-const fsListQuerySchema = z.object({ dir: z.string().optional() });
 const answerProposalBodySchema = z.object({
   decision: z.enum(['refuse', 'allow-once', 'always']),
 });
@@ -319,10 +314,6 @@ export function createProjectRoutes(ctx: AppContext) {
       const path = await pickFolder(ctx.user.locale ?? 'zh');
       return c.json({ path } satisfies FsPickResult);
     })
-    .get('/api/fs/list', zodQuery(fsListQuerySchema), (c) => {
-      const result = listDir(c.req.valid('query').dir);
-      return c.json(result satisfies FsListResult);
-    })
     .post('/api/projects/:id/archive', (c) => setProjectArchive(c, 'project.archive'))
     .post('/api/projects/:id/unarchive', (c) => setProjectArchive(c, 'project.unarchive'))
     .delete('/api/projects/:id', (c) => {
@@ -347,81 +338,6 @@ export function createProjectRoutes(ctx: AppContext) {
         },
       );
       return c.body(null, 204);
-    })
-    .post('/api/projects/:id/preview-token', async (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      if (!ctx.previewTokens) {
-        throw new HttpError(503, 'Preview token service unavailable');
-      }
-      const raw = (await jsonBody(c).catch(() => null)) as Record<string, unknown> | null;
-      const versionId =
-        typeof raw?.versionId === 'string' && raw.versionId.trim() !== ''
-          ? raw.versionId.trim()
-          : undefined;
-      const ref =
-        typeof raw?.ref === 'string' && raw.ref.trim() !== '' ? raw.ref.trim() : undefined;
-      if (versionId !== undefined) {
-        requireProjectDesignVersion(ctx.db, ctx.team.id, row.id, versionId);
-      }
-      const ttlMs =
-        typeof raw?.ttlMs === 'number' && Number.isFinite(raw.ttlMs) && raw.ttlMs > 0
-          ? Math.min(raw.ttlMs, 15 * 60_000)
-          : undefined;
-      const minted = ctx.previewTokens.issue(
-        {
-          teamId: ctx.team.id,
-          projectId: row.id,
-          ...(versionId !== undefined ? { versionId } : {}),
-          ...(ref !== undefined ? { ref } : {}),
-        },
-        ttlMs !== undefined ? { ttlMs } : undefined,
-      );
-      const basePath =
-        versionId !== undefined
-          ? `/preview/projects/${encodeURIComponent(row.id)}/versions/${encodeURIComponent(versionId)}`
-          : `/preview/projects/${encodeURIComponent(row.id)}`;
-      const previewPath = `${basePath}?token=${encodeURIComponent(minted.token)}`;
-      const origin = requestOrigin(c);
-      return c.json(
-        {
-          token: minted.token,
-          expiresAt: minted.expiresAt,
-          previewPath,
-          previewUrl: origin ? `${origin}${previewPath}` : previewPath,
-          csp: PREVIEW_CSP,
-        },
-        201,
-      );
-    })
-    .get('/api/projects/:id/preview-token', (c) => {
-      const row = requireProject(ctx, c.req.param('id'));
-      if (!ctx.previewTokens) {
-        throw new HttpError(503, 'Preview token service unavailable');
-      }
-      const versionId = c.req.query('versionId')?.trim() || undefined;
-      if (versionId !== undefined) {
-        requireProjectDesignVersion(ctx.db, ctx.team.id, row.id, versionId);
-      }
-      const ref = c.req.query('ref')?.trim() || undefined;
-      const minted = ctx.previewTokens.issue({
-        teamId: ctx.team.id,
-        projectId: row.id,
-        ...(versionId !== undefined ? { versionId } : {}),
-        ...(ref !== undefined ? { ref } : {}),
-      });
-      const basePath =
-        versionId !== undefined
-          ? `/preview/projects/${encodeURIComponent(row.id)}/versions/${encodeURIComponent(versionId)}`
-          : `/preview/projects/${encodeURIComponent(row.id)}`;
-      const previewPath = `${basePath}?token=${encodeURIComponent(minted.token)}`;
-      const origin = requestOrigin(c);
-      return c.json({
-        token: minted.token,
-        expiresAt: minted.expiresAt,
-        previewPath,
-        previewUrl: origin ? `${origin}${previewPath}` : previewPath,
-        csp: PREVIEW_CSP,
-      });
     })
     .post('/api/actions/proposals/:id/answer', zodJson(answerProposalBodySchema), async (c) => {
       const raw = await jsonBody(c).catch(() => null);
