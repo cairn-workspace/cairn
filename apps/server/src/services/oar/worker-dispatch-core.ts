@@ -229,6 +229,22 @@ function dispatchFingerprint(input: {
     .digest('hex');
 }
 
+function activeDispatchDedupFingerprint(input: {
+  teamId: string;
+  parentChiefThreadId: string | null | undefined;
+  projectId: string | null | undefined;
+  runtime: string;
+  model: string | undefined;
+  prompt: string;
+  title?: string | undefined;
+}): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([dispatchFingerprint(input), normalizePromptForDedup(input.title ?? '')]),
+    )
+    .digest('hex');
+}
+
 export function recordDeterministicDispatchFailure(input: {
   db: object;
   teamId: string;
@@ -343,17 +359,22 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         },
       );
       const { runner, rateLimited } = target;
-      const dedupKey = dispatchFingerprint({
+      const fingerprintInput = {
         teamId: deps.teamId,
         parentChiefThreadId: body.parentChiefThreadId ?? null,
         projectId,
         runtime: route.runtime,
         model: route.model,
         prompt: body.prompt,
+      };
+      const breakerKey = dispatchFingerprint(fingerprintInput);
+      const activeDedupKey = activeDispatchDedupFingerprint({
+        ...fingerprintInput,
+        title: body.title,
       });
       const guardStore = dispatchGuardStoreOf(deps.db);
       const currentTime = nowMs();
-      const breaker = guardStore.deterministicFailureBreaker.get(dedupKey);
+      const breaker = guardStore.deterministicFailureBreaker.get(breakerKey);
       if (breaker !== undefined) {
         if (currentTime - breaker.recordedAt <= DETERMINISTIC_CIRCUIT_BREAKER_WINDOW_MS) {
           throw new HttpError(
@@ -361,10 +382,10 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             `Circuit breaker open: identical dispatch already failed with a deterministic validation/parameter error (${breaker.error}). Call list_models to verify valid model IDs or change the task parameters before retrying.`,
           );
         }
-        guardStore.deterministicFailureBreaker.delete(dedupKey);
+        guardStore.deterministicFailureBreaker.delete(breakerKey);
       }
       if (body.clientMessageId === undefined && body.parentChiefThreadId) {
-        const activeEntry = guardStore.activeDispatchIndex.get(dedupKey);
+        const activeEntry = guardStore.activeDispatchIndex.get(activeDedupKey);
         if (activeEntry !== undefined) {
           if (currentTime - activeEntry.recordedAt <= ACTIVE_DISPATCH_DEDUP_WINDOW_MS) {
             const activeRow = sessionRow(deps.db, activeEntry.sessionId);
@@ -372,7 +393,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
               return { row: activeRow, created: false };
             }
           }
-          guardStore.activeDispatchIndex.delete(dedupKey);
+          guardStore.activeDispatchIndex.delete(activeDedupKey);
         }
       }
       if (modelFallback !== undefined) {
@@ -462,7 +483,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       );
       if (!delivery.dispatched) return { row: delivery.row, created: true };
       if (body.parentChiefThreadId) {
-        guardStore.activeDispatchIndex.set(dedupKey, {
+        guardStore.activeDispatchIndex.set(activeDedupKey, {
           teamId: deps.teamId,
           sessionId: row.id,
           recordedAt: nowMs(),
@@ -489,6 +510,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     workerSessionId: row.id,
     machineId: row.machineId,
     status: row.status,
+    deduplicated: !dispatch.created,
     ...(dispatchedFallback !== undefined ? { modelFallback: dispatchedFallback } : {}),
     session: {
       ...row,

@@ -223,4 +223,71 @@ describe('oar-coordinator-mcp-dispatch', () => {
       srv.dispose();
     }
   });
+
+  test('dispatch_task does not silently swallow a distinct title in the same chief thread and reports true dedup explicitly', async () => {
+    const srv = bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const machineId = insertMachine(srv, { name: 'dispatch-dedup-runner', kind: 'local' });
+      const releaseMachine = srv.machineHub.subscribeMachine(srv.team.id, machineId, () => {});
+      try {
+        const deps = {
+          db: srv.db,
+          store: oarStreamStoreOf(srv.ctx),
+          machineHub: srv.machineHub,
+          secretBox: srv.secretBox,
+          hub: srv.hub,
+          user: srv.user,
+          teamId: srv.team.id,
+          sessionId: 'coord-session-dedup-check',
+          threadId: 'chief-dedup-regression-thread',
+          attachmentsDir: srv.attachmentsDir,
+        };
+        const runtime = createCoordinatorDispatchRuntime(deps);
+        const ownerPrompt = '把登录 500 和退款幂等键都修一下';
+
+        const first = (await handleDispatchTask(deps, runtime, {
+          prompt: ownerPrompt,
+          title: '修复登录 500',
+          projectId,
+          machineId,
+        })) as Record<string, unknown>;
+
+        const second = (await handleDispatchTask(deps, runtime, {
+          prompt: ownerPrompt,
+          title: '补退款幂等键 idempotencyKey',
+          projectId,
+          machineId,
+        })) as Record<string, unknown>;
+
+        expect(second.workerSessionId).not.toBe(first.workerSessionId);
+        expect(second.todoId).not.toBe(first.todoId);
+        expect(second.deduplicated).toBe(false);
+        const secondRow = srv.db
+          .select()
+          .from(todo)
+          .where(eq(todo.id, String(second.todoId)))
+          .get();
+        expect(secondRow?.title).toBe('补退款幂等键 idempotencyKey');
+
+        const trueDup = (await handleDispatchTask(deps, runtime, {
+          prompt: ownerPrompt,
+          title: '修复登录 500',
+          projectId,
+          machineId,
+        })) as Record<string, unknown>;
+
+        expect(trueDup.workerSessionId).toBe(first.workerSessionId);
+        expect(trueDup.todoId).toBe(first.todoId);
+        expect(trueDup.deduplicated).toBe(true);
+        expect(String(trueDup.summary)).toMatch(/existing|already|reused|in-flight/i);
+        expect(String(trueDup.note)).toMatch(/steer_task/);
+        expect(String(trueDup.note)).toMatch(/title|clientMessageId/);
+      } finally {
+        releaseMachine();
+      }
+    } finally {
+      srv.dispose();
+    }
+  });
 });
