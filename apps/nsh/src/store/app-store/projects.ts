@@ -1,5 +1,6 @@
 import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
+import { sortTodosByRecencyDesc, sortTodosForQueue } from "../../lib/recency-order";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
 import {
@@ -55,7 +56,13 @@ export function tasksBySection(): {
     list.push(t);
     buckets.set(sec, list);
   }
-  return defs.map((d) => ({ ...d, items: buckets.get(d.id) ?? [] })).filter((g) => g.items.length > 0);
+  return defs
+    .map((d) => {
+      const raw = buckets.get(d.id) ?? [];
+      const items = d.id === "up_next" ? sortTodosForQueue(raw) : sortTodosByRecencyDesc(raw);
+      return { ...d, items };
+    })
+    .filter((g) => g.items.length > 0);
 }
 
 export const DEFAULT_PROJECT_GROUP = DEFAULT_SIDEBAR_GROUP;
@@ -335,9 +342,15 @@ export function groupedProjects(): { name: string; projects: CairnProject[] }[] 
   return entries;
 }
 
+export function coordinatorTodos(): CairnTodo[] {
+  return sortTodosByRecencyDesc(activeTodos().filter((item) => !item.projectId));
+}
+
 export function todosForProject(projectId: string): CairnTodo[] {
-  return activeTodos().filter(
-    (t) => t.projectId === projectId && ["needs_input", "working"].includes(todoSection(t)),
+  return sortTodosByRecencyDesc(
+    activeTodos().filter(
+      (t) => t.projectId === projectId && ["needs_input", "working"].includes(todoSection(t)),
+    ),
   );
 }
 
