@@ -12,6 +12,7 @@ import {
   accountSwitchStateSchema,
 } from '../records/runner-accounts.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
+import { streamRecordSchema } from '../records/stream.js';
 import { todoRecordSchema } from '../records/todo.js';
 import { MACHINE_API_ROUTES } from './machine-api.js';
 
@@ -224,6 +225,36 @@ export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
 
 export const accountSyncEventSchema = z.object({ type: z.literal('account_sync') });
 
+const oarSubscribeControlFrameSchema = z.object({
+  type: z.literal('oar.subscribe'),
+  sessionId: recordId,
+  afterSeq: z.number().int().min(0).optional(),
+  viewKind: z.enum(['coordinator', 'worker']).optional(),
+});
+
+const oarUnsubscribeControlFrameSchema = z.object({
+  type: z.literal('oar.unsubscribe'),
+  sessionId: recordId,
+});
+
+export const teamStreamClientFrameSchema = z.discriminatedUnion('type', [
+  oarSubscribeControlFrameSchema,
+  oarUnsubscribeControlFrameSchema,
+]);
+
+const oarRecordsEventSchema = z.object({
+  type: z.literal('oar.records'),
+  sessionId: recordId,
+  records: z.array(streamRecordSchema).min(1),
+});
+
+const oarExpiredEventSchema = z.object({
+  type: z.literal('oar.expired'),
+  sessionId: recordId,
+  afterSeq: z.number().int().min(0).optional(),
+  latestGlobalSeq: z.number().int().min(0).optional(),
+});
+
 export const teamStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   machinePresenceEventSchema,
@@ -238,5 +269,7 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   accountSyncEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
+  oarRecordsEventSchema,
+  oarExpiredEventSchema,
 ]);
 export type TeamStreamEvent = z.infer<typeof teamStreamEventSchema>;
