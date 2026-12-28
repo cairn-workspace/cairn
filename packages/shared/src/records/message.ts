@@ -146,6 +146,7 @@ export const compactionRowContentSchema = z.object({
   entries: z.number().int().nonnegative(),
   boundaryAt: z.number().int().nullable(),
   summary: compactionSummarySchema.optional(),
+  summaryText: z.string().min(1).optional(),
 });
 export type CompactionRowContent = z.infer<typeof compactionRowContentSchema>;
 

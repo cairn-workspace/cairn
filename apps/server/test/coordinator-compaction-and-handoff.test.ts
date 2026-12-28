@@ -105,7 +105,7 @@ describe('coordinator compaction rerouting', () => {
 
     const weightPool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'weight',
+      routingMode: 'balanced',
       accounts: [
         makeAccount('a1', { weight: 1, usage: makeUsage(50) }),
         makeAccount('a2', { weight: 5, usage: makeUsage(20) }),
@@ -118,13 +118,13 @@ describe('coordinator compaction rerouting', () => {
         now: NOW,
         scope,
       }),
-    ).toEqual({ forceHandoff: true, reason: 'weight_skew' });
+    ).toEqual({ forceHandoff: true, reason: 'capacity_advantage' });
   });
 
   test('respects manualPinnedAccountId and keeps native compaction when pinned', () => {
     const stressedPool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'weight',
+      routingMode: 'balanced',
       accounts: [
         makeAccount('a1', { weight: 1, usage: makeUsage(95) }),
         makeAccount('a2', { weight: 5, usage: makeUsage(10) }),

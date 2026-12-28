@@ -54,21 +54,25 @@ describe('weighted SWRR routing, stickiness, and coordinator headroom reserve', 
   test('distributes opening picks by numeric weight without reading plan labels', () => {
     const pool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'weight',
+      routingMode: 'balanced',
       accounts: [
         makeAccount('a1', { weight: 5, plan: 'Free' }),
         makeAccount('a2', { weight: 1, plan: 'Ultra' }),
       ],
     };
     const picks: string[] = [];
+    const inFlight = new Map<string, number>();
     for (let i = 0; i < 6; i += 1) {
       const chosen = chooseRunnerVendorAccount(pool, {
         now: NOW,
         scope: { vendor: 'claude', model: 'claude-sonnet-4-6' },
         role: 'worker',
         machineId: 'm-swrr',
+        inFlightByAccountId: inFlight,
       });
-      picks.push(chosen?.id ?? 'none');
+      const id = chosen?.id ?? 'none';
+      picks.push(id);
+      inFlight.set(id, (inFlight.get(id) ?? 0) + 1);
     }
     expect(picks.filter((id) => id === 'a1')).toHaveLength(5);
     expect(picks.filter((id) => id === 'a2')).toHaveLength(1);
@@ -77,7 +81,7 @@ describe('weighted SWRR routing, stickiness, and coordinator headroom reserve', 
   test('applies live in-flight session penalty to prevent thundering herd', () => {
     const pool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'weight',
+      routingMode: 'balanced',
       accounts: [makeAccount('a1', { weight: 1 }), makeAccount('a2', { weight: 1 })],
     };
     const inFlight = new Map<string, number>([['a1', 3]]);
@@ -139,7 +143,7 @@ describe('weighted SWRR routing, stickiness, and coordinator headroom reserve', 
   test('isolates dual quota groups (gemini vs 3p) and respects paused sibling negative control', () => {
     const pool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'weight',
+      routingMode: 'balanced',
       accounts: [
         makeAccount('a1', {
           weight: 3,
@@ -286,7 +290,7 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
         accounts: {
           claude: {
             activeAccountId: accounts[0]?.id ?? null,
-            routingMode: 'weight' as const,
+            routingMode: 'balanced' as const,
             accounts,
           },
         },
@@ -406,7 +410,7 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
     fc.assert(
       fc.property(
         fc.array(accountArb, { minLength: 1, maxLength: 4 }),
-        fc.constantFrom<'order' | 'weight'>('order', 'weight'),
+        fc.constantFrom<'order' | 'balanced'>('order', 'balanced'),
         fc.constantFrom<'worker' | 'coordinator'>('worker', 'coordinator'),
         fc.array(fc.constantFrom('open', 'switch', 'prune'), { minLength: 1, maxLength: 8 }),
         (rawAccounts, routingMode, role, ops) => {
