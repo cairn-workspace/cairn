@@ -9,6 +9,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LocalSessionIndex } from '../src/sessions/local-session-index.js';
 
@@ -239,6 +241,224 @@ describe('LocalSessionIndex', () => {
       const fourthScan = await index.scan();
       expect(fourthScan.removed).toBe(1);
       expect(index.search('FlClash tolerance')).toEqual([]);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('indexes compressed Codex .jsonl.zst rollouts from sessions and archived_sessions', async () => {
+    const home = makeTempHome();
+    const activeDir = join(home, '.codex', 'sessions', '2026', '12', '28');
+    const archivedDir = join(home, '.codex', 'archived_sessions', '2026', '12');
+    mkdirSync(activeDir, { recursive: true });
+    mkdirSync(archivedDir, { recursive: true });
+    const activeRaw = [
+      JSON.stringify({
+        type: 'session_meta',
+        timestamp: '2026-12-28T09:00:00Z',
+        payload: { id: 'codex-zst-active', cwd: '/Users/dev/cairn-zst' },
+      }),
+      JSON.stringify({
+        type: 'response_item',
+        timestamp: '2026-12-28T09:01:00Z',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'Decompress zstd Codex rollout streams' }],
+        },
+      }),
+    ].join('\n');
+    const archivedRaw = [
+      JSON.stringify({
+        type: 'session_meta',
+        timestamp: '2026-12-20T09:00:00Z',
+        payload: { id: 'codex-zst-archived', cwd: '/Users/dev/cairn-archive' },
+      }),
+      JSON.stringify({
+        type: 'event_msg',
+        timestamp: '2026-12-20T09:02:00Z',
+        payload: { type: 'user_message', message: 'Archived zstd rollout token zebra99' },
+      }),
+    ].join('\n');
+    writeFileSync(
+      join(activeDir, 'rollout-active.jsonl.zst'),
+      zstdCompressSync(Buffer.from(activeRaw)),
+    );
+    writeFileSync(
+      join(archivedDir, 'rollout-old.jsonl.zst'),
+      zstdCompressSync(Buffer.from(archivedRaw)),
+    );
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'sessions.sqlite'),
+      userHome: home,
+      enabled: true,
+    });
+    try {
+      const stats = await index.scan();
+      expect(stats.indexed).toBe(2);
+      expect(stats.errors).toBe(0);
+      expect(index.search('Decompress', { source: 'codex' })).toHaveLength(1);
+      expect(index.search('zebra99', { source: 'codex' })[0]?.sessionId).toBe('codex-zst-archived');
+    } finally {
+      index.close();
+    }
+  });
+
+  it('selects newest files by mtimeMs before capping maxFilesPerScan and indexes oversized files without thrashing', async () => {
+    const home = makeTempHome();
+    const claudeDir = join(home, '.claude', 'projects', 'many');
+    mkdirSync(claudeDir, { recursive: true });
+    const baseTime = Date.now() - 100_000;
+    for (let i = 0; i < 12; i += 1) {
+      const file = join(claudeDir, `${String(i).padStart(2, '0')}-session.jsonl`);
+      writeFileSync(
+        file,
+        JSON.stringify({
+          type: 'user',
+          sessionId: `claude-many-${i}`,
+          cwd: '/work/many',
+          timestamp: new Date(baseTime + i * 1000).toISOString(),
+          message: { content: `Recency marker slotalpha${i}` },
+        }),
+      );
+      const dt = new Date(baseTime + i * 5000);
+      utimesSync(file, dt, dt);
+    }
+    const bigFile = join(claudeDir, 'zz-big.jsonl');
+    const bigLines = [
+      JSON.stringify({
+        type: 'user',
+        sessionId: 'claude-big',
+        cwd: '/work/big',
+        timestamp: new Date(baseTime + 90_000).toISOString(),
+        message: { content: 'Opening prompt bigheadmarker' },
+      }),
+      ...Array.from({ length: 40 }, (_, k) =>
+        JSON.stringify({
+          type: 'assistant',
+          sessionId: 'claude-big',
+          cwd: '/work/big',
+          timestamp: new Date(baseTime + 90_100 + k).toISOString(),
+          message: { content: `Filler ${k} ${'x'.repeat(200)}` },
+        }),
+      ),
+      JSON.stringify({
+        type: 'assistant',
+        sessionId: 'claude-big',
+        cwd: '/work/big',
+        timestamp: new Date(baseTime + 95_000).toISOString(),
+        message: { content: 'Closing summary bigtailmarker' },
+      }),
+    ].join('\n');
+    writeFileSync(bigFile, bigLines);
+    const bigTime = new Date(baseTime + 95_000);
+    utimesSync(bigFile, bigTime, bigTime);
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'sessions.sqlite'),
+      userHome: home,
+      enabled: true,
+      maxFilesPerScan: 4,
+      maxBytesPerFile: 2048,
+    });
+    try {
+      const first = await index.scan();
+      expect(first.indexed).toBe(4);
+      expect(index.search('bigheadmarker')).toHaveLength(1);
+      expect(index.search('bigtailmarker')).toHaveLength(1);
+      expect(index.search('slotalpha11')).toHaveLength(1);
+      expect(index.search('slotalpha10')).toHaveLength(1);
+      expect(index.search('slotalpha9')).toHaveLength(1);
+      expect(index.search('slotalpha0')).toEqual([]);
+      expect((await index.scan()).indexed).toBe(0);
+    } finally {
+      index.close();
+    }
+  });
+
+  it('ignores unrelated ~/.gemini metadata while indexing OpenCode and Antigravity SQLite sessions', async () => {
+    const home = makeTempHome();
+    const geminiRoot = join(home, '.gemini');
+    const geminiTmpChats = join(geminiRoot, 'tmp', 'projhash', 'chats');
+    const opencodeDir = join(home, '.local', 'share', 'opencode');
+    const agyCliDir = join(geminiRoot, 'antigravity-cli', 'conversations');
+    const agyAcpDir = join(geminiRoot, 'antigravity-acp', 'conversations');
+    for (const d of [geminiTmpChats, opencodeDir, agyCliDir, agyAcpDir])
+      mkdirSync(d, { recursive: true });
+    writeFileSync(
+      join(geminiRoot, 'settings.json'),
+      JSON.stringify({ sessionId: 'not-a-chat', content: 'SKIPPEDMETADATAXYZ' }),
+    );
+    writeFileSync(
+      join(geminiTmpChats, 'session-tmp.json'),
+      JSON.stringify({
+        sessionId: 'gemini-tmp-1',
+        cwd: '/work/gemini-tmp',
+        updatedAt: '2026-12-28T10:00:00Z',
+        messages: [{ role: 'user', content: 'Gemini tmp chats token prism77' }],
+      }),
+    );
+    const opencodeDbPath = join(opencodeDir, 'opencode.db');
+    const ocDb = new DatabaseSync(opencodeDbPath);
+    ocDb.exec(
+      'PRAGMA journal_mode = WAL; CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_updated INTEGER); CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT); CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, data TEXT);',
+    );
+    ocDb
+      .prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?)')
+      .run('oc-sess-1', '/work/opencode-app', 'OpenCode SQLite WAL title', 1766916000000);
+    ocDb
+      .prepare('INSERT INTO session_message VALUES (?, ?, ?, ?)')
+      .run('oc-msg-1', 'oc-sess-1', 1766916001000, JSON.stringify({ role: 'user' }));
+    ocDb
+      .prepare('INSERT INTO part VALUES (?, ?, ?, ?)')
+      .run(
+        'oc-part-1',
+        'oc-msg-1',
+        'oc-sess-1',
+        JSON.stringify({ type: 'text', text: 'Investigate opencode WAL snapshot quartz42' }),
+      );
+    ocDb.close();
+    const uriBuf = Buffer.from('file:///work/agy-project', 'utf8');
+    const wsField = Buffer.concat([Buffer.from([0x0a, uriBuf.length]), uriBuf]);
+    const metaBlob = Buffer.concat([Buffer.from([0x0a, wsField.length]), wsField]);
+    const makeAgy = (path: string, text: string) => {
+      const db = new DatabaseSync(path);
+      db.exec(
+        'CREATE TABLE trajectory_metadata_blob (id TEXT, data BLOB); CREATE TABLE steps (idx INTEGER PRIMARY KEY, data BLOB, metadata BLOB);',
+      );
+      db.prepare('INSERT INTO trajectory_metadata_blob VALUES (?, ?)').run('main', metaBlob);
+      const tb = Buffer.from(text, 'utf8');
+      db.prepare('INSERT INTO steps VALUES (?, ?, ?)').run(
+        1,
+        Buffer.concat([Buffer.from([0x0a, tb.length]), tb]),
+        null,
+      );
+      db.close();
+    };
+    const agyDbPath = join(agyCliDir, 'conv-cli-1.db');
+    const agyAcpDbPath = join(agyAcpDir, 'conv-acp-1.db');
+    makeAgy(agyDbPath, 'Antigravity CLI debugging orbit88');
+    makeAgy(agyAcpDbPath, 'Antigravity ACP conversation nebula55');
+    const index = new LocalSessionIndex({
+      dbPath: join(home, 'index', 'sessions.sqlite'),
+      userHome: home,
+      enabled: true,
+    });
+    try {
+      const stats = await index.scan();
+      expect(stats.errors).toBe(0);
+      expect(index.search('SKIPPEDMETADATAXYZ')).toEqual([]);
+      expect(index.search('prism77', { source: 'gemini' })).toHaveLength(1);
+      const ocHits = index.search('quartz42', { source: 'opencode' });
+      expect(ocHits).toHaveLength(1);
+      expect(ocHits[0]?.sessionId).toBe('oc-sess-1');
+      expect(ocHits[0]?.projectCwd).toBe('/work/opencode-app');
+      expect(ocHits[0]?.filePath).toBe(`${opencodeDbPath}#oc-sess-1`);
+      expect(index.search('orbit88', { source: 'antigravity' })[0]?.filePath).toBe(
+        `${agyDbPath}#conv-cli-1`,
+      );
+      expect(index.search('nebula55', { source: 'antigravity' })[0]?.filePath).toBe(
+        `${agyAcpDbPath}#conv-acp-1`,
+      );
     } finally {
       index.close();
     }
