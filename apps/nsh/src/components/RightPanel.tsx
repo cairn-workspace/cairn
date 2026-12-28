@@ -2,7 +2,7 @@ import { MenuButton } from "../ui/menu-button";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
-import { cleanup, colorScheme, effect, lifecycle, platform, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, lifecycle, platform, signal, Text, View } from "nsh";
 import { resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
@@ -10,6 +10,7 @@ import iphoneUseIcon from "../../assets/iphone-use.png";
 import mobileMcpIcon from "../../assets/mobile-mcp.svg";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
+import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../lib/right-tab-keepalive";
 import { THUMBNAIL_LIMIT } from "../lib/message-attachments";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import {
@@ -348,7 +349,7 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
   return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} />;
 }
 
-function BrowserTab() {
+function BrowserTab(props: { active?: boolean }) {
   const viewedSession = () => {
     const view = activeView();
     return view.kind === "worker" ? activeTodos().find((t) => t.id === view.todoId)?.oarSessionId : null;
@@ -369,7 +370,7 @@ function BrowserTab() {
         </View>
       </If>
       <Each of={browser() ? [browser()!.id] : []} key={(id) => id}>
-        {(id) => <ComputerLive computerId={id()} />}
+        {(id) => <ComputerLive computerId={id()} active={props.active} />}
       </Each>
     </View>
   );
@@ -1020,14 +1021,14 @@ export function RightToolbar(props: { width: number }) {
   );
 }
 
-export function RightTabBody(props: { tab: RightPanelTab }) {
+export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
   const kind = props.tab.kind;
   if (kind === "new-tab") return <NewTabPage />;
   if (kind === "tasks") return <TasksTab />;
   if (kind === "outputs") return <OutputsTab />;
   if (kind === "app") return props.tab.todoId ? <TaskAppTab todoId={props.tab.todoId} /> : null;
   if (kind === "output-preview") return <OutputPreviewTab tab={props.tab} />;
-  if (kind === "browser") return <BrowserTab />;
+  if (kind === "browser") return <BrowserTab active={props.active} />;
   if (kind === "computers") return <ComputersTab />;
   if (kind === "computer-live") return <ComputerLiveTab tab={props.tab} />;
   if (kind === "terminal") return <TerminalTab tab={props.tab} />;
@@ -1039,7 +1040,16 @@ export function RightTabBody(props: { tab: RightPanelTab }) {
 export function RightPanel() {
   const activeTab = () => activeRightTabObj();
   const kindIs = (kind: RightPanelTabKind) => activeTab()?.kind === kind;
-  const terminals = () => rightTabs().filter((t) => t.kind === "terminal");
+  let lruOrder: string[] = [];
+  const keepAliveTabs = computed(() => {
+    lruOrder = reconcileKeepAliveTabIds(lruOrder, rightTabs(), activeRightTabId());
+    const mounted = new Set(lruOrder);
+    return rightTabs().filter((t) => mounted.has(t.id));
+  });
+  const transientActiveTab = () => {
+    const active = activeTab();
+    return active && !isKeepAliveTabKind(active.kind) ? [active] : [];
+  };
   return (
     <View
       testID="right-panel"
@@ -1047,16 +1057,20 @@ export function RightPanel() {
     >
       <TopBar />
       <View class="flex-1" style={{ opacity: rightSlide.leaving() ? 0 : 1 }}>
-        <Each of={activeTab() && !kindIs("terminal") ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <RightTabBody tab={tab()} />}
+        <Each of={transientActiveTab()} key={(t) => t.id}>
+          {(tab) => <RightTabBody tab={tab()} active />}
         </Each>
         <Each of={kindIs("mobile-live") && activeTab()?.mobileDevice ? [activeTab()!] : []} key={(t) => t.id}>
           {(tab) => <MobileLiveTab device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
         </Each>
-        <Each of={terminals()} key={(t) => t.id}>
+        <Each of={keepAliveTabs()} key={(t) => t.id}>
           {(tab) => (
-            <View class="flex-1" style={{ display: activeRightTabId() === tab().id ? "flex" : "none" }}>
-              <TerminalTab tab={tab()} />
+            <View
+              testID={`right-keepalive-${tab().id}`}
+              class="flex-1"
+              style={{ display: activeRightTabId() === tab().id ? "flex" : "none" }}
+            >
+              <RightTabBody tab={tab()} active={activeRightTabId() === tab().id} />
             </View>
           )}
         </Each>
