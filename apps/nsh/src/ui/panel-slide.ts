@@ -1,13 +1,14 @@
 import { createAnimatedValue, Easing, effect, reduceMotion, signal, untracked, type ViewStyle } from "nsh";
-import { rightOpen, sidebarOpen } from "../store/app-store";
+import { PANEL_SLIDE_MS } from "../lib/animate-layout";
+import { rightExpanded, rightOpen, sidebarOpen } from "../store/app-store";
 
-export const PANEL_SLIDE_MS = 200;
+export { PANEL_SLIDE_MS };
 const COMING_IN = Easing.bezier(0.165, 0.84, 0.44, 1);
 const GOING_OUT = Easing.bezier(0.77, 0, 0.175, 1);
 const FADE_FROM = 0.45;
 const FADE_TO = 0.65;
 
-function createPanelSlide(open: () => boolean) {
+function createPanelSlide(open: () => boolean, onSettledClosed?: () => void) {
   const shown = createAnimatedValue(untracked(open) ? 1 : 0);
   const elapsed = createAnimatedValue(1);
   const settled = signal(untracked(open));
@@ -26,14 +27,14 @@ function createPanelSlide(open: () => boolean) {
       const mine = ++turn;
       if (reduceMotion()) {
         shown.set(next ? 1 : 0);
-        if (untracked(settled) !== next) queueMicrotask(() => { if (mine === turn) settled.set(next); });
+        if (untracked(settled) !== next) queueMicrotask(() => { if (mine === turn) { settled.set(next); if (!next) onSettledClosed?.(); } });
         return;
       }
       if (untracked(settled) === next) queueMicrotask(() => { if (mine === turn) settled.set(!next); });
       elapsed.set(0);
       void elapsed.timing(1, { duration: PANEL_SLIDE_MS, easing: Easing.linear });
       void shown.timing(next ? 1 : 0, { duration: PANEL_SLIDE_MS, easing: next ? COMING_IN : GOING_OUT }).then(() => {
-        if (mine === turn) settled.set(next);
+        if (mine === turn) { settled.set(next); if (!next) onSettledClosed?.(); }
       });
     });
 
@@ -55,5 +56,5 @@ function createPanelSlide(open: () => boolean) {
 }
 
 export const sidebarSlide = createPanelSlide(sidebarOpen);
-export const rightSlide = createPanelSlide(rightOpen);
+export const rightSlide = createPanelSlide(rightOpen, () => { if (untracked(rightExpanded)) rightExpanded.set(false); });
 export type PanelSlide = typeof rightSlide;

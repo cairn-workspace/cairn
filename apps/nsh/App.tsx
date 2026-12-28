@@ -30,7 +30,7 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
-import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
+import { MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, rightPanelTargetGeometry, zoomSurfaceStyle } from "./src/lib/window-layout";
 import { dragCollapseFloor, evaluatePanelDragCollapse, panelResizing, settlePanelDragWidth } from "./src/lib/panel-drag-collapse";
 import { handleWindowKeyDown, pasteToActiveShortcutTarget } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
@@ -298,6 +298,16 @@ function Workspace() {
   cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "always" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
+  const rightGeometry = () => rightPanelTargetGeometry({
+    containerWidth: rootSize().width,
+    sidebarOpen: sidebarSlide.mounted(),
+    sidebarWidth: sidebarLaidWidth(),
+    rightWidth: rightWidth(),
+    rightExpanded: rightExpanded(),
+    dividerPx: DIVIDER_PX,
+    collapsedActionsReserve: COLLAPSED_ACTIONS_RIGHT + 64,
+    laidOutRailWidth: railWidth(),
+  });
 
   return (
     <TooltipZoom.Provider value={appZoom}>
@@ -394,12 +404,12 @@ function Workspace() {
               </View>
             </ResizablePanel>
 
-            <ResizablePanel visible={!rightExpanded()} minSize={panelBounds().centerMin} style={{ overflow: "visible" }}>
+            <ResizablePanel visible={!rightExpanded() || rightSlide.leaving()} minSize={rightSlide.leaving() ? 0 : panelBounds().centerMin} style={{ overflow: "visible" }}>
               <View
                 class="flex-1"
                 style={{
                   marginLeft: sidebarSlide.leaving() ? -(sidebarLaidWidth() + DIVIDER_PX) : 0,
-                  marginRight: rightSlide.leaving() ? -(railWidth() + DIVIDER_PX) : 0,
+                  marginRight: rightSlide.leaving() ? -(rightGeometry().panelWidth + DIVIDER_PX) : 0,
                 }}
               >
                 <ConversationPane />
@@ -408,7 +418,7 @@ function Workspace() {
 
             <ResizablePanel
               visible={rightSlide.mounted()}
-              size={rightExpanded() ? undefined : (rightDragSize() ?? rightWidth())}
+              size={rightSlide.leaving() ? rightGeometry().panelWidth : rightExpanded() ? undefined : (rightDragSize() ?? rightWidth())}
               minSize={dragCollapseFloor(panelBounds().rightMin)}
               maxSize={rightExpanded() ? undefined : panelBounds().rightMax}
               onResize={(e) => {
@@ -454,7 +464,7 @@ function Workspace() {
                   }
                 }}
               >
-                <SlidingPanel slide={rightSlide} side="right" width={railWidth()}>
+                <SlidingPanel slide={rightSlide} side="right" width={rightGeometry().panelWidth}>
                   <RightPanel />
                 </SlidingPanel>
               </View>
@@ -462,7 +472,7 @@ function Workspace() {
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0)} />
+        <RightToolbar width={rightGeometry().toolbarWidth} slideWidth={rightGeometry().panelWidth} />
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
