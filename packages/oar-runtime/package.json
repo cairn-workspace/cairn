@@ -30,7 +30,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aws-lambda-powertools/jmespath": "^2.37.0",
+    "@aws-lambda-powertools/jmespath": "^2.38.0",
     "@botiverse/oar": "0.159.1",
     "@cairn/shared": "workspace:*",
     "@jitl/quickjs-singlefile-cjs-release-sync": "^0.32.0",
