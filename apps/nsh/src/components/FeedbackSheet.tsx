@@ -1,6 +1,12 @@
 import { openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
-import { newFeedbackReportId, submitFeedbackToServer } from "../api/feedback";
+import {
+  feedbackErrorMessageKey,
+  newFeedbackReportId,
+  probeFeedbackAfterFailure,
+  submitFeedbackToServer,
+} from "../api/feedback";
+import { RequestError } from "../lib/request-error";
 import { t } from "../i18n";
 import { SHEET_TEXTAREA } from "../ui/fields";
 import { Icon } from "../ui/icons";
@@ -8,7 +14,6 @@ import { MacButton } from "../ui/primitives";
 import {
   FormSheet,
   SheetCard,
-  SheetHeading,
   SheetRow,
   ToggleSwitch,
 } from "../ui/settings-parts";
@@ -74,11 +79,25 @@ export function FeedbackSheet() {
       );
     } catch (err) {
       if (runEpoch !== epoch) return;
-      error.set(
-        err instanceof Error && err.message.trim() !== ""
-          ? err.message
-          : t("feedback.failedGeneric"),
-      );
+      if (!(err instanceof RequestError && err.status === 422)) {
+        const probed = await probeFeedbackAfterFailure(reportId);
+        if (runEpoch !== epoch) return;
+        if (probed && probed !== "rejected") {
+          settled.set(true);
+          outcome.set(probed.status);
+          issueUrl.set(
+            probed.status === "sent" && probed.issueUrl !== null && probed.issueUrl.startsWith("https://")
+              ? probed.issueUrl
+              : null,
+          );
+          return;
+        }
+        if (probed === "rejected") {
+          error.set(t("feedback.errRejected"));
+          return;
+        }
+      }
+      error.set(t(feedbackErrorMessageKey(err)));
     } finally {
       if (runEpoch === epoch) busy.set(false);
     }
@@ -119,42 +138,43 @@ export function FeedbackSheet() {
         ) : undefined
       }
     >
-      {settled() ? (
-        <View testID="feedback-settled" class="items-center gap-2 py-6">
-          <Icon name="check" size={24} tone="fg" />
-          <Text class="text-[14px] font-medium text-foreground">
-            {outcome() === "sent" ? t("feedback.sentTitle") : t("feedback.queuedTitle")}
-          </Text>
-          <Text class="text-center text-[12px] text-muted-foreground">
-            {outcome() === "sent" ? t("feedback.sentBody") : t("feedback.queuedBody")}
-          </Text>
-        </View>
-      ) : (
-        <View class="gap-3">
-          <Input
-            testID="feedback-message"
-            multiline
-            autoFocus
-            value={draft()}
-            onChange={(e) => draft.set(e.value)}
-            placeholder={t("feedback.messagePlaceholder")}
-            style={{ borderCurve: "continuous" }}
-            class={`min-h-[112px] max-h-[200px] ${SHEET_TEXTAREA}`}
-          />
-          <SheetCard>
-            <SheetRow label={t("feedback.includeLogs")} hint={t("feedback.includeLogsHint")}>
-              <ToggleSwitch
-                testID="feedback-include-logs"
-                accessibilityLabel={t("feedback.includeLogs")}
-                checked={includeLogs()}
-                disabled={busy()}
-                onChange={(next) => includeLogs.set(next)}
-              />
-            </SheetRow>
-          </SheetCard>
-          <SheetHeading label={t("feedback.privacyNote")} />
-        </View>
-      )}
+      <View class="h-[180px] justify-center">
+        {settled() ? (
+          <View testID="feedback-settled" class="items-center gap-2">
+            <Icon name="check" size={24} tone="fg" />
+            <Text class="text-[14px] font-medium text-foreground">
+              {outcome() === "sent" ? t("feedback.sentTitle") : t("feedback.queuedTitle")}
+            </Text>
+            <Text class="text-center text-[12px] text-muted-foreground">
+              {outcome() === "sent" ? t("feedback.sentBody") : t("feedback.queuedBody")}
+            </Text>
+          </View>
+        ) : (
+          <View class="gap-3">
+            <Input
+              testID="feedback-message"
+              multiline
+              autoFocus
+              value={draft()}
+              onChange={(e) => draft.set(e.value)}
+              placeholder={t("feedback.messagePlaceholder")}
+              style={{ borderCurve: "continuous" }}
+              class={`min-h-[112px] max-h-[200px] ${SHEET_TEXTAREA}`}
+            />
+            <SheetCard>
+              <SheetRow label={t("feedback.includeLogs")}>
+                <ToggleSwitch
+                  testID="feedback-include-logs"
+                  accessibilityLabel={t("feedback.includeLogs")}
+                  checked={includeLogs()}
+                  disabled={busy()}
+                  onChange={(next) => includeLogs.set(next)}
+                />
+              </SheetRow>
+            </SheetCard>
+          </View>
+        )}
+      </View>
     </FormSheet>
   );
 }

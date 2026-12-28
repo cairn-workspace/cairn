@@ -53,8 +53,6 @@ export const zhCN = {
   "feedback.title": "提交反馈",
   "feedback.messagePlaceholder": "说说遇到的问题或改进建议…",
   "feedback.includeLogs": "附带最近运行日志",
-  "feedback.includeLogsHint": "自动脱敏并截断，帮助定位启动与连接问题",
-  "feedback.privacyNote": "只在你点击提交后发送；内容聚合为反馈工单，不会自动派给智能体执行。",
   "feedback.submit": "提交",
   "feedback.retry": "重试",
   "feedback.done": "完成",
@@ -63,7 +61,12 @@ export const zhCN = {
   "feedback.queuedTitle": "已保存到发送队列",
   "feedback.queuedBody": "服务器已安全保存这条反馈，接收端恢复后会自动补发，无需重复提交。",
   "feedback.viewIssue": "查看 GitHub Issue",
-  "feedback.failedGeneric": "提交失败，草稿已保留，请点击重试。",
+  "feedback.failedGeneric": "提交失败，草稿已保留，请点击重试",
+  "feedback.errTooLarge": "内容或日志过大，请关闭附带日志或精简后重试",
+  "feedback.errRejected": "提交未通过，请调整内容后重试",
+  "feedback.errDelivery": "反馈服务暂时不可用，请稍后重试",
+  "feedback.errNetwork": "网络异常，草稿已保留，请稍后重试",
+  "feedback.errRate": "提交太频繁，请稍后再试",
 } as const;
 
 export type I18nKey = keyof typeof zhCN;
