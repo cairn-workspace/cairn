@@ -1,11 +1,11 @@
 import type { SpawnOptions, SubagentsOptions } from '@botiverse/oar/agents';
+import type { HostToolDefinition } from '@cairn/oar-runtime';
 import { SHARED_HELPER_CONSTRAINT_OPEN } from '@cairn/shared';
 import type {
   HelperRegistrationResult,
   HelperUpload,
   UploadableSession,
 } from '../helper-upload.js';
-import type { HelperMcpMountConfig } from './mcp-mount.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -245,6 +245,15 @@ export interface StartedHelper {
   readonly workspaceMode: HelperWorkspaceMode;
   readonly serverSessionId?: string | undefined;
   readonly stop: () => void;
+}
+
+export interface HelperMcpMountConfig {
+  readonly directory: string;
+  readonly runnerCommand: string;
+  readonly runnerArgs?: readonly string[];
+  readonly getTools: () => readonly HostToolDefinition[];
+  readonly secretNames?: readonly string[];
+  readonly forceStdioBridge?: boolean;
 }
 
 export interface HelperCrewManagerOptions {

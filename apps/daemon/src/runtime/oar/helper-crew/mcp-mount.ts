@@ -18,7 +18,9 @@ import {
   harnessMcpLoadingTier,
   TOOL_NAMES,
 } from '@cairn/shared';
-import type { HelperWorkspaceMode } from './types.js';
+import type { HelperMcpMountConfig, HelperWorkspaceMode } from './types.js';
+
+export type { HelperMcpMountConfig };
 
 const CLAUDE_CODE_CLIENT_NAME = 'claude-code';
 
@@ -35,15 +37,6 @@ export const HELPER_EXCLUDED_TOOL_NAMES: ReadonlySet<string> = new Set([
   'stop_helper',
   'list_helpers',
 ]);
-
-export interface HelperMcpMountConfig {
-  readonly directory: string;
-  readonly runnerCommand: string;
-  readonly runnerArgs?: readonly string[];
-  readonly getTools: () => readonly HostToolDefinition[];
-  readonly secretNames?: readonly string[];
-  readonly forceStdioBridge?: boolean;
-}
 
 export interface MountedHelperMcp {
   readonly serverName: string;
