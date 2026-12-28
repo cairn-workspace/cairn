@@ -323,7 +323,7 @@ test("outside usage attributes same model id to distinct source providers", () =
 });
 
 test("usage outside breakdown surfaces tools, thinking, 5m/1h cache split and reported cost", () => {
-  const day = { coordinator: 0, tasks: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, models: {}, projects: {}, todos: [], cost: null };
+  const day = { coordinator: 0, tasks: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, models: {}, projects: {}, machines: {}, todos: [], cost: null };
   const summary = usageSummary([
     { ...day, date: "2026-12-20", outside: 1000, input: 600, output: 400, cost: 1.5, tools: { claude: 600, opencode: 400 }, thinking: 120, cacheWrite5m: 30, cacheWrite1h: 70 },
     { ...day, date: "2026-12-21", outside: 500, input: 300, output: 200, cost: 0.5, tools: { claude: 500 }, thinking: 30 },
