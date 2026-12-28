@@ -5,6 +5,8 @@ import { open } from "./test/open-app";
 const ONE_PIXEL_PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF9kAAAAASUVORK5CYII=";
 
+const settleFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 900));
+
 function makeQuestionApp(
   card: Record<string, unknown>,
   extraNetwork: Exclude<NonNullable<OpenOptions["network"]>, (...args: never[]) => unknown> = {},
@@ -85,11 +87,13 @@ test("inline HTML chip opens RightPanel while keeping QuestionPanel open, and fo
   await app.press("id:question-panel >> open-mention-att-html");
   await app.waitFor("right-panel");
   expect(app.shows("question-panel")).toBe(true);
+  await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-01-card-and-preview.png").catch(() => undefined);
 
   await app.press("question-collapse");
   await app.waitFor("question-attachment-count");
   expect(app.shows("Review qa-report.html before merging to main?")).toBe(true);
+  await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-02-folded-header.png").catch(() => undefined);
 });
 
@@ -132,6 +136,7 @@ test("multi-attachment strip expands +N overflow and Esc in MediaViewer never di
 
   await app.press("id:question-panel >> question-attachments-more");
   await app.waitFor("question-attachment-att-4");
+  await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-03-multi-expanded.png").catch(() => undefined);
 
   await app.press("id:question-panel >> question-attachment-att-img");
@@ -177,5 +182,6 @@ test("settled receipt retains clickable attachment chips and 404 preview error d
   await app.waitFor("question-receipt-ask-1");
   await app.waitFor("id:question-receipt-ask-1 >> open-mention-att-404");
   await app.waitFor("id:question-receipt-ask-1 >> question-attachment-att-log");
+  await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-04-settled-receipt.png").catch(() => undefined);
 });
