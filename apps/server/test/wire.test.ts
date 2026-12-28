@@ -267,7 +267,6 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/github/connection/device/{attempt}',
   'DELETE /api/teams/{id}/github/connection/device/{attempt}',
   'POST /api/fs/pick',
-  'GET /api/fs/list',
   'GET /api/projects/{id}/files',
   'POST /api/teams/{teamId}/engine-runs/{stepId}/screen',
   'POST /api/teams/{teamId}/engine-runs/{stepId}/takeover',

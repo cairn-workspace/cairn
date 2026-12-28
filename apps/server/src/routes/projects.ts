@@ -3,7 +3,6 @@ import { inspectRepoInstructionFiles } from '@cairn/oar-runtime';
 import {
   codeRequestAnswerSchema,
   createProjectBodySchema,
-  type FsListResult,
   type FsPickResult,
   type ProjectRepoInstructionFile,
   patchProjectBodySchema,
@@ -25,7 +24,6 @@ import { installMissingCoordinatorRuntime } from '../services/coordinator/host-r
 import { answerProjectCreateCard } from '../services/coordinator/project-create-cards.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
-import { listDir } from '../services/projects/fs-list.js';
 import { pickFolder } from '../services/projects/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from '../services/projects/git.js';
 import {
@@ -57,7 +55,6 @@ const projectFilesQuerySchema = z.object({
   ref: z.string().optional(),
   limit: z.string().optional(),
 });
-const fsListQuerySchema = z.object({ dir: z.string().optional() });
 const answerProposalBodySchema = z.object({
   decision: z.enum(['refuse', 'allow-once', 'always']),
 });
@@ -316,10 +313,6 @@ export function createProjectRoutes(ctx: AppContext) {
     .post('/api/fs/pick', async (c) => {
       const path = await pickFolder(ctx.user.locale ?? 'zh');
       return c.json({ path } satisfies FsPickResult);
-    })
-    .get('/api/fs/list', zodQuery(fsListQuerySchema), (c) => {
-      const result = listDir(c.req.valid('query').dir);
-      return c.json(result satisfies FsListResult);
     })
     .post('/api/projects/:id/archive', (c) => setProjectArchive(c, 'project.archive'))
     .post('/api/projects/:id/unarchive', (c) => setProjectArchive(c, 'project.unarchive'))
