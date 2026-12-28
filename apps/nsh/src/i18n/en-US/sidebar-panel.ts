@@ -109,6 +109,7 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskAccount.hostOfflineDetail": "Keeping {label} unchanged until the runner is back online.",
   "taskAccount.noOtherAccounts": "No other {vendor} accounts available on {host}.",
   "taskAccount.signInOnHost": "Sign in on this runner",
+  "taskAccount.switchAccount": "Switch account",
   "taskAccount.switchTo": "Continue with {label}",
   "taskAccount.signInNew": "Sign in",
   "taskAccount.swapModel": "Switch model",

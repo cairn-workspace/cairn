@@ -1,5 +1,6 @@
 import { isPhone } from "../lib/phone";
-import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { computed, effect, type JSX, signal, Text, untracked, View } from "nsh";
+import { modelQuotaBadgeText } from "../lib/model-quota";
 import type { OptionDetail as Described } from "../api/types";
 import { t } from "../i18n";
 import { defaultEffortFor, effortDisplayLabel } from "../lib/format";
@@ -37,6 +38,7 @@ function ModelRow(props: {
   modelId: string;
   label: string;
   free?: boolean;
+  quotaText?: string | null;
   checked: boolean;
   onPress: () => void;
   onStar: () => void;
@@ -54,6 +56,15 @@ function ModelRow(props: {
           onPress={props.onPress}
           trailing={
             <View class="shrink-0 flex-row items-center gap-1.5 pr-7">
+              <If when={Boolean(props.quotaText)}>
+                <Text
+                  testID={`model-quota-badge-${props.modelId}`}
+                  class="shrink-0 font-mono text-[11px] text-muted-foreground"
+                  style={{ fontVariant: ["tabular-nums"] }}
+                >
+                  {props.quotaText}
+                </Text>
+              </If>
               <If when={isFree()}>
                 <Tag testID={`model-free-badge-${props.modelId}`} label="Free" />
               </If>
@@ -207,6 +218,12 @@ export function ModelPickerControl(props: {
   selectedTier?: string | null;
   onChooseTier?: (tier: string | null) => void;
   iconOnly?: boolean;
+  renderTrigger?: (args: {
+    measure: JSX.Element;
+    toggle: () => void;
+    warmAnchor: () => void;
+    open: boolean;
+  }) => JSX.Element;
 }) {
   const query = signal("");
   const activeKey = signal<string>("__favorites__");
@@ -369,7 +386,10 @@ export function ModelPickerControl(props: {
           placement={props.placement ?? "top"}
           align={props.align ?? "end"}
           offset={props.offset ?? 14}
-          trigger={({ measure, toggle, warmAnchor }) => (
+          trigger={({ measure, toggle, warmAnchor }) =>
+            props.renderTrigger ? (
+              props.renderTrigger({ measure, toggle, warmAnchor, open: props.open })
+            ) : (
             <NativeTooltip
               text={t("modelPicker.triggerTooltip")}
               keys={["⇧", "⌘", "M"]}
@@ -419,7 +439,8 @@ export function ModelPickerControl(props: {
                 </If>
               </NativePressButton>
             </NativeTooltip>
-          )}
+            )
+          }
         >
           <View class="w-full">
             <If when={props.notice}>
@@ -499,6 +520,12 @@ export function ModelPickerControl(props: {
                       modelId={m().modelId}
                       label={m().label}
                       free={m().free}
+                      quotaText={modelQuotaBadgeText(
+                        m().provider,
+                        m().modelId,
+                        bootstrapData()?.machines ?? [],
+                        null,
+                      )}
                       checked={isCurrent(m().provider, m().modelId, m().label)}
                       onPress={() => choose(m())}
                       onStar={keepRows}

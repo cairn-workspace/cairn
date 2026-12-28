@@ -221,6 +221,15 @@ export async function switchTaskSessionAccount(
     const res = await switchOarSessionAccount(host, sessionId, accountId);
     if (currentTodo()?.oarSessionId === sessionId) currentOarSession.set(res.session);
     updateTaskThreadSession(sessionId, res.session);
+    const currentBoot = bootstrapData();
+    if (currentBoot) {
+      bootstrapData.set({
+        ...currentBoot,
+        todos: currentBoot.todos.map((item) =>
+          item.oarSessionId === sessionId && item.quotaWait ? { ...item, quotaWait: null } : item,
+        ),
+      });
+    }
     const target = label?.trim() || accountId;
     showToast(res.restarted ? t("storeMachines.switchedResuming", { target }) : t("storeMachines.switched", { target }));
     void sessionBridge.refreshBootstrapQuiet();
