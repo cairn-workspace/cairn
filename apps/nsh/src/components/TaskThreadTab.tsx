@@ -366,7 +366,7 @@ export function TaskThreadTab(props: { todoId: string }) {
       kind: "task-thread",
       isOverlayOpen: overlayOpen,
       hasTextSelection: () => false,
-      isComposerFocused: () => composer.editor.isFocused || composer.focused(),
+      isComposerFocused: () => composer.editor.isFocused,
       focusComposer: focusTaskComposer,
       appendText: appendTaskComposer,
       activeQuestion: () => {
@@ -631,7 +631,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   {(session) => (
                     <Reveal open>
                       <View class="pb-2">
-                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} composerFocused={composer.focused()} live onAnswer={() => answerTaskQuestion(session())} onReturnToOptions={() => composer.editor.blur()} />
+                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} composerFocused={composer.editor.isFocused} live onAnswer={() => answerTaskQuestion(session())} onReturnToOptions={() => composer.editor.blur()} />
                       </View>
                     </Reveal>
                   )}

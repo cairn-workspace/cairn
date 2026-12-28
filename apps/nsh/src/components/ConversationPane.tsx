@@ -832,7 +832,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       isOverlayOpen: blockingOverlayOpen,
       hasTextSelection: () => Boolean(selectionQuote()),
       clearTextSelection: () => selectionQuote.set(null),
-      isComposerFocused: () => isComposerFocused() || composer.focused(),
+      isComposerFocused: () => isComposerFocused(),
       focusComposer,
       appendText: appendToComposer,
       pasteFiles: (paste) => uploadPastedFiles(paste),
@@ -1063,7 +1063,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
                   <View class="pb-2">
-                    <QuestionPanel session={session()} typing={draft().trim().length > 0} composerFocused={composer.focused()} live={question() !== null} onAnswer={() => answerWithDraft(session())} onReturnToOptions={() => composer.editor.blur()} />
+                    <QuestionPanel session={session()} typing={draft().trim().length > 0} composerFocused={composer.editor.isFocused} live={question() !== null} onAnswer={() => answerWithDraft(session())} onReturnToOptions={() => composer.editor.blur()} />
                   </View>
                 </Reveal>
               )}
