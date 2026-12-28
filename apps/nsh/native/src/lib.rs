@@ -4,6 +4,8 @@ mod echo_windows;
 mod graphics;
 mod local_host;
 mod local_host_reattach;
+#[cfg(any(windows, test))]
+mod local_host_runtime;
 mod microphone;
 mod system_voice;
 
