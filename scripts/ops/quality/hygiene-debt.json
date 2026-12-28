@@ -3,24 +3,13 @@
   "unusedExports": {
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
     "apps/server/src/lib/errors.ts": ["forbidden"],
-    "apps/server/src/lib/git.ts": [
-      "commitTree",
-      "diffTreeChanges",
-      "isSafeRepoPath",
-      "lsFilesRecursive",
-      "runGit",
-      "swapBranchRef"
-    ],
+    "apps/server/src/lib/git.ts": ["runGit"],
     "apps/server/src/lib/github-feedback.ts": ["filterGithubFeedbackByOwner", "githubPrFeedback"],
-    "apps/server/src/lib/github-token.ts": ["githubUnattributedCounts"],
     "apps/server/src/lib/github.ts": [
-      "GithubRateLimitedError",
       "githubBranchRaw",
       "githubBranchRulesRaw",
       "githubCheckRunsRaw",
-      "githubCombinedStatusRaw",
-      "githubPull",
-      "isFullSha"
+      "githubCombinedStatusRaw"
     ],
     "apps/server/src/lib/github/gate-raw.ts": [
       "githubBranchRaw",
@@ -28,7 +17,6 @@
       "githubCheckRunsRaw",
       "githubCombinedStatusRaw"
     ],
-    "apps/server/src/lib/keys.ts": ["newDeviceId"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/lib/ui.ts": ["tx"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],

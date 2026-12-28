@@ -119,10 +119,6 @@ export function tokenValue(token: GithubWriteToken): string {
   return token;
 }
 
-export function githubUnattributedCounts(): ReadonlyMap<AppTokenReason, number> {
-  return new Map(fallbackCounts);
-}
-
 export function githubAppTokenExpiry(token: AppToken): number | undefined {
   return appFetchFor(token)?.expiresAt;
 }
