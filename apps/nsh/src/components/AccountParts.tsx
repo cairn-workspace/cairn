@@ -10,7 +10,7 @@ import { ClippedText } from "../ui/clipped-text";
 import { useFallibleAction } from "../ui/fallible-action";
 import { InlineError } from "../ui/feedback";
 import { MacButton } from "../ui/primitives";
-import { Spinner } from "../ui/loading";
+import { ShimmerText, Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import {
   accountLogin,
@@ -18,7 +18,6 @@ import {
   bootstrapData,
   dropMachineAccount,
   type LoginSheetWindow,
-  quotaPending,
   SERVER_HOST_ID,
   serverAccountHost,
 } from "../store/app-store";
@@ -110,14 +109,57 @@ export async function removeAccount(host: CairnMachine, vendor: string, account:
   if (answer.action === "remove") await dropMachineAccount(host.id, vendor, account.id, name);
 }
 
-export function QuotaPending(props: { accountId: string }) {
+export function AccountStatusTag(props: { label: string; testID?: string }) {
   return (
-    <If when={quotaPending().has(props.accountId)}>
-      <View testID={`account-quota-pending-${props.accountId}`} role="status" class="h-[18px] flex-row items-center gap-1.5">
-        <Spinner size={11} />
-        <Text class="text-[11px] text-muted-foreground">{t("accountParts.quotaPending")}</Text>
+    <Text
+      testID={props.testID}
+      class="h-4 shrink-0 rounded-[5px] bg-status-waiting-soft px-1.5 text-[11px] leading-[16px] text-status-waiting"
+      style={{ borderCurve: "continuous", numberOfLines: 1 }}
+    >
+      {props.label}
+    </Text>
+  );
+}
+
+function QuotaSkeletonColumns(props: { barWidth: number }) {
+  return (
+    <>
+      <Skeleton width={props.barWidth} height={6} radius={3} />
+      <View class="w-[46px] shrink-0 items-end justify-center">
+        <Skeleton width={24} height={7} radius={3.5} />
       </View>
-    </If>
+      <View class="w-[58px] shrink-0 items-end justify-center">
+        <Skeleton width={42} height={7} radius={3.5} />
+      </View>
+    </>
+  );
+}
+
+export function QuotaSyncingBlock(props: { accountId: string; barWidth?: number; gapClass?: string; testID?: string }) {
+  const width = () => props.barWidth ?? 64;
+  return (
+    <View
+      testID={props.testID ?? `account-quota-syncing-${props.accountId}`}
+      role="status"
+      accessibilityLabel={t("accountParts.quotaSyncing")}
+      class={`flex-col ${props.gapClass ?? ""}`}
+    >
+      <View class="h-[18px] flex-row items-center gap-2">
+        <View testID={`account-quota-pending-${props.accountId}`} class="min-w-0 flex-1 flex-row items-center gap-1.5">
+          <Spinner size={11} />
+          <ShimmerText class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {t("accountParts.quotaSyncing")}
+          </ShimmerText>
+        </View>
+        <QuotaSkeletonColumns barWidth={width()} />
+      </View>
+      <View class="h-[18px] flex-row items-center gap-2">
+        <View class="min-w-0 flex-1 flex-row items-center">
+          <Skeleton width={34} height={7} radius={3.5} />
+        </View>
+        <QuotaSkeletonColumns barWidth={width()} />
+      </View>
+    </View>
   );
 }
 

@@ -215,6 +215,26 @@ export function accountQuotaExhaustedNow(account: MachineAccountEntry, now: numb
   return lines.length === 0 || !lines.some((line) => line.left > 0);
 }
 
+const QUOTA_AUTH_TROUBLE_STATES = new Set(["expired", "needs-sign-in", "signed-out", "logged-out"]);
+
+export function accountQuotaStatusTagKey(account: MachineAccountEntry, now: number = Date.now()): I18nKey | null {
+  if (accountQuotaExhaustedNow(account, now)) return "libAccounts.state.limited";
+  if (account.state === "expired") return "libAccounts.state.expired";
+  if (QUOTA_AUTH_TROUBLE_STATES.has(account.state ?? "")) return "libAccounts.state.needsSignIn";
+  return null;
+}
+
+export function showQuotaSyncingPlaceholder(
+  account: MachineAccountEntry,
+  supportsQuota = true,
+  now: number = Date.now(),
+): boolean {
+  if (!supportsQuota) return false;
+  if (quotaLines(account, now).length > 0) return false;
+  if (account.state && QUOTA_AUTH_TROUBLE_STATES.has(account.state)) return false;
+  return cachedQuotaWindowsAllExpired(account, now) || account.state === "signed-in";
+}
+
 export function pruneAccountFromMap<T extends Record<string, MachineVendorAccounts | undefined>>(
   accounts: T | null | undefined,
   vendor: string,

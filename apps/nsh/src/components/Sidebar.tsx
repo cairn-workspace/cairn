@@ -11,7 +11,7 @@ import type {
 } from "../api/types";
 import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
-import { accountQuotaExhaustedNow, quotaLines } from "../lib/accounts";
+import { accountQuotaStatusTagKey, quotaLines, showQuotaSyncingPlaceholder } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   activeTaskTodo,
@@ -75,7 +75,7 @@ import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
-import { QuotaPending, addAccount, QuotaRow } from "./AccountParts";
+import { AccountStatusTag, addAccount, QuotaRow, QuotaSyncingBlock } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
@@ -405,9 +405,12 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                           <Each of={slot()?.accounts ?? []} key={(a) => a.id}>
                             {(acc) => {
                               const isCurrent = () => slot()?.activeAccountId === acc().id;
+                              const statusTagKey = () => accountQuotaStatusTagKey(acc());
+                              const showSyncing = () => showQuotaSyncingPlaceholder(acc(), true);
                               return (
                                 <View class="gap-1">
                                   <Button
+                                    testID={`sidebar-account-btn-${acc().id}`}
                                     disabled={!m().online}
                                     onPress={() => {
                                       void switchMachineAccount(
@@ -422,39 +425,42 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                       isCurrent() ? FILL.selected : "hover:bg-foreground/[0.055]"
                                     }`}
                                   >
-                                    <View class="flex-1 min-w-0">
+                                    <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                                       <Text
-                                        class="text-[13px] font-medium text-foreground"
+                                        testID={`sidebar-account-name-${acc().id}`}
+                                        class="min-w-0 flex-1 text-[13px] font-medium text-foreground"
                                         style={{ numberOfLines: 1 }}
                                       >
                                         {acc().identity ?? acc().label ?? acc().id}
                                       </Text>
-                                      <Text
-                                        class="text-[12px] text-muted-foreground"
-                                        style={{ numberOfLines: 1 }}
-                                      >
-                                        {acc().plan ||
-                                          (acc().state === "signed-in"
-                                            ? t("sidebar.signedIn")
-                                            : accountQuotaExhaustedNow(acc())
-                                              ? t("sidebar.exhausted")
-                                              : acc().state === "limited"
-                                                ? t("sidebar.signedIn")
-                                                : acc().state === "expired"
-                                                  ? t("sidebar.loginExpired")
-                                                  : t("sidebar.accountFallback"))}
-                                      </Text>
+                                      <If when={acc().plan}>
+                                        {(plan) => (
+                                          <Text
+                                            class="h-4 shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 text-[11px] leading-[16px] text-muted-foreground"
+                                            style={{ numberOfLines: 1 }}
+                                          >
+                                            {plan()}
+                                          </Text>
+                                        )}
+                                      </If>
                                     </View>
+                                    <If when={statusTagKey()}>
+                                      {(key) => <AccountStatusTag testID={`account-status-tag-${acc().id}`} label={t(key())} />}
+                                    </If>
                                     <If when={isCurrent()}>
                                       <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
-                                  <View class="px-2">
-                                    <Each of={quotaLines(acc())} key={(q) => q.id}>
-                                      {(q) => <QuotaRow line={q()} />}
-                                    </Each>
-                                    <QuotaPending accountId={acc().id} />
-                                  </View>
+                                  <If when={quotaLines(acc()).length > 0 || showSyncing()}>
+                                    <View testID={`sidebar-account-quota-${acc().id}`} class="px-2">
+                                      <Each of={quotaLines(acc())} key={(q) => q.id}>
+                                        {(q) => <QuotaRow line={q()} />}
+                                      </Each>
+                                      <If when={showSyncing()}>
+                                        <QuotaSyncingBlock accountId={acc().id} />
+                                      </If>
+                                    </View>
+                                  </If>
                                 </View>
                               );
                             }}

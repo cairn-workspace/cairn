@@ -11,15 +11,14 @@ import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
   accountsOnHosts,
-  accountQuotaExhaustedNow,
-  accountTrouble,
-  cachedQuotaWindowsAllExpired,
+  accountQuotaStatusTagKey,
   accountVendorOf,
   configuredProviderKeySet,
   connectedAccountsOnHosts,
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
   quotaLines,
+  showQuotaSyncingPlaceholder,
   sourceOfVendor,
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
@@ -64,7 +63,7 @@ import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountDisplayHosts, DetectedAccountImportRow, hostTitle, QuotaPending, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { AccountStatusTag, accountDisplayHosts, DetectedAccountImportRow, hostTitle, QuotaRow, QuotaSyncingBlock, removeAccount, signInItems } from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
 import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -287,8 +286,9 @@ function AccountRow(props: {
   onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
   const info = () => accountDisplay(props.account, props.vendor);
-  const trouble = () => (props.account.state === "limited" && !accountQuotaExhaustedNow(props.account) ? null : accountTrouble(props.account));
   const quotas = () => quotaLines(props.account);
+  const statusTagKey = () => accountQuotaStatusTagKey(props.account);
+  const showSyncing = () => showQuotaSyncingPlaceholder(props.account, info().supportsQuota);
   return (
     <ReorderableRow
       group={`account-order:${props.host.id}:${props.vendor}`}
@@ -306,7 +306,7 @@ function AccountRow(props: {
       class="gap-1 border-b-[0.5px] border-hairline py-2 last:border-b-0"
     >
       <View class="min-h-[30px] flex-row items-center gap-2">
-        <View class="min-w-0 flex-1 gap-0.5">
+        <View class="min-w-0 flex-1">
           <View class="flex-row items-center gap-1.5 min-w-0">
             <ClippedText testID={`account-name-${props.account.id}`} class="text-[13px] text-foreground" text={info().primary} />
             <If when={info().secondary}>
@@ -333,15 +333,15 @@ function AccountRow(props: {
               </Text>
             </If>
           </View>
-          <If when={trouble() || (!info().supportsQuota && quotas().length === 0)}>
-            <Text
-              class={`text-[11px] ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
-              style={{ numberOfLines: 1 }}
-            >
-              {trouble() ?? t("models.quotaUnsupported")}
+          <If when={!info().supportsQuota && quotas().length === 0}>
+            <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {t("models.quotaUnsupported")}
             </Text>
           </If>
         </View>
+        <If when={statusTagKey()}>
+          {(key) => <AccountStatusTag testID={`account-status-tag-${props.account.id}`} label={t(key())} />}
+        </If>
         <If when={props.current}>
           <Text class="px-2 text-[12px] text-muted-foreground">{t("models.inUse")}</Text>
         </If>
@@ -390,15 +390,16 @@ function AccountRow(props: {
           ]}
         />
       </View>
-      <Each of={quotas()} key={(q) => q.id}>
-        {(q) => <QuotaRow line={q()} barWidth={72} />}
-      </Each>
-      <If when={cachedQuotaWindowsAllExpired(props.account)}>
-        <Text testID={`account-quota-syncing-${props.account.id}`} class="h-[18px] text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {t("accountParts.quotaSyncing")}
-        </Text>
+      <If when={quotas().length > 0 || showSyncing()}>
+        <View testID={`account-quota-body-${props.account.id}`} class="flex-col gap-1">
+          <Each of={quotas()} key={(q) => q.id}>
+            {(q) => <QuotaRow line={q()} barWidth={72} />}
+          </Each>
+          <If when={showSyncing()}>
+            <QuotaSyncingBlock accountId={props.account.id} barWidth={72} gapClass="gap-1" />
+          </If>
+        </View>
       </If>
-      <QuotaPending accountId={props.account.id} />
       <LimitResetRow host={props.host} vendor={props.vendor} account={props.account} name={info().primary} />
     </ReorderableRow>
   );

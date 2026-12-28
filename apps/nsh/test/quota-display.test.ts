@@ -1,6 +1,12 @@
 import { expect, test } from "nsh/test";
 import type { CairnMachine, MachineAccountEntry } from "../src/api/types";
-import { accountQuotaExhaustedNow, cachedQuotaWindowsAllExpired, quotaLines } from "../src/lib/accounts";
+import {
+  accountQuotaExhaustedNow,
+  accountQuotaStatusTagKey,
+  cachedQuotaWindowsAllExpired,
+  quotaLines,
+  showQuotaSyncingPlaceholder,
+} from "../src/lib/accounts";
 import { buildTrayStatus } from "../src/lib/tray-status";
 
 const HOUR = 3_600_000;
@@ -133,4 +139,75 @@ test("Antigravity tray status shows weekly remaining, neutral syncing for all-ex
   expect(expired?.tone).toBe("neutral");
   expect(liveFull?.statusText).toBe("额度用完");
   expect(liveFull?.tone).toBe("waiting");
+});
+
+test("accountQuotaStatusTagKey only tags live exhaustion or auth trouble, never expired-cache or partial limited", () => {
+  const now = Date.now();
+  const past = new Date(now - HOUR).toISOString();
+  const future = new Date(now + 2 * HOUR).toISOString();
+
+  const liveFull: MachineAccountEntry = {
+    id: "live-full",
+    state: "limited",
+    usage: { windows: [win("w", "Weekly", 100, WEEK, future)] },
+  };
+  expect(accountQuotaStatusTagKey(liveFull, now)).toBe("libAccounts.state.limited");
+
+  const expiredCache: MachineAccountEntry = {
+    id: "exp-cache",
+    state: "limited",
+    usage: { windows: [win("w", "Weekly", 100, WEEK, past)] },
+  };
+  expect(accountQuotaStatusTagKey(expiredCache, now)).toBeNull();
+
+  const partialLimited: MachineAccountEntry = {
+    id: "partial-lim",
+    state: "limited",
+    usage: { windows: [win("w", "5h", 60, 18_000_000, future)] },
+  };
+  expect(accountQuotaStatusTagKey(partialLimited, now)).toBeNull();
+  expect(accountQuotaStatusTagKey({ id: "signed", state: "signed-in" }, now)).toBeNull();
+
+  expect(accountQuotaStatusTagKey({ id: "e1", state: "expired" }, now)).toBe("libAccounts.state.expired");
+  expect(accountQuotaStatusTagKey({ id: "e2", state: "needs-sign-in" }, now)).toBe("libAccounts.state.needsSignIn");
+  expect(accountQuotaStatusTagKey({ id: "e3", state: "signed-out" }, now)).toBe("libAccounts.state.needsSignIn");
+});
+
+test("showQuotaSyncingPlaceholder never replaces visible bars, skips non-quota vendors and auth trouble", () => {
+  const now = Date.now();
+  const past = new Date(now - HOUR).toISOString();
+  const future = new Date(now + 2 * HOUR).toISOString();
+
+  const healthy: MachineAccountEntry = {
+    id: "ok",
+    state: "signed-in",
+    usage: { windows: [win("w", "5h", 20, 18_000_000, future)] },
+  };
+  expect(showQuotaSyncingPlaceholder(healthy, true, now)).toBe(false);
+
+  const liveFullWithWindows: MachineAccountEntry = {
+    id: "lf",
+    state: "limited",
+    usage: { windows: [win("w", "Weekly", 100, WEEK, future)] },
+  };
+  expect(showQuotaSyncingPlaceholder(liveFullWithWindows, true, now)).toBe(false);
+
+  const expiredCacheLimited: MachineAccountEntry = {
+    id: "ec",
+    state: "limited",
+    usage: { windows: [win("w", "Weekly", 100, WEEK, past)] },
+  };
+  expect(showQuotaSyncingPlaceholder(expiredCacheLimited, true, now)).toBe(true);
+
+  expect(showQuotaSyncingPlaceholder({ id: "never", state: "signed-in" }, true, now)).toBe(true);
+  expect(showQuotaSyncingPlaceholder({ id: "never-nonquota", state: "signed-in" }, false, now)).toBe(false);
+  expect(showQuotaSyncingPlaceholder({ id: "expired-auth", state: "expired" }, true, now)).toBe(false);
+  expect(showQuotaSyncingPlaceholder({ id: "needs-signin", state: "needs-sign-in" }, true, now)).toBe(false);
+  expect(
+    showQuotaSyncingPlaceholder(
+      { id: "expired-auth-stale", state: "expired", usage: { windows: [win("w", "Weekly", 100, WEEK, past)] } },
+      true,
+      now,
+    ),
+  ).toBe(false);
 });
