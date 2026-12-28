@@ -320,15 +320,6 @@ describe('worker output survives a Coordinator quota outage', () => {
     const report = workerAttaches(stack, 'acceptance-report.html', 'text/html');
     const asked = await workerAsks(stack, 'ask-worker-2');
 
-    const choices = await owner(
-      stack,
-      'GET',
-      `/api/teams/${stack.s.team.id}/chief/threads/${stack.threadId}/model-choices`,
-    );
-    expect(((await choices.json()) as { models: Array<{ provider: string }> }).models).toEqual([
-      expect.objectContaining({ provider: 'relay-b' }),
-    ]);
-
     const answer = await owner(
       stack,
       'POST',

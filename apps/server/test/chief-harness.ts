@@ -6,7 +6,6 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import { chief as chiefTable, chiefThread, machine as machineTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
 import {
   bootServer,
   insertMachine,
@@ -15,6 +14,7 @@ import {
   seedTaskModel,
   type TestServer,
 } from './helpers.js';
+import { executeMemoryToolForStep } from './memory-corrections-harness.js';
 import { rejectingGithubFetch } from './network-guard.js';
 import { ownerTodoParams } from './owner-message.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';

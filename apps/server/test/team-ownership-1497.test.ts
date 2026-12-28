@@ -4,9 +4,9 @@ import { agentMemory, team as teamTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { memoryDocumentVersion } from '../src/services/memory/memory.js';
-import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
+import { executeMemoryToolForStep } from './memory-corrections-harness.js';
 
 const TEAM_B = 'team-b-1497';
 const OWNER_ID = 'route-1497';
