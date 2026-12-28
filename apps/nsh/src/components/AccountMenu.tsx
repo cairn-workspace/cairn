@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { t } from "../i18n";
+import { feedbackSheetOpen } from "./FeedbackSheet";
 import { openCairnDocs } from "../lib/docs-links";
 import { SHORTCUTS } from "../lib/shortcuts";
 import {
@@ -39,7 +40,7 @@ export function AccountMenu() {
       open={open()}
       onOpenChange={(next) => open.set(next)}
       width={228}
-      estimatedHeight={176}
+      estimatedHeight={218}
       placement="top"
       align="start"
       offset={8}
@@ -84,6 +85,13 @@ export function AccountMenu() {
           label={t("sidebar.docs")}
           selected={false}
           onPress={() => run(() => void openCairnDocs(traceLocale()))}
+        />
+        <OptionRow
+          testID="account-menu-feedback"
+          icon={<Icon name="bug" size={OPTION_ROW.iconPx} tone="fg" />}
+          label={t("feedback.menuItem")}
+          selected={false}
+          onPress={() => run(() => feedbackSheetOpen.set(true))}
         />
         <If when={isDevelopmentBuild()}>
           <OptionRow

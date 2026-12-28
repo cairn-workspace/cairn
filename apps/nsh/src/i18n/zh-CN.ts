@@ -49,6 +49,21 @@ export const zhCN = {
   "addProvider.startLocalRunner": "启动本机 Runner",
   "addProvider.startLocalService": "启动本机服务",
   "addProvider.openDevices": "管理设备",
+  "feedback.menuItem": "意见反馈",
+  "feedback.title": "提交反馈",
+  "feedback.messagePlaceholder": "说说遇到的问题或改进建议…",
+  "feedback.includeLogs": "附带最近运行日志",
+  "feedback.includeLogsHint": "自动脱敏并截断，帮助定位启动与连接问题",
+  "feedback.privacyNote": "只在你点击提交后发送；内容聚合为反馈工单，不会自动派给智能体执行。",
+  "feedback.submit": "提交",
+  "feedback.retry": "重试",
+  "feedback.done": "完成",
+  "feedback.sentTitle": "反馈已送达",
+  "feedback.sentBody": "已收到并生成跟踪工单，相同问题会自动聚合。",
+  "feedback.queuedTitle": "已保存到发送队列",
+  "feedback.queuedBody": "服务器已安全保存这条反馈，接收端恢复后会自动补发，无需重复提交。",
+  "feedback.viewIssue": "查看 GitHub Issue",
+  "feedback.failedGeneric": "提交失败，草稿已保留，请点击重试。",
 } as const;
 
 export type I18nKey = keyof typeof zhCN;

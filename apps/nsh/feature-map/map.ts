@@ -290,7 +290,12 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "account-menu", title: "Account menu", enter: [{ press: "open-settings-btn" }], shows: "account-menu-popover",
-    use: "Avatar menu in the sidebar footer with Settings, Shortcuts (⌘/), Documentation, Onboarding, and Changelog.", code: ["src/components/AccountMenu.tsx", "src/components/Sidebar.tsx"],
+    use: "Avatar menu in the sidebar footer with Settings, Shortcuts (⌘/), Documentation, Feedback, Onboarding, and Changelog.", code: ["src/components/AccountMenu.tsx", "src/components/Sidebar.tsx"],
+  },
+  {
+    id: "feedback", title: "意见反馈", after: "account-menu", enter: [{ press: "account-menu-feedback" }], shows: "feedback-sheet",
+    use: "Describe the problem and optionally attach redacted local logs. ⌘↩ submits with the button spinner, keeps the draft in InlineError on failure for retry, and settles to a clear acknowledgement with a link to the GitHub issue.",
+    code: ["src/components/FeedbackSheet.tsx", "src/api/feedback.ts", "src/components/AccountMenu.tsx"],
   },
   {
     id: "shortcuts", title: "快捷键", enter: [{ key: "mod+/" }], shows: "shortcuts-sheet",
