@@ -3,6 +3,7 @@ import { zhCN } from "../i18n/zh-CN";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
+import { executionEngineKey } from "../lib/brand-identity";
 import { taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { liveStep } from "../store/app-store";
 import { EntityHover } from "../ui/entity-hover";
@@ -52,12 +53,12 @@ function TaskRow(props: { todo: CairnTodo }) {
           class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${HOVER_FADE} hover:bg-foreground/[0.085]`}
         >
           <View class="h-[19px] shrink-0 justify-center">
-            <If when={hasEngineMark(t().execution?.runtime)}>
-              <View testID={`task-agent-${t().execution?.runtime}`}>
-                <EngineMark runtime={t().execution?.runtime} size={15} />
+            <If when={hasEngineMark(executionEngineKey(t().execution))}>
+              <View testID={`task-agent-${executionEngineKey(t().execution)?.replace(/:/g, "-")}`}>
+                <EngineMark runtime={executionEngineKey(t().execution)} size={15} />
               </View>
             </If>
-            <If when={!hasEngineMark(t().execution?.runtime)}>
+            <If when={!hasEngineMark(executionEngineKey(t().execution))}>
               <Icon name="message" size={15} tone="muted" />
             </If>
           </View>

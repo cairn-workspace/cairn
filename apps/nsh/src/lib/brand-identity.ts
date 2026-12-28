@@ -105,6 +105,14 @@ export function modelBrand(ref: { provider?: string | null; modelId: string }): 
   return family === null ? { kind: "box" } : { kind: "mark", key: family };
 }
 
+export function executionEngineKey(
+  execution?: { runtime?: string | null; provider?: string | null } | null,
+): string | null {
+  const provider = execution?.provider?.trim() || null;
+  if (provider && acpAgentId(provider)) return provider;
+  return execution?.runtime?.trim() || null;
+}
+
 export function engineBrand(runtime: string | null | undefined): BrandRef {
   const norm = (runtime ?? "").trim().toLowerCase();
   if (!norm) return { kind: "box" };
