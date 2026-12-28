@@ -981,6 +981,7 @@ export async function executeTurn(
       });
     }
     const suggestedReplies = repliesTail.take();
+    const droppedSuggestedRepliesCount = repliesTail.takeDroppedCount();
     const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
     return {
       sessionId: managed.sessionId,
@@ -990,6 +991,7 @@ export async function executeTurn(
       assistantText: finalAssistantText,
       ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
       ...(suggestedReplies.length > 0 ? { suggestedReplies } : {}),
+      ...(droppedSuggestedRepliesCount > 0 ? { droppedSuggestedRepliesCount } : {}),
       ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
       ...(summaryTokenUsage.total > 0 ? { tokenUsage: summaryTokenUsage } : {}),
       ...(terminalError !== undefined ? { error: terminalError } : {}),

@@ -15,7 +15,7 @@ import {
   TURN_ERROR_ID_PREFIX,
   uiText,
 } from '@cairn/shared';
-import { and, desc, eq, gt, isNull, like, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   chiefMessage,
@@ -116,11 +116,19 @@ export function questionNoticeText(questions: readonly AskUserQuestion[], locale
 export function pendingQuestionInThread(
   db: Db,
   threadId: string,
+  options?: { sinceCreatedAt?: number },
 ): { requestId: string; questions: AskUserQuestion[]; owned: string[] } | null {
+  const where =
+    options?.sinceCreatedAt === undefined
+      ? eq(chiefMessage.threadId, threadId)
+      : and(
+          eq(chiefMessage.threadId, threadId),
+          gte(chiefMessage.createdAt, options.sinceCreatedAt),
+        );
   const rows = db
     .select()
     .from(chiefMessage)
-    .where(eq(chiefMessage.threadId, threadId))
+    .where(where)
     .orderBy(desc(chiefMessage.createdAt))
     .all();
   for (const row of rows) {

@@ -65,6 +65,7 @@ export interface CoordinatorTurnResult {
   readonly assistantText: string;
   readonly sealedSegments?: readonly string[];
   readonly suggestedReplies?: readonly string[];
+  readonly droppedSuggestedRepliesCount?: number;
   readonly minReplyCreatedAt?: number;
   readonly tokenUsage?: MessageTokenUsage;
   readonly error?: string;
