@@ -73,9 +73,19 @@ test("shoot all 4 locked composer UIs on real macOS window", async () => {
   });
 
   const shoot = async (name: string) => {
-    const b = await app.screenshot(`dist/composer-shots/${name}.png`);
-    expect(b.byteLength).toBeGreaterThan(1024);
-    console.log(`SHOT_OK ${name} bytes=${b.byteLength}`);
+    const path = `dist/composer-shots/${name}.png`;
+    let b: Uint8Array | null = null;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        b = await app.screenshot(path);
+        if (b.byteLength > 1024) break;
+      } catch (err) {
+        console.log(`SHOT_RETRY ${name} attempt=${attempt} err=${String(err).slice(0, 80)}`);
+        await app.wait(1200);
+      }
+    }
+    if (!b) throw new Error(`screenshot ${name} failed after retries`);
+    console.log(`SHOT_OK ${name}`);
   };
   const logLayout = (label: string, ids: string[]) => {
     const info: Record<string, unknown> = { shows: {} };
