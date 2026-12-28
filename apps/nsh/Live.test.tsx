@@ -397,20 +397,19 @@ test("the trace speaks the language the owner chose for the account, and switche
 
 test("earlier records of a long session auto-load on scroll near top without a manual button", async () => {
   const asked: string[] = [];
-  let releaseOlder: (() => void) | null = null;
   const longFiller = Array.from({ length: 24 }, (_, i) => `最近的回复第 ${i + 1} 段用于撑满视口。`).join("\n\n");
   const app = await start({
-    "GET *api/oar/sessions/oar-1/records*": async (req) => {
+    "GET *api/oar/sessions/oar-1/records*": (req) => {
       const before = new URL(req.url).searchParams.get("beforeSeq");
       if (before) {
         asked.push(before);
-        await new Promise<void>((resolve) => {
-          releaseOlder = resolve;
-        });
-        return page(
-          rec("oar-1", 1, "user", { control: "prompt", text: "最初的要求" }),
-          rec("oar-1", 2, "assistant", { text: "第一次回复" }),
-        );
+        return {
+          ...page(
+            rec("oar-1", 1, "user", { control: "prompt", text: "最初的要求" }),
+            rec("oar-1", 2, "assistant", { text: "第一次回复" }),
+          ),
+          delay: 400,
+        };
       }
       return page(
         rec("oar-1", 3, "user", { control: "prompt", text: "后来的要求" }),
@@ -423,10 +422,10 @@ test("earlier records of a long session auto-load on scroll near top without a m
   await app.waitFor("最近的回复第 1 段用于撑满视口。");
   expect(app.shows("load-earlier-records")).toBe(false);
   expect(app.shows("最初的要求")).toBe(false);
-  await app.scroll("conversation-scroll", -2000);
+  await app.scroll("task-thread-scroll-t1", 600);
+  await app.wait(100);
+  await app.scroll("task-thread-scroll-t1", -2000);
   await app.waitFor("earlier-records-loading", { timeout: 5000 });
-  expect(releaseOlder).not.toBeNull();
-  releaseOlder?.();
   await app.waitFor("最初的要求", { timeout: 5000 });
   expect(app.shows("load-earlier-records")).toBe(false);
   expect(asked).toEqual(["3"]);

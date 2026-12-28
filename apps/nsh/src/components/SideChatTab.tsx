@@ -204,8 +204,10 @@ export function SideChatTab(props: { scope?: string }) {
     quoted.set(snippet);
     composer.editor.focus();
   };
-  const selectionHandlers = createSelectionHandlers(selectionSource, (text) =>
-    handleQuote({ msgId: "menu", text }),
+  const selectionHandlers = createSelectionHandlers(
+    selectionSource,
+    (text) => handleQuote({ msgId: "menu", text }),
+    () => void pane.refresh(),
   );
 
   return (

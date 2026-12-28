@@ -102,7 +102,7 @@ const BOOTSTRAP = {
   modelSources: MODEL_SOURCES,
 };
 
-type Route = StubResponse | ((req: StubRequest) => StubResponse | Promise<StubResponse>);
+type Route = StubResponse | ((req: StubRequest) => StubResponse);
 
 const startApp = (extra: Record<string, Route> = {}) =>
   open("./App.tsx", {
@@ -211,9 +211,15 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
   const t1ModelPuts: unknown[] = [];
   const t2ModelPuts: unknown[] = [];
   const btwRequests: Array<{ model?: string; question?: string }> = [];
-  const REPLY_T1 = "这是一段用于测试右侧子对话框拖拽选中后弹出评论浮窗的长文本说明内容。";
+  let t1Model = { provider: "anthropic", modelId: "claude-sonnet-4-6", thinkingLevel: "high" };
+  const REPLY_T1 = "这是一段单行选中测试文本，用来检查浮窗。";
+  const SIDE_REPLY = "这是一段侧边对话单行选中测试文本。";
 
   const app = await startApp({
+    "GET *api/oar/sessions/oar-t1/model": () => ({
+      status: 200,
+      body: { choice: t1Model },
+    }),
     "GET *api/oar/sessions/oar-t1/records*": page(
       rec("oar-t1", 1, "user", { text: "检查任务一", origin: "coordinator" }),
       rec("oar-t1", 2, "assistant", { text: REPLY_T1 }),
@@ -232,7 +238,13 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
     },
     "PUT *api/oar/sessions/oar-t1/model": (req) => {
       t1ModelPuts.push(req.body);
-      return { status: 200, body: { choice: { provider: "anthropic", modelId: "claude-opus-4-6" }, applied: "next_turn" } };
+      const body = JSON.parse(String(req.body));
+      t1Model = {
+        provider: body.provider ?? "anthropic",
+        modelId: body.modelId ?? "claude-opus-4-6",
+        thinkingLevel: body.thinkingLevel ?? "high",
+      };
+      return { status: 200, body: { choice: t1Model, applied: "next_turn" } };
     },
     "PUT *api/oar/sessions/oar-t2/model": (req) => {
       t2ModelPuts.push(req.body);
@@ -240,7 +252,7 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
     },
     "POST *api/teams/*/chief/threads/*/btw": (req) => {
       btwRequests.push(JSON.parse(String(req.body)));
-      return { status: 200, body: { ok: true, question: "q", answer: "side chat ok", mode: "native", cacheSafe: true, toolsDisabled: true, persisted: false } };
+      return { status: 200, body: { ok: true, question: "q", answer: SIDE_REPLY, mode: "native", cacheSafe: true, toolsDisabled: true, persisted: false } };
     },
   });
 
@@ -263,10 +275,11 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
   expect(app.texts().join(" ")).toContain("GPT-5.4");
   await shoot(app, "02-sibling-task-model-isolation");
 
-  // Back to t1 and test selection comment overlay routes to t1 only
+  // Back to t1 and confirm t1 kept Opus while testing selection comment overlay routes to t1 only
   await app.press("started-task-t1");
   await app.waitFor(`text:${REPLY_T1}`);
-  await app.wait(250);
+  await app.wait(300);
+  expect(app.texts().join(" ")).toContain("Claude Opus 4.6");
   await app.drag(`text:${REPLY_T1}`, { x: 80 });
   await app.waitFor("task-thread-selection-comment-input", { timeout: 5000 });
   await shoot(app, "03-task-thread-selection-overlay");
@@ -276,43 +289,54 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
   expect(String(t1Inputs[0])).toContain("针对这句话追问");
   expect(mainMessages.length).toBe(0);
 
-  // SideChatTab model picker passes selected model override to /btw
+  // SideChatTab model picker passes selected model override to /btw and supports selection comment
   await app.type("composer-input", "/side-chat");
   await app.press("composer-send-btn");
   await app.waitFor("side-chat-model-picker-trigger");
   await app.press("side-chat-model-picker-trigger");
+  await app.waitFor("model-provider-openai");
+  await app.press("model-provider-openai");
   await app.waitFor("model-option-gpt-5.4");
   await app.press("model-option-gpt-5.4");
   await app.type("side-chat-composer-input", "测试侧边对话模型透传");
   await app.press("side-chat-send-btn");
   await app.waitUntil(() => btwRequests.length === 1, { timeout: 3000 });
   expect(btwRequests[0]?.model).toBe("gpt-5.4");
+  await app.waitFor(`text:${SIDE_REPLY}`);
   await shoot(app, "04-side-chat-model-picker");
+  await app.wait(250);
+  await app.drag(`text:${SIDE_REPLY}`, { x: -80 });
+  await app.waitFor("side-chat-selection-comment-input", { timeout: 5000 });
+  await app.type("side-chat-selection-comment-input", "插问追问");
+  await app.press("side-chat-selection-comment-send");
+  await app.waitUntil(() => btwRequests.length === 2, { timeout: 3000 });
+  expect(btwRequests[1]?.question).toContain("插问追问");
+  expect(btwRequests[1]?.model).toBe("gpt-5.4");
+  expect(mainMessages.length).toBe(0);
 });
 
 test("TaskThreadTab auto-loads earlier records with pending & error/retry states, anchors long reply top, and holds scroll when toggling thinking", async () => {
   let failOnce = true;
-  let releaseOlder: (() => void) | null = null;
   const longParagraphs = Array.from(
     { length: 40 },
     (_, i) => `长回复第 ${i + 1} 段：这里有充足的内容用来验证顶对齐定位与滚动回底按钮。`,
   ).join("\n\n");
 
   const app = await startApp({
-    "GET *api/oar/sessions/oar-t1/records*": async (req) => {
+    "GET *api/oar/sessions/oar-t1/records*": (req) => {
       const before = new URL(req.url).searchParams.get("beforeSeq");
       if (before) {
         if (failOnce) {
           failOnce = false;
           return { status: 500, body: { error: "history temporarily unavailable" } };
         }
-        await new Promise<void>((resolve) => {
-          releaseOlder = resolve;
-        });
-        return page(
-          rec("oar-t1", 1, "user", { text: "最初的历史提问", origin: "coordinator" }),
-          rec("oar-t1", 2, "assistant", { text: "最初的历史回答。" }),
-        );
+        return {
+          ...page(
+            rec("oar-t1", 1, "user", { text: "最初的历史提问", origin: "coordinator" }),
+            rec("oar-t1", 2, "assistant", { text: "最初的历史回答。" }),
+          ),
+          delay: 500,
+        };
       }
       return page(
         rec("oar-t1", 3, "user", { text: "请详细审查", origin: "coordinator" }),
@@ -340,7 +364,7 @@ test("TaskThreadTab auto-loads earlier records with pending & error/retry states
   }
   await shoot(app, "05-worker-long-reply-top-aligned");
 
-  // Toggle thinking row with zero vertical layout shift on trigger (scroll slightly down first if top bar covers it)
+  // Toggle thinking row with zero vertical layout shift on trigger
   await app.press("trace-turn").catch(() => undefined);
   if (app.shows("work-thought-row")) {
     await app.scroll("task-thread-scroll-t1", -2000);
@@ -360,15 +384,59 @@ test("TaskThreadTab auto-loads earlier records with pending & error/retry states
   await app.press("earlier-records-error-retry");
   await app.waitFor("earlier-records-loading", { timeout: 5000 });
   await shoot(app, "08-auto-load-pending");
-  expect(releaseOlder).not.toBeNull();
-  releaseOlder?.();
   await app.waitFor("最初的历史提问", { timeout: 5000 });
   expect(app.shows("load-earlier-records")).toBe(false);
 });
 
-test("main and task composers collapse back immediately on send before a slow network response finishes", async () => {
-  let releaseMain: (() => void) | null = null;
-  let releaseTask: (() => void) | null = null;
+test("Coordinator clicking active thinking row keeps zero layout shift on trigger", async () => {
+  const filler = Array.from({ length: 14 }, (_, i) => ({
+    id: `hist-${i}`,
+    role: i % 2 === 0 ? "user" : "assistant",
+    content: `主管历史对话第 ${i + 1} 条，用来让页面产生足够滚动高度以检验展开思考中不跳动。`,
+    createdAt: T_BASE - (20 - i) * 10_000,
+  }));
+  const app = await startApp({
+    "GET *api/conversations/*/messages*": {
+      status: 200,
+      body: { messages: filler },
+    },
+    "GET *api/oar/sessions?kind=*": {
+      status: 200,
+      body: {
+        sessions: [
+          {
+            id: "coord-oar-1",
+            kind: "coordinator",
+            parentChiefThreadId: "coord-1",
+            runtime: "anthropic",
+            status: "running",
+          },
+        ],
+      },
+    },
+    "GET *api/oar/sessions/coord-oar-1/records*": page(
+      rec("coord-oar-1", 1, "user", { text: "帮我检查思考中布局稳定性" }, T_BASE + 1000),
+      rec("coord-oar-1", 2, "thinking", { text: "先检查历史记录和当前滚动锚定状态，确保展开思考细节时触发行原地不动。" }, T_BASE + 2000),
+      rec("coord-oar-1", 3, "tool", { callId: "c1", tool: "read_file", stage: "started", input: { path: "apps/nsh/src/components/WorkTrace.tsx" } }, T_BASE + 3000),
+    ),
+  });
+  await app.waitFor("trace-group", { timeout: 5000 });
+  await app.press("trace-group");
+  await app.waitFor("work-thought-row", { timeout: 5000 });
+  await app.wait(300);
+  const before = captureLayoutSnapshot(app, { siblingTestIds: ["work-thought-row"] });
+  await app.press("work-thought-row");
+  await app.waitFor("work-thought-text");
+  await app.wait(250);
+  const after = captureLayoutSnapshot(app, { siblingTestIds: ["work-thought-row"] });
+  assertZeroLayoutShift(before, after, 1);
+  await shoot(app, "11-coordinator-thinking-zero-shift");
+});
+
+test("main, task, and side-chat composers collapse back immediately on send before a slow network response finishes", async () => {
+  let mainPosts = 0;
+  let taskPosts = 0;
+  let btwPosts = 0;
   const multiLine = Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 行长消息内容用于撑高输入框`).join("\n");
 
   const app = await startApp({
@@ -376,17 +444,25 @@ test("main and task composers collapse back immediately on send before a slow ne
       rec("oar-t1", 1, "user", { text: "初始消息", origin: "coordinator" }),
       rec("oar-t1", 2, "assistant", { text: "收到。" }),
     ),
-    "POST *api/conversations/*/messages": async () => {
-      await new Promise<void>((resolve) => {
-        releaseMain = resolve;
-      });
-      return { status: 201, body: { message: { id: "m-new", role: "user", content: multiLine, createdAt: T_BASE + 10_000 } } };
+    "POST *api/conversations/*/messages": () => {
+      mainPosts += 1;
+      return {
+        status: 201,
+        delay: 700,
+        body: { message: { id: "m-new", role: "user", content: multiLine, createdAt: T_BASE + 10_000 } },
+      };
     },
-    "POST *api/oar/sessions/oar-t1/input": async () => {
-      await new Promise<void>((resolve) => {
-        releaseTask = resolve;
-      });
-      return { status: 200, body: { ok: true } };
+    "POST *api/oar/sessions/oar-t1/input": () => {
+      taskPosts += 1;
+      return { status: 200, delay: 700, body: { ok: true } };
+    },
+    "POST *api/teams/*/chief/threads/*/btw": () => {
+      btwPosts += 1;
+      return {
+        status: 200,
+        delay: 700,
+        body: { ok: true, question: "q", answer: "side reply", mode: "native", cacheSafe: true, toolsDisabled: true, persisted: false },
+      };
     },
   });
 
@@ -400,13 +476,11 @@ test("main and task composers collapse back immediately on send before a slow ne
   await app.waitUntil(() => (app.layout("composer-bar")?.height ?? 0) > 120);
   await shoot(app, "09-main-composer-expanded");
   await app.press("composer-send-btn");
-  await app.wait(120);
-  // Request is still in-flight!
-  expect(releaseMain).not.toBeNull();
+  await app.wait(100);
+  expect(mainPosts).toBe(1);
   const mainAfterSendH = app.layout("composer-bar")!.height;
   expect(mainAfterSendH).toBeLessThanOrEqual(mainIdleH + 28);
   await shoot(app, "10-main-composer-reset-inflight");
-  releaseMain?.();
 
   // Task composer immediate reset
   await app.waitFor("started-task-t1");
@@ -420,9 +494,26 @@ test("main and task composers collapse back immediately on send before a slow ne
   }
   await app.waitUntil(() => (app.layout("task-thread-composer-bar")?.height ?? 0) > 120);
   await app.press("task-thread-send-btn");
-  await app.wait(120);
-  expect(releaseTask).not.toBeNull();
+  await app.wait(100);
+  expect(taskPosts).toBe(1);
   const taskAfterSendH = app.layout("task-thread-composer-bar")!.height;
   expect(taskAfterSendH).toBeLessThanOrEqual(taskIdleH + 4);
-  releaseTask?.();
+
+  // Side chat composer immediate reset
+  await app.keyboard.press("mod+t");
+  await app.waitFor("new-tab-option-side-chat");
+  await app.press("new-tab-option-side-chat");
+  await app.waitFor("side-chat-composer-input");
+  const sideIdleH = app.layout("side-chat-composer-bar")!.height;
+  await app.type("side-chat-composer-input", "第 1 行插问长消息用于撑高输入框");
+  for (let i = 2; i <= 8; i++) {
+    await app.keyboard.press("shift+enter");
+    await app.type("side-chat-composer-input", `第 ${i} 行插问长消息用于撑高输入框`);
+  }
+  await app.waitUntil(() => (app.layout("side-chat-composer-bar")?.height ?? 0) > 120);
+  await app.press("side-chat-send-btn");
+  await app.wait(100);
+  expect(btwPosts).toBe(1);
+  const sideAfterSendH = app.layout("side-chat-composer-bar")!.height;
+  expect(sideAfterSendH).toBeLessThanOrEqual(sideIdleH + 4);
 });

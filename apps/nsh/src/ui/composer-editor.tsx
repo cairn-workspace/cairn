@@ -66,7 +66,7 @@ export interface ComposerEditorSession {
   text: () => string;
   setText: (text: string) => void;
   sync: () => void;
-  onClear?: (listener: () => void) => () => void;
+  onClear?: (listener: (programmatic: boolean) => void) => () => void;
 }
 
 export function createComposerEditor(
@@ -96,14 +96,14 @@ export function createComposerEditor(
     ],
   });
   const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode] });
-  const clearListeners = new Set<() => void>();
+  const clearListeners = new Set<(programmatic: boolean) => void>();
   let settingContent = false;
   const syncDoc = () => {
     const next = composerDocText(editor.doc);
     text.set(next);
     recall.capturing = Boolean(onRecallLast) && next === "";
     if (next === "") {
-      for (const listener of clearListeners) listener();
+      for (const listener of clearListeners) listener(settingContent);
     }
     return next;
   };
@@ -137,8 +137,9 @@ export function createComposerEditor(
 export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; autoFocus?: boolean; minHeight?: number; class?: string; onPasteFiles: (paste: RichEditorPastedFiles) => void }) {
   const contentHeight = signal(LINE_PX);
   const composing = signal(false);
-  const resetHeight = () => {
-    if (!composing()) contentHeight.set(LINE_PX);
+  const resetHeight = (programmatic = false) => {
+    if (programmatic) composing.set(false);
+    if (programmatic || !composing()) contentHeight.set(LINE_PX);
   };
   const detachClear = props.session.onClear?.(resetHeight);
   cleanup(() => detachClear?.());
@@ -158,7 +159,13 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
         if (!e.composing && props.session.text().length === 0) contentHeight.set(LINE_PX);
       }}
       onPasteFiles={(e) => props.onPasteFiles(e.paste)}
-      onContentSizeChange={(e) => contentHeight.set(Math.ceil(e.contentSize.height))}
+      onContentSizeChange={(e) => {
+        if (!composing() && props.session.text().length === 0) {
+          contentHeight.set(LINE_PX);
+          return;
+        }
+        contentHeight.set(Math.ceil(e.contentSize.height));
+      }}
       style={{
         height:
           !composing() && props.session.text().length === 0

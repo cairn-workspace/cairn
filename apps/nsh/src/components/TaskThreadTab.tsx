@@ -327,9 +327,9 @@ export function TaskThreadTab(props: { todoId: string }) {
   };
   cleanup(registerTraceScrollHold(holdStill));
 
-  const triggerEarlierAutoLoad = () => {
+  const triggerEarlierLoad = (retry = false) => {
     if (!isOar() || helper()) return;
-    if (!hasEarlier() || thread().earlierLoading || Boolean(thread().earlierError)) return;
+    if (!hasEarlier() || thread().earlierLoading || (!retry && Boolean(thread().earlierError))) return;
     scrollCtrl.beginEarlierPrepend();
     void loadEarlierTaskThreadRecords(props.todoId).then((loaded) => {
       if (!loaded) scrollCtrl.cancelEarlierPrepend();
@@ -347,7 +347,7 @@ export function TaskThreadTab(props: { todoId: string }) {
       earlierError: Boolean(thread().earlierError),
       running: running(),
     }),
-    onAutoLoad: triggerEarlierAutoLoad,
+    onAutoLoad: () => triggerEarlierLoad(false),
   });
 
   effect(() => {
@@ -437,6 +437,7 @@ export function TaskThreadTab(props: { todoId: string }) {
   const selectionHandlers = createSelectionHandlers(
     () => selectionSource,
     (text) => handleQuote({ msgId: "menu", text }),
+    () => void pane.refresh(),
   );
 
   return (
@@ -504,10 +505,11 @@ export function TaskThreadTab(props: { todoId: string }) {
                     onReload={() => void reloadTaskThread(props.todoId)}
                     earlierLoading={() => !helper() && isOar() && thread().earlierLoading}
                     earlierError={() => (!helper() && isOar() ? thread().earlierError : null)}
-                    onRetryEarlier={triggerEarlierAutoLoad}
+                    onRetryEarlier={() => triggerEarlierLoad(true)}
                     showBeforeLog={showBeforeLog}
                     selectionSource={selectionSource}
                     onQuoteSelection={(text) => handleQuote({ msgId: "menu", text })}
+                    onSelectionRefresh={() => void pane.refresh()}
                     onAssistantView={(key, view) => {
                       if (view) assistantViews.set(key, view);
                       else assistantViews.delete(key);

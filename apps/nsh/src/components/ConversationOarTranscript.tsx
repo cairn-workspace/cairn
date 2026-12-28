@@ -16,7 +16,6 @@ import {
   earlierError,
   earlierLoading,
   helperView,
-  loadEarlierRecords,
   oarError,
   oarLoading,
   type outboxForWorker,
@@ -66,6 +65,7 @@ export interface OarTranscriptProps {
   showBeforeLog: () => boolean;
   selectionSource: string;
   onQuoteSelection: (text: string) => void;
+  onSelectionRefresh?: () => void;
   onAssistantView?: (key: string, view: ViewRef | null) => void;
   helperShown: () => boolean;
   helperNode?: JSX.Element;
@@ -78,6 +78,7 @@ export function OarTranscript(props: OarTranscriptProps) {
   const selectionHandlers = createSelectionHandlers(
     () => props.selectionSource,
     props.onQuoteSelection,
+    props.onSelectionRefresh,
   );
   return (
     <>

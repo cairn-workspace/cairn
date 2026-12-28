@@ -526,6 +526,11 @@ export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: Act
     showModelChoice(known);
     return;
   }
+  const execFallback = v.kind === "worker" ? todoExecutionModelFallback(data, currentTodo()) : null;
+  if (execFallback) {
+    showModelChoice(execFallback);
+    return;
+  }
   const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
   showModelChoice(fallback ? modelChoiceOf(data, { next: fallback }) : null);
 }

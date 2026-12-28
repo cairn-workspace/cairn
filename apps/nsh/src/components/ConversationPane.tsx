@@ -60,6 +60,7 @@ import {
   registerTranscriptMediaLoad,
 } from "../lib/transcript-follow";
 import { scrollReplyTopIntoView } from "../lib/transcript-pane";
+import { TranscriptQuoteContext } from "../lib/transcript-quote";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
   groupOarRecords,
@@ -385,9 +386,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     });
   };
 
-  const triggerEarlierAutoLoad = () => {
+  const triggerEarlierLoad = (retry = false) => {
     if (!isOarView() || helperView()) return;
-    if (!hasEarlierRecords() || earlierLoading() || Boolean(earlierError())) return;
+    if (!hasEarlierRecords() || earlierLoading() || (!retry && Boolean(earlierError()))) return;
     scrollCtrl.beginEarlierPrepend();
     void loadEarlierRecords().then((loaded) => {
       if (!loaded) scrollCtrl.cancelEarlierPrepend();
@@ -487,7 +488,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     });
     if (res.cancelEndFollow) endFollower.cancel();
     if (res.grewWhilePinnedBottom) scrollRef?.scrollToEnd({ animated: false });
-    if (res.triggerAutoLoad) triggerEarlierAutoLoad();
+    if (res.triggerAutoLoad) triggerEarlierLoad(false);
   };
 
   const holdStill = () => {
@@ -892,7 +893,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         question() !== null,
     );
 
+  const handleQuoteSnippet = (snippet: { msgId: string; text: string }) => {
+    quotedSnippet.set(snippet);
+    focusComposer();
+  };
+
   return (
+    <TranscriptQuoteContext.Provider value={{ onQuote: handleQuoteSnippet }}>
     <View
       testID="conversation-pane"
       focusable
@@ -955,7 +962,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             quotedSnippet.set({ msgId: "menu", text });
             focusComposer();
           }}
-          onRetryEarlier={triggerEarlierAutoLoad}
+          onRetryEarlier={() => triggerEarlierLoad(true)}
           onAssistantView={(key, view) => {
             if (view) assistantViews.set(key, view);
             else assistantViews.delete(key);
@@ -1193,5 +1200,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       </If>
       <FileDropOverlay active={fileDropActive()} />
     </View>
+    </TranscriptQuoteContext.Provider>
   );
 }

@@ -91,8 +91,8 @@ function entryEndMs(entry: Pick<OarGroupableEntry, "kind" | "at" | "durationMs">
 
 /**
  * Turn-based time section boundary for OAR transcripts:
- * - Never split a user turn from its work trace ("用时") or reply/approval/question/error.
- * - Never split a work trace ("用时") from the reply/outcome of the same turn.
+ * - Never split a user turn from its work trace (duration trace) or reply/approval/question/error.
+ * - Never split a work trace (duration trace) from the reply/outcome of the same turn.
  * - Measure the gap before the next turn from when the previous entry ENDED (start + durationMs for work).
  */
 export function shouldShowTurnTimeDivider(
