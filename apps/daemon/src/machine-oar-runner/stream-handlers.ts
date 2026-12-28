@@ -107,6 +107,7 @@ export interface RunnerStreamHandlers {
     | 'onAccountDelete'
     | 'onAccountRedeemLimitReset'
     | 'onAccountRefreshQuota'
+    | 'onAccountEnsureQuotaFresh'
     | 'onError'
   >;
 }
@@ -796,6 +797,12 @@ export function createRunnerStreamHandlers(options: {
         });
     },
     onAccountsRefresh: presentFreshAccounts,
+    onAccountEnsureQuotaFresh: (event) => {
+      options.accounts.ensureFreshQuota({
+        vendor: event.vendor ?? 'antigravity',
+        trigger: event.trigger ?? 'panel_open',
+      });
+    },
     onAccountOrder: (event) =>
       applyAccountChange(event, 'order', (vendor) => {
         options.accounts.setOrder(vendor, event.accountIds);
