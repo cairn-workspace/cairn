@@ -5,7 +5,7 @@ import { type CommitIdentityPolicy, localCommitViolation } from '@cairn/shared';
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { loadConfig } from '../src/config.js';
-import { type FetchLike, githubBranchRaw } from '../src/lib/github.js';
+import { type FetchLike, githubRepoReachable } from '../src/lib/github.js';
 import { type AppToken, tokenValue, type UserToken } from '../src/lib/github-token.js';
 import { appGithubFetch, appTokenOrNull } from '../src/services/integrations/github-app-token.js';
 import * as connection from '../src/services/integrations/github-connection.js';
@@ -558,11 +558,9 @@ test('typed status transport re-mints once on App 401 and never uses a user cred
   );
   expect(token !== null).toBe(true);
   if (token === null) throw new Error('fixture App unavailable');
-  const result = await githubBranchRaw(upstream, token, repo.owner, repo.repo, 'main', {
-    etag: null,
-    timeoutMs: 1000,
-  });
-  expect(result).toMatchObject({ kind: 'failed', failure: { kind: 'status', status: 401 } });
+  await expect(githubRepoReachable(upstream, token, repo.owner, repo.repo)).rejects.toThrow(
+    'github api 401',
+  );
   expect(identities).toEqual(['Bearer app-1', 'Bearer app-2']);
   expect(refreshes).toEqual([false, true]);
 });
@@ -578,10 +576,9 @@ test('a re-mint after another repository resolves still pins the first repositor
   const token = await appTokenOrNull(injected, repo, false, 300_000, 'server-read');
   await appTokenOrNull(injected, { owner: 'octo', repo: 'beta' }, false, 300_000, 'server-read');
   if (token === null) throw new Error('fixture App unavailable');
-  await githubBranchRaw(upstream, token, repo.owner, repo.repo, 'main', {
-    etag: null,
-    timeoutMs: 1000,
-  });
+  await expect(githubRepoReachable(upstream, token, repo.owner, repo.repo)).rejects.toThrow(
+    'github api 401',
+  );
   expect(urls).toEqual([
     `/token?repository=alpha&owner=octo&${READ_QUERY}`,
     `/token?repository=beta&owner=octo&${READ_QUERY}`,
