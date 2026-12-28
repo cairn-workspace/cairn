@@ -44,36 +44,44 @@ function parseIssue(raw: unknown): GitHubIssue {
 
 export class GitHubClient {
   private readonly token: string;
+  private readonly tokenProvider?: (() => Promise<string>) | undefined;
   private readonly repo: string;
   private readonly apiBase: string;
   private readonly timeoutMs: number;
 
   constructor(options: {
-    token: string;
+    token?: string | undefined;
+    tokenProvider?: (() => Promise<string>) | undefined;
     repo: string;
     apiBase?: string | undefined;
     timeoutMs?: number;
   }) {
-    this.token = options.token;
+    this.token = options.token ?? '';
+    this.tokenProvider = options.tokenProvider;
     this.repo = options.repo || 'cairn-workspace/cairn';
     this.apiBase = (options.apiBase || 'https://api.github.com').replace(/\/+$/, '');
     this.timeoutMs = options.timeoutMs ?? 12_000;
   }
 
-  private async request(path: string, init: { method: string; body?: unknown }): Promise<Response> {
+  private async sendOnce(path: string, init: { method: string; body?: unknown }, token: string): Promise<Response> {
     const headers: Record<string, string> = {
-      authorization: `Bearer ${this.token}`,
+      authorization: `Bearer ${token}`,
       accept: 'application/vnd.github+json',
       'user-agent': 'cairn-feedback-relay',
     };
     if (init.body !== undefined) headers['content-type'] = 'application/json';
-    const res = await fetch(`${this.apiBase}${path}`, {
+    return fetch(`${this.apiBase}${path}`, {
       method: init.method,
       headers,
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
-    return res;
+  }
+
+  private async request(path: string, init: { method: string; body?: unknown }): Promise<Response> {
+    if (!this.tokenProvider) return this.sendOnce(path, init, this.token);
+    const token = await this.tokenProvider();
+    return this.sendOnce(path, init, token);
   }
 
   async createIssue(input: {

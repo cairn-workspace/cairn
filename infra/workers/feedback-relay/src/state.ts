@@ -12,6 +12,7 @@ import {
   replaceStatsBlock,
 } from './format.ts';
 import { GitHubClient, GitHubUpstreamError, unionLabelsPreserving } from './github.ts';
+import { createGitHubAppTokenProvider } from './app-auth.ts';
 
 export interface DoStorageLike {
   get<T = unknown>(key: string): Promise<T | undefined>;
@@ -33,7 +34,10 @@ export interface DoNamespaceLike {
 }
 
 export interface FeedbackEnvLike {
-  GITHUB_TOKEN: string;
+  GITHUB_TOKEN?: string | undefined;
+  GITHUB_APP_ID?: string | undefined;
+  GITHUB_APP_PRIVATE_KEY?: string | undefined;
+  GITHUB_APP_INSTALLATION_ID?: string | undefined;
   GITHUB_REPO?: string | undefined;
   FEEDBACK_LABEL?: string | undefined;
   GITHUB_API_BASE?: string | undefined;
@@ -76,9 +80,24 @@ export class FeedbackState {
   }
 
   private github(): GitHubClient {
+    const repo = this.env.GITHUB_REPO || 'cairn-workspace/cairn';
+    const apiBase = this.env.GITHUB_API_BASE || 'https://api.github.com';
+    if (this.env.GITHUB_APP_ID?.trim() && this.env.GITHUB_APP_PRIVATE_KEY?.trim()) {
+      return new GitHubClient({
+        tokenProvider: createGitHubAppTokenProvider({
+          appId: this.env.GITHUB_APP_ID.trim(),
+          privateKey: this.env.GITHUB_APP_PRIVATE_KEY,
+          installationId: this.env.GITHUB_APP_INSTALLATION_ID,
+          apiBase,
+          repo,
+        }),
+        repo,
+        apiBase: this.env.GITHUB_API_BASE,
+      });
+    }
     return new GitHubClient({
-      token: this.env.GITHUB_TOKEN,
-      repo: this.env.GITHUB_REPO || 'cairn-workspace/cairn',
+      token: this.env.GITHUB_TOKEN || '',
+      repo,
       apiBase: this.env.GITHUB_API_BASE,
     });
   }

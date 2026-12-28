@@ -10,7 +10,10 @@ import { FeedbackState } from './state.ts';
 export { FeedbackState };
 
 export interface Env extends FeedbackEnvLike {
-  GITHUB_TOKEN: string;
+  GITHUB_TOKEN?: string | undefined;
+  GITHUB_APP_ID?: string | undefined;
+  GITHUB_APP_PRIVATE_KEY?: string | undefined;
+  GITHUB_APP_INSTALLATION_ID?: string | undefined;
   FEEDBACK_STATE: DoNamespaceLike;
 }
 
@@ -69,6 +72,7 @@ export default {
         ok: true,
         service: 'cairn-feedback-relay',
         version: FEEDBACK_RELAY_VERSION,
+        issueAuthor: env.GITHUB_APP_ID?.trim() && env.GITHUB_APP_PRIVATE_KEY?.trim() ? 'github-app' : 'token',
         capabilities: [...FEEDBACK_RELAY_CAPABILITIES],
       });
     }
