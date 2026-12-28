@@ -146,7 +146,18 @@ function resolveCandidateHelperDirs(
         const scriptDir = scriptApi.dirname(scriptArg);
         pushDir(scriptDir);
         const parentDir = scriptApi.dirname(scriptDir);
-        if (parentDir !== scriptDir) pushDir(parentDir);
+        if (parentDir !== scriptDir) {
+          pushDir(parentDir);
+          if (isWindows) {
+            const scopeDir = scriptApi.dirname(parentDir);
+            if (scopeDir !== parentDir) {
+              for (const archPkg of ['doubao-cli-win32-x64', 'doubao-cli-win32-arm64']) {
+                pushDir(scriptApi.join(scopeDir, archPkg, 'bin'));
+                pushDir(scriptApi.join(scopeDir, archPkg));
+              }
+            }
+          }
+        }
       }
       pushDir(pathApiFor(resolved.resolvedPath).dirname(resolved.resolvedPath));
     } else {
@@ -157,7 +168,9 @@ function resolveCandidateHelperDirs(
   if (isWindows) {
     const localAppData = resolveLocalAppDataDir(opts, true);
     if (localAppData !== undefined) {
-      pushDir(pathApiFor(localAppData).join(localAppData, 'Programs', 'doubao'));
+      const localApi = pathApiFor(localAppData);
+      pushDir(localApi.join(localAppData, 'Programs', 'doubao'));
+      pushDir(localApi.join(localAppData, 'doubao_cli', 'bin'));
     }
   }
   return dirs;
