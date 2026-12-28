@@ -1,5 +1,10 @@
 import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
 import {
+  COMPACTION_ROW_KIND,
+  type CompactionRowContent,
+  compactionSummarySchema,
+} from "../../../../packages/shared/src/records/message";
+import {
   ACCOUNT_SWITCHED_KIND,
   ACCOUNT_VENDOR_NAMES,
   QUOTA_EXHAUSTED_KIND,
@@ -191,7 +196,7 @@ export function isSubstantiveAssistantReply(msg: CairnMessage, visibleText: stri
   if (turnFailureOf(msg.content) || isCardMessage(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) {
     return false;
   }
-  if (extractRunnerOfflineNotice(msg.content) || extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) {
+  if (extractRunnerOfflineNotice(msg.content) || extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content) || extractCompactionNotice(msg.content)) {
     return false;
   }
   return visibleText.trim().length > 0;
@@ -200,7 +205,7 @@ export function isSubstantiveAssistantReply(msg: CairnMessage, visibleText: stri
 export function isPureSystemNoise(msg: CairnMessage): boolean {
   if (turnFailureOf(msg.content) || isCardMessage(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;
-  if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
+  if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content) || extractCompactionNotice(msg.content)) return false;
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
   return false;
@@ -305,6 +310,23 @@ export function extractAccountSwitchedNotice(content: unknown): AccountSwitchedC
     automatic: obj.automatic,
     moved: obj.moved,
     ...(recap !== undefined ? { recap } : {}),
+    ...(typeof obj.summary === "string" && obj.summary.trim().length > 0 ? { summary: obj.summary.trim() } : {}),
+    ...(typeof obj.limitedModel === "string" && obj.limitedModel.trim().length > 0 ? { limitedModel: obj.limitedModel.trim() } : {}),
+    ...(typeof obj.limitReason === "string" && obj.limitReason.trim().length > 0 ? { limitReason: obj.limitReason.trim() } : {}),
+  };
+}
+
+export function extractCompactionNotice(content: unknown): CompactionRowContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== COMPACTION_ROW_KIND) return null;
+  const parsedSummary = obj.summary !== undefined ? compactionSummarySchema.safeParse(obj.summary) : null;
+  return {
+    kind: COMPACTION_ROW_KIND,
+    firstKept: typeof obj.firstKept === "string" ? obj.firstKept : "",
+    entries: typeof obj.entries === "number" && Number.isFinite(obj.entries) ? Math.max(0, Math.trunc(obj.entries)) : 0,
+    boundaryAt: typeof obj.boundaryAt === "number" && Number.isFinite(obj.boundaryAt) ? Math.trunc(obj.boundaryAt) : null,
+    ...(parsedSummary?.success ? { summary: parsedSummary.data } : {}),
+    ...(typeof obj.summaryText === "string" && obj.summaryText.trim().length > 0 ? { summaryText: obj.summaryText.trim() } : {}),
   };
 }
 
@@ -333,12 +355,27 @@ function headlineLabel(label: string): string {
   return chars.length > HEADLINE_LABEL_CHARS ? `${chars.slice(0, HEADLINE_LABEL_CHARS - 1).join("")}…` : label;
 }
 
+function accountDividerLabel(label: string): string {
+  const trimmed = label.trim();
+  if (trimmed.includes("@")) return trimmed;
+  return headlineLabel(trimmed);
+}
+
 export function accountSwitchedHeadline(notice: AccountSwitchedContent): string {
   const tail = notice.moved > 0 ? t("format.switchedMovedTail", { moved: notice.moved }) : "";
+  const from = accountDividerLabel(notice.fromLabel);
+  const to = accountDividerLabel(notice.toLabel);
   if (notice.automatic) {
-    return t("format.switchedAuto", { from: headlineLabel(notice.fromLabel), to: headlineLabel(notice.toLabel), tail });
+    return t("format.switchedAuto", { from, to, tail });
   }
-  return t("format.switchedManual", { to: headlineLabel(notice.toLabel), tail });
+  if (from && from !== to) {
+    return t("format.switchedManual", { from, to, tail });
+  }
+  return t("format.switchedManualSame", { to, tail });
+}
+
+export function compactionHeadline(): string {
+  return t("format.compactionLabel");
 }
 
 export function quotaExhaustedHeadline(notice: QuotaExhaustedContent): string {

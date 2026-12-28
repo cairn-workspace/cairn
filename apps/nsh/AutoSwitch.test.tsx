@@ -1,12 +1,18 @@
 import { expect, type OpenOptions, test } from "nsh/test";
-import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { open } from "./test/open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
 const account = (id: string, vendor: string) => ({ id, label: `${vendor} ${id}`, identity: `${id}@example.com` });
 
-async function openModels(automaticAccountSwitching: boolean | undefined, network: Network = {}) {
+async function openModels(
+  options: {
+    automaticAccountSwitching?: boolean;
+    accounts?: Record<string, { activeAccountId: string | null; accounts: ReturnType<typeof account>[]; routingMode?: "balanced" | "order" | "manual" }>;
+    network?: Network;
+  } = {},
+) {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1200,
@@ -17,7 +23,13 @@ async function openModels(automaticAccountSwitching: boolean | undefined, networ
         status: 200,
         body: {
           teamId: "team-demo",
-          teams: [{ id: "team-demo", name: "Demo", ...(automaticAccountSwitching === undefined ? {} : { automaticAccountSwitching }) }],
+          teams: [
+            {
+              id: "team-demo",
+              name: "Demo",
+              ...(options.automaticAccountSwitching === undefined ? {} : { automaticAccountSwitching: options.automaticAccountSwitching }),
+            },
+          ],
           user: { id: "u1", name: "Alex Chen" },
           projects: [{ id: "p1", name: "cairn" }],
           todos: [],
@@ -26,9 +38,12 @@ async function openModels(automaticAccountSwitching: boolean | undefined, networ
               id: "m1",
               name: "Office Mac mini",
               online: true,
-              accounts: {
-                claude: { activeAccountId: "a", accounts: [account("a", "claude"), account("b", "claude")] },
-                codex: { activeAccountId: "c", accounts: [account("c", "codex"), account("d", "codex")] },
+              capabilities: {
+                accounts: options.accounts ?? {
+                  claude: { activeAccountId: "a", accounts: [account("a", "claude"), account("b", "claude")] },
+                  codex: { activeAccountId: "c", accounts: [account("c", "codex")] },
+                  cursor: { activeAccountId: "e", accounts: [account("e", "cursor")] },
+                },
               },
             },
           ],
@@ -36,7 +51,7 @@ async function openModels(automaticAccountSwitching: boolean | undefined, networ
         },
       },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
-      ...network,
+      ...options.network,
     },
   });
   await app.waitFor("cairn");
@@ -46,47 +61,43 @@ async function openModels(automaticAccountSwitching: boolean | undefined, networ
   return app;
 }
 
-type App = Awaited<ReturnType<typeof openModels>>;
-const flip = (app: App, checked: boolean) => app.nativeEvent("auto-switch-toggle", "change", { checked });
-const patches = (app: App) =>
-  app.requests().filter((r) => r.method === "PATCH" && r.url.endsWith("/api/teams/team-demo")).map((r) => JSON.parse(r.body ?? "{}"));
+test("shows unified multi-account policy menu row with balanced default and no standalone toggle", async () => {
+  const app = await openModels({ automaticAccountSwitching: true });
+  await app.waitFor("multi-account-policy-menu");
+  expect(app.shows("auto-switch-toggle")).toBe(false);
+  const allText = app.texts().join(" ");
+  expect(allText).toContain("多账号策略");
+  expect(allText).toContain("均衡分配");
+});
 
-test("turning it on saves straight away without a confirm modal", async () => {
-  const app = await openModels(false, {
-    "PATCH *api/teams/team-demo": { status: 200, body: { id: "team-demo", automaticAccountSwitching: true } },
+test("keeps policy row visible and disabled with hint when vendor has only 1 account", async () => {
+  const app = await openModels({ automaticAccountSwitching: true });
+  await app.press("source-codex");
+  await app.waitFor("multi-account-policy-menu");
+  const allText = app.texts().join(" ");
+  expect(allText).toContain("多账号策略");
+  expect(allText).toContain("再添加 1 个账号即可启用多账号均衡分配与自动换号");
+});
+
+test("keeps policy row visible and disabled with single-OS-login hint for cursor", async () => {
+  const app = await openModels({ automaticAccountSwitching: true });
+  await app.press("source-cursor");
+  await app.waitFor("multi-account-policy-menu");
+  const allText = app.texts().join(" ");
+  expect(allText).toContain("多账号策略");
+  expect(allText).toContain("该工具在当前系统仅支持单账号登录，无法在本机自动切换");
+});
+
+test("reflects order and manual routing modes from server state", async () => {
+  const app = await openModels({
+    automaticAccountSwitching: true,
+    accounts: {
+      claude: { activeAccountId: "a", accounts: [account("a", "claude"), account("b", "claude")], routingMode: "order" },
+      codex: { activeAccountId: "c", accounts: [account("c", "codex"), account("d", "codex")], routingMode: "manual" },
+    },
   });
-  await app.waitFor("auto-switch-toggle");
-  await flip(app, true);
-  await app.waitUntil(() => patches(app).length === 1);
-  expect(patches(app)).toEqual([{ automaticAccountSwitching: true }]);
-  expect(app.shows("auto-switch-confirm-sheet")).toBe(false);
-});
-
-test("turning it off saves straight away", async () => {
-  const app = await openModels(true, {
-    "PATCH *api/teams/team-demo": { status: 200, body: { id: "team-demo", automaticAccountSwitching: false } },
-  });
-  await app.waitFor("auto-switch-toggle");
-  await flip(app, false);
-  await app.waitUntil(() => patches(app).length === 1);
-  expect(patches(app)).toEqual([{ automaticAccountSwitching: false }]);
-  expect(app.shows("auto-switch-confirm-sheet")).toBe(false);
-});
-
-test("a failed save puts the setting back and says so", async () => {
-  const app = await openModels(true, { "PATCH *api/teams/team-demo": { status: 500, body: { error: "boom" }, delay: 50 } });
-  await app.waitFor("auto-switch-toggle");
-  await flip(app, false);
-  await app.waitUntil(() => app.texts().some((t) => t.includes("自动切换没有保存")));
-  await flip(app, false);
-  await app.waitUntil(() => patches(app).length === 2);
-});
-
-test("a server without the setting shows no switch, and there is only one for all vendors", async () => {
-  const old = await openModels(undefined);
-  expect(old.shows("auto-switch-toggle")).toBe(false);
-  const app = await openModels(true);
-  await app.waitFor("auto-switch-toggle");
-  expect(app.shows("autoswitch-toggle-claude")).toBe(false);
-  expect(app.texts().join(" ")).not.toContain("立即切换");
+  await app.waitFor("multi-account-policy-menu");
+  expect(app.texts().join(" ")).toContain("顺序用完");
+  await app.press("source-codex");
+  await app.waitUntil(() => app.texts().join(" ").includes("仅用当前号"));
 });

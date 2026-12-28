@@ -3,6 +3,7 @@ import { type BigIntStats, existsSync, readFileSync, rmSync, statSync } from 'no
 import { join } from 'node:path';
 import type {
   AccountLoginPayload,
+  AccountRoutingMode,
   AccountState,
   AccountVendor,
   MachineAccountEntry,
@@ -276,6 +277,7 @@ export class ServerAccountsManager {
     const autoActivate =
       cur.activeAccountId === null || cur.accounts[cur.activeAccountId] === undefined;
     this.vendors[vendor] = {
+      ...cur,
       activeAccountId: autoActivate ? accountId : cur.activeAccountId,
       order: [...cur.order, accountId],
       accounts: { ...cur.accounts, [accountId]: meta },
@@ -311,6 +313,7 @@ export class ServerAccountsManager {
       out[vendor] = {
         activeAccountId: cur.activeAccountId,
         accounts: entries,
+        ...(cur.routingMode !== undefined ? { routingMode: cur.routingMode } : {}),
       };
     }
     return out;
@@ -475,6 +478,19 @@ export class ServerAccountsManager {
     return { ok: true };
   }
 
+  setRoutingMode(
+    teamId: string,
+    rawVendor: AccountVendor,
+    routingMode: AccountRoutingMode,
+  ): { ok: true; routingMode: AccountRoutingMode } {
+    const vendor = requireServerHostVendor(rawVendor);
+    const cur = this.vendors[vendor];
+    this.vendors[vendor] = { ...cur, routingMode };
+    this.saveState();
+    this.publishPresence(teamId);
+    return { ok: true, routingMode };
+  }
+
   deleteAccount(teamId: string, rawVendor: AccountVendor, accountId: string): { ok: true } {
     const vendor = requireServerHostVendor(rawVendor);
     const cur = this.vendors[vendor];
@@ -486,6 +502,7 @@ export class ServerAccountsManager {
     const nextActive =
       cur.activeAccountId === accountId ? (nextOrder[0] ?? null) : cur.activeAccountId;
     this.vendors[vendor] = {
+      ...cur,
       activeAccountId: nextActive,
       order: nextOrder,
       accounts: restAccounts,
