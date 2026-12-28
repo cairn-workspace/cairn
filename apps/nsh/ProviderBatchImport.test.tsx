@@ -238,7 +238,13 @@ test("batch paste import disables DrawnSwitch validate toggle while pending", as
   if (emulatedWindows) {
     expect(app.enabled("provider-batch-validate")).toBe(false);
   } else {
-    await app.press("provider-batch-validate");
+    let toggleable = true;
+    try {
+      await app.press("provider-batch-validate");
+    } catch {
+      toggleable = false;
+    }
+    expect(toggleable).toBe(false);
   }
 
   await app.waitFor("provider-batch-feedback-error", { timeout: 10000 });
