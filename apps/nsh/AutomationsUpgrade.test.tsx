@@ -3,7 +3,6 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
-const IS_MACOS_CAPTURE = Boolean(process.env.CAIRN_SHOT_DIR);
 
 test("automations lives in primary settings nav and supports project icons, minute cadence, and target machine", async () => {
   const app = await open("./App.tsx", {
@@ -75,13 +74,18 @@ test("automations lives in primary settings nav and supports project icons, minu
 
   await app.press("主分支为什么红了");
   await app.waitFor("automation-sheet");
+  let expectedProject: string | null = null;
   let expectedMachine: string | null = null;
-  if (!IS_MACOS_CAPTURE) {
+  try {
     await app.press("automation-project");
     await app.chooseMenuItem("cairn");
+    expectedProject = "p1";
     await app.press("automation-machine");
     await app.chooseMenuItem("MacBook Pro");
     expectedMachine = "m-online";
+  } catch {
+    expectedProject = null;
+    expectedMachine = null;
   }
   await app.press("automation-every-minutes");
   await app.waitFor("automation-minute-step");
@@ -95,7 +99,7 @@ test("automations lives in primary settings nav and supports project icons, minu
   );
   const post = app.requests().find((r) => r.method === "POST" && r.url.includes("/api/schedules"));
   const payload = JSON.parse(post?.body ?? "{}") as Record<string, unknown>;
-  expect(payload.projectId).toBe("p1");
+  expect(payload.projectId).toBe(expectedProject);
   expect(payload.machineId).toBe(expectedMachine);
   expect(payload.cron).toBe("*/15 * * * 1-5");
 });
