@@ -24,6 +24,13 @@ export const HARNESS_CREDENTIAL_STORAGE_MODES = [
 ] as const;
 export type HarnessCredentialStorageMode = (typeof HARNESS_CREDENTIAL_STORAGE_MODES)[number];
 
+export const HARNESS_MCP_LOADING_TIERS = [
+  'native_always_load',
+  'native_lazy_list',
+  'eager_needs_search',
+] as const;
+export type HarnessMcpLoadingTier = (typeof HARNESS_MCP_LOADING_TIERS)[number];
+
 export interface OarHarnessDescriptor {
   readonly id: HarnessRuntime;
   readonly label: string;
@@ -33,6 +40,7 @@ export interface OarHarnessDescriptor {
   readonly supportsModelSelection: boolean;
   readonly credentialStorage: HarnessCredentialStorageMode;
   readonly nativeInstructionFiles: readonly RepoInstructionFilename[];
+  readonly mcpLoadingTier: HarnessMcpLoadingTier;
   readonly community?: true;
 }
 
@@ -47,6 +55,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_CLAUDE,
+      mcpLoadingTier: 'native_always_load',
     }),
     codex: Object.freeze({
       id: 'codex',
@@ -57,6 +66,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     antigravity: Object.freeze({
       id: 'antigravity',
@@ -67,6 +77,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_GEMINI_AGENTS,
+      mcpLoadingTier: 'native_lazy_list',
     }),
     devin: Object.freeze({
       id: 'devin',
@@ -77,6 +88,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     opencode: Object.freeze({
       id: 'opencode',
@@ -87,6 +99,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     pi: Object.freeze({
       id: 'pi',
@@ -97,6 +110,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     cursor: Object.freeze({
       id: 'cursor',
@@ -107,6 +121,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'vault_hotswap',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     kimi: Object.freeze({
       id: 'kimi',
@@ -117,6 +132,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     grok: Object.freeze({
       id: 'grok',
@@ -127,6 +143,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     qwen: Object.freeze({
       id: 'qwen',
@@ -137,6 +154,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     qoder: Object.freeze({
       id: 'qoder',
@@ -147,6 +165,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     codebuddy: Object.freeze({
       id: 'codebuddy',
@@ -157,6 +176,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     factory: Object.freeze({
       id: 'factory',
@@ -167,6 +187,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     dsh: Object.freeze({
       id: 'dsh',
@@ -177,6 +198,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     muse: Object.freeze({
       id: 'muse',
@@ -187,6 +209,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
     }),
     dim: Object.freeze({
       id: 'dim',
@@ -197,6 +220,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
+      mcpLoadingTier: 'eager_needs_search',
       community: true,
     }),
     bub: Object.freeze({
@@ -208,6 +232,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
+      mcpLoadingTier: 'eager_needs_search',
       community: true,
     }),
     'minimax-code': Object.freeze({
@@ -219,6 +244,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
+      mcpLoadingTier: 'eager_needs_search',
       community: true,
     }),
     fx: Object.freeze({
@@ -230,6 +256,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
+      mcpLoadingTier: 'eager_needs_search',
       community: true,
     }),
     vibe: Object.freeze({
@@ -241,6 +268,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
+      mcpLoadingTier: 'eager_needs_search',
       community: true,
     }),
     oi: Object.freeze({
@@ -252,6 +280,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
+      mcpLoadingTier: 'eager_needs_search',
       community: true,
     }),
     acp: Object.freeze({
@@ -263,6 +292,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       supportsModelSelection: true,
       credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
+      mcpLoadingTier: 'eager_needs_search',
     }),
   });
 
@@ -623,4 +653,9 @@ export function accountVendorOfHarnessRuntime(
 
 export function getOarHarnessDescriptor(runtime: HarnessRuntime): OarHarnessDescriptor {
   return OAR_HARNESS_CATALOG[runtime];
+}
+
+export function harnessMcpLoadingTier(runtime: HarnessRuntime | undefined): HarnessMcpLoadingTier {
+  if (runtime === undefined) return 'eager_needs_search';
+  return OAR_HARNESS_CATALOG[runtime]?.mcpLoadingTier ?? 'eager_needs_search';
 }

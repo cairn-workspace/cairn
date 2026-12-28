@@ -11,7 +11,7 @@ import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";
@@ -395,7 +395,7 @@ export function calledTool(
       const innerName = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
       const server = str(wrapped.ServerName, wrapped.serverName, wrapped.server_name) || undefined;
       if (!innerName) return { name: currentName, arguments: currentArgs };
-      if (server?.toLowerCase() === "cairn") {
+      if (isCairnMcpServerName(server)) {
         currentName = innerName;
         currentArgs = decode(wrapped.Arguments ?? wrapped.arguments);
         continue;
