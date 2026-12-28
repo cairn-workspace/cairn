@@ -200,7 +200,7 @@ describe('each conversation keeps its own account', () => {
     expect(await say('talk-1', SONNET)).toBe('acct-b');
     expect(await say('talk-2', GEMINI)).toBe('acct-a');
     expect(await say('talk-1', SONNET)).toBe('acct-b');
-    expect(activeAccount()).toBe('acct-a');
+    expect(activeAccount()).toBe('acct-b');
   });
 
   test('a conversation does not move back when the first account recovers', async () => {
@@ -264,7 +264,7 @@ describe('an account change is noted in the conversation it happened in', () => 
   });
 
   test('nothing is said when the user changed the model and the new one runs on another account', async () => {
-    const { say, notices } = boot([account('acct-a', used(10, 100)), account('acct-b')]);
+    const { say, notices } = boot([account('acct-a', used(10, 100)), account('acct-b', used(20, 10))]);
     expect(await say('talk-1', GEMINI)).toBe('acct-a');
     expect(await say('talk-1', SONNET)).toBe('acct-b');
     expect(notices('talk-1')).toHaveLength(0);
