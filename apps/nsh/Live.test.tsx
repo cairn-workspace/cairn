@@ -408,7 +408,7 @@ test("earlier records of a long session auto-load on scroll near top without a m
             rec("oar-1", 1, "user", { control: "prompt", text: "最初的要求" }),
             rec("oar-1", 2, "assistant", { text: "第一次回复" }),
           ),
-          delay: 400,
+          delay: 1500,
         };
       }
       return page(

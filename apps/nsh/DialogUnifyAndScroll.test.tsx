@@ -4,10 +4,21 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "./test/assert-layout-stability";
 import { open } from "./test/open-app";
 
-const SHOT_DIR = process.env.CAIRN_SHOT_DIR;
 const shoot = async (app: Awaited<ReturnType<typeof open>>, name: string) => {
-  if (!SHOT_DIR) return;
-  await app.screenshot(`${SHOT_DIR}/${name}.png`).catch(() => undefined);
+  try {
+    const picture = await app.screenshot(`dist/nsh-screenshots/dialog-unify/${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      !msg.includes("real platform") &&
+      !msg.includes("headless") &&
+      !msg.includes("draws nothing") &&
+      !msg.includes("unsupported")
+    ) {
+      throw err;
+    }
+  }
 };
 
 const waitLayoutHeightOver = async (
