@@ -29,7 +29,7 @@ import {
   resolveTodo,
   skillOf,
 } from "./mention-icon";
-import { Spinner } from "./primitives";
+import { Spinner } from "./loading";
 import { HOVER_FADE } from "./surface-tokens";
 import { openTask } from "./task-menu";
 
