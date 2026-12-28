@@ -125,7 +125,7 @@ export interface HostToolsBridge {
 
 /**
  * Runtimes whose OAR adapters natively accept `serveMcpTools()` HTTP MCP servers on 127.0.0.1.
- * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor, pi-durable) stay on the
+ * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor) stay on the
  * Unix-socket stdio bridge.
  */
 const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>(['claude', 'codex', 'opencode', 'pi']);

@@ -20,6 +20,11 @@ import {
   runnerOsOf,
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
+import {
+  sortArchivedTodosDesc,
+  sortTodosByRecencyDesc,
+  sortTodosForQueue,
+} from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
@@ -176,14 +181,28 @@ export function listTodos(
     .orderBy(asc(todo.seqNum))
     .all();
   const records = toTodoRecords(deps, rows);
+  if (filter.archived === true) {
+    const sortedArchived = sortArchivedTodosDesc(records);
+    if (filter.section === undefined) return sortedArchived;
+    if (filter.section === 'active') {
+      return sortedArchived.filter((record) => isActiveTodoSection(record.section));
+    }
+    if (filter.section === 'resolved') {
+      return sortedArchived.filter((record) => !isActiveTodoSection(record.section));
+    }
+    return sortedArchived.filter((record) => record.section === filter.section);
+  }
   if (filter.section === undefined) return records;
   if (filter.section === 'active') {
     return records.filter((record) => isActiveTodoSection(record.section));
   }
   if (filter.section === 'resolved') {
-    return records.filter((record) => !isActiveTodoSection(record.section));
+    return sortTodosByRecencyDesc(records.filter((record) => !isActiveTodoSection(record.section)));
   }
-  return records.filter((record) => record.section === filter.section);
+  if (filter.section === 'up_next') {
+    return sortTodosForQueue(records.filter((record) => record.section === 'up_next'));
+  }
+  return sortTodosByRecencyDesc(records.filter((record) => record.section === filter.section));
 }
 
 export function createTodo(

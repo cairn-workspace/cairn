@@ -48,7 +48,7 @@ interface Flight {
   act: PointerAct;
 }
 
-export function ComputerLive(props: { computerId: string; initialControl?: boolean }) {
+export function ComputerLive(props: { computerId: string; initialControl?: boolean; active?: boolean }) {
   const session = () => computerScreenSessions()[props.computerId];
   const asked = signal<boolean | null>(null);
   const controlling = computed(() => asked() ?? Boolean(session()?.leaseId));
@@ -61,6 +61,14 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   untracked(() => void connect());
   const mounted = untracked(() => props.computerId);
   cleanup(() => disconnectComputer(mounted));
+  effect(() => {
+    if (props.active !== false) return;
+    untracked(() => {
+      if (Boolean(session()?.leaseId) || asked() === true) {
+        void connectComputer(props.computerId, false).catch(() => {});
+      }
+    });
+  });
   const pane = signal({ width: 420, height: 680 });
   const stage = computed<Stage>(() => computeComputerStage(pane().width, pane().height, ratio()));
   const stageForRoom = (room: { width: number; height: number }): Stage =>

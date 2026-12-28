@@ -621,3 +621,35 @@ test('every nsh workflow packaging Linux AppImage installs appimagetool (#7719)'
     );
   }
 });
+
+test('task row surfaces keep default arrow cursor instead of pointing hand', () => {
+  const taskFiles = [
+    'src/components/TaskGroup.tsx',
+    'src/ui/primitives.tsx',
+    'src/ui/mention-chip.tsx',
+    'src/components/QuotaRecapDivider.tsx',
+  ];
+  for (const rel of taskFiles) {
+    const text = readFileSync(join(APP, rel), 'utf8');
+    assert.match(text, /cursor:\s*"default"/, `${rel} must explicitly use cursor: "default"`);
+    assert.equal(
+      /cursor:\s*"pointer"/.test(text),
+      false,
+      `${rel} must not set cursor: "pointer" on task rows`,
+    );
+  }
+});
+
+test('RightTabPill activates synchronously on press down without FILL.idle fade lag', () => {
+  const text = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const start = text.indexOf('function RightTabPill(');
+  assert.ok(start >= 0, 'RightTabPill definition must exist in RightPanel.tsx');
+  const end = text.indexOf('\nexport function RightToolbar(', start);
+  const block = text.slice(start, end > start ? end : text.length);
+  assert.match(block, /onPressDown=\{\(\) => activateRightTab\(props\.tab\.id\)\}/);
+  assert.equal(
+    /\bFILL\.idle\b/.test(block),
+    false,
+    'RightTabPill must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
+  );
+});

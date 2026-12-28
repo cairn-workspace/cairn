@@ -13,8 +13,8 @@ import { notePhrase } from "../../lib/note-phrase";
 import { showToast } from "../../lib/toast";
 import { dataUrlToPngBytes } from "../../lib/usage-share-card";
 import { offlineOutbox, setOutboxWithdrawnCallback } from "./outbox";
-import { artifactSubtitle, mediaViewer, openArtifact, openTaskApp, pageHtml, replaceOutputPreview } from "./panels";
-import { activeRightTabId, activeTodos, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightOpen, rightTabs, withHost } from "./state";
+import { activateRightTab, artifactSubtitle, mediaViewer, openArtifact, openTaskApp, pageHtml, replaceOutputPreview } from "./panels";
+import { activeTodos, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightTabs, withHost } from "./state";
 
 export interface NoteTarget {
   scopeKey: string;
@@ -372,8 +372,7 @@ export async function openNote(id: string): Promise<void> {
   const tab = rightTabs().find((candidate) => candidate.outputItem && shows(candidate.outputItem.artifact.attachmentId));
   if (tab?.outputItem) {
     batch(() => {
-      activeRightTabId.set(tab.id);
-      rightOpen.set(true);
+      activateRightTab(tab.id);
       annotating.set(tab.outputItem!.artifact.attachmentId);
       noteToOpen.set(id);
     });

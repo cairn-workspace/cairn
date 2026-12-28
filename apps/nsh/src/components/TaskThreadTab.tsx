@@ -98,7 +98,7 @@ import {
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
-export function TaskThreadTab(props: { todoId: string }) {
+export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const todo = () => activeTodos().find((t) => t.id === props.todoId);
   effect(() => {
     void ensureTodoDetail(props.todoId);
@@ -618,7 +618,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   {(session) => (
                     <Reveal open>
                       <View class="pb-2">
-                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live />
+                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live={props.active !== false} />
                       </View>
                     </Reveal>
                   )}

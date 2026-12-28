@@ -7,6 +7,7 @@ export interface RepliesTailReader {
   push(delta: string): string;
   flush(): string;
   take(): string[];
+  takeDroppedCount(): number;
   reset(): void;
 }
 
@@ -22,7 +23,7 @@ function listOf(source: string): unknown[] | null {
   }
 }
 
-function repliesOf(body: string): string[] | null {
+function repliesOf(body: string): { replies: string[]; dropped: number } | null {
   const source = body.trim();
   if (!source.startsWith('[')) return null;
   const items = listOf(source) ?? listOf(`[${(source.match(WHOLE_STRING) ?? []).join(',')}]`) ?? [];
@@ -31,7 +32,8 @@ function repliesOf(body: string): string[] | null {
     return one.ok ? one.replies : [];
   });
   const unique = sanitizeQuickReplies(kept);
-  return unique.ok ? unique.replies : [];
+  const replies = unique.ok ? unique.replies : [];
+  return { replies, dropped: Math.max(0, items.length - replies.length) };
 }
 
 const TAIL_START = new RegExp(`${REPLIES_TAIL_OPEN}(?=\\s*(?:\\[|$))`, 'g');
@@ -48,6 +50,7 @@ function heldFrom(text: string): number {
 export function createRepliesTailReader(): RepliesTailReader {
   let held = '';
   let replies: string[] = [];
+  let droppedCount = 0;
 
   const release = (): string => {
     const at = heldFrom(held);
@@ -82,7 +85,8 @@ export function createRepliesTailReader(): RepliesTailReader {
       const close = held.indexOf(REPLIES_TAIL_CLOSE);
       const found = repliesOf(held.slice(REPLIES_TAIL_OPEN.length, close < 0 ? undefined : close));
       const rest = found === null ? held : '';
-      replies = found ?? [];
+      replies = found?.replies ?? [];
+      droppedCount = found?.dropped ?? 0;
       held = '';
       return rest;
     },
@@ -91,9 +95,15 @@ export function createRepliesTailReader(): RepliesTailReader {
       replies = [];
       return taken;
     },
+    takeDroppedCount() {
+      const dropped = droppedCount;
+      droppedCount = 0;
+      return dropped;
+    },
     reset() {
       held = '';
       replies = [];
+      droppedCount = 0;
     },
   };
 }

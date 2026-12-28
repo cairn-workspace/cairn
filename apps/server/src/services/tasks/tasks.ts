@@ -6,6 +6,7 @@ import {
   type TodoSection,
   WATCH_PROVENANCE_PREFIX,
 } from '@cairn/shared';
+import { sortTodosByRecencyDesc, sortTodosForQueue } from '@cairn/shared/recency-order';
 import { and, asc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
 import {
@@ -296,5 +297,19 @@ export function listTasks(
     const question = taskQuestions.get(entry.id);
     return question === undefined ? entry : { ...entry, question };
   });
-  return { entries: [...questions, ...withQuestions] };
+  const orderedUpNext = sortTodosForQueue(
+    withQuestions.filter((entry) => entry.section === 'up_next'),
+  );
+  const orderedOther = sortTodosByRecencyDesc(
+    withQuestions.filter((entry) => entry.section !== 'up_next'),
+  );
+  const orderedTodos = [
+    ...orderedOther.filter((entry) => entry.section === 'needs_input'),
+    ...orderedOther.filter((entry) => entry.section === 'failed'),
+    ...orderedUpNext,
+    ...orderedOther.filter((entry) => entry.section === 'working'),
+    ...orderedOther.filter((entry) => entry.section === 'resolved'),
+    ...orderedOther.filter((entry) => entry.section === null),
+  ];
+  return { entries: [...questions, ...orderedTodos] };
 }

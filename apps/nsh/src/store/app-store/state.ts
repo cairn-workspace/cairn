@@ -120,6 +120,8 @@ export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
 
 export const foldedProjects = signal<Record<string, boolean>>({});
 
+export const foldedCoordinator = signal(false);
+
 export const foldedGroups = signal<Record<string, boolean>>({});
 
 export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
@@ -139,6 +141,8 @@ export const rightWidth = signal(336);
 export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: t("storePanels.tab.tasks") }]);
 
 export const activeRightTabId = signal<string>("tab-tasks");
+
+export const visitedRightTabIds = signal<ReadonlySet<string>>(new Set());
 
 export const pendingAttachments = signal<PendingAttachment[]>([]);
 

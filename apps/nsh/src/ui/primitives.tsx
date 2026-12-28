@@ -497,8 +497,10 @@ export function BranchLineRow(props: {
         onPress={props.onPress}
         onLongPress={props.onLongPress}
         onContextMenu={props.onContextMenu}
-        style={{ height: height() - 2, borderCurve: "continuous" }}
-        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${props.active ? FILL.selected : FILL.idle}`}
+        style={{ height: height() - 2, borderCurve: "continuous", cursor: "default" }}
+        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
+          props.active ? FILL.selected : `${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`
+        }`}
       >
         <View class="h-4 w-4 shrink-0 items-center justify-center">
           <If when={hasEngineMark(runtime())}>
@@ -512,8 +514,8 @@ export function BranchLineRow(props: {
           </If>
         </View>
         <View class="flex-1 min-w-0 gap-0.5">
-          <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1 }}>{props.title}</Text>
-          <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.subtitle}</Text></If>
+          <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1, cursor: "default" }}>{props.title}</Text>
+          <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1, cursor: "default" }}>{props.subtitle}</Text></If>
         </View>
         <If when={props.unread}><View testID={props.unreadTestID} style={{ width: 6, height: 6 }} class="shrink-0 rounded-full bg-accent" /></If>
         <TaskSign todo={props.todo} />

@@ -30,14 +30,14 @@ type Editing = { rect: PageRect } & ({ pick: string; anchor: ArtifactNoteAnchor;
 
 type Shown = { html: string; url?: undefined } | { url: string; html?: undefined };
 
-export function AnnotatedPage(props: { testID: string; attachmentId: string; picture?: boolean; onPage?: (page: WebViewRef) => void; onLoad?: () => void } & Shown) {
+export function AnnotatedPage(props: { testID: string; attachmentId: string; active?: boolean; picture?: boolean; onPage?: (page: WebViewRef) => void; onLoad?: () => void } & Shown) {
   let page: WebViewRef | undefined;
   let frame: ViewRef | undefined;
   const surface = signal<AnnotationSurfaceState>(INITIAL_ANNOTATION_SURFACE);
   const editing = signal<Editing | null>(null);
   const origin = signal<{ x: number; y: number; width: number; height: number } | null>(null);
   const crops = new Map<string, { resolve: (dataUrl: string) => void; ready: Promise<string> }>();
-  const on = () => annotating() === props.attachmentId;
+  const on = () => props.active !== false && annotating() === props.attachmentId;
   const target = () => noteTargetOf(props.attachmentId);
   const notes = () => {
     const found = target();

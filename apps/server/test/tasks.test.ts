@@ -252,7 +252,7 @@ test('archiving a project removes its tasks from Tasks and needs-you without cha
   const before = await read();
   expect(before).toEqual({
     waitingCount: 2,
-    taskIds: ['active-waiting', 'queued', 'waiting', 'working'],
+    taskIds: ['active-waiting', 'waiting', 'queued', 'working'],
     waitingIds: ['active-waiting', 'waiting'],
     searchIds: ['active-waiting', 'waiting'],
     schedules: ['daily'],

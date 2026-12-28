@@ -15,13 +15,15 @@ import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   activeTaskTodo,
-  activeTodos,
   appZoom,
   activeView,
   bootstrapData,
   connectionState,
+  coordinatorTodos,
   currentMachine,
+  foldedCoordinator,
   isTodoManualUnread,
+  openNativeMenu,
   openSettings,
   runnersPopoverOpen,
   searchOpen,
@@ -37,6 +39,8 @@ import {
   switchMachineAccount,
   sidebarOpen,
   sidebarLaidWidth,
+  todoSection,
+  toggleCoordinatorFold,
   toggleSidebar,
 } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -65,7 +69,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import { withLatinSpaces } from "../lib/task-standing";
-import { openTask, openTaskMenu } from "../ui/task-menu";
+import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
@@ -670,8 +674,40 @@ function UsageButton() {
 }
 
 export function Sidebar() {
+  const hovered = signal(false);
   const isCoord = () => activeView().kind === "coordinator";
-  const coordinatorTodos = () => activeTodos().filter((item) => !item.projectId);
+  const folded = () => foldedCoordinator();
+  const hasWaiting = () => coordinatorTodos().some((item) => todoSection(item) === "needs_input");
+  const openCoordinatorContextMenu = (at: { x: number; y: number }) => {
+    openNativeMenu(
+      [
+        {
+          label: t("sidebar.openCoordinator"),
+          symbol: "bubble.left",
+          onSelect: () => selectView({ kind: "coordinator" }),
+        },
+        {
+          label: folded() ? t("sidebarProjects.expandTasks") : t("sidebarProjects.collapseTasks"),
+          symbol: folded() ? "chevron.down" : "chevron.right",
+          onSelect: () => toggleCoordinatorFold(),
+        },
+        { type: "separator" },
+        {
+          label: t("sidebarProjects.copyLink"),
+          symbol: "link",
+          onSelect: () => copyThreadLink({ kind: "coordinator" }),
+        },
+        {
+          label: t("sidebarProjects.refresh"),
+          symbol: "arrow.clockwise",
+          onSelect: () => {
+            void refreshBootstrapQuiet();
+          },
+        },
+      ],
+      at,
+    );
+  };
 
   return (
     <View
@@ -685,29 +721,65 @@ export function Sidebar() {
 
       <TopBarScroll surface="translucent" contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
         <View class="gap-0.5">
-          <EntityHover entity={{ kind: "coordinator", id: "coordinator", label: "Coordinator" }} placement="right">
+          <View
+            testID="coordinator-row"
+            onMouseEnter={() => hovered.set(true)}
+            onMouseLeave={() => hovered.set(false)}
+            onContextMenu={(e) => openCoordinatorContextMenu(e.pagePosition)}
+            class={`h-8 flex-row items-center rounded-[10px] px-1.5 gap-1 ${
+              isCoord() ? FILL.selected : "hover:bg-foreground/[0.055]"
+            }`}
+          >
             <Button
-              testID="nav-coordinator"
-              onPressDown={() => selectView({ kind: "coordinator" })}
-              onPress={() => selectView({ kind: "coordinator" })}
-              class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
-                isCoord() ? FILL.selected : FILL.idle
-              }`}
+              testID="coordinator-fold"
+              accessibilityLabel={folded() ? t("sidebarProjects.expandNamed", { name: "Coordinator" }) : t("sidebarProjects.collapseNamed", { name: "Coordinator" })}
+              onPress={() => toggleCoordinatorFold()}
+              class="h-6 w-6 items-center justify-center"
             >
-              <CairnMark size={16} tone="fg" />
-              <Text
-                class={`flex-1 text-[13px] ${
-                  isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
-                }`}
-              >
-                Coordinator
-              </Text>
-              <If when={connectionState() === "error"}>
-                <StatusDot tone="error" size={6} />
+              <If when={hovered()}>
+                <FoldChevron open={!folded()} />
+              </If>
+              <If when={!hovered()}>
+                <CairnMark size={16} tone="fg" />
               </If>
             </Button>
-          </EntityHover>
-          <If when={coordinatorTodos().length > 0}>
+            <EntityHover entity={{ kind: "coordinator", id: "coordinator", label: "Coordinator" }} placement="right" class="flex-1">
+              <Button
+                testID="nav-coordinator"
+                onPressDown={() => selectView({ kind: "coordinator" })}
+                onPress={() => selectView({ kind: "coordinator" })}
+                onContextMenu={(e) => openCoordinatorContextMenu(e.pagePosition)}
+                class="flex-1 h-7 justify-center"
+              >
+                <Text
+                  class={`text-[13px] ${
+                    isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+                  }`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  Coordinator
+                </Text>
+              </Button>
+            </EntityHover>
+            <If when={connectionState() === "error"}>
+              <StatusDot tone="error" size={6} />
+            </If>
+            <If when={connectionState() !== "error" && hasWaiting()}>
+              <View testID="coordinator-waiting-dot">
+                <StatusDot tone="waiting" size={6} />
+              </View>
+            </If>
+            <If when={coordinatorTodos().length > 0}>
+              <Text
+                testID="coordinator-task-count"
+                class="pr-1.5 font-mono text-[12px] text-muted-foreground"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
+                {coordinatorTodos().length}
+              </Text>
+            </If>
+          </View>
+          <If when={!folded() && coordinatorTodos().length > 0}>
             <View class="pl-2 gap-0">
               <Each of={coordinatorTodos()} key={(w) => w.id}>
                 {(w, idx) => (

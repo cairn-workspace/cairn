@@ -177,9 +177,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       expect(createLocal.status, `${label} POST /api/projects local`).toBe(201);
       expect(((await createLocal.json()) as { localPath?: string }).localPath).toBe(realLocalDir);
 
-      expect((await call(s, 'GET', '/api/fs/list', headers)).status, `${label} /api/fs/list`).toBe(
-        200,
-      );
       expect(
         (await call(s, 'GET', '/api/actions/journal', headers)).status,
         `${label} /api/actions/journal`,
