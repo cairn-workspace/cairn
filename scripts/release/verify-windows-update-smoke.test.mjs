@@ -1,0 +1,652 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
+
+import {
+  buildGracefulCloseAttempts,
+  buildIsolatedChildEnv,
+  buildTeardownTaskkillArgs,
+  buildUiInvokePowerShell,
+  compareInstallToExpected,
+  computeRelativeSha256Map,
+  createLocalUpdateServer,
+  executeSmoke,
+  extractZip,
+  findUpdaterConfigPath,
+  intervalsCoverFull,
+  locatePackagedAppRoot,
+  mergeIntervals,
+  parseHttpRange,
+  parseSmokeArgs,
+  parseWindowsProcessJson,
+  resolveTarBinary,
+  rewriteUpdaterConfigForLocalManifest,
+  runOneInstallPath,
+} from './verify-windows-update-smoke.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SMOKE_SCRIPT_PATH = path.join(REPO_ROOT, 'scripts/release/verify-windows-update-smoke.mjs');
+
+function makeTempDir(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cairn-update-smoke-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeAppFixture(root, versionTag) {
+  mkdirSync(path.join(root, 'nsh'), { recursive: true });
+  writeFileSync(path.join(root, 'Cairn.exe'), `exe-bytes-${versionTag}`);
+  writeFileSync(
+    path.join(root, 'nsh', 'app.json'),
+    JSON.stringify({ id: 'dev.cairn.nsh', tag: versionTag }),
+  );
+  writeFileSync(
+    path.join(root, 'nsh', 'nsh-updater.json'),
+    JSON.stringify({
+      url: `https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json?tag=${versionTag}`,
+      channels: {
+        mirror: 'https://dl.cairne.org/nsh-stable/latest.json',
+        stable: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+      },
+      publicKey: 'GJtbMj3uFz3J9j/QX6oLoysYMmTMWGqeAVNJDzAR+zU=',
+    }),
+  );
+}
+
+function copyDirContents(src, dest) {
+  mkdirSync(dest, { recursive: true });
+  for (const entry of readdirSync(src)) {
+    const from = path.join(src, entry);
+    const to = path.join(dest, entry);
+    if (statSync(from).isDirectory()) copyDirContents(from, to);
+    else writeFileSync(to, readFileSync(from));
+  }
+}
+
+function extractJobBlock(yamlText, jobName) {
+  const startRe = new RegExp(`^  ${jobName}:\\s*$`, 'm');
+  const match = startRe.exec(yamlText);
+  assert.ok(match, `Expected job ${jobName} in workflow`);
+  const rest = yamlText.slice(match.index + match[0].length);
+  const nextJob = /^ {2}[a-zA-Z0-9_-]+:\s*$/m.exec(rest);
+  return nextJob ? rest.slice(0, nextJob.index) : rest;
+}
+
+test('rewriteUpdaterConfigForLocalManifest redirects every updater URL to loopback and preserves publicKey', () => {
+  const baseConfig = {
+    url: 'https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json',
+    channels: {
+      mirror: 'https://dl.cairne.org/nsh-stable/latest.json',
+      custom: 'https://mirror.example.com/latest.json',
+    },
+    publicKey: 'GJtbMj3uFz3J9j/QX6oLoysYMmTMWGqeAVNJDzAR+zU=',
+  };
+  const next = rewriteUpdaterConfigForLocalManifest(baseConfig, 'http://127.0.0.1:49152/');
+  assert.equal(next.url, 'http://127.0.0.1:49152/latest.json');
+  assert.equal(next.channels.mirror, 'http://127.0.0.1:49152/latest.json');
+  assert.equal(next.channels.stable, 'http://127.0.0.1:49152/latest.json');
+  assert.equal(next.channels['stable-mirror'], 'http://127.0.0.1:49152/latest.json');
+  assert.equal(next.channels.canary, 'http://127.0.0.1:49152/latest.json');
+  assert.equal(next.publicKey, baseConfig.publicKey);
+  assert.equal(next.channels.custom, 'https://mirror.example.com/latest.json');
+  assert.equal(baseConfig.url.includes('github.com'), true, 'input config is not mutated');
+  assert.throws(
+    () => rewriteUpdaterConfigForLocalManifest(baseConfig, 'https://github.com/'),
+    /non-loopback/,
+  );
+});
+
+test('parseHttpRange handles full, open-ended, bounded, and invalid ranges', () => {
+  assert.deepEqual(parseHttpRange(undefined, 1000), { start: 0, end: 999, partial: false });
+  assert.deepEqual(parseHttpRange('bytes=0-99', 1000), { start: 0, end: 99, partial: true });
+  assert.deepEqual(parseHttpRange('bytes=500-', 1000), { start: 500, end: 999, partial: true });
+  assert.deepEqual(parseHttpRange('bytes=990-2000', 1000), { start: 990, end: 999, partial: true });
+  assert.equal(parseHttpRange('bytes=1000-', 1000).invalid, true);
+  assert.equal(parseHttpRange('items=0-1', 1000).invalid, true);
+});
+
+test('mergeIntervals and intervalsCoverFull detect complete and incomplete downloads', () => {
+  assert.deepEqual(
+    mergeIntervals([
+      [100, 199],
+      [0, 99],
+      [150, 249],
+      [250, 299],
+    ]),
+    [[0, 299]],
+  );
+  assert.equal(
+    intervalsCoverFull(
+      [
+        [0, 499],
+        [500, 999],
+      ],
+      1000,
+    ),
+    true,
+  );
+  assert.equal(
+    intervalsCoverFull(
+      [
+        [0, 499],
+        [501, 999],
+      ],
+      1000,
+    ),
+    false,
+    'one missing byte must not count as full',
+  );
+  assert.equal(intervalsCoverFull([[10, 999]], 1000), false);
+});
+
+test('local update server serves manifest, sig and archive with Range, 206 and traversal protection', async (t) => {
+  const dir = makeTempDir(t);
+  const manifestDir = path.join(dir, 'manifest');
+  const archiveDir = path.join(dir, 'archives');
+  mkdirSync(manifestDir, { recursive: true });
+  mkdirSync(archiveDir, { recursive: true });
+  writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+  writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'signature-bytes');
+  writeFileSync(path.join(dir, 'outside-secret.txt'), 'TOP_SECRET');
+  const archiveBytes = Buffer.alloc(2048, 7);
+  const archivePath = path.join(archiveDir, 'Cairn-0.2.0-windows-x86_64.zip');
+  writeFileSync(archivePath, archiveBytes);
+
+  const server = await createLocalUpdateServer({ manifestDir, archivePath });
+  t.after(() => server.close());
+  try {
+    const full = await fetch(`${server.baseUrl}/Cairn-0.2.0-windows-x86_64.zip`);
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('accept-ranges'), 'bytes');
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), archiveBytes);
+    assert.equal(server.archiveServedFully(), true);
+
+    const partial = await fetch(`${server.baseUrl}/Cairn-0.2.0-windows-x86_64.zip`, {
+      headers: { Range: 'bytes=100-199' },
+    });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get('content-range'), 'bytes 100-199/2048');
+    assert.equal(Buffer.from(await partial.arrayBuffer()).length, 100);
+
+    const badRange = await fetch(`${server.baseUrl}/Cairn-0.2.0-windows-x86_64.zip`, {
+      headers: { Range: 'bytes=99999-' },
+    });
+    assert.equal(badRange.status, 416);
+
+    const manifest = await fetch(`${server.baseUrl}/latest.json`);
+    assert.equal(manifest.status, 200);
+    assert.equal((await manifest.json()).version, '0.2.0');
+    const sig = await fetch(`${server.baseUrl}/latest.json.sig`);
+    assert.equal(await sig.text(), 'signature-bytes');
+
+    const traversal = await fetch(`${server.baseUrl}/%2e%2e/outside-secret.txt`);
+    assert.ok([400, 404].includes(traversal.status), `traversal returned ${traversal.status}`);
+    const notFound = await fetch(`${server.baseUrl}/does-not-exist.zip`);
+    assert.equal(notFound.status, 404);
+  } finally {
+    await server.close();
+  }
+});
+
+test('graceful close builders never pass /F and reject unsafe pids', () => {
+  const steps = buildGracefulCloseAttempts(4242);
+  assert.equal(steps.length, 2);
+  for (const step of steps) {
+    assert.equal(step.args.includes('/F'), false, `${step.kind} must not pass /F`);
+    assert.equal(step.args.includes('/T'), false, `${step.kind} must not pass /T`);
+    assert.equal(/Stop-Process|taskkill\s+\/F/i.test(step.args.join(' ')), false);
+  }
+  assert.deepEqual(steps[1].args, ['/PID', '4242']);
+  assert.throws(() => buildGracefulCloseAttempts(-1), /Invalid process id/);
+  assert.throws(() => buildGracefulCloseAttempts(12.5), /Invalid process id/);
+  assert.throws(() => buildTeardownTaskkillArgs('1; calc'), /Invalid process id/);
+  assert.deepEqual(buildTeardownTaskkillArgs(99), ['/T', '/F', '/PID', '99']);
+
+  const source = readFileSync(SMOKE_SCRIPT_PATH, 'utf8');
+  assert.equal(/Stop-Process/i.test(source), false, 'smoke script must never use Stop-Process');
+});
+
+test('parseWindowsProcessJson handles single object, array, and empty output', () => {
+  assert.deepEqual(parseWindowsProcessJson(''), []);
+  assert.deepEqual(
+    parseWindowsProcessJson('{"ProcessId":12,"ExecutablePath":"C:\\\\App\\\\Cairn.exe"}'),
+    [{ pid: 12, exePath: 'C:\\App\\Cairn.exe' }],
+  );
+  assert.equal(
+    parseWindowsProcessJson(
+      '[{"ProcessId":1,"ExecutablePath":"a"},{"ProcessId":2,"ExecutablePath":"b"}]',
+    ).length,
+    2,
+  );
+});
+
+test('buildIsolatedChildEnv keeps APPDATA, LOCALAPPDATA and data dir inside workDir', (t) => {
+  const dir = makeTempDir(t);
+  const env = buildIsolatedChildEnv(dir, { PATH: '/usr/bin', APPDATA: 'C:\\Users\\Real' });
+  for (const key of ['APPDATA', 'LOCALAPPDATA', 'CAIRN_DESKTOP_DATA_DIR']) {
+    const value = env[key];
+    assert.ok(value.startsWith(path.resolve(dir)), `${key} should be inside workDir, got ${value}`);
+    assert.ok(existsSync(value), `${key} directory should be created`);
+  }
+  assert.equal(env.PATH, '/usr/bin');
+});
+
+test('locatePackagedAppRoot and findUpdaterConfigPath find nested layout and report useful errors', (t) => {
+  const dir = makeTempDir(t);
+  const appRoot = path.join(dir, 'nested', 'Cairn');
+  writeAppFixture(appRoot, 'old');
+  assert.equal(locatePackagedAppRoot(path.join(dir, 'nested')), appRoot);
+  assert.equal(findUpdaterConfigPath(appRoot), path.join(appRoot, 'nsh', 'nsh-updater.json'));
+  assert.throws(() => findUpdaterConfigPath(dir), /nsh-updater\.json not found/);
+  assert.throws(
+    () => locatePackagedAppRoot(path.join(dir, 'empty-nowhere')),
+    /Could not find Cairn\.exe/,
+  );
+});
+
+test('hash comparison passes on exact candidate copy and fails when swap leaves old files behind', (t) => {
+  const dir = makeTempDir(t);
+  const expectedRoot = path.join(dir, 'expected');
+  const installRoot = path.join(dir, 'install');
+  writeAppFixture(expectedRoot, 'new');
+  writeAppFixture(installRoot, 'old');
+
+  const expectedHashes = computeRelativeSha256Map(expectedRoot);
+  const before = compareInstallToExpected(installRoot, expectedHashes);
+  assert.equal(before.ok, false);
+  assert.ok(before.mismatched.includes('Cairn.exe'));
+  assert.ok(before.mismatched.includes('nsh/nsh-updater.json'));
+
+  copyDirContents(expectedRoot, installRoot);
+  const after = compareInstallToExpected(installRoot, expectedHashes);
+  assert.equal(after.ok, true);
+});
+
+test('parseSmokeArgs enforces explicit skip reasons and required inputs', () => {
+  const base = ['--candidate-zip', '/tmp/c.zip', '--key-file', '/tmp/k', '--work-dir', '/tmp/w'];
+  assert.equal(parseSmokeArgs([...base, '--previous-zip', '/tmp/p.zip']).mode, 'both');
+  assert.throws(() => parseSmokeArgs(base), /--previous-zip is required/);
+  assert.throws(
+    () => parseSmokeArgs([...base, '--mode', 'candidate-only', '--skip-reason', '   ']),
+    /non-empty --skip-reason/,
+  );
+  const ok = parseSmokeArgs([
+    ...base,
+    '--mode',
+    'candidate-only',
+    '--skip-reason',
+    'Published N-1 equals candidate build version 0.2.0',
+  ]);
+  assert.match(ok.skipReason, /0\.2\.0/);
+});
+
+function makeRunOnePathHarness(t) {
+  const dir = makeTempDir(t);
+  const oldSrc = path.join(dir, 'old-src');
+  const newSrc = path.join(dir, 'new-src');
+  writeAppFixture(oldSrc, 'old');
+  writeAppFixture(newSrc, 'new');
+  const expectedHashes = computeRelativeSha256Map(newSrc);
+
+  const gracefulCalls = [];
+  const deps = {
+    extractZip: (_zip, destDir) => copyDirContents(oldSrc, destDir),
+    findStagedDirsNear: () => ['/tmp/.nsh-updater-staged-1-1-test'],
+    launchApp: () => ({ pid: 4242, exePath: path.join(dir, 'Cairn.exe') }),
+    isPidAlive: () => true,
+    sleep: async () => {},
+    findProcessesUnder: () => [{ pid: 4242, exePath: 'Cairn.exe' }],
+    gracefulCloseProcesses: async (pids, opts) => {
+      gracefulCalls.push({ pids, timeoutMs: opts.timeoutMs });
+      return { allExited: true, remainingPids: [], attempts: ['close-main-window'] };
+    },
+    runUiAutomationInvoke: () => 'INVOKED|sidebar-update-btn|Restart',
+  };
+  return { dir, oldSrc, newSrc, expectedHashes, deps, gracefulCalls };
+}
+
+test('negative control: quit-to-install FAILS the gate when exit is clean but files were never swapped (os error 5 class)', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const opts = {
+    previousZip: path.join(h.dir, 'prev.zip'),
+    workDir: path.join(h.dir, 'work'),
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'quit-to-install',
+    action: 'quit',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, false);
+  assert.match(result.failureReason, /Swap did not install candidate files/);
+  const swapCheck = result.checks.find(
+    (c) => c.name === 'on-disk-files-match-candidate-after-quit',
+  );
+  assert.equal(swapCheck.ok, false);
+  assert.ok(swapCheck.mismatched.includes('nsh/nsh-updater.json'));
+});
+
+test('quit-to-install passes when graceful exit swaps all files to candidate', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  let closeCalls = 0;
+  h.deps.gracefulCloseProcesses = async () => {
+    closeCalls += 1;
+    if (closeCalls === 1) {
+      const installDir = path.join(h.dir, 'work', 'quit-to-install', 'extract');
+      copyDirContents(h.newSrc, installDir);
+    }
+    return { allExited: true, remainingPids: [], attempts: ['close-main-window'] };
+  };
+  const opts = {
+    previousZip: path.join(h.dir, 'prev.zip'),
+    workDir: path.join(h.dir, 'work'),
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'quit-to-install',
+    action: 'quit',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    deps: h.deps,
+  });
+  assert.equal(result.passed, true, JSON.stringify(result));
+});
+
+test('executeSmoke fails overall when either update path fails and refuses silent candidate-only skips', async (t) => {
+  const dir = makeTempDir(t);
+  const archiveFile = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+  writeFileSync(archiveFile, Buffer.from('candidate-archive'));
+  writeFileSync(path.join(dir, 'key'), 'secret-key');
+
+  const fakeDeps = {
+    extractZip: (_zip, destDir) => {
+      const root = path.join(destDir, 'app');
+      writeAppFixture(root, 'new');
+    },
+    buildUpdateManifest: ({ manifestDir }) => {
+      mkdirSync(manifestDir, { recursive: true });
+      writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+      writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+    },
+    cleanupProcesses: async () => {},
+    runOneInstallPath: async ({ label }) =>
+      label === 'quit-to-install'
+        ? { passed: true, label, checks: [], failureReason: null }
+        : {
+            passed: false,
+            label,
+            checks: [],
+            failureReason: 'simulated os error 5 during installAndRestart',
+          },
+  };
+
+  const failSummary = await executeSmoke(
+    [
+      '--candidate-zip',
+      archiveFile,
+      '--previous-zip',
+      archiveFile,
+      '--key-file',
+      path.join(dir, 'key'),
+      '--work-dir',
+      path.join(dir, 'w1'),
+    ],
+    fakeDeps,
+  );
+  assert.equal(failSummary.passed, false);
+  assert.equal(failSummary.toVersion, '0.2.0');
+  assert.match(failSummary.failureReason, /manual-restart: simulated os error 5/);
+  assert.equal(
+    JSON.parse(readFileSync(path.join(dir, 'w1', 'summary.json'), 'utf8')).passed,
+    false,
+  );
+
+  await assert.rejects(
+    executeSmoke(
+      [
+        '--candidate-zip',
+        archiveFile,
+        '--key-file',
+        path.join(dir, 'key'),
+        '--work-dir',
+        path.join(dir, 'w2'),
+        '--mode',
+        'candidate-only',
+      ],
+      fakeDeps,
+    ),
+    /non-empty --skip-reason/,
+  );
+});
+
+test('UIAutomation PowerShell script embeds timeout loop and legacy fallback', () => {
+  const ps = buildUiInvokePowerShell();
+  assert.match(ps, /UIAutomationClient/);
+  assert.match(ps, /InvokePattern/);
+  assert.match(ps, /LegacyIAccessiblePattern/);
+  assert.match(ps, /UIA_NOT_FOUND/);
+  assert.doesNotMatch(ps, /SetCursorPos|mouse_event/);
+});
+
+test('executeSmoke with --ephemeral-key uses nsh keygen pair and never needs production key', async (t) => {
+  const dir = makeTempDir(t);
+  const archiveFile = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+  writeFileSync(archiveFile, Buffer.from('candidate-archive'));
+  let seenKeyFile = null;
+  let seenPublicKey = null;
+  const summary = await executeSmoke(
+    [
+      '--candidate-zip',
+      archiveFile,
+      '--previous-zip',
+      archiveFile,
+      '--ephemeral-key',
+      '--work-dir',
+      path.join(dir, 'w-eph'),
+      '--mode',
+      'quit',
+    ],
+    {
+      extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
+      buildUpdateManifest: ({ manifestDir, keyFile }) => {
+        seenKeyFile = keyFile;
+        writeFileSync(path.join(manifestDir, 'latest.json'), '{"version":"0.2.0"}');
+        writeFileSync(path.join(manifestDir, 'latest.json.sig'), 'sig');
+      },
+      runCommand: (_cmd, args) => {
+        assert.equal(args[0], 'keygen');
+        writeFileSync(`${args[1]}.secret`, 'eph-secret');
+        writeFileSync(`${args[1]}.pub`, 'EPH-PUBLIC-KEY\n');
+        return { stdout: '', stderr: '', status: 0 };
+      },
+      cleanupProcesses: async () => {},
+      runOneInstallPath: async ({ publicKey }) => {
+        seenPublicKey = publicKey;
+        return { passed: true, label: 'quit-to-install', checks: [], failureReason: null };
+      },
+    },
+  );
+  assert.equal(summary.passed, true);
+  assert.ok(seenKeyFile.endsWith('.secret'));
+  assert.equal(seenPublicKey, 'EPH-PUBLIC-KEY');
+});
+
+test('workflow and CI wiring includes pre-publish verify-windows-upgrade, cargo test, and this test suite', () => {
+  for (const [file, artifactPattern, defaultTag, channelPattern] of [
+    [
+      'nsh-build.yml',
+      /cairn-nsh-\$\{\{[^}]*\}\}-windows-x86_64/,
+      'nsh-stable',
+      /\$\{\{[^}]*'stable'[^}]*\}\}/,
+    ],
+    ['nsh-canary.yml', /cairn-nsh-canary-windows-x86_64/, 'nsh-canary', /canary/],
+  ]) {
+    const text = readFileSync(path.join(REPO_ROOT, '.github/workflows', file), 'utf8');
+    const release = extractJobBlock(text, 'release');
+    assert.match(
+      release,
+      /needs:\s*\[[^\]]*\bverify-windows-upgrade\b[^\]]*\]/,
+      `${file} release.needs must include verify-windows-upgrade`,
+    );
+    const gate = extractJobBlock(text, 'verify-windows-upgrade');
+    assert.match(gate, /needs:\s*\[decide, build-windows\]/);
+    assert.match(gate, /runs-on:\s*windows-latest/);
+    assert.match(gate, /environment:\s*desktop-release/);
+    assert.match(gate, /verify-windows-update-smoke\.mjs/);
+    assert.match(gate, artifactPattern, `${file} gate should download expected windows artifact`);
+    assert.ok(gate.includes(defaultTag), `${file} gate should reference default tag ${defaultTag}`);
+    assert.match(gate, channelPattern, `${file} gate should use expected channel expression`);
+    assert.doesNotMatch(gate, /continue-on-error:\s*true/);
+    assert.doesNotMatch(
+      gate,
+      /--ephemeral-key/,
+      `${file} release gate must use production signing key`,
+    );
+    assert.match(gate, /CAIRN_NSH_UPDATE_PRIVATE_KEY/);
+  }
+
+  const ciText = readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const crossOs = extractJobBlock(ciText, 'cross-os');
+  assert.match(crossOs, /cargo test --manifest-path apps\/nsh\/native\/Cargo\.toml --lib/);
+  assert.match(crossOs, /nsh test test\/app-update\.test\.ts/);
+
+  const changes = extractJobBlock(ciText, 'changes');
+  const updaterMatch =
+    /updater_files=false[\s\S]*?grep -qE '([^']+)'[\s\S]*?updater_files=true/.exec(changes);
+  assert.ok(updaterMatch, 'changes classifier should compute updater_files from a grep -E pattern');
+  const pattern = new RegExp(updaterMatch[1]);
+  assert.equal(pattern.test('apps/nsh/src/lib/app-update.ts'), true);
+  assert.equal(pattern.test('apps/nsh/src/store/app-store/ui-state.ts'), true);
+  assert.equal(pattern.test('apps/nsh/test/app-update.test.ts'), true);
+  assert.equal(pattern.test('apps/nsh/src/components/Sidebar.tsx'), false);
+  assert.match(changes, /\[ "\$updater_files" = true \]/);
+
+  const verifyCore = extractJobBlock(ciText, 'verify-core');
+  assert.ok(verifyCore.includes('scripts/release/verify-windows-update-smoke.test.mjs'));
+});
+
+test('resolveTarBinary pins Windows System32 bsdtar so MSYS GNU tar cannot shadow zip support', () => {
+  assert.equal(
+    resolveTarBinary({ platform: 'win32', env: { SystemRoot: 'C:\\Windows' } }),
+    path.join('C:\\Windows', 'System32', 'tar.exe'),
+  );
+  assert.equal(
+    resolveTarBinary({ platform: 'win32', env: {} }),
+    path.join('C:\\Windows', 'System32', 'tar.exe'),
+  );
+  assert.equal(resolveTarBinary({ platform: 'darwin', env: {} }), 'tar');
+  assert.equal(resolveTarBinary({ platform: 'linux', env: {} }), 'tar');
+});
+
+function makeCrc32Table() {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+}
+
+function crc32(buf, table) {
+  let c = 0xffffffff;
+  for (const b of buf) c = table[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function buildMinimalZip(entries) {
+  const table = makeCrc32Table();
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const [name, content] of entries) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const raw = Buffer.from(content);
+    const compressed = zlib.deflateRawSync(raw);
+    const crc = crc32(raw, table);
+
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);
+    lh.writeUInt16LE(0x0800, 6);
+    lh.writeUInt16LE(8, 8);
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(compressed.length, 18);
+    lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26);
+    localParts.push(lh, nameBuf, compressed);
+
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0x0800, 8);
+    ch.writeUInt16LE(8, 10);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(compressed.length, 20);
+    ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28);
+    ch.writeUInt32LE(offset, 42);
+    centralParts.push(ch, nameBuf);
+    offset += lh.length + nameBuf.length + compressed.length;
+  }
+  const central = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(central.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, central, eocd]);
+}
+
+test('extractZip extracts a real .zip archive end-to-end on bsdtar hosts', (t) => {
+  const ver = spawnSync(resolveTarBinary(), ['--version'], { encoding: 'utf8' });
+  const isBsdtar = /bsdtar/i.test(`${ver.stdout}${ver.stderr}`);
+  if (!isBsdtar) {
+    t.skip(
+      `local tar is not bsdtar (${String(ver.stdout).split('\n')[0]}); real .zip bsdtar path verified on macOS and Windows`,
+    );
+    return;
+  }
+  const dir = makeTempDir(t);
+  const zipFile = path.join(dir, 'Cairn-0.2.0-windows-x86_64.zip');
+  writeFileSync(
+    zipFile,
+    buildMinimalZip([
+      ['Cairn.exe', Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03])],
+      ['nsh/nsh-updater.json', '{"version":"0.2.0","url":"https://example.invalid"}'],
+    ]),
+  );
+  const dest = path.join(dir, 'extract-out');
+  extractZip(zipFile, dest);
+  const root = locatePackagedAppRoot(dest);
+  assert.deepEqual(
+    readFileSync(path.join(root, 'Cairn.exe')),
+    Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03]),
+  );
+  assert.equal(
+    JSON.parse(readFileSync(path.join(root, 'nsh', 'nsh-updater.json'), 'utf8')).version,
+    '0.2.0',
+  );
+});

@@ -1,0 +1,1143 @@
+#!/usr/bin/env node
+
+/**
+ * Real Windows N-1 -> N update smoke test used by release workflows before
+ * any latest.json manifest is published. Serves a signed local manifest and
+ * candidate archive over 127.0.0.1 so tests never touch production URLs.
+ *
+ * Stdout is reserved for one JSON summary line; progress logs go to stderr.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs, { realpathSync } from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DEFAULT_TIMEOUTS = Object.freeze({
+  stageMs: 180_000,
+  quitExitMs: 180_000,
+  relaunchMs: 180_000,
+  healthyRunMs: 15_000,
+  uiaInvokeMs: 90_000,
+  candidateLaunchMs: 20_000,
+});
+
+export const UPDATE_BUTTON_AUTOMATION_IDS = Object.freeze([
+  'sidebar-update-btn',
+  'toast-update-relaunch',
+]);
+
+export const UPDATE_BUTTON_NAME_PREFIXES = Object.freeze([
+  'Restart & update',
+  '重启并更新',
+  'Restart now',
+  '立即重启',
+]);
+
+function log(message) {
+  process.stderr.write(`[verify-windows-update] ${message}\n`);
+}
+
+export function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function waitFor(
+  predicate,
+  { timeoutMs, intervalMs = 2000, description = 'condition' },
+) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      const value = await predicate();
+      if (value) return value;
+    } catch (err) {
+      lastError = err;
+    }
+    await sleep(intervalMs);
+  }
+  const suffix = lastError ? ` (last error: ${lastError.message || lastError})` : '';
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${description}${suffix}`);
+}
+
+export function assertPositivePid(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    throw new Error(`Invalid process id: ${pid}`);
+  }
+  return pid;
+}
+
+export function buildGracefulCloseAttempts(pid) {
+  const validPid = assertPositivePid(pid);
+  const psCommand =
+    `$p = Get-Process -Id ${validPid} -ErrorAction SilentlyContinue; ` +
+    'if ($p -and -not $p.HasExited) { $null = $p.CloseMainWindow() }';
+  return [
+    {
+      kind: 'close-main-window',
+      command: 'powershell.exe',
+      args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psCommand],
+    },
+    {
+      kind: 'wm-close-taskkill',
+      command: 'taskkill',
+      // Without /F taskkill posts WM_CLOSE to top-level windows; it never terminates abruptly.
+      args: ['/PID', String(validPid)],
+    },
+  ];
+}
+
+export function buildProcessQueryUnder(rootDir) {
+  const resolved = path.resolve(rootDir).replace(/'/g, "''");
+  return (
+    `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ` +
+    `$_.ExecutablePath.StartsWith('${resolved}', [System.StringComparison]::OrdinalIgnoreCase) } | ` +
+    'Select-Object ProcessId, ExecutablePath | ConvertTo-Json -Compress'
+  );
+}
+
+export function buildTeardownTaskkillArgs(pid) {
+  // Only for harness cleanup inside our own temporary rootDir after checks finish.
+  return ['/T', '/F', '/PID', String(assertPositivePid(pid))];
+}
+
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+export function parseWindowsProcessJson(stdout) {
+  const text = String(stdout ?? '').trim();
+  if (!text) return [];
+  const parsed = JSON.parse(text);
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  return list
+    .filter((item) => item && Number.isInteger(Number(item.ProcessId)))
+    .map((item) => ({ pid: Number(item.ProcessId), exePath: String(item.ExecutablePath ?? '') }));
+}
+
+export function parseHttpRange(rangeHeader, size) {
+  if (!Number.isInteger(size) || size < 0) throw new Error(`Invalid size: ${size}`);
+  if (!rangeHeader || typeof rangeHeader !== 'string') {
+    return { start: 0, end: Math.max(0, size - 1), partial: false };
+  }
+  const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
+  if (!match) return { invalid: true };
+  const start = Number(match[1]);
+  if (size === 0 || start >= size) return { invalid: true };
+  const end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+  if (start > end) return { invalid: true };
+  return { start, end, partial: true };
+}
+
+export function mergeIntervals(intervals) {
+  const sorted = intervals
+    .filter((pair) => Array.isArray(pair) && pair[0] <= pair[1])
+    .map((pair) => [pair[0], pair[1]])
+    .sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const pair of sorted) {
+    const last = merged[merged.length - 1];
+    if (!last || pair[0] > last[1] + 1) {
+      merged.push(pair);
+    } else if (pair[1] > last[1]) {
+      last[1] = pair[1];
+    }
+  }
+  return merged;
+}
+
+export function intervalsCoverFull(intervals, size) {
+  if (!Number.isInteger(size) || size <= 0) return false;
+  const merged = mergeIntervals(intervals);
+  return merged.length === 1 && merged[0][0] === 0 && merged[0][1] === size - 1;
+}
+
+function isInsideDir(parentDir, candidate) {
+  const rel = path.relative(path.resolve(parentDir), path.resolve(candidate));
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+export function rewriteUpdaterConfigForLocalManifest(config, baseUrl) {
+  const normalizedBase = String(baseUrl).replace(/\/+$/, '');
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(normalizedBase)) {
+    throw new Error(`Refusing non-loopback base URL for updater smoke: ${baseUrl}`);
+  }
+  const manifestUrl = `${normalizedBase}/latest.json`;
+  return {
+    ...config,
+    url: manifestUrl,
+    channels: {
+      ...(config?.channels ?? {}),
+      mirror: manifestUrl,
+      stable: manifestUrl,
+      'stable-mirror': manifestUrl,
+      canary: manifestUrl,
+      'canary-mirror': manifestUrl,
+    },
+  };
+}
+
+export function buildIsolatedChildEnv(workDir, baseEnv = process.env) {
+  const profile = path.join(path.resolve(workDir), 'profile');
+  const appData = path.join(profile, 'Roaming');
+  const localAppData = path.join(profile, 'Local');
+  const cairnData = path.join(profile, 'cairn-data');
+  for (const dir of [appData, localAppData, cairnData]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return {
+    ...baseEnv,
+    APPDATA: appData,
+    LOCALAPPDATA: localAppData,
+    CAIRN_DESKTOP_DATA_DIR: cairnData,
+  };
+}
+
+export async function createLocalUpdateServer({ manifestDir, archivePath }) {
+  const resolvedManifestDir = path.resolve(manifestDir);
+  const roots = [resolvedManifestDir, path.resolve(path.dirname(archivePath))];
+  const resolvedArchive = path.resolve(archivePath);
+  const archiveSize = fs.statSync(resolvedArchive).size;
+  const requests = [];
+  const completedIntervals = [];
+
+  const server = http.createServer((req, res) => {
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(req.url || '/', 'http://127.0.0.1').pathname);
+    } catch {
+      res.writeHead(400).end('bad request');
+      return;
+    }
+    const rel = pathname.replace(/^\/+/, '');
+    if (!rel || rel.includes('\0') || rel.split('/').includes('..')) {
+      res.writeHead(400).end('invalid path');
+      return;
+    }
+
+    let filePath = null;
+    for (const root of roots) {
+      const candidate = path.resolve(root, rel);
+      if (!isInsideDir(root, candidate)) continue;
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        filePath = candidate;
+        break;
+      }
+    }
+    if (!filePath) {
+      requests.push({ method: req.method, path: pathname, status: 404 });
+      res.writeHead(404).end('not found');
+      return;
+    }
+
+    const size = fs.statSync(filePath).size;
+    const isArchive = filePath === resolvedArchive;
+    const range = parseHttpRange(req.headers.range, size);
+    if (range.invalid) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+      requests.push({ method: req.method, path: pathname, status: 416 });
+      return;
+    }
+
+    const headers = {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': range.partial ? range.end - range.start + 1 : size,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+    };
+    if (range.partial) headers['Content-Range'] = `bytes ${range.start}-${range.end}/${size}`;
+    const status = range.partial ? 206 : 200;
+    res.writeHead(status, headers);
+    const entry = {
+      method: req.method,
+      path: pathname,
+      status,
+      start: range.start,
+      end: range.end,
+      finished: false,
+    };
+    requests.push(entry);
+    if (req.method === 'HEAD') {
+      entry.finished = true;
+      res.end();
+      return;
+    }
+
+    const stream = fs.createReadStream(filePath, { start: range.start, end: range.end });
+    let streamed = 0;
+    const expected = range.end - range.start + 1;
+    stream.on('data', (chunk) => {
+      streamed += chunk.length;
+    });
+    stream.on('error', () => {
+      res.destroy();
+    });
+    res.on('finish', () => {
+      entry.finished = true;
+      if (isArchive && streamed === expected) {
+        completedIntervals.push([range.start, range.end]);
+      }
+    });
+    stream.pipe(res);
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = server.address().port;
+  return {
+    port,
+    baseUrl: `http://127.0.0.1:${port}`,
+    archiveSize,
+    requests,
+    archiveServedFully: () => intervalsCoverFull(completedIntervals, archiveSize),
+    completedArchiveIntervals: () => mergeIntervals(completedIntervals),
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+export function runCommand(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: options.timeoutMs ?? 120_000,
+    cwd: options.cwd,
+    env: options.env ?? process.env,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error) {
+    throw new Error(`${command} failed to run: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    throw new Error(
+      `${command} exited with ${result.status}\nstdout:\n${String(result.stdout ?? '').slice(-2000)}` +
+        `\nstderr:\n${String(result.stderr ?? '').slice(-2000)}`,
+    );
+  }
+  return result;
+}
+
+export function resolveTarBinary({ platform = process.platform, env = process.env } = {}) {
+  // On Windows use system bsdtar explicitly: Git Bash prepends MSYS GNU tar to PATH,
+  // and GNU tar cannot read .zip archives at all.
+  if (platform === 'win32') {
+    const systemRoot = env.SystemRoot || env.windir || 'C:\\Windows';
+    return path.join(systemRoot, 'System32', 'tar.exe');
+  }
+  return 'tar';
+}
+
+export function extractZip(zipPath, destDir) {
+  const absZip = path.resolve(zipPath);
+  const absDest = path.resolve(destDir);
+  fs.mkdirSync(absDest, { recursive: true });
+  runCommand(resolveTarBinary(), ['-xf', absZip, '-C', absDest], {
+    cwd: absDest,
+    timeoutMs: 120_000,
+    env: { ...process.env, MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*' },
+  });
+}
+
+export function locatePackagedAppRoot(extractDir) {
+  const matches = [];
+  const walk = (dir, depth) => {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const hasExe = entries.some((e) => e.isFile() && e.name === 'Cairn.exe');
+    const hasNsh = entries.some((e) => e.isDirectory() && e.name === 'nsh');
+    if (hasExe && hasNsh) matches.push(dir);
+    for (const entry of entries) {
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), depth + 1);
+    }
+  };
+  walk(path.resolve(extractDir), 0);
+  matches.sort((a, b) => a.length - b.length);
+  if (matches.length === 0) {
+    throw new Error(`Could not find Cairn.exe beside nsh/ inside ${extractDir}`);
+  }
+  return matches[0];
+}
+
+export function findUpdaterConfigPath(installDir) {
+  const candidates = [
+    path.join(installDir, 'nsh', 'nsh-updater.json'),
+    path.join(installDir, 'nsh-updater.json'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  let listing = '';
+  try {
+    listing = fs.readdirSync(installDir).join(', ');
+  } catch (err) {
+    listing = `unreadable (${err.message})`;
+  }
+  throw new Error(
+    `nsh-updater.json not found in ${installDir} (tried ${candidates.join(', ')}); top-level entries: ${listing}`,
+  );
+}
+
+export function pointInstallAtLocalServer(installDir, baseUrl, { publicKey } = {}) {
+  const configPath = findUpdaterConfigPath(installDir);
+  const current = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  const next = rewriteUpdaterConfigForLocalManifest(current, baseUrl);
+  if (publicKey) next.publicKey = publicKey;
+  fs.writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  return { configPath, config: next };
+}
+
+export function sha256File(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+export function computeRelativeSha256Map(rootDir) {
+  const out = {};
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(rootDir, full).split(path.sep).join('/');
+      if (entry.isDirectory()) {
+        if (rel.startsWith('.nsh-updater-')) continue;
+        walk(full);
+      } else if (entry.isFile()) {
+        if (/^unins\d*\./i.test(entry.name)) continue;
+        out[rel] = sha256File(full);
+      }
+    }
+  };
+  walk(rootDir);
+  return out;
+}
+
+export function compareHashMaps(actualMap, expectedMap) {
+  const missing = [];
+  const mismatched = [];
+  for (const [rel, expectedHash] of Object.entries(expectedMap)) {
+    if (!actualMap[rel]) missing.push(rel);
+    else if (actualMap[rel] !== expectedHash) mismatched.push(rel);
+  }
+  return {
+    ok: missing.length === 0 && mismatched.length === 0,
+    missing: missing.sort(),
+    mismatched: mismatched.sort(),
+  };
+}
+
+export function compareInstallToExpected(installDir, expectedMap) {
+  if (!fs.existsSync(installDir)) {
+    return {
+      ok: false,
+      missing: Object.keys(expectedMap).sort(),
+      mismatched: [],
+      installMissing: true,
+    };
+  }
+  const actual = computeRelativeSha256Map(installDir);
+  return compareHashMaps(actual, expectedMap);
+}
+
+export function findStagedDirsNear(installDir) {
+  const parents = [...new Set([path.dirname(path.resolve(installDir)), os.tmpdir()])];
+  const found = [];
+  for (const parent of parents) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(parent);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.startsWith('.nsh-updater-staged-')) found.push(path.join(parent, entry));
+    }
+  }
+  return found;
+}
+
+export function findProcessesUnder(rootDir, platform = process.platform, runner = runCommand) {
+  if (platform !== 'win32') return [];
+  const result = runner(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', buildProcessQueryUnder(rootDir)],
+    { timeoutMs: 30_000 },
+  );
+  if (!result.stdout?.trim()) return [];
+  try {
+    const resolved = path.resolve(rootDir);
+    return parseWindowsProcessJson(result.stdout).filter((item) =>
+      isInsideDir(resolved, item.exePath),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function gracefulCloseProcesses(pids, { timeoutMs = 60_000, deps = {} } = {}) {
+  const alive = deps.isPidAlive ?? isPidAlive;
+  const run = deps.runCommand ?? runCommand;
+  const sleepFn = deps.sleep ?? sleep;
+  const now = deps.now ?? Date.now;
+  const uniquePids = [...new Set(pids.map(assertPositivePid))];
+  const attempts = [];
+  const start = now();
+  const deadline = start + timeoutMs;
+  const runStep = (step) => {
+    try {
+      run(step.command, step.args, { timeoutMs: 20_000 });
+      attempts.push(step.kind);
+      return true;
+    } catch (err) {
+      attempts.push(`${step.kind}:error:${String(err.message || err).slice(0, 200)}`);
+      return false;
+    }
+  };
+
+  for (const pid of uniquePids) {
+    if (alive(pid)) runStep(buildGracefulCloseAttempts(pid)[0]);
+  }
+  while (now() < start + timeoutMs * 0.4) {
+    if (uniquePids.every((pid) => !alive(pid))) break;
+    await sleepFn(1000);
+  }
+
+  for (const pid of uniquePids) {
+    if (alive(pid)) runStep(buildGracefulCloseAttempts(pid)[1]);
+  }
+  while (now() < deadline) {
+    if (uniquePids.every((pid) => !alive(pid))) break;
+    await sleepFn(1000);
+  }
+
+  const remainingPids = uniquePids.filter((pid) => alive(pid));
+  return { allExited: remainingPids.length === 0, remainingPids, attempts };
+}
+
+async function cleanupProcessesInside(rootDir) {
+  let procs = [];
+  try {
+    procs = findProcessesUnder(rootDir);
+  } catch {
+    return;
+  }
+  for (const proc of procs) {
+    try {
+      runCommand('taskkill', buildTeardownTaskkillArgs(proc.pid), { timeoutMs: 20_000 });
+    } catch {
+      // Best-effort teardown of processes rooted in our temporary test directory only.
+    }
+  }
+}
+
+export function buildUiInvokePowerShell() {
+  return `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$cfg = Get-Content -Raw $env:CAIRN_UIA_CONFIG | ConvertFrom-Json
+$deadline = [DateTime]::UtcNow.AddMilliseconds([int]$cfg.timeoutMs)
+$lastSeen = @()
+while ([DateTime]::UtcNow -lt $deadline) {
+  $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$cfg.processId)
+  $els = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+  $seen = New-Object System.Collections.Generic.List[string]
+  foreach ($el in $els) {
+    try {
+      $id = [string]$el.Current.AutomationId
+      $name = [string]$el.Current.Name
+      $ct = $el.Current.ControlType.ProgrammaticName
+      if ($seen.Count -lt 120) { $seen.Add(("{0} | {1} | {2}" -f $id, $name, $ct)) }
+      $idMatch = $false
+      foreach ($target in $cfg.automationIds) { if ($id -eq $target) { $idMatch = $true } }
+      $nameMatch = $false
+      foreach ($prefix in $cfg.namePrefixes) { if ($prefix -and $name.StartsWith([string]$prefix)) { $nameMatch = $true } }
+      if ($idMatch -or $nameMatch) {
+        try {
+          $pat = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+          if ($null -ne $pat) { $pat.Invoke(); Write-Output "INVOKED|$id|$name"; exit 0 }
+        } catch {}
+        try {
+          $legacy = $el.GetCurrentPattern([System.Windows.Automation.LegacyIAccessiblePattern]::Pattern)
+          if ($null -ne $legacy) { $legacy.DoDefaultAction(); Write-Output "DO_DEFAULT|$id|$name"; exit 0 }
+        } catch {}
+      }
+    } catch {}
+  }
+  $lastSeen = $seen
+  Start-Sleep -Milliseconds 1500
+}
+Write-Output "UIA_NOT_FOUND"
+$lastSeen | ForEach-Object { Write-Output $_ }
+exit 1
+`;
+}
+
+export function runUiAutomationInvoke({
+  processId,
+  workDir,
+  timeoutMs = DEFAULT_TIMEOUTS.uiaInvokeMs,
+  automationIds = [...UPDATE_BUTTON_AUTOMATION_IDS],
+  namePrefixes = [...UPDATE_BUTTON_NAME_PREFIXES],
+  platform = process.platform,
+  runner = runCommand,
+}) {
+  if (platform !== 'win32') {
+    throw new Error('UI automation update trigger requires Windows');
+  }
+  const configPath = path.join(path.resolve(workDir), `uia-config-${Date.now()}.json`);
+  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      processId: assertPositivePid(processId),
+      timeoutMs,
+      automationIds,
+      namePrefixes,
+    }),
+    'utf8',
+  );
+  try {
+    const result = runner(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        buildUiInvokePowerShell(),
+      ],
+      {
+        timeoutMs: timeoutMs + 20_000,
+        env: { ...process.env, CAIRN_UIA_CONFIG: configPath },
+      },
+    );
+    return String(result.stdout ?? '').trim();
+  } catch (err) {
+    throw new Error(`UIAutomation invoke failed for pid ${processId}: ${err.message}`);
+  } finally {
+    fs.rmSync(configPath, { force: true });
+  }
+}
+
+export function launchApp(exePath, { workDir, logPath }) {
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  const logFd = fs.openSync(logPath, 'a');
+  const child = spawn(exePath, [], {
+    cwd: path.resolve(workDir),
+    env: buildIsolatedChildEnv(workDir),
+    stdio: ['ignore', logFd, logFd],
+    windowsHide: false,
+    detached: false,
+  });
+  fs.closeSync(logFd);
+  child.unref();
+  child.on('error', (err) => log(`child ${exePath} error: ${err.message}`));
+  return { pid: child.pid, exePath };
+}
+
+export function parseSmokeArgs(argv) {
+  const opts = {
+    candidateZip: '',
+    previousZip: '',
+    keyFile: '',
+    ephemeralKey: false,
+    entry: 'apps/nsh',
+    workDir: '',
+    mode: 'both',
+    skipReason: '',
+    nshBin: 'nsh',
+    repoRoot: process.cwd(),
+    stageTimeoutMs: DEFAULT_TIMEOUTS.stageMs,
+    timeouts: {},
+  };
+  const args = [...argv];
+  const take = (name) => {
+    const value = args.shift();
+    if (value === undefined) throw new Error(`Missing value for ${name}`);
+    return value;
+  };
+  while (args.length > 0) {
+    const flag = args.shift();
+    switch (flag) {
+      case '--candidate-zip':
+        opts.candidateZip = take(flag);
+        break;
+      case '--previous-zip':
+        opts.previousZip = take(flag);
+        break;
+      case '--key-file':
+        opts.keyFile = take(flag);
+        break;
+      case '--ephemeral-key':
+        opts.ephemeralKey = true;
+        break;
+      case '--entry':
+        opts.entry = take(flag);
+        break;
+      case '--work-dir':
+        opts.workDir = take(flag);
+        break;
+      case '--mode':
+        opts.mode = take(flag);
+        break;
+      case '--skip-reason':
+        opts.skipReason = take(flag);
+        break;
+      case '--nsh-bin':
+        opts.nshBin = take(flag);
+        break;
+      case '--repo-root':
+        opts.repoRoot = take(flag);
+        break;
+      case '--stage-timeout-ms':
+        opts.stageTimeoutMs = Number(take(flag));
+        break;
+      default:
+        throw new Error(`Unknown argument: ${flag}`);
+    }
+  }
+  if (!opts.candidateZip) throw new Error('Missing --candidate-zip');
+  if (!opts.keyFile && !opts.ephemeralKey)
+    throw new Error('Missing --key-file (or pass --ephemeral-key)');
+  if (!opts.workDir) throw new Error('Missing --work-dir');
+  if (!['both', 'quit', 'manual', 'candidate-only'].includes(opts.mode)) {
+    throw new Error(`Invalid --mode: ${opts.mode}`);
+  }
+  if (opts.mode !== 'candidate-only' && !opts.previousZip) {
+    throw new Error('--previous-zip is required unless --mode candidate-only');
+  }
+  if (opts.mode === 'candidate-only' && !opts.skipReason.trim()) {
+    throw new Error(
+      '--mode candidate-only requires a non-empty --skip-reason (never skip silently)',
+    );
+  }
+  if (!Number.isFinite(opts.stageTimeoutMs) || opts.stageTimeoutMs <= 0) {
+    throw new Error(`Invalid --stage-timeout-ms: ${opts.stageTimeoutMs}`);
+  }
+  return opts;
+}
+
+export function buildUpdateManifest({
+  candidateZip,
+  keyFile,
+  entry,
+  manifestDir,
+  notesFile,
+  baseUrl,
+  nshBin = 'nsh',
+  repoRoot = process.cwd(),
+}) {
+  fs.mkdirSync(manifestDir, { recursive: true });
+  runCommand(
+    nshBin,
+    [
+      'update-manifest',
+      path.resolve(candidateZip),
+      '--entry',
+      entry,
+      '--key',
+      path.resolve(keyFile),
+      '--notes',
+      path.resolve(notesFile),
+      '--base-url',
+      baseUrl,
+      '--out',
+      path.resolve(manifestDir),
+    ],
+    { cwd: repoRoot, timeoutMs: 120_000 },
+  );
+  const manifestPath = path.join(manifestDir, 'latest.json');
+  const sigPath = path.join(manifestDir, 'latest.json.sig');
+  if (!fs.existsSync(manifestPath) || !fs.existsSync(sigPath)) {
+    throw new Error(
+      `nsh update-manifest did not produce latest.json and latest.json.sig in ${manifestDir}`,
+    );
+  }
+  return { manifestPath, sigPath };
+}
+
+export function readManifestVersion(manifestDir) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(manifestDir, 'latest.json'), 'utf8'));
+  return manifest.version ?? 'unknown';
+}
+
+export async function runOneInstallPath({
+  label,
+  action,
+  opts,
+  server,
+  expectedHashes,
+  publicKey,
+  deps = {},
+}) {
+  const launch = deps.launchApp ?? launchApp;
+  const procsUnder = deps.findProcessesUnder ?? ((dir) => findProcessesUnder(dir));
+  const closeProcs = deps.gracefulCloseProcesses ?? gracefulCloseProcesses;
+  const uiaInvoke = deps.runUiAutomationInvoke ?? runUiAutomationInvoke;
+  const alive = deps.isPidAlive ?? isPidAlive;
+  const sleepFn = deps.sleep ?? sleep;
+  const extract = deps.extractZip ?? extractZip;
+  const stagedDirsNear = deps.findStagedDirsNear ?? findStagedDirsNear;
+
+  const baseDir = path.join(opts.workDir, label);
+  const extractDir = path.join(baseDir, 'extract');
+  const cwdDir = path.join(baseDir, 'cwd');
+  fs.mkdirSync(cwdDir, { recursive: true });
+  extract(opts.previousZip, extractDir);
+  const installDir = locatePackagedAppRoot(extractDir);
+  const exePath = path.join(installDir, 'Cairn.exe');
+  pointInstallAtLocalServer(installDir, server.baseUrl, { publicKey });
+  log(
+    `${label}: extracted previous version at ${installDir}; updater pointed at ${server.baseUrl}`,
+  );
+
+  const timeouts = { ...DEFAULT_TIMEOUTS, ...(opts.timeouts ?? {}) };
+  const started = launch(exePath, { workDir: cwdDir, logPath: path.join(baseDir, 'app.log') });
+  const checks = [{ name: 'previous-version-launched', ok: alive(started.pid), pid: started.pid }];
+  if (!alive(started.pid)) {
+    return {
+      passed: false,
+      label,
+      installDir,
+      checks,
+      failureReason: 'Previous version exited immediately on launch',
+    };
+  }
+
+  try {
+    try {
+      const stageInfo = await waitFor(
+        () => {
+          if (!server.archiveServedFully()) return null;
+          const staged = stagedDirsNear(installDir);
+          if (staged.length === 0) return null;
+          return { staged };
+        },
+        {
+          timeoutMs: opts.stageTimeoutMs ?? timeouts.stageMs,
+          intervalMs: 2000,
+          description: `${label}: archive fully downloaded from loopback and staged directory present`,
+        },
+      );
+      checks.push({
+        name: 'candidate-downloaded-and-staged',
+        ok: true,
+        stagedCount: stageInfo.staged.length,
+      });
+    } catch (err) {
+      checks.push({ name: 'candidate-downloaded-and-staged', ok: false, error: err.message });
+      return { passed: false, label, installDir, checks, failureReason: err.message };
+    }
+
+    if (action === 'quit') {
+      const closeResult = await closeProcs([started.pid], { timeoutMs: timeouts.quitExitMs });
+      checks.push({
+        name: 'graceful-quit-exited-without-force',
+        ...closeResult,
+        ok: closeResult.allExited,
+      });
+      if (!closeResult.allExited) {
+        return {
+          passed: false,
+          label,
+          installDir,
+          checks,
+          failureReason: `App did not exit after graceful close; remaining PIDs: ${closeResult.remainingPids.join(',')}`,
+        };
+      }
+      const afterQuit = compareInstallToExpected(installDir, expectedHashes);
+      checks.push({ name: 'on-disk-files-match-candidate-after-quit', ...afterQuit });
+      if (!afterQuit.ok) {
+        return {
+          passed: false,
+          label,
+          installDir,
+          checks,
+          failureReason: `Swap did not install candidate files: missing=${afterQuit.missing.slice(0, 10).join(', ')} mismatched=${afterQuit.mismatched.slice(0, 10).join(', ')}`,
+        };
+      }
+
+      const relaunched = launch(exePath, {
+        workDir: cwdDir,
+        logPath: path.join(baseDir, 'relaunch.log'),
+      });
+      await sleepFn(timeouts.healthyRunMs);
+      const runningAfterRelaunch = procsUnder(installDir);
+      const aliveAfterHealthyRun = alive(relaunched.pid) && runningAfterRelaunch.length >= 1;
+      checks.push({
+        name: 'relaunched-new-version-stays-alive',
+        ok: aliveAfterHealthyRun,
+        pid: relaunched.pid,
+        healthyMs: timeouts.healthyRunMs,
+      });
+      const closeRelaunched = await closeProcs(
+        procsUnder(installDir).map((item) => item.pid),
+        { timeoutMs: timeouts.quitExitMs },
+      );
+      checks.push({
+        name: 'relaunched-app-closes-gracefully',
+        ...closeRelaunched,
+        ok: closeRelaunched.allExited,
+      });
+      const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+      checks.push({ name: 'files-still-candidate-after-relaunch', ...stillExpected });
+      const passed = checks.every((c) => c.ok);
+      return {
+        passed,
+        label,
+        installDir,
+        checks,
+        failureReason: passed ? null : 'Relaunch verification failed',
+      };
+    }
+
+    const uia = uiaInvoke({
+      processId: started.pid,
+      workDir: baseDir,
+      timeoutMs: timeouts.uiaInvokeMs,
+    });
+    checks.push({ name: 'ui-invoke-restart-update', ok: true, detail: String(uia).split('\n')[0] });
+
+    try {
+      await waitFor(
+        () => {
+          const comparison = compareInstallToExpected(installDir, expectedHashes);
+          const running = procsUnder(installDir);
+          return comparison.ok && running.length >= 1 ? { running } : null;
+        },
+        {
+          timeoutMs: timeouts.relaunchMs,
+          intervalMs: 2000,
+          description: 'manual update: installed files match candidate and updated app relaunched',
+        },
+      );
+      checks.push({ name: 'manual-install-swapped-and-relaunched', ok: true });
+    } catch (err) {
+      const comparison = compareInstallToExpected(installDir, expectedHashes);
+      checks.push({
+        name: 'manual-install-swapped-and-relaunched',
+        ok: false,
+        ...comparison,
+        error: err.message,
+      });
+    }
+
+    await sleepFn(timeouts.healthyRunMs);
+    const stillRunning = procsUnder(installDir);
+    const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+    checks.push({
+      name: 'manual-updated-version-healthy',
+      ok: stillRunning.length >= 1 && stillExpected.ok,
+      runningCount: stillRunning.length,
+      missingCount: stillExpected.missing.length,
+      mismatchedCount: stillExpected.mismatched.length,
+    });
+    const closeResult = await closeProcs(
+      stillRunning.map((item) => item.pid),
+      { timeoutMs: timeouts.quitExitMs },
+    );
+    checks.push({ name: 'manual-updated-app-closes-gracefully', ok: closeResult.allExited });
+    const passed = checks.every((c) => c.ok);
+    return {
+      passed,
+      label,
+      installDir,
+      checks,
+      failureReason: passed ? null : 'Manual installAndRestart path failed one or more checks',
+    };
+  } finally {
+    const live = procsUnder(installDir).map((item) => item.pid);
+    if (live.length > 0) await closeProcs(live, { timeoutMs: 30_000 });
+  }
+}
+
+export async function runCandidateOnlyCheck({
+  opts,
+  server,
+  candidateAppRoot,
+  publicKey,
+  deps = {},
+}) {
+  const launch = deps.launchApp ?? launchApp;
+  const alive = deps.isPidAlive ?? isPidAlive;
+  const sleepFn = deps.sleep ?? sleep;
+  const closeProcs = deps.gracefulCloseProcesses ?? gracefulCloseProcesses;
+  const installDir = candidateAppRoot;
+  const exePath = path.join(installDir, 'Cairn.exe');
+  pointInstallAtLocalServer(installDir, server.baseUrl, { publicKey });
+  const cwdDir = path.join(opts.workDir, 'candidate-only-cwd');
+  fs.mkdirSync(cwdDir, { recursive: true });
+  const started = launch(exePath, {
+    workDir: cwdDir,
+    logPath: path.join(opts.workDir, 'candidate.log'),
+  });
+  await sleepFn(DEFAULT_TIMEOUTS.candidateLaunchMs);
+  const isAlive = alive(started.pid);
+  const closeResult = await closeProcs([started.pid], { timeoutMs: 60_000 });
+  return {
+    passed: isAlive && closeResult.allExited,
+    label: 'candidate-only',
+    installDir,
+    skipReason: opts.skipReason,
+    checks: [
+      { name: 'candidate-launches', ok: isAlive, pid: started.pid },
+      { name: 'candidate-closes-gracefully', ok: closeResult.allExited },
+    ],
+    failureReason: isAlive && closeResult.allExited ? null : 'Candidate self-check failed',
+  };
+}
+
+export async function executeSmoke(argv, deps = {}) {
+  const opts = parseSmokeArgs(argv);
+  const workDir = path.resolve(opts.workDir);
+  if (workDir === path.parse(workDir).root || workDir === path.resolve(opts.repoRoot)) {
+    throw new Error(`Refusing unsafe --work-dir: ${workDir}`);
+  }
+  fs.rmSync(workDir, { recursive: true, force: true });
+  fs.mkdirSync(workDir, { recursive: true });
+
+  const summary = {
+    passed: false,
+    mode: opts.mode,
+    toVersion: null,
+    skippedNMinus1: null,
+    httpRequests: 0,
+    results: [],
+    failureReason: null,
+  };
+
+  let server = null;
+  try {
+    const extract = deps.extractZip ?? extractZip;
+    const buildManifest = deps.buildUpdateManifest ?? buildUpdateManifest;
+    const candidateExtractDir = path.join(workDir, 'candidate-reference');
+    extract(opts.candidateZip, candidateExtractDir);
+    const candidateAppRoot = locatePackagedAppRoot(candidateExtractDir);
+    const expectedHashes = computeRelativeSha256Map(candidateAppRoot);
+
+    const manifestDir = path.join(workDir, 'manifest');
+    fs.mkdirSync(manifestDir, { recursive: true });
+    server = await createLocalUpdateServer({ manifestDir, archivePath: opts.candidateZip });
+    const notesFile = path.join(workDir, 'release-notes.md');
+    fs.writeFileSync(notesFile, 'Windows N-1 to N upgrade gate smoke test\n', 'utf8');
+
+    let keyFile = opts.keyFile;
+    let publicKey;
+    if (opts.ephemeralKey) {
+      // Local isolated testing only (never used by production release gate jobs):
+      // generates an ephemeral keypair with `nsh keygen` and trusts it on the test copy.
+      const run = deps.runCommand ?? runCommand;
+      const keyBase = path.join(workDir, 'ephemeral-update-key');
+      run(opts.nshBin, ['keygen', keyBase], { cwd: opts.repoRoot, timeoutMs: 30_000 });
+      keyFile = `${keyBase}.secret`;
+      publicKey = fs.readFileSync(`${keyBase}.pub`, 'utf8').trim();
+    }
+
+    buildManifest({
+      candidateZip: opts.candidateZip,
+      keyFile,
+      entry: opts.entry,
+      manifestDir,
+      notesFile,
+      baseUrl: server.baseUrl,
+      nshBin: opts.nshBin,
+      repoRoot: opts.repoRoot,
+    });
+    summary.toVersion = readManifestVersion(manifestDir);
+
+    if (opts.mode === 'candidate-only') {
+      summary.skippedNMinus1 = opts.skipReason;
+      log(`Skipping N-1 -> N explicitly: ${opts.skipReason}`);
+      summary.results.push(
+        await (deps.runCandidateOnlyCheck ?? runCandidateOnlyCheck)({
+          opts,
+          server,
+          candidateAppRoot,
+          publicKey,
+          deps,
+        }),
+      );
+    } else {
+      const runPath = deps.runOneInstallPath ?? runOneInstallPath;
+      const runPathSafely = async (label, action) => {
+        try {
+          return await runPath({ label, action, opts, server, expectedHashes, publicKey, deps });
+        } catch (err) {
+          return {
+            label,
+            action,
+            passed: false,
+            failureReason: err?.message ?? String(err),
+            failureType: err?.name ?? 'Error',
+            checks: [],
+          };
+        }
+      };
+      if (opts.mode === 'both' || opts.mode === 'quit') {
+        summary.results.push(await runPathSafely('quit-to-install', 'quit'));
+      }
+      if (opts.mode === 'both' || opts.mode === 'manual') {
+        summary.results.push(await runPathSafely('manual-restart', 'manual'));
+      }
+    }
+    summary.httpRequests = server.requests.length;
+    summary.passed = summary.results.length > 0 && summary.results.every((item) => item.passed);
+    if (!summary.passed) {
+      summary.failureReason = summary.results
+        .filter((item) => !item.passed)
+        .map((item) => `${item.label}: ${item.failureReason || 'failed'}`)
+        .join('; ');
+    }
+  } catch (err) {
+    summary.failureReason = String(err?.message || err);
+  } finally {
+    if (server) await server.close();
+    if (deps.cleanupProcesses) await deps.cleanupProcesses(workDir);
+    else await cleanupProcessesInside(workDir);
+  }
+
+  fs.writeFileSync(
+    path.join(workDir, 'summary.json'),
+    `${JSON.stringify(summary, null, 2)}\n`,
+    'utf8',
+  );
+  return summary;
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  try {
+    const summary = await executeSmoke(argv);
+    process.stdout.write(`${JSON.stringify(summary)}\n`);
+    process.exitCode = summary.passed ? 0 : 1;
+  } catch (err) {
+    const failure = { passed: false, failureReason: String(err?.message || err) };
+    process.stdout.write(`${JSON.stringify(failure)}\n`);
+    process.exitCode = 1;
+  }
+}
+
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
+  main();
+}
