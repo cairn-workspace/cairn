@@ -33,7 +33,7 @@ import {
   loadDailyUsage,
   showToast,
 } from "../store/app-store";
-import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
+import { EngineMark, Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Skeleton, SkeletonRows } from "../ui/loading";
 import { MacButton, NativePopover, SegmentedControl } from "../ui/primitives";
 import { RefreshButton } from "../ui/refresh-button";
@@ -266,7 +266,7 @@ export function UsageSection() {
       case "machines":
         return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <MachineMark machine={machineOf(m.id)} size={18} /> }));
       case "tools":
-        return s.tools.map((tool) => ({ id: tool.id, label: outsideToolLabel(tool.id), tokens: tool.tokens, mark: () => <Icon name="terminal" size={16} tone="muted" /> }));
+        return s.tools.map((tool) => ({ id: tool.id, label: outsideToolLabel(tool.id), tokens: tool.tokens, mark: () => <EngineMark runtime={tool.id} size={15} /> }));
       case "kinds":
         return [
           { id: "input", label: t("usage.token.input"), tokens: s.input },
