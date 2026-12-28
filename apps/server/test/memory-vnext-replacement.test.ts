@@ -5,13 +5,13 @@ import {
   MEMORY_REMOVED_FILE,
   MEMORY_REMOVED_RETENTION_MS,
   memoryScopeRoot,
-  purgeExpiredRemovedMemory,
+  purgeExpiredRemovedMemorySync,
   readMemoryDocument,
-  rotateMemoryFileIfNeeded,
-  searchMemoryFts,
-  softDeleteMemoryDocument,
+  rotateMemoryFileIfNeededSync,
+  softDeleteMemoryDocumentSync,
   writeMemoryDocumentAtomic,
 } from '../src/services/memory/memory-files.js';
+import { searchMemoryFts } from '../src/services/memory/memory-index.js';
 import {
   clearSessionMemoryPrefix,
   resolveSessionMemoryPrompt,
@@ -83,7 +83,7 @@ describe('W2-C deterministic Markdown memory, prefix freeze, 30d trash & FTS5', 
     expect(hitsBefore.hits.some((h) => h.relPath === 'journal/2026-01.md')).toBe(true);
 
     // Deterministic non-LLM size rotation trims leading lines into _removed.md
-    const rotated = await rotateMemoryFileIfNeeded(deps, {
+    const rotated = rotateMemoryFileIfNeededSync(deps, {
       scope,
       relPath: 'journal/2026-01.md',
       maxBytes: 400,
@@ -114,7 +114,7 @@ describe('W2-C deterministic Markdown memory, prefix freeze, 30d trash & FTS5', 
       ),
     ).toBe(true);
 
-    await softDeleteMemoryDocument(deps, {
+    softDeleteMemoryDocumentSync(deps, {
       scope,
       relPath: 'memory/runbook.md',
       now: t0 + 10 * 24 * 60 * 60 * 1000,
@@ -124,7 +124,7 @@ describe('W2-C deterministic Markdown memory, prefix freeze, 30d trash & FTS5', 
     expect(readFileSync(trashPath, 'utf8')).toContain('UniqueTokenXYZ');
 
     // Purge at t0 + 30 days: t0 entry is purged, t0 + 10d entry is kept
-    const purged1 = await purgeExpiredRemovedMemory(deps, {
+    const purged1 = purgeExpiredRemovedMemorySync(deps, {
       scope,
       now: t0 + MEMORY_REMOVED_RETENTION_MS,
     });
@@ -133,7 +133,7 @@ describe('W2-C deterministic Markdown memory, prefix freeze, 30d trash & FTS5', 
     expect(readFileSync(trashPath, 'utf8')).toContain('UniqueTokenXYZ');
 
     // Purge at t0 + 40 days: t0 + 10d entry is purged and _removed.md is cleaned up
-    const purged2 = await purgeExpiredRemovedMemory(deps, {
+    const purged2 = purgeExpiredRemovedMemorySync(deps, {
       scope,
       now: t0 + 10 * 24 * 60 * 60 * 1000 + MEMORY_REMOVED_RETENTION_MS,
     });

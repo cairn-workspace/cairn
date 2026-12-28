@@ -23,7 +23,6 @@ import {
 import { removeMemoryFileFromFts, syncMemoryFile } from './memory-index.js';
 
 export * from './memory-file-layout.js';
-export { rebuildMemoryIndex, reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
 
 export interface MemoryFileDeps {
   db: Db;
@@ -324,18 +323,6 @@ export function softDeleteMemoryDocumentSync(
   return result;
 }
 
-export async function softDeleteMemoryDocument(
-  deps: MemoryFileDeps,
-  input: {
-    scope: MemoryScope;
-    relPath: string;
-    expectedBaseVersion?: string;
-    now?: number;
-  } & MemoryWriteActor,
-): Promise<{ before: NonNullable<AtomicMemoryWriteResult['before']>; tombstoneVersion: string }> {
-  return softDeleteMemoryDocumentSync(deps, input);
-}
-
 /**
  * Purge `_removed.md` entries older than retentionMs (default 30 days).
  */
@@ -369,17 +356,6 @@ export function purgeExpiredRemovedMemorySync(
     );
   }
   return purged;
-}
-
-export async function purgeExpiredRemovedMemory(
-  deps: MemoryFileDeps,
-  input: {
-    scope: MemoryScope;
-    now?: number;
-    retentionMs?: number;
-  },
-): Promise<number> {
-  return purgeExpiredRemovedMemorySync(deps, input);
 }
 
 /**
@@ -452,19 +428,4 @@ export function rotateMemoryFileIfNeededSync(
     rotated: true,
     trimmedBytes: totalBytes - Buffer.byteLength(keptContent, 'utf8'),
   };
-}
-
-export async function rotateMemoryFileIfNeeded(
-  deps: MemoryFileDeps,
-  input: {
-    scope: MemoryScope;
-    relPath: string;
-    maxBytes: number;
-    keepBytes?: number;
-    maxLines?: number;
-    keepLines?: number;
-    now?: number;
-  },
-): Promise<{ rotated: boolean; trimmedBytes: number }> {
-  return rotateMemoryFileIfNeededSync(deps, input);
 }

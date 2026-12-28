@@ -119,15 +119,6 @@
     "apps/server/src/services/memory/memory-corrections.ts": ["executeMemoryToolForStep"],
     "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
     "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
-    "apps/server/src/services/memory/memory-files.ts": [
-      "purgeExpiredRemovedMemory",
-      "rebuildMemoryIndex",
-      "reconcileMemoryFts",
-      "rotateMemoryFileIfNeeded",
-      "searchMemoryFts",
-      "softDeleteMemoryDocument"
-    ],
-    "apps/server/src/services/memory/memory-stale-rules.ts": ["STALE_MEMORY_MARKER_RE"],
     "apps/server/src/services/memory/memory.ts": [
       "injectMemories",
       "memoriesInScope",
