@@ -23,7 +23,7 @@ import { fill } from '../i18n/ui/fill.js';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema, holdingUpdatesStateSchema } from './chief.js';
-import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
+import { epochMs, phaseSchema, recordId } from './common.js';
 import { machineOfflineReasonSchema } from './machine.js';
 import { runtimeBlockSchema } from './runtime-block.js';
 import { stepActivitySchema } from './step.js';
@@ -390,9 +390,6 @@ export const runnerOfflineContentSchema = z.object({
   recoveredAt: z.number().nullable(),
 });
 export type RunnerOfflineContent = z.infer<typeof runnerOfflineContentSchema>;
-
-export const runTodoOnBodySchema = z.object({ machineId: nonBlankText });
-export type RunTodoOnBody = z.infer<typeof runTodoOnBodySchema>;
 
 export const ASK_USER_QUESTION_KIND = 'ask_user_question';
 

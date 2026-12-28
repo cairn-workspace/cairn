@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
-import { resolveTaskAppPreviewTarget } from '../src/services/tasks/task-app-preview.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER = 'owner-secret-token-7226';
@@ -93,42 +92,6 @@ async function seedMachineAndRunningApp(
 }
 
 describe('cross-machine task app preview security boundary', () => {
-  test('resolves local URL only when viewerMachineId matches owning machine and never leaks localhost for remote viewers', async () => {
-    const s = bootServer({ authToken: OWNER });
-    disposables.push(() => s.dispose());
-    const { machineId, todoId } = await seedMachineAndRunningApp(s, {
-      machineId: 'm-local-1',
-      kind: 'local',
-      port: 4321,
-    });
-
-    const sameMachine = resolveTaskAppPreviewTarget(s.ctx, {
-      teamId: s.team.id,
-      todoId,
-      viewerMachineId: machineId,
-    });
-    expect(sameMachine).toMatchObject({
-      mode: 'local',
-      machineId,
-      port: 4321,
-      url: 'http://127.0.0.1:4321/',
-      proxyPath: `/api/todos/${todoId}/app/preview/`,
-    });
-
-    const remoteViewer = resolveTaskAppPreviewTarget(s.ctx, {
-      teamId: s.team.id,
-      todoId,
-      viewerMachineId: 'm-other-2',
-    });
-    expect(remoteViewer).toMatchObject({
-      mode: 'proxy',
-      machineId,
-      port: 4321,
-      proxyPath: `/api/todos/${todoId}/app/preview/`,
-    });
-    expect('url' in remoteViewer && remoteViewer.url).toBeFalsy();
-  });
-
   test('fails closed with 409 for non-running apps or invalid/privileged ports', async () => {
     const s = bootServer({ authToken: OWNER });
     disposables.push(() => s.dispose());
@@ -145,12 +108,14 @@ describe('cross-machine task app preview security boundary', () => {
       port: 80,
     });
 
-    expect(() =>
-      resolveTaskAppPreviewTarget(s.ctx, { teamId: s.team.id, todoId: stoppedId }),
-    ).toThrow(/not running/i);
-    expect(() =>
-      resolveTaskAppPreviewTarget(s.ctx, { teamId: s.team.id, todoId: privPortId }),
-    ).toThrow(/port/i);
+    const stoppedRes = await s.app.request(`/api/todos/${stoppedId}/app/preview/`, {
+      headers: ownerHeaders,
+    });
+    expect(stoppedRes.status).toBe(409);
+    const privRes = await s.app.request(`/api/todos/${privPortId}/app/preview/`, {
+      headers: ownerHeaders,
+    });
+    expect(privRes.status).toBe(409);
   });
 
   test('never silently falls back to local localhost for remote runner apps and routes exclusively via remote tunnel', async () => {

@@ -57,7 +57,6 @@ describe('owner-entered text and ids: blank is a 400', () => {
           files: [{ path: 'SKILL.md', content: 'x' }],
         }),
       ],
-      ['POST', `/api/todos/${s.todo.id}/runner`, (b) => ({ machineId: b })],
     ];
     const failures: string[] = [];
     for (const [method, path, body] of blankCases) {
@@ -170,13 +169,12 @@ describe('numeric inputs are validated', () => {
 });
 
 describe('archived tasks refuse every write', () => {
-  test('PATCH, stop-and-done, runner move and model all answer 409 task-archived', async () => {
+  test('PATCH and stop-and-done answer 409 task-archived', async () => {
     const s = await world();
     expect((await req(s.app, 'POST', `/api/todos/${s.todo.id}/archive`)).status).toBe(200);
     const results = [
       await req(s.app, 'PATCH', `/api/todos/${s.todo.id}`, { title: 'mutated' }),
       await req(s.app, 'POST', `/api/todos/${s.todo.id}/stop-and-done`),
-      await req(s.app, 'POST', `/api/todos/${s.todo.id}/runner`, { machineId: 'm1' }),
     ];
     for (const res of results) {
       expect(res.status).toBe(409);
