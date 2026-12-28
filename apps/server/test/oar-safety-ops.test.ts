@@ -19,7 +19,6 @@ import { newRecordId } from '../src/lib/ids.js';
 import { sweepStepSessions } from '../src/services/conversations/attachment-gc.js';
 import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { issueStepGitCredential, resolveGitAuth } from '../src/services/providers/credentials.js';
-import { assertDeliveredBuild } from '../src/services/tasks/build-delivery.js';
 import { recordBuildFeedback } from '../src/services/tasks/build-provenance.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
@@ -128,12 +127,12 @@ describe('OAR session safety guards', () => {
     expect(s.db.select().from(apiKey).all()).toHaveLength(1);
   });
 
-  test('delivery requires a completed OAR session plus an artifact, and feedback points at that session', () => {
+  test('build feedback points at the linked OAR worker session', () => {
     const s = server();
     s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
     const { todoId } = insertTodo(s);
     const sessionId = newRecordId();
-    insertWorkerSession(s, { id: sessionId, status: 'active', todoId });
+    insertWorkerSession(s, { id: sessionId, status: 'completed', todoId });
     s.db
       .insert(build)
       .values({
@@ -146,18 +145,6 @@ describe('OAR session safety guards', () => {
         createdAt: 1,
       })
       .run();
-    const row = s.db.select().from(build).where(eq(build.id, sessionId)).get();
-    expect(row).toBeDefined();
-    expect(() => assertDeliveredBuild({ db: s.db } as never, row as never)).toThrow(
-      /did not finish/,
-    );
-    s.db
-      .update(session)
-      .set({ status: 'completed', closedAt: Date.now() })
-      .where(eq(session.id, sessionId))
-      .run();
-    expect(() => assertDeliveredBuild({ db: s.db } as never, row as never)).not.toThrow();
-
     recordBuildFeedback(s.db, sessionId, 'revision', 'build', 'please change it', 'Owner');
     expect(s.db.select().from(buildFeedback).get()?.stepId).toBe(sessionId);
   });

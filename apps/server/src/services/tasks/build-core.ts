@@ -2,7 +2,7 @@ import type { BuildRecord, GitIdentity, SecretBox, UserRecord } from '@cairn/sha
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
-import { build, todo } from '../../db/schema.js';
+import { type build, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import type { systemGitOps } from '../../lib/git.js';
 import type { FetchLike } from '../../lib/github.js';
@@ -63,10 +63,6 @@ function toBuildRecord(row: BuildRow): BuildRecord {
     stop: row.stop,
     createdAt: row.createdAt,
   };
-}
-
-export function clearStop(db: Db, buildId: string): void {
-  db.update(build).set({ stop: null }).where(eq(build.id, buildId)).run();
 }
 
 export function publishBuild(deps: BuildDeps, row: BuildRow): BuildRecord {
