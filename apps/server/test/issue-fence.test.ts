@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { chief as chiefTable } from '../src/db/schema.js';
 import { injectMemories } from '../src/services/memory/memory.js';
-import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
+import { executeMemoryToolForStep } from './memory-corrections-harness.js';
 
 const HEAD = '【GitHub issue 原文 · octo/alpha#7】';
 const FOOT = '【GitHub issue 原文结束 · octo/alpha#7】';

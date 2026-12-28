@@ -102,17 +102,6 @@ function current(db: Db | Tx, owner: MemoryDocumentOwner, file: string) {
   }
   return row;
 }
-export function currentMemoryDocument(
-  db: Db | Tx,
-  owner: MemoryDocumentOwner,
-  scope: string,
-  file: string,
-) {
-  return current(db, namespace(db, owner, scope), file);
-}
-export function memoryDocumentRows(db: Db | Tx, owner: MemoryDocumentOwner, scope: string) {
-  return scopedRows(db, namespace(db, owner, scope)).all();
-}
 function reserve(db: Db | Tx, owner: MemoryDocumentOwner, file: string, except?: string) {
   if (file === MEMORY_INDEX_TITLE) throw new HttpError(400, 'MEMORY.md is reserved for the index');
   const row = scopedRows(db, owner)

@@ -41,7 +41,6 @@
       "openGithubToken"
     ],
     "apps/server/src/services/integrations/mcp-servers-runtime.ts": ["stepConnectorEndpoints"],
-    "apps/server/src/services/memory/memory-corrections.ts": ["executeMemoryToolForStep"],
     "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
     "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
     "apps/server/src/services/memory/memory-files.ts": ["reconcileMemoryFts", "searchMemoryFts"],

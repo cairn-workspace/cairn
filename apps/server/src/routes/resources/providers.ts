@@ -1,5 +1,4 @@
 import {
-  acpAgentSpecSchema,
   batchImportApiKeysRequestSchema,
   createProviderBodySchema,
   desiredHarnessVersionsSchema,
@@ -24,7 +23,6 @@ import {
   setTeamDesiredHarnessVersions,
 } from '../../services/machines/desired-harness-versions.js';
 import { parseAccountVendor } from '../../services/machines/machine-accounts.js';
-import { getAcpRegistryService } from '../../services/oar/acp-registry.js';
 import { batchImportApiKeys } from '../../services/providers/batch-import.js';
 import { refreshAllRelayCatalogs } from '../../services/providers/model-liveness.js';
 import { probeProviderModels } from '../../services/providers/provider-probe-models.js';
@@ -277,56 +275,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
         throw new HttpError(409, 'machine is offline');
       }
       return c.json({ ok: true as const, machineId: target.id, desiredHarnessVersions });
-    })
-
-    .get(
-      '/api/teams/:id/acp/registry',
-      conditionalGet({ volatileJsonKeys: ['fetchedAt', 'source'] }),
-      async (c) => {
-        requireTeam(ctx, c.req.param('id'));
-        const forceRefresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true';
-        const snapshot = await getAcpRegistryService().getSnapshot({ forceRefresh });
-        return c.json(snapshot);
-      },
-    )
-
-    .post('/api/teams/:id/machines/:machineId/acp/agents', zodJson(acpAgentSpecSchema), (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const machineId = c.req.param('machineId');
-      const target = ctx.db
-        .select({ id: machine.id, online: machine.online })
-        .from(machine)
-        .where(
-          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
-        )
-        .get();
-      if (!target) throw notFound(`machine ${machineId}`);
-      const agent = c.req.valid('json');
-      if (!target.online || !ctx.machineHub.pushAcpAgentAdd(target.id, agent)) {
-        throw new HttpError(409, 'Target machine is offline and cannot update ACP agents');
-      }
-      return c.json({ ok: true, machineId: target.id, agent }, 202);
-    })
-
-    .delete('/api/teams/:id/machines/:machineId/acp/agents/:agentId', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const machineId = c.req.param('machineId');
-      const agentId = c.req.param('agentId').trim();
-      if (!agentId || agentId.length > 100) {
-        throw new HttpError(400, 'Invalid ACP agent id');
-      }
-      const target = ctx.db
-        .select({ id: machine.id, online: machine.online })
-        .from(machine)
-        .where(
-          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
-        )
-        .get();
-      if (!target) throw notFound(`machine ${machineId}`);
-      if (!target.online || !ctx.machineHub.pushAcpAgentRemove(target.id, agentId)) {
-        throw new HttpError(409, 'Target machine is offline and cannot update ACP agents');
-      }
-      return c.json({ ok: true, machineId: target.id, agentId }, 202);
     })
 
     .post('/api/teams/:id/providers', zodJson(createProviderBodySchema), (c) => {

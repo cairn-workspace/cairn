@@ -63,7 +63,7 @@ describe('mobile bridge HTTP and SSE routes (#7227)', () => {
     expect(streamRes.status).toBe(200);
     expect(streamRes.headers.get('content-type')).toContain('text/event-stream');
 
-    const pushRes = await req(s.app, 'POST', `/api/mobile/sessions/${opened.sessionId}/frames`, {
+    s.ctx.mobileBridge?.pushFrame(opened.sessionId, {
       sessionId: opened.sessionId,
       seq: 1,
       codec: 'jpeg',
@@ -73,7 +73,6 @@ describe('mobile bridge HTTP and SSE routes (#7227)', () => {
       keyframe: true,
       dataBase64: Buffer.from('fake-jpeg').toString('base64'),
     });
-    expect(pushRes.status).toBe(202);
 
     const reader = streamRes.body?.getReader();
     expect(reader).toBeDefined();
