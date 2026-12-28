@@ -18,6 +18,7 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
       supportsModelSelection: true,
       credentialStorage: 'directory_isolated',
       nativeInstructionFiles: ['AGENTS.md'],
+      mcpLoadingTier: 'eager_needs_search',
     });
 
     const communityCases = [
@@ -69,6 +70,7 @@ describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
         credentialStorage: expected.credentialStorage,
         community: true,
         nativeInstructionFiles: expected.nativeInstructionFiles,
+        mcpLoadingTier: 'eager_needs_search',
       });
     }
 
