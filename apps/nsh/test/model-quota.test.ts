@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import type { CairnMachine, MachineAccountEntry } from "../api/types";
-import { accountRemainingSummary, eligibleSpareAccounts, modelQuotaBadgeText } from "./model-quota";
+import type { CairnMachine, MachineAccountEntry } from "../src/api/types";
+import { accountRemainingSummary, eligibleSpareAccounts, modelQuotaBadgeText } from "../src/lib/model-quota";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
