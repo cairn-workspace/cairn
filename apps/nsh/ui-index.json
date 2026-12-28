@@ -107,6 +107,10 @@
       "name": "清理空间"
     },
     {
+      "id": "feedback",
+      "name": "意见反馈"
+    },
+    {
       "id": "find",
       "name": "在对话中查找"
     },
@@ -471,6 +475,10 @@
     {
       "testId": "disk-cleanup-sheet",
       "file": "src/components/DiskCleanupSheet.tsx"
+    },
+    {
+      "testId": "feedback-sheet",
+      "file": "src/components/FeedbackSheet.tsx"
     },
     {
       "testId": "file-drop-overlay",
