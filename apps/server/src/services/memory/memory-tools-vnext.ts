@@ -311,6 +311,7 @@ export function executeMemorySearchTool(
         scope: hit.scope,
         updatedAt: hit.updatedAt,
         updatedDate: new Date(hit.updatedAt).toISOString().slice(0, 10),
+        updatedAtIso: new Date(hit.updatedAt).toISOString(),
         superseded: isFullySupersededMemoryDoc(hit.content),
         size: hit.size,
         rank: hit.rank,
@@ -330,7 +331,7 @@ export function executeMemorySearchTool(
           }
         : {
             guidance:
-              'Ordered by relevance and recency. Answer concisely with only the current active value from the newest relevant record (updatedDate); omit superseded older values (or explicitly mark them superseded/retired) and do not include unrelated facts or fields not asked for.',
+              'Ordered by relevance and recency. For current-state questions, answer concisely with only the active value from the newest relevant record (updatedDate/updatedAtIso) and omit superseded older values (or explicitly mark them superseded/retired). For chronological, ordering, duration, or relative-time questions (earliest/first, before/after, latest, elapsed time), compare updatedAtIso/updatedDate and stated dates across all relevant records rather than assuming the newest record is the answer. Do not include unrelated facts or fields not asked for.',
           }),
     };
   }
