@@ -35,7 +35,6 @@ export type {
 export {
   githubAppUserRepos,
   githubRepoReachable,
-  githubUserHasInstallation,
   githubUserIdentity,
   githubUserRepos,
   isGithubAppUserToken,
