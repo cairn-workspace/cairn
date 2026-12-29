@@ -77,6 +77,7 @@ export const TAKEOVER_COLORS = {
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
+export const PREVIEW_PHONE_SHADOW = "0 4px 12px #0f172a0f, 0 20px 44px -10px #0f172a24";
 export const MOBILE_BEZEL_COLORS = {
   chassisTop: "#52535a",
   chassisMid: "#2c2d33",

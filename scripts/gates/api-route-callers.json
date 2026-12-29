@@ -20,8 +20,6 @@
     "GET /api/teams/:id/subscription-models/:vendor/upstream",
     "GET /api/teams/:id/subscription-quota/:kind/:accountId",
     "GET /api/teams/:team/machines/runner-update-all",
-    "GET /api/threads/:id/design/:fileName/versions",
-    "GET /api/todos/:id/design/:fileName/versions",
     "GET /api/todos/:id/model",
     "PATCH /api/teams/:id/account-syncs/:syncId",
     "PATCH /api/teams/:id/work-policies/:use",
@@ -48,8 +46,6 @@
     "POST /api/teams/:id/notifications/:entityId/unread",
     "POST /api/teams/:id/push/subscriptions",
     "POST /api/teams/:team/machines/runner-update-all",
-    "POST /api/threads/:id/design/:fileName/versions",
-    "POST /api/todos/:id/design/:fileName/versions",
     "PUT /api/teams/:id/subscription-models/:vendor",
     "PUT /api/todos/:id/model"
   ]

@@ -83,6 +83,7 @@ import {
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { FloatingSurface } from "../ui/floating-primitives";
+import { Icon } from "../ui/icons";
 import { LoadingLine, ShimmerText } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { rightSlide, sidebarSlide } from "../ui/panel-slide";
@@ -732,16 +733,26 @@ export function StageCoordinatorPortal() {
 
             <If when={!portalState().tailOpen && isAnnotatingCurrent()}>
               <View style={{ pointerEvents: "box-none" }} class="items-center">
-                <FloatingSurface preset="pill" testID="stage-portal-annotate-bar" style={glassOverPage()} class="h-9 flex-row items-center gap-2.5 pl-3.5 pr-1">
-                  <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                <FloatingSurface preset="pill" testID="stage-portal-annotate-bar" style={glassOverPage()} class="h-10 flex-row items-center gap-2.5 pl-2 pr-1.5">
+                  <View class="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
+                    <Icon name="pen-tool" size={12} tone="fg" />
+                  </View>
+                  <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                     {currentSurface().kind === "media" ? t("annotate.hintPicture") : t("annotate.hintPage")}
                   </Text>
+                  <If when={pendingNotesCount() > 0}>
+                    <View testID="stage-portal-annotate-count" class="h-5 items-center justify-center rounded-full bg-primary/15 px-2">
+                      <Text class="text-[11px] font-semibold text-primary" style={{ fontVariant: ["tabular-nums"] }}>
+                        {t("annotate.draftCount", { count: pendingNotesCount() })}
+                      </Text>
+                    </View>
+                  </If>
                   <Button
                     testID="stage-portal-annotate-done"
                     onPress={() => annotating.set(null)}
-                    class={`h-7 items-center justify-center rounded-full px-3 ${FILL.selected}`}
+                    class="h-7 items-center justify-center rounded-full bg-primary px-3.5 hover:bg-primary/90 active:bg-primary/75"
                   >
-                    <Text class="text-[13px] font-medium text-foreground">{t("annotate.done")}</Text>
+                    <Text class="text-[13px] font-medium text-primary-foreground">{t("annotate.done")}</Text>
                   </Button>
                 </FloatingSurface>
               </View>

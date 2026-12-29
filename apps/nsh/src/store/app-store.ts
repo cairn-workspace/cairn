@@ -413,7 +413,9 @@ export {
   closeRightTab,
   toggleRightPanel,
   toggleRightExpanded,
+  artifactSubtitle,
   pageHtml,
+  replaceOutputPreview,
   outputs,
   openArtifact,
   localCopyOf,
@@ -446,6 +448,7 @@ export {
   changeNote,
   findNoteTarget,
   followArtifactNotes,
+  latestVersionBump,
   markSurface,
   nextNoteNumber,
   notesOn,
@@ -453,7 +456,9 @@ export {
   noteToOpen,
   openNote,
   readySurfaces,
+  rememberNoteTarget,
   removeNote,
+  versionBumpKey,
 } from "./app-store/artifact-notes";
 export {
   btwCardFor,

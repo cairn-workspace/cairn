@@ -39,7 +39,7 @@ export interface PageAnnotationState {
   editing: string | null;
   reveal: string | null;
   pins: PagePin[];
-  words: { roles: Record<string, string>; block: string; sent: string; handled: string };
+  words: { roles: Record<string, string>; block: string; sent: string; handled: string; draft?: string; editHint?: string };
 }
 
 export type PageAnnotationEvent =
@@ -121,16 +121,42 @@ export function picturePage(dataUrl: string): string {
 const LAYER_STYLE = `
 :host{all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important}
 *{box-sizing:border-box}
-.box{position:fixed;border-radius:6px;box-shadow:0 0 0 2px #fff,0 0 0 3.5px #1d1d1f;transition:left .12s,top .12s,width .12s,height .12s}
+.box{position:fixed;border-radius:8px;background:rgba(37,99,235,.075);border:1.5px solid #2563eb;box-shadow:0 0 0 1px rgba(255,255,255,.88),0 0 0 4px rgba(37,99,235,.14),0 8px 24px rgba(15,23,42,.08);transition:left .14s cubic-bezier(.22,1,.36,1),top .14s cubic-bezier(.22,1,.36,1),width .14s cubic-bezier(.22,1,.36,1),height .14s cubic-bezier(.22,1,.36,1),opacity .14s ease}
 .box.still{transition:none}
-.tag,.tip{position:fixed;max-width:260px;padding:3px 8px;border-radius:7px;background:#1d1d1f;color:#fff;font:500 12px/18px -apple-system,"PingFang SC","Segoe UI","Microsoft YaHei UI",sans-serif}
-.tag{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tip{padding:7px 10px;border-radius:10px;overflow-wrap:anywhere}
-.tip small{display:block;font-size:11px;font-weight:400;color:rgba(255,255,255,.66)}
-.pin{position:fixed;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:12px;background:#1d1d1f;color:#fff;font:600 12px/24px -apple-system,"Segoe UI",sans-serif;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px #fff,0 3px 8px rgba(0,0,0,.25);pointer-events:auto;cursor:default}
-.pin.draft{cursor:pointer}.pin.sent{background:#76767b}.pin.handled{background:#2f7d4a}
-.pin svg{display:block;margin:5px;width:14px;height:14px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-@media(prefers-reduced-motion:no-preference){.pin.new{animation:pop .2s cubic-bezier(.2,.9,.3,1.2)}@keyframes pop{from{transform:scale(.4);opacity:0}}}
+.box.pinned{background:rgba(37,99,235,.055);border:1.5px dashed rgba(37,99,235,.72);box-shadow:0 0 0 1px rgba(255,255,255,.78),0 0 0 4px rgba(37,99,235,.1)}
+.tag{position:fixed;display:inline-flex;align-items:center;gap:6px;max-width:290px;padding:4px 10px 4px 5px;border-radius:999px;background:rgba(17,24,39,.9);color:#fff;border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 18px rgba(15,23,42,.22),0 1px 2px rgba(15,23,42,.12);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);font:500 12px/16px -apple-system,"PingFang SC","Segoe UI","Microsoft YaHei UI",sans-serif}
+.tag-role{display:inline-flex;align-items:center;padding:1.5px 7px;border-radius:999px;background:rgba(59,130,246,.28);color:#bfdbfe;font-size:11px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.tag-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,.94)}
+.tip{position:fixed;width:256px;max-width:calc(100vw - 16px);padding:10px 12px;border-radius:13px;background:rgba(255,255,255,.96);color:#0f172a;border:1px solid rgba(15,23,42,.09);box-shadow:0 16px 38px rgba(15,23,42,.16),0 4px 12px rgba(15,23,42,.08),inset 0 1px 0 rgba(255,255,255,.85);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);font:400 13px/1.45 -apple-system,"PingFang SC","Segoe UI","Microsoft YaHei UI",sans-serif;overflow-wrap:anywhere}
+.tip-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.tip-badge{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:999px;background:linear-gradient(180deg,#3b82f6 0%,#2563eb 100%);color:#fff;font:600 11px/18px -apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;flex-shrink:0}
+.tip-badge.sent{background:linear-gradient(180deg,#64748b 0%,#475569 100%)}
+.tip-badge.handled{background:linear-gradient(180deg,#10b981 0%,#059669 100%)}
+.tip-badge svg{width:11px;height:11px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.tip-meta{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:500;color:#64748b}
+.tip-status{flex-shrink:0;padding:1.5px 6px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:14px;background:rgba(37,99,235,.1);color:#1d4ed8}
+.tip-status.sent{background:rgba(100,116,139,.14);color:#475569}
+.tip-status.handled{background:rgba(16,185,129,.14);color:#047857}
+.tip-body{font-size:13px;line-height:1.45;color:#0f172a;white-space:pre-wrap}
+.tip-foot{margin-top:7px;padding-top:6px;border-top:1px solid rgba(15,23,42,.07);font-size:11px;color:#64748b}
+@media(prefers-color-scheme:dark){
+  .tip{background:rgba(28,28,32,.95);color:#f4f4f5;border-color:rgba(255,255,255,.14);box-shadow:0 18px 40px rgba(0,0,0,.44),0 4px 12px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.08)}
+  .tip-meta,.tip-foot{color:#a1a1aa}
+  .tip-body{color:#f4f4f5}
+  .tip-foot{border-top-color:rgba(255,255,255,.1)}
+  .tip-status{background:rgba(59,130,246,.22);color:#93c5fd}
+  .tip-status.sent{background:rgba(148,163,184,.2);color:#cbd5e1}
+  .tip-status.handled{background:rgba(16,185,129,.22);color:#6ee7b7}
+}
+.pin{position:fixed;display:flex;align-items:center;justify-content:center;width:28px;height:28px;margin:-26px 0 0 -3px;border-radius:14px 14px 14px 3px;background:linear-gradient(180deg,#3b82f6 0%,#2563eb 100%);color:#fff;font:600 12px/1 -apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;border:1.5px solid rgba(255,255,255,.92);box-shadow:0 1px 2px rgba(15,23,42,.18),0 6px 14px rgba(37,99,235,.32),inset 0 1px 0 rgba(255,255,255,.32);pointer-events:auto;cursor:default;transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .16s ease}
+.pin.draft{cursor:pointer}
+.pin.sent{background:linear-gradient(180deg,#64748b 0%,#475569 100%);box-shadow:0 1px 2px rgba(15,23,42,.2),0 5px 12px rgba(15,23,42,.22),inset 0 1px 0 rgba(255,255,255,.24)}
+.pin.handled{background:linear-gradient(180deg,#10b981 0%,#059669 100%);box-shadow:0 1px 2px rgba(15,23,42,.18),0 5px 14px rgba(16,185,129,.28),inset 0 1px 0 rgba(255,255,255,.28)}
+.pin.active{box-shadow:0 0 0 2px #fff,0 0 0 6px rgba(37,99,235,.26),0 8px 18px rgba(37,99,235,.34)}
+.pin:hover{transform:translateY(-2px) scale(1.08)}
+.pin svg{display:block;width:14px;height:14px;fill:none;stroke:#fff;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-motion:reduce){.box,.pin{transition:none}.pin:hover{transform:none}}
+@media(prefers-reduced-motion:no-preference){.pin.new{animation:pop .22s cubic-bezier(.2,.9,.3,1.2)}@keyframes pop{from{transform:scale(.45) translateY(4px);opacity:0}}}
 `;
 
 export const ANNOTATE_LAYER = `(function(){
@@ -166,10 +192,62 @@ export const ANNOTATE_LAYER = `(function(){
     var r = picture.getBoundingClientRect();
     return { x: r.x + a.x * r.width, y: r.y + a.y * r.height, width: (a.width || 0) * r.width, height: (a.height || 0) * r.height };
   }
-  function phrase(t){
+  function partsOf(t){
     var role = st.words.roles[t.label] || st.words.block;
-    var words = t.name || (t.text || '').slice(0, 24);
-    return words ? role + ' · ' + words : role;
+    var name = t.name || (t.text || '').slice(0, 24);
+    return { role: role, name: name };
+  }
+  function phrase(t){
+    var parts = partsOf(t);
+    return parts.name ? parts.role + ' · ' + parts.name : parts.role;
+  }
+  function putTag(t){
+    var parts = partsOf(t);
+    var el = put('tag', '');
+    var role = document.createElement('span');
+    role.className = 'tag-role';
+    role.textContent = parts.role;
+    el.appendChild(role);
+    if (parts.name) {
+      var name = document.createElement('span');
+      name.className = 'tag-name';
+      name.textContent = parts.name;
+      el.appendChild(name);
+    }
+    return el;
+  }
+  function putTip(pin){
+    var tip = put('tip', '');
+    var head = document.createElement('div');
+    head.className = 'tip-head';
+    var badge = document.createElement('span');
+    badge.className = 'tip-badge ' + pin.status;
+    if (pin.status === 'handled') badge.innerHTML = '<svg viewBox="0 0 16 16"><path d="m3 8.5 3.5 3.5 6.5-7.5"/></svg>';
+    else badge.textContent = String(pin.n);
+    head.appendChild(badge);
+    var meta = document.createElement('span');
+    meta.className = 'tip-meta';
+    meta.textContent = pin.anchor && pin.anchor.kind === 'element' ? phrase(pin.anchor) : '';
+    head.appendChild(meta);
+    var statusLabel = pin.status === 'draft' ? (st.words.draft || '') : (st.words[pin.status] || '');
+    if (statusLabel) {
+      var chip = document.createElement('span');
+      chip.className = 'tip-status ' + pin.status;
+      chip.textContent = statusLabel;
+      head.appendChild(chip);
+    }
+    tip.appendChild(head);
+    var body = document.createElement('div');
+    body.className = 'tip-body';
+    body.textContent = pin.body;
+    tip.appendChild(body);
+    if (pin.status === 'draft' && st.words.editHint) {
+      var foot = document.createElement('div');
+      foot.className = 'tip-foot';
+      foot.textContent = st.words.editHint;
+      tip.appendChild(foot);
+    }
+    return tip;
   }
   function put(cls, text){
     var el = document.createElement('div');
@@ -185,8 +263,8 @@ export const ANNOTATE_LAYER = `(function(){
     el.style.top = Math.max(6, Math.min(y, innerHeight - el.offsetHeight - 6)) + 'px';
   }
   function corner(r, a){
-    if (a.kind === 'point') return { x: r.x, y: r.y };
-    return { x: Math.min(r.x + r.width - 4, innerWidth - 16), y: Math.max(r.y + 2, 16) };
+    if (a.kind === 'point') return { x: Math.max(8, Math.min(r.x, innerWidth - 30)), y: Math.max(30, Math.min(r.y, innerHeight - 8)) };
+    return { x: Math.max(8, Math.min(r.x + r.width - 8, innerWidth - 30)), y: Math.max(30, Math.min(r.y + 8, innerHeight - 8)) };
   }
   function shown(pin){
     var need = pin.anchor.kind === 'element' ? (pin.anchor.state || [])[0] : undefined;
@@ -200,19 +278,21 @@ export const ANNOTATE_LAYER = `(function(){
     var keep = outline;
     stage.textContent = '';
     outline = null;
-    var focus = null, tag = '';
+    var focus = null, target = null, pinnedFocus = false;
     var pick = st.picking && picks[st.picking];
     var edited = st.editing && st.pins.filter(function(p){ return p.id === st.editing; })[0];
+    var hoveredPin = !pick && !edited && tipFor ? st.pins.filter(function(p){ return p.id === tipFor && visible(p); })[0] : null;
     if (pick) focus = pick.anchor.kind === 'point' ? null : pick.rect;
     else if (edited) focus = edited.anchor.kind === 'point' ? null : shown(edited);
     else if (drag && drag.rect) focus = drag.rect;
-    else if (active() && hover) { focus = hover.position; tag = phrase(hover); }
+    else if (hoveredPin && hoveredPin.anchor.kind !== 'point') { focus = shown(hoveredPin); pinnedFocus = Boolean(focus); }
+    else if (active() && hover) { focus = hover.position; target = hover; }
     if (focus) {
       outline = keep || document.createElement('div');
-      outline.className = 'box' + (keep && !drag && !pick && !edited ? '' : ' still');
+      outline.className = 'box' + (pinnedFocus ? ' pinned' : '') + (keep && !drag && !pick && !edited && !pinnedFocus ? '' : ' still');
       stage.appendChild(outline);
       at(outline, grown(focus));
-      if (tag) { var t = put('tag', tag); within(t, focus.x - 3, focus.y > 36 ? focus.y - 32 : focus.y + focus.height + 8); }
+      if (target) { var t = putTag(target); within(t, focus.x - 3, focus.y > 42 ? focus.y - 36 : focus.y + focus.height + 10); }
     }
     st.pins.forEach(function(pin){
       if (!visible(pin)) return;
@@ -220,7 +300,7 @@ export const ANNOTATE_LAYER = `(function(){
       if (!r) return;
       var c = corner(r, pin.anchor);
       if (c.y < -12 || c.y > innerHeight + 12) return;
-      var el = put('pin ' + pin.status + (seen[pin.id] ? '' : ' new'));
+      var el = put('pin ' + pin.status + (seen[pin.id] ? '' : ' new') + (st.editing === pin.id ? ' active' : ''));
       seen[pin.id] = true;
       if (pin.status === 'handled') el.innerHTML = '<svg viewBox="0 0 16 16"><path d="m3 8.500 3.500 3.500 6.500-7.500"/></svg>';
       else el.textContent = pin.n;
@@ -228,15 +308,13 @@ export const ANNOTATE_LAYER = `(function(){
       el.style.left = c.x + 'px';
       el.style.top = c.y + 'px';
       if (tipFor === pin.id && !st.picking && !st.editing) {
-        var tip = put('tip', pin.body);
-        var note = pin.status === 'draft' ? '' : st.words[pin.status];
-        if (note) { var small = document.createElement('small'); small.textContent = note; tip.appendChild(small); }
-        within(tip, c.x - 16, c.y + 18);
+        var tip = putTip(pin);
+        within(tip, c.x - 10, c.y + 10);
       }
     });
     if (pick) {
       var p = corner(pick.rect, pick.anchor);
-      var n = put('pin draft', String(st.next || ''));
+      var n = put('pin draft active', String(st.next || ''));
       n.style.left = p.x + 'px';
       n.style.top = p.y + 'px';
     }
@@ -287,7 +365,13 @@ export const ANNOTATE_LAYER = `(function(){
     if (ground) { g.fillStyle = ground; g.fillRect(0, 0, c.width, c.height); }
     g.drawImage(source, x * dpr, y * dpr, w * dpr, h * dpr, 0, 0, c.width, c.height);
     var line = Math.max(2, c.width / 260);
-    [[line * 2.2, '#fff'], [line, '#1d1d1f']].forEach(function(s){
+    if (mark.width) {
+      g.fillStyle = 'rgba(37,99,235,.08)';
+      g.beginPath();
+      g.roundRect((mark.x - x) * k, (mark.y - y) * k, mark.width * k, mark.height * k, line * 2);
+      g.fill();
+    }
+    [[line * 2.4, '#fff'], [line * 1.15, '#2563eb']].forEach(function(s){
       g.lineWidth = s[0]; g.strokeStyle = s[1]; g.beginPath();
       if (mark.width) g.roundRect((mark.x - x) * k, (mark.y - y) * k, mark.width * k, mark.height * k, line * 2);
       else g.arc((mark.x - x) * k, (mark.y - y) * k, line * 5, 0, Math.PI * 2);
