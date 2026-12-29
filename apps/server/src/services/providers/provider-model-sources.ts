@@ -65,7 +65,7 @@ export function getModelSources(
   return { sources: listVendorModelSources(deps, teamId, snapshot).map(({ source }) => source) };
 }
 
-export function listVendorModelSources(
+function listVendorModelSources(
   deps: CatalogDeps,
   teamId: string,
   snapshot?: ModelSourcesSnapshot,
@@ -345,7 +345,7 @@ export function listVendorModelSources(
   });
 }
 
-export function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
+function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
   const stored = db
     .select({ chosen: team.subscriptionModels })
     .from(team)
@@ -353,19 +353,6 @@ export function readSubscriptionModels(db: Db, teamId: string): StoredSubscripti
     .get()?.chosen;
   const parsed = storedSubscriptionModelsSchema.safeParse(stored ?? {});
   return parsed.success ? parsed.data : {};
-}
-
-export function writeSubscriptionModels(
-  db: Db,
-  teamId: string,
-  vendor: AccountVendor,
-  models: readonly string[],
-): void {
-  const next = {
-    ...readSubscriptionModels(db, teamId),
-    [vendor]: { models: [...models], updatedAt: nowMs() },
-  };
-  db.update(team).set({ subscriptionModels: next }).where(eq(team.id, teamId)).run();
 }
 
 export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {

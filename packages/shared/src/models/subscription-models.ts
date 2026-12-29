@@ -4,24 +4,6 @@ import { type AccountVendor, accountVendorSchema, isAccountVendor } from './runn
 
 const subscriptionModelIdSchema = z.string().min(1).max(256);
 
-export const subscriptionModelsRecordSchema = z.strictObject({
-  vendor: accountVendorSchema,
-  models: z.array(z.strictObject({ id: z.string(), name: z.string() })),
-  chosen: z.boolean(),
-  missing: z.array(z.string()),
-  hosts: z.array(z.string()),
-  testable: z.boolean(),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type SubscriptionModelsRecord = z.infer<typeof subscriptionModelsRecordSchema>;
-
-export const putSubscriptionModelsBodySchema = z.strictObject({
-  models: z
-    .array(subscriptionModelIdSchema)
-    .max(500)
-    .refine((ids) => new Set(ids).size === ids.length, 'duplicate model id'),
-});
-
 export const testSubscriptionModelBodySchema = z.strictObject({ model: subscriptionModelIdSchema });
 
 export const storedSubscriptionModelsSchema = z.partialRecord(
