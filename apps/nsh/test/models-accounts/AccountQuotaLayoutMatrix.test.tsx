@@ -1,9 +1,9 @@
 import { expect, test, type OpenOptions, type StubResponse } from "nsh/test";
-import { setLocale, t } from "./src/i18n";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { accountQuotaBodyHeightPx, QUOTA_STACK_GAP_PX } from "./src/lib/accounts";
-import { assertStableAcrossTransition } from "./test/assert-layout-stability";
-import { open } from "./test/open-app";
+import { setLocale, t } from "../../src/i18n";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { accountQuotaBodyHeightPx, QUOTA_STACK_GAP_PX } from "../../src/lib/accounts";
+import { assertStableAcrossTransition } from "../assert-layout-stability";
+import { open } from "../open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 type AppHandle = Awaited<ReturnType<typeof open>>;
@@ -233,7 +233,7 @@ function patchProbeIn(
 
 async function openApp(network: Network = {}, probe: Partial<TestAccount> = {}) {
   let currentBootstrap = makeBootstrapWith(baseAccounts(probe));
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
     width: 1200,

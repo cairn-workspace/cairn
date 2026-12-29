@@ -539,6 +539,67 @@ export function compareInstallToExpected(installDir, expectedMap) {
   return compareHashMaps(actual, expectedMap);
 }
 
+export function readActiveGenerationInfo(installDir) {
+  try {
+    const pointerPath = path.join(installDir, 'state', 'current.json');
+    if (!fs.existsSync(pointerPath)) return null;
+    const pointer = JSON.parse(fs.readFileSync(pointerPath, 'utf8'));
+    const generation = typeof pointer?.generation === 'string' ? pointer.generation.trim() : '';
+    if (
+      !generation ||
+      generation === '.' ||
+      generation === '..' ||
+      generation.includes('..') ||
+      /[\\/]/.test(generation)
+    ) {
+      return null;
+    }
+    const generationDir = path.join(installDir, 'versions', generation);
+    if (!isInsideDir(path.resolve(installDir), generationDir)) return null;
+    if (!fs.existsSync(path.join(generationDir, 'Cairn.exe'))) return null;
+    return { generation, generationDir, pointer };
+  } catch {
+    return null;
+  }
+}
+
+export function checkActiveInstallPayload(installDir, expectedMap) {
+  const active = readActiveGenerationInfo(installDir);
+  if (active) {
+    return {
+      ...compareInstallToExpected(active.generationDir, expectedMap),
+      mode: 'versioned-generation',
+      generation: active.generation,
+      payloadDir: active.generationDir,
+    };
+  }
+  return {
+    ...compareInstallToExpected(installDir, expectedMap),
+    mode: 'flat',
+    generation: null,
+    payloadDir: installDir,
+  };
+}
+
+function readVersionedHealthCommit(installDir, expectedGeneration) {
+  try {
+    const pendingBootExists = fs.existsSync(path.join(installDir, 'state', 'pending-boot.json'));
+    const parsed = JSON.parse(
+      fs.readFileSync(path.join(installDir, 'state', 'update-result.json'), 'utf8'),
+    );
+    const outcome = typeof parsed?.outcome === 'string' ? parsed.outcome : null;
+    const generation = typeof parsed?.generation === 'string' ? parsed.generation : null;
+    const committed =
+      !pendingBootExists &&
+      outcome === 'ok' &&
+      Boolean(generation) &&
+      (!expectedGeneration || generation === expectedGeneration);
+    return { committed: Boolean(committed), pendingBootExists, outcome, generation };
+  } catch (err) {
+    return { committed: false, error: String(err?.message || err) };
+  }
+}
+
 export function findStagedDirsNear(installDir) {
   const parents = [...new Set([path.dirname(path.resolve(installDir)), os.tmpdir()])];
   const found = [];
@@ -826,6 +887,33 @@ export function prepareSyntheticPreviousAppRoot(candidateAppRoot, targetRoot, ve
   const configPath = findUpdaterConfigPath(targetRoot);
   const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   fs.writeFileSync(configPath, `${JSON.stringify({ ...config, version }, null, 2)}\n`, 'utf8');
+  // NSH runtime version checks can read nsh/app.json or nsh/nsh.json rather than only
+  // nsh-updater.json. Stamp version into every present manifest while preserving other fields.
+  const manifestPaths = [
+    path.join(targetRoot, 'nsh', 'app.json'),
+    path.join(targetRoot, 'nsh', 'nsh.json'),
+    path.join(targetRoot, 'app.json'),
+    path.join(targetRoot, 'nsh.json'),
+    path.join(targetRoot, 'nsh', 'assets', 'nsh-updater.json'),
+    path.join(targetRoot, 'assets', 'nsh-updater.json'),
+    path.join(targetRoot, 'nsh-updater.json'),
+  ];
+  for (const manifestPath of manifestPaths) {
+    if (path.resolve(manifestPath) === path.resolve(configPath) || !fs.existsSync(manifestPath))
+      continue;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      if (manifest && typeof manifest === 'object' && !Array.isArray(manifest)) {
+        fs.writeFileSync(
+          manifestPath,
+          `${JSON.stringify({ ...manifest, version }, null, 2)}\n`,
+          'utf8',
+        );
+      }
+    } catch {
+      // Ignore non-JSON optional manifest files.
+    }
+  }
   return targetRoot;
 }
 
@@ -1356,6 +1444,22 @@ export async function runOneInstallPath({
   const installDir = locatePackagedAppRoot(extractDir);
   const exePath = path.join(installDir, 'Cairn.exe');
   pointInstallAtLocalServer(installDir, server.baseUrl, { publicKey });
+  const initialExeHash = fs.existsSync(exePath) ? sha256File(exePath) : '';
+  const collectClosePids = (extraPids = []) => {
+    const out = new Set();
+    for (const n of extraPids.map((v) => Number(v))) {
+      if (Number.isInteger(n) && n > 0) out.add(n);
+    }
+    try {
+      for (const proc of procsUnder(installDir)) {
+        const n = Number(proc?.pid);
+        if (Number.isInteger(n) && n > 0) out.add(n);
+      }
+    } catch {
+      // Keep explicitly known PIDs if enumeration fails.
+    }
+    return [...out];
+  };
   log(
     `${label}: extracted previous version at ${installDir}; updater pointed at ${server.baseUrl}`,
   );
@@ -1417,6 +1521,18 @@ export async function runOneInstallPath({
       const stageInfo = await waitFor(
         () => {
           if (!server.archiveServedFully()) return null;
+          const activeGen = readActiveGenerationInfo(installDir);
+          if (syntheticAppRoot && activeGen) {
+            // Prefer C3 generation evidence once stageAndActivate has switched the pointer.
+            const activeCmp = compareInstallToExpected(activeGen.generationDir, expectedHashes);
+            if (activeCmp.ok)
+              return { staged: [activeGen.generationDir], generation: activeGen.generation };
+          }
+          if (activeGen) {
+            const activeCmp = compareInstallToExpected(activeGen.generationDir, expectedHashes);
+            if (activeCmp.ok)
+              return { staged: [activeGen.generationDir], generation: activeGen.generation };
+          }
           const allStaged = stagedDirsNear(installDir);
           const staged = busyCtx
             ? allStaged.filter((dir) => !busyCtx.staleDirs.includes(dir))
@@ -1434,6 +1550,7 @@ export async function runOneInstallPath({
         name: 'candidate-downloaded-and-staged',
         ok: true,
         stagedCount: stageInfo.staged.length,
+        generation: stageInfo.generation ?? null,
       });
     } catch (err) {
       checks.push({ name: 'candidate-downloaded-and-staged', ok: false, error: err.message });
@@ -1454,7 +1571,18 @@ export async function runOneInstallPath({
       } catch {
         relatedProcessesBeforeClose = [];
       }
-      const closeResult = await closeProcs([started.pid], { timeoutMs: timeouts.quitExitMs });
+      if (syntheticAppRoot && !readActiveGenerationInfo(installDir)) {
+        // Non-blocking settle window: for real C3 positive controls give stageAndActivate a few
+        // seconds to publish current.json before WM_CLOSE so quit never races generation unpack.
+        await waitFor(() => readActiveGenerationInfo(installDir), {
+          timeoutMs: Number(opts.c3QuitSettleMs ?? 15_000),
+          intervalMs: 500,
+          description: `${label}: optional generation pointer settle before quit`,
+        }).catch(() => null);
+      }
+      const closeResult = await closeProcs(collectClosePids([started.pid]), {
+        timeoutMs: timeouts.quitExitMs,
+      });
       checks.push({
         name: 'graceful-quit-exited-without-force',
         ...closeResult,
@@ -1470,10 +1598,40 @@ export async function runOneInstallPath({
           ...collectDiagnostics(),
         };
       }
-      const afterQuit = compareInstallToExpected(installDir, expectedHashes);
+
+      let afterQuit = checkActiveInstallPayload(installDir, expectedHashes);
+      let handoffSettled = afterQuit.mode !== 'versioned-generation';
+      if (afterQuit.mode === 'versioned-generation') {
+        // On flat->versioned migration, quit handoff (--launch 0) replaces <install>/Cairn.exe
+        // with the outer launcher and moves retired flat dirs into <install>/retired/.
+        try {
+          await waitFor(
+            () => {
+              const cmp = checkActiveInstallPayload(installDir, expectedHashes);
+              if (readVersionedHealthCommit(installDir, null).outcome === 'rolled-back') {
+                return { rolledBack: true };
+              }
+              const settled =
+                fs.existsSync(path.join(installDir, 'retired')) ||
+                sha256File(exePath) !== initialExeHash;
+              return cmp.ok && settled ? cmp : null;
+            },
+            {
+              timeoutMs: Math.min(20_000, timeouts.quitExitMs),
+              intervalMs: 500,
+              description: `${label}: quit handoff settled and active generation payload matches candidate`,
+            },
+          );
+          handoffSettled = true;
+        } catch {
+          handoffSettled = false;
+        }
+        afterQuit = checkActiveInstallPayload(installDir, expectedHashes);
+      }
       checks.push({
         name: 'on-disk-files-match-candidate-after-quit',
         ...afterQuit,
+        ...(afterQuit.mode === 'versioned-generation' ? { handoffSettled } : {}),
         relatedProcessesBeforeClose,
       });
       if (!afterQuit.ok) {
@@ -1500,16 +1658,27 @@ export async function runOneInstallPath({
         pid: relaunched.pid,
         healthyMs: timeouts.healthyRunMs,
       });
-      const closeRelaunched = await closeProcs(
-        procsUnder(installDir).map((item) => item.pid),
-        { timeoutMs: timeouts.quitExitMs },
-      );
+      const activeAfterRelaunch = readActiveGenerationInfo(installDir);
+      if (afterQuit.mode === 'versioned-generation' || activeAfterRelaunch) {
+        const health = readVersionedHealthCommit(
+          installDir,
+          activeAfterRelaunch?.generation ?? afterQuit.generation,
+        );
+        checks.push({
+          name: 'candidate-boot-health-committed',
+          ...health,
+          ok: health.committed,
+        });
+      }
+      const closeRelaunched = await closeProcs(collectClosePids([relaunched.pid]), {
+        timeoutMs: timeouts.quitExitMs,
+      });
       checks.push({
         name: 'relaunched-app-closes-gracefully',
         ...closeRelaunched,
         ok: closeRelaunched.allExited,
       });
-      const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+      const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({ name: 'files-still-candidate-after-relaunch', ...stillExpected });
       if (busyCtx) {
         const evidence = evaluateBusyHostEvidence({
@@ -1558,7 +1727,7 @@ export async function runOneInstallPath({
     try {
       await waitFor(
         () => {
-          const comparison = compareInstallToExpected(installDir, expectedHashes);
+          const comparison = checkActiveInstallPayload(installDir, expectedHashes);
           const running = procsUnder(installDir);
           return comparison.ok && running.length >= 1 ? { running } : null;
         },
@@ -1570,7 +1739,7 @@ export async function runOneInstallPath({
       );
       checks.push({ name: 'manual-install-swapped-and-relaunched', ok: true });
     } catch (err) {
-      const comparison = compareInstallToExpected(installDir, expectedHashes);
+      const comparison = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({
         name: 'manual-install-swapped-and-relaunched',
         ok: false,
@@ -1581,18 +1750,25 @@ export async function runOneInstallPath({
 
     await sleepFn(timeouts.healthyRunMs);
     const stillRunning = procsUnder(installDir);
-    const stillExpected = compareInstallToExpected(installDir, expectedHashes);
+    const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
+    const manualHealthOk =
+      stillRunning.length >= 1 &&
+      stillExpected.ok &&
+      (stillExpected.mode !== 'versioned-generation' ||
+        readVersionedHealthCommit(installDir, stillExpected.generation).committed);
     checks.push({
       name: 'manual-updated-version-healthy',
-      ok: stillRunning.length >= 1 && stillExpected.ok,
+      ok: manualHealthOk,
       runningCount: stillRunning.length,
       missingCount: stillExpected.missing.length,
       mismatchedCount: stillExpected.mismatched.length,
+      ...(stillExpected.mode === 'versioned-generation'
+        ? { mode: stillExpected.mode, generation: stillExpected.generation }
+        : {}),
     });
-    const closeResult = await closeProcs(
-      stillRunning.map((item) => item.pid),
-      { timeoutMs: timeouts.quitExitMs },
-    );
+    const closeResult = await closeProcs(collectClosePids(stillRunning.map((item) => item.pid)), {
+      timeoutMs: timeouts.quitExitMs,
+    });
     checks.push({ name: 'manual-updated-app-closes-gracefully', ok: closeResult.allExited });
     const passed = checks.every((c) => c.ok);
     return {

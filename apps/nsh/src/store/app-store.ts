@@ -117,6 +117,8 @@ export {
   currentProject,
   currentMachine,
   currentConversationId,
+  conversationIdForView,
+  sameView,
   runnersPopoverOpen,
   shortcutsOpen,
   trayPopoverOpen,
@@ -543,6 +545,7 @@ export {
   sendQueuedChiefMessage,
   startCoordinatorDraft,
   submitMessage,
+  submitMessageToTarget,
   withdrawQueuedChiefMessage,
 } from "./app-store/session-messages";
 export { answerTaskApproval } from "./app-store/task-approvals";

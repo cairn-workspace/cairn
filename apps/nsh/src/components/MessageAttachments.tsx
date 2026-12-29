@@ -773,6 +773,8 @@ function ViewerVideo(props: { file: MessageFile; width: number; height: number }
   );
 }
 
+import { notifyStageCanvasPress, stagePortalCapturingKeys, stagePortalTailOpen, tuckStagePortalTail } from "../lib/stage-portal";
+
 export function MediaViewer(props: { width: number; height: number }) {
   const shown = () => mediaViewer();
   const current = () => shown()?.items[shown()!.index] ?? null;
@@ -786,7 +788,7 @@ export function MediaViewer(props: { width: number; height: number }) {
     void motion.play({ duration: 120, easing: Easing.out(Easing.cubic), keyframes: { opacity: [0, 1] } });
   });
   effect(() => {
-    if (!shown() || annotating() === current()?.attachmentId) return;
+    if (!shown() || annotating() === current()?.attachmentId || stagePortalCapturingKeys()) return;
     cleanup(keymap.bind({ escape: close, left: () => step(-1), right: () => step(1), space: close }, { when: "always", overFocused: true }));
   });
   const arrow = (side: "left" | "right") => (
@@ -812,7 +814,12 @@ export function MediaViewer(props: { width: number; height: number }) {
           testID="media-viewer"
           class="items-center justify-center bg-viewer"
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...motion.style }}
-          onPress={() => (annotating() === item().attachmentId ? annotating.set(null) : close())}
+          onPress={() => {
+            if (stagePortalTailOpen()) return tuckStagePortalTail();
+            if (stagePortalCapturingKeys()) return notifyStageCanvasPress();
+            if (annotating() === item().attachmentId) return annotating.set(null);
+            close();
+          }}
         >
           <Each of={[item()]} key={(it) => it.attachmentId}>
             {(it) => {

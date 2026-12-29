@@ -593,3 +593,39 @@ export function removeAccountDescriptionKey(
     ? "accountParts.removeDescriptionHostLogin"
     : "accountParts.removeDescriptionLocal";
 }
+
+export type DoubaoEmptyModelsReason =
+  | { kind: "probe-error"; detail: string | null }
+  | { kind: "needs-web-quota" }
+  | { kind: "empty" };
+
+export function doubaoEmptyModelsReason(
+  hosts: readonly CairnMachine[],
+  now: number = Date.now(),
+): DoubaoEmptyModelsReason {
+  const connected = connectedAccountsOnHosts(hosts, "doubao");
+  const candidateHosts = connected.length > 0 ? connected.map((c) => c.host) : hosts;
+  for (const host of candidateHosts) {
+    const acpAgent = host.capabilities?.acp?.agents?.find((agent) => agent.id === "doubao");
+    if (acpAgent) {
+      const err = acpAgent.error?.trim() || null;
+      if (acpAgent.status !== "available" || err) {
+        return { kind: "probe-error", detail: err };
+      }
+    }
+    const runtimeEntry = host.capabilities?.runtimes?.find((entry) => entry.runtime === "doubao");
+    const runtimeErr = runtimeEntry?.error?.trim() || null;
+    if (runtimeErr) {
+      return { kind: "probe-error", detail: runtimeErr };
+    }
+  }
+  for (const { slot } of connected) {
+    for (const account of slot.accounts) {
+      const quota = accountQuotaBodyModel(account, true, now, "doubao");
+      if (quota.kind === "notice" && quota.noticeKind === "webAuth") {
+        return { kind: "needs-web-quota" };
+      }
+    }
+  }
+  return { kind: "empty" };
+}

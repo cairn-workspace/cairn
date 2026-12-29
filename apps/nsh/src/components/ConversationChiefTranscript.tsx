@@ -355,7 +355,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             </If>
           </View>
         </If>
-        <OwnBrowserSetupPanel messages={messages()} onSend={(text) => void submitMessage(text)} />
+        <OwnBrowserSetupPanel messages={messages()} onSend={(text) => void submitMessage(text, undefined, undefined, { includeComposerAttachments: false })} />
         <HoldingWorkTrace />
       </View>
     </If>

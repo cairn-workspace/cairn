@@ -1,4 +1,3 @@
-import { dirname } from 'node:path';
 import {
   ACTION_PROPOSAL_CARD_MARKER,
   type ActionEntry,
@@ -9,6 +8,7 @@ import {
   isConnectorActionId,
   isExternalActionClass,
   type Locale,
+  NON_ENDED_OAR_SESSION_STATUSES,
   SLICE1_ACTIONS,
   SSE_EVENT_TYPES,
   type UserRecord,
@@ -45,8 +45,7 @@ import {
   parseMeteredDispatchPlan,
   redispatchMeteredWorker,
 } from '../oar/oar-worker-dispatch.js';
-import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
-import { cleanupProjectMemoryDir, deleteProject, type ProjectTx } from '../projects/projects.js';
+import { deleteProjectInTx, finalizeProjectDelete, type ProjectTx } from '../projects/projects.js';
 import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
@@ -187,7 +186,7 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
       .where(
         and(
           inArray(session.id, sessionIds),
-          inArray(session.status, ['opening', 'active', 'stopping', 'warm_idle', 'disposed']),
+          inArray(session.status, NON_ENDED_OAR_SESSION_STATUSES),
         ),
       )
       .all();
@@ -199,7 +198,12 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
   journal(tx, row, 'run', now);
 }
 
-function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
+function runHandler(
+  deps: AnswerDeps,
+  tx: ProjectTx,
+  row: ProposalRow,
+  now: number,
+): { id: string; teamId: string } | undefined {
   if (row.actionId === OAR_METERED_DISPATCH_ACTION) {
     const plan = parseMeteredDispatchPlan(parseProposalInputOrThrow(row));
     const current = tx
@@ -222,15 +226,11 @@ function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: numb
     return;
   }
   if (row.actionId !== 'project.delete') throw new HttpError(400, `no handler for ${row.actionId}`);
-  const removed = deleteProject(
-    deps,
-    row.targetId,
-    (inner) => {
-      journal(inner, row, 'run', now);
-    },
-    tx,
-  );
-  if (!removed) throw notFound(`project ${row.targetId}`);
+  const removed = deleteProjectInTx(deps, tx, row.targetId, (inner) => {
+    journal(inner, row, 'run', now);
+  });
+  if (removed === null) throw notFound(`project ${row.targetId}`);
+  return { id: removed.id, teamId: removed.teamId };
 }
 
 export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: ProposalStatus } {
@@ -244,7 +244,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
     status: ProposalStatus;
     expired: boolean;
     actionId: string | null;
-    deletedProjectId?: string;
+    deletedProject?: { id: string; teamId: string };
     switchedSessionId?: string;
   } = {
     status: 'pending',
@@ -278,9 +278,6 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       }
       if (digest !== null) requireIntactCard(tx, row, digest);
       outcome.actionId = row.actionId;
-      if (row.actionId === 'project.delete' && row.targetId !== null) {
-        outcome.deletedProjectId = row.targetId;
-      }
       if (row.expiresAt <= now) {
         closeProposal(tx, row, 'expired', null, null, now, locale);
         outcome.expired = true;
@@ -310,7 +307,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       let handlerFailed = false;
       try {
         tx.transaction((savepoint) => {
-          runHandler(deps, savepoint, row, now);
+          outcome.deletedProject = runHandler(deps, savepoint, row, now);
         });
       } catch {
         handlerFailed = true;
@@ -339,22 +336,13 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
     { behavior: 'immediate' },
   );
   if (outcome.expired) throw new HttpError(409, `proposal ${input.proposalId} expired`);
-  if (outcome.status === 'executed' && outcome.actionId === 'project.delete') {
-    if (outcome.deletedProjectId !== undefined) {
-      cleanupProjectMemoryDir(
-        deps.dataDir ?? dirname(deps.reposDir),
-        input.teamId,
-        outcome.deletedProjectId,
-      );
-    }
-    dispatchHostedCleanup(deps.db, deps.reposDir);
-    if (outcome.deletedProjectId !== undefined) {
-      const deletedProjectId = outcome.deletedProjectId;
-      deps.hub.publish(input.teamId, () => ({
-        type: SSE_EVENT_TYPES.projectUpdated,
-        projectId: deletedProjectId,
-      }));
-    }
+  if (outcome.status === 'executed' && outcome.deletedProject !== undefined) {
+    const deletedProject = outcome.deletedProject;
+    finalizeProjectDelete(deps, deletedProject);
+    deps.hub.publish(deletedProject.teamId, () => ({
+      type: SSE_EVENT_TYPES.projectUpdated,
+      projectId: deletedProject.id,
+    }));
   }
   if (outcome.switchedSessionId !== undefined) {
     deps.hub.publish(input.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));

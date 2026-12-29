@@ -300,6 +300,7 @@ export const chiefSendMessageBodySchema = z.object({
   tz: nonBlankText.max(64).optional(),
   arrival: messageArrivalSchema.optional(),
   replyUiContext: nonBlankText.max(600).optional(),
+  deferQuestions: z.boolean().optional(),
 });
 export type ChiefSendMessageBody = z.infer<typeof chiefSendMessageBodySchema>;
 

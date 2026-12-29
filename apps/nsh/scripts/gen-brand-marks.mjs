@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { LOBEHUB_BRAND_FILLS } from "../../../packages/shared/src/icons/lobehub-brand-colors.ts";
-import { LOBEHUB_MONO } from "../../../packages/shared/src/icons/lobehub-mono.ts";
+import { LOBEHUB_BRAND_FILLS } from "../../../packages/shared/src/ui-tokens/lobehub-brand-colors.ts";
+import { LOBEHUB_MONO } from "../../../packages/shared/src/ui-tokens/lobehub-mono.ts";
 
 const PI = {
   viewBox: "165.29 165.29 469.43 469.43",

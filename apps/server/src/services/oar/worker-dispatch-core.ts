@@ -355,6 +355,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       const candidates = resolveWorkerRouteCandidates(deps.db, deps.teamId, {
         ...(body.runtime !== undefined ? { explicitRuntime: body.runtime } : {}),
         overrideModel: body.routeOverrideModel ?? null,
+        ...(body.overrideEffort !== undefined ? { overrideEffort: body.overrideEffort } : {}),
         machineId: body.machineId,
       });
       const pinned = candidates[0];
@@ -464,6 +465,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         projectId,
         runner,
         model: route.model,
+        ...(route.choice !== undefined ? { modelChoice: route.choice } : {}),
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
         ...(body.serviceTier !== undefined
           ? { serviceTier: body.serviceTier }

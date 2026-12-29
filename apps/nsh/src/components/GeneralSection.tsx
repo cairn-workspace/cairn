@@ -3,7 +3,6 @@ import { isPhone } from "../lib/phone";
 import { platform, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../i18n";
-import type { HostContent } from "../api/auth-and-machines";
 import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { openCairnDocs } from "../lib/docs-links";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
@@ -38,30 +37,17 @@ import {
   refreshAppUpdateLastOutcome,
   clearUnlockCredentials,
   colorSchemeId,
-  connectionError,
   getAppVersionInfo,
   hostConfig,
   localRunnerState,
-  leaveOccupiedServer,
   loadUnlockStatus,
   localHostBridgeActive,
   localRunnerError,
   localRunnerManaged,
-  moveToServer,
-  occupiedServer,
-  pairingBusy,
-  removeSavedHost,
-  replaceOccupiedServer,
   runnerStateLabel,
   saveUnlockCredentials,
-  savedHosts,
-  useOccupiedServer,
   selfMachineId,
   setRunsTasksHere,
-  type SignIn,
-  signInTo,
-  switchingHostId,
-  switchToSavedHost,
   toggleLocalRunner,
   togglingLocalRunner,
   unlockBusy,
@@ -101,7 +87,6 @@ import {
   SheetChoice,
   SheetFooter,
 } from "../ui/settings-parts";
-import { SignInForm } from "./SignInForm";
 
 function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: boolean }) {
   const look = () => THEME_PREVIEW_LOOKS[props.look];
@@ -178,58 +163,6 @@ function ThemeCards() {
   );
 }
 
-function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void; onCancel: () => void }) {
-  const found = () =>
-    [
-      [props.content.projects, t("settings.occupied.projects")],
-      [props.content.tasks, t("settings.occupied.tasks")],
-      [props.content.messages, t("settings.occupied.messages")],
-    ]
-      .filter(([n]) => Number(n) > 0)
-      .map(([n, unit]) => `${n} ${unit}`)
-      .join("、");
-  const keep = signal<"here" | "server">("here");
-  const finish = async () => {
-    if (await (keep() === "here" ? replaceOccupiedServer() : useOccupiedServer())) props.onDone();
-  };
-  return (
-    <View testID="occupied-server">
-      <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
-        {found() ? t("settings.occupied.summaryFound", { found: found() }) : t("settings.occupied.summaryGeneric")}
-      </Text>
-      <SheetCard>
-        <SheetChoice
-          testID="occupied-replace"
-          label={t("settings.occupied.localLabel")}
-          hint={t("settings.occupied.localHint")}
-          selected={keep() === "here"}
-          disabled={pairingBusy()}
-          onPress={() => keep.set("here")}
-        />
-        <SheetChoice
-          testID="occupied-use"
-          label={t("settings.occupied.serverLabel")}
-          hint={t("settings.occupied.serverHint")}
-          selected={keep() === "server"}
-          disabled={pairingBusy()}
-          onPress={() => keep.set("server")}
-        />
-      </SheetCard>
-      <If when={connectionError()}>
-        {(message) => <Text testID="occupied-error" role="alert" class="pt-3 text-[13px] leading-[19px] text-status-error">{message()}</Text>}
-      </If>
-      <SheetFooter
-        testID="occupied"
-        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label={t("settings.occupied.switchServer")} onPress={leaveOccupiedServer} />}
-        confirm={keep() === "here" ? t("settings.occupied.confirmBackup") : t("settings.occupied.confirmServer")}
-        busy={pairingBusy()}
-        onConfirm={() => void finish()}
-        onCancel={props.onCancel}
-      />
-    </View>
-  );
-}
-
 export const accountDetail = () => {
   const login = bootstrapData()?.githubLogin;
   return login ? `GitHub · ${login}` : (bootstrapData()?.user?.email ?? null);
@@ -238,22 +171,7 @@ export const accountDetail = () => {
 export function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
-  const serverSheet = signal<"move" | "switch" | null>(null);
-  const moving = () => serverSheet() === "move";
   const here = () => hostConfig()?.source === "this-computer";
-  const openServerSheet = (move: boolean) => {
-    connectionError.set(null);
-    serverSheet.set(move ? "move" : "switch");
-  };
-  const closeServerSheet = () => {
-    leaveOccupiedServer();
-    serverSheet.set(null);
-  };
-  const submitServer = async (signIn: SignIn) => {
-    const connected = await (moving() ? moveToServer(signIn) : signInTo(signIn));
-    if (connected) serverSheet.set(null);
-    return connected;
-  };
   const changingRunner = signal(false);
   const setRunner = async (on: boolean) => {
     changingRunner.set(true);
@@ -282,14 +200,6 @@ export function GeneralSection() {
     if (!password) return;
     const saved = await saveUnlockCredentials({ ...(username ? { username } : {}), password });
     if (saved) closeUnlockSheet();
-  };
-  const isCurrentSavedHost = (entry: { id: string; url: string | null; source: string }) => {
-    const active = hostConfig();
-    if (!active) return false;
-    if (active.source === "this-computer" || entry.source === "this-computer") {
-      return active.source === entry.source;
-    }
-    return active.id === entry.id || active.url.replace(/\/+$/, "") === (entry.url ?? "").replace(/\/+$/, "");
   };
   const awakeSummary = () => {
     const mode = keepAwakeMode();
@@ -347,26 +257,6 @@ export function GeneralSection() {
           </SheetRow>
         </View>
       </FormSheet>
-      <FormSheet
-        testID="server-sheet"
-        open={serverSheet() !== null}
-        title={occupiedServer() ? t("settings.server.occupiedTitle") : moving() ? t("settings.server.moveTitle") : t("settings.server.switchTitle")}
-        icon={<Icon name="server" size={20} tone="fg" />}
-        ownFooter
-        onClose={closeServerSheet}
-      >
-        <If when={occupiedServer()}>
-          {(target) => <OccupiedServer content={target().content} onDone={closeServerSheet} onCancel={closeServerSheet} />}
-        </If>
-        <If when={!occupiedServer()}>
-        <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
-          {moving()
-            ? t("settings.server.moveDesc")
-            : t("settings.server.switchDesc")}
-        </Text>
-        <SignInForm label={moving() ? t("settings.server.moveConfirm") : t("settings.server.connectConfirm")} onSubmit={submitServer} onCancel={closeServerSheet} />
-        </If>
-      </FormSheet>
       <SettingsGroup title={t("settings.account.group")}>
         <View class={`py-3 flex-row items-center gap-3.5 ${isPhone ? "flex-wrap" : ""}`}>
           <AccountFace name={name()} picture={user()?.avatarUrl} size={40} />
@@ -389,9 +279,6 @@ export function GeneralSection() {
             </Text>
           </View>
           <View class={`flex-row items-center gap-2 shrink-0 ${isPhone ? "w-full justify-end" : ""}`}>
-            <If when={!here()}>
-              <MacButton testID="switch-server-btn" label={t("settings.account.switchBtn")} onPress={() => openServerSheet(false)} />
-            </If>
             <MacButton
               testID="sign-out-host-btn"
              
@@ -400,11 +287,6 @@ export function GeneralSection() {
             />
           </View>
         </View>
-        <If when={here()}>
-          <SettingsRow label={t("settings.account.dataLocal")} description={t("settings.account.dataLocalDesc")}>
-            <MacButton testID="move-to-server-btn" label={t("settings.account.moveBtn")} onPress={() => openServerSheet(true)} />
-          </SettingsRow>
-        </If>
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
           <SettingsRow label={t("settings.account.runHere")} description={t("settings.account.runHereDesc")}>
             <ToggleSwitch
@@ -417,54 +299,6 @@ export function GeneralSection() {
           </SettingsRow>
         </If>
       </SettingsGroup>
-
-      <If when={savedHosts().length > 1}>
-        <SettingsGroup title={t("settings.account.savedServers")}>
-          <View testID="saved-hosts-list">
-            <Each of={savedHosts()} key={(h) => h.id}>
-              {(entry) => {
-                const current = () => isCurrentSavedHost(entry());
-                return (
-                  <View
-                    testID={`saved-host-${entry().id}`}
-                    class="min-h-[46px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0"
-                  >
-                    <StatusDot tone={current() ? "running" : "neutral"} size={7} />
-                    <View class="flex-1 min-w-0 gap-0.5">
-                      <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                        {entry().name}
-                      </Text>
-                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {entry().source === "this-computer" ? t("settings.account.savedLocal") : entry().url}
-                      </Text>
-                    </View>
-                    <If when={current()}>
-                      <Text class="text-[12px] text-muted-foreground">{t("settings.account.current")}</Text>
-                    </If>
-                    <If when={!current()}>
-                      <View class="flex-row items-center gap-2 shrink-0">
-                        <MacButton
-                          testID={`switch-saved-host-${entry().id}`}
-                          label={t("settings.account.switch")}
-                          busy={switchingHostId() === entry().id}
-                          disabled={switchingHostId() !== null && switchingHostId() !== entry().id}
-                          onPress={() => void switchToSavedHost(entry().id)}
-                        />
-                        <MacButton
-                          testID={`remove-saved-host-${entry().id}`}
-                          label={t("settings.account.remove")}
-                          disabled={switchingHostId() !== null}
-                          onPress={() => void removeSavedHost(entry().id)}
-                        />
-                      </View>
-                    </If>
-                  </View>
-                );
-              }}
-            </Each>
-          </View>
-        </SettingsGroup>
-      </If>
 
       <If when={localHostBridgeActive() || platform.os === "macos"}>
         <SettingsGroup title={t("settings.local.group")}>

@@ -44,7 +44,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "tracing", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -311,7 +311,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/components/SettingsWindow.tsx", "src/lib/app-update.ts"],
   },
   {
-    id: "switch-server", title: "切换服务器", after: "settings-general", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
+    id: "switch-server", title: "切换服务器", after: "settings-remote", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/components/SettingsWindow.tsx", "src/components/SignInForm.tsx"],
   },
   {
@@ -451,7 +451,7 @@ export const FEATURES: readonly Feature[] = [
     id: "connect-wechat", title: "连接微信", given: "nothing-connected", after: "settings-im", window: "settings", enter: [{ press: "im-connect-wechat" }], shows: "wechat-sheet",
     use: "Scan the code with WeChat; an expired one is replaced with a button.", code: ["src/components/ConnectSheets.tsx"],
   },
-  settings("remote", "远程访问", "pairing-new", "Addresses of this server and the paired devices.", ["src/components/SettingsWindow.tsx", "src/lib/paired-devices.ts"]),
+  settings("remote", "连接与迁移", "pairing-new", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/components/RemoteSection.tsx", "src/components/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
     id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "配对新设备" }], shows: "pairing-sheet",
     use: "A one-time code for the other device.", code: ["src/components/ConnectSheets.tsx"],
@@ -513,6 +513,26 @@ export const FEATURES: readonly Feature[] = [
     id: "phone-settings", title: "手机 → 设置", on: "phone", after: "phone-drawer", enter: [{ press: "open-settings-btn" }], shows: "phone-settings",
     use: "One row per settings page, `settings-nav-<id>`.",
     code: ["src/mobile/PhoneSettings.tsx"],
+  },
+  {
+    id: "stage-coordinator-portal",
+    title: "放大阅读态总管灵动舱",
+    after: "panel-tasks",
+    enter: [{ press: "right-expand-btn" }],
+    shows: "stage-portal-composer",
+    also: ["stage-portal-history-pill"],
+    optional: [
+      "stage-portal-tail-popover",
+      "stage-plus-popover",
+      "stage-portal-compact-pill",
+      "stage-portal-whisper",
+    ],
+    use: "Liquid Glass Coordinator dock over expanded HTML previews, TaskApp tabs, and MediaViewer. Auto-morphs to a slim pill on scroll down when no pin guard holds; hover, click, scroll up, or `⌘L` expands it. `⇧⌘L` toggles the floating conversation tail, and `Esc` dismisses layers in LIFO order.",
+    code: [
+      "src/components/StageCoordinatorPortal.tsx",
+      "src/lib/stage-portal.ts",
+      "src/lib/stage-portal-actions.ts",
+    ],
   },
   {
     id: "phone-settings-page", title: "手机 → 设置的一页", on: "phone", after: "phone-settings", enter: [{ press: "settings-nav-general" }], shows: "settings-page",

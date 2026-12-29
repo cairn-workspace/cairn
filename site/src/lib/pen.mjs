@@ -1,4 +1,4 @@
-import { BRAND_GLYPH } from '../../../packages/shared/src/brand-mark.ts';
+import { BRAND_GLYPH } from '../../../packages/shared/src/ui-tokens/brand-mark.ts';
 
 // One hand draws the homepage: the same ink width, the same wobble, the same pink pen.
 // `ink` is the outline, `pen` the pink line, `wash` the pink scribbled behind it.

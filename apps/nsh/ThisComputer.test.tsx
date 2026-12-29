@@ -117,7 +117,7 @@ test("moving takes this computer's content to the server and keeps this computer
   const { app, local, far } = await openHere(SAVED);
   await app.waitFor("project-open-p1");
   await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
+  await app.press("settings-nav-remote");
   await app.press("move-to-server-btn");
   await signInFar(app);
   await app.waitUntil(() => far.runners.length === 1);
@@ -137,7 +137,7 @@ async function meetOccupied() {
   const opened = await openHere(SAVED, { targetEmpty: false });
   await opened.app.waitFor("project-open-p1");
   await opened.app.keyboard.press("mod+,");
-  await opened.app.press("settings-nav-general");
+  await opened.app.press("settings-nav-remote");
   await opened.app.press("move-to-server-btn");
   await signInFar(opened.app);
   await opened.app.waitFor("occupied-server");
@@ -288,4 +288,54 @@ test("the account shows the GitHub name, picture and login once GitHub is connec
   await app.waitFor("account-name");
   expect(app.shows("GitHub · octocat")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Cairn 账号");
+});
+
+test("local computer migration wizard embeds target-server discovery inside Connection & Migration", async () => {
+  const LOCAL = "http://127.0.0.1:5001";
+  const LAN_MINI = "http://192.168.1.42:8787";
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1106,
+    height: 760,
+    storage: { ...SAVED, ...DONE },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "cairn/native": {
+        "LocalHost.available": true,
+        "LocalHost.start": async () => ({ url: BRIDGE, token: "key" }),
+        "LocalHost.stop": async () => undefined,
+      },
+    },
+    network: {
+      [`GET ${BRIDGE}/host/boot`]: { status: 200, body: { origin: LOCAL, serverRunning: true, lastBootError: null } },
+      [`GET ${BRIDGE}/host/discover-lan*`]: {
+        status: 200,
+        body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+      },
+      [`GET ${LOCAL}/api/bootstrap*`]: { status: 200, body: BOOTSTRAP },
+      [`GET ${LOCAL}/api/conversations/*`]: { status: 200, body: { messages: [] } },
+      [`GET ${LOCAL}/api/oar/sessions*`]: { status: 200, body: { sessions: [] } },
+      [`GET ${LOCAL}/api/remote/routes`]: { status: 200, body: { routes: [] } },
+      [`GET ${LOCAL}/api/remote/devices`]: { status: 200, body: [] },
+      [`GET ${LOCAL}/api/remote/lan/hosts`]: {
+        status: 200,
+        body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+      },
+    },
+  });
+
+  await app.waitFor("project-open-p1");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-remote");
+  await app.press("settings-nav-general");
+  expect(app.shows("move-to-server-btn")).toBe(false);
+
+  await app.press("settings-nav-remote");
+  await app.waitFor("move-to-server-btn");
+  await app.press("move-to-server-btn");
+  await app.waitFor("server-sheet");
+  await app.waitFor("server-discovery-card");
+  await app.waitFor("server-pick-0");
+  await app.press("server-pick-0");
+  expect(app.value("pairing-url-input")).toBe(LAN_MINI);
 });

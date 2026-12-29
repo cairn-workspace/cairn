@@ -68,6 +68,13 @@ After landing on `main`, these existing flows close the full-site loop:
 
 When any layer fails, fix the root cause (single path, minimal change) and re-run starting from the affected layer through Layer 3 until every applicable layer exits green.
 
+## Single-Source Path-to-Verification Matrix
+
+The canonical machine-readable mapping from changed file paths across all 8 subsystems (core agent chain, account pool routing, daemon/OAR runtime, state machines, DB migrations, native `apps/nsh` UI, security/auth, and release/CI ops) to mandatory gates lives in `scripts/gates/chain-verification-matrix.json` and is enforced fail-closed in CI by `scripts/gates/chain-verification-gate.mjs`.
+
+- **Core agent chain (`core-agent-chain`)**: any PR touching prompts, tools, memory, task dispatch, coordination, or compaction must add/update exam cases under `eval/` (or cite `[eval-covered-by: <case-id>]`) and report a `[core-eval-3x3]` JSON block from real Cairn CLI execution (`CAIRN_BEHAVIOR_MODEL=doubao/person-deepseek-v4-1-flash-261017 pnpm cairn eval run --suite <coordinator|memory|worker-tools> --repeats 3`, zero mocks, zero paid models) comparing `before` (`origin/main`, `repeats >= 3`, `incomplete: 0`) vs `after` (PR head, `repeats >= 3`, `incomplete: 0`) with measurable uplift (`after.pass > before.pass`, or `[refactor-non-regression: <reason>]` with `after.pass >= before.pass`).
+- **Non-core chains**: follow the matrix's targeted L2 red-on-parent, simulation/eval, TLA+, L3 `cairn` CLI, or Mac mini `apps/nsh` gates rather than redundant LLM repeats.
+
 ## Single Source of Truth
 
-This file is the canonical definition of Cairn's 3-layer verification workflow. Fleet playbooks (`FLEET-PLAYBOOK.md` on the QA host) stay as thin pointers back to this document.
+This file and `scripts/gates/chain-verification-matrix.json` are the canonical definition of Cairn's verification workflow. Playbooks and agent docs point here rather than duplicating path lists.

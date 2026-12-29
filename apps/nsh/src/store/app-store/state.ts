@@ -352,10 +352,9 @@ export function currentMachine(): CairnMachine | null {
   return list.find((m) => m.id === id) ?? list.find((m) => m.online) ?? list[0] ?? null;
 }
 
-export function currentConversationId(): string | null {
+export function conversationIdForView(v: ActiveView): string | null {
   const boot = bootstrapData();
   if (!boot) return null;
-  const v = activeView();
   if (v.kind === "coordinator") {
     return boot.coordinatorChief?.threadId ?? boot.chiefThreads?.[0]?.id ?? null;
   }
@@ -364,6 +363,10 @@ export function currentConversationId(): string | null {
   }
   const todo = allTodos().find((t) => t.id === v.todoId);
   return todo?.latestBuildId ?? null;
+}
+
+export function currentConversationId(): string | null {
+  return conversationIdForView(activeView());
 }
 
 export function errorText(err: unknown): string {

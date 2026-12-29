@@ -12,6 +12,7 @@ export * from './cut-in.js';
 export * from './doubao-binary.js';
 export * from './doubao-runtime.js';
 export * from './doubao-usage.js';
+export * from './dune-harness-slot.js';
 export * from './fake-login-matrix.js';
 export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
@@ -28,6 +29,7 @@ export {
 } from './harness-config-locations.js';
 export * from './harness-fallback.js';
 export * from './harness-registry.js';
+export * from './host-tools-kernel.js';
 export * from './lifecycle.js';
 export * from './managed-install.js';
 export type {
@@ -113,9 +115,11 @@ export type { OarAppendRecords, OarPumpSleep, OarStreamRecordPumpOptions } from 
 export * from './record-pump.js';
 export { httpStatusOf, isTerminalOarAppendError } from './record-pump.js';
 export * from './repo-instructions.js';
+export * from './role-profile.js';
 export * from './runtime-probe-singleflight.js';
 export * from './runtimes.js';
 export * from './session-options.js';
+export * from './sessionless.js';
 export type {
   BuiltinSkillDefinition,
   BuiltinSkillResource,

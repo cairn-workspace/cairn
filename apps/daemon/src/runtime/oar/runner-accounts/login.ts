@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { AvailableInstallation, LoginResult } from '@botiverse/oar';
+import type { AvailableInstallation, LoginResult } from '@cairn/oar-runtime';
 import {
   type AccountEnvOptions,
   accountDirFor,

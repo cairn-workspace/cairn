@@ -1,6 +1,6 @@
 import { spawn as spawnChild } from 'node:child_process';
 import { join } from 'node:path';
-import type { FailureClass } from '@botiverse/oar';
+import type { FailureClass } from '@cairn/oar-runtime';
 import {
   extractObservedAccountQuota,
   loadRepoInstructionBackfillPrompt,
