@@ -8,9 +8,9 @@ const ignoreClosedWindow = (err: unknown) => {
   if (!String(err).includes("the window is gone")) throw err;
 };
 
-async function snap(target: { screenshot: (path: string) => Promise<unknown> }, path: string) {
+async function snap(app: Awaited<ReturnType<typeof open>>, path: string) {
   try {
-    await target.screenshot(path);
+    await app.screenshot(path);
   } catch (err) {
     if (!String(err).includes("needs a real platform")) throw err;
   }
@@ -90,11 +90,7 @@ test("MachineEnrollmentSheet, ShortcutsSheet, and AddProviderSheet share the uni
   expect(app.shows("shortcuts-sheet")).toBe(true);
   expect(app.shows("按 ⌘/ 随时打开")).toBe(true);
   await pause(400);
-  const sheetWin = app.windowIds().includes("shortcuts-sheet") ? app.window("shortcuts-sheet") : app;
-  await snap(sheetWin, "dist/nsh-screenshots/shortcuts-sheet-top.png");
-  await app.scroll("shortcuts-sheet-list", 180).catch(ignoreClosedWindow);
-  await pause(300);
-  await snap(sheetWin, "dist/nsh-screenshots/shortcuts-sheet-mid-scroll.png");
+  await snap(app, "dist/nsh-screenshots/shortcuts-sheet-before-esc.png");
   await app.keyboard.press("escape").catch(ignoreClosedWindow);
   await app.waitUntil(() => !app.shows("shortcuts-sheet"));
   await pause(450);
