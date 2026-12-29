@@ -159,4 +159,34 @@ describe('dune slot schemas (#8181)', () => {
     expect(overCap.violations.some((v) => v.includes('ratchet'))).toBe(true);
     expect(overCap.violations.some((v) => v.includes('approvedRef'))).toBe(true);
   });
+
+  test('DUNE_ROLE_PROFILES locks exact capability booleans for all 5 roles', () => {
+    expect(getRoleProfile('coordinator')).toMatchObject({
+      canWriteWorkspace: false,
+      canDispatchTasks: true,
+      canAskOwner: true,
+      canMutateDurableState: true,
+      maxTurns: null,
+    });
+    expect(getRoleProfile('worker')).toMatchObject({
+      canWriteWorkspace: true,
+      canDispatchTasks: false,
+      canAskOwner: true,
+      canMutateDurableState: false,
+      maxTurns: null,
+    });
+    for (const [role, maxTurns] of [
+      ['helper', 8],
+      ['side_chat', 4],
+      ['oneshot', 1],
+    ] as const) {
+      expect(getRoleProfile(role)).toMatchObject({
+        canWriteWorkspace: false,
+        canDispatchTasks: false,
+        canAskOwner: false,
+        canMutateDurableState: false,
+        maxTurns,
+      });
+    }
+  });
 });
