@@ -34,7 +34,7 @@ describe('probeAvailableMemoryMb', () => {
     expect(missingField).toBe(1536);
   });
 
-  test('sums free, inactive, speculative, and purgeable pages from vm_stat on macOS', () => {
+  test('counts free, speculative, purgeable, and proportional clean file-backed pages without overcounting anonymous inactive pages on macOS', () => {
     const vmStat = [
       'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
       'Pages free:                               10000.',
@@ -44,13 +44,17 @@ describe('probeAvailableMemoryMb', () => {
       'Pages throttled:                              0.',
       'Pages wired down:                        100000.',
       'Pages purgeable:                          10000.',
+      'File-backed pages:                        50000.',
+      'Anonymous pages:                         200000.',
+      'Pages occupied by compressor:             10000.',
     ].join('\n');
     const mb = probeAvailableMemoryMb({
       platform: 'darwin',
       runVmStat: () => vmStat,
       freememBytes: () => 100 * 1024 * 1024,
     });
-    expect(mb).toBe(Math.round(((10000 + 50000 + 4000 + 10000) * 16384) / (1024 * 1024)));
+    const inactiveFile = Math.floor((50000 * 50000) / (200000 + 50000));
+    expect(mb).toBe(Math.round(((10000 + 4000 + 10000 + inactiveFile) * 16384) / (1024 * 1024)));
   });
 
   test('falls back to os.freemem on macOS when vm_stat fails or cannot be parsed', () => {
