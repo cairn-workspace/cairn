@@ -308,6 +308,7 @@ test('CLI enforces video evidence for interactive UI diffs and prints doc pointe
   assert.equal(pngOnlyFailRun.status, 1);
   assert.match(pngOnlyFailRun.stderr, /docs\/ops\/verification-3-layer\.md/);
   assert.match(pngOnlyFailRun.stderr, /apps\/nsh\/AGENTS\.md/);
+  assert.match(pngOnlyFailRun.stderr, /scripts\/testing\/macmini-nsh-verify\.mjs/);
   assert.match(pngOnlyFailRun.stderr, /macmini-nsh-record\.sh/);
   assert.match(pngOnlyFailRun.stderr, /ios-nsh-record\.sh/);
 
