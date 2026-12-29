@@ -9,8 +9,8 @@ import type {
 import { and, eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { createSubdirAgentsSessionTracker } from '../../memory/subdir-agents-lazyload.js';
 import type { ShadowCompactionInspection } from '../conversations/shadow-compaction.js';
-import { createSubdirAgentsSessionTracker } from '../memory/subdir-agents-lazyload.js';
 import type { OarOneShotOutput, OarOneShotRequest } from './coordinator-oneshot.js';
 import {
   type CoordinatorHarnessRuntime,

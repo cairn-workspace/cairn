@@ -606,7 +606,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/services/coordinator/prompts.ts',
   ],
   'git-hosting': ['apps/server/src/services/projects/git.ts'],
-  'local-scripts-api': ['apps/server/src/services/system/local-api.ts'],
+  'local-scripts-api': ['apps/server/src/system/local-api.ts'],
   'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
   'mail-connector': ['apps/server/src/services/integrations/connector-broker.ts'],
   'merge-gate': [
@@ -615,7 +615,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'scripts/ops/landing/integrate-slice.mjs',
   ],
   'needs-you': [
-    'apps/server/src/services/system/owner-state.ts',
+    'apps/server/src/system/owner-state.ts',
     'apps/server/src/services/tasks/todo-read.ts',
   ],
   'push-notifications': [
@@ -632,7 +632,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   routing: ['apps/server/src/services/providers/routing-rules.ts'],
   search: [
-    'apps/server/src/services/memory/memory-index.ts',
+    'apps/server/src/memory/memory-index.ts',
     'packages/oar-runtime/src/mcp-tool-economy.ts',
   ],
   'server-status': ['apps/server/src/system/app.ts'],

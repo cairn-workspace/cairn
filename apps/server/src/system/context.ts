@@ -31,11 +31,11 @@ import type { OarHandoffSummarize } from '../services/oar/oar-session-handoff.js
 import type { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import type { OAuthClientConfig, OAuthStateEntry } from '../services/providers/oauth.js';
 import type { ProviderCredentialStateMachine } from '../services/providers/provider-state-machine.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../services/system/events.js';
-import type { LocalApiController } from '../services/system/local-api.js';
-import type { ReleaseWatcher } from '../services/system/release-watcher.js';
-import type { HostUpdateContext } from '../services/system/server-version.js';
 import type { RemoteTaskAppProxy } from '../services/tasks/task-app-preview.js';
+import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import type { LocalApiController } from './local-api.js';
+import type { ReleaseWatcher } from './release-watcher.js';
+import type { HostUpdateContext } from './server-version.js';
 
 export interface ClerkAuthContext {
   publishableKey: string;

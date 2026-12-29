@@ -8,9 +8,9 @@ import { HttpError } from '../../lib/errors.js';
 import type { systemGitOps } from '../../lib/git.js';
 import type { FetchLike } from '../../lib/github.js';
 import type { OAuthClientConfig } from '../../lib/oauth-client.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import type { Replacement } from './queued-send.js';
 
 export type MergeRequestOutcome =

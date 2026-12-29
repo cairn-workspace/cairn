@@ -21,7 +21,7 @@ const CANONICAL_WIRING = [
     importRe: /from\s+['"]@cairn\/shared\/recency-order['"]/,
   },
   {
-    file: 'apps/server/src/services/system/bootstrap.ts',
+    file: 'apps/server/src/system/bootstrap.ts',
     helpers: ['sortArchivedTodosDesc', 'sortByTimestampDesc'],
     importRe: /from\s+['"]@cairn\/shared\/recency-order['"]/,
   },

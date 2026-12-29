@@ -5,6 +5,10 @@ import { toolCallRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../../apps/server/src/lib/noop.js';
+import {
+  reconcileMemoryFts,
+  writeMemoryDocumentAtomic,
+} from '../../../apps/server/src/memory/memory-files.js';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { setCoordinatorSignal } from '../../../apps/server/src/services/coordinator/coordinator-signal.js';
 import {
@@ -13,10 +17,6 @@ import {
   startCoordinator,
 } from '../../../apps/server/src/services/coordinator/index.js';
 import { extractText } from '../../../apps/server/src/services/coordinator/service.js';
-import {
-  reconcileMemoryFts,
-  writeMemoryDocumentAtomic,
-} from '../../../apps/server/src/services/memory/memory-files.js';
 import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { toolIsErrorFromPayload } from '../../../apps/server/src/services/oar/run-timeline.js';
 import {

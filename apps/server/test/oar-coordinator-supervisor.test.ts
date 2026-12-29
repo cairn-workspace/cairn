@@ -1432,7 +1432,7 @@ describe('OAR Coordinator Supervisor', () => {
     const streamsDir = join(s.dataDir, 'streams');
     const store = new OarStreamStore({ db: s.db, streamsDir });
 
-    const { executeMemoryWriteTool } = await import('../src/services/memory/memory-tools-vnext.js');
+    const { executeMemoryWriteTool } = await import('../src/memory/memory-tools-vnext.js');
     await executeMemoryWriteTool(
       { dataDir: s.dataDir, db: s.db, teamId: s.team.id },
       {

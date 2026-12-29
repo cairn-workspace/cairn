@@ -16,7 +16,7 @@
       "stoppedCoordinatorTurns"
     ],
     "apps/server/src/services/coordinator/holding-updates.ts": ["clearSmartPresenceAndHolding"],
-    "apps/server/src/services/memory/memory-files.ts": ["reconcileMemoryFts", "searchMemoryFts"],
+    "apps/server/src/memory/memory-files.ts": ["reconcileMemoryFts", "searchMemoryFts"],
     "apps/server/src/integrations/notifications/push.ts": ["pushToUserSafely"],
     "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
     "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [

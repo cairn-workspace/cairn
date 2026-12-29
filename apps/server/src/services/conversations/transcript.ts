@@ -6,7 +6,7 @@ import {
 import type { Db } from '../../db/client.js';
 import { message } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import type { ConversationStreamHub } from '../system/events.js';
+import type { ConversationStreamHub } from '../../system/events.js';
 
 export function insertMessageRow(
   deps: {

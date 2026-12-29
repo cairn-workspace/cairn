@@ -12,6 +12,12 @@ import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
+import { memoryScopeRoot, readMemoryDocument } from '../../../memory/memory-files.js';
+import {
+  freezeSessionMemoryPrefix,
+  type MemoryPromptEntry,
+  resolveSessionMemoryPrompt,
+} from '../../../memory/memory-prefix-cache.js';
 import {
   COORDINATOR_HELPER_BOUNDARY_NOTE,
   COORDINATOR_PROTOCOL_PROMPT,
@@ -28,12 +34,6 @@ import { formatShadowIncrementalTurns } from '../../conversations/shadow-compact
 import { scanLocalSkills } from '../../integrations/skills.js';
 import { getTeamGlobalInstructions } from '../../integrations/skills-sync.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
-import { memoryScopeRoot, readMemoryDocument } from '../../memory/memory-files.js';
-import {
-  freezeSessionMemoryPrefix,
-  type MemoryPromptEntry,
-  resolveSessionMemoryPrompt,
-} from '../../memory/memory-prefix-cache.js';
 import { buildOarAppendSystemPrompt } from '../../oar/oar-control-plane-hooks.js';
 import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,

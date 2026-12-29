@@ -28,9 +28,9 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { executeAction } from '../../runtime/actions/action-registry.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
-import { localeOfTeam } from '../system/user-locale.js';
 import type { BrokerUrlSafetyOptions, DnsLookupFn } from './connector-url-safety.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,

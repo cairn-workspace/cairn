@@ -10,9 +10,9 @@ import {
   readMemoryDocument,
   redactMemorySecrets,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
-import { searchMemoryFts } from '../src/services/memory/memory-index.js';
-import { executeMemoryWriteTool } from '../src/services/memory/memory-tools-vnext.js';
+} from '../src/memory/memory-files.js';
+import { searchMemoryFts } from '../src/memory/memory-index.js';
+import { executeMemoryWriteTool } from '../src/memory/memory-tools-vnext.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

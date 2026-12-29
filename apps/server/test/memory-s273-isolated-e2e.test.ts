@@ -1,15 +1,15 @@
 import { type HarnessRuntime, OAR_HARNESS_CATALOG } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session } from '../src/db/schema.js';
-import { maybeRunAutoDreamForTeamAsync } from '../src/services/memory/memory-autodream.js';
+import { maybeRunAutoDreamForTeamAsync } from '../src/memory/memory-autodream.js';
 import {
   AUTODREAM_MAX_INDEX_BYTES,
   AUTODREAM_MAX_INDEX_LINES,
   AUTODREAM_MIN_INTERVAL_MS,
-} from '../src/services/memory/memory-autodream-state.js';
-import { memoryVersions, readMemoryDocument } from '../src/services/memory/memory-files.js';
-import { searchMemoryFts } from '../src/services/memory/memory-index.js';
-import { executeMemoryWriteTool } from '../src/services/memory/memory-tools-vnext.js';
+} from '../src/memory/memory-autodream-state.js';
+import { memoryVersions, readMemoryDocument } from '../src/memory/memory-files.js';
+import { searchMemoryFts } from '../src/memory/memory-index.js';
+import { executeMemoryWriteTool } from '../src/memory/memory-tools-vnext.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

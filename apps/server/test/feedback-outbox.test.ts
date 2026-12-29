@@ -181,10 +181,7 @@ async function loadOutboxTick(): Promise<
     now?: number;
   }) => Promise<Record<string, number>>
 > {
-  const mod = (await import('../src/services/system/feedback.js')) as unknown as Record<
-    string,
-    unknown
-  >;
+  const mod = (await import('../src/system/feedback.js')) as unknown as Record<string, unknown>;
   const tick = mod.runFeedbackOutboxTick;
   expect(typeof tick, 'runFeedbackOutboxTick must be exported').toBe('function');
   return tick as Awaited<ReturnType<typeof loadOutboxTick>>;
@@ -306,7 +303,7 @@ describe('server feedback outbox pipeline', () => {
       if (!db1Closed) (db1 as unknown as { $client: { close(): void } }).$client.close();
     });
 
-    const { submitFeedbackReport } = await import('../src/services/system/feedback.js');
+    const { submitFeedbackReport } = await import('../src/system/feedback.js');
     const first = await submitFeedbackReport({
       db: db1,
       teamId: 'team-persist-1',

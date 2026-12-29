@@ -17,6 +17,7 @@ import {
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
@@ -36,7 +37,6 @@ import {
   reopenTodoForFollowup,
 } from '../oar/oar-worker-dispatch.js';
 import type { TestMergeHub } from '../oar/oar-worker-dispatch-deps.js';
-import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { requestWorkspaceTestMerge } from '../tasks/workspace-test-merge.js';

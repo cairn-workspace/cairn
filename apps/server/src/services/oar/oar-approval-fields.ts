@@ -2,7 +2,7 @@ import { type ApprovalOption, approvalOptions, redactSecrets } from '@cairn/shar
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { todo } from '../../db/schema.js';
-import { localeOfTeam } from '../system/user-locale.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 
 export function buildForwardApprovalCardFields(
   db: Db,

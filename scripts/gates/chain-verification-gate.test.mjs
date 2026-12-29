@@ -52,7 +52,7 @@ test('all 8 chains match expected positive paths and ignore unrelated or test-on
     ['apps/server/src/prompts/chief.ts', 'core-agent-chain'],
     ['packages/shared/src/prompts/system.ts', 'core-agent-chain'],
     ['apps/server/src/services/coordinator/supervisor.ts', 'core-agent-chain'],
-    ['apps/server/src/services/memory/retrieval.ts', 'core-agent-chain'],
+    ['apps/server/src/memory/retrieval.ts', 'core-agent-chain'],
     ['apps/server/src/services/oar/worker-dispatch.ts', 'core-agent-chain'],
     ['packages/shared/src/coordination/protocol.ts', 'core-agent-chain'],
     ['packages/oar-runtime/src/mcp-bridge.ts', 'core-agent-chain'],
@@ -96,7 +96,7 @@ test('Chain 1 negative controls: missing block, repeats < 3, bad model, no uplif
 
   for (const repeats of [1, 2]) {
     const lowRep = evaluateChainVerification({
-      changedFiles: ['apps/server/src/services/memory/store.ts', 'eval/cases/m.json'],
+      changedFiles: ['apps/server/src/memory/store.ts', 'eval/cases/m.json'],
       prBody: validBlock({
         before: { head: 'origin/main', repeats, pass: 0, total: repeats, incomplete: 0 },
         after: { head: 'HEAD', repeats, pass: repeats, total: repeats, incomplete: 0 },

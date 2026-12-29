@@ -5,24 +5,21 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { session, team } from '../src/db/schema.js';
 import {
-  buildAutoDreamConsolidationPrompt,
-  createCoordinatorAutoDreamResolver,
-  parseAutoDreamRunnerResponse,
-} from '../src/services/coordinator/autodream-model-runner.js';
-import {
   createAutoDreamBackgroundTick,
   listAutoDreamSnapshots,
   maybeRunAutoDreamForTeamAsync,
   undoAutoDreamSnapshot,
-} from '../src/services/memory/memory-autodream.js';
+} from '../src/memory/memory-autodream.js';
 import {
   AUTODREAM_MIN_INTERVAL_MS,
   AUTODREAM_MIN_NEW_SESSIONS,
-} from '../src/services/memory/memory-autodream-state.js';
+} from '../src/memory/memory-autodream-state.js';
+import { readMemoryDocument, writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
 import {
-  readMemoryDocument,
-  writeMemoryDocumentAtomic,
-} from '../src/services/memory/memory-files.js';
+  buildAutoDreamConsolidationPrompt,
+  createCoordinatorAutoDreamResolver,
+  parseAutoDreamRunnerResponse,
+} from '../src/services/coordinator/autodream-model-runner.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

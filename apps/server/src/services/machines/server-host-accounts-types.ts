@@ -12,7 +12,7 @@ import {
   type ProviderModel,
 } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
-import type { TeamStreamHub } from '../system/events.js';
+import type { TeamStreamHub } from '../../system/events.js';
 
 export const SERVER_HOST_MACHINE_ID = 'server' as const;
 export const SERVER_HOST_VENDORS = ['codex', 'xai', 'copilot'] as const;

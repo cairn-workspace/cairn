@@ -10,7 +10,7 @@ import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import type { TeamStreamHub } from '../system/events.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { isServerHostMachineId, type ServerAccountsManager } from './server-host-accounts.js';
 

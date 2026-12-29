@@ -8,7 +8,7 @@ import {
   reconcileMemoryFts,
   searchMemoryFts,
   writeMemoryDocumentAtomic,
-} from '../../../apps/server/src/services/memory/memory-files.js';
+} from '../../../apps/server/src/memory/memory-files.js';
 import { type EvalAcpRuntime, runEvalAcpScratchPrompt } from '../../harness/acp-coordinator.js';
 import { isClaudeModelSpec, isDoubaoModelSpec, runClaudePrompt } from '../../harness/cli-model.js';
 import { loadMemoryCases } from './datasets/index.js';

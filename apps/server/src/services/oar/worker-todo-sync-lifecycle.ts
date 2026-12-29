@@ -18,6 +18,12 @@ import { session, todo } from '../../db/schema.js';
 import { findMatchingGithubPrUrl } from '../../lib/github-pr-url.js';
 import { nowMs } from '../../lib/ids.js';
 import {
+  type ReconcileStaleMemoryHintsResult,
+  reconcileWorkerStaleMemoryHints,
+} from '../../memory/memory-conflict.js';
+import { appendWorkerCloseJournal } from '../../memory/memory-journal.js';
+import type { TeamStreamHub } from '../../system/events.js';
+import {
   closeTaskCardsForSession,
   hasPendingParkedOarQuestion,
   openWorkerCard,
@@ -28,11 +34,6 @@ import {
   wakeWatchingThreadsForWorkerCompletion,
 } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import {
-  type ReconcileStaleMemoryHintsResult,
-  reconcileWorkerStaleMemoryHints,
-} from '../memory/memory-conflict.js';
-import { appendWorkerCloseJournal } from '../memory/memory-journal.js';
 import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
 import {
   clearMainCatchUp,
@@ -41,7 +42,6 @@ import {
   markMainCaughtUp,
 } from '../projects/main-catch-up.js';
 import { readWaitingQuotaWaits } from '../providers/quota-classifier.js';
-import type { TeamStreamHub } from '../system/events.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';

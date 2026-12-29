@@ -47,6 +47,8 @@ import { retireTodoPushState } from '../../integrations/notifications/push.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { t } from '../../lib/ui.js';
+import { TeamStreamHub } from '../../system/events.js';
+import { reconcileOwners } from '../../system/owner.js';
 import { insertGateAnnouncement } from '../conversations/transcript.js';
 import {
   closeMergeCardsForSession,
@@ -73,8 +75,6 @@ import {
   TERMINAL_QUOTA_PHASES,
 } from '../providers/quota-classifier.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
-import { TeamStreamHub } from '../system/events.js';
-import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';

@@ -1,8 +1,8 @@
 import { feedbackSubmitBodySchema } from '@cairn/shared';
 import { Hono } from 'hono';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
-import { getFeedbackStatus, submitFeedbackReport } from '../services/system/feedback.js';
 import type { AppContext } from '../system/context.js';
+import { getFeedbackStatus, submitFeedbackReport } from '../system/feedback.js';
 import { zodJson } from './helpers.js';
 
 const FEEDBACK_WINDOW_MS = 60_000;

@@ -1,13 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { buildCoordinatorSkillResources } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import {
-  archiveSkill,
-  listArchivedSkills,
-  setSkillLocked,
-} from '../src/services/integrations/skill-lifecycle.js';
-import { scanLocalSkills } from '../src/services/integrations/skills.js';
 import {
   distillReflexionCandidate,
   evaluateReflexionReplay,
@@ -17,7 +10,14 @@ import {
   pruneReflexionSkillsWithArchiver,
   REFLEXION_ORIGIN_MARKER,
   runReflexionCycle,
-} from '../src/services/memory/reflexion.js';
+} from '../src/memory/reflexion.js';
+import { buildCoordinatorSkillResources } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import {
+  archiveSkill,
+  listArchivedSkills,
+  setSkillLocked,
+} from '../src/services/integrations/skill-lifecycle.js';
+import { scanLocalSkills } from '../src/services/integrations/skills.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

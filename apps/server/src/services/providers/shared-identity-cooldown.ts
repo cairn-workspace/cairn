@@ -12,7 +12,7 @@ import {
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
-import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
+import type { MachinePresenceFacet, TeamStreamHub } from '../../system/events.js';
 
 export interface SharedCooldownHost {
   readonly db: Db;

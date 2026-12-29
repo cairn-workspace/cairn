@@ -33,9 +33,9 @@ import {
   questionNoticeText,
 } from '../../services/coordinator/coordinator-question-store.js';
 import { canDeliverNotification } from '../../services/projects/project-visibility.js';
-import type { TeamStreamHub } from '../../services/system/events.js';
-import { localeOfUser } from '../../services/system/user-locale.js';
 import { evaluatePresenceRouting } from '../../services/tasks/thread-presence.js';
+import type { TeamStreamHub } from '../../system/events.js';
+import { localeOfUser } from '../../system/user-locale.js';
 import { imHasActiveOrigin, imSendAwayNotice } from '../im/runtime.js';
 import { toNotificationRecord } from './notification-record.js';
 import {

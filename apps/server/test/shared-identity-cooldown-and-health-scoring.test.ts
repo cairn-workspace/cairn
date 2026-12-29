@@ -10,7 +10,7 @@ import {
   normalizeAccountIdentity,
   sharedCooldownKey,
 } from '../src/services/providers/shared-identity-cooldown.js';
-import { TeamStreamHub } from '../src/services/system/events.js';
+import { TeamStreamHub } from '../src/system/events.js';
 
 const NOW = Date.now() - 20 * 60_000;
 const HOUR = 60 * 60 * 1000;
