@@ -223,9 +223,9 @@ describe('ownership is derived in one place (#3512)', () => {
       return statSync(path).isDirectory() ? files(path) : path.endsWith('.ts') ? [path] : [];
     });
   const OWNERSHIP_DERIVATIONS: { pattern: RegExp; home: string }[] = [
-    { pattern: /\bfailureAwaitsAutomaticRetry\(/, home: 'services/system/owner.ts' },
-    { pattern: /\benqueueOwnershipWake\(/, home: 'services/system/owner.ts' },
-    { pattern: /\bnotifyOwnership\(/, home: 'services/system/owner.ts' },
+    { pattern: /\bfailureAwaitsAutomaticRetry\(/, home: 'system/owner.ts' },
+    { pattern: /\benqueueOwnershipWake\(/, home: 'system/owner.ts' },
+    { pattern: /\bnotifyOwnership\(/, home: 'system/owner.ts' },
   ];
 
   test('no server file outside owner.ts derives ownership or sends ownership wakes', () => {

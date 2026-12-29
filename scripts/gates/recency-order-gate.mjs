@@ -10,7 +10,7 @@ export const DEFAULT_REPO_ROOT = resolve(HERE, '..', '..');
 const SCAN_ROOTS = [
   'apps/nsh/src',
   'apps/server/src/services/tasks',
-  'apps/server/src/services/system',
+  'apps/server/src/system',
   'apps/server/src/services/schedules',
 ];
 
