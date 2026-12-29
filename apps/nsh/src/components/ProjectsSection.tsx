@@ -12,7 +12,8 @@ import {
   settingsQuery,
 } from "../store/app-store";
 import { isPhone } from "../lib/phone";
-import { archivedProjects, deleteProjectPermanently, loadArchivedProjects, restoreProject } from "../store/project-settings";
+import { archivedProjects, deleteProjectPermanentlyResult, loadArchivedProjects, restoreProjectResult } from "../store/project-settings";
+import { InlineError } from "../ui/feedback";
 import { AppSheet } from "../ui/app-sheet";
 import { ClippedText } from "../ui/clipped-text";
 import { Icon, projectIconName } from "../ui/icons";
@@ -69,15 +70,40 @@ export function ProjectsSection() {
   const selected = () => projects().find((p) => p.id === settingsProjectId()) ?? null;
   const pendingDelete = signal<CairnProject | null>(null);
   const deleting = signal(false);
+  const deleteError = signal<string | null>(null);
+  const restoringId = signal<string | null>(null);
+  const restoreError = signal<{ project: CairnProject; message: string } | null>(null);
+  const openDeleteSheet = (project: CairnProject) => {
+    deleteError.set(null);
+    pendingDelete.set(project);
+  };
+  const closeDeleteSheet = () => {
+    if (deleting()) return;
+    deleteError.set(null);
+    pendingDelete.set(null);
+  };
   const confirmPermanentDelete = async () => {
     const target = pendingDelete();
     if (!target || deleting()) return;
     deleting.set(true);
+    deleteError.set(null);
     try {
-      await deleteProjectPermanently(target);
-      pendingDelete.set(null);
+      const res = await deleteProjectPermanentlyResult(target);
+      if (res.ok) pendingDelete.set(null);
+      else deleteError.set(res.error);
     } finally {
       deleting.set(false);
+    }
+  };
+  const handleRestore = async (project: CairnProject) => {
+    if (restoringId() !== null) return;
+    restoringId.set(project.id);
+    restoreError.set(null);
+    try {
+      const res = await restoreProjectResult(project);
+      if (!res.ok) restoreError.set({ project, message: res.error });
+    } finally {
+      restoringId.set(null);
     }
   };
 
@@ -128,6 +154,18 @@ export function ProjectsSection() {
                 </SettingsPressRow>
               )}
             </Each>
+            <If when={restoreError()}>
+              {(err) => (
+                <View class="px-3 pb-2">
+                  <InlineError
+                    testID="project-restore-error"
+                    message={err().message}
+                    onRetry={() => void handleRestore(err().project)}
+                    onDismiss={() => restoreError.set(null)}
+                  />
+                </View>
+              )}
+            </If>
           </SettingsGroup>
         </If>
 
@@ -147,23 +185,25 @@ export function ProjectsSection() {
                       </View>
                     </View>
                     <View class="flex-row items-center justify-end gap-2">
-                      <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} onPress={() => void restoreProject(p())} />
+                      <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} busy={restoringId() === p().id} disabled={restoringId() !== null} onPress={() => void handleRestore(p())} />
                       <MacButton
                         testID={`project-delete-permanent-${p().id}`}
                         label={t("projectsSection.deletePermanently")}
                         labelClass="text-destructive"
-                        onPress={() => pendingDelete.set(p())}
+                        disabled={restoringId() === p().id}
+                        onPress={() => openDeleteSheet(p())}
                       />
                     </View>
                   </View>
                 ) : (
                   <SettingsRow iconBadge={<ProjectTile project={p()} />} label={p().name} description={projectSubtitle(p())}>
-                    <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} onPress={() => void restoreProject(p())} />
+                    <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} busy={restoringId() === p().id} disabled={restoringId() !== null} onPress={() => void handleRestore(p())} />
                     <MacButton
                       testID={`project-delete-permanent-${p().id}`}
                       label={t("projectsSection.deletePermanently")}
                       labelClass="text-destructive"
-                      onPress={() => pendingDelete.set(p())}
+                      disabled={restoringId() === p().id}
+                        onPress={() => openDeleteSheet(p())}
                     />
                   </SettingsRow>
                 )
@@ -204,9 +244,7 @@ export function ProjectsSection() {
         open={pendingDelete() !== null}
         label={t("projectsSection.deletePermanently")}
         width={400}
-        onClose={() => {
-          if (!deleting()) pendingDelete.set(null);
-        }}
+        onClose={closeDeleteSheet}
       >
         <If when={pendingDelete()}>
           {(target) => (
@@ -217,12 +255,21 @@ export function ProjectsSection() {
               <Text class="text-[13px] leading-[18px] text-muted-foreground">
                 {t("projectsSection.deleteConfirmDesc")}
               </Text>
+              <If when={deleteError()}>
+                {(msg) => (
+                  <InlineError
+                    testID="project-delete-error"
+                    message={msg()}
+                    onRetry={() => void confirmPermanentDelete()}
+                  />
+                )}
+              </If>
               <View class="mt-2 flex-row items-center justify-end gap-2">
                 <MacButton
                   testID="project-delete-sheet-cancel"
                   label={t("projectsSection.cancel")}
                   disabled={deleting()}
-                  onPress={() => pendingDelete.set(null)}
+                  onPress={closeDeleteSheet}
                 />
                 <MacButton
                   testID="project-delete-sheet-confirm"
