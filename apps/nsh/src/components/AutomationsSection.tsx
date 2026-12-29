@@ -1,4 +1,4 @@
-import { colorScheme, signal, Text, View } from "nsh";
+import { colorScheme, effect, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../api/types";
@@ -40,6 +40,7 @@ import {
   schedules,
   schedulesError,
   schedulesStatus,
+  settingsAutomationId,
   settingsQuery,
   startCoordinatorDraft,
   syncingTriggers,
@@ -453,6 +454,14 @@ function AutomationSheet() {
 }
 
 export function AutomationsSection() {
+  effect(() => {
+    const targetId = settingsAutomationId();
+    if (!targetId) return;
+    const match = schedules().find((s) => s.id === targetId);
+    if (!match) return;
+    settingsAutomationId.set(null);
+    editAutomation(match);
+  });
   const matches = (text: string) => text.toLowerCase().includes(settingsQuery().trim().toLowerCase());
   const mine = () =>
     sortByTimestampDesc(

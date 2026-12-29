@@ -1,5 +1,8 @@
 import {
   ACTIVE_WORKER_SLOT_STATUSES,
+  automationTriggerName,
+  automationTriggerRule,
+  buildAutomationTriggerMessageContent,
   chiefAutomationThreadId,
   INPUT_ACCEPTING_OAR_WORKER_STATUSES,
   machineOarWorkerInputEventSchema,
@@ -367,6 +370,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
           isRecurring(row.kind) ||
           row.triggerSpec?.prSubscription !== undefined ||
           (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')),
+        triggerKind,
       });
       if (outcome === 'fired') {
         finalizePrSubscriptionAfterFire(deps, row, formattedChief.prBatch);
@@ -545,7 +549,16 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       await sendBuildSteer(
         deps,
         buildId,
-        { content: prompt },
+        {
+          content: prompt,
+          displayContent: buildAutomationTriggerMessageContent({
+            scheduleId: row.id,
+            name: automationTriggerName(row.prompt),
+            rule: automationTriggerRule(row),
+            triggerKind,
+            prompt,
+          }),
+        },
         { afterTurn: true, human: false, schedule: wake },
       );
       if (row.lastWebhookPayload !== null) {

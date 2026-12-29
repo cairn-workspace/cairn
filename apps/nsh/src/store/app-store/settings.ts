@@ -7,7 +7,7 @@ import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMc
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsAutomationId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -21,6 +21,11 @@ export function openMachineSettings(machineId: string) {
 export function openSkillSettings(skillId: string) {
   settingsSkillId.set(skillId);
   openSettings("skills");
+}
+
+export function openAutomationSettings(scheduleId: string) {
+  settingsAutomationId.set(scheduleId);
+  openSettings("automations");
 }
 
 const KNOWN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
