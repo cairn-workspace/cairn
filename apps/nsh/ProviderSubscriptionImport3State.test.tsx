@@ -1,3 +1,4 @@
+import { mkdir } from "fs/promises";
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
@@ -46,6 +47,7 @@ async function capture(
   filename: string,
 ) {
   try {
+    await mkdir("dist/nsh-screenshots", { recursive: true });
     const picture = await target.screenshot(`dist/nsh-screenshots/${SHOT_PREFIX}-${filename}`);
     expect(picture.byteLength).toBeGreaterThan(1024);
   } catch (err) {
