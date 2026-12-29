@@ -37,6 +37,10 @@ describe('the nine-value authority (02 §4.1)', () => {
     expect(canTransitionPhase('failed', 'done')).toBe(true);
   });
 
+  test('landing blocker edge: waiting_merge can return cleanly to needs_input', () => {
+    expect(canTransitionPhase('waiting_merge', 'needs_input')).toBe(true);
+  });
+
   test('the scheduled rerun edge (02 §9.2 trigger -> a fresh rerun in a new build)', () => {
     expect(canTransitionPhase('done', 'queued')).toBe(true);
     expect(canTransitionPhase('confirm', 'queued')).toBe(true);
