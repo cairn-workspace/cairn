@@ -2,6 +2,7 @@ import { ASK_USER_QUESTION_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, session, todo } from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   closeTaskCardsForSession,
   hasPendingTaskCard,
@@ -49,14 +50,23 @@ function createWorld() {
     })
     .run();
   const ownerMessageId = 'owner-msg-7818';
-  const deps = {
+  const deps: CoordinatorMcpDeps = {
     db: s.db,
+    store: oarWorkerDispatchOf(s.ctx).store,
+    machineHub: s.machineHub,
+    secretBox: s.secretBox,
+    convHub: s.convHub,
+    hub: s.hub,
+    user: s.user,
     teamId: s.team.id,
+    sessionId: 'coord-7818',
     threadId,
-    userId: s.user.id,
+    projectId: null,
+    attachmentsDir: s.attachmentsDir,
+    dataDir: s.dataDir,
     turnId: () => 'turn-7818',
     turnOwnerMessageIds: () => [ownerMessageId],
-  } as unknown as CoordinatorMcpDeps;
+  };
   return {
     s,
     deps,
@@ -124,7 +134,7 @@ describe('todo resolution ownership (#7818)', () => {
     const { s } = createWorld();
     const mk = (title: string, mode?: 'plan' | 'execute' | 'lookup') =>
       createAutonomousTodo(
-        { db: s.db, hub: s.hub },
+        { db: s.db, hub: s.hub, user: s.user },
         {
           teamId: s.team.id,
           projectId: null,
@@ -143,7 +153,7 @@ describe('todo resolution ownership (#7818)', () => {
   test('complete_task enforces G1, G2, summary check, and terminal guard with 409', async () => {
     const { s, deps, runtime, threadId } = createWorld();
     const item = createAutonomousTodo(
-      { db: s.db, hub: s.hub },
+      { db: s.db, hub: s.hub, user: s.user },
       {
         teamId: s.team.id,
         projectId: null,
@@ -199,11 +209,10 @@ describe('todo resolution ownership (#7818)', () => {
         role: 'user',
         content: [{ type: 'text', text: 'Plan approved, close it.' }],
         createdAt: now,
-        updatedAt: now,
       })
       .run();
     const plan = createAutonomousTodo(
-      { db: s.db, hub: s.hub },
+      { db: s.db, hub: s.hub, user: s.user },
       {
         teamId: s.team.id,
         projectId: null,
@@ -239,7 +248,7 @@ describe('todo resolution ownership (#7818)', () => {
   test('fail-closed wake-end fallback moves zero-diff todo to confirm on no_action', () => {
     const { s } = createWorld();
     const item = createAutonomousTodo(
-      { db: s.db, hub: s.hub },
+      { db: s.db, hub: s.hub, user: s.user },
       {
         teamId: s.team.id,
         projectId: null,
