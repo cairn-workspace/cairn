@@ -525,9 +525,9 @@ jobs:
         run: |
           pnpm --filter @xiechimon/cairn db:generate
           node scripts/gates/drizzle-drift-gate.mjs
-      - name: Windows update smoke script and wiring tests
+      - name: Release contract and Windows update smoke tests
         if: needs.changes.outputs.docs-only != 'true'
-        run: node --test scripts/release/verify-windows-update-smoke.test.mjs scripts/release/verify-windows-installer-acceptance.test.mjs
+        run: node --test scripts/release/nsh-release-contract.test.mjs scripts/release/verify-windows-update-smoke.test.mjs scripts/release/verify-windows-installer-acceptance.test.mjs
       - name: Fail fast and cancel sibling jobs on merge_group failure
         if: failure() && github.event_name == 'merge_group'
         env:
