@@ -12,7 +12,7 @@ import type { placeStartedTasks } from "../lib/started-tasks";
 import { takeoverCardOf } from "../lib/takeover-card";
 import { projectWorkTrace, type placeCoordinatorWork, type TraceItem, visibleReply, type WorkStep } from "../lib/work-trace";
 import { createSelectionHandlers } from "../lib/transcript-pane";
-import { connectionState, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, openNativeMenu, type outboxForConversation, quotedSnippet, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage } from "../store/app-store";
+import { connectionState, currentConversationId, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, openNativeMenu, type outboxForConversation, quotedSnippet, recentSettledReceipts, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage } from "../store/app-store";
 import { ShimmerText, SkeletonMessages } from "../ui/loading";
 import { NoticeCard } from "../ui/notice-card";
 import { ReplyChips } from "../ui/reply-chips";
@@ -29,7 +29,7 @@ import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { OwnBrowserSetupPanel } from "./OwnBrowserSetupCard";
-import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
+import { QuestionInConversation, SettledQuestionReceiptRow, type QuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { SecretCard } from "./SecretCard";
@@ -332,6 +332,9 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             onPick={props.onPickSuggested}
           />
         </If>
+        <Each of={recentSettledReceipts().filter((r) => r.threadId === currentConversationId())} key={(r) => r.requestId}>
+          {(receipt) => <SettledQuestionReceiptRow receipt={receipt()} />}
+        </Each>
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
         <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>

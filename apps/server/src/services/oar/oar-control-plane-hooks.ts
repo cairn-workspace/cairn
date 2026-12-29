@@ -222,6 +222,14 @@ export function forwardOarQuestion(
   const workerAskedFor = (record.askedFor ?? [record.requestId]).filter(
     (marker) => !isReservedCardMarker(marker),
   );
+  const linkedTodo =
+    input.sessionId === undefined
+      ? undefined
+      : deps.db
+          .select({ id: todo.id })
+          .from(todo)
+          .where(eq(todo.latestBuildId, input.sessionId))
+          .get();
   const attachments = mergeQuestionAttachments(undefined, record.attachments);
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
@@ -229,6 +237,7 @@ export function forwardOarQuestion(
     status: 'pending',
     questions,
     answers: null,
+    ...(linkedTodo !== undefined ? { todoId: linkedTodo.id } : {}),
     ...(record.provenance !== undefined ? { provenance: record.provenance } : {}),
     askedFor: [
       ...workerAskedFor,

@@ -74,6 +74,18 @@ export interface QuestionCard {
   merge?: QuestionMergeMeta;
 }
 
+export interface SettledQuestionReceipt {
+  threadId: string;
+  requestId: string;
+  question: string;
+  answer: string;
+  dismissed: boolean;
+  todoId?: string;
+  taskTitle?: string;
+  statusLabel?: string;
+  settledAt: number;
+}
+
 export interface PendingTaskQuestion {
   card: QuestionCard;
   threadId: string;
@@ -98,8 +110,17 @@ function sessionIdFromAskedFor(askedFor: unknown): string | undefined {
   if (!Array.isArray(askedFor)) return undefined;
   for (let i = askedFor.length - 1; i >= 0; i -= 1) {
     const marker = askedFor[i];
-    if (typeof marker === "string" && marker.startsWith(OAR_QUESTION_SESSION_PREFIX)) {
+    if (typeof marker !== "string") continue;
+    if (marker.startsWith(OAR_QUESTION_SESSION_PREFIX)) {
       const sid = marker.slice(OAR_QUESTION_SESSION_PREFIX.length).trim();
+      if (sid) return sid;
+    }
+    if (marker.startsWith("oar:question:")) {
+      const sid = marker.slice("oar:question:".length).trim();
+      if (sid) return sid;
+    }
+    if (marker.startsWith("oar:approval:")) {
+      const sid = marker.slice("oar:approval:".length).trim();
       if (sid) return sid;
     }
   }
@@ -280,7 +301,9 @@ export function questionCardOf(content: unknown): QuestionCard | null {
       : undefined;
   const sessionId = typeof row.sessionId === "string" && row.sessionId
     ? row.sessionId
-    : merge?.sessionId ?? sessionIdFromAskedFor(row.askedFor);
+    : merge?.sessionId ??
+      (typeof forwarded?.buildId === "string" && forwarded.buildId ? forwarded.buildId : undefined) ??
+      sessionIdFromAskedFor(row.askedFor);
   const cancelKind = typeof row.cancelKind === "string" && CANCEL_KINDS.has(row.cancelKind)
     ? (row.cancelKind as QuestionCancelKind)
     : undefined;
@@ -503,4 +526,26 @@ export function answerFor(prompt: QuestionPrompt, input: { typed: string; checke
 
 export function answerText(answer: QuestionAnswer | undefined): string {
   return answer?.text ?? answer?.choices?.join("、") ?? "";
+}
+
+
+export function questionTaskOf(card: QuestionCard, todos: readonly CairnTodo[]): CairnTodo | null {
+  if (card.todoId) {
+    const direct = todos.find((item) => item.id === card.todoId);
+    if (direct) return direct;
+  }
+  const sid = card.merge?.sessionId ?? card.sessionId;
+  if (!sid) return null;
+  return todos.find((item) => item.latestBuildId === sid || item.oarSessionId === sid) ?? null;
+}
+
+export function choosesMergeOption(card: QuestionCard, settled: SettledQuestion): boolean {
+  if (settled === "dismissed" || !card.merge) return false;
+  return settled.answers[0]?.choices?.includes(card.merge.option) === true;
+}
+
+export function settledAnswersSummary(settled: SettledQuestion, unansweredLabel: string): string {
+  if (settled === "dismissed") return unansweredLabel;
+  const joined = settled.answers.map((item) => answerText(item)).filter(Boolean).join(" · ");
+  return joined || unansweredLabel;
 }

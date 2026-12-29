@@ -19,7 +19,7 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
-import { chief, chiefMessage, chiefThread } from '../../db/schema.js';
+import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { notifyChiefMessage } from '../notifications/notifications.js';
@@ -76,12 +76,21 @@ export function createOrGetQuestion(
     input.merge !== undefined || input.skipSanitize === true
       ? input.questions
       : sanitizeAskUserQuestions(stripUnsafeRecommendations(input.questions));
+  const mergeTodoId =
+    input.merge === undefined
+      ? undefined
+      : deps.db
+          .select({ id: todo.id })
+          .from(todo)
+          .where(eq(todo.latestBuildId, input.merge.sessionId))
+          .get()?.id;
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: input.requestId,
     status: 'pending',
     questions,
     answers: null,
+    ...(mergeTodoId !== undefined ? { todoId: mergeTodoId } : {}),
     ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     askedFor: input.askedFor,
     ...(input.merge !== undefined ? { merge: input.merge } : {}),
