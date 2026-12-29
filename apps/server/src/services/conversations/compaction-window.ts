@@ -1,23 +1,10 @@
 import {
-  COMPACTION_RESERVE_TOKENS,
   type CompactionRole,
   type CompactionRoleThresholdOverrides,
   cacheTtlMsFor,
   compactionThresholdsForRole,
-  MIN_COMPACTION_MARGIN_TOKENS,
-  PRE_TTL_IDLE_COMPACT_LEAD_MS,
-  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
-  PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
   resolveCacheRetentionTier,
 } from '@cairn/shared';
-
-export {
-  COMPACTION_RESERVE_TOKENS,
-  MIN_COMPACTION_MARGIN_TOKENS,
-  PRE_TTL_IDLE_COMPACT_LEAD_MS,
-  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
-  PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
-};
 
 export interface CompactionWindow {
   blockingAt: number;
