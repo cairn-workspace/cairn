@@ -20,6 +20,7 @@ import type { OutsideUsageHour, OutsideUsageRow } from '@cairn/shared';
 import {
   type AppendCollector,
   count,
+  type OutsideUsageScan,
   parsed,
   recentFiles,
   record,
@@ -39,13 +40,7 @@ import {
 import { bytesField, numberField, packedNumbers } from './protobuf-fields.js';
 import { withWalDatabase } from './sqlite-wal.js';
 
-export interface OutsideUsageScan {
-  readonly userHome: string;
-  readonly cairnDirs: readonly string[];
-  readonly since: number;
-  /** Daemon-private SQLite file; omitted (or ':memory:') keeps the parse state in memory. */
-  readonly cachePath?: string;
-}
+export type { OutsideUsageScan } from './outside-usage-files.js';
 
 type Counts = Pick<OutsideUsageRow, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
 type Fail = (error: unknown) => void;
@@ -671,7 +666,14 @@ async function scanAntigravityDir(
       cache.begin();
       try {
         cache.deleteFileRecords(tool, file);
-        withWalDatabase(file, (db) => agyReplies(db, cache, file, tool, provider));
+        withWalDatabase(file, (db) => {
+          const hasMeta = db
+            .prepare(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'trajectory_metadata_blob'",
+            )
+            .get();
+          if (hasMeta) agyReplies(db, cache, file, tool, provider);
+        });
         const after = existsSync(file) ? walDbFingerprint(file) : null;
         if (afterWalStable(before, after) && before.mtimeMs < Date.now() - VOLATILE_MTIME_MS) {
           cache.saveFileState({

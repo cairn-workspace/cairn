@@ -1,7 +1,7 @@
 import { basename, join } from 'node:path';
-import type { OutsideUsageScan } from './outside-usage.js';
 import {
   count,
+  type OutsideUsageScan,
   parsed,
   recentFiles,
   record,

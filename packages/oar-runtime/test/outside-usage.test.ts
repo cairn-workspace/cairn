@@ -943,3 +943,30 @@ test('outside usage reads WorkBuddy project transcripts once per entry id withou
   expect(summed(cb).cacheRead).toBe(22016);
   expect(summed(cb).output).toBe(886);
 });
+
+test('outside usage skips zero-byte and tableless Antigravity DB shells without erroring every pass', async () => {
+  const dir = join(home, '.gemini', 'antigravity-cli', 'conversations');
+  mkdirSync(dir, { recursive: true });
+  const emptyPath = join(dir, 'empty-shell.db');
+  writeFileSync(emptyPath, '');
+  const tablelessPath = join(dir, 'tableless-shell.db');
+  const tdb = new DatabaseSync(tablelessPath);
+  tdb.exec('CREATE TABLE placeholder (id INTEGER)');
+  tdb.close();
+  // Age both files past VOLATILE_MTIME_MS so fingerprints persist for pass 2.
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(emptyPath, old, old);
+  utimesSync(tablelessPath, old, old);
+
+  const errs: string[] = [];
+  const cachePath = join(home, 'agy-empty-shell-cache.db');
+  const opts = {
+    userHome: home,
+    since: AT - 1000,
+    cairnDirs: [],
+    cachePath,
+  };
+  await scanOutsideUsage(opts, (tool) => errs.push(tool));
+  await scanOutsideUsage(opts, (tool) => errs.push(tool));
+  expect(errs).toEqual([]);
+});

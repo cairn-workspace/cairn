@@ -147,3 +147,11 @@ export function parsed(line: string): Record<string, unknown> | null {
 export const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
 export const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+export interface OutsideUsageScan {
+  readonly userHome: string;
+  readonly cairnDirs: readonly string[];
+  readonly since: number;
+  /** Daemon-private SQLite file; omitted (or ':memory:') keeps the parse state in memory. */
+  readonly cachePath?: string;
+}
