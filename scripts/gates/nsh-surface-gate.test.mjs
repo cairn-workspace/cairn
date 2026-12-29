@@ -690,6 +690,20 @@ test('RightTabPill activates synchronously on press down without FILL.idle fade 
   );
 });
 
+test('SegmentButton uses instant hover styling without FILL.idle fade lag', () => {
+  const text = readFileSync(join(APP, 'src/ui/option-row.tsx'), 'utf8');
+  const start = text.indexOf('export function SegmentButton(');
+  assert.ok(start >= 0, 'SegmentButton definition must exist in option-row.tsx');
+  const end = text.indexOf('\nconst SEGMENT_SLIDE', start);
+  const block = text.slice(start, end > start ? end : text.length);
+  assert.equal(
+    /\bFILL\.idle\b/.test(block),
+    false,
+    'SegmentButton must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
+  );
+  assert.match(block, /hover:bg-foreground\/\[0\.055\]/);
+});
+
 test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving skips hidden sheets', () => {
   const sheet = readFileSync(join(APP, 'src/ui/app-sheet.tsx'), 'utf8');
   assert.equal(sheet.includes('closeOnEscape'), false);
