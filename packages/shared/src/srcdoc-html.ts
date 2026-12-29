@@ -1,6 +1,6 @@
 import { PAGE_PREVIEW_CSP } from './brand.js';
-import { buildCommentBridgeScript } from './vendor-open-design/comment-bridge.js';
-import { buildSnapshotBridgeScript } from './vendor-open-design/snapshot-bridge.js';
+import { buildCommentBridgeScript } from './ui-tokens/vendor-open-design/comment-bridge.js';
+import { buildSnapshotBridgeScript } from './ui-tokens/vendor-open-design/snapshot-bridge.js';
 
 const BODY_CLOSE = /<\/body\s*>/gi;
 
