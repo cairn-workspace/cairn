@@ -1,4 +1,5 @@
 import { UI_SHARED } from '../i18n/ui/shared.js';
+import type { OarSessionStatus, TaskShipState } from './stream.js';
 
 export const PHASE_VALUES = [
   'todo',
@@ -208,24 +209,152 @@ export const canOrchestrate = (phase: Phase): boolean =>
 
 export type BoardColumn = 'todo' | 'running' | 'needs_attention' | 'done';
 
-export function boardColumnFor(phase: Phase): BoardColumn | null {
+export const EXECUTION_STATES = [
+  'idle',
+  'queued',
+  'running',
+  'paused',
+  'done',
+  'failed',
+  'stopped',
+] as const;
+
+export type ExecutionState = (typeof EXECUTION_STATES)[number];
+
+export const BLOCKED_BY_REASONS = [
+  'none',
+  'confirm',
+  'input',
+  'merge',
+  'approval',
+  'question',
+  'attention',
+  'rate_limit',
+  'offline',
+] as const;
+
+export type BlockedByReason = (typeof BLOCKED_BY_REASONS)[number];
+
+export interface OrthogonalTaskState {
+  readonly execution: ExecutionState;
+  readonly blockedBy: BlockedByReason;
+  readonly archived: boolean;
+}
+
+export function orthogonalStateFromPhase(phase: Phase): OrthogonalTaskState {
   switch (phase) {
     case 'todo':
-      return 'todo';
+      return { execution: 'idle', blockedBy: 'none', archived: false };
     case 'queued':
+      return { execution: 'queued', blockedBy: 'none', archived: false };
     case 'planning':
     case 'building':
-      return 'running';
+      return { execution: 'running', blockedBy: 'none', archived: false };
     case 'confirm':
+      return { execution: 'paused', blockedBy: 'confirm', archived: false };
     case 'needs_input':
+      return { execution: 'paused', blockedBy: 'input', archived: false };
     case 'waiting_merge':
-    case 'failed':
-      return 'needs_attention';
+      return { execution: 'paused', blockedBy: 'merge', archived: false };
     case 'done':
+      return { execution: 'done', blockedBy: 'none', archived: false };
+    case 'failed':
+      return { execution: 'failed', blockedBy: 'none', archived: false };
     case 'stopped':
+      return { execution: 'stopped', blockedBy: 'none', archived: false };
     case 'closed':
-      return 'done';
+      return { execution: 'stopped', blockedBy: 'none', archived: true };
   }
+}
+
+export function orthogonalStateFromSessionStatus(status: OarSessionStatus): OrthogonalTaskState {
+  switch (status) {
+    case 'opening':
+    case 'active':
+    case 'stopping':
+      return { execution: 'running', blockedBy: 'none', archived: false };
+    case 'warm_idle':
+      return { execution: 'idle', blockedBy: 'none', archived: false };
+    case 'waiting_approval':
+      return { execution: 'paused', blockedBy: 'approval', archived: false };
+    case 'waiting_question':
+      return { execution: 'paused', blockedBy: 'question', archived: false };
+    case 'needs_attention':
+      return { execution: 'paused', blockedBy: 'attention', archived: false };
+    case 'rate_limited':
+      return { execution: 'paused', blockedBy: 'rate_limit', archived: false };
+    case 'parked_offline':
+      return { execution: 'paused', blockedBy: 'offline', archived: false };
+    case 'completed':
+      return { execution: 'done', blockedBy: 'none', archived: false };
+    case 'failed':
+      return { execution: 'failed', blockedBy: 'none', archived: false };
+    case 'interrupted':
+    case 'disposed':
+      return { execution: 'stopped', blockedBy: 'none', archived: false };
+  }
+}
+
+export function deriveOrthogonalTaskState(input: {
+  readonly phase: Phase;
+  readonly sessionStatus?: OarSessionStatus | null;
+  readonly shipState?: TaskShipState | null;
+}): OrthogonalTaskState {
+  const base = orthogonalStateFromPhase(input.phase);
+  if (
+    base.archived ||
+    base.execution === 'done' ||
+    base.execution === 'failed' ||
+    base.execution === 'stopped'
+  ) {
+    return base;
+  }
+  if (input.phase === 'waiting_merge' && input.shipState === 'shipping') {
+    return { execution: 'running', blockedBy: 'none', archived: false };
+  }
+  if (base.execution === 'paused') {
+    return base;
+  }
+  if (input.sessionStatus != null) {
+    const sess = orthogonalStateFromSessionStatus(input.sessionStatus);
+    if (sess.execution === 'paused') {
+      return sess;
+    }
+  }
+  return base;
+}
+
+export function boardColumnFromOrthogonal(state: OrthogonalTaskState): BoardColumn {
+  if (state.archived || state.execution === 'done' || state.execution === 'stopped') {
+    return 'done';
+  }
+  if (state.execution === 'idle') {
+    return 'todo';
+  }
+  if (state.execution === 'queued' || state.execution === 'running') {
+    return 'running';
+  }
+  return 'needs_attention';
+}
+
+export function contractSectionFromOrthogonal(state: OrthogonalTaskState): TodoContractSection {
+  if (state.archived || state.execution === 'done' || state.execution === 'stopped') {
+    return 'resolved';
+  }
+  if (state.execution === 'failed') {
+    return 'failed';
+  }
+  if (state.execution === 'paused') {
+    return 'needs_input';
+  }
+  if (state.execution === 'idle') {
+    return 'up_next';
+  }
+  return 'working';
+}
+
+export function boardColumnFor(phase: Phase): BoardColumn | null {
+  return boardColumnFromOrthogonal(orthogonalStateFromPhase(phase));
 }
 
 export const BOARD_DROP_PHASES: readonly Phase[] = ['todo', 'building', 'done'];

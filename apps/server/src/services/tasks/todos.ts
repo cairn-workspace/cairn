@@ -77,12 +77,21 @@ import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from '.
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';
 import {
   deleteTodosByIds,
+  type TransitionTodoPhaseParams,
+  transitionTodoPhase,
   type WriteTodoPhaseParams,
   type WriteTodoPhaseTarget,
   writeTodoPhase,
 } from './todo-writers.js';
 
-export { deleteTodosByIds, type WriteTodoPhaseParams, type WriteTodoPhaseTarget, writeTodoPhase };
+export {
+  deleteTodosByIds,
+  type TransitionTodoPhaseParams,
+  transitionTodoPhase,
+  type WriteTodoPhaseParams,
+  type WriteTodoPhaseTarget,
+  writeTodoPhase,
+};
 
 import {
   abandonsQuestions,
@@ -668,11 +677,13 @@ export function setTodoPhase(
       });
       closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
     }
-    writeTodoPhase(txDeps.db, {
-      target: { todoId: id },
-      phase: to,
+    transitionTodoPhase(txDeps.db, {
+      todoId: id,
+      from: row.phase,
+      to,
+      ...(options.cause !== undefined ? { cause: options.cause } : {}),
+      expectedVersion: row.v,
       phaseAt: at,
-      nextVersion: row.v + 1,
       extra: { ...extra, ...archiveWithPhase(row, to, at) },
     });
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
@@ -782,6 +793,7 @@ export function fallbackUnresolvedWakeTodosToConfirm(input: {
       target: { todoId: row.id },
       phase: 'confirm',
       phaseAt: at,
+      expectedVersion: row.v,
       nextVersion: row.v + 1,
     });
     moved.push(row.id);
