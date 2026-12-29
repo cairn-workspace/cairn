@@ -66,6 +66,7 @@ interface RateWindowState {
 interface StoredReceipt {
   issueNumber: number;
   issueUrl: string;
+  aggregate?: string;
 }
 
 export class FeedbackState {
@@ -154,6 +155,7 @@ export class FeedbackState {
           issueNumber: existing.issueNumber,
           issueUrl: existing.issueUrl,
           deduplicated: true,
+          ...(existing.aggregate ? { aggregate: existing.aggregate } : {}),
         });
       }
       const fpId = this.env.FEEDBACK_STATE.idFromName(`fp:${report.fingerprint}`);
@@ -173,6 +175,7 @@ export class FeedbackState {
       const outcome = (await aggRes.json()) as {
         issueNumber: number;
         issueUrl: string;
+        aggregate?: string;
       };
       if (
         typeof outcome.issueNumber !== 'number' ||
@@ -185,12 +188,14 @@ export class FeedbackState {
         await this.state.storage.put('receipt', {
           issueNumber: outcome.issueNumber,
           issueUrl: outcome.issueUrl,
+          ...(outcome.aggregate === 'ignored-closed' ? { aggregate: 'ignored-closed' } : {}),
         });
       } catch {
         // Level 2 already recorded `seen:<reportId>`, so retrying with the same
         // reportId converges to the same issue without double-counting.
         return Response.json({ error: 'Receipt persistence failed; retry safely' }, { status: 503 });
       }
+      const ignoredClosed = outcome.aggregate === 'ignored-closed';
       return Response.json(
         {
           ok: true,
@@ -198,8 +203,9 @@ export class FeedbackState {
           issueNumber: outcome.issueNumber,
           issueUrl: outcome.issueUrl,
           deduplicated: false,
+          ...(ignoredClosed ? { aggregate: 'ignored-closed' } : {}),
         },
-        { status: 201 },
+        { status: ignoredClosed ? 200 : 201 },
       );
     });
   }
@@ -227,6 +233,7 @@ export class FeedbackState {
           issueNumber: seen.issueNumber,
           issueUrl: seen.issueUrl,
           duplicate: true,
+          ...(seen.aggregate ? { aggregate: seen.aggregate } : {}),
         });
       }
 
@@ -307,6 +314,20 @@ export class FeedbackState {
         }
 
         if (live.state === 'closed') {
+          if (live.state_reason === 'not_planned' || live.state_reason === 'duplicate') {
+            await this.state.storage.put({
+              [seenKey]: { issueNumber: agg.issueNumber, issueUrl: agg.issueUrl, aggregate: 'ignored-closed' },
+            });
+            return Response.json(
+              {
+                ok: true,
+                issueNumber: agg.issueNumber,
+                issueUrl: agg.issueUrl,
+                aggregate: 'ignored-closed',
+              },
+              { status: 200 },
+            );
+          }
           const now = this.now();
           const next: AggregateSummary = {
             ...agg,
