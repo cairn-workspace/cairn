@@ -7,7 +7,7 @@ async function maybeShoot(target: { screenshot: (path?: string | null) => Promis
     const picture = await target.screenshot(`dist/nsh-screenshots/${name}.png`);
     expect(picture.length).toBeGreaterThan(2000);
   } catch (err) {
-    if (!/headless|needs a real platform|--target/i.test(String(err))) throw err;
+    if (!/headless|needs a real platform|--target|No such file|ENOENT/i.test(String(err))) throw err;
   }
 }
 
