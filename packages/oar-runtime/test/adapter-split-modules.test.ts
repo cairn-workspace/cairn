@@ -9,7 +9,7 @@ import { attachSessionStreamObserver } from '../src/engine/adapter-stream-observ
 
 describe('adapter split modules', () => {
   it('keeps adapter.ts under 1000 lines and preserves core exports', () => {
-    const src = readFileSync(resolve(import.meta.dirname, '../src/adapter.ts'), 'utf8');
+    const src = readFileSync(resolve(import.meta.dirname, '../src/engine/adapter.ts'), 'utf8');
     expect(src.split('\n').length).toBeLessThan(1000);
     expect(typeof adapter.runOarWorkerSession).toBe('function');
     expect(typeof adapter.runOarSession).toBe('function');
