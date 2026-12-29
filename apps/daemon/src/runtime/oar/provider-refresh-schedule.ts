@@ -243,6 +243,31 @@ export function decidePublication(
   return 'publish';
 }
 
+export function mergeRuntimeEntryPreservingModels(
+  previous: OarRuntimeInventoryEntry | undefined,
+  next: OarRuntimeInventoryEntry,
+): OarRuntimeInventoryEntry {
+  if (
+    previous === undefined ||
+    next.installState !== 'available' ||
+    next.authState === 'logged_out' ||
+    next.models !== undefined ||
+    previous.installState !== 'available' ||
+    previous.models === undefined ||
+    previous.models.length === 0
+  ) {
+    return next;
+  }
+  if (
+    previous.accountLabel !== undefined &&
+    next.accountLabel !== undefined &&
+    previous.accountLabel !== next.accountLabel
+  ) {
+    return next;
+  }
+  return { ...next, models: previous.models };
+}
+
 export interface ProviderDiscoveryState {
   getRuntimes(): OarRuntimeInventoryEntry[] | undefined;
   wasHydratedFromCache(): boolean;
@@ -325,8 +350,9 @@ export function createProviderDiscoveryState(
       if (decidePublication(previous, entry) === 'keep_previous' && previous !== undefined) {
         merged.push(previous);
       } else {
-        merged.push(entry);
-        persistEntry(entry);
+        const nextEntry = mergeRuntimeEntryPreservingModels(previous, entry);
+        merged.push(nextEntry);
+        persistEntry(nextEntry);
       }
     }
     runtimes = merged;
@@ -342,11 +368,12 @@ export function createProviderDiscoveryState(
     const idx = current.findIndex((item) => item.runtime === entry.runtime);
     const previous = idx >= 0 ? current[idx] : undefined;
     if (decidePublication(previous, entry) === 'keep_previous') return;
-    if (idx >= 0) current[idx] = entry;
-    else current.push(entry);
+    const nextEntry = mergeRuntimeEntryPreservingModels(previous, entry);
+    if (idx >= 0) current[idx] = nextEntry;
+    else current.push(nextEntry);
     current.sort((a, b) => (a.runtime < b.runtime ? -1 : a.runtime > b.runtime ? 1 : 0));
     runtimes = current;
-    persistEntry(entry);
+    persistEntry(nextEntry);
     if (schedule !== undefined) {
       schedule.setProviders(runtimes);
       schedule.start();

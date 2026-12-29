@@ -10,7 +10,7 @@ import {
   acpConfigSchema,
   DOUBAO_ACP_AGENT_ID,
 } from '@cairn/shared';
-import { resolveDoubaoBinary } from '../harnesses/doubao-binary.js';
+import { resolveDoubaoBinary } from '../doubao-binary.js';
 import { resolveAcpSpawnCommand } from './platform.js';
 
 export { type AcpAgentConfig, type AcpConfig, acpAgentConfigSchema, acpConfigSchema };

@@ -15,7 +15,11 @@ import type {
 } from '@cairn/shared';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarSession,
+} from '../src/engine/adapter.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, test } from 'vitest';
-import { type HostToolDefinition, startHostToolsBridge } from '../src/mcp.js';
-import { runStdioMcpBridge } from '../src/mcp-bridge.js';
-import { MCP_EXECUTE_JS_NAME } from '../src/mcp-codemode.js';
-import { McpResultGate, QUERY_RESULT_TOOL_NAME } from '../src/mcp-result-gate.js';
+import { oarWorkerSessionOptions } from '../src/engine/session-options.js';
+import { type HostToolDefinition, startHostToolsBridge } from '../src/mcp/mcp.js';
+import { runStdioMcpBridge } from '../src/mcp/mcp-bridge.js';
+import { MCP_EXECUTE_JS_NAME } from '../src/mcp/mcp-codemode.js';
+import { McpResultGate, QUERY_RESULT_TOOL_NAME } from '../src/mcp/mcp-result-gate.js';
 import {
   buildEconomyToolsList,
   MCP_CALL_TOOL_DESCRIPTOR,
@@ -15,8 +16,7 @@ import {
   MCP_SEARCH_TOOLS_NAME,
   searchToolsBm25f,
   tokenizeText,
-} from '../src/mcp-tool-economy.js';
-import { oarWorkerSessionOptions } from '../src/session-options.js';
+} from '../src/mcp/mcp-tool-economy.js';
 
 interface JsonRpcMessage {
   jsonrpc: '2.0';

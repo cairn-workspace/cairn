@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isSessionMissingRpcError } from '../src/acp/wire-helpers.js';
-import { startHttpHostToolsBridge } from '../src/mcp.js';
-import { classifyOarFailureClass } from '../src/stream-mapper.js';
+import { classifyOarFailureClass } from '../src/engine/stream-mapper.js';
+import { isSessionMissingRpcError } from '../src/harnesses/acp/wire-helpers.js';
+import { startHttpHostToolsBridge } from '../src/mcp/mcp.js';
 
 describe('ACP history-only failure classification and MCP tool-call budget', () => {
   it('classifies history-only / stop_unconfirmed errors as runtime_exited instead of unknown', () => {

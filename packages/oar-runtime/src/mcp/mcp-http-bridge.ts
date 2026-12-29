@@ -2,6 +2,7 @@ import type { McpServer } from '@botiverse/oar';
 import { type HostTool, type HostToolResult, serveMcpTools } from '@botiverse/oar/mcp';
 import type { HarnessMcpLoadingTier } from '@cairn/shared';
 import { ProtocolError } from '@modelcontextprotocol/server';
+import { CAIRN_BUILTIN_SKILL_RESOURCES } from '../prompt/skills/index.js';
 import {
   type CodeModeOptions,
   executeCodeModeScript,
@@ -27,7 +28,6 @@ import {
   searchToolsBm25f,
   type ToolEconomyOptions,
 } from './mcp-tool-economy.js';
-import { CAIRN_BUILTIN_SKILL_RESOURCES } from './skills/index.js';
 
 export interface HttpHostToolsBridge {
   readonly server: McpServer;

@@ -8,17 +8,7 @@ import {
   type MachineOarWorkerEvent,
   type StreamRecordInput,
 } from '@cairn/shared';
-import {
-  type OarRuntimeClient,
-  type OarRuntimeSession,
-  type OarWorkerControl,
-  type OarWorkerInputQueue,
-  type OarWorkerInputSource,
-  runtimeInputIdForClientMessage,
-  VERIFIER_DISALLOWED_TOOLS,
-} from './adapter-control.js';
-import { cutIn } from './engine/cut-in.js';
-import { resolveOarHarnessRuntime } from './harnesses/harness-registry.js';
+import { resolveOarHarnessRuntime } from '../harnesses/harness-registry.js';
 import {
   type AvailableInstallation,
   type InputImage,
@@ -38,7 +28,19 @@ import {
   type SideQuestionResult,
   type StallInfo,
   UnsupportedOptionError,
-} from './harnesses/runtimes.js';
+} from '../harnesses/runtimes.js';
+import type { CredentialFreeMcpServerSpec, HostToolDefinition } from '../mcp/mcp.js';
+import type { StdioMcpServerSpec } from '../mcp/stdio-mcp-proxy.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  type OarWorkerControl,
+  type OarWorkerInputQueue,
+  type OarWorkerInputSource,
+  runtimeInputIdForClientMessage,
+  VERIFIER_DISALLOWED_TOOLS,
+} from './adapter-control.js';
+import { cutIn } from './cut-in.js';
 import type {
   OarBufferedRecord,
   OarUnackedSpool,
@@ -47,14 +49,12 @@ import type {
   WorkerLifecycleTransition,
   WorkerPersistedState,
 } from './lifecycle.js';
-import type { CredentialFreeMcpServerSpec, HostToolDefinition } from './mcp.js';
 import {
   isTerminalOarAppendError,
   type OarAppendRecords,
   type OarPumpSleep,
   type OarStreamRecordPump,
 } from './record-pump.js';
-import type { StdioMcpServerSpec } from './stdio-mcp-proxy.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
 export type OarWorkerRunInput = Omit<MachineOarWorkerEvent, 'type' | 'runtime'> & {
   readonly runtime?: HarnessRuntime;

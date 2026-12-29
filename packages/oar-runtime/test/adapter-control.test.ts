@@ -5,7 +5,7 @@ import {
   runtimeInputIdForClientMessage,
   VERIFIER_DISALLOWED_TOOLS,
   VERIFIER_READONLY_TOOLS,
-} from '../src/adapter-control.js';
+} from '../src/engine/adapter-control.js';
 
 describe('adapter-control', () => {
   it('exposes verifier readonly tools and deterministic client message input ids', () => {

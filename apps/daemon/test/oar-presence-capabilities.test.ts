@@ -806,4 +806,67 @@ describe('OAR presence capabilities collector', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('preserves previous antigravity and devin models on listModels refresh timeout and clears on logout or empty list', async () => {
+    let agyMode: 'ok' | 'hang' | 'logged_out' = 'ok';
+    let devinMode: 'ok' | 'hang' | 'empty' = 'ok';
+
+    const collector = createOarPresenceCapabilitiesCollector({
+      probeTimeoutMs: 50,
+      antigravity: makeRuntime({
+        installation: async () => ({
+          kind: 'available',
+          via: 'executable',
+          command: '/usr/bin/agy',
+          version: '1.0.0',
+        }),
+        authStatus: async () =>
+          agyMode === 'logged_out'
+            ? { kind: 'logged_out', source: 'cli' }
+            : { kind: 'logged_in', source: 'cli', account: { email: 'alice@example.com' } },
+        listModels: async () => {
+          if (agyMode === 'hang' || agyMode === 'logged_out')
+            return await new Promise<never>(() => {});
+          return {
+            kind: 'ok',
+            models: [{ id: 'gemini-3-pro', displayName: 'Gemini 3 Pro' }],
+          };
+        },
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({
+        installation: async () => ({
+          kind: 'available',
+          via: 'executable',
+          command: '/usr/bin/devin',
+          version: '2.0.0',
+        }),
+        listModels: async () => {
+          if (devinMode === 'hang') return await new Promise<never>(() => {});
+          if (devinMode === 'empty') return { kind: 'ok', models: [] };
+          return {
+            kind: 'ok',
+            models: [{ id: 'devin-default', displayName: 'Devin Default' }],
+          };
+        },
+      }),
+    });
+
+    const first = await collector();
+    expect(first.antigravity?.models?.map((m) => m.id)).toEqual(['gemini-3-pro']);
+    expect(first.devin?.models?.map((m) => m.id)).toEqual(['devin-default']);
+
+    agyMode = 'hang';
+    devinMode = 'hang';
+    const afterTimeout = await collector.refresh();
+    expect(afterTimeout.antigravity?.models?.map((m) => m.id)).toEqual(['gemini-3-pro']);
+    expect(afterTimeout.devin?.models?.map((m) => m.id)).toEqual(['devin-default']);
+
+    agyMode = 'logged_out';
+    devinMode = 'empty';
+    const afterCleared = await collector.refresh();
+    expect(afterCleared.antigravity?.authenticated).toBe(false);
+    expect(afterCleared.antigravity?.models).toBeUndefined();
+    expect(afterCleared.devin?.models).toEqual([]);
+  });
 });

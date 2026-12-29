@@ -12,11 +12,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { probeAcpAgent } from '../src/acp/adapter.js';
+import { probeAcpAgent } from '../src/harnesses/acp/adapter.js';
 import {
   cleanupNewEmptyAntigravityBrainDirs,
   snapshotAntigravityBrainDirs,
-} from '../src/acp/antigravity-brain-cleanup.js';
+} from '../src/harnesses/acp/antigravity-brain-cleanup.js';
 import { resolveOarHarnessRuntime } from '../src/harnesses/harness-registry.js';
 
 const tempDirs: string[] = [];

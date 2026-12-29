@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { OarStreamRecordPump } from '../src/engine/record-pump.js';
 import { GuiTuiHandoffCoordinator } from '../src/engine/tui-handoff.js';
-import { OarStreamRecordPump } from '../src/record-pump.js';
 
 describe('GuiTuiHandoffCoordinator concurrency guards (#5829)', () => {
   test('rejects activateTui while beginHandoffToTui is still draining/confirming and preserves rollback integrity', async () => {

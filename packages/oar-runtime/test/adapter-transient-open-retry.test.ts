@@ -16,7 +16,7 @@ import {
   type OarRuntimeClient,
   type OarRuntimeSession,
   runOarSession,
-} from '../src/adapter.js';
+} from '../src/engine/adapter.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

@@ -4,7 +4,7 @@ Invariants for `apps/daemon` (outbound execution plane). Update this file in the
 
 ## Runtime seam and stream durability
 
-- Workers and ACP adapters extend `apps/daemon/src/runtime/oar/` and `packages/oar-runtime/` (ACP under `packages/oar-runtime/src/acp/`), enforced as the single adapter seam by `scripts/gates/oar-boundary-gate.mjs`.
+- Workers and ACP adapters extend `apps/daemon/src/runtime/oar/` and `packages/oar-runtime/` (ACP under `packages/oar-runtime/src/harnesses/acp/`), enforced as the single adapter seam by `scripts/gates/oar-boundary-gate.mjs`.
 - Spawn Node only via `nodeExecPath()` (`@cairn/shared/node-exec-path`), enforced by `packages/shared/test/no-raw-exec-path.test.ts`.
 - The unacked-record spool (`apps/daemon/src/runtime/oar/lifecycle-store.ts`) is append-only; `takeOarSeq` is the sole allocator of epoch-local `oarSeq`s; acks use `ackThroughOarSeq`; restart replays the dispatched epoch's spool even before the first ack. The runner lock records pid + start token and the supervisor waits for a live holder to exit.
 

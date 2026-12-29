@@ -14,7 +14,11 @@ import type {
 } from '@cairn/shared';
 import { SYSTEM_QUOTA_CONTINUE_PROMPT } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarSession,
+} from '../src/engine/adapter.js';
 import { SessionNotFoundError } from '../src/harnesses/runtimes.js';
 
 const INSTALLATION: AvailableInstallation = {

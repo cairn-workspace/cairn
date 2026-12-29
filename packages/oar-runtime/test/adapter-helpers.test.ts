@@ -3,7 +3,7 @@ import {
   classifyOarSessionError,
   isTransientConnectionError,
   verifierDisallowedToolsForRuntime,
-} from '../src/adapter-helpers.js';
+} from '../src/engine/adapter-helpers.js';
 import { buildInterruptDeliverOptions, mergeDeliveredInputs } from '../src/engine/cut-in.js';
 
 describe('adapter-helpers', () => {

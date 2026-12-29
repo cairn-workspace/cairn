@@ -27,12 +27,12 @@ import {
   type OarSessionTerminal,
   runOarSession,
   runOarWorkerSession,
-} from '../src/adapter.js';
-import { startHostToolsBridge } from '../src/mcp.js';
-import type { OarStreamRecordPart } from '../src/stream-mapper.js';
+} from '../src/engine/adapter.js';
+import type { OarStreamRecordPart } from '../src/engine/stream-mapper.js';
+import { startHostToolsBridge } from '../src/mcp/mcp.js';
 
-vi.mock('../src/mcp.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/mcp.js')>();
+vi.mock('../src/mcp/mcp.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/mcp/mcp.js')>();
   return { ...actual, startHostToolsBridge: vi.fn(actual.startHostToolsBridge) };
 });
 

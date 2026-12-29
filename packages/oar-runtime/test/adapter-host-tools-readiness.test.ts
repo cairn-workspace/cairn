@@ -3,8 +3,8 @@ import {
   ensureHostToolsReadyAfterOpen,
   type HostToolsReadinessProbe,
   HostToolsUnavailableError,
-} from '../src/adapter-host-tools-readiness.js';
-import { classifyOarFailureClass, type OarStreamRecordPart } from '../src/stream-mapper.js';
+} from '../src/engine/adapter-host-tools-readiness.js';
+import { classifyOarFailureClass, type OarStreamRecordPart } from '../src/engine/stream-mapper.js';
 
 describe('ensureHostToolsReadyAfterOpen', () => {
   test('passes through with zero reopens when tools/list completes before open resolves', async () => {

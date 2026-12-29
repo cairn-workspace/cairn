@@ -2,30 +2,7 @@
   "slice": "oar-runtime",
   "issue": 8184,
   "root": "packages/oar-runtime/src",
-  "locked": false,
-  "unplacedRootFiles": [
-    "adapter-cleanup.ts",
-    "adapter-control.ts",
-    "adapter-helpers.ts",
-    "adapter-host-bridge.ts",
-    "adapter-host-tools-readiness.ts",
-    "adapter-lifecycle-open.ts",
-    "adapter-stream-observer.ts",
-    "adapter.ts",
-    "lifecycle.ts",
-    "mcp-bridge.ts",
-    "mcp-codemode.ts",
-    "mcp-host-helpers.ts",
-    "mcp-http-bridge.ts",
-    "mcp-result-gate.ts",
-    "mcp-tool-economy.ts",
-    "mcp.ts",
-    "no-action-tool.ts",
-    "private-fs.ts",
-    "record-pump.ts",
-    "session-options.ts",
-    "stdio-mcp-proxy.ts",
-    "stream-mapper.ts"
-  ],
-  "legacyDirs": ["acp", "skills"]
+  "locked": true,
+  "unplacedRootFiles": [],
+  "legacyDirs": []
 }

@@ -34,6 +34,15 @@ const EVENT_QUOTA_MAX_QUEUED = 16;
 const EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS = 30 * 60_000;
 const USAGE_RESET_SETTLE_MS = 30_000;
 const DOUBAO_HTTP_USAGE_TIMEOUT_MS = 15_000;
+const TIMEOUT_ERROR_RE = /timed? ?out|ETIMEDOUT|TimeoutError|AbortError|aborted/i;
+
+function isTimeoutError(error: unknown): boolean {
+  if (error instanceof Error) {
+    if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+    if (TIMEOUT_ERROR_RE.test(error.message)) return true;
+  }
+  return typeof error === 'string' && TIMEOUT_ERROR_RE.test(error);
+}
 
 function failureCooldownMs(consecutiveFailures: number): number {
   const exponent = Math.max(0, Math.min(10, consecutiveFailures - 1));
@@ -588,10 +597,10 @@ export class EventQuotaRefresher {
         );
         attemptRecord.lastError = 'rate_limited';
         this.deps.log?.(
-          `antigravity /usage probe rate_limited for ${accountId} (strike ${backoff.strikes}); backoff ${Math.round(backoff.delayMs / 1000)}s`,
+          `${vendor} /usage probe rate_limited for ${accountId} (strike ${backoff.strikes}); backoff ${Math.round(backoff.delayMs / 1000)}s`,
         );
       } else {
-        this.markNonRateFailure(key, 'failed');
+        this.markNonRateFailure(key, isTimeoutError(outcome.error) ? 'timeout' : 'failed');
       }
       return;
     }
@@ -606,9 +615,7 @@ export class EventQuotaRefresher {
       attemptRecord.unsupportedUntilMs = this.nowMs() + EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS;
       attemptRecord.consecutiveFailures = 0;
       attemptRecord.lastError = 'unsupported';
-      this.deps.log?.(
-        `antigravity /usage unsupported (${result.reason ?? 'unknown'}); backing off`,
-      );
+      this.deps.log?.(`${vendor} /usage unsupported (${result.reason ?? 'unknown'}); backing off`);
       return;
     }
 

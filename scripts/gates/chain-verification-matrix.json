@@ -33,7 +33,7 @@
         "apps/server/src/services/oar/worker-dispatch*",
         "apps/server/src/services/oar/*compaction*",
         "packages/shared/src/coordination/**",
-        "packages/oar-runtime/src/mcp*"
+        "packages/oar-runtime/src/mcp/**"
       ],
       "gates": [
         "scripts/gates/chain-verification-gate.mjs",

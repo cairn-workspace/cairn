@@ -11,7 +11,7 @@ import {
 import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { skillState } from '../../../apps/server/src/db/schema.js';
-import type { AcpStreamRecordPart } from '../../../packages/oar-runtime/src/acp/index.js';
+import type { AcpStreamRecordPart } from '../../../packages/oar-runtime/src/harnesses/acp/index.js';
 import type { CairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import type { ParsedAcpTrialStream } from '../worker-tools/real-cli-acp.js';
 import type {

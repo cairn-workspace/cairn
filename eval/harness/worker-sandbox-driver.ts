@@ -23,7 +23,7 @@ import {
 } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { dispatchOarWorker } from '../../apps/server/src/services/oar/worker-dispatch-core.js';
 import { insertMachine, seedRoute } from '../../apps/server/test/helpers.js';
-import type { AcpStreamRecordPart } from '../../packages/oar-runtime/src/acp/index.js';
+import type { AcpStreamRecordPart } from '../../packages/oar-runtime/src/harnesses/acp/index.js';
 import {
   type EvalAcpRuntime,
   type ParsedAcpTrialStream,

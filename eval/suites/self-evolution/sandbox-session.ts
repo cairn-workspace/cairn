@@ -3,7 +3,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StreamRecordInput } from '@cairn/shared';
-import type { AcpStreamRecordPart } from '../../../packages/oar-runtime/src/acp/index.js';
+import type { AcpStreamRecordPart } from '../../../packages/oar-runtime/src/harnesses/acp/index.js';
 import type { CairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
 import {
