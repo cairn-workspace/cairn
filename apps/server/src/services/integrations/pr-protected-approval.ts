@@ -4,7 +4,7 @@ import { session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import type { FetchLike } from '../../lib/fetch-type.js';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../../lib/github/client.js';
-import { appTokenOrNull } from './github-app-token.js';
+import { githubAppOnlyToken } from './github-autonomous-token.js';
 
 export const PROTECTED_APPROVAL_LABEL = 'approved';
 
@@ -333,18 +333,10 @@ export async function approveProtectedPullRequest(
   const fetchImpl = deps.fetchImpl ?? fetch;
   const appToken = deps.getAppToken
     ? await deps.getAppToken({ owner: input.owner, repo: input.repo })
-    : await appTokenOrNull(
-        {
-          config: {
-            githubAppTokenSocket:
-              deps.githubAppTokenSocket === undefined ? null : deps.githubAppTokenSocket,
-          },
-          fetchImpl,
-        },
+    : await githubAppOnlyToken(
+        { githubAppTokenSocket: deps.githubAppTokenSocket, fetchImpl },
         { owner: input.owner, repo: input.repo },
-        false,
-        60_000,
-        'server-write',
+        { force: false, minimumValidityMs: 60_000, policy: 'server-write' },
       );
 
   if (appToken === null) {

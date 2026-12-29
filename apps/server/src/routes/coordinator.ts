@@ -49,12 +49,7 @@ import {
 import { isChiefConversation } from '../services/machines/machines.js';
 import { pickChiefTurnModel } from '../services/providers/model-pick.js';
 import { sendBuildSteer } from '../services/tasks/builds.js';
-import {
-  cancelQueuedMessage,
-  deliverQueuedMessage,
-  editQueuedMessage,
-  queueTaskMessage,
-} from '../services/tasks/task-message-queue.js';
+import { queueTaskMessage } from '../services/tasks/task-message-queue.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
 import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../system/context.js';
@@ -355,22 +350,20 @@ export function createChiefRoutes(ctx: AppContext) {
       if (!isChiefConversation(conversationId)) {
         const body = parseWith(buildSteerBodySchema, await jsonBody(c), 'body');
         const humanSvc = { ...svc, steerOptions: { human: true } };
+        if (body.queuedMessageId !== undefined) {
+          if (body.cancelQueued) return c.json({ conversationId }, 201);
+          throw new HttpError(409, 'Queued message was already delivered');
+        }
         const result =
-          body.queuedMessageId !== undefined
-            ? body.cancelQueued
-              ? cancelQueuedMessage(svc, conversationId, body.queuedMessageId)
-              : body.editQueued
-                ? editQueuedMessage(svc, conversationId, body.queuedMessageId, body.content)
-                : await deliverQueuedMessage(humanSvc, conversationId, body.queuedMessageId, true)
-            : body.mode === 'queue'
-              ? await queueTaskMessage(
-                  humanSvc,
-                  conversationId,
-                  body.content,
-                  body.deliverAfterStop,
-                  body.clientMessageId,
-                )
-              : await sendBuildSteer(svc, conversationId, body, { human: true });
+          body.mode === 'queue'
+            ? await queueTaskMessage(
+                humanSvc,
+                conversationId,
+                body.content,
+                body.deliverAfterStop,
+                body.clientMessageId,
+              )
+            : await sendBuildSteer(svc, conversationId, body, { human: true });
         if (body.cancelQueued !== true) markNotesSent(ctx.team.id, [body.content]);
         return c.json(result, 201);
       }
