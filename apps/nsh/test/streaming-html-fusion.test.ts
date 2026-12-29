@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { streamingWithMarks } from "../../../packages/shared/src/records/reply-mark";
 import { pagesNotIn, readReply } from "../src/lib/message-attachments";
-import { UiView } from "../src/lib/reply-ui/element";
+import { stillScope, UiView } from "../src/lib/reply-ui/element";
 import { extractInlineUiTags, hasInlineUiTag } from "../src/lib/reply-ui/inline";
 import { readUiBlock, splitUi, type UiElement } from "../src/lib/reply-ui/parse";
 import { readableReply } from "../src/lib/reply-ui/readable";
@@ -94,7 +94,7 @@ test("inline ReplyUi tags extract cleanly without touching code spans or breakin
 
   // Inside Card, mixed text + <span> + <Badge> stay in ONE text item.
   const block = readUiBlock('<Card>共耗时 <span>1.2 秒</span>，<Badge tone="good">通过</Badge>！</Card>', 0).node as UiElement;
-  const view = new UiView(block, { vars: new Map(), parent: null });
+  const view = new UiView(block, stillScope([]));
   const items = view.items();
   expect(items.length).toBe(1);
   expect(items[0]?.kind).toBe("text");

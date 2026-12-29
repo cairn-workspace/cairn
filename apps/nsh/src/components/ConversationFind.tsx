@@ -207,7 +207,7 @@ export function markdownDocumentOf(
   const opts = options ?? REPLY_MARKDOWN;
   const extracted = preExtractedInlineUi
     ? { markdown, nodes: preExtractedInlineUi.nodes, scheme: preExtractedInlineUi.scheme }
-    : extractInlineUiTags(markdown, { streaming: opts.streaming, scope });
+    : extractInlineUiTags(markdown, { streaming: "streaming" in opts ? Boolean(opts.streaming) : false, scope });
   const parsed = TextView.parse(extracted.markdown, opts);
   const inlineUi = extracted.nodes.length > 0 ? { scheme: extracted.scheme, nodes: extracted.nodes } : undefined;
   return {
