@@ -38,9 +38,9 @@ describe('Coordinator routing rule single-source invariants', () => {
     const dispatch = byName.get('dispatch_task')!;
     const listTasks = byName.get('list_tasks')!;
 
-    expect(steer.description).not.toContain('bare dispatch_task');
-    expect(steer.description.length).toBeLessThanOrEqual(600);
-    expect(dispatch.description.length).toBeLessThanOrEqual(860);
+    expect(steer.description ?? '').not.toContain('bare dispatch_task');
+    expect((steer.description ?? '').length).toBeLessThanOrEqual(600);
+    expect((dispatch.description ?? '').length).toBeLessThanOrEqual(860);
 
     const props = listTasks.inputSchema.properties as Record<string, { description?: string }>;
     // 24h cutoff behavior is stated once in list_tasks — not repeated in the query parameter description.
