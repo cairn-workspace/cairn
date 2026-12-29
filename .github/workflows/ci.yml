@@ -252,6 +252,10 @@ jobs:
         run: |
           node scripts/gates/arch-doc-sync-gate.mjs
           node --test scripts/gates/arch-doc-sync-gate.test.mjs
+      - name: Dune slot AST gate
+        run: |
+          node scripts/gates/dune-slot-gate.mjs
+          node --test scripts/gates/dune-slot-gate.test.mjs
       - name: README hero locale gate
         run: node --test scripts/gates/readme-hero-locale.test.mjs
       - name: Eval Cairn-CLI-only gate

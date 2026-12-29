@@ -245,6 +245,7 @@ test('every check in scripts/gates and scripts/testing is wired into .github/wor
 
   const helperLibs = new Set([
     'scripts/gates/api-route-ssot-ratchet.mjs',
+    'scripts/gates/dune-slot-ast.mjs',
     'scripts/gates/eval-cli-only-gate.mjs',
     'scripts/gates/generate-feature-map.mjs',
     'scripts/gates/issue-fields-gate.mjs',
