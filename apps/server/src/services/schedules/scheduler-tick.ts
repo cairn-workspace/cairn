@@ -21,7 +21,6 @@ import { dispatchHostedCleanup } from '../projects/hosted-cleanup.js';
 import { sweepWaitingTaskTests } from '../projects/main-catch-up.js';
 import { sweepQuotaWaitSteps } from '../providers/quota-wait.js';
 import { retireSupersededWorkerSessions } from '../tasks/build-stop.js';
-import { sweepZombieQueuedTodos } from '../tasks/builds.js';
 import { sweepFailedRetries } from '../tasks/needs-you.js';
 import { repairStrandedWorkerTodos } from '../tasks/stranded-todo-repair.js';
 import { advanceMergeQueues } from '../tasks/task-ship.js';
@@ -134,7 +133,6 @@ export function createTickRunner(
     if (!hostSettling) {
       sweepAbandonedChiefSteps(deps, now);
     }
-    sweepZombieQueuedTodos(deps, now);
     const oarWorkers = deps.oarWorkers?.();
     if (oarWorkers !== undefined) {
       advanceMergeQueues(oarWorkers);

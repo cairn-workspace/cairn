@@ -10,10 +10,9 @@ import {
   sendChiefMessage,
 } from '../coordinator/service.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
-import { isCorrectionTask } from '../memory/correction.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
 import type { ConversationStreamHub } from '../system/events.js';
-import { getTodo, type TodoDeps } from './todos.js';
+import { getTodo, isCorrectionTask, type TodoDeps } from './todos.js';
 
 export interface OrchestrateDeps extends TodoDeps {
   convHub?: ConversationStreamHub;
