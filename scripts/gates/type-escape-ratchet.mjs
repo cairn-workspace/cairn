@@ -9,6 +9,7 @@ import { GATE_JS_TS_EXTENSIONS, isGateExcludedPath } from '../lib/gate-scope.mjs
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const DEFAULT_BASELINE_REL = 'scripts/gates/type-escape-baseline.json';
 const DEFAULT_MIN_FILES = 500;
+const ZERO_SHA_RE = /^0+$/;
 
 const ESCAPE_KEYS = ['asUnknownAs', 'asAny', 'biomeIgnore'];
 
@@ -103,6 +104,7 @@ export function parseArgs(argv) {
   let baselineArg = null;
   let minFiles = DEFAULT_MIN_FILES;
   let updateBaseline = false;
+  let baseRef = null;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -120,6 +122,13 @@ export function parseArgs(argv) {
       }
       baselineArg = val;
       i += 1;
+    } else if (arg === '--base-ref') {
+      const val = argv[i + 1];
+      if (!val) {
+        throw new Error('Missing value for --base-ref');
+      }
+      baseRef = val.trim();
+      i += 1;
     } else if (arg === '--min-files') {
       const val = argv[i + 1];
       const parsed = Number.parseInt(val ?? '', 10);
@@ -135,13 +144,89 @@ export function parseArgs(argv) {
     }
   }
 
+  if (!baseRef && (process.env.GITHUB_EVENT_NAME ?? '').trim() === 'pull_request') {
+    const envBase = (process.env.PREPUSH_BASE_SHA ?? '').trim();
+    if (envBase.length > 0 && !ZERO_SHA_RE.test(envBase)) {
+      baseRef = envBase;
+    }
+  }
+
   const baselinePath = resolve(rootDir, baselineArg ?? DEFAULT_BASELINE_REL);
-  return { baselinePath, minFiles, rootDir, updateBaseline };
+  return { baseRef, baselinePath, minFiles, rootDir, updateBaseline };
+}
+
+function listChangedFiles(rootDir, baseRef) {
+  const output = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', baseRef], {
+    cwd: rootDir,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return output
+    .split('\0')
+    .filter(Boolean)
+    .map((entry) => entry.replaceAll('\\', '/'));
+}
+
+function readGitBlob(rootDir, baseRef, relPath) {
+  try {
+    return execFileSync('git', ['show', `${baseRef}:${relPath}`], {
+      cwd: rootDir,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function evaluateBaseDelta({ rootDir, baseRef }) {
+  const changed = listChangedFiles(rootDir, baseRef).filter(
+    (relPath) => GATE_JS_TS_EXTENSIONS.has(extname(relPath)) && !isGateExcludedPath(relPath),
+  );
+  const netDelta = { asUnknownAs: 0, asAny: 0, biomeIgnore: 0 };
+  const offending = { asUnknownAs: [], asAny: [], biomeIgnore: [] };
+
+  for (const relPath of changed) {
+    const baseText = readGitBlob(rootDir, baseRef, relPath);
+    const baseCounts =
+      baseText !== null
+        ? countTypeEscapes(baseText, relPath)
+        : { asUnknownAs: 0, asAny: 0, biomeIgnore: 0 };
+    const headPath = resolve(rootDir, relPath);
+    const headCounts = existsSync(headPath)
+      ? countTypeEscapes(readFileSync(headPath, 'utf8'), relPath)
+      : { asUnknownAs: 0, asAny: 0, biomeIgnore: 0 };
+
+    for (const key of ESCAPE_KEYS) {
+      const diff = headCounts[key] - baseCounts[key];
+      netDelta[key] += diff;
+      if (diff > 0) {
+        offending[key].push({ delta: diff, file: relPath });
+      }
+    }
+  }
+
+  const regressions = [];
+  for (const key of ESCAPE_KEYS) {
+    if (netDelta[key] > 0) {
+      regressions.push({
+        delta: netDelta[key],
+        key,
+        offendingFiles: offending[key].sort(
+          (a, b) => b.delta - a.delta || a.file.localeCompare(b.file),
+        ),
+      });
+    }
+  }
+  return { changedCount: changed.length, netDelta, regressions };
 }
 
 export function runTypeEscapeRatchet({
   rootDir = DEFAULT_ROOT,
   baselinePath = resolve(rootDir, DEFAULT_BASELINE_REL),
+  baseRef = null,
   minFiles = DEFAULT_MIN_FILES,
   updateBaseline = false,
   log = (msg) => console.log(msg),
@@ -242,6 +327,28 @@ export function runTypeEscapeRatchet({
     }
     error(lines.join('\n'));
     return { counts: totals, exitCode: 1, regressions, scannedFiles };
+  }
+
+  if (baseRef && !ZERO_SHA_RE.test(baseRef)) {
+    const deltaCheck = evaluateBaseDelta({ rootDir, baseRef });
+    if (deltaCheck.regressions.length > 0) {
+      const lines = [
+        `[type-escape-ratchet] FAIL: net-new type escapes vs ${baseRef} (blocks merge_group races):`,
+      ];
+      for (const reg of deltaCheck.regressions) {
+        lines.push(`  - ${reg.key}: +${reg.delta} net new`);
+        for (const entry of reg.offendingFiles) {
+          lines.push(`      ${entry.file} (+${entry.delta})`);
+        }
+      }
+      error(lines.join('\n'));
+      return {
+        counts: totals,
+        deltaRegressions: deltaCheck.regressions,
+        exitCode: 1,
+        scannedFiles,
+      };
+    }
   }
 
   return { counts: totals, exitCode: 0, scannedFiles };
