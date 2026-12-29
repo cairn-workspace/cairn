@@ -16,7 +16,7 @@ export function mergeCoordinatorToolCalls<
   rowMcpCalls: readonly R[],
   rowNativeCalls: readonly N[],
 ): Array<T | L | R | N> {
-  const base: Array<T | L | R> =
+  const base: readonly (T | L | R)[] =
     observedMcpCalls.length > 0 ? observedMcpCalls : (laneCalls ?? rowMcpCalls);
   return [...base, ...rowNativeCalls];
 }
