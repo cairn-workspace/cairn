@@ -9,7 +9,7 @@ import {
   stdioMcpServerSpecs,
   updateMcpConnector,
 } from '../src/services/integrations/mcp-servers.js';
-import { stepConnectorEndpoints } from '../src/services/integrations/mcp-servers-runtime.js';
+import { connectorEndpointBySlug } from '../src/services/integrations/mcp-servers-runtime.js';
 import { openStdioEnv } from '../src/services/integrations/mcp-servers-store.js';
 import { buildMachineSyncBundle } from '../src/services/integrations/skills-sync.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -379,7 +379,7 @@ test('a runner that never got an MCP is named on the row once the first check wi
   }
 });
 
-test('stepConnectorEndpoints delivers connected HTTP connectors and withholds needs_auth and revoked ones', async () => {
+test('connectorEndpointBySlug delivers connected HTTP connectors and withholds needs_auth and revoked ones', async () => {
   const s = bootServer();
   try {
     const now = Date.now();
@@ -432,20 +432,16 @@ test('stepConnectorEndpoints delivers connected HTTP connectors and withholds ne
       ])
       .run();
 
-    const granted = await stepConnectorEndpoints(connectorDeps(s), s.team.id, [
-      'ready-remote',
-      'needs-auth-remote',
-      'revoked-remote',
-    ]);
-    expect(granted.mcpConnectors).toEqual([
-      {
-        slug: 'ready-remote',
-        transport: 'http',
-        url: 'https://mcp.example.com/ready',
-        headers: {},
-      },
-    ]);
-    expect(granted.withheldMcp).toEqual(['needs-auth-remote', 'revoked-remote']);
+    expect(await connectorEndpointBySlug(connectorDeps(s), s.team.id, 'ready-remote')).toEqual({
+      slug: 'ready-remote',
+      transport: 'http',
+      url: 'https://mcp.example.com/ready',
+      headers: {},
+    });
+    expect(
+      await connectorEndpointBySlug(connectorDeps(s), s.team.id, 'needs-auth-remote'),
+    ).toBeNull();
+    expect(await connectorEndpointBySlug(connectorDeps(s), s.team.id, 'revoked-remote')).toBeNull();
   } finally {
     s.dispose();
   }
