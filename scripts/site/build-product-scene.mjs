@@ -28,6 +28,7 @@ export function buildProductScene(outDir = join(app, '.nsh/product-scene')) {
       resolve: resolving,
       version,
     } = JSON.parse(readFileSync(join(app, 'nsh.json'), 'utf8'));
+    cpSync(new URL('./scene-host.mjs', import.meta.url), join(work, 'scene-host.mjs'));
     const alias = { ...resolving.alias };
     for (const [module, source] of Object.entries(STAND_INS)) {
       const file = `./stand-in-${module.replace('/', '-')}.ts`;
@@ -39,6 +40,7 @@ export function buildProductScene(outDir = join(app, '.nsh/product-scene')) {
       JSON.stringify({
         name: 'Cairn',
         id: 'dev.cairn.scene',
+        web: { host: './scene-host.mjs' },
         version,
         theme,
         tailwind: {

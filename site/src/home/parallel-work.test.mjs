@@ -21,7 +21,7 @@ test('the sample keeps live jobs in place and releases finished rows', () => {
     assert.ok(rows.length <= 3);
     assert.equal(new Set(rows.map((job) => job.desk)).size, rows.length);
     for (const job of rows) {
-      assert.ok(queue.jobs().includes(job), 'the row must still have a monitor');
+      assert.ok(queue.jobs().includes(job), 'the row must still have an icon');
       phases.add(job.phase);
       seen.add(job.desk);
     }
@@ -43,7 +43,7 @@ test('a still illustration shows three different tasks with visible ink', () => 
   for (const job of queue.news()) assert.ok(queue.progress(job) > 0 && queue.progress(job) < 1);
 });
 
-test('different jobs advance independently and finish on the same frame as their monitor', () => {
+test('different jobs advance independently and finish on the same frame as their icon', () => {
   const queue = dispatch(12, AGENTS.length);
   queue.send(0);
   queue.send(2);
@@ -60,7 +60,7 @@ test('different jobs advance independently and finish on the same frame as their
   assert.ok(queue.progress(b) < 1);
 });
 
-test('the live queue visits exactly the rendered monitors, even with a partial last row', () => {
+test('the live queue visits exactly the rendered icons, even with a partial last row', () => {
   for (const count of [0, 1, 5, AGENTS.length, AGENTS.length + 2]) {
     const queue = dispatch(12, count);
     const visited = new Set();

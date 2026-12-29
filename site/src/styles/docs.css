@@ -93,7 +93,7 @@ starlight-tabs [role="tablist"] {
   position: relative;
   padding-block: .3rem;
   line-height: 1.55;
-  color: var(--ink-2);
+  color: var(--ink-3);
   text-decoration: none;
 }
 
@@ -121,13 +121,21 @@ starlight-tabs [role="tablist"] {
 
 .sidebar-content .large {
   font-size: var(--sl-text-sm);
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink-2);
 }
 
 .sidebar-content details[open] .large { color: var(--ink); }
 .right-sidebar-panel starlight-toc a { font-size: .85rem; }
 .page main .sl-markdown-content :is(p, li) { line-height: 1.85; }
+@media (min-width: 72rem) {
+  :root[data-has-sidebar] {
+    --sl-sidebar-width: clamp(15rem, 19vw, 18rem);
+    --sl-content-width: 49rem;
+  }
+  .page .right-sidebar-panel starlight-toc a { line-height: 1.65; }
+  .page main .sl-markdown-content > :is(p, ul, ol) + h2 { margin-top: 2.25em; }
+}
 .page main .sl-markdown-content li + li { margin-top: .55em; }
 .page main .sl-markdown-content :is(th, td) { padding-block: .75em; }
 .page main .sl-markdown-content th { font-weight: 580; }
@@ -254,7 +262,7 @@ starlight-tabs [role="tab"] {
 header.header{box-shadow:none;backdrop-filter:blur(18px);background:color-mix(in srgb,var(--sheet) 96%,transparent);border-color:var(--line)}
 h1#_top{display:inline-block;position:relative;line-height:1.35;font-size:clamp(32px,3.2vw,50px);font-weight:520;letter-spacing:-.04em}
 main .sl-markdown-content h2{letter-spacing:-.035em;font-weight:550}
-:root:has([data-log=yes]) .release .when time{font-size:15px;display:inline-block;width:fit-content;color:var(--ink);background:linear-gradient(transparent 53%,var(--marker) 53% 89%,transparent 89%)}
+:root:has([data-log=yes]) .release .when time{font-size:15px;display:inline-block;width:fit-content;color:var(--ink-3);font-variant-numeric:tabular-nums}
 :root:has([data-log=yes]) .release .what h2{font-size:clamp(25px,2.4vw,34px)}
 @media(min-width:800px){
  .page .sidebar-pane,.page .right-sidebar{border:none;background:none}

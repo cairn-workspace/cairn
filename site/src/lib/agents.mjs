@@ -33,7 +33,7 @@ export const CAIRN_SCREEN = computer(AGENTS.length + 1);
 export function renderAgents() {
   const seats = AGENTS.map(
     ({ id, name, site }, i) =>
-      `<li data-name="${name}"><a href="${site}" target="_blank" rel="noopener"><span class="monitor">${computer(i + 1)}<svg aria-hidden="true" class="agent" viewBox="0 0 24 24">${brandImages(id)}</svg><svg class="meter" viewBox="0 0 66 5" aria-hidden="true"><path class="work-line" pathLength="1" d="M2 3Q34 1 64 2"/></svg>${tick(i + 1)}</span>${name}</a></li>`,
+      `<li data-name="${name}"><a href="${site}" target="_blank" rel="noopener"><span class="agent-icon"><svg aria-hidden="true" class="agent" viewBox="0 0 24 24">${brandImages(id)}</svg><svg class="meter" viewBox="0 0 66 5" aria-hidden="true"><path class="work-line" pathLength="1" d="M2 3Q34 1 64 2"/></svg>${tick(i + 1)}</span>${name}</a></li>`,
   ).join('');
   return `<ul id="catalog">${seats}</ul>`;
 }

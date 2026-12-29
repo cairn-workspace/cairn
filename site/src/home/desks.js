@@ -1,5 +1,5 @@
 import { dispatch } from './dispatch.js';
-import { errand } from './errand.js';
+import { columnGap, errand } from './errand.js';
 
 const TASKS = [
   ['Fix sign-in', '修登录问题'],
@@ -52,7 +52,7 @@ export function desks(office, say) {
     stroke.setAttribute('d', job.desk % 2 ? 'M2 6Q56 1 117 4T198 3' : 'M2 5Q70 7 140 3T198 5');
     stroke.setAttribute('pathLength', '1');
     line.append(stroke.cloneNode(), stroke);
-    who.textContent = seat.dataset.name;
+    who.textContent = seat.dataset.name + (job.worker == null ? ' · Worker' : ' · Helper');
     task.textContent = say(TASKS[job.task]);
     track.append(line);
     note.append(
@@ -68,25 +68,34 @@ export function desks(office, say) {
 
   function draw(job) {
     const room = office.getBoundingClientRect();
-    const start = boss.getBoundingClientRect();
-    const end = seats[job.desk].querySelector('.monitor').getBoundingClientRect();
+    const worker = queue.jobs().find((entry) => entry.id === job.worker);
+    const start = (
+      worker ? seats[worker.desk].querySelector('.agent-icon') : boss
+    ).getBoundingClientRect();
+    const end = seats[job.desk].querySelector('.agent-icon').getBoundingClientRect();
     const first = seats[0].getBoundingClientRect();
     const cell = seats[job.desk].getBoundingClientRect();
     let gutter;
-    if (cell.top > first.top + 1) {
-      const previous = seats[job.desk - 1].getBoundingClientRect();
-      const next = seats[job.desk + 1]?.getBoundingClientRect();
-      const edge = previous.top === cell.top ? cell.left : cell.right;
-      const side = previous.top === cell.top ? previous.right : next?.left ?? edge;
-      gutter = { x: (side + edge) / 2 - room.left, top: first.top - room.top };
+    if (!worker && cell.top > first.top + 1) {
+      const second = seats[1].getBoundingClientRect();
+      const columns = Math.round((room.width - first.width) / (second.left - first.left)) + 1;
+      gutter = {
+        x: columnGap(first, second, end.left + end.width / 2, columns) - room.left,
+        top: first.top - room.top,
+      };
     }
     const { line, head } = errand(
-      { x: start.left + start.width / 2 - room.left, y: start.bottom - room.top },
+      {
+        x: start.left + start.width / 2 - room.left,
+        y: (worker ? start.top - 5 : start.bottom) - room.top,
+      },
       { x: end.left + end.width / 2 - room.left, y: end.top - room.top - 5 },
       job.id,
       gutter,
+      Boolean(worker),
     );
     const drawing = document.createElementNS(SVG, 'g');
+    if (worker) drawing.classList.add('handoff');
     for (const d of [line, head]) {
       const path = document.createElementNS(SVG, 'path');
       path.setAttribute('d', d);
@@ -99,8 +108,13 @@ export function desks(office, say) {
 
   function send(job) {
     const p = job.phase === 'sent' ? queue.travel(job) : 1;
-    const fade = job.phase === 'sent' ? 1 : job.phase === 'busy' ? 1 - job.time / FADE : 0;
-    if (fade <= 0 || (p === 1 && !errands.has(job.id))) {
+    const fade =
+      job.phase === 'sent'
+        ? 1
+        : job.phase === 'busy'
+          ? Math.max(job.worker == null ? 0 : 0.65, 1 - job.time / FADE)
+          : 0;
+    if (fade <= 0 || (p === 1 && job.worker == null && !errands.has(job.id))) {
       errands.get(job.id)?.remove();
       errands.delete(job.id);
       return;
@@ -128,14 +142,25 @@ export function desks(office, say) {
   office.append(peek);
   let selected = -1;
   let picked;
+  let pickedJob;
   let tapped = false;
 
   function updatePeek() {
     if (selected < 0) return;
     const job = queue.jobs().find((j) => j.desk === selected);
+    if (!picked || pickedJob !== job) {
+      picked?.remove();
+      pickedJob = job;
+      picked = draw(job ?? { desk: selected, id: selected + 1 });
+      picked.classList.add('picked');
+    }
     const text = job
-      ? say(TASKS[job.task]) + ' · ' + say(STATES[job.phase])
-      : say(['Idle · Ready for work', '空闲 · 等待派活']);
+      ? (job.worker == null ? 'Worker' : 'Helper') +
+        ' · ' +
+        say(TASKS[job.task]) +
+        ' · ' +
+        say(STATES[job.phase])
+      : say(['Available', '当前空闲']);
     if (stateLine.textContent !== text) stateLine.textContent = text;
   }
 
@@ -144,6 +169,7 @@ export function desks(office, say) {
     seats[selected]?.classList.remove('watching');
     selected = i;
     picked?.remove();
+    picked = undefined;
     peek.hidden = i < 0;
     office.classList.toggle('exploring', i >= 0);
     if (i < 0) {
@@ -174,8 +200,6 @@ export function desks(office, say) {
       peek.style.left = desk.left - area.left + 'px';
       peek.style.top = desk.top - area.top + (desk.height - peek.offsetHeight) / 2 + 'px';
     }
-    picked = draw({ desk: i, id: i + 1 });
-    picked.classList.add('picked');
   }
   seats.forEach((seat, i) => {
     const link = seat.querySelector('a');

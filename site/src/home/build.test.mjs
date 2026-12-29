@@ -202,13 +202,13 @@ test('every drawing is made of traceable strokes in the shared inks', async () =
   assert.notEqual(computer(4), computer(5));
 });
 
-test('a task that goes out draws a line to its agent, then the screen is scribbled and ticked', async () => {
+test('a task draws a line to its agent and finishes with a tick', async () => {
   const { errand } = await import('./errand.js');
   const { line, head } = errand({ x: 600, y: 300 }, { x: 120, y: 420 }, 4);
   assert.match(line, /^M600\.0 300\.0C.* 120\.0 420\.0$/);
   assert.match(head, /L120\.0 420\.0L/);
   const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
-  assert.match(styles, /:is\(\.boss,\.busy,\.done\) \.wash\{opacity:1;stroke-dashoffset:0\}/);
+  assert.match(styles, /\.boss \.wash\{opacity:1;stroke-dashoffset:0\}/);
   assert.match(styles, /\.done \.tick path\{stroke-dashoffset:0\}/);
   assert.match(styles, /\.errands path\{stroke-dasharray:1 1\.1/);
 });
@@ -545,5 +545,64 @@ test('desktop downloads reuse the desk objects independently of the selected bui
   for (const [device, object] of [['mac-arm64', 'coffee'], ['win-x64', 'fern']]) {
     const drawing = template.split('id="device-' + device + '"')[1].split('</symbol>')[0];
     assert.ok(drawing.includes('href="#desk-' + object + '"'), device);
+  }
+});
+
+test('search locks the viewport without giving the sticky header a second scroll container', () => {
+  const css = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  assert.match(css, /html:has\(dialog\[open\]\) body\{overflow:clip/);
+});
+
+test('only the coordinator keeps its monitor and the demo shortcut stays accessible', () => {
+  assert.doesNotMatch(renderAgents(), /class="case"/);
+  assert.doesNotMatch(homeTemplate(), /class="jump-demo"/);
+  assert.match(homeTemplate(), /href="#demo"/);
+});
+
+test('the demo host follows the parent theme and leaves unthemed capture pages alone', async () => {
+  const { applyTheme } = await import('../../../scripts/site/scene-host.mjs');
+  const calls = [];
+  const player = { options: {}, setDark: (value) => calls.push(value) };
+  applyTheme(player, undefined);
+  assert.deepEqual(calls, []);
+  for (const [theme, dark] of [['dark', true], ['light', false], ['dark', true]]) {
+    applyTheme(player, theme);
+    assert.equal(player.options.dark, dark);
+    assert.equal(calls.at(-1), dark);
+  }
+});
+
+test('a worker can request tests from a separate helper after dispatch', async () => {
+  const { dispatch } = await import('./dispatch.js');
+  for (const count of [1, 4, AGENTS.length]) {
+    const queue = dispatch(12, count);
+    let paired = false;
+    for (let i = 0; i < 1000; i++) {
+      queue.step(50);
+      for (const job of queue.jobs()) {
+        if (job.worker == null || job.phase === 'done') continue;
+        const worker = queue.jobs().find((other) => other.id === job.worker);
+        assert.equal(worker?.phase, 'busy');
+        assert.notEqual(worker.desk, job.desk);
+        assert.equal(worker.worker, undefined);
+        assert.equal(job.task, 2);
+        paired = true;
+      }
+    }
+    assert.equal(paired, count > 1);
+  }
+});
+
+test('a centred last row routes lines through first-row gaps at both breakpoints', async () => {
+  const { columnGap } = await import('./errand.js');
+  for (const columns of [4, 8]) {
+    const first = { left: 10, width: 80 };
+    const second = { left: 110, width: 80 };
+    for (let col = 1; col < columns; col++) {
+      const target = col * 100;
+      assert.equal(columnGap(first, second, target, columns), target);
+    }
+    assert.equal(columnGap(first, second, 50, columns), 100);
+    assert.equal(columnGap(first, second, columns * 100 - 50, columns), (columns - 1) * 100);
   }
 });
