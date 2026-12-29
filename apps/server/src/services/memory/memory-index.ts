@@ -34,32 +34,8 @@ const MAX_RECENCY_BOOST_SCORE = 1.0;
 const RELATIVE_TEMPORAL_QUERY_RE =
   /(?:\b(?:before|after|prior\s+to|earlier(?:\s+than)?|later(?:\s+than)?|following|preceding|between|chronolog(?:y|ical)|timeline|sequence)\b|之前|之后|以前|以后|早于|晚于|先后|时间线)/i;
 
-const CALENDAR_MONTH_TOKENS = new Set([
-  'january',
-  'february',
-  'march',
-  'april',
-  'may',
-  'june',
-  'july',
-  'august',
-  'september',
-  'october',
-  'november',
-  'december',
-  'jan',
-  'feb',
-  'mar',
-  'apr',
-  'jun',
-  'jul',
-  'aug',
-  'sep',
-  'sept',
-  'oct',
-  'nov',
-  'dec',
-]);
+const CALENDAR_MONTH_TOKEN_RE =
+  /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)$/;
 
 const GENERIC_QUERY_WORDS = new Set([
   'current',
@@ -455,7 +431,7 @@ export function searchMemoryFts(
   const entityTokens = extractQueryEntityTokens(input.query);
   const isRelativeTemporalQuery = RELATIVE_TEMPORAL_QUERY_RE.test(input.query);
   const temporalMonthTokens = isRelativeTemporalQuery
-    ? queryTokens.filter((tok) => CALENDAR_MONTH_TOKENS.has(tok))
+    ? queryTokens.filter((tok) => CALENDAR_MONTH_TOKEN_RE.test(tok))
     : [];
   const queryTokenWeights = queryTokens.map((tok) => ({
     tok,
