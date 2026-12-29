@@ -2,13 +2,13 @@ import { existsSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
-  BRAND,
   ENV_VARS,
   WORKSPACE_HOOK_TIMEOUT_MS,
   WORKSPACE_MARKERS,
   WORKSPACES_DIR_GUARD_CANON,
 } from '@cairn/shared';
 import { z } from 'zod';
+import { resolveDaemonDiskPaths } from './paths.js';
 import { loadMachineJson, statePaths } from './state.js';
 
 export const daemonConfigSchema = z.object({
@@ -49,11 +49,12 @@ export function loadDaemonConfig(
   input: DaemonConfigInput = {},
   env: NodeJS.ProcessEnv = process.env,
 ): DaemonConfig {
-  const envHome = env[ENV_VARS.home]?.trim();
-  const home = resolve(
-    input.home ?? (envHome && envHome.length > 0 ? envHome : join(homedir(), BRAND.homeDirName)),
-  );
-  const workspacesDir = resolve(input.workspacesDir ?? join(home, 'workspaces'));
+  const { cairnHome: home, workspacesDir } = resolveDaemonDiskPaths({
+    env,
+    home: homedir(),
+    ...(input.home !== undefined ? { explicitHome: input.home } : {}),
+    ...(input.workspacesDir !== undefined ? { workspacesDir: input.workspacesDir } : {}),
+  });
   const explicit = input.workspacesDir !== undefined;
   if (explicit && !existsSync(dirname(workspacesDir))) {
     throw new WorkspacesDirError(workspacesDir);

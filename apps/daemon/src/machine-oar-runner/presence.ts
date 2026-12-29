@@ -21,6 +21,7 @@ import {
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
 import { isRunnerAccountVendor, type RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
+import { createRunnerInventoryProbe } from '../runtime/oar/runner-inventory-probe.js';
 import {
   computeLocalSkillsMcpFingerprint,
   convergeSkillsAndMcp,
@@ -240,22 +241,22 @@ export function createPresenceController(options: {
     attemptController: AbortController,
   ): Promise<void> => {
     try {
-      const probeRuntimes = async (): Promise<OarPresenceCapabilities> => {
-        try {
+      const inventoryProbe = createRunnerInventoryProbe({
+        collectCapabilities: async () => {
           const probe = options.probeCapabilities().catch((error: unknown) => {
             options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
             return {};
           });
           return (await withOarPresenceProbeGrace(probe)) ?? {};
-        } catch (error) {
-          options.logger.machine(`runtime probe failed: ${messageOf(error)}`);
-          return {};
-        }
-      };
-      const probeAccounts = (): Promise<MachineCapabilities['accounts']> =>
-        options.accountProber.probe(() => {
-          if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
-        });
+        },
+        collectAccounts: () =>
+          options.accountProber.probe(() => {
+            if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+          }),
+        onError: (source, error) => {
+          options.logger.machine(`${source} probe failed: ${messageOf(error)}`);
+        },
+      });
       const refreshCleanupInBackground = (): void => {
         const workspaces = options.workspaces;
         if (workspaces === undefined || cleanupRefreshInFlight) return;
@@ -308,13 +309,14 @@ export function createPresenceController(options: {
       };
       refreshCleanupInBackground();
       const cleanup = cachedCleanup;
-      const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
+      const [disk, inventory, desktopState, openBrowsers] = await Promise.all([
         options.diskGuard.check(),
-        probeRuntimes(),
+        inventoryProbe.collect(),
         options.desktop.refresh(),
-        probeAccounts(),
         openAgentBrowserSessions(),
       ]);
+      const runtimes = inventory.capabilities;
+      const reportedAccounts = inventory.accounts;
       const changedAuthVendors = changedRuntimeAuthVendors(runtimes.runtimes);
       if (changedAuthVendors.length > 0) {
         options.accountProber.markDirty({ vendors: changedAuthVendors });

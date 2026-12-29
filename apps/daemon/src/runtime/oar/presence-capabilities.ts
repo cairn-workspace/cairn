@@ -5,18 +5,16 @@ import {
   type AvailableInstallation,
   antigravityRuntime,
   codexRuntime,
-  devinRuntime,
-  type InstallationSnapshot,
-  type Runtime,
-} from '@botiverse/oar';
-import {
   defaultRuntimeProbeTimeoutMs,
+  devinRuntime,
   discoverRuntimeSkills,
   ensureStandardCliPathsInEnv,
+  type InstallationSnapshot,
   isCoreStartupCatalogRuntime,
   OAR_HARNESS_RUNTIME_IDS,
   probeEnvScopeKeyFromEnv,
   probeSafeEnv,
+  type Runtime,
   resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';

@@ -1,5 +1,4 @@
-import type { SpawnOptions, SubagentsOptions } from '@botiverse/oar/agents';
-import type { HostToolDefinition } from '@cairn/oar-runtime';
+import type { HostToolDefinition, SpawnOptions, SubagentsOptions } from '@cairn/oar-runtime';
 import { SHARED_HELPER_CONSTRAINT_OPEN } from '@cairn/shared';
 import type {
   HelperRegistrationResult,
