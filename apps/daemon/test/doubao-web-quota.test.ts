@@ -97,7 +97,7 @@ function makeMockNet(pollScript?: readonly string[]): MockNet {
           headers,
         });
       }
-      const headers = new Headers(init?.headers as HeadersInit | undefined);
+      const headers = new Headers(init?.headers as NonNullable<RequestInit['headers']>);
       const cookie = headers.get('cookie') ?? '';
       if (url.startsWith(DOUBAO_SUMMARY_URL)) {
         summaryCookies.push(cookie);
@@ -299,7 +299,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       keepPath,
     );
 
-    const countBefore = manager.vendors.doubao.order.length;
+    const countBefore = manager.listVendorAccounts('doubao').length;
     const events1: MachineAccountLoginEventBody[] = [];
     const p1 = manager.startLogin({
       loginId: 'lg-cancel-1',
@@ -331,7 +331,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     manager.cancelLogin('lg-cancel-fresh');
     await p2;
     expect(events2.at(-1)?.state).toBe('cancelled');
-    expect(manager.vendors.doubao.order.length).toBe(countBefore);
+    expect(manager.listVendorAccounts('doubao').length).toBe(countBefore);
 
     net.checkBehavior = undefined;
     const events3: MachineAccountLoginEventBody[] = [];
