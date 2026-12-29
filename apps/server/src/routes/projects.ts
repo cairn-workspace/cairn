@@ -111,7 +111,7 @@ export function createProjectRoutes(ctx: AppContext) {
         id: actionId,
         input: { projectId: row.id },
         actor: 'user',
-        surface: 'web',
+        surface: 'app',
         teamId: ctx.team.id,
       },
     );
@@ -256,7 +256,7 @@ export function createProjectRoutes(ctx: AppContext) {
           id: 'project.delete',
           input: { projectId: id },
           actor: 'user',
-          surface: 'web',
+          surface: 'app',
           teamId: ctx.team.id,
         },
       );
@@ -318,7 +318,7 @@ export function createProjectRoutes(ctx: AppContext) {
             journalId: c.req.param('id'),
             teamId: ctx.team.id,
             actor: 'user',
-            surface: 'web',
+            surface: 'app',
           },
         ),
       );

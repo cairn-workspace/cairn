@@ -398,7 +398,7 @@ describe('the route surface = the 02 §6.1 vocabulary', () => {
   });
 
   test('every registry action has a generated face on its declared surfaces and none on mcp/cli', () => {
-    const WEB_ACTION_ROUTES: Record<string, string> = {
+    const APP_ACTION_ROUTES: Record<string, string> = {
       'project.archive': 'POST /api/projects/{id}/archive',
       'project.unarchive': 'POST /api/projects/{id}/unarchive',
       'project.delete': 'DELETE /api/projects/{id}',
@@ -415,9 +415,9 @@ describe('the route surface = the 02 §6.1 vocabulary', () => {
           `coordinator parameters for ${entry.toolName}`,
         ).toBe('object');
       }
-      if (entry.surfaces.includes('web')) {
-        const route = WEB_ACTION_ROUTES[entry.id];
-        expect(route, `web face for ${entry.id}`).toBeDefined();
+      if (entry.surfaces.includes('app')) {
+        const route = APP_ACTION_ROUTES[entry.id];
+        expect(route, `app face for ${entry.id}`).toBeDefined();
         expect(have.has(route ?? ''), `live route for ${entry.id}`).toBe(true);
       }
     }
