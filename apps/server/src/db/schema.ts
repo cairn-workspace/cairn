@@ -1,5 +1,6 @@
 export * from './schema/builds.js';
 export * from './schema/chief.js';
+export * from './schema/coordinator-turn.js';
 export * from './schema/core.js';
 export * from './schema/feedback.js';
 export type { CoordinatorTurn, MessageFileSource } from './schema/helpers.js';
