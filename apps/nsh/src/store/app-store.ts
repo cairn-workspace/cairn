@@ -133,6 +133,7 @@ export {
   schedulesError,
   coordinatorDraft,
   settledQuestions,
+  recentSettledReceipts,
   connectingAppId,
   composioKeyFor,
   githubCode,

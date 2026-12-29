@@ -1,5 +1,5 @@
 import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt } from "../../../../packages/shared/src/attachment-token";
-import type { CairnMessage } from "../api/types";
+import type { CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces } from "./mentions";
 import type { Attachment } from "./message-attachments";
 
@@ -33,6 +33,13 @@ export interface QuestionAnswer {
   text?: string;
 }
 
+export interface QuestionMergeMeta {
+  sessionId: string;
+  headSha: string;
+  option: string;
+  shipId?: string;
+}
+
 export interface QuestionCard {
   requestId: string;
   status: "pending" | "answered" | "cancelled";
@@ -41,6 +48,20 @@ export interface QuestionCard {
   answers: QuestionAnswer[];
   attachments: QuestionAttachment[];
   todoId?: string;
+  sessionId?: string;
+  merge?: QuestionMergeMeta;
+}
+
+export interface SettledQuestionReceipt {
+  threadId: string;
+  requestId: string;
+  question: string;
+  answer: string;
+  dismissed: boolean;
+  todoId?: string;
+  taskTitle?: string;
+  statusLabel?: string;
+  settledAt: number;
 }
 
 function parseQuestionAttachments(raw: unknown): QuestionAttachment[] {
@@ -130,7 +151,7 @@ export function questionCardOf(content: unknown): QuestionCard | null {
     })),
     answers: Array.isArray(row.answers) ? (row.answers as QuestionAnswer[]) : [],
     attachments: parseQuestionAttachments(row.attachments),
-    ...(typeof row.todoId === "string" ? { todoId: row.todoId } : {}),
+    ...parseCardLinks(row),
   };
 }
 
@@ -193,4 +214,53 @@ export function answerFor(prompt: QuestionPrompt, input: { typed: string; checke
 
 export function answerText(answer: QuestionAnswer | undefined): string {
   return answer?.text ?? answer?.choices?.join("、") ?? "";
+}
+
+function parseCardLinks(row: Record<string, unknown>): Pick<QuestionCard, "todoId" | "sessionId" | "merge"> {
+  const forwarded = row.forwardedFrom && typeof row.forwardedFrom === "object" ? (row.forwardedFrom as Record<string, unknown>) : null;
+  const todoId = typeof row.todoId === "string" && row.todoId ? row.todoId : typeof forwarded?.todoId === "string" && forwarded.todoId ? forwarded.todoId : undefined;
+  const rawMerge = row.merge && typeof row.merge === "object" ? (row.merge as Record<string, unknown>) : null;
+  const merge: QuestionMergeMeta | undefined =
+    rawMerge && typeof rawMerge.sessionId === "string" && typeof rawMerge.headSha === "string" && typeof rawMerge.option === "string"
+      ? {
+          sessionId: rawMerge.sessionId,
+          headSha: rawMerge.headSha,
+          option: rawMerge.option,
+          ...(typeof rawMerge.shipId === "string" && rawMerge.shipId ? { shipId: rawMerge.shipId } : {}),
+        }
+      : undefined;
+  const askedFor = Array.isArray(row.askedFor) ? row.askedFor.filter((v): v is string => typeof v === "string") : [];
+  const markerSession = askedFor
+    .map((m) => (m.startsWith("oar:question:") ? m.slice("oar:question:".length) : m.startsWith("oar:approval:") ? m.slice("oar:approval:".length) : ""))
+    .find(Boolean);
+  const sessionId =
+    merge?.sessionId ??
+    (typeof forwarded?.buildId === "string" && forwarded.buildId ? forwarded.buildId : undefined) ??
+    markerSession;
+  return {
+    ...(todoId ? { todoId } : {}),
+    ...(sessionId ? { sessionId } : {}),
+    ...(merge ? { merge } : {}),
+  };
+}
+
+export function questionTaskOf(card: QuestionCard, todos: readonly CairnTodo[]): CairnTodo | null {
+  if (card.todoId) {
+    const direct = todos.find((item) => item.id === card.todoId);
+    if (direct) return direct;
+  }
+  const sid = card.merge?.sessionId ?? card.sessionId;
+  if (!sid) return null;
+  return todos.find((item) => item.latestBuildId === sid || item.oarSessionId === sid) ?? null;
+}
+
+export function choosesMergeOption(card: QuestionCard, settled: SettledQuestion): boolean {
+  if (settled === "dismissed" || !card.merge) return false;
+  return settled.answers[0]?.choices?.includes(card.merge.option) === true;
+}
+
+export function settledAnswersSummary(settled: SettledQuestion, unansweredLabel: string): string {
+  if (settled === "dismissed") return unansweredLabel;
+  const joined = settled.answers.map((item) => answerText(item)).filter(Boolean).join(" · ");
+  return joined || unansweredLabel;
 }

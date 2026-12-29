@@ -1,12 +1,12 @@
 import { t } from "../../i18n";
-import type { QuestionAnswer, SettledQuestion } from "../../lib/pending-question";
+import { choosesMergeOption, questionCardOf, questionTaskOf, settledAnswersSummary, type QuestionAnswer, type SettledQuestion, type SettledQuestionReceipt } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, allTodos, currentTodo, currentConversationId, errorText, withHost, settledQuestions } from "./state";
+import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, withHost, messages, settledQuestions, recentSettledReceipts } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
 import { refreshBootstrapQuiet, selectView } from "./sessions";
@@ -92,6 +92,36 @@ export async function retryActiveChief() {
   }
 }
 
+function applyOptimisticTodoSettlement(todoId: string, merging: boolean) {
+  const current = bootstrapData();
+  if (!current?.todos?.length) return null;
+  let changed = false;
+  const nextTodos = current.todos.map((item) => {
+    if (item.id !== todoId) return item;
+    if (merging) {
+      changed = true;
+      return {
+        ...item,
+        section: "in_progress",
+        ship: { ...(item.ship ?? {}), state: "shipping" },
+      };
+    }
+    if (item.section === "needs_input" || item.phase === "waiting_input") {
+      changed = true;
+      return {
+        ...item,
+        section: "in_progress",
+        phase: item.phase === "waiting_input" ? "building" : item.phase,
+      };
+    }
+    return item;
+  });
+  if (!changed) return null;
+  const next = { ...current, todos: nextTodos };
+  bootstrapData.set(next);
+  return { prev: current, next };
+}
+
 async function settleQuestion(
   requestId: string,
   settled: SettledQuestion,
@@ -100,14 +130,48 @@ async function settleQuestion(
 ) {
   const threadId = currentConversationId();
   if (!threadId) return;
+  const card = messages()
+    .map((m) => questionCardOf(m.content))
+    .find((c) => c?.requestId === requestId) ?? null;
+  const linkedTodo = card ? questionTaskOf(card, activeTodos()) : null;
+  const merging = card !== null && choosesMergeOption(card, settled);
+  const receipt: SettledQuestionReceipt = {
+    threadId,
+    requestId,
+    question: card?.questions[0]?.question ?? "",
+    answer: settledAnswersSummary(settled, t("question.unanswered")),
+    dismissed: settled === "dismissed",
+    ...(linkedTodo?.id || card?.todoId ? { todoId: linkedTodo?.id ?? card?.todoId } : {}),
+    ...(linkedTodo?.title ? { taskTitle: linkedTodo.title } : {}),
+    ...(merging
+      ? { statusLabel: t("question.receiptMerging") }
+      : linkedTodo && settled !== "dismissed"
+        ? { statusLabel: t("question.receiptResumed") }
+        : {}),
+    settledAt: Date.now(),
+  };
   settledQuestions.set(new Map(settledQuestions()).set(requestId, settled));
+  recentSettledReceipts.set([
+    ...recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
+    receipt,
+  ]);
+  const optimistic =
+    linkedTodo && settled !== "dismissed"
+      ? applyOptimisticTodoSettlement(linkedTodo.id, merging)
+      : null;
   const sent = await withHost(failure, (host, teamId) => send(host, teamId, threadId));
   if (!sent) {
     const left = new Map(settledQuestions());
     left.delete(requestId);
     settledQuestions.set(left);
+    recentSettledReceipts.set(
+      recentSettledReceipts().filter((r) => !(r.threadId === threadId && r.requestId === requestId)),
+    );
+    if (optimistic && bootstrapData() === optimistic.next) {
+      bootstrapData.set(optimistic.prev);
+    }
   }
-  await loadCurrentMessages();
+  await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
 }
 
 export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
