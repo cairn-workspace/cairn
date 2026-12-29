@@ -562,7 +562,7 @@ mod tests {
         child.kill_and_wait();
         assert_eq!(
             addr,
-            LocalHostAddress { url: "http://127.0.0.1:9".into(), token: "ok-disclaim".into() }
+            LocalHostAddress::new("http://127.0.0.1:9".into(), "ok-disclaim".into())
         );
     }
 
