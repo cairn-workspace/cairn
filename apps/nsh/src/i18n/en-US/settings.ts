@@ -310,6 +310,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "shortcuts.panels.sidebar": "Toggle sidebar",
   "shortcuts.panels.right": "Toggle right panel",
   "shortcuts.panels.expandRight": "Expand / restore right panel",
+  "shortcuts.panels.peekStageChat": "Toggle Coordinator peek in expanded stage",
   "shortcuts.panels.runners": "Runners & accounts",
   "shortcuts.panels.worktrees": "Git & worktrees",
   "shortcuts.panels.newTab": "New right tab",

@@ -15,6 +15,7 @@ import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
+import { clearLiveDraft, liveDraftByScope, setLiveDraft } from "../lib/composer-draft-sync";
 import { composerNeedsTwoRows } from "../lib/composer-layout";
 import {
   composerBottomControlsWidth,
@@ -190,6 +191,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const scrollCtrl = createTranscriptScrollState("top-of-reply");
 
   const scope = `todo:${props.todoId}`;
+  const draftSource = Symbol(`task-thread:${props.todoId}`);
   let sendingWords: string | null = null;
   const draftManager = new ComposerDraftManager({
     storage: Storage,
@@ -205,6 +207,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     onDraft: (s, content) => {
       if (s !== scope) return;
       const shown = sendingWords !== null && content === sendingWords ? "" : content;
+      setLiveDraft(scope, shown, draftSource);
       if (untracked(composer.text) === shown) return;
       composer.setText(shown);
     },
@@ -264,6 +267,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (quote) quoted.set(null);
     sendingWords = words;
     composer.setText("");
+    clearLiveDraft(scope, draftSource);
     const ok = await sendTaskThreadMessage(props.todoId, body, arrival);
     sendingWords = null;
     const afterSend = { ok, currentText: untracked(composer.text) };
@@ -271,6 +275,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       void draftManager.clear(scope);
     } else if (shouldRestoreDraftText(afterSend)) {
       composer.setText(words);
+      setLiveDraft(scope, words, draftSource);
       draftManager.edit(scope, words);
       if (quote && shouldRestoreClearedQuote({ ok, currentQuotePresent: Boolean(untracked(quoted)) })) {
         quoted.set(quote);
@@ -292,6 +297,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     },
     (next) => {
       if (next === "" && sendingWords !== null) return;
+      setLiveDraft(scope, next, draftSource);
       draftManager.edit(scope, next);
     },
     () => {
@@ -334,6 +340,22 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     void host;
     void teamId;
     untracked(() => void draftManager.activate(scope));
+  });
+  effect(() => {
+    const shared = liveDraftByScope()[scope];
+    if (!shared || shared.source === draftSource) return;
+    if (sendingWords !== null && shared.content === sendingWords) return;
+    if (composer.editor.isFocused) return;
+    if (untracked(composer.text) !== shared.content) {
+      queueMicrotask(() => {
+        const latest = untracked(liveDraftByScope)[scope];
+        if (!latest || latest.source === draftSource || composer.editor.isFocused) return;
+        if (untracked(composer.text) !== latest.content) {
+          composer.setText(latest.content);
+          draftManager.edit(scope, latest.content);
+        }
+      });
+    }
   });
 
   const holdStill = () => {

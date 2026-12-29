@@ -15,6 +15,7 @@ import { t } from "../i18n";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
+import { clearLiveDraft, liveDraftByScope, setLiveDraft } from "../lib/composer-draft-sync";
 import { defaultEffortFor } from "../lib/format";
 import { createVoiceInput } from "../lib/voice-input";
 import {
@@ -74,11 +75,8 @@ export function draftInComposer(text: string) {
   composerSession?.editor.focus();
 }
 
-export function createManagedComposer(onSubmit: () => void, onQueue?: () => void, lastSentMessage?: () => string | null) {
-  const currentDraftScope = () => draftScopeForView(activeView());
-  let sending: { scope: string; words: string } | null = null;
-  const isSending = (scope: string) => sending?.scope === scope;
-  const draftManager = new ComposerDraftManager({
+export function createHostDraftManager(onDraft: (scope: string, content: string) => void) {
+  return new ComposerDraftManager({
     storage: Storage,
     transport: () => {
       const host = hostConfig();
@@ -89,12 +87,44 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
         save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
       };
     },
-    onDraft: (scope, content) => {
-      if (untracked(currentDraftScope) !== scope) return;
-      const shown = isSending(scope) && content === sending?.words ? "" : content;
-      if (untracked(composer.text) === shown) return;
-      composer.setText(shown);
-    },
+    onDraft,
+  });
+}
+
+export function createHostVoiceInput(
+  editor: ComposerEditorSession["editor"],
+  settingsTestID: string,
+) {
+  return createVoiceInput({
+    editor,
+    host: () => hostConfig(),
+    teamId: () => bootstrapData()?.teamId,
+    machines: () => bootstrapData()?.machines ?? [],
+    onProblem: (problem) =>
+      showToast(problem.message, {
+        tone: "warn",
+        action: problem.settings
+          ? {
+              label: t("convPane.openSettings"),
+              testID: settingsTestID,
+              onPress: () => void openMacPermissionPane("privacy"),
+            }
+          : undefined,
+      }),
+  });
+}
+
+export function createManagedComposer(onSubmit: () => void, onQueue?: () => void, lastSentMessage?: () => string | null) {
+  const currentDraftScope = () => draftScopeForView(activeView());
+  const draftSource = Symbol("conversation-composer");
+  let sending: { scope: string; words: string } | null = null;
+  const isSending = (scope: string) => sending?.scope === scope;
+  const draftManager = createHostDraftManager((scope, content) => {
+    if (untracked(currentDraftScope) !== scope) return;
+    const shown = isSending(scope) && content === sending?.words ? "" : content;
+    setLiveDraft(scope, shown, draftSource);
+    if (untracked(composer.text) === shown) return;
+    composer.setText(shown);
   });
   cleanup(() => draftManager.dispose());
   const composer = createComposerEditor(
@@ -102,6 +132,7 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
     (next) => {
       const scope = untracked(currentDraftScope);
       if (next === "" && isSending(scope)) return;
+      setLiveDraft(scope, next, draftSource);
       draftManager.edit(scope, next);
     },
     onQueue,
@@ -109,10 +140,28 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
       const last = lastSentMessage ? untracked(lastSentMessage) : null;
       if (!last) return;
       composer.setText(last);
+      setLiveDraft(untracked(currentDraftScope), last, draftSource);
       draftManager.edit(untracked(currentDraftScope), last);
     },
   );
   composerSession = composer;
+  effect(() => {
+    const scope = currentDraftScope();
+    const shared = liveDraftByScope()[scope];
+    if (!shared || shared.source === draftSource) return;
+    if (isSending(scope) && shared.content === sending?.words) return;
+    if (composer.editor.isFocused) return;
+    if (untracked(composer.text) !== shared.content) {
+      queueMicrotask(() => {
+        const latest = untracked(liveDraftByScope)[scope];
+        if (!latest || latest.source === draftSource || composer.editor.isFocused) return;
+        if (untracked(composer.text) !== latest.content) {
+          composer.setText(latest.content);
+          draftManager.edit(scope, latest.content);
+        }
+      });
+    }
+  });
   effect(() => {
     const scope = currentDraftScope();
     const host = hostConfig();
@@ -139,11 +188,13 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
     const nothingNewTyped = () => untracked(currentDraftScope) === scope && !untracked(composer.text);
     sending = { scope, words };
     composer.setText("");
+    clearLiveDraft(scope, draftSource);
     const sent = await submit();
     sending = null;
     if (sent && (nothingNewTyped() || untracked(currentDraftScope) !== scope)) void draftManager.clear(scope);
     if (!sent && nothingNewTyped()) {
       composer.setText(words);
+      setLiveDraft(scope, words, draftSource);
       draftManager.edit(scope, words);
     }
     return sent;

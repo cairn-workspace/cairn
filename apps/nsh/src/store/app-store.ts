@@ -531,13 +531,36 @@ export {
   uploadPastedFiles,
 } from "./app-store/session-attachments";
 export {
+  coordinatorConversationId,
   loadCurrentMessages,
+  loadPortalCoordinatorMessages,
+  portalCoordinatorError,
+  portalCoordinatorLoading,
+  portalCoordinatorMessages,
   retryLastTurn,
   sendQueuedChiefMessage,
   startCoordinatorDraft,
   submitMessage,
+  submitMessageToTarget,
   withdrawQueuedChiefMessage,
+  type MessageDeliveryTarget,
 } from "./app-store/session-messages";
+export {
+  activeStageContext,
+  collapseStagePortal,
+  dismissStageContext,
+  openStagePortalCompose,
+  resetStagePortalState,
+  resolvedStagePortalTarget,
+  restoreStageContext,
+  setStagePortalTarget,
+  stagePortalActive,
+  stagePortalContextDismissedKey,
+  stagePortalFocusTick,
+  stagePortalMode,
+  stagePortalTargetChoice,
+  toggleStagePortalPeek,
+} from "./app-store/stage-portal";
 export { answerTaskApproval } from "./app-store/task-approvals";
 export {
   hostBootState,

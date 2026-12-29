@@ -250,6 +250,11 @@ export const FEATURES: readonly Feature[] = [
     use: "Pages, pictures, videos and files made in this conversation. A page opens in its own tab. `right-annotate-btn` (`media-viewer-annotate` for a picture) lets you click a place and write what should change; the note waits above the composer and goes with the next message.", code: ["src/components/RightPanel.tsx", "src/components/AnnotatedPage.tsx", "src/components/NoteParts.tsx", "src/lib/annotate-page.ts", "src/lib/outputs.ts"],
   },
   {
+    id: "stage-portal", title: "放大阅读 → 底部灵动舱与总管窥视", after: "panel-outputs", enter: [{ press: "right-expand-btn" }, { press: "stage-portal-open-btn" }, { press: "stage-portal-peek-toggle" }], shows: "stage-portal-peek-sheet", also: ["stage-portal-root", "stage-portal-composer"],
+    use: "Floating bottom capsule (`⌘L` / click) over expanded HTML previews, TaskApps, and fullscreen media. Reuses `SharedComposerShell`, shared chief/worker drafts, pending artifact notes, and a rising conversation peek sheet (`⇧⌘L`); defaults to Coordinator and offers a Current Task toggle on worker-bound stages. Esc collapses step by step (InlineNote → Annotate → Peek → Compose → Idle).",
+    code: ["src/components/StageCoordinatorPortal.tsx", "src/lib/stage-portal.ts", "src/lib/composer-draft-sync.ts", "src/store/app-store/stage-portal.ts"],
+  },
+  {
     id: "task-app", title: "试用任务做的网页应用", given: "task-made-an-app", after: "task", enter: [{ press: "task-app-open-t-merge" }], shows: "task-app-page", also: ["right-app-menu", "right-annotate-btn"],
     use: "A task that made something with a server offers it as a card below its reply and in Outputs. The button starts the app on the task's computer and opens it in this tab; leaving the tab for 30 minutes, `停止`, archiving the task or quitting Cairn ends it. `right-app-menu` reloads, opens the browser, shows the output or stops it; `right-annotate-btn` writes on the running page.",
     code: ["src/components/TaskApp.tsx", "src/store/app-store/task-apps.ts", "src/lib/task-app.ts"],

@@ -11,7 +11,7 @@ import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, lo
 import { mentionsAsText } from "../lib/mentions";
 import { type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
-import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
+import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment, stagePortalMode } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { CopyButton, MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
@@ -765,7 +765,7 @@ export function MediaViewer(props: { width: number; height: number }) {
     void motion.play({ duration: 120, easing: Easing.out(Easing.cubic), keyframes: { opacity: [0, 1] } });
   });
   effect(() => {
-    if (!shown() || annotating() === current()?.attachmentId) return;
+    if (!shown() || annotating() === current()?.attachmentId || stagePortalMode() !== "idle") return;
     cleanup(keymap.bind({ escape: close, left: () => step(-1), right: () => step(1), space: close }, { when: "always", overFocused: true }));
   });
   const arrow = (side: "left" | "right") => (

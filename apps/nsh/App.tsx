@@ -14,6 +14,7 @@ import { detachThisComputer } from "./src/api/this-computer";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
 import { RightPanel, RightToolbar } from "./src/components/RightPanel";
+import { StageCoordinatorPortal } from "./src/components/StageCoordinatorPortal";
 import { SearchPalette } from "./src/components/SearchPalette";
 import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
 import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
@@ -121,6 +122,9 @@ import {
   widgetHeights,
   keepOpenTask,
   pickAndUploadFiles,
+  stagePortalActive,
+  openStagePortalCompose,
+  toggleStagePortalPeek,
 } from "./src/store/app-store";
 
 import { PhoneMenu } from "./src/mobile/PhoneMenu";
@@ -280,7 +284,10 @@ function Workspace() {
     [SHORTCUTS.zoomOut.binding]: () => stepZoom(-1),
     [SHORTCUTS.zoomReset.binding]: resetZoom,
     [SHORTCUTS.newChat.binding]: startNewConversation,
-    [SHORTCUTS.focusComposer.binding]: focusComposer,
+    [SHORTCUTS.focusComposer.binding]: focusActiveComposer,
+    [SHORTCUTS.peekStageChat.binding]: () => {
+      if (stagePortalActive()) toggleStagePortalPeek();
+    },
     [SHORTCUTS.renameTask.binding]: renameCurrentTask,
     [SHORTCUTS.prevTask.binding]: () => stepTask(-1),
     [SHORTCUTS.nextTask.binding]: () => stepTask(1),
@@ -487,6 +494,8 @@ function Workspace() {
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
 
+      <StageCoordinatorPortal />
+
       <SearchPalette onNewConversation={startNewConversation} />
 
       <NoticeCorner {...noticePlace()}>
@@ -527,6 +536,11 @@ function Workspace() {
     </View>
     </TooltipZoom.Provider>
   );
+}
+
+function focusActiveComposer() {
+  if (stagePortalActive()) openStagePortalCompose();
+  else focusComposer();
 }
 
 function startNewConversation() {
@@ -645,7 +659,7 @@ function App() {
         label: "前往",
         submenu: [
           { label: "新对话", shortcut: "mod+n", onSelect: startNewConversation },
-          { label: "聚焦输入框", shortcut: "mod+l", onSelect: focusComposer },
+          { label: "聚焦输入框", shortcut: "mod+l", onSelect: focusActiveComposer },
           { label: "语音输入", shortcut: "mod+shift+d", onSelect: toggleVoiceInput },
           { type: "separator" },
           { label: "后退", shortcut: "mod+[", onSelect: goBack },

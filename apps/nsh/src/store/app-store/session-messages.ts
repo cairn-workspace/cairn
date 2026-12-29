@@ -4,9 +4,9 @@ import { showToast } from "../../lib/toast";
 import { hostCacheKey, readCachedMessages, writeCachedMessages } from "../../lib/offline-cache";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
-import { batch } from "nsh";
+import { batch, signal } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
-import type { CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
+import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
 import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
@@ -155,14 +155,75 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
   });
 }
 
+export type MessageDeliveryTarget = ActiveView;
+
+export const portalCoordinatorMessages = signal<CairnMessage[]>([]);
+export const portalCoordinatorLoading = signal(false);
+export const portalCoordinatorError = signal<string | null>(null);
+
+export function coordinatorConversationId(): string | null {
+  const boot = bootstrapData();
+  if (!boot) return null;
+  return (
+    boot.coordinatorChief?.threadId ??
+    boot.chiefThreads.find((t) => !t.projectId)?.id ??
+    boot.chiefThreads?.[0]?.id ??
+    null
+  );
+}
+
+function conversationIdForTarget(target: MessageDeliveryTarget): string | null {
+  if (sameView(activeView(), target)) return currentConversationId();
+  const boot = bootstrapData();
+  if (!boot) return null;
+  if (target.kind === "coordinator") return coordinatorConversationId();
+  if (target.kind === "project") {
+    return boot.chiefThreads.find((t) => t.projectId === target.projectId)?.id ?? null;
+  }
+  return activeTodos().find((t) => t.id === target.todoId)?.latestBuildId ?? null;
+}
+
+export async function loadPortalCoordinatorMessages(): Promise<void> {
+  const host = hostConfig();
+  const convId = coordinatorConversationId();
+  if (!host || !convId) {
+    portalCoordinatorMessages.set([]);
+    portalCoordinatorLoading.set(false);
+    portalCoordinatorError.set(null);
+    return;
+  }
+  portalCoordinatorLoading.set(true);
+  portalCoordinatorError.set(null);
+  try {
+    const res = await fetchMessages(host, convId, 24);
+    if (hostConfig() !== host || coordinatorConversationId() !== convId) return;
+    portalCoordinatorMessages.set(res.messages);
+  } catch (err) {
+    if (hostConfig() !== host) return;
+    portalCoordinatorError.set(errorText(err));
+  } finally {
+    portalCoordinatorLoading.set(false);
+  }
+}
+
 export async function submitMessage(raw: string, arrival?: MessageArrival, replyUiContext?: string | null): Promise<boolean> {
+  return submitMessageToTarget(activeView(), raw, arrival, replyUiContext);
+}
+
+export async function submitMessageToTarget(
+  target: MessageDeliveryTarget,
+  raw: string,
+  arrival?: MessageArrival,
+  replyUiContext?: string | null,
+): Promise<boolean> {
   const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
-  const sent = await deliverMessage(raw, arrival, notes, replyUiContext);
+  const sent = await deliverMessageToTarget(target, raw, arrival, notes, replyUiContext);
   if (sent && notes.length > 0) notesLeft(notes);
   return sent;
 }
 
-async function deliverMessage(
+async function deliverMessageToTarget(
+  target: MessageDeliveryTarget,
   raw: string,
   arrival?: MessageArrival,
   noteIds: readonly string[] = [],
@@ -193,7 +254,8 @@ async function deliverMessage(
   };
   if (takenAttachments.length > 0) pendingAttachments.set([]);
 
-  const v = activeView();
+  const v = target;
+  const isCurrentView = sameView(activeView(), v);
   notePresenceActivity();
   sendingMessage.set(true);
   try {
@@ -209,27 +271,31 @@ async function deliverMessage(
         const cid = newClientMessageId();
         const sessionId = todo.oarSessionId;
         if (arrival === "queue") {
-          patchCurrentOarQueued(sessionId, (prev) =>
-            prev.some((q) => q.clientMessageId === cid) ? prev : [...prev, { clientMessageId: cid, text: content, at: Date.now() }],
-          );
+          if (isCurrentView) {
+            patchCurrentOarQueued(sessionId, (prev) =>
+              prev.some((q) => q.clientMessageId === cid) ? prev : [...prev, { clientMessageId: cid, text: content, at: Date.now() }],
+            );
+          }
           try {
             await sendOarInput(host, sessionId, content, cid, arrival);
           } catch (err) {
-            patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
+            if (isCurrentView) {
+              patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
+            }
             if (isOfflineRetryableError(err)) {
               enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
               return true;
             }
             throw err;
           }
-          refreshCurrentOarSession(host);
+          if (isCurrentView) refreshCurrentOarSession(host);
           return true;
         }
-        pendingInputs.update((prev) => [...prev, { sessionId, id: cid, text: content }]);
+        if (isCurrentView) pendingInputs.update((prev) => [...prev, { sessionId, id: cid, text: content }]);
         try {
           await sendOarInput(host, sessionId, content, cid, arrival);
         } catch (err) {
-          pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
+          if (isCurrentView) pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
           if (isOfflineRetryableError(err)) {
             enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
             return true;
@@ -248,11 +314,11 @@ async function deliverMessage(
         }
         throw err;
       }
-      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
+      if (isCurrentView) setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 
-    const convId = currentConversationId();
+    const convId = conversationIdForTarget(v);
     const teamId = bootstrapData()?.teamId;
     if (!teamId) {
       restoreAttachments();
@@ -280,28 +346,31 @@ async function deliverMessage(
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
     const sendNow = Date.now();
-    const frozenText = arrival === "interrupt" ? liveStreamText() : "";
+    const frozenText = isCurrentView && arrival === "interrupt" ? liveStreamText() : "";
     const partialId = frozenText.trim().length > 0 ? `${LOCAL_PARTIAL_PREFIX}${clientMessageId}` : null;
+    const messageLedger = isCurrentView ? messages : v.kind === "coordinator" ? portalCoordinatorMessages : null;
     if (convId) noteLiveWrite(convId);
-    batch(() => {
-      messages.update((prev) => {
-        const tombstones = convId ? tombstonesFor(convId) : undefined;
-        const withPartial =
-          partialId !== null
-            ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
-            : prev;
-        return appendOptimisticMessage(
-          withPartial,
-          { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
-          tombstones,
-        );
+    if (messageLedger) {
+      batch(() => {
+        messageLedger.update((prev) => {
+          const tombstones = convId ? tombstonesFor(convId) : undefined;
+          const withPartial =
+            partialId !== null
+              ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
+              : prev;
+          return appendOptimisticMessage(
+            withPartial,
+            { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
+            tombstones,
+          );
+        });
+        if (isCurrentView && partialId !== null) {
+          liveStreamText.set("");
+          liveStreamThinking.set(false);
+          liveActivity.set("");
+        }
       });
-      if (partialId !== null) {
-        liveStreamText.set("");
-        liveStreamThinking.set(false);
-        liveActivity.set("");
-      }
-    });
+    }
     let response: unknown;
     try {
       const message = {
@@ -314,11 +383,13 @@ async function deliverMessage(
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
       let hadPartial = false;
-      messages.update((prev) => {
-        hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
-        return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
-      });
-      if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
+      if (messageLedger) {
+        messageLedger.update((prev) => {
+          hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
+          return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
+        });
+      }
+      if (isCurrentView && hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
       if (isOfflineRetryableError(err)) {
         enqueueOfflineMessage({
           host,
@@ -343,10 +414,12 @@ async function deliverMessage(
           if (buf.convId === convId) buf.items.push(saved);
         }
       }
-      messages.update((prev) => reconcileServerAck(prev, localId, saved, convId ? tombstonesFor(convId) : undefined));
+      if (messageLedger) {
+        messageLedger.update((prev) => reconcileServerAck(prev, localId, saved, convId ? tombstonesFor(convId) : undefined));
+      }
     }
     if (convId && payload?.thread) {
-      if (payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
+      if (isCurrentView && payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
       if (payload.thread.pending) {
         const nextPending = payload.thread.pending;
         patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
@@ -354,12 +427,17 @@ async function deliverMessage(
     }
     if (!convId) {
       await refreshBootstrapQuiet();
-      await syncFollowedConversation();
-      await loadCurrentMessages();
+      if (isCurrentView) {
+        await syncFollowedConversation();
+        await loadCurrentMessages();
+      } else if (v.kind === "coordinator") {
+        await loadPortalCoordinatorMessages();
+      }
     } else if (arrival === "queue") {
       scheduleBootstrapRefresh();
     } else if (!streamConnected()) {
-      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
+      if (isCurrentView) setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
+      else if (v.kind === "coordinator") setTimeout(() => void loadPortalCoordinatorMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
     }
     return true;
   } catch (err) {

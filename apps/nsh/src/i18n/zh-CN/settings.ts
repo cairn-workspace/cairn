@@ -308,6 +308,7 @@ export const zhCNSettings = {
   "shortcuts.panels.sidebar": "切换侧边栏",
   "shortcuts.panels.right": "切换右侧面板",
   "shortcuts.panels.expandRight": "放大 / 还原右侧面板",
+  "shortcuts.panels.peekStageChat": "放大阅读时展开 / 收起总管窥视",
   "shortcuts.panels.runners": "执行机与账号",
   "shortcuts.panels.worktrees": "Git 与工作树",
   "shortcuts.panels.newTab": "新建右侧标签页",
