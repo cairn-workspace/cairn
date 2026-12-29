@@ -228,6 +228,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
     });
   });
+  const activeTaskQuestion = () => {
+    const session = taskQuestion();
+    return session && !session.collapsed() ? session : null;
+  };
   const answerTaskQuestion = (session: QuestionSession) => {
     if (session.submit(untracked(composer.text))) {
       composer.setText("");
@@ -236,7 +240,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   };
 
   const sendDraft = async (mode?: MessageArrival) => {
-    const waiting = untracked(taskQuestion);
+    const waiting = untracked(activeTaskQuestion);
     if (waiting) {
       answerTaskQuestion(waiting);
       return;
@@ -415,7 +419,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const taskPlaceholder = () =>
     voice.active()
       ? tr("convPane.placeholderListening")
-      : taskQuestion()
+      : activeTaskQuestion()
         ? tr("approval.placeholder")
         : tr("taskThread.placeholder");
   const composerSingleRow = () =>
@@ -426,7 +430,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: voice.available(),
-        question: taskQuestion(),
+        question: activeTaskQuestion(),
         modelLabel: taskChoice()?.label || tr("composer.selectModel"),
         hasModelChoice: Boolean(taskChoice()),
         thinkingLevel:
@@ -472,7 +476,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       focusComposer: focusTaskComposer,
       appendText: appendTaskComposer,
       activeQuestion: () => {
-        const session = taskQuestion();
+        const session = activeTaskQuestion();
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
         const typed = composer.text();
@@ -726,7 +730,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                             session={session()}
                             typing={composer.text().trim().length > 0}
                             composerFocused={composer.editor.isFocused}
-                            live={props.active !== false}
+                            live={props.active !== false && activeTaskQuestion() !== null}
                             onAnswer={() => answerTaskQuestion(session())}
                             onReturnToOptions={() => composer.editor.blur()}
                           />
@@ -747,7 +751,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     busy={thread().sending}
                     running={running()}
                     singleRow={composerSingleRow()}
-                    hideSend={taskQuestion() !== null}
+                    hideSend={activeTaskQuestion() !== null}
                     stopLabel={tr("taskThread.stopLabel")}
                     onSend={() => void sendDraft()}
                     onStop={() => void stopTaskThreadRun(props.todoId)}
@@ -755,7 +759,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
                     }
                     controls={
-                      <If when={!taskQuestion()}>
+                      <If when={!activeTaskQuestion()}>
                         <TaskModelPicker
                           todoId={props.todoId}
                           notice={() => limitSignIn(taskAccount())}
@@ -763,7 +767,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </If>
                     }
                     trailing={
-                      <If when={taskQuestion()}>
+                      <If when={activeTaskQuestion()}>
                         {(session) => (
                           <QuestionActions
                             session={session()}
