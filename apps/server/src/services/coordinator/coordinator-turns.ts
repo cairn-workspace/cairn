@@ -33,6 +33,7 @@ import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-que
 import { signalCoordinator } from './coordinator-signal.js';
 import { requireWritableThread } from './helpers.js';
 import { getThreadHoldingUpdates } from './holding-updates.js';
+import { restrictedTurnKind } from './report-turn.js';
 
 /**
  * The legacy chief `step` table is retired. Coordinator turns now live as `coordinator_input`
@@ -330,6 +331,7 @@ export function steerChiefMessage(
   const live = liveChiefSteps(deps.db, threadId);
   const running = live.find((row) => row.status === 'claimed');
   if (running === undefined) return { steered: false };
+  if (restrictedTurnKind(deps.db, running.prompt) !== null) return { steered: false };
   const waiting = live.find((row) => row.id !== running.id && stepOwners(row).includes(messageId));
   if (waiting === undefined) return { steered: false };
   // A newly queued owner turn has to become a steer of the running turn before the

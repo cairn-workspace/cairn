@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { engineBrand, executionEngineKey, modelBrand, sourceBrand } from "../src/lib/brand-identity";
 import { providerName } from "../src/lib/format";
+import { outsideToolLabel } from "../src/lib/usage-model";
 import { hasEngineMark } from "../src/ui/icons";
 
 test("a model shows its own family's mark, whichever provider serves it, as the web app does", () => {
@@ -60,4 +61,9 @@ test("executionEngineKey resolves ACP providers like Doubao while preserving non
   expect(executionEngineKey({ runtime: "codex", provider: "openai-codex" })).toBe("codex");
   expect(executionEngineKey({ runtime: "acp" })).toBe("acp");
   expect(hasEngineMark(executionEngineKey({ runtime: "acp" }))).toBe(false);
+});
+
+test("Pi outside tool label and brand mark reuse the Pi brand identity", () => {
+  expect(outsideToolLabel("pi")).toBe("Pi");
+  expect(engineBrand("pi")).toEqual({ kind: "mark", key: "pi" });
 });

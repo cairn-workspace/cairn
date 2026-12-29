@@ -13,6 +13,7 @@ import {
   type HeldWakeItem,
   type HoldingFlushReason,
 } from './holding-updates-summary.js';
+import { activeWatchTodoIds } from './watch-store.js';
 
 export type {
   BatchSummaryItem,
@@ -181,19 +182,22 @@ function flushHeldRecord(
     record.timer = null;
   }
   state.heldByThread.delete(record.threadId);
-  const entries = [...record.entries.values()];
-  state.flushedMetaByStep.set(record.stepId, {
-    stepId: record.stepId,
-    reason: flushReason,
-    entries,
-  });
+  const activeIds = activeWatchTodoIds(db, [...record.entries.keys()]);
+  const entries = [...record.entries.values()].filter((entry) => activeIds.has(entry.todoId));
   const classifiedItems = classifyBatchItemsFromDb(db, record.threadId, entries);
-  emitHeldBatchThreadReports(db, {
-    threadId: record.threadId,
-    stepId: record.stepId,
-    items: classifiedItems,
-    ...(record.convHub !== undefined ? { convHub: record.convHub } : {}),
-  });
+  if (entries.length > 0 || classifiedItems.length > 0) {
+    state.flushedMetaByStep.set(record.stepId, {
+      stepId: record.stepId,
+      reason: flushReason,
+      entries,
+    });
+    emitHeldBatchThreadReports(db, {
+      threadId: record.threadId,
+      stepId: record.stepId,
+      items: classifiedItems,
+      ...(record.convHub !== undefined ? { convHub: record.convHub } : {}),
+    });
+  }
   const root = databaseIdentity(db);
   const threadRow = root
     .select({ activeRun: chiefThread.activeRun })
@@ -571,6 +575,15 @@ export function getThreadHoldingUpdates(
     state.heldByThread.delete(threadId);
     return null;
   }
+  const activeIds = activeWatchTodoIds(db, [...record.entries.keys()]);
+  for (const todoId of [...record.entries.keys()]) {
+    if (!activeIds.has(todoId)) record.entries.delete(todoId);
+  }
+  if (record.entries.size === 0) {
+    if (record.timer !== null) clearTimeout(record.timer);
+    state.heldByThread.delete(threadId);
+    return null;
+  }
   const entries = [...record.entries.values()];
   const items = classifyBatchItemsFromDb(db, threadId, entries);
   const titleById = new Map(items.map((item) => [item.todoId, item.title]));
@@ -583,8 +596,8 @@ export function getThreadHoldingUpdates(
     receivedAt: entry.receivedAt ?? record.heldSince,
   }));
   return {
-    heldCount: record.entries.size,
-    todoIds: [...record.entries.keys()],
+    heldCount: entries.length,
+    todoIds: entries.map((entry) => entry.todoId),
     doneCount: items.filter((i) => i.group === 'done').length,
     failedCount: items.filter((i) => i.group === 'failed').length,
     stillWorkingCount: items.filter((i) => i.group === 'still_working').length,
@@ -596,4 +609,22 @@ export function getThreadHoldingUpdates(
     ...(presence.lastTransition ? { presenceRule: presence.lastTransition.rule } : {}),
     events,
   };
+}
+
+export function dropHeldUpdatesForTodos(db: Db, todoIds: readonly string[]): void {
+  const drop = new Set(todoIds.filter((id) => id !== ''));
+  if (drop.size === 0) return;
+  const state = dbState(db);
+  for (const [threadId, record] of [...state.heldByThread.entries()]) {
+    let changed = false;
+    for (const todoId of drop) {
+      if (record.entries.delete(todoId)) changed = true;
+    }
+    if (!changed) continue;
+    if (record.entries.size === 0) {
+      if (record.timer !== null) clearTimeout(record.timer);
+      state.heldByThread.delete(threadId);
+    }
+    record.hub?.publish(record.teamId, () => ({ type: 'chief.updated' }));
+  }
 }

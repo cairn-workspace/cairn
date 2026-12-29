@@ -18,6 +18,8 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
+import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
+import { removeChiefWatchesForProject } from '../coordinator/watch-store.js';
 import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/github-connection.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { moveProjectMemoriesToTeam } from '../memory/memory.js';
@@ -196,6 +198,7 @@ export function deleteProject(
     retireEntityNotifications(tx, row.teamId, [...todoIds, ...threadIds]);
     tx.delete(schedule).where(eq(schedule.projectId, id)).run();
     tx.delete(secret).where(eq(secret.projectId, id)).run();
+    removeChiefWatchesForProject(tx, row.teamId, id);
     if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();
     for (const chiefRow of tx.select().from(chief).where(eq(chief.teamId, row.teamId)).all()) {
       const next = chiefRow.watches.filter((w) => !todoIds.includes(w.todoId));
@@ -226,6 +229,7 @@ export function deleteProject(
     if (row.repoKind === 'hosted' && row.repoName !== null) {
       enqueueHostedCleanup(tx, row, `cleanup-${row.id}`);
     }
+    if (todoIds.length > 0) dropHeldUpdatesForTodos(deps.db, todoIds);
     return row;
   };
   if (join) return run(join) !== null;

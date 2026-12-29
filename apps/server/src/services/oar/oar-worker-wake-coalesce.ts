@@ -28,6 +28,7 @@ import {
   getThreadHoldingUpdates,
   registerHeldWorkerWake,
 } from '../coordinator/holding-updates.js';
+import { activeWatchTodoIds } from '../coordinator/watch-store.js';
 import { type ChatOrigin, imChatOfTodo } from '../im/task-origin.js';
 import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 
@@ -203,7 +204,8 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
       }
     }
   }
-  if (watchedTodoIds.length === 0) return false;
+  const activeIds = [...activeWatchTodoIds(db, watchedTodoIds)];
+  if (activeIds.length === 0) return false;
   const todos = db
     .select({
       id: todo.id,
@@ -211,7 +213,7 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
       latestBuildId: todo.latestBuildId,
     })
     .from(todo)
-    .where(inArray(todo.id, watchedTodoIds))
+    .where(inArray(todo.id, activeIds))
     .all();
   const sessionIds = todos
     .map((t) => t.latestBuildId)

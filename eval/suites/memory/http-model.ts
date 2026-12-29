@@ -1,11 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {
-  isClaudeModelSpec,
-  isDoubaoModelSpec,
-  runClaudePrompt,
-  runDoubaoPrompt,
-} from '../../harness/cli-model.js';
+import { runEvalAcpScratchPrompt } from '../../harness/acp-coordinator.js';
+import { isClaudeModelSpec, isDoubaoModelSpec, runClaudePrompt } from '../../harness/cli-model.js';
 
 const execFileAsync = promisify(execFile);
 export const DEFAULT_FALLBACK_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
@@ -260,8 +256,12 @@ export async function askModel(
 ): Promise<{ model: string; provider: string; answer: string }> {
   const requestedModel = explicitModel ?? process.env.CAIRN_EVAL_MODEL;
   if (requestedModel && isDoubaoModelSpec(requestedModel)) {
-    const res = await runDoubaoPrompt({ modelSpec: requestedModel, prompt, timeoutMs: 120_000 });
-    return { model: requestedModel, provider: 'doubao-cli', answer: res.text.trim() };
+    const res = await runEvalAcpScratchPrompt({
+      modelSpec: requestedModel,
+      prompt,
+      timeoutMs: 120_000,
+    });
+    return { model: requestedModel, provider: 'oar-acp', answer: res.text.trim() };
   }
   if (requestedModel && isClaudeModelSpec(requestedModel)) {
     const res = await runClaudePrompt({ modelSpec: requestedModel, prompt, timeoutMs: 120_000 });
