@@ -1,12 +1,12 @@
 import { eventDeliveryStatusSchema, eventTriggerSourceSchema } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import {
   listEventDeliveryLogs,
   listTeamAutomationActivity,
 } from '../services/schedules/event-triggers.js';
 import { syncProjectTriggersFromRepo } from '../services/schedules/triggers-as-code.js';
+import type { AppContext } from '../system/context.js';
 import { integerQuery, optionalNumber, zodQuery } from './helpers.js';
 
 const scheduleLogQuerySchema = z.object({

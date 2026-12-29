@@ -5,9 +5,9 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import type { AppContext } from '../../system/context.js';
 import {
   requestRunnerAccountChange,
   requireAccountChangeRunner,

@@ -2,7 +2,6 @@ import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent } from '@cairn/shar
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import {
   chief,
   chiefMessage,
@@ -51,6 +50,7 @@ import {
   setTodoArchived,
   setTodoPhase,
 } from '../src/services/tasks/todos.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 
 const disposables: Array<() => void> = [];

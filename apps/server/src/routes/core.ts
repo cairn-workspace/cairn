@@ -34,7 +34,6 @@ import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { team, user } from '../db/schema.js';
 import { toTeamRecord } from '../db/seed.js';
 import { conditionalGet } from '../lib/conditional-get.js';
@@ -115,6 +114,7 @@ import {
   requestHostUpdate,
 } from '../services/system/server-version.js';
 import { conversationTeamId } from '../services/tasks/tool-guards.js';
+import type { AppContext } from '../system/context.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './helpers.js';
 
 const deliveryFailedBodySchema = z.object({ deliveryId: z.string().min(1).max(128) }).strict();

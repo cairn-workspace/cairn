@@ -13,7 +13,6 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { machine, provider, team, todo } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -43,6 +42,7 @@ import {
 } from '../../services/schedules/schedules.js';
 import { listTeamMachines } from '../../services/system/bootstrap.js';
 import type { MachinePresenceFacet } from '../../services/system/events.js';
+import type { AppContext } from '../../system/context.js';
 import { requestOrigin, requireTeam, svcOf, zodJson, zodQuery } from '../helpers.js';
 
 export function createSchedulesAndMachinesRoutes(ctx: AppContext) {

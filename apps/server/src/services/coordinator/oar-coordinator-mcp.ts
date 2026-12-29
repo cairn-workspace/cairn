@@ -15,8 +15,8 @@ import {
   TOOL_NAMES,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
-import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
+import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,

@@ -29,7 +29,7 @@ import {
   schedule,
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { emitLangfuseScore, emitRuntimeStepSpan } from '../../runtime-otel.js';
+import { emitLangfuseScore, emitRuntimeStepSpan } from '../../system/runtime-otel.js';
 import { imTurnFinished } from '../im/runtime.js';
 import {
   isChiefConversation,

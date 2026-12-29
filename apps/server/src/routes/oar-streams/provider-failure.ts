@@ -7,7 +7,6 @@ import {
   type StreamRecord,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine, type session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -19,6 +18,7 @@ import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context
 import { noteModelFailure } from '../../services/providers/model-liveness.js';
 import type { ProviderFailureEvidence } from '../../services/providers/provider-state-machine.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../services/providers/quota-wait.js';
+import type { AppContext } from '../../system/context.js';
 
 const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
 

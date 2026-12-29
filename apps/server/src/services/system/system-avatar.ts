@@ -13,7 +13,7 @@ import {
   SamplingFilter,
 } from '@silvia-odwyer/photon/photon_rs.js';
 import { imageSize } from 'image-size';
-import { BUNDLED_FORM } from '../../bundle-form.js';
+import { BUNDLED_FORM } from '../../system/bundle-form.js';
 
 const MAX_INPUT_BYTES = 2 * 1024 * 1024;
 const MAX_PIXELS = 16_000_000;

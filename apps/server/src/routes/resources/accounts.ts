@@ -10,7 +10,6 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { redeemMachineVendorAccountLimitReset } from '../../services/machines/machine-account-limit-reset.js';
@@ -41,6 +40,7 @@ import {
   submitAccountSyncCode,
 } from '../../services/providers/account-sync.js';
 import { getSubscriptionQuota } from '../../services/providers/subscription-quota.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, requireTeam } from '../helpers.js';
 
 const ensureFreshQuotaBodySchema = z.object({

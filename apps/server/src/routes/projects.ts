@@ -9,7 +9,6 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { actionJournal, actionProposal, project } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -31,6 +30,7 @@ import {
 import { listTeamProjects } from '../services/system/bootstrap.js';
 import { runDataMigrationOnce } from '../services/system/data-migrations.js';
 import { listTodos } from '../services/tasks/todos.js';
+import type { AppContext } from '../system/context.js';
 import {
   githubAppOf,
   jsonBody,

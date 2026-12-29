@@ -1,6 +1,6 @@
 import type { AccountVendor, MachineAccountEntry } from '@cairn/shared';
-import type { AppContext } from '../../context.js';
 import type { machine } from '../../db/schema.js';
+import type { AppContext } from '../../system/context.js';
 import { writeCoordinatorAccountSwitchedNotice } from './account-switch-effects.js';
 import { publishTeamAccountSwitchEvent } from './automatic-account-switch-records.js';
 

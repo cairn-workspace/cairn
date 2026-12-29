@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { AppContext } from '../../context.js';
+import type { AppContext } from '../../system/context.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
 import { StreamSessionRegistry, type TeamStreamConnection } from '../system/events.js';
 

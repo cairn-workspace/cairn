@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import { expect, it, onTestFinished, vi } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import { registerTokenAuth } from '../src/lib/token-auth.js';
 import { createCoreRoutes } from '../src/routes/core.js';
 import {
@@ -12,6 +11,7 @@ import {
   type ResolvedBrowserSession,
 } from '../src/services/machines/browser-session.js';
 import { issuePairingGrant } from '../src/services/machines/paired-devices.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer } from './helpers.js';
 
 const PATH = '/api/auth/session';

@@ -1,6 +1,5 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import {
   chiefMessage,
   machine as machineTable,
@@ -16,6 +15,7 @@ import {
   setQuotaResume,
   sweepQuotaWaitSteps,
 } from '../src/services/providers/quota-wait.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

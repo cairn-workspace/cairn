@@ -5,12 +5,12 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { notFound } from '../lib/errors.js';
 import {
   createMobileBridgeService,
   type MobileBridgeService,
 } from '../services/machines/mobile-bridge-service.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 const openSessionBodySchema = z.object({

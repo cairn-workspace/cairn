@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { disposeWarmWorkersWithoutRunner } from '../services/oar/oar-worker-dispatch.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../services/oar/oar-worker-dispatch-context.js';
 import { reconcileOpeningWorkerSessions } from '../services/oar/oar-worker-todo-sync.js';
+import type { AppContext } from '../system/context.js';
 import { registerMachineOarHostAttachmentRoutes } from './oar-streams/machine-host-attachments.js';
 import { registerMachineOarHostToolRoutes } from './oar-streams/machine-host-tools.js';
 import { registerMachineOarHostWakeToolRoutes } from './oar-streams/machine-host-wake-tools.js';

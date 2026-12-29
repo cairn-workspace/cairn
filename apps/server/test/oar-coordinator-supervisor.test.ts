@@ -31,7 +31,6 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
@@ -68,6 +67,7 @@ import { ProviderCredentialStateMachine } from '../src/services/providers/provid
 import { latestAutomationRun } from '../src/services/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { createSchedule } from '../src/services/schedules/schedules.js';
+import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/system/runtime-otel.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 

@@ -6,13 +6,13 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { HttpError } from '../lib/errors.js';
 import {
   type TranscribeGateway,
   TranscribeGatewayError,
   transcribeGatewayOf,
 } from '../services/machines/transcribe-gateway.js';
+import type { AppContext } from '../system/context.js';
 
 const modelSchema = z.string().min(1).max(64);
 const vocabularySchema = z
