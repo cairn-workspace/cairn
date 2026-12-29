@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { session as sessionTable, todo } from '../src/db/schema.js';
+import { machine, session as sessionTable, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { writeSessionStatus } from '../src/services/oar/session-writers.js';
 import { writeTodoPhase } from '../src/services/tasks/todo-writers.js';
@@ -158,5 +158,123 @@ describe('single-writer session status and optimistic todo phase locks (#8327)',
       );
       expect(src, `${rel} should import writeSessionStatus`).toContain('writeSessionStatus');
     }
+  });
+
+  test('writeSessionStatus enforces sessionIds, kind, expectedMachineId, and requireQueuedAtNotNull', async () => {
+    const s = await bootServer();
+    const now = nowMs();
+    const machineId = `mach_sw_${newRecordId()}`;
+    s.db
+      .insert(machine)
+      .values({
+        id: machineId,
+        teamId: s.team.id,
+        name: 'sw-test-machine',
+      })
+      .run();
+    const helperId = `sess_sw_h_${newRecordId()}`;
+    const workerId = `sess_sw_w_${newRecordId()}`;
+    s.db
+      .insert(sessionTable)
+      .values([
+        {
+          id: helperId,
+          teamId: s.team.id,
+          kind: 'helper',
+          runtime: 'claude',
+          status: 'opening',
+          runEpoch: 1,
+          queuedAt: now,
+          nextGlobalSeq: 1,
+          epochCursors: {},
+          checkpointEveryRecords: 1000,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: workerId,
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          status: 'parked_offline',
+          runEpoch: 1,
+          machineId: null,
+          nextGlobalSeq: 1,
+          epochCursors: {},
+          checkpointEveryRecords: 1000,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    expect(writeSessionStatus(s.db, { status: 'active', updatedAt: now + 1 })).toBe(0);
+    expect(writeSessionStatus(s.db, { sessionIds: [], status: 'active', updatedAt: now + 1 })).toBe(
+      0,
+    );
+
+    expect(
+      writeSessionStatus(s.db, {
+        sessionId: workerId,
+        status: 'opening',
+        allowedFromStatuses: ['parked_offline'],
+        expectedMachineId: 'machine-other',
+        updatedAt: now + 5,
+      }),
+    ).toBe(0);
+    expect(
+      writeSessionStatus(s.db, {
+        sessionId: workerId,
+        status: 'opening',
+        allowedFromStatuses: ['parked_offline'],
+        expectedMachineId: null,
+        updatedAt: now + 10,
+        extra: { machineId: machineId },
+      }),
+    ).toBe(1);
+    expect(
+      writeSessionStatus(s.db, {
+        sessionId: workerId,
+        status: 'parked_offline',
+        expectedMachineId: machineId,
+        updatedAt: now + 15,
+        extra: { machineId: null },
+      }),
+    ).toBe(1);
+
+    expect(
+      writeSessionStatus(s.db, {
+        sessionId: helperId,
+        status: 'interrupted',
+        allowedFromStatuses: ['opening'],
+        requireQueuedAtNotNull: true,
+        closedAt: now + 20,
+        updatedAt: now + 20,
+        extra: { queuedAt: null },
+      }),
+    ).toBe(1);
+    expect(
+      writeSessionStatus(s.db, {
+        sessionId: helperId,
+        status: 'disposed',
+        requireQueuedAtNotNull: true,
+        updatedAt: now + 25,
+      }),
+    ).toBe(0);
+
+    expect(
+      writeSessionStatus(s.db, {
+        sessionIds: [helperId, workerId],
+        kind: 'worker',
+        status: 'needs_attention',
+        updatedAt: now + 30,
+      }),
+    ).toBe(1);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, workerId)).get()?.status,
+    ).toBe('needs_attention');
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, helperId)).get()?.status,
+    ).toBe('interrupted');
   });
 });

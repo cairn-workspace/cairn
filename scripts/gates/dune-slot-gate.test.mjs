@@ -157,3 +157,29 @@ test('repository passes dune-slot-gate cleanly with current monotonic ratchet', 
   const res = runDuneSlotGate(REPO_ROOT, { nowIso: '2026-12-29' });
   assert.equal(res.ok, true, res.errors.join('\n'));
 });
+
+test('catches external session.status mutation and allows canonical session-writers owner', () => {
+  const rogueSrc = `
+    import { session as sessionTbl } from '../../db/schema.js';
+    export function rogueStatus(db: any, id: string) {
+      db.update(sessionTbl).set({ status: 'active' }).where(id).run();
+    }
+  `;
+  const findings = analyzeSourceForDuneViolations(
+    'apps/server/src/services/oar/rogue-session.ts',
+    rogueSrc,
+  );
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].rule, 'single-writer:session.status');
+
+  const ownerSrc = `
+    import { session } from '../../db/schema.js';
+    export function writeStatus(db: any, id: string) {
+      db.update(session).set({ status: 'active' }).where(id).run();
+    }
+  `;
+  assert.deepEqual(
+    analyzeSourceForDuneViolations('apps/server/src/services/oar/session-writers.ts', ownerSrc),
+    [],
+  );
+});

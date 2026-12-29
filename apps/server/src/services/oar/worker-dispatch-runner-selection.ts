@@ -32,6 +32,7 @@ import {
 import { isTeamAutomaticAccountSwitchingEnabled } from '../providers/account-switch-effects.js';
 import { missingCapabilityItems, workerToolsRefusal } from '../tasks/dispatch-eligibility.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 
 export type SessionRow = typeof session.$inferSelect;
 type RunnerRow = Pick<typeof machine.$inferSelect, 'name' | 'capabilities'>;
@@ -930,11 +931,13 @@ export function disposeWarmWorkersWithoutRunner(
     .where(and(...filters))
     .all()) {
     if (row.machineId !== null && deps.machineHub.isConnected(row.machineId)) continue;
-    deps.db
-      .update(session)
-      .set({ status: 'disposed', closedAt: row.closedAt ?? now, updatedAt: now })
-      .where(and(eq(session.id, row.id), eq(session.status, 'warm_idle')))
-      .run();
+    writeSessionStatus(deps.db, {
+      sessionId: row.id,
+      status: 'disposed',
+      allowedFromStatuses: ['warm_idle'],
+      closedAt: row.closedAt ?? now,
+      updatedAt: now,
+    });
   }
 }
 

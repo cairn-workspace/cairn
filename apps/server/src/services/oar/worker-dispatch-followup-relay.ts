@@ -30,6 +30,7 @@ import type {
   OarWorkerDispatchDeps,
   OarWorkerSessionHub as SessionHub,
 } from './oar-worker-dispatch-deps.js';
+import { writeSessionStatus } from './session-writers.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 import {
   isBoundAccountReusableOnRunner,
@@ -441,28 +442,22 @@ async function resumeSettledSessionWithFollowup(
         claimLost = true;
         return;
       }
-      const claimed = deps.db
-        .update(session)
-        .set({
-          status: 'opening',
+      const claimed = writeSessionStatus(deps.db, {
+        sessionId: fresh.id,
+        status: 'opening',
+        expectedRunEpoch: fresh.runEpoch,
+        allowedFromStatuses: [fresh.status],
+        closedAt: null,
+        extra: {
           runtime: plan.event.runtime,
           ...(runtimeChanged || runnerChanged || accountChanged || priorHistoryOnly
             ? { runtimeSessionId: null }
             : {}),
           runEpoch: nextEpoch,
-          closedAt: null,
-          updatedAt: nowMs(),
           machineId: runner,
-        })
-        .where(
-          and(
-            eq(session.id, fresh.id),
-            eq(session.runEpoch, fresh.runEpoch),
-            eq(session.status, fresh.status),
-          ),
-        )
-        .run();
-      if (claimed.changes !== 1) {
+        },
+      });
+      if (claimed !== 1) {
         claimLost = true;
         return;
       }
@@ -561,18 +556,14 @@ async function relayFollowupToLiveSession(
     text: followup.text,
   });
   if (row.status !== 'active' && row.status !== 'opening') {
-    const promoted = deps.db
-      .update(session)
-      .set({ status: 'active', closedAt: null, updatedAt: nowMs() })
-      .where(
-        and(
-          eq(session.id, row.id),
-          eq(session.runEpoch, row.runEpoch),
-          eq(session.status, row.status),
-        ),
-      )
-      .run();
-    if (promoted.changes !== 1) return { ok: true };
+    const promoted = writeSessionStatus(deps.db, {
+      sessionId: row.id,
+      status: 'active',
+      expectedRunEpoch: row.runEpoch,
+      allowedFromStatuses: [row.status],
+      closedAt: null,
+    });
+    if (promoted !== 1) return { ok: true };
   }
   if (options.reopenTodo !== false) {
     reopenTodoForFollowup(deps, row.id);
