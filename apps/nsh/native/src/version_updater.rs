@@ -590,6 +590,7 @@ fn write_handoff_launch_intent(install_root: &Path, requested_launch: bool) -> i
     write_atomic_text(&path, next)
 }
 
+/// Bridge for immutable generation staging, activation and boot health (#7934 C3).
 #[module]
 pub struct VersionUpdater;
 

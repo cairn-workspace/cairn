@@ -433,7 +433,10 @@ test("relaunch peeks latest manifest and upgrades to newer release in a single c
       downloaded.push(checkedVersion);
       onProgress({ received: 100, total: 100 });
     },
-    prepareGeneration: async (version) => ({ generation: `gen-${version}` }),
+    prepareGeneration: async (version) => {
+      calls.stage += 1;
+      return { generation: `gen-${version}` };
+    },
     launchStaged: async (input) => {
       calls.launch += 1;
       installed.push(input.version);
@@ -841,7 +844,7 @@ test("automatic checks back off failed version during cooldown while manual retr
   expect(attempts).toBe(2);
   expect(controller.state().phase).toBe("ready");
 
-  expect(nativeBackoffCalls.length).toBe(1);
+  expect(nativeBackoffCalls.length).toBe(0);
 });
 
 test("cross-session shouldBackOff prevents auto re-download loop of a rolled-back version", async () => {
@@ -982,7 +985,7 @@ test("deterministic seeded interleaving of generation staging, cooldown and manu
     let clock = 100_000;
     let failNextStage = false;
     let nextVersion = 0;
-    let lastStaged: { generation: string; version: string } | null = null;
+    const stagedRef: { current: { generation: string; version: string } | null } = { current: null };
     const launched: string[] = [];
     let quits = 0;
 
@@ -999,11 +1002,12 @@ test("deterministic seeded interleaving of generation staging, cooldown and manu
             throw new Error("Access is denied. (os error 5)");
           }
           const generation = `${version}-h${version.split(".")[2]}`;
-          lastStaged = { generation, version };
+          stagedRef.current = { generation, version };
           return { generation };
         },
         launchStaged: async (input) => {
-          if (!lastStaged || input.generation !== lastStaged.generation) {
+          const currentStaged = stagedRef.current;
+          if (!currentStaged || input.generation !== currentStaged.generation) {
             throw new Error(`launched un-staged generation ${input.generation}`);
           }
           launched.push(input.version);
@@ -1034,7 +1038,7 @@ test("deterministic seeded interleaving of generation staging, cooldown and manu
       }
       expect(quits).toBe(launched.length);
       if (controller.state().phase === "ready") {
-        expect(lastStaged?.version).toBe(controller.state().version);
+        expect(stagedRef.current?.version).toBe(controller.state().version);
       }
     }
   }

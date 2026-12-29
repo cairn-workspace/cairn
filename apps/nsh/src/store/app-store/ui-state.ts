@@ -380,16 +380,16 @@ const appUpdateApi: AppUpdateApi = {
     },
     prepareGeneration: async (version) => {
       if (platform.os === "windows") {
-        const root = VersionUpdater.currentInstallRoot();
+        const root = await VersionUpdater.currentInstallRoot();
         const staged = await VersionUpdater.stageAndActivate(root, version, "", 20_000);
         return { generation: staged.generation };
       }
       return { generation: version };
     },
     launchStaged: async (input) => {
-      const root = VersionUpdater.currentInstallRoot();
+      const root = await VersionUpdater.currentInstallRoot();
       await Promise.race([
-        detachThisComputer().catch(() => {}),
+        Promise.resolve().then(() => detachThisComputer()).catch(() => {}),
         new Promise((resolve) => setTimeout(resolve, 5_000)),
       ]);
       await VersionUpdater.launchStaged(root, input.generation, "");
@@ -400,14 +400,14 @@ const appUpdateApi: AppUpdateApi = {
     scheduleQuitHandoff: async () => {
       if (platform.os !== "windows") return;
       try {
-        const root = VersionUpdater.currentInstallRoot();
+        const root = await VersionUpdater.currentInstallRoot();
         await VersionUpdater.scheduleQuitHandoff(root);
       } catch {
       }
     },
     markBootHealthy: async () => {
       try {
-        const root = VersionUpdater.currentInstallRoot();
+        const root = await VersionUpdater.currentInstallRoot();
         return await VersionUpdater.markBootHealthy(root);
       } catch {
         return false;
@@ -415,8 +415,8 @@ const appUpdateApi: AppUpdateApi = {
     },
     readLastUpdateResult: async () => {
       try {
-        const root = VersionUpdater.currentInstallRoot();
-        const raw = VersionUpdater.lastUpdateResultJson(root);
+        const root = await VersionUpdater.currentInstallRoot();
+        const raw = await VersionUpdater.lastUpdateResultJson(root);
         return raw ? parseAppUpdateOutcome(raw) : null;
       } catch {
         return null;
@@ -424,8 +424,8 @@ const appUpdateApi: AppUpdateApi = {
     },
     shouldBackOff: async (version, cooldownMs) => {
       try {
-        const root = VersionUpdater.currentInstallRoot();
-        return VersionUpdater.shouldBackOff(root, version, cooldownMs);
+        const root = await VersionUpdater.currentInstallRoot();
+        return await VersionUpdater.shouldBackOff(root, version, cooldownMs);
       } catch {
         return false;
       }
