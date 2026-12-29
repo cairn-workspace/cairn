@@ -27,7 +27,6 @@ import { batchImportApiKeys } from '../../services/providers/batch-import.js';
 import { refreshAllRelayCatalogs } from '../../services/providers/model-liveness.js';
 import { probeProviderModels } from '../../services/providers/provider-probe-models.js';
 import {
-  listUpstreamModels,
   ProviderTestLimiter,
   testProviderConnection,
 } from '../../services/providers/provider-test.js';
@@ -309,13 +308,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
           { ...providerTestDeps(), limiter: providerTestLimiter },
           { teamId, id, ...body },
         ),
-      );
-    })
-
-    .get('/api/teams/:id/providers/:pid/upstream-models', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(
-        await listUpstreamModels(providerTestDeps(), { teamId, id: c.req.param('pid') }),
       );
     })
 
