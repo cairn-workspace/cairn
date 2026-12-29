@@ -53,7 +53,7 @@ flowchart TD
 - **Checks on a running product (`docs/ops/production-checks.md`, `scripts/ops/verify/agent-passage.mjs`)**: Walk the main journeys on an isolated stack after a change lands, and one real model run every night.
 - **Host systemd units (`infra/systemd/AGENTS.md`, `scripts/ops/deploy/install-host-units.sh`)**: Single source of truth for `deploy-build` and `eval` user units.
 - **Backups (`docs/ops/database-backup.md`, `scripts/ops/deploy/backup-server-db.sh`)**: Consistent `sqlite3 .backup`, integrity check, attachment sync, bare repo bundles, and optional continuous Litestream replication (`infra/docker/litestream-config.mjs`).
-- **Docs site deploy (`.github/workflows/site-deploy.yml`)**: Builds `@cairn/site` (including `pele` Mermaid SVGs) and publishes to Cloudflare Pages.
+- **Docs site deploy (`.github/workflows/site-deploy.yml`)**: Builds `@cairn/site` (including `pele` Mermaid SVGs) and publishes to Cloudflare Pages. The site can embed Stable metadata. It resolves Canary downloads against the live release because rolling assets expire between site deployments. The download controller keeps the selected channel consistent across platform detection, installation help and retry.
 
 ## Related Decisions
 
