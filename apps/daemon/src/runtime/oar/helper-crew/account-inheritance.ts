@@ -1,14 +1,12 @@
+import { buildHarnessRuntimeEnv } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   activeQuotaHoldUntil,
   everyQuotaGroupHeld,
-  HARNESS_AUTO_UPDATE_DISABLE_ENV,
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
 } from '@cairn/shared';
 import {
-  CLAUDE_STRIPPED_ENV_KEYS,
-  CODEBUDDY_STRIPPED_ENV_KEYS,
   isRunnerAccountVendor,
   type RunnerAccountVendor,
   type StoredAccountMeta,
@@ -68,24 +66,6 @@ function isStoredAccountUsableForHelper(
   return true;
 }
 
-function baseHelperLaunchEnv(vendor: RunnerAccountVendor): Record<string, string> {
-  const env: Record<string, string> = { ...HARNESS_AUTO_UPDATE_DISABLE_ENV };
-  if (vendor === 'claude') {
-    for (const key of CLAUDE_STRIPPED_ENV_KEYS) {
-      env[key] = '';
-    }
-  } else if (vendor === 'codebuddy') {
-    for (const key of CODEBUDDY_STRIPPED_ENV_KEYS) {
-      env[key] = '';
-    }
-  } else if (vendor === 'opencode') {
-    env.OPENCODE_AUTH_CONTENT = '';
-  } else if (vendor === 'antigravity') {
-    env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
-  }
-  return env;
-}
-
 /**
  * Resolve isolated account launch env for a Helper session.
  * Under same-vendor and usability preconditions, the Helper inherits the parent Worker's
@@ -140,13 +120,11 @@ export function resolveHelperRuntimeEnv(input: {
       : input.accounts.resolveLaunchEnv(helperVendor);
   if (launch === null) return undefined;
 
-  const env = baseHelperLaunchEnv(helperVendor);
-  Object.assign(env, launch.env);
-  if (helperVendor === 'antigravity') {
-    env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
-  }
   return {
     accountId: launch.accountId,
-    env,
+    env: buildHarnessRuntimeEnv({
+      runtime: helperVendor,
+      accountEnv: launch.env,
+    }),
   };
 }
