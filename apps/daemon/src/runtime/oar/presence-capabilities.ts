@@ -586,6 +586,27 @@ async function probeDevin(runtime: SessionlessRuntime, ctx: ProbeCtx): Promise<D
   return mapDevinReport(installation, models);
 }
 
+export function mergeAcpReportPreservingLastGood(
+  prev: AcpReport | undefined,
+  next: AcpReport,
+): AcpReport {
+  if (!prev || prev.agents.length === 0) return next;
+  const prevById = new Map(prev.agents.map((a) => [a.id, a]));
+  return {
+    agents: next.agents.map((agent) => {
+      if (agent.status !== 'unavailable') return agent;
+      if (agent.authState === 'not_logged_in' || agent.authState === 'keychain_locked') {
+        return agent;
+      }
+      const prior = prevById.get(agent.id);
+      if (prior && prior.status === 'available' && (prior.models?.length ?? 0) > 0) {
+        return prior;
+      }
+      return agent;
+    }),
+  };
+}
+
 async function probeAcp(
   runtime: NonNullable<OarPresenceCapabilitiesOptions['acp']>,
   ctx: ProbeCtx,
@@ -599,7 +620,9 @@ async function probeAcp(
     ctx.signal,
     (error) => ctx.log(`presence acp catalog probe failed: ${formatError(error)}`),
   );
-  return !snapshot ? prev : snapshot.agents.length ? acpPresenceReport(snapshot.agents) : undefined;
+  if (!snapshot) return prev;
+  if (snapshot.agents.length === 0) return undefined;
+  return mergeAcpReportPreservingLastGood(prev, acpPresenceReport(snapshot.agents));
 }
 
 async function probeInstalledSkills(

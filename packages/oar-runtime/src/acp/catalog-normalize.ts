@@ -125,6 +125,30 @@ function thinkingSupport(choices: readonly unknown[], current: string | null | u
   };
 }
 
+export function parseDoubaoModelListJson(stdout: string): AcpCatalogModel[] {
+  try {
+    const output: unknown = JSON.parse(stdout);
+    const result = isLooseRecord(output) ? looseAt(output, 'result') : undefined;
+    if (result?.type !== 'model_list' || !Array.isArray(result.models)) return [];
+    return result.models.filter(isLooseRecord).flatMap((row) => {
+      const id = stringAt(row, 'id')?.trim();
+      if (!id) return [];
+      return [
+        {
+          id,
+          name: stringAt(row, 'name') ?? id,
+          ...thinkingSupport(
+            Array.isArray(row.efforts) ? row.efforts : [],
+            stringAt(row, 'default_effort'),
+          ),
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function doubaoCatalog(
   agent: AcpAgentConfig,
   cwd: string,
@@ -149,23 +173,7 @@ export async function doubaoCatalog(
       windowsHide: true,
       encoding: 'utf8',
     });
-    const output: unknown = JSON.parse(stdout);
-    const result = isLooseRecord(output) ? looseAt(output, 'result') : undefined;
-    if (result?.type !== 'model_list' || !Array.isArray(result.models)) return [];
-    return result.models.filter(isLooseRecord).flatMap((row) => {
-      const id = stringAt(row, 'id')?.trim();
-      if (!id) return [];
-      return [
-        {
-          id,
-          name: stringAt(row, 'name') ?? id,
-          ...thinkingSupport(
-            Array.isArray(row.efforts) ? row.efforts : [],
-            stringAt(row, 'default_effort'),
-          ),
-        },
-      ];
-    });
+    return parseDoubaoModelListJson(stdout);
   } catch {
     return [];
   }

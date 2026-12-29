@@ -9,6 +9,8 @@ import type {
   InstallOptions,
   InstallPlan,
   InstallResult,
+  ListModelsOptions,
+  ListModelsResult,
   LoginOptions,
   LoginResult,
   LogoutOptions,
@@ -16,6 +18,7 @@ import type {
   ProviderLoginInteraction,
 } from '@botiverse/oar';
 import { ACCOUNT_LOGIN_QR_PNG_BASE64_MAX } from '@cairn/shared';
+import { parseDoubaoModelListJson } from './acp/catalog-normalize.js';
 import { resolveAcpSpawnCommand, terminateChildProcessTree } from './acp/platform.js';
 import {
   DOUBAO_INSTALL_SOURCE,
@@ -353,12 +356,41 @@ export function createDoubaoRuntime(opts: DoubaoRuntimeOptions = {}) {
     return { kind: 'installed', installation: installed, output };
   }
 
+  async function listModels(
+    inst: AvailableInstallation,
+    options?: ListModelsOptions,
+  ): Promise<ListModelsResult> {
+    const env = cliEnv(options?.env, baseEnv());
+    const child = startCli(inst, ['model', 'list', '--json'], env);
+    if (child === null) {
+      return { kind: 'unsupported', reason: 'spawn_failed' };
+    }
+    const outcome = await awaitCli(child, options?.timeoutMs ?? VERSION_TIMEOUT_MS, undefined);
+    if (outcome.kind !== 'exited' || outcome.code !== 0) {
+      return {
+        kind: 'unsupported',
+        reason: outcome.kind === 'timed_out' ? 'timed_out' : 'command_failed',
+      };
+    }
+    const parsed = parseDoubaoModelListJson(child.stdout());
+    return {
+      kind: 'ok',
+      models: parsed.map((m) => ({
+        id: m.id,
+        displayName: m.name,
+        ...(m.thinkingLevels !== undefined ? { effortLevels: [...m.thinkingLevels] } : {}),
+        ...(m.thinkingDefault !== undefined ? { defaultEffort: m.thinkingDefault } : {}),
+      })),
+    };
+  }
+
   return {
     id: 'doubao' as const,
     installation,
     installPlan,
     install,
     authStatus,
+    listModels,
     login,
     logout,
     accountUsage: readDoubaoAccountUsage,
