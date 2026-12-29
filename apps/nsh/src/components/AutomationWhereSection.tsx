@@ -124,7 +124,7 @@ export function AutomationTargetCard(props: {
             </If>
             <Each of={filtered()} key={(x) => `${x.kind}:${targetId(x)}`}>
               {(x) => (
-                <Button testID={`automation-where-option-${targetId(x())}`} onPress={() => pickWhere(x())} class="flex-row items-center gap-2 rounded-[6px] px-2 py-1 hover:bg-foreground/[0.06]">
+                <Button testID={`automation-where-option-${targetId(x())}`} onPress={() => pickWhere(x())} class="flex-row items-center gap-2 rounded-[6px] px-2 py-1 hover:bg-foreground/[0.085]">
                   <ClippedText class="flex-1 text-[12px] text-foreground" text={targetLabel(x())} />
                 </Button>
               )}
