@@ -37,6 +37,10 @@ export function withWalDatabase(path: string, read: (db: DatabaseSync) => void):
     copyFileSync(walPath, `${tmpDb}-wal`);
     runReadOnly(tmpDb, read);
   } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // Best-effort cleanup after handles closed: a transient Windows lock must not fail a finished read.
+    }
   }
 }
