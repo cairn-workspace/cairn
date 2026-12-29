@@ -709,3 +709,46 @@ export function defaultEffortFor(
   }
   return levels[0] ?? null;
 }
+
+export interface AutomationTriggerNotice {
+  type: "automation_trigger";
+  scheduleId: string;
+  name: string;
+  rule: string;
+  triggerKind?: "schedule" | "manual" | "event" | "webhook" | "timeout";
+}
+
+export function extractAutomationTrigger(content: unknown): AutomationTriggerNotice | null {
+  let parsed: unknown = content;
+  if (typeof parsed === "string") {
+    const trimmed = parsed.trim();
+    if (!trimmed.startsWith("[") && !trimmed.startsWith("{")) return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.type !== "automation_trigger") continue;
+    if (typeof rec.scheduleId !== "string" || rec.scheduleId.length === 0) continue;
+    if (typeof rec.name !== "string" || rec.name.length === 0) continue;
+    if (typeof rec.rule !== "string") continue;
+    const kind = rec.triggerKind;
+    const triggerKind =
+      kind === "schedule" || kind === "manual" || kind === "event" || kind === "webhook" || kind === "timeout"
+        ? kind
+        : undefined;
+    return {
+      type: "automation_trigger",
+      scheduleId: rec.scheduleId,
+      name: rec.name,
+      rule: rec.rule,
+      ...(triggerKind !== undefined ? { triggerKind } : {}),
+    };
+  }
+  return null;
+}

@@ -15,17 +15,14 @@ import {
   openOarRuntimeSession,
   retryTransientRuntimeOpen,
   type TransientOpenRetryOptions,
-  verifierDisallowedToolsForRuntime,
 } from './adapter-helpers.js';
 import {
   ensureHostToolsReadyAfterOpen,
   type HostToolsReadinessProbe,
 } from './adapter-host-tools-readiness.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
-import {
-  ownedDisallowedToolsForRuntime,
-  ownedPromptGuidanceForRuntime,
-} from './owned-capabilities.js';
+import { ownedPromptGuidanceForRuntime } from './owned-capabilities.js';
+import { getRoleProfile, resolveRuntimeToolPolicy } from './role-profile.js';
 import type { McpServer } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
@@ -88,32 +85,29 @@ export async function openAndBindAdapterLifecycle(params: {
       : undefined;
   const useBuiltInRuntime = options.createClient === undefined;
   const isVerifierRole = resolvedInput.role === 'verifier';
-  const verifierPlan = isVerifierRole
-    ? verifierDisallowedToolsForRuntime(runtime, resolvedInput.disallowedTools, useBuiltInRuntime)
-    : undefined;
-  if (verifierPlan?.preDroppedReason !== undefined) {
+  const toolPolicy = resolveRuntimeToolPolicy(
+    runtime,
+    getRoleProfile('worker'),
+    resolvedInput.disallowedTools,
+    useBuiltInRuntime,
+    { readOnly: isVerifierRole },
+  );
+  if (toolPolicy.preDroppedReason !== undefined) {
     openDropParts.push({
       at: Date.now(),
       kind: 'lifecycle',
       payload: {
         event: 'session_option_unsupported',
         option: 'disallowedTools',
-        reason: verifierPlan.preDroppedReason,
+        reason: toolPolicy.preDroppedReason,
       },
     });
   }
-  const baseDisallowed = isVerifierRole
-    ? verifierPlan?.disallowedTools
-    : resolvedInput.disallowedTools;
   const effectiveDisallowed =
-    isVerifierRole && verifierPlan?.preDroppedReason !== undefined
-      ? undefined
-      : ownedDisallowedToolsForRuntime(runtime, baseDisallowed, useBuiltInRuntime);
-  const allowRefusedDisallowedTools =
-    isVerifierRole ||
-    (useBuiltInRuntime &&
-      resolvedInput.disallowedTools === undefined &&
-      effectiveDisallowed !== undefined);
+    toolPolicy.sessionDisallowedTools !== undefined
+      ? [...toolPolicy.sessionDisallowedTools]
+      : undefined;
+  const allowRefusedDisallowedTools = toolPolicy.allowRefusedDisallowedTools;
   const ownedPromptGuidance = ownedPromptGuidanceForRuntime(
     runtime,
     resolvedInput.appendSystemPrompt,

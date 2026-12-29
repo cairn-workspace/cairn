@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
+  AUTOMATION_TRIGGER_BLOCK_TYPE,
+  automationTriggerRule,
+  buildAutomationTriggerMessageContent,
   createScheduleBodySchema,
+  extractAutomationTrigger,
   scheduleRecordSchema,
   updateScheduleBodySchema,
 } from '../src/protocol/schedule.js';
@@ -74,5 +78,61 @@ describe('schedule 5-minute cadence minimum and optional machineId (#7915)', () 
     expect(updated.machineId).toBe('machine-mac-2');
 
     expect('machineId' in scheduleRecordSchema.shape).toBe(true);
+  });
+});
+
+describe('automation trigger helpers', () => {
+  test('automationTriggerRule formats cron, webhook, event, once, and fallback kinds', () => {
+    expect(automationTriggerRule({ kind: 'cron', cron: ' 0 9 * * 1-5 ' })).toBe('0 9 * * 1-5');
+    expect(automationTriggerRule({ kind: 'cron', cron: '   ' })).toBe('cron');
+    expect(automationTriggerRule({ kind: 'webhook' })).toBe('Webhook');
+    expect(automationTriggerRule({ kind: 'event' })).toBe('Event');
+    expect(automationTriggerRule({ kind: 'once' })).toBe('One-time');
+    expect(automationTriggerRule({ kind: 'custom' })).toBe('custom');
+  });
+
+  test('buildAutomationTriggerMessageContent includes optional triggerKind only when defined', () => {
+    const withKind = buildAutomationTriggerMessageContent({
+      scheduleId: 'sched-1',
+      name: 'Daily digest',
+      rule: '0 9 * * 1-5',
+      triggerKind: 'schedule',
+      prompt: 'Run report',
+    });
+    expect(withKind[0]).toEqual({
+      type: AUTOMATION_TRIGGER_BLOCK_TYPE,
+      scheduleId: 'sched-1',
+      name: 'Daily digest',
+      rule: '0 9 * * 1-5',
+      triggerKind: 'schedule',
+    });
+    expect(withKind[1]).toEqual({ type: 'text', text: 'Run report' });
+
+    const withoutKind = buildAutomationTriggerMessageContent({
+      scheduleId: 'sched-2',
+      name: 'One-off',
+      rule: 'One-time',
+      prompt: 'Check build',
+    });
+    expect('triggerKind' in withoutKind[0]).toBe(false);
+  });
+
+  test('extractAutomationTrigger parses array, object, and JSON-string payloads and ignores non-matching inputs', () => {
+    const block = {
+      type: AUTOMATION_TRIGGER_BLOCK_TYPE,
+      scheduleId: 'sched-3',
+      name: 'Nightly',
+      rule: '0 2 * * *',
+    };
+    expect(extractAutomationTrigger([null, 'skip', { type: 'text', text: 'hi' }, block])).toEqual(
+      block,
+    );
+    expect(extractAutomationTrigger(JSON.stringify([block, { type: 'text', text: 'x' }]))).toEqual(
+      block,
+    );
+    expect(extractAutomationTrigger(JSON.stringify(block))).toEqual(block);
+    expect(extractAutomationTrigger('plain user message')).toBeNull();
+    expect(extractAutomationTrigger('[not valid json')).toBeNull();
+    expect(extractAutomationTrigger(null)).toBeNull();
   });
 });

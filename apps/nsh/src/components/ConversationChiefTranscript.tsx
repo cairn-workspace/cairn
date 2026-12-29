@@ -24,6 +24,8 @@ import { focusComposer, modelPickerOpen } from "./ConversationComposer";
 import { AssistantReply, CoordinatorWork, LiveReply, ModelSwitchDivider, RunnerOfflineNoticeCard, TurnFailureRow } from "./ConversationMessageParts";
 import { CreateProjectCard } from "./CreateProjectCard";
 import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
+import { extractAutomationTrigger } from "../lib/format";
+import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { OwnBrowserSetupPanel } from "./OwnBrowserSetupCard";
@@ -127,6 +129,7 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             const switchedNotice = computed(() => extractAccountSwitchedNotice(msg().content));
             const exhaustedNotice = computed(() => extractQuotaExhaustedNotice(msg().content));
             const compactionNotice = computed(() => extractCompactionNotice(msg().content));
+            const automationTrigger = computed(() => (isUser() ? extractAutomationTrigger(msg().content) : null));
             const prevMsg = () => props.visibleMessages()[idx() - 1];
             const nextMsg = () => props.visibleMessages()[idx() + 1];
             const hasBeforeDivider = () => {
@@ -214,7 +217,10 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
                 <If when={compactionNotice()}>
                   {(notice) => <CompactionSummaryDivider id={msg().id} notice={notice()} />}
                 </If>
-                <If when={!switchedNotice() && !exhaustedNotice() && !compactionNotice()}>
+                <If when={automationTrigger()}>
+                  {(trigger) => <AutomationTriggerDivider id={msg().id} trigger={trigger()} />}
+                </If>
+                <If when={!switchedNotice() && !exhaustedNotice() && !compactionNotice() && !automationTrigger()}>
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                   <TurnFailureRow
                     message={msg()}

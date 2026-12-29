@@ -79,7 +79,7 @@ export function createMemoryRoutes(ctx: AppContext) {
     .post('/api/teams/:id/memory-edits', zodJson(memoryEditBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
-      return c.json(submitMemoryEdit(svcOf(ctx), teamId, body), 201);
+      return c.json(submitMemoryEdit({ ...svcOf(ctx), dataDir: ctx.dataDir }, teamId, body), 201);
     })
     .get('/api/teams/:id/memory-edits/current', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));

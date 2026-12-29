@@ -287,3 +287,88 @@ export const scheduleRecordSchema = z.object({
   thread: scheduleThreadEmbedSchema.nullable(),
 });
 export type ScheduleRecord = z.infer<typeof scheduleRecordSchema>;
+
+export const AUTOMATION_TRIGGER_BLOCK_TYPE = 'automation_trigger' as const;
+
+export const automationMessageTriggerKindSchema = z.enum([
+  'schedule',
+  'manual',
+  'event',
+  'webhook',
+  'timeout',
+]);
+export type AutomationMessageTriggerKind = z.infer<typeof automationMessageTriggerKindSchema>;
+
+export const automationTriggerContentSchema = z.object({
+  type: z.literal(AUTOMATION_TRIGGER_BLOCK_TYPE),
+  scheduleId: recordId,
+  name: z.string().min(1),
+  rule: z.string(),
+  triggerKind: automationMessageTriggerKindSchema.optional(),
+});
+export type AutomationTriggerContent = z.infer<typeof automationTriggerContentSchema>;
+
+export function automationTriggerName(prompt: string | null | undefined): string {
+  const firstLine = (prompt ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (!firstLine) return 'Automation';
+  return firstLine.length > 72 ? `${firstLine.slice(0, 71)}…` : firstLine;
+}
+
+export function automationTriggerRule(input: {
+  kind: string;
+  cron?: string | null;
+  at?: number | null;
+  triggerSpec?: unknown;
+}): string {
+  if (input.kind === 'cron' && typeof input.cron === 'string' && input.cron.trim().length > 0) {
+    return input.cron.trim();
+  }
+  if (input.kind === 'webhook') return 'Webhook';
+  if (input.kind === 'event') return 'Event';
+  if (input.kind === 'once') return 'One-time';
+  return input.kind;
+}
+
+export function buildAutomationTriggerMessageContent(input: {
+  scheduleId: string;
+  name: string;
+  rule: string;
+  triggerKind?: AutomationMessageTriggerKind;
+  prompt: string;
+}): [AutomationTriggerContent, { type: 'text'; text: string }] {
+  return [
+    {
+      type: AUTOMATION_TRIGGER_BLOCK_TYPE,
+      scheduleId: input.scheduleId,
+      name: input.name,
+      rule: input.rule,
+      ...(input.triggerKind !== undefined ? { triggerKind: input.triggerKind } : {}),
+    },
+    { type: 'text', text: input.prompt },
+  ];
+}
+
+export function extractAutomationTrigger(content: unknown): AutomationTriggerContent | null {
+  let parsed: unknown = content;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  const items = Array.isArray(parsed) ? parsed : [parsed];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.type !== AUTOMATION_TRIGGER_BLOCK_TYPE) continue;
+    const validated = automationTriggerContentSchema.safeParse(rec);
+    if (validated.success) return validated.data;
+  }
+  return null;
+}
