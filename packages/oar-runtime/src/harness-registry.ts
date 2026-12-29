@@ -170,7 +170,7 @@ function withAntigravityFileTokenQueries(runtime: Runtime): Runtime {
   };
 }
 
-const antigravityPerAccountRuntime: Runtime = withAntigravityFileTokenQueries(
+export const antigravityPerAccountRuntime: Runtime = withAntigravityFileTokenQueries(
   withCredentialStorePatch('antigravity', antigravityRuntime),
 );
 

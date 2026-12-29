@@ -145,6 +145,10 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(shotScript, /LOCK_DIR='\/tmp\/cairn-qa-macmini-nsh\.lock'/);
   assert.match(shotScript, /git -C "\$REPO_DIR" worktree add --detach "\$WORKTREE" HEAD --quiet/);
   assert.match(shotScript, /trap cleanup EXIT INT TERM/);
+  assert.match(shotScript, /CAIRN_NSH_NATIVE=1/);
+  assert.match(shotScript, /ensure_disk_headroom/);
+  assert.match(shotScript, /MIN_AUTO_GC_FREE_KB=10485760/);
+  assert.match(shotScript, /MIN_HARD_FREE_KB=4194304/);
   assert.match(shotScript, /nsh test --target macos "\$TEST_REL"/);
   assert.doesNotMatch(shotScript, /--foreground/);
   assert.match(
@@ -157,6 +161,9 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
     testRelpath: 'DialogUnifyAndScroll.test.tsx',
     durationSec: 10,
   });
+  assert.match(recScript, /CAIRN_NSH_NATIVE=1/);
+  assert.match(recScript, /ensure_disk_headroom/);
+  assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
   assert.match(
     recScript,

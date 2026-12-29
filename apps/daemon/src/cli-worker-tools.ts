@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { createRequire as createTsxRequire } from 'node:module';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { createSharedNoActionNeededTool } from '@cairn/oar-runtime';
@@ -118,8 +118,27 @@ export function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] 
     : [resolvedCli, ...rest];
 }
 
+export function resolveDaemonMcpBridgeScript(cliPath = process.argv[1]): string | undefined {
+  if (cliPath === undefined || cliPath === '') return undefined;
+  const resolvedCli = resolve(cliPath);
+  const sibling = join(dirname(resolvedCli), 'cairn-oar-mcp-bridge.mjs');
+  if (existsSync(sibling)) return sibling;
+  if (resolvedCli.endsWith('.ts')) {
+    const workspaceBin = resolve(
+      dirname(resolvedCli),
+      '../../../packages/oar-runtime/bin/cairn-oar-mcp-bridge.mjs',
+    );
+    if (existsSync(workspaceBin)) return workspaceBin;
+  }
+  return undefined;
+}
+
 export function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {
   const cliPath = process.argv[1];
+  const bridgeScript = resolveDaemonMcpBridgeScript(cliPath);
+  if (bridgeScript !== undefined) {
+    return { command: nodeExecPath(), args: [bridgeScript, 'mcp-bridge'] };
+  }
   if (cliPath !== undefined && cliPath !== '') {
     return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
   }

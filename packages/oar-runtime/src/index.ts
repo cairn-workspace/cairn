@@ -1,6 +1,11 @@
 export * from './account-env.js';
 export * from './acp/index.js';
 export * from './adapter.js';
+export {
+  ensureHostToolsReadyAfterOpen,
+  type HostToolsReadinessProbe,
+  HostToolsUnavailableError,
+} from './adapter-host-tools-readiness.js';
 export * from './codebuddy-usage.js';
 export * from './credentials.js';
 export * from './cut-in.js';
