@@ -151,6 +151,10 @@ export async function createSelfEvolutionRealCliSession(
             break;
           }
           monitor.recordStage('cli_command_sent');
+          if (turn.dispatchError !== undefined) {
+            infraError = `${turn.dispatchError} on turn ${turnIndex + 1}`;
+            break;
+          }
           if (turn.daemonClaimed) monitor.recordStage('daemon_runner_claimed');
           monitor.recordStreamRecords(
             turn.streamRecords.map((rec) => ({ runEpoch: turnIndex, oarSeq: rec.oarSeq })),
