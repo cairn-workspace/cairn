@@ -31,6 +31,7 @@ export const DEFAULT_INSTALLER_OPTIONS = Object.freeze({
   bootObserveMs: 15_000,
   gracefulCloseMs: 60_000,
   processDrainMs: 15_000,
+  uninstallSettleMs: 30_000,
   installTimeoutMs: 240_000,
 });
 
@@ -121,6 +122,9 @@ export function parseInstallerAcceptanceArgs(argv, { platform = process.platform
       case '--process-drain-ms':
         opts.processDrainMs = Number(take(flag));
         break;
+      case '--uninstall-settle-ms':
+        opts.uninstallSettleMs = Number(take(flag));
+        break;
       case '--install-timeout-ms':
         opts.installTimeoutMs = Number(take(flag));
         break;
@@ -145,6 +149,7 @@ export function parseInstallerAcceptanceArgs(argv, { platform = process.platform
     ['bootObserveMs', 1_000],
     ['gracefulCloseMs', 1_000],
     ['processDrainMs', 0],
+    ['uninstallSettleMs', 1_000],
     ['installTimeoutMs', 1_000],
   ]) {
     if (!Number.isFinite(opts[key]) || opts[key] < min) {
@@ -359,8 +364,9 @@ export async function runInstallerAcceptance(opts, deps = {}) {
           remainingInstallPids: installProcs.map((p) => p.pid),
         });
 
+        let uninstallError = null;
+        let uninstallSkippedReason = null;
         if (closeResult.allExited) {
-          let uninstallError = null;
           try {
             run(uninstPath, buildInnoUninstallArgs(), {
               timeoutMs: opts.installTimeoutMs,
@@ -368,37 +374,56 @@ export async function runInstallerAcceptance(opts, deps = {}) {
           } catch (err) {
             uninstallError = String(err.message || err);
           }
-          push(
-            'inno-silent-uninstall',
-            !uninstallError && !exists(exePath) && !exists(uninstPath),
-            {
-              uninstallError,
-              exeStillExists: exists(exePath),
-              uninstallerStillExists: exists(uninstPath),
-            },
-          );
         } else {
-          push('inno-silent-uninstall', false, {
-            skippedReason:
-              'Graceful close did not exit; skipped uninstall to preserve failure evidence',
-          });
+          uninstallSkippedReason =
+            'Graceful close did not exit; skipped uninstall to preserve failure evidence';
         }
 
-        const keyAfter = registryKeyExists(run);
-        const shortcutsAfter = listShortcutSnapshot(run).filter(
-          (s) => !shortcutsBefore.has(s.toLowerCase()),
-        );
-        const finalProcs = queryProcs(opts.installDir);
-        push(
-          'clean-after-uninstall',
-          checks.find((c) => c.name === 'inno-silent-uninstall')?.ok === true &&
+        // Inno's unins000.exe launcher exits before its temp copy deletes unins000.exe itself.
+        // Poll with a bound until self-deletion and residue checks converge instead of assuming sync exit.
+        const settleStart = now();
+        let keyAfter = true;
+        let shortcutsAfter = [];
+        let finalProcs = [];
+        for (;;) {
+          keyAfter = registryKeyExists(run);
+          shortcutsAfter = listShortcutSnapshot(run).filter(
+            (s) => !shortcutsBefore.has(s.toLowerCase()),
+          );
+          finalProcs = queryProcs(opts.installDir);
+          const converged =
+            !exists(exePath) &&
+            !exists(uninstPath) &&
             !keyAfter &&
             shortcutsAfter.length === 0 &&
-            finalProcs.length === 0,
+            finalProcs.length === 0;
+          if (
+            uninstallError ||
+            uninstallSkippedReason ||
+            converged ||
+            now() - settleStart >= opts.uninstallSettleMs
+          ) {
+            break;
+          }
+          await sleepFn(500);
+        }
+        const uninstallOk =
+          !uninstallError && !uninstallSkippedReason && !exists(exePath) && !exists(uninstPath);
+        push('inno-silent-uninstall', uninstallOk, {
+          uninstallError,
+          skippedReason: uninstallSkippedReason,
+          uninstallerStillExists: exists(uninstPath),
+          exeStillExists: exists(exePath),
+          settleObservedMs: now() - settleStart,
+        });
+        push(
+          'clean-after-uninstall',
+          uninstallOk && !keyAfter && shortcutsAfter.length === 0 && finalProcs.length === 0,
           {
             protocolKeyStillPresent: keyAfter,
             leftoverShortcuts: shortcutsAfter,
             remainingInstallPids: finalProcs.map((p) => p.pid),
+            settleObservedMs: now() - settleStart,
           },
         );
       }

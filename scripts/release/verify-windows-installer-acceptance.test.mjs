@@ -45,6 +45,8 @@ function makeSim(t, overrides = {}) {
     refuseGracefulClose: false,
     crashAfterMs: null,
     productVersion: '0.1.10044.0',
+    asyncUninstallerSelfDeleteMs: 0,
+    keepUninstallerForever: false,
     throwOnProcQuery: false,
     ...overrides,
   };
@@ -77,7 +79,10 @@ function makeSim(t, overrides = {}) {
         if (!state.leaveExeAfterUninstall) {
           fs.rmSync(path.join(opts.installDir, 'Cairn.exe'), { force: true });
         }
-        fs.rmSync(path.join(opts.installDir, 'unins000.exe'), { force: true });
+        state.uninstallerRanAt = state.clock;
+        if (state.asyncUninstallerSelfDeleteMs === 0 && !state.keepUninstallerForever) {
+          fs.rmSync(path.join(opts.installDir, 'unins000.exe'), { force: true });
+        }
         if (!state.leaveKeyAfterUninstall) state.keyExists = false;
         if (!state.leaveShortcutAfterUninstall) {
           state.shortcuts = state.shortcuts.filter((s) => !s.endsWith('Cairn.lnk'));
@@ -126,6 +131,14 @@ function makeSim(t, overrides = {}) {
     sleep: async (ms) => {
       const before = state.clock;
       state.clock += ms;
+      if (
+        state.uninstallerRanAt !== undefined &&
+        !state.keepUninstallerForever &&
+        state.asyncUninstallerSelfDeleteMs > 0 &&
+        state.clock - state.uninstallerRanAt >= state.asyncUninstallerSelfDeleteMs
+      ) {
+        fs.rmSync(path.join(opts.installDir, 'unins000.exe'), { force: true });
+      }
       if (
         state.crashAfterMs !== null &&
         before - 1_000_000 < state.crashAfterMs &&
@@ -370,6 +383,29 @@ test('PowerShell process query failure is fail-closed (never treated as zero lef
       (c) => c.name === 'fatal-error' || (c.name === 'no-leftover-processes-after-exit' && !c.ok),
     ),
   );
+});
+
+test('real Inno async unins000.exe self-deletion after launcher returns is polled and passes', async (t) => {
+  const { opts, deps } = makeSim(t, {
+    asyncUninstallerSelfDeleteMs: 6_000,
+  });
+  const summary = await runInstallerAcceptance(opts, deps);
+  assert.equal(summary.passed, true, JSON.stringify(summary));
+  const un = summary.checks.find((c) => c.name === 'inno-silent-uninstall');
+  assert.ok(un.settleObservedMs >= 6_000);
+});
+
+test('unins000.exe that never disappears within uninstallSettleMs fails closed after timeout', async (t) => {
+  const { opts, deps } = makeSim(t, {
+    keepUninstallerForever: true,
+    extraArgs: ['--uninstall-settle-ms', '10000'],
+  });
+  const summary = await runInstallerAcceptance(opts, deps);
+  assert.equal(summary.passed, false);
+  const un = summary.checks.find((c) => c.name === 'inno-silent-uninstall');
+  assert.equal(un.ok, false);
+  assert.equal(un.uninstallerStillExists, true);
+  assert.ok(un.settleObservedMs >= 10_000);
 });
 
 test('non-win32 platform is refused without allowNonWindows override', async () => {
