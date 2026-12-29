@@ -72,10 +72,15 @@ const MOCK_RESPONSE = {
 
 async function openBatchImportSheet(options: {
   colorScheme: "light" | "dark";
+  platform?: "macos" | "windows";
   onBatchPost?: (body: Record<string, unknown>) => void;
+  onBatchRequest?: (
+    body: Record<string, unknown>,
+  ) => { status: number; delay?: number; body: unknown };
+  onPlatformDetected?: (emulatedWindows: boolean) => void;
 }) {
   const app = await open("./App.tsx", {
-    platform: "macos",
+    platform: options.platform ?? "macos",
     width: 1280,
     height: 820,
     colorScheme: options.colorScheme,
@@ -92,11 +97,13 @@ async function openBatchImportSheet(options: {
       "POST *api/teams/team-demo/providers/batch-import": (req: { body?: unknown }) => {
         const parsed = JSON.parse(String(req.body)) as Record<string, unknown>;
         options.onBatchPost?.(parsed);
+        if (options.onBatchRequest) return options.onBatchRequest(parsed);
         return { status: 200, body: MOCK_RESPONSE };
       },
     },
   });
   await app.waitFor("project-row-p1");
+  options.onPlatformDetected?.((app.layout("sidebar-collapse-btn")?.x ?? 99) <= 20);
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
   await app.press("settings-nav-models");
@@ -153,4 +160,97 @@ test("batch paste import renders localized ZH-CN results in dark mode", async ()
   await app.waitFor("provider-batch-results");
   expect(app.shows("已添加 2 · 重复 1 · 无效 1")).toBe(true);
   await app.screenshot(`${shotDir}/03-batch-results-dark.png`).catch(() => undefined);
+});
+
+test("batch paste import disables inputs while pending and recovers via inline error retry", async () => {
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  let attempts = 0;
+  const app = await openBatchImportSheet({
+    colorScheme: "light",
+    onBatchRequest: () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return {
+          status: 500,
+          delay: 1400,
+          body: { error: "Upstream validation service unavailable" },
+        };
+      }
+      return { status: 200, body: MOCK_RESPONSE };
+    },
+  });
+
+  await app.type("provider-batch-input", SAMPLE_ENV);
+  await app.waitFor("provider-batch-preview-summary");
+  expect(app.enabled("provider-batch-input")).toBe(true);
+  expect(app.enabled("provider-batch-validate")).toBe(true);
+
+  await app.press("provider-batch-submit");
+  await app.waitFor("provider-batch-feedback-pending");
+  expect(app.enabled("provider-batch-input")).toBe(false);
+  expect(app.enabled("provider-batch-submit")).toBe(false);
+  await app.screenshot(`${shotDir}/04-batch-pending-light.png`).catch(() => undefined);
+
+  await app.waitFor("provider-batch-feedback-error", { timeout: 10000 });
+  expect(app.shows("provider-batch-feedback-error-retry")).toBe(true);
+  expect(app.shows("provider-batch-results")).toBe(false);
+  expect(app.enabled("provider-batch-input")).toBe(true);
+  expect(app.enabled("provider-batch-validate")).toBe(true);
+  expect(app.value("provider-batch-input")).toBe(SAMPLE_ENV);
+  await app.screenshot(`${shotDir}/05-batch-error-retry-light.png`).catch(() => undefined);
+
+  await app.press("provider-batch-feedback-error-retry");
+  await app.waitFor("provider-batch-results");
+  expect(attempts).toBe(2);
+  expect(app.shows("provider-batch-feedback-error")).toBe(false);
+  expect(app.shows("已添加 2 · 重复 1 · 无效 1")).toBe(true);
+});
+
+test("batch paste import disables DrawnSwitch validate toggle while pending", async () => {
+  let emulatedWindows = false;
+  const requests: Record<string, unknown>[] = [];
+  const app = await openBatchImportSheet({
+    colorScheme: "light",
+    platform: "windows",
+    onPlatformDetected: (isWin) => {
+      emulatedWindows = isWin;
+    },
+    onBatchRequest: (body) => {
+      requests.push(body);
+      if (requests.length === 1) {
+        return {
+          status: 500,
+          delay: 800,
+          body: { error: "Temporary failure" },
+        };
+      }
+      return { status: 200, body: MOCK_RESPONSE };
+    },
+  });
+
+  await app.type("provider-batch-input", SAMPLE_ENV);
+  await app.waitFor("provider-batch-preview-summary");
+  expect(app.enabled("provider-batch-validate")).toBe(true);
+
+  await app.press("provider-batch-submit");
+  await app.waitFor("provider-batch-feedback-pending");
+  expect(app.enabled("provider-batch-input")).toBe(false);
+  if (emulatedWindows) {
+    expect(app.enabled("provider-batch-validate")).toBe(false);
+  } else {
+    let toggleable = true;
+    try {
+      await app.press("provider-batch-validate");
+    } catch {
+      toggleable = false;
+    }
+    expect(toggleable).toBe(false);
+  }
+
+  await app.waitFor("provider-batch-feedback-error", { timeout: 10000 });
+  expect(app.enabled("provider-batch-validate")).toBe(true);
+  await app.press("provider-batch-feedback-error-retry");
+  await app.waitFor("provider-batch-results");
+  expect(requests).toHaveLength(2);
+  expect(requests[1]?.validate).toBe(true);
 });
