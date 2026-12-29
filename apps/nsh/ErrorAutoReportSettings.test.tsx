@@ -3,6 +3,7 @@ import { t } from "./src/i18n";
 import {
   errorAutoReportEnabled,
   errorReportStatus,
+  notifyClientTechnicalFailure,
   setClientErrorAutoReportEnabled,
 } from "./src/lib/client-error-report";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
@@ -117,6 +118,89 @@ test("error report status slot and surrounding settings rows have zero layout sh
   const sentSnap = captureLayoutSnapshot(app, { siblingTestIds: siblings });
   assertZeroLayoutShift(idleSnap, sentSnap, 1);
   expect(app.shows(t("settings.errorReport.sentIssue", { issue: 4321 }))).toBe(true);
+
+  setClientErrorAutoReportEnabled(true);
+  errorReportStatus.set({ kind: "idle" });
+});
+
+test("real singleton flow posts clientContext/clientLogs to server route and settles UI to sent, and 422 settles to failed", async () => {
+  setClientErrorAutoReportEnabled(true);
+  errorReportStatus.set({ kind: "idle" });
+  const appOk = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 860,
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k", name: "test" }),
+    },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "POST *api/feedback": {
+        status: 201,
+        body: {
+          ok: true,
+          id: "cairn-workspace/cairn#9123",
+          reportId: "ignored-server-assigns",
+          status: "sent",
+          issueNumber: 9123,
+          issueUrl: "https://github.com/cairn-workspace/cairn/issues/9123",
+        },
+      },
+    },
+  });
+  await appOk.waitFor("sidebar-collapse-btn");
+  await appOk.keyboard.press("mod+,");
+  await appOk.waitFor("settings-nav-general");
+  await appOk.press("settings-nav-general");
+  await appOk.waitFor("error-auto-report-toggle");
+  await appOk.scroll("error-auto-report-toggle", 600);
+  await appOk.waitUntil(() => !errorReportStatus() || errorReportStatus().kind === "idle");
+
+  await notifyClientTechnicalFailure({
+    source: "update",
+    errorSummary: "Update to 0.1.9804 failed: EPERM rename C:\\Users\\OwnerName\\Cairn.exe os error 5",
+    technicalDetail: "token=sk-liveSecretKey123456789 denied",
+  });
+  await appOk.waitUntil(() => {
+    const s = errorReportStatus();
+    return s.kind === "sent" && s.issueNumber === 9123;
+  }, { timeout: 10000 });
+  expect(appOk.shows(t("settings.errorReport.sentIssue", { issue: 9123 }))).toBe(true);
+
+  // Fresh app with 422 response on POST api/feedback drives real 422 -> lastFailed path.
+  const app422 = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 860,
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k", name: "test" }),
+    },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "POST *api/feedback": { status: 422, body: { error: "validation failed" } },
+    },
+  });
+  await app422.waitFor("sidebar-collapse-btn");
+  await app422.keyboard.press("mod+,");
+  await app422.waitFor("settings-nav-general");
+  await app422.press("settings-nav-general");
+  await app422.waitFor("error-auto-report-toggle");
+  await app422.scroll("error-auto-report-toggle", 600);
+
+  await notifyClientTechnicalFailure({
+    source: "update",
+    errorSummary: "Update to 0.1.9804 failed: 422 distinct redaction scenario",
+  });
+  await app422.waitUntil(() => errorReportStatus().kind === "failed", { timeout: 10000 });
+  expect(app422.shows(t("settings.errorReport.rejected"))).toBe(true);
 
   setClientErrorAutoReportEnabled(true);
   errorReportStatus.set({ kind: "idle" });
