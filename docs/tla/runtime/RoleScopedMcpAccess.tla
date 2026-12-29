@@ -68,4 +68,20 @@ Inv ==
   /\ HelpersExcludeForbiddenTools
   /\ DepthBound
 
+
+CallToolMutSharedHelperWrite(r, t) ==
+  /\ r \in Roles
+  /\ (t \in PermittedToolsFor(r) \/ (r = "helper_shared" /\ t \in WriteConnectors))
+  /\ calledTools' = [calledTools EXCEPT ![r] = @ \cup {t}]
+  /\ UNCHANGED <<mountedServer, listedTools, helperDepth>>
+
+CallToolMutHelperForbiddenTool(r, t) ==
+  /\ r \in Roles
+  /\ (t \in PermittedToolsFor(r) \/ (r = "helper_worktree" /\ t \in OwnerCardTools))
+  /\ calledTools' = [calledTools EXCEPT ![r] = @ \cup {t}]
+  /\ UNCHANGED <<mountedServer, listedTools, helperDepth>>
+
+SpecMutSharedHelperWrite == Init /\ [][\E r \in Roles, t \in AllTools : CallToolMutSharedHelperWrite(r, t)]_vars
+SpecMutHelperForbiddenTool == Init /\ [][\E r \in Roles, t \in AllTools : CallToolMutHelperForbiddenTool(r, t)]_vars
+
 ====

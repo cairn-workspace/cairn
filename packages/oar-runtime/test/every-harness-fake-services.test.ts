@@ -10,7 +10,7 @@ import {
   startFakeOAuthServer,
 } from '../../../eval/fakes/index.js';
 import { createOarRuntimeClientFor, runOarWorkerSession } from '../src/adapter.js';
-import { RUNTIME_FAKE_LOGIN_MATRIX } from '../src/fake-login-matrix.js';
+import { RUNTIME_FAKE_LOGIN_MATRIX } from '../src/harnesses/fake-login-matrix.js';
 
 const tempDirs: string[] = [];
 

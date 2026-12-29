@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { StreamAppendRequest, StreamRecordInput } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { OarStreamRecordPump } from '../src/record-pump.js';
 import {
   buildTuiResumeCommand,
   GuiTuiHandoffCoordinator,
   readIncrementalJsonlRecords,
-} from '../src/tui-handoff.js';
+} from '../src/engine/tui-handoff.js';
+import { OarStreamRecordPump } from '../src/record-pump.js';
 
 describe('Area 5: §11 GUI ⇄ TUI Same-Session Exclusive --resume <id> Handoff', () => {
   const dirs: string[] = [];

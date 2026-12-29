@@ -150,4 +150,70 @@ describe.skipIf(process.platform === 'win32')('AcpProcess.dispose process-tree t
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('escalates to SIGKILL when leader exits on SIGTERM but grandchild ignores SIGTERM and holds stdio', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-acp-tree-leader-exit-'));
+    const pidFile = join(dir, 'grandchild.pid');
+    let grandchildPid: number | undefined;
+    let proc: AcpProcess | undefined;
+
+    try {
+      proc = new AcpProcess({
+        command: '/bin/sh',
+        args: ['-c', '(trap "" TERM; exec sleep 30) & echo $! > "$1"; exec sleep 30', '_', pidFile],
+        cwd: dir,
+      });
+
+      grandchildPid = await waitForPidFile(pidFile);
+      expect(proc.pid).toBeDefined();
+      expect(isPidAlive(grandchildPid)).toBe(true);
+
+      const outcome = await raceTimeout(proc.dispose(150), 1500);
+      expect(outcome).not.toBe('timeout');
+      expect(proc.pid !== undefined && isPidAlive(proc.pid)).toBe(false);
+      expect(await waitForPidExit(grandchildPid)).toBe(true);
+    } finally {
+      if (grandchildPid !== undefined && isPidAlive(grandchildPid)) {
+        try {
+          process.kill(grandchildPid, 'SIGKILL');
+        } catch {}
+      }
+      if (proc?.pid !== undefined && isPidAlive(proc.pid)) {
+        try {
+          process.kill(proc.pid, 'SIGKILL');
+        } catch {}
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('kills surviving process-group grandchild when leader already exited before dispose', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-acp-tree-orphan-'));
+    const pidFile = join(dir, 'grandchild.pid');
+    let grandchildPid: number | undefined;
+    let proc: AcpProcess | undefined;
+
+    try {
+      proc = new AcpProcess({
+        command: '/bin/sh',
+        args: ['-c', '(trap "" TERM; exec sleep 30) & echo $! > "$1"; exit 0', '_', pidFile],
+        cwd: dir,
+      });
+
+      grandchildPid = await waitForPidFile(pidFile);
+      if (proc.pid === undefined) throw new Error('expected child pid');
+      expect(await waitForPidExit(proc.pid, 1000)).toBe(true);
+      expect(isPidAlive(grandchildPid)).toBe(true);
+
+      const outcome = await raceTimeout(proc.dispose(150), 1500);
+      expect(outcome).not.toBe('timeout');
+      expect(await waitForPidExit(grandchildPid)).toBe(true);
+    } finally {
+      if (grandchildPid !== undefined && isPidAlive(grandchildPid)) {
+        try {
+          process.kill(grandchildPid, 'SIGKILL');
+        } catch {}
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -17,7 +17,6 @@
     "PATCH /api/teams/:id/work-policies/:use",
     "POST /api/actions/journal/:id/undo",
     "POST /api/actions/proposals/:id/answer",
-    "POST /api/machines/:id/revoke",
     "POST /api/oar/sessions/:id/ship",
     "POST /api/oar/sessions/:id/side-question",
     "POST /api/server/host-migration/export",

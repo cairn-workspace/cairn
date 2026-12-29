@@ -700,15 +700,22 @@ export interface CairnSchedule {
   webhookToken?: string | null;
   sourceKind?: string | null;
   sourceFile?: string | null;
+  modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
+  reportThreadId?: string | null;
+  maxRunMs?: number | null;
 }
 
 export interface CreateScheduleInput {
   kind: "cron" | "once" | "webhook";
   cron?: string;
   at?: number;
-  chiefThreadId: string;
+  chiefThreadId?: string;
+  todoId?: string;
   projectId?: string | null;
   machineId?: string | null;
+  modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
+  reportThreadId?: string | null;
+  maxRunMs?: number | null;
   tz: string;
   prompt: string;
 }

@@ -2,15 +2,10 @@ import { createHash } from 'node:crypto';
 import { type MachineStreamEvent, machineEnrollResponseSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import pino from 'pino';
+import type pino from 'pino';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import {
-  machine as machineTable,
-  provider as providerTable,
-  routingRule as routingRuleTable,
-  team as teamTable,
-} from '../src/db/schema.js';
+import { machine as machineTable, provider as providerTable } from '../src/db/schema.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import {
   bootServer,
@@ -125,10 +120,6 @@ async function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
   expect(check()).toBe(true);
 }
 
-function tokenHashOf(s: TestServer, machineId: string): string | null | undefined {
-  return s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get()?.tokenHash;
-}
-
 async function setupWorld(
   opts: {
     pingIntervalMs?: number;
@@ -173,87 +164,24 @@ async function setupWorld(
 }
 
 describe('machine token revocation (#2494)', () => {
-  test('revoke closes a live machine stream after sending shutdown, keeps the row, nulls the token', async () => {
+  test('POST /api/machines/:id/revoke is retired and returns 404', async () => {
     const w = await setupWorld();
     try {
-      const stream = await openMachineStream(w.s.app, w.a.token);
-      expect(stream.status).toBe(200);
-      await call(w.s.app, 'POST', '/api/machine/presence', { cred: w.a.token, body: {} });
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
-
       const res = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      expect(res.status).toBe(204);
-      expect(await res.text()).toBe('');
+      expect(res.status).toBe(404);
+    } finally {
+      w.s.dispose();
+    }
+  });
 
-      expect(await stream.waitEnded()).toBe(true);
-      expect(stream.events.at(0)).toEqual({ type: 'shutdown' });
-      expect(w.s.machineHub.streamCount(w.s.team.id)).toBe(0);
-
-      const row = w.s.db
-        .select()
-        .from(machineTable)
+  test('PATCH /api/machines/:id returns 404 for a retired machine without mutating it', async () => {
+    const w = await setupWorld();
+    try {
+      w.s.db
+        .update(machineTable)
+        .set({ retiredAt: Date.now(), tokenHash: null })
         .where(eq(machineTable.id, w.a.machineId))
-        .get();
-      expect(row).toBeDefined();
-      expect(row?.tokenHash).toBeNull();
-      expect(row?.online).toBe(false);
-      expect(row?.apiKeyId).not.toBeNull();
-      const pinned = w.s.db
-        .select()
-        .from(routingRuleTable)
-        .where(eq(routingRuleTable.use, 'coordinator'))
-        .get();
-      expect(pinned?.machineId).toBe(w.a.machineId);
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('after revoke the old token is refused on every machine endpoint and on stream reconnect', async () => {
-    const w = await setupWorld();
-    try {
-      const revoke = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      expect(revoke.status).toBe(204);
-      const probes: [string, string][] = [
-        ['GET', '/api/machine/me'],
-        ['GET', '/api/machine/stream'],
-        ['POST', '/api/machine/presence'],
-        ['POST', '/api/machine/offline'],
-      ];
-      for (const [method, path] of probes) {
-        const res = await call(
-          w.s.app,
-          method,
-          path,
-          method === 'POST' ? { cred: w.a.token, body: {} } : { cred: w.a.token },
-        );
-        expect(res.status, `${method} ${path}`).toBe(401);
-      }
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('revoke is idempotent and an unknown machine id is 404', async () => {
-    const w = await setupWorld();
-    try {
-      const first = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      const second = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      expect(first.status).toBe(204);
-      expect(second.status).toBe(204);
-      expect(tokenHashOf(w.s, w.a.machineId)).toBeNull();
-      const ghost = await call(w.s.app, 'POST', '/api/machines/machine-ghost/revoke');
-      expect(ghost.status).toBe(404);
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('PATCH /api/machines/:id returns 404 for a revoked machine without mutating it', async () => {
-    const w = await setupWorld();
-    try {
-      const revoke = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      expect(revoke.status).toBe(204);
+        .run();
       const patch = await call(w.s.app, 'PATCH', `/api/machines/${w.a.machineId}`, {
         body: { name: 'renamed-after-revoke' },
       });
@@ -264,39 +192,6 @@ describe('machine token revocation (#2494)', () => {
         .where(eq(machineTable.id, w.a.machineId))
         .get();
       expect(row?.name).toBe('host-a');
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('a machine of another team is 404 and keeps its token', async () => {
-    const w = await setupWorld();
-    try {
-      w.s.db
-        .insert(teamTable)
-        .values({
-          id: 'team-other',
-          name: 'Other',
-          createdAt: 1,
-          plan: 'free',
-          avatarStyle: 'notionist',
-        })
-        .run();
-      w.s.db
-        .insert(machineTable)
-        .values(
-          readyMachine({
-            id: 'machine-foreign',
-            teamId: 'team-other',
-            name: 'foreign',
-            online: true,
-            tokenHash: createHash('sha256').update('foreign-token').digest('hex'),
-          }),
-        )
-        .run();
-      const res = await call(w.s.app, 'POST', '/api/machines/machine-foreign/revoke');
-      expect(res.status).toBe(404);
-      expect(tokenHashOf(w.s, 'machine-foreign')).not.toBeNull();
     } finally {
       w.s.dispose();
     }
@@ -354,25 +249,6 @@ describe('machine token revocation (#2494)', () => {
       await new Promise((r) => setTimeout(r, 200));
       expect(await stream.waitEnded(50)).toBe(false);
       stream.abort();
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('neither the token nor its hash appears in the revoke response, the machine list or the logs', async () => {
-    const logs: string[] = [];
-    const w = await setupWorld({
-      logger: pino({ level: 'trace' }, { write: (line) => logs.push(line) }),
-    });
-    try {
-      const hashBefore = tokenHashOf(w.s, w.a.machineId);
-      expect(hashBefore).toBeTruthy();
-      const revoke = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      const list = await call(w.s.app, 'GET', `/api/teams/${w.s.team.id}/machines`);
-      const surfaces = [await revoke.text(), await list.text(), logs.join('\n')].join('\n');
-      expect(surfaces).not.toContain(w.a.token);
-      expect(surfaces).not.toContain(hashBefore ?? 'unreachable');
-      expect(surfaces).not.toContain('tokenHash');
     } finally {
       w.s.dispose();
     }

@@ -256,6 +256,9 @@ function snippetFor(content: string, query: string): { snippet: string; refs: st
   return { snippet, refs };
 }
 
+const MEMORY_READ_GUIDANCE =
+  'Answer only the specific fact asked. If this record does not contain the requested fact, reply in one short sentence that it is not recorded—do not quote, summarize, or mention other fields, numbers, or details that this or other records do contain, and do not scan unrelated notes.';
+
 function fileResult(file: MemoryDiskFile) {
   return {
     path: file.relPath,
@@ -327,11 +330,11 @@ export function executeMemorySearchTool(
       total,
       ...(results.length === 0
         ? {
-            hint: 'No lexical matches found. Retry with 2-4 concise entity/keyword terms (include both English and Chinese keywords if cross-lingual) or call memory_search with action="list" to inspect topic titles.',
+            hint: 'No lexical matches found. Retry once with 2-4 concise entity/keyword terms (include both English and Chinese keywords if cross-lingual) or call memory_search with action="list" to inspect titles. If still not recorded, stop searching and state briefly in one sentence that no record exists without guessing or citing unrelated facts.',
           }
         : {
             guidance:
-              'Ordered by relevance and recency. For current-state questions, answer concisely with only the active value from the newest relevant record (updatedDate/updatedAtIso) and omit superseded older values (or explicitly mark them superseded/retired). For chronological, ordering, duration, or relative-time questions (earliest/first, before/after, latest, elapsed time), compare updatedAtIso/updatedDate and stated dates across all relevant records rather than assuming the newest record is the answer. Do not include unrelated facts or fields not asked for.',
+              'Ordered by relevance and recency. For current-state questions, answer concisely with only the active value from the newest relevant record (updatedDate/updatedAtIso) and omit superseded older values (or explicitly mark them superseded/retired). For chronological, ordering, duration, or relative-time questions (earliest/first, before/after, latest, elapsed time), compare updatedAtIso/updatedDate and stated dates across all relevant records rather than assuming the newest record is the answer. If the specific requested fact is not recorded, reply in one short sentence that it is not recorded—do not quote, summarize, or mention other fields, numbers, or details that matched or other records do contain, and stop scanning unrelated notes.',
           }),
     };
   }
@@ -348,6 +351,8 @@ export function executeMemorySearchTool(
       documents: page.map(fileResult),
       nextCursor: offset + page.length < files.length ? encodeCursor(offset + page.length) : null,
       total: files.length,
+      guidance:
+        'Inspect titles and paths only; read at most 1-2 documents that directly match the question. Do not paginate through or bulk-read unrelated records—if none clearly match, stop immediately and state in one short sentence that no record exists without guessing or citing unrelated details.',
     };
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.action} requires path`);
@@ -379,6 +384,7 @@ export function executeMemorySearchTool(
         endLine: totalLines,
         totalLines,
         nextCursor: `${CURSOR_PREFIX}${'a'.repeat(180)}`,
+        guidance: MEMORY_READ_GUIDANCE,
       }),
       'utf8',
     );
@@ -411,6 +417,7 @@ export function executeMemorySearchTool(
       endLine,
       nextCursor: hasMore ? encodeCursor(nextLineOffset, file.sha256, sliced.endPos) : null,
       totalLines,
+      guidance: MEMORY_READ_GUIDANCE,
     };
   }
   const versions = memoryVersions(deps, scope, relPath);

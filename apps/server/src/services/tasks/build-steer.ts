@@ -10,13 +10,7 @@ import {
   TASK_ARCHIVED,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import {
-  autonomousMergeAdmission,
-  build,
-  schedule,
-  session as sessionTable,
-  todo,
-} from '../../db/schema.js';
+import { autonomousMergeAdmission, build, schedule, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../../lib/ids.js';
 import { addUserMessageAttachmentGrants } from '../conversations/attachment-authorization.js';
@@ -38,6 +32,7 @@ import {
   enqueueOarWorkerFollowup,
   grantWorkerAttachments,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { projectOfTodo } from '../projects/git.js';
 import {
   BuildContinuationPhaseError,
@@ -171,11 +166,12 @@ async function relayLiveOarSteer(
       const inputClientMessageId = body.clientMessageId ?? `build-steer-${newRecordId()}`;
       let deliverySessionRow = sessionRow;
       if (sessionRow.status === 'warm_idle' && startsNextTurn) {
-        fencedDeps.db
-          .update(sessionTable)
-          .set({ status: 'disposed', closedAt: now, updatedAt: now })
-          .where(eq(sessionTable.id, sessionRow.id))
-          .run();
+        writeSessionStatus(fencedDeps.db, {
+          sessionId: sessionRow.id,
+          status: 'disposed',
+          closedAt: now,
+          updatedAt: now,
+        });
         deliverySessionRow = { ...sessionRow, status: 'disposed', closedAt: now, updatedAt: now };
       }
       if (fencedDeps.oarWorkers?.() === undefined) {

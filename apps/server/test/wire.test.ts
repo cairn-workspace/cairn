@@ -188,7 +188,6 @@ const INFERRED_ROUTES = [
   'POST /api/todos/{id}/resume',
   'GET /api/needs-you',
   'DELETE /api/machines/{id}',
-  'POST /api/machines/{id}/revoke',
   'POST /api/machines/{id}/desktop/install',
   'GET /api/machines/{id}/own-computer/activity',
   'GET /api/teams/{id}/machine-enrollments',

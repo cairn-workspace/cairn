@@ -17,7 +17,7 @@ import {
   runtimeInputIdForClientMessage,
   VERIFIER_DISALLOWED_TOOLS,
 } from './adapter-control.js';
-import { cutIn } from './cut-in.js';
+import { cutIn } from './engine/cut-in.js';
 import { resolveOarHarnessRuntime } from './harnesses/harness-registry.js';
 import {
   type AvailableInstallation,

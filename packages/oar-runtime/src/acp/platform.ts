@@ -394,11 +394,13 @@ function signalPosixTree(child: ChildProcess, signal: NodeJS.Signals): void {
       }
     }
   }
-  try {
-    child.kill(signal);
-  } catch (err) {
-    if (errorCodeOf(err) !== 'ESRCH') {
-      warnPlatformError(`signal child process (${signal})`, err);
+  if (child.exitCode === null && child.signalCode === null) {
+    try {
+      child.kill(signal);
+    } catch (err) {
+      if (errorCodeOf(err) !== 'ESRCH') {
+        warnPlatformError(`signal child process (${signal})`, err);
+      }
     }
   }
 }
@@ -409,8 +411,22 @@ export async function terminateChildProcessTree(
   opts: TerminateChildProcessTreeOptions = {},
 ): Promise<void> {
   const platform = opts.platform ?? process.platform;
-  const alreadyExited = () =>
-    opts.isExited?.() === true || child.exitCode !== null || child.signalCode !== null;
+  let onExitedSettled = false;
+  if (opts.onExited !== undefined) {
+    opts.onExited.then(
+      () => {
+        onExitedSettled = true;
+      },
+      () => {
+        onExitedSettled = true;
+      },
+    );
+  }
+  const alreadyExited = () => {
+    if (opts.isExited !== undefined) return opts.isExited() === true;
+    if (opts.onExited !== undefined) return onExitedSettled;
+    return child.exitCode !== null || child.signalCode !== null;
+  };
   if (alreadyExited()) return;
 
   try {

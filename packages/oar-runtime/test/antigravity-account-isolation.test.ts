@@ -16,8 +16,11 @@ import {
   accountEnvFor,
   accountProbeEnvFor,
   antigravityOwnStoreDir,
-} from '../src/account-env.js';
-import { probeAntigravityLocalEmail, readAntigravityHostTokenPayload } from '../src/credentials.js';
+} from '../src/harnesses/account-env.js';
+import {
+  probeAntigravityLocalEmail,
+  readAntigravityHostTokenPayload,
+} from '../src/harnesses/credentials.js';
 import {
   OAR_CREDENTIAL_STORE_PATCHES,
   resolveOarHarnessRuntime,

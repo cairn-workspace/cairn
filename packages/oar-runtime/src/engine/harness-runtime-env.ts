@@ -1,6 +1,6 @@
 import { HARNESS_AUTO_UPDATE_DISABLE_ENV, type HarnessRuntime } from '@cairn/shared';
 import { hasEnvKey, readEnvValue } from '@cairn/shared/shell-env';
-import { runtimeSecretEnvKeys } from '../credentials.js';
+import { runtimeSecretEnvKeys } from '../harnesses/credentials.js';
 import { resolveOarHarnessRuntime } from '../harnesses/harness-registry.js';
 import { claudeRuntime } from '../harnesses/runtimes.js';
 

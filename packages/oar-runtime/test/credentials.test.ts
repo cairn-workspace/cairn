@@ -11,7 +11,7 @@ import {
   runtimePrimaryStoreFile,
   runtimeSecretEnvKeys,
   runtimeStorePaths,
-} from '../src/credentials.js';
+} from '../src/harnesses/credentials.js';
 
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url');

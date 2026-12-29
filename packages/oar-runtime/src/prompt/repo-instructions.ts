@@ -11,7 +11,7 @@ import {
 import {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   harnessLoadsNativeGlobalInstructions,
-} from './harnesses/harness-config-locations.js';
+} from '../harnesses/harness-config-locations.js';
 
 const MAX_REPO_INSTRUCTION_CHARS = 32_768;
 

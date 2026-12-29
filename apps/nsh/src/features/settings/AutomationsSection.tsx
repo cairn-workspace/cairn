@@ -48,6 +48,7 @@ import {
   toggleAutomation,
 } from "../../store/app-store";
 import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
+import { AutomationTargetCard, type AutomationTargetFields } from "./AutomationWhereSection";
 import { ClippedText } from "../../ui/clipped-text";
 import { InlineError } from "../../ui/feedback";
 import { CairnMark, Icon, projectIconName } from "../../ui/icons";
@@ -64,11 +65,8 @@ const GROUP_LABEL_KEYS: Record<AutomationGroup, I18nKey> = {
   local: "automations.group.local",
 };
 
-interface Draft {
+interface Draft extends AutomationTargetFields {
   id?: string;
-  todoId?: string | null;
-  projectId: string | null;
-  machineId?: string | null;
   prompt: string;
   cadence: Cadence;
   zone?: string | null;
@@ -82,8 +80,14 @@ const activeTab = signal<"rules" | "ledger">("rules");
 
 function newAutomation(template?: AutomationTemplate) {
   draft.set({
+    todoId: null,
     projectId: null,
     machineId: null,
+    modelChoice: null,
+    reportThreadId: null,
+    reportProjectId: null,
+    reportToCoordinator: false,
+    maxRunMs: null,
     prompt: template ? template.prompt : "",
     cadence: template?.cadence ?? DEFAULT_CADENCE,
   });
@@ -108,11 +112,23 @@ function resolvedWebhookUrl(schedule: CairnSchedule): string | null {
 }
 
 function editAutomation(schedule: CairnSchedule) {
+  const reportThreadId = schedule.reportThreadId ?? null;
+  const coordThreadId = bootstrapData()?.coordinatorChief?.threadId ?? null;
+  const matched = reportThreadId
+    ? (bootstrapData()?.chiefThreads ?? []).find((th) => th.id === reportThreadId) ?? null
+    : null;
+  const reportToCoordinator = Boolean(reportThreadId && coordThreadId && reportThreadId === coordThreadId);
+  const reportProjectId = !reportToCoordinator ? (matched?.projectId ?? null) : null;
   draft.set({
     id: schedule.id,
     todoId: schedule.todoId,
     projectId: schedule.projectId,
     machineId: schedule.machineId ?? null,
+    modelChoice: schedule.modelChoice ?? null,
+    reportThreadId,
+    reportProjectId,
+    reportToCoordinator,
+    maxRunMs: schedule.maxRunMs ?? null,
     prompt: schedule.prompt,
     cadence: scheduleCadence(schedule) ?? DEFAULT_CADENCE,
     zone: schedule.kind === "cron" ? foreignZone(schedule.tz) : null,
@@ -249,16 +265,7 @@ function AutomationSheet() {
   const cadence = () => current().cadence;
   const patch = (next: Partial<Draft>) => draft.set({ ...current(), ...next });
   const patchCadence = (next: Partial<Cadence>) => patch({ cadence: { ...cadence(), ...next } });
-  const projects = () => (bootstrapData()?.projects ?? []).filter((p) => !p.archivedAt);
-  const selectedProject = () => projects().find((p) => p.id === current().projectId) ?? null;
-  const projectName = () => selectedProject()?.name ?? "Coordinator";
-  const allMachines = () => bootstrapData()?.machines ?? [];
-  const onlineMachines = () => allMachines().filter((m) => m.online);
-  const machineName = () => {
-    const id = current().machineId;
-    if (!id) return t("automations.machineAuto");
-    return allMachines().find((m) => m.id === id)?.name ?? t("automations.machineAuto");
-  };
+  const projectName = () => (bootstrapData()?.projects ?? []).find((p) => p.id === current().projectId)?.name ?? "Coordinator";
   const toggleDay = (day: number) => {
     const days = cadence().days.includes(day) ? cadence().days.filter((d) => d !== day) : [...cadence().days, day];
     if (days.length > 0) patchCadence({ days });
@@ -267,9 +274,14 @@ function AutomationSheet() {
     saving.set(true);
     const saved = await saveAutomation({
       id: current().id,
-      todoId: current().todoId,
+      todoId: current().todoId ?? null,
       projectId: current().projectId,
       machineId: current().machineId ?? null,
+      modelChoice: current().modelChoice ?? null,
+      reportThreadId: current().reportThreadId ?? null,
+      reportProjectId: current().reportProjectId ?? null,
+      reportToCoordinator: current().reportToCoordinator ?? false,
+      maxRunMs: current().maxRunMs ?? null,
       prompt: current().prompt,
       ...(current().webhook ? { kind: "webhook" as const } : cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
     });
@@ -306,54 +318,7 @@ function AutomationSheet() {
       onConfirm={() => void submit()}
       onClose={() => draft.set(null)}
     >
-      <SheetCard>
-        <SheetRow label={t("automations.whereLabel")}>
-          <PopUpButton
-            testID="automation-project"
-            accessibilityLabel={t("automations.whereLabel")}
-            look="plain"
-            icon={
-              selectedProject() ? (
-                <Icon
-                  name={projectIconName(selectedProject()!.icon, selectedProject()!.name)}
-                  size={16}
-                  tone="fg"
-                  color={projectColorValue(selectedProject()!.color, colorScheme() === "dark")}
-                />
-              ) : (
-                <CairnMark size={16} tone="fg" />
-              )
-            }
-            value={projectName()}
-            disabled={Boolean(current().todoId)}
-            items={() => [
-              { label: "Coordinator", checked: current().projectId === null, onSelect: () => patch({ projectId: null }) },
-              ...projects().map((p) => ({
-                label: p.name,
-                checked: p.id === current().projectId,
-                onSelect: () => patch({ projectId: p.id }),
-              })),
-            ]}
-          />
-        </SheetRow>
-        <SheetRow label={t("automations.machineLabel")}>
-          <PopUpButton
-            testID="automation-machine"
-            accessibilityLabel={t("automations.machineLabel")}
-            look="plain"
-            icon={<Icon name="monitor" size={16} tone="fg" />}
-            value={machineName()}
-            items={() => [
-              { label: t("automations.machineAuto"), checked: !current().machineId, onSelect: () => patch({ machineId: null }) },
-              ...onlineMachines().map((m) => ({
-                label: m.name ?? m.id,
-                checked: m.id === current().machineId,
-                onSelect: () => patch({ machineId: m.id }),
-              })),
-            ]}
-          />
-        </SheetRow>
-      </SheetCard>
+      <AutomationTargetCard current={current} patch={patch} />
       <SheetHeading label={t("automations.whatHeading")} />
       <Input
         testID="automation-prompt"

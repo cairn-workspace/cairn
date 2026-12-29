@@ -67,7 +67,14 @@ describe('runForeground bounded parent-death shutdown', () => {
     process.env[ENV_VARS.home] = home;
     process.env[ENV_VARS.parentPid] = '999999';
 
-    let triggerParentDead: (() => void) | undefined;
+    let resolveWatchParent!: (onDead: () => void) => void;
+    const watchParentRegistered = new Promise<() => void>((resolve) => {
+      resolveWatchParent = resolve;
+    });
+    let resolveRunnerConnected!: () => void;
+    const runnerConnected = new Promise<void>((resolve) => {
+      resolveRunnerConnected = resolve;
+    });
     const disposeCalls: unknown[] = [];
     const exitCodes: number[] = [];
 
@@ -76,14 +83,15 @@ describe('runForeground bounded parent-death shutdown', () => {
         lockWaitMs: 500,
         shutdownTimeoutMs: 50,
         watchParent: (opts: { pid: number; onDead: () => void }) => {
-          triggerParentDead = opts.onDead;
+          resolveWatchParent(opts.onDead);
           return () => {};
         },
         exitProcess: (code: number) => {
           exitCodes.push(code);
         },
-        connectRunner: async () =>
-          ({
+        connectRunner: async () => {
+          resolveRunnerConnected();
+          return {
             machineId: 'machine-orphan-test',
             stream: {} as OarMachineRunnerHandle['stream'],
             done: new Promise<void>(() => {}),
@@ -92,14 +100,20 @@ describe('runForeground bounded parent-death shutdown', () => {
               disposeCalls.push(args);
               return new Promise<void>(() => {});
             },
-          }) as unknown as OarMachineRunnerHandle,
+          } as unknown as OarMachineRunnerHandle;
+        },
       } as Parameters<typeof runForeground>[1]);
 
-      for (let i = 0; i < 40 && triggerParentDead === undefined; i += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
+      const triggerParentDead = await Promise.race([
+        Promise.all([watchParentRegistered, runnerConnected]).then(([onDead]) => onDead),
+        runnerPromise.then(() => {
+          throw new Error(
+            'runForeground exited before registering watchParent and connecting runner',
+          );
+        }),
+      ]);
       expect(triggerParentDead).toBeDefined();
-      triggerParentDead?.();
+      triggerParentDead();
 
       await runnerPromise;
       expect(disposeCalls.length).toBe(1);
@@ -130,6 +144,10 @@ describe('configurable idle-session timeout and dispatcher reclamation', () => {
   it('reclaimIdleSessions disposes warm-idle sessions without interrupting active turns', async () => {
     const disposedIds: string[] = [];
     const activeResolvers = new Map<string, () => void>();
+    let resolveBothAttached!: () => void;
+    const bothAttached = new Promise<void>((resolve) => {
+      resolveBothAttached = resolve;
+    });
 
     const dispatcher = new OarWorkerSessionDispatcher({
       append: async (req) => ({
@@ -146,6 +164,7 @@ describe('configurable idle-session timeout and dispatcher reclamation', () => {
         }
         await new Promise<void>((resolve) => {
           activeResolvers.set(input.sessionId, resolve);
+          if (activeResolvers.size === 2) resolveBothAttached();
           opts.control?.attach({
             id: `native-${input.sessionId}`,
             rawEvents: () => () => {},
@@ -186,9 +205,7 @@ describe('configurable idle-session timeout and dispatcher reclamation', () => {
       prompt: 'work',
     } as never);
 
-    for (let i = 0; i < 40 && activeResolvers.size < 2; i += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await bothAttached;
 
     const reclaimed = await (
       dispatcher as unknown as {

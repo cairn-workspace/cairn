@@ -12,10 +12,10 @@ import {
   runnerProtocolOf,
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { newRecordId, nowMs } from '../../lib/ids.js';
+import { newRecordId } from '../../lib/ids.js';
 import type { AppContext } from '../../system/context.js';
 import { bindTeamThreadsToAccount } from '../coordinator/thread-account.js';
 import { handoffOarSession } from '../oar/oar-session-handoff.js';
@@ -30,6 +30,7 @@ import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../oar/oar-worker-dispatch-context.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { cleanupRemovedAccountRoutingState } from '../providers/account-circuit-breaker.js';
 import { noteAccountRemovedFromRunner } from '../providers/account-sync.js';
 import {
@@ -412,18 +413,15 @@ export async function moveMachineVendorSessions(
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
     const committed = ctx.db.transaction(
       () => {
-        const claimed = ctx.db
-          .update(session)
-          .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
-          .where(
-            and(
-              eq(session.id, s.id),
-              eq(session.runEpoch, s.runEpoch),
-              notInArray(session.status, ['disposed', 'stopping']),
-            ),
-          )
-          .run();
-        if (claimed.changes !== 1) return null;
+        const claimed = writeSessionStatus(ctx.db, {
+          sessionId: s.id,
+          status: 'opening',
+          expectedRunEpoch: s.runEpoch,
+          excludedFromStatuses: ['disposed', 'stopping'],
+          closedAt: null,
+          extra: { runEpoch: nextEpoch },
+        });
+        if (claimed !== 1) return null;
         const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
           sessionId: s.id,
           fromEpoch: s.runEpoch,
@@ -572,18 +570,15 @@ export async function switchOarSessionAccount(
   const runner = runnerRef(ctx.db, row.machineId);
   const committed = ctx.db.transaction(
     () => {
-      const claimed = ctx.db
-        .update(session)
-        .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
-        .where(
-          and(
-            eq(session.id, row.id),
-            eq(session.runEpoch, row.runEpoch),
-            notInArray(session.status, ['disposed', 'stopping']),
-          ),
-        )
-        .run();
-      if (claimed.changes !== 1) return null;
+      const claimed = writeSessionStatus(ctx.db, {
+        sessionId: row.id,
+        status: 'opening',
+        expectedRunEpoch: row.runEpoch,
+        excludedFromStatuses: ['disposed', 'stopping'],
+        closedAt: null,
+        extra: { runEpoch: nextEpoch },
+      });
+      if (claimed !== 1) return null;
       const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,

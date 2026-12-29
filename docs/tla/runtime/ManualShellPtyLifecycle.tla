@@ -121,4 +121,18 @@ WarmIdleBoundedByTimer ==
 ConnectedWsImpliesLivePty ==
   (wsState = "connected") => (ptyState = "attached" /\ treeAlive = TRUE /\ idleTimerActive = FALSE)
 
+
+ExplicitCloseMutOrphan ==
+  /\ wsState = "connected" /\ ptyState = "attached"
+  /\ wsState' = "closed" /\ ptyState' = "absent" /\ idleTimerActive' = FALSE
+  /\ UNCHANGED <<tokenState, shellGeneration, treeAlive>>
+
+ViewerDetachMutUnbounded ==
+  /\ wsState = "connected" /\ ptyState = "attached"
+  /\ wsState' = "closed" /\ ptyState' = "warm_idle"
+  /\ UNCHANGED <<tokenState, shellGeneration, treeAlive, idleTimerActive>>
+
+NextMutOrphanOnClose == MintToken \/ ExpireToken \/ ConnectSpawn \/ ConnectReattach \/ ViewerDetachWarmIdle \/ ExplicitCloseMutOrphan \/ WarmIdleExpire \/ NaturalShellExit
+NextMutUnboundedWarmIdle == MintToken \/ ExpireToken \/ ConnectSpawn \/ ConnectReattach \/ ViewerDetachMutUnbounded \/ ExplicitClose \/ WarmIdleExpire \/ NaturalShellExit
+
 ====
