@@ -7,6 +7,7 @@ import { openDbWithHandle } from '../src/db/client.js';
 import { coordinatorTurnOutcome } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { isStrictNoop } from '../src/lib/noop.js';
+import { TURN_CLOSING_PROMPT } from '../src/prompts/coordinator.js';
 import { formatWakeFactText } from '../src/prompts/coordinator-wakes.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
@@ -14,6 +15,7 @@ import {
   createReplyToOwnerTool,
 } from '../src/services/coordinator/communication-tools.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { formatTurnPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   NO_ACTION_REASONS,
@@ -72,6 +74,11 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     const s = boot();
     const replyTool = mountedTools(s, 'turn-reply-a').find((t) => t.name === 'reply_to_owner');
     const silentTool = mountedTools(s, 'turn-silent-a').find((t) => t.name === 'no_action_needed');
+
+    const strippedReply = (await replyTool?.invoke({
+      text: '结论一句话。<replies>["选 A"]</replies>',
+    })) as { text?: string; replyText?: string } | undefined;
+    expect(JSON.stringify(strippedReply ?? {})).not.toContain('<replies>');
 
     const replyResult = (await replyTool?.invoke({ text: '支付接口的回归已经跑完。' })) as {
       recorded: boolean;
@@ -210,6 +217,28 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     });
     expect(failedFact).toContain('no_action_needed');
     expect(failedFact).not.toContain('<noop/>');
+
+    const settleFact = formatWakeFactText({
+      kind: 'settle',
+      ref: 'task-2',
+      todoId: 'task-2',
+      headlineToken: 'finished',
+      ownerShapedDeliverableRule: '',
+      errorMessage: null,
+    });
+    expect(settleFact).toContain('reply_to_owner');
+    expect(settleFact).not.toContain('Your reply goes into the conversation');
+    expect(settleFact).not.toContain('end the turn without a message');
+
+    const closePrompt = formatTurnPrompt({
+      kind: 'worker_completion',
+      prompt: 'Task finished.',
+    } as Parameters<typeof formatTurnPrompt>[0]);
+    expect(closePrompt).toContain('reply_to_owner');
+    expect(closePrompt).toContain('no_action_needed');
+    expect(closePrompt).not.toContain('<noop/>');
+    expect(TURN_CLOSING_PROMPT).toContain('reply_to_owner');
+    expect(TURN_CLOSING_PROMPT).not.toContain('<noop/>');
   });
 
   test('non-OAR isStrictNoop parsing is unchanged (regression lock)', () => {

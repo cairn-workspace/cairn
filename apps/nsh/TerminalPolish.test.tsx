@@ -17,6 +17,8 @@ import {
 } from "./src/lib/platform-guards";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import {
+  createTerminalDa1Fallback,
+  DEFAULT_DA1_REPLY,
   resolveLocalShellLaunch,
   TERMINAL_SCROLLBACK,
   terminalFontFamily,
@@ -93,6 +95,27 @@ test("platform guards isolate macOS-only paths and commands from non-macOS hosts
   expect(quickLookCommand("/tmp/doc.pdf", "macos")?.command).toBe("/usr/bin/qlmanage");
   expect(quickLookCommand("/tmp/doc.pdf", "linux")?.command).toBe("xdg-open");
   expect(defaultAppOpenCommand("/tmp/doc.pdf", "ios")).toBeNull();
+});
+
+test("createTerminalDa1Fallback answers unanswered DA1 queries and yields to native terminal replies", async () => {
+  const replies: string[] = [];
+  const fallback = createTerminalDa1Fallback((reply) => replies.push(reply), 15);
+
+  fallback.onOutput("hello ");
+  fallback.onOutput("\x1b[");
+  fallback.onOutput("0c");
+  await new Promise((r) => setTimeout(r, 40));
+  expect(replies).toEqual([DEFAULT_DA1_REPLY]);
+
+  fallback.onOutput("\x1b[c");
+  fallback.onInput("\x1b[?1;2c");
+  await new Promise((r) => setTimeout(r, 40));
+  expect(replies).toEqual([DEFAULT_DA1_REPLY]);
+
+  fallback.onOutput("\x1b[c");
+  fallback.dispose();
+  await new Promise((r) => setTimeout(r, 40));
+  expect(replies).toEqual([DEFAULT_DA1_REPLY]);
 });
 
 test("right-panel terminal renders with light palette and user-shell launch", async () => {

@@ -1,4 +1,5 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
+import { withoutRepliesTail } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
 import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
 import { NO_ACTION_REASONS, type NoActionReason, recordTurnOutcome } from './turn-outcome.js';
@@ -84,8 +85,8 @@ export function createReplyToOwnerTool(
       if (!ctx.turnId || !ctx.threadId) {
         throw new HttpError(400, 'reply_to_owner requires an active turn context');
       }
-      const text = typeof args.text === 'string' ? args.text : '';
-      if (text.trim() === '') {
+      const text = withoutRepliesTail(typeof args.text === 'string' ? args.text : '').trim();
+      if (text === '') {
         throw new HttpError(400, 'reply_to_owner requires non-empty text');
       }
       const evidence = parseEvidence(args.evidence);

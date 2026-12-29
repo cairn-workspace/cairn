@@ -18,14 +18,106 @@ export const DEFAULT_PTY_COLS = 120;
 export const DEFAULT_PTY_ROWS = 32;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentional ANSI terminal escape filter
-const XTERM_AUTO_REPLIES = /\x1bP>\|[\s\S]*?\x1b\\|\x1b\[[?>][0-9;]*c|\x1b\[[0-9]+;[0-9]+R/g;
+const XTERM_AUTO_REPLIES = /\x1bP>\|[\s\S]*?\x1b\\|\x1b\[[?>][0-9;]*c|\x1b\[\??[0-9]+;[0-9]+R/g;
+const ESC = String.fromCharCode(27);
+const PTY_QUERY_PATTERN = new RegExp(`${ESC}\\[(?:0?c|>0?c|\\??6n|>0?q)`, 'g');
+const PTY_QUERY_CARRY_PATTERN = new RegExp(`${ESC}(?:\\[(?:0|>0?|\\??6?)?)?$`);
+const PENDING_QUERY_TTL_MS = 15_000;
+const MAX_PENDING_QUERIES_PER_KIND = 8;
 
-export function sanitizePtyInput(chunk: Buffer | string): Buffer {
+type TerminalQueryKind = 'da1' | 'da2' | 'dsr' | 'xtversion';
+
+export interface PendingTerminalQueries {
+  da1: number;
+  da2: number;
+  dsr: number;
+  xtversion: number;
+  carry: string;
+  updatedAt: number;
+}
+
+export function createPendingTerminalQueries(): PendingTerminalQueries {
+  return { da1: 0, da2: 0, dsr: 0, xtversion: 0, carry: '', updatedAt: 0 };
+}
+
+export function clearPendingTerminalQueries(pending: PendingTerminalQueries): void {
+  pending.da1 = 0;
+  pending.da2 = 0;
+  pending.dsr = 0;
+  pending.xtversion = 0;
+  pending.carry = '';
+  pending.updatedAt = 0;
+}
+
+function expirePendingQueries(pending: PendingTerminalQueries, now: number): void {
+  if (pending.updatedAt > 0 && now - pending.updatedAt > PENDING_QUERY_TTL_MS) {
+    pending.da1 = 0;
+    pending.da2 = 0;
+    pending.dsr = 0;
+    pending.xtversion = 0;
+    pending.updatedAt = 0;
+  }
+}
+
+export function recordPtyOutputQueries(
+  pending: PendingTerminalQueries,
+  chunk: Buffer | string,
+  now = Date.now(),
+): void {
   const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-  if (!text.includes('\x1b')) {
+  if (text.length === 0) return;
+  expirePendingQueries(pending, now);
+  const combined = pending.carry + text;
+  if (!combined.includes(ESC)) {
+    pending.carry = '';
+    return;
+  }
+  PTY_QUERY_PATTERN.lastIndex = 0;
+  let matched = false;
+  for (let m = PTY_QUERY_PATTERN.exec(combined); m !== null; m = PTY_QUERY_PATTERN.exec(combined)) {
+    const seq = m[0];
+    let kind: TerminalQueryKind;
+    if (seq.endsWith('n')) kind = 'dsr';
+    else if (seq.endsWith('q')) kind = 'xtversion';
+    else if (seq.includes('>')) kind = 'da2';
+    else kind = 'da1';
+    if (pending[kind] < MAX_PENDING_QUERIES_PER_KIND) {
+      pending[kind] += 1;
+    }
+    matched = true;
+  }
+  if (matched) pending.updatedAt = now;
+  const carryMatch = PTY_QUERY_CARRY_PATTERN.exec(combined);
+  pending.carry = carryMatch ? carryMatch[0] : '';
+}
+
+function replyKindOf(reply: string): TerminalQueryKind {
+  if (reply.startsWith(`${ESC}P>|`)) return 'xtversion';
+  if (reply.endsWith('R')) return 'dsr';
+  if (reply.startsWith(`${ESC}[>`)) return 'da2';
+  return 'da1';
+}
+
+export function sanitizePtyInput(
+  chunk: Buffer | string,
+  pending?: PendingTerminalQueries,
+  now = Date.now(),
+): Buffer {
+  const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+  if (!text.includes(ESC)) {
     return typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
   }
-  return Buffer.from(text.replace(XTERM_AUTO_REPLIES, ''), 'utf8');
+  if (pending !== undefined) expirePendingQueries(pending, now);
+  const filtered = text.replace(XTERM_AUTO_REPLIES, (match) => {
+    if (pending === undefined) return '';
+    const kind = replyKindOf(match);
+    if (pending[kind] > 0) {
+      pending[kind] -= 1;
+      return match;
+    }
+    return '';
+  });
+  return Buffer.from(filtered, 'utf8');
 }
 
 type NodePtyModule = typeof import('node-pty');
@@ -123,6 +215,7 @@ interface ManagedPtySession {
   warmIdleMs: number;
   warmIdleTimer: ReturnType<typeof setTimeout> | null;
   attachedSocket: PtyWebSocketLike | null;
+  pendingQueries: PendingTerminalQueries;
   closing: Promise<void> | null;
   exited: boolean;
 }
@@ -218,13 +311,17 @@ export class PtySessionManager {
       ),
       warmIdleTimer: null,
       attachedSocket: null,
+      pendingQueries: createPendingTerminalQueries(),
       closing: null,
       exited: false,
     };
 
     session.disposables.push(
       pty.onData((data) => {
-        if (!session.exited && session.closing === null) session.headless.write(data);
+        if (!session.exited && session.closing === null) {
+          recordPtyOutputQueries(session.pendingQueries, data);
+          session.headless.write(data);
+        }
         const ws = session.attachedSocket;
         if (ws?.readyState === 1) safely(() => ws.send(Buffer.from(data, 'utf8')));
       }),
@@ -312,6 +409,7 @@ export class PtySessionManager {
         }),
       );
       if (reattached) {
+        clearPendingTerminalQueries(liveSession.pendingQueries);
         await new Promise<void>((done) => liveSession.headless.write('', done));
         const replay = serializeHeadlessReplay(liveSession.headless);
         if (replay.length > 0 && socket.readyState === 1) socket.send(replay);
@@ -321,7 +419,7 @@ export class PtySessionManager {
     let explicitCloseRequested = false;
     const writeInput = (raw: Buffer | string) => {
       if (liveSession.exited || liveSession.closing !== null) return;
-      const sanitized = sanitizePtyInput(raw);
+      const sanitized = sanitizePtyInput(raw, liveSession.pendingQueries);
       if (sanitized.length > 0) safely(() => liveSession.pty.write(sanitized.toString('utf8')));
     };
 
