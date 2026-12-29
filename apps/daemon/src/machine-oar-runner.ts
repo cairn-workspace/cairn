@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { FailureClass } from '@cairn/oar-runtime';
 import {
   extractObservedAccountQuota,
+  loadGlobalInstructionBackfillPrompt,
   loadRepoInstructionBackfillPrompt,
   type OarStreamRecordPart,
 } from '@cairn/oar-runtime';
@@ -534,12 +535,18 @@ export async function connectOarMachineRunner(
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
             ...(event.ship === undefined ? [MERGE_STEP_NOTE] : []),
           ].join(' ');
+          const runtimeForBackfill = event.runtime ?? 'acp';
           const repoInstructionBackfill = loadRepoInstructionBackfillPrompt(
-            event.runtime ?? 'acp',
+            runtimeForBackfill,
             prepared.cwd,
+          );
+          const globalInstructionBackfill = loadGlobalInstructionBackfillPrompt(
+            runtimeForBackfill,
+            { homeDir: options.paths.home, repoRoot: prepared.cwd },
           );
           const appendSections = [
             eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
+            globalInstructionBackfill.prompt,
             repoInstructionBackfill.prompt,
             workspaceNote,
           ].filter((section): section is string => section !== null && section !== '');
@@ -651,8 +658,17 @@ export async function connectOarMachineRunner(
         const note = ownFolder ? PROJECT_FOLDER_WORKER_NOTE : SCRATCH_NO_REPO_WORKER_NOTE;
         boundWorkspace = handlers.workspaceFiles.bind(sessionDir) ?? undefined;
         preparing.report('starting-agent');
-        const written = eventWithoutWorkspace.appendSystemPrompt;
-        const appendSystemPrompt = written === undefined ? note : `${written}\n\n${note}`;
+        const globalInstructionBackfill = loadGlobalInstructionBackfillPrompt(
+          event.runtime ?? 'acp',
+          { homeDir: options.paths.home, repoRoot: ownFolder ? sessionDir : null },
+        );
+        const appendSystemPrompt = [
+          eventWithoutWorkspace.appendSystemPrompt?.trim() || null,
+          globalInstructionBackfill.prompt,
+          note,
+        ]
+          .filter((section): section is string => section !== null && section !== '')
+          .join('\n\n');
         resolvedEvent = {
           ...eventWithoutWorkspace,
           cwd: sessionDir,

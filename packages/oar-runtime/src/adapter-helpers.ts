@@ -436,6 +436,75 @@ export function verifierDisallowedToolsForRuntime(
   return { disallowedTools: merged };
 }
 
+const MAX_TRACKED_PREAMBLE_SESSIONS = 4096;
+const INJECTED_PREAMBLE_NATIVE_SESSIONS = new Set<string>();
+
+function markPreambleInjected(nativeSessionId: string): void {
+  if (nativeSessionId === '') return;
+  if (INJECTED_PREAMBLE_NATIVE_SESSIONS.has(nativeSessionId)) return;
+  if (INJECTED_PREAMBLE_NATIVE_SESSIONS.size >= MAX_TRACKED_PREAMBLE_SESSIONS) {
+    const oldest = INJECTED_PREAMBLE_NATIVE_SESSIONS.values().next().value;
+    if (oldest !== undefined) INJECTED_PREAMBLE_NATIVE_SESSIONS.delete(oldest);
+  }
+  INJECTED_PREAMBLE_NATIVE_SESSIONS.add(nativeSessionId);
+}
+
+export function resetSystemPromptPreambleStateForTests(): void {
+  INJECTED_PREAMBLE_NATIVE_SESSIONS.clear();
+}
+
+export function formatSystemPromptPreamble(preamble: string, prompt: string): string {
+  const trimmed = preamble.trim();
+  if (trimmed === '') return prompt;
+  if (prompt.includes('<system_instructions>') && prompt.includes(trimmed)) {
+    return prompt;
+  }
+  const fenced = `<system_instructions>\n${trimmed}\n</system_instructions>`;
+  return prompt === '' ? fenced : `${fenced}\n\n${prompt}`;
+}
+
+function wrapSessionWithSystemPromptPreamble(
+  session: OarRuntimeSession,
+  droppedAppendSystemPrompt: string,
+  resumedNativeSessionId: string | undefined,
+): OarRuntimeSession {
+  const trimmed = droppedAppendSystemPrompt.trim();
+  if (trimmed === '') return session;
+  const normalizedResume = resumedNativeSessionId?.trim() ?? '';
+  if (normalizedResume !== '' && session.id === normalizedResume) {
+    markPreambleInjected(session.id);
+    return session;
+  }
+  if (INJECTED_PREAMBLE_NATIVE_SESSIONS.has(session.id)) {
+    return session;
+  }
+  let pendingPreamble: string | null = trimmed;
+  const consumePreamble = (input: string): string => {
+    if (pendingPreamble !== null && !INJECTED_PREAMBLE_NATIVE_SESSIONS.has(session.id)) {
+      const preamble = pendingPreamble;
+      pendingPreamble = null;
+      markPreambleInjected(session.id);
+      return formatSystemPromptPreamble(preamble, input);
+    }
+    pendingPreamble = null;
+    return input;
+  };
+  return new Proxy(session, {
+    get(target, prop, receiver) {
+      if (prop === 'prompt') {
+        return (input: string, opts?: Parameters<OarRuntimeSession['prompt']>[1]) =>
+          target.prompt(consumePreamble(input), opts);
+      }
+      if (prop === 'deliver') {
+        return (input: string, opts?: Parameters<OarRuntimeSession['deliver']>[1]) =>
+          target.deliver(consumePreamble(input), opts);
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 export async function openOarRuntimeSession(
   client: OarRuntimeClient,
   installation: AvailableInstallation,
@@ -447,12 +516,16 @@ export async function openOarRuntimeSession(
   },
 ): Promise<OarRuntimeSession> {
   let current: SessionOptions = options;
+  let droppedAppendSystemPrompt: string | null = null;
   for (;;) {
     try {
-      return await retryTransientRuntimeOpen(
+      const session = await retryTransientRuntimeOpen(
         () => client.openSession(installation, current),
         extra?.retry,
       );
+      return droppedAppendSystemPrompt !== null
+        ? wrapSessionWithSystemPromptPreamble(session, droppedAppendSystemPrompt, options.resume)
+        : session;
     } catch (error) {
       if (!(error instanceof UnsupportedOptionError)) throw error;
       const option = error.option;
@@ -461,6 +534,9 @@ export async function openOarRuntimeSession(
         (extra?.allowRefusedDisallowedTools === true && option === 'disallowedTools');
       if (!isRefusable || !(option in current)) {
         throw error;
+      }
+      if (option === 'appendSystemPrompt' && typeof current.appendSystemPrompt === 'string') {
+        droppedAppendSystemPrompt = current.appendSystemPrompt;
       }
       onLifecycleDrop([
         {

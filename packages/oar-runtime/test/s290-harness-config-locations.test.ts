@@ -17,7 +17,11 @@ describe('s290 harness config locations', () => {
       expect(loc, `missing config locations for harness ${id}`).toBeDefined();
       expect(loc.skillDirs.length).toBeGreaterThan(0);
       expect(loc.mcpConfigPaths.length).toBeGreaterThan(0);
-      expect(loc.globalInstructionPaths.length).toBeGreaterThan(0);
+      if (id === 'acp') {
+        expect(loc.globalInstructionPaths).toEqual([]);
+      } else {
+        expect(loc.globalInstructionPaths.length).toBeGreaterThan(0);
+      }
     }
   });
 

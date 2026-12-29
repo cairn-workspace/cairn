@@ -211,7 +211,6 @@ export class WorkerCompactionEngine {
         if (this.slots.get(sessionId) !== slot) return;
         slot.prepared = {
           live: preparedBrief,
-          pendingSystemPreamble: null,
           credentialFingerprint: '',
           flush: 'done',
           route: 'handoff',

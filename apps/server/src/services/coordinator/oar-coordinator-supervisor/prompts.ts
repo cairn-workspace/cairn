@@ -1,5 +1,6 @@
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { formatGlobalInstructionBackfillPrompt } from '@cairn/oar-runtime';
 import {
   buildVoiceModeSystemPromptOverlay,
   REPLY_UI_VS_HTML_PROMPT,
@@ -25,6 +26,7 @@ import {
 } from '../../conversations/compaction-state.js';
 import { formatShadowIncrementalTurns } from '../../conversations/shadow-compaction.js';
 import { scanLocalSkills } from '../../integrations/skills.js';
+import { getTeamGlobalInstructions } from '../../integrations/skills-sync.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
 import { memoryScopeRoot, readMemoryDocument } from '../../memory/memory-files.js';
 import {
@@ -40,7 +42,6 @@ import {
 import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
 import { askQuestionContentOf } from '../coordinator-question-store.js';
-import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
 import {
   formatSettledWorkerDecision,
@@ -200,15 +201,6 @@ export function buildColdStartHandoff(
 
 export function withHandoff(handoff: string | null, promptText: string): string {
   return handoff === null ? promptText : `${handoff}\n\n[Current message]\n${promptText}`;
-}
-
-export function systemPreambleOf(
-  live: LiveCoordinatorSession,
-  appendSystemPrompt: string | null,
-): string | null {
-  return appendSystemPrompt !== null && live.harness.droppedOptions.includes('appendSystemPrompt')
-    ? appendSystemPrompt
-    : null;
 }
 
 export function formatTurnPrompt(input: CoordinatorTurnInput): string {
@@ -404,14 +396,21 @@ export function defaultAppendSystemPromptLoader(
   skillsDir?: string,
 ): AppendSystemPromptLoader {
   const promptCache = new Map<string, { readonly fingerprint: string; readonly prompt: string }>();
-  return ({ teamId, projectId, voiceMode, voiceLanguage }) => {
+  return ({ teamId, projectId, runtime, voiceMode, voiceLanguage }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
     assertCoordinatorStablePrefix(TURN_CLOSING_PROMPT);
     const voiceOverlay = buildVoiceModeSystemPromptOverlay({
       active: voiceMode === true,
       preferredLanguage: voiceLanguage,
     });
-    const cacheKey = `${teamId}\0${projectId ?? ''}\0${voiceOverlay !== null ? (voiceLanguage ?? 'voice') : ''}`;
+    const globalInstructionsBackfill =
+      runtime !== undefined
+        ? formatGlobalInstructionBackfillPrompt(
+            runtime,
+            getTeamGlobalInstructions(db, teamId).content,
+          )
+        : { prompt: null, sourcePath: null, skippedReason: 'native' as const, contentHash: null };
+    const cacheKey = `${teamId}\0${projectId ?? ''}\0${globalInstructionsBackfill.skippedReason === 'native' ? 'native' : 'backfill'}\0${voiceOverlay !== null ? (voiceLanguage ?? 'voice') : ''}`;
     const teamMemFp = memoryFileStatFingerprint(dataDir, { teamId, projectId: null });
     const projMemFp =
       projectId !== null ? memoryFileStatFingerprint(dataDir, { teamId, projectId }) : 'none';
@@ -430,13 +429,18 @@ export function defaultAppendSystemPromptLoader(
       shipRules,
       topModelsSection,
       machinesSection,
+      globalInstructionsBackfill.contentHash ?? 'none',
     ].join('\0');
     const cached = promptCache.get(cacheKey);
     if (cached !== undefined && cached.fingerprint === fingerprint) {
       return cached.prompt;
     }
 
-    const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
+    const sections: string[] = [
+      COORDINATOR_PROTOCOL_PROMPT,
+      COORDINATOR_HELPER_BOUNDARY_NOTE,
+      ...(globalInstructionsBackfill.prompt !== null ? [globalInstructionsBackfill.prompt] : []),
+    ];
     if (dataDir) {
       const teamMem = readMemoryDocument(
         dataDir,
@@ -559,10 +563,6 @@ export function composeTurnPrompt(
   const turnBefore = state.reanchorTracker.peekTurn(managed.threadId);
   const turnContextPrefix = state.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
   const parts: string[] = [];
-  if (managed.pendingSystemPreamble !== null) {
-    parts.push(managed.pendingSystemPreamble);
-    managed.pendingSystemPreamble = null;
-  }
   if (managed.pendingToolsChangedNotice !== null) {
     parts.push(managed.pendingToolsChangedNotice);
     managed.pendingToolsChangedNotice = null;

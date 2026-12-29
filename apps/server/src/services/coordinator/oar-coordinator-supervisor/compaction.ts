@@ -34,12 +34,7 @@ import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compacti
 import { carryHarnessSessions } from '../left-harness-sessions.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { recordNativeSessionAccount } from '../thread-account.js';
-import {
-  buildColdStartHandoff,
-  freezeMemoryPrefix,
-  systemPreambleOf,
-  withHandoff,
-} from './prompts.js';
+import { buildColdStartHandoff, freezeMemoryPrefix, withHandoff } from './prompts.js';
 import {
   openScratchSession,
   type ScratchSession,
@@ -165,7 +160,6 @@ export function applyReadyShadowSwap(
   recordNativeSessionAccount(state.deps.store, prepared.live.sessionId, prepared.accountId);
   managed.live = prepared.live;
   managed.sessionId = prepared.live.sessionId;
-  managed.pendingSystemPreamble = prepared.pendingSystemPreamble;
   managed.credentialFingerprint = prepared.credentialFingerprint;
   if (prepared.accountId !== undefined) managed.accountId = prepared.accountId;
   if (prepared.accountEnv !== undefined) managed.accountEnv = prepared.accountEnv;
@@ -301,7 +295,6 @@ export function startShadowCompaction(
 
           return {
             live: prewarmedLiveRef.current,
-            pendingSystemPreamble: systemPreambleOf(prewarmedLiveRef.current, appendSystemPrompt),
             credentialFingerprint: nextCredentialFingerprint,
             ...(nextAccountId !== undefined ? { accountId: nextAccountId } : {}),
             ...(nextAccountEnv !== undefined ? { accountEnv: nextAccountEnv } : {}),
