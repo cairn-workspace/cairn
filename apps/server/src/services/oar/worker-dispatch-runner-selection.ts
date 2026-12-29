@@ -847,7 +847,9 @@ function pickLeastBusyRunner(
   const counts = runningWorkerCountsByMachine(db, teamId);
   const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
   const bestOverall = pickLeastBusyInPool(eligible, load, healthBucket, defaultMachineId);
-  if (bestOverall === undefined) return undefined;
+  if (bestOverall === undefined || projectId == null || projectId === '') return bestOverall;
+  const warmPool = eligible.filter((row) => runnerCachesProject(row, projectId));
+  if (warmPool.length === 0) return bestOverall;
   const defaultRunner =
     defaultMachineId !== null ? eligible.find((row) => row.id === defaultMachineId) : undefined;
   if (
@@ -857,9 +859,6 @@ function pickLeastBusyRunner(
   ) {
     return defaultRunner;
   }
-  if (projectId == null || projectId === '') return bestOverall;
-  const warmPool = eligible.filter((row) => runnerCachesProject(row, projectId));
-  if (warmPool.length === 0) return bestOverall;
   const bestWarm = pickLeastBusyInPool(warmPool, load, healthBucket, defaultMachineId);
   if (bestWarm === undefined) return bestOverall;
   const warmBucket = healthBucket(bestWarm);
