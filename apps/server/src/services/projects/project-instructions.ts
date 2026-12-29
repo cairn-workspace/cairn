@@ -1,13 +1,7 @@
-import {
-  formatMemorySection,
-  formatProjectInstructionsSection,
-  PROJECT_MEMORY_HEADING,
-  projectRepositoryLabel,
-} from '@cairn/shared';
+import { formatProjectInstructionsSection, projectRepositoryLabel } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
-import { injectMemoryDocuments } from '../memory/memory.js';
 import { repositoriesOfProjectRow } from './git.js';
 import { listedProjects } from './project-scope.js';
 
@@ -54,29 +48,15 @@ export function projectTurnContextTraced(
           }),
         ].join('\n')
       : '';
-  const injected =
-    scope.agentId === null
-      ? { memories: [], omitted: 0 }
-      : injectMemoryDocuments(db, {
-          agentId: scope.agentId,
-          teamId: scope.teamId,
-          projectId: scope.projectId,
-          projectOnly: true,
-          ...(scope.threadId !== undefined ? { threadId: scope.threadId } : {}),
-        });
-  const memories = injected.memories;
   const sections = [
     ...(row.instructions != null ? [formatProjectInstructionsSection(name, row.instructions)] : []),
     ...(repositoriesSection !== '' ? [repositoriesSection] : []),
-    ...(memories.length > 0 || injected.omitted > 0
-      ? [formatMemorySection(`${PROJECT_MEMORY_HEADING}${name}）`, memories)]
-      : []),
   ];
   return sections.length > 0
     ? {
         text: sections.join('\n\n'),
-        memoryIds: memories.map((m) => m.id),
-        memoriesOmitted: injected.omitted,
+        memoryIds: [],
+        memoriesOmitted: 0,
       }
     : null;
 }

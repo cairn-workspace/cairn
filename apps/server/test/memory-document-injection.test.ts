@@ -1,4 +1,4 @@
-import { MEMORY_VERIFY_NOTE, TOOL_NAMES } from '@cairn/shared';
+import { TOOL_NAMES } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
@@ -6,10 +6,10 @@ import {
   foldMemoryIndexes,
   injectMemories,
   injectMemoryDocuments,
-  listStoredMemoryEntries,
 } from '../src/services/memory/memory.js';
 import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
+import { listStoredMemoryEntries } from './memory-corrections-harness.js';
 
 registerChiefHarness();
 
@@ -52,21 +52,18 @@ function check(text: string) {
   expect(text).not.toContain('update_memory');
   expect(text).not.toContain('delete_memory');
 }
-const paths = ['project', 'worker'] as const;
-function injectedTexts(path: (typeof paths)[number]) {
-  if (path === 'project')
-    return [projectTurnContextTraced(H.s.db, { ...teamScope(), projectId: H.projectId })!.text];
+const paths = ['worker'] as const;
+function injectedTexts(_path: (typeof paths)[number]) {
   const memories = injectMemories(H.s.db, { ...teamScope(), projectId: H.projectId });
   return memories.filter((m) => m.title === 'MEMORY.md').map((m) => `${m.title}\n${m.content}`);
 }
 test.each(paths)(
   'section 4: %s loads bounded indexes without file bodies or other scopes',
   (path) => {
-    seed(path === 'project' ? H.projectId : null);
-    if (path === 'worker') seed(H.projectId);
-    if (path === 'project') put('team-only', 'TEAM-ONLY');
+    seed(null);
+    seed(H.projectId);
     const texts = injectedTexts(path);
-    expect(texts).toHaveLength(path === 'worker' ? 2 : 1);
+    expect(texts).toHaveLength(2);
     for (const text of texts) {
       check(text);
       expect(text).not.toContain('TEAM-ONLY');
@@ -74,9 +71,9 @@ test.each(paths)(
   },
 );
 
-test('project memory in a Coordinator turn tells it to check the repository first', () => {
+test('projectTurnContextTraced no longer injects legacy SQLite agent_memory rows (#8182)', () => {
   const traced = projectTurnContextTraced(H.s.db, { ...teamScope(), projectId: H.projectId });
-  expect(traced?.text).toContain(MEMORY_VERIFY_NOTE);
+  expect(traced).toBeNull();
 });
 
 test('empty injection ensures one persisted index', () => {
@@ -89,7 +86,7 @@ test('empty injection ensures one persisted index', () => {
 test.each(paths)(
   '%s injection stops at the byte bound without splitting UTF-8 or rejecting stored text',
   (path) => {
-    const projectId = path === 'project' ? H.projectId : null;
+    const projectId = null;
     put('bytes', '汉'.repeat(10_000), projectId);
     foldMemoryIndexes(H.s.db);
     const text = injectedTexts(path)[0]!;
