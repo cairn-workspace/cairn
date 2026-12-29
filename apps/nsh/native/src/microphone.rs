@@ -26,17 +26,10 @@ thread_local! {
 
 enum Source {
     Device(#[expect(dead_code, reason = "recording stops when it drops")] Stream),
-    #[cfg(target_os = "macos")]
-    EchoCancelled(crate::echo::EchoCancelled),
-    #[cfg(target_os = "windows")]
-    EchoCancelled(
-        #[expect(dead_code, reason = "recording stops when it drops")]
-        crate::echo_windows::EchoCancelled,
-    ),
+    EchoCancelled(crate::platform::microphone::EchoCancelled),
 }
 
 struct Recording {
-    #[cfg_attr(not(target_os = "macos"), expect(dead_code, reason = "recording stops when it drops"))]
     source: Source,
     cancels_echo: bool,
 }
@@ -90,13 +83,13 @@ impl Heard {
         self.pcm.drain(..extra);
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[allow(dead_code)]
     pub fn follow(&mut self, mut follower: Follower) {
         follower(&std::mem::take(&mut self.pcm));
         self.follower = Some(follower);
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[allow(dead_code)]
     pub fn unfollow(&mut self) {
         self.follower = None;
         self.pcm.clear();
@@ -154,19 +147,8 @@ fn start_device() -> Option<Source> {
     Some(Source::Device(stream))
 }
 
-#[cfg(target_os = "macos")]
 fn start_echo_cancelled() -> Option<Source> {
-    crate::echo::EchoCancelled::start().map(Source::EchoCancelled)
-}
-
-#[cfg(target_os = "windows")]
-fn start_echo_cancelled() -> Option<Source> {
-    crate::echo_windows::EchoCancelled::start().map(Source::EchoCancelled)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn start_echo_cancelled() -> Option<Source> {
-    None
+    crate::platform::microphone::EchoCancelled::start().map(Source::EchoCancelled)
 }
 
 #[module]
@@ -179,7 +161,7 @@ impl Microphone {
     }
 
     pub fn allowed() -> bool {
-        permission::allowed()
+        crate::platform::microphone::permission_allowed()
     }
 
     pub fn listen(cancel_echo: bool) -> bool {
@@ -197,7 +179,6 @@ impl Microphone {
     }
 
     pub fn level() -> f64 {
-        #[cfg(target_os = "macos")]
         RECORDING.with(|recording| {
             if let Some(Recording { source: Source::EchoCancelled(engine), .. }) =
                 recording.borrow_mut().as_mut()
@@ -228,31 +209,6 @@ impl Microphone {
 
 fn loudness(decibels: Option<f64>) -> f64 {
     decibels.map_or(0.0, |db| ((db - QUIET_DB) / (LOUD_DB - QUIET_DB)).clamp(0.0, 1.0))
-}
-
-#[cfg(target_os = "macos")]
-mod permission {
-    use nsh_platform_macos::objc2::{msg_send, runtime::AnyClass};
-    use objc2_foundation::ns_string;
-
-    const RESTRICTED: isize = 1;
-    const DENIED: isize = 2;
-
-    pub fn allowed() -> bool {
-        let Some(device) = AnyClass::get(c"AVCaptureDevice") else {
-            return true;
-        };
-        let status: isize =
-            unsafe { msg_send![device, authorizationStatusForMediaType: ns_string!("soun")] };
-        !matches!(status, RESTRICTED | DENIED)
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-mod permission {
-    pub fn allowed() -> bool {
-        true
-    }
 }
 
 #[cfg(test)]

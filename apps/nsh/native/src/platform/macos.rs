@@ -52,4 +52,16 @@ impl PlatformBridge for MacOsBridge {
             dir_root.join("Cairn.exe")
         }
     }
+
+    fn prefers_macos_helper_executable(&self) -> bool {
+        true
+    }
+
+    fn windows_branded_host_exe(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn sets_local_host_current_dir(&self) -> bool {
+        false
+    }
 }

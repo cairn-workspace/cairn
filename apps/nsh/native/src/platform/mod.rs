@@ -1,6 +1,17 @@
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "macos")]
+pub(crate) mod dictation;
+#[cfg(target_os = "macos")]
+pub(crate) mod echo_macos;
+pub(crate) mod echo_windows;
 pub mod graphics;
+pub(crate) mod local_host_process;
+#[cfg(any(windows, test))]
+pub(crate) mod local_host_runtime;
+#[cfg(target_os = "macos")]
+pub(crate) mod macos_components;
+pub(crate) mod microphone;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
 #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
@@ -21,6 +32,9 @@ pub trait PlatformBridge: Sync {
     fn uses_windows_update_handoff(&self) -> bool;
     fn update_install_root(&self, exe: &Path, fallback_root: &Path) -> PathBuf;
     fn update_install_exe(&self, exe: &Path, dir_root: &Path) -> PathBuf;
+    fn prefers_macos_helper_executable(&self) -> bool;
+    fn windows_branded_host_exe(&self) -> Option<&'static str>;
+    fn sets_local_host_current_dir(&self) -> bool;
 }
 
 #[cfg(target_os = "macos")]
@@ -34,6 +48,16 @@ static CURRENT: other::OtherBridge = other::OtherBridge;
 
 pub fn current_bridge() -> &'static dyn PlatformBridge {
     &CURRENT
+}
+
+pub(crate) fn install_platform_services() {
+    #[cfg(target_os = "macos")]
+    dictation::install();
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn register_macos_components(components: &nsh_platform_macos::Components) {
+    macos_components::register(components);
 }
 
 #[cfg(test)]
@@ -104,6 +128,18 @@ mod tests {
             win.update_install_exe(mac_exe, fallback),
             fallback.join("Cairn.exe")
         );
+
+        assert!(mac.prefers_macos_helper_executable());
+        assert!(!win.prefers_macos_helper_executable());
+        assert!(!other.prefers_macos_helper_executable());
+
+        assert_eq!(mac.windows_branded_host_exe(), None);
+        assert_eq!(win.windows_branded_host_exe(), Some("cairn-host.exe"));
+        assert_eq!(other.windows_branded_host_exe(), None);
+
+        assert!(!mac.sets_local_host_current_dir());
+        assert!(win.sets_local_host_current_dir());
+        assert!(!other.sets_local_host_current_dir());
 
         assert!(!current_bridge().os_name().is_empty());
     }

@@ -1,11 +1,5 @@
 {
   "schemaVersion": 1,
   "ts": {},
-  "rust": {
-    "apps/nsh/native/src/echo_windows.rs": 2,
-    "apps/nsh/native/src/lib.rs": 6,
-    "apps/nsh/native/src/local_host_runtime.rs": 7,
-    "apps/nsh/native/src/local_host.rs": 31,
-    "apps/nsh/native/src/microphone.rs": 10
-  }
+  "rust": {}
 }
