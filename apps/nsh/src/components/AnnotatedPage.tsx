@@ -197,6 +197,7 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
         url={props.url}
         bare={props.picture}
         scrollable={props.picture ? false : undefined}
+        zoomable={!props.picture}
         annotatable
         pageRef={(r) => {
           page = r;
