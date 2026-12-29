@@ -9,10 +9,13 @@ import {
 } from "../lib/model-settings";
 import {
   favoriteModelRows,
-  reorderFavoriteModels,
+  reorderFavoriteModelsResult,
+  toggleFavoriteModelResult,
   updateFavoriteModelRole,
 } from "../store/app-store";
 import { type DropEdge, ReorderableRow } from "../ui/drag-reorder";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
 import { NativePressButton } from "../ui/floating-primitives";
 import { ModelMark } from "../ui/icons";
@@ -31,8 +34,9 @@ function FavoriteModelRow(props: {
 }) {
   const editing = signal(false);
   const noteDraft = signal("");
-  const saveState = signal<"idle" | "saving" | "saved" | "error">("idle");
-  const errorText = signal<string | null>(null);
+  const saveAction = useFallibleAction();
+  const starRetryAction = useFallibleAction();
+  const starError = signal<string | null>(null);
 
   const isFree = () => props.entry.free === true || isFreeModel(props.entry.modelId, props.entry.label);
   const displayLabel = () => (isFree() ? stripFreeModelLabel(props.entry.label) : props.entry.label);
@@ -41,32 +45,34 @@ function FavoriteModelRow(props: {
   const beginEdit = () => {
     if (editing() || !props.entry.starred) return;
     noteDraft.set(props.entry.roleNote ?? "");
-    errorText.set(null);
-    saveState.set("idle");
+    saveAction.clearError();
+    saveAction.clearSuccess();
     editing.set(true);
   };
 
   const cancelEdit = () => {
-    if (saveState() === "saving") return;
-    errorText.set(null);
-    if (saveState() === "error") saveState.set("idle");
+    if (saveAction.pending()) return;
+    saveAction.clearError();
     editing.set(false);
   };
 
   const commit = async () => {
-    if (saveState() === "saving") return;
-    saveState.set("saving");
-    errorText.set(null);
-    const result = await updateFavoriteModelRole(props.entry.provider, props.entry.modelId, {
-      roleNote: noteDraft().trim() || null,
+    const ok = await saveAction.run(async () => {
+      const result = await updateFavoriteModelRole(props.entry.provider, props.entry.modelId, {
+        roleNote: noteDraft().trim() || null,
+      });
+      return result.ok ? { ok: true } : { ok: false, error: result.message };
     });
-    if (result.ok) {
-      saveState.set("saved");
-      editing.set(false);
-      return;
-    }
-    saveState.set("error");
-    errorText.set(result.message);
+    if (ok) editing.set(false);
+  };
+
+  const retryStar = async () => {
+    starError.set(null);
+    const ok = await starRetryAction.run(
+      () => toggleFavoriteModelResult(props.entry.provider, props.entry.modelId),
+      { fallbackError: t("storeModels.favNotSaved") },
+    );
+    if (!ok) starError.set(starRetryAction.error());
   };
 
   return (
@@ -91,6 +97,7 @@ function FavoriteModelRow(props: {
           model={{ provider: props.entry.provider, modelId: props.entry.modelId, label: props.entry.label }}
           alwaysVisible
           onToggle={props.onStar}
+          onError={(err) => starError.set(err)}
         />
         <View class={unavailable() ? "opacity-50" : ""}>
           <ModelMark provider={props.entry.provider} modelId={props.entry.modelId} size={15} />
@@ -127,7 +134,7 @@ function FavoriteModelRow(props: {
             </If>
           </If>
           <If when={!editing()}>
-            <If when={saveState() === "saved"}>
+            <If when={saveAction.succeeded()}>
               <Text testID={`favorite-role-saved-${props.entry.modelId}`} class="shrink-0 text-[11px] text-status-running">
                 {t("models.roleSaved")}
               </Text>
@@ -154,7 +161,7 @@ function FavoriteModelRow(props: {
                 testID={`favorite-role-note-input-${props.entry.modelId}`}
                 accessibilityLabel={t("models.roleNoteLabel")}
                 autoFocus
-                disabled={saveState() === "saving"}
+                disabled={saveAction.pending()}
                 value={noteDraft()}
                 onChange={(e) => noteDraft.set(e.value)}
                 onSubmit={() => void commit()}
@@ -164,25 +171,30 @@ function FavoriteModelRow(props: {
               <MacButton
                 testID={`favorite-role-cancel-${props.entry.modelId}`}
                 label={t("models.roleCancel")}
-                disabled={saveState() === "saving"}
+                disabled={saveAction.pending()}
                 onPress={cancelEdit}
               />
               <MacButton
                 testID={`favorite-role-save-${props.entry.modelId}`}
-                label={saveState() === "saving" ? t("models.roleSaving") : t("models.roleSave")}
-                disabled={saveState() === "saving"}
+                label={saveAction.pending() ? t("models.roleSaving") : t("models.roleSave")}
+                busy={saveAction.pending()}
                 onPress={() => void commit()}
               />
             </View>
           </If>
         </View>
       </View>
-      <If when={editing() && errorText()}>
+      <If when={editing() ? saveAction.error() : null}>
         {(err) => (
           <View class="pb-1.5 pl-8">
-            <Text testID={`favorite-role-error-${props.entry.modelId}`} class="text-[11px] text-status-error">
-              {err()}
-            </Text>
+            <InlineError testID={`favorite-role-error-${props.entry.modelId}`} message={err()} onRetry={() => void commit()} onDismiss={saveAction.clearError} compact />
+          </View>
+        )}
+      </If>
+      <If when={starError()}>
+        {(err) => (
+          <View class="pb-1.5 pl-8">
+            <InlineError testID={`favorite-star-error-${props.entry.modelId}`} message={err()} onRetry={() => void retryStar()} onDismiss={() => starError.set(null)} compact />
           </View>
         )}
       </If>
@@ -201,9 +213,15 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
     if (untracked(kept) === null) kept.set(untracked(live));
   };
 
+  const reorderAction = useFallibleAction();
+  const lastReorder = signal<{ draggedKey: string; targetKey: string; edge: DropEdge } | null>(null);
+
   const handleReorder = (draggedKey: string, targetKey: string, edge: DropEdge) => {
     kept.set(null);
-    void reorderFavoriteModels(draggedKey, targetKey, edge);
+    lastReorder.set({ draggedKey, targetKey, edge });
+    void reorderAction.run(() => reorderFavoriteModelsResult(draggedKey, targetKey, edge), {
+      fallbackError: t("storeModels.favNotSaved"),
+    });
   };
 
   return (
@@ -224,6 +242,21 @@ export function FavoriteModelsGroup(props: { onInspectProvider?: (provider: stri
             )}
           </Each>
         </SettingsGroup>
+        <If when={reorderAction.error()}>
+          {(err) => (
+            <InlineError
+              testID="favorite-models-reorder-error"
+              message={err()}
+              onRetry={() => {
+                const req = lastReorder();
+                if (req) handleReorder(req.draggedKey, req.targetKey, req.edge);
+              }}
+              onDismiss={reorderAction.clearError}
+              compact
+              class="mt-1.5"
+            />
+          )}
+        </If>
       </View>
     </If>
   );
