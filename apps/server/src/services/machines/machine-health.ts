@@ -49,6 +49,7 @@ export function listMachinesHealth(
     machineHub?: Pick<MachineWakeHub, 'isConnected'>;
     onlineOnly?: boolean;
     tag?: string;
+    hideMemoryStrain?: boolean;
   } = {},
 ): ListMachinesHealthResult {
   const teamRow = db
@@ -140,9 +141,15 @@ export function listMachinesHealth(
       lastSeenAt: row.lastSeenAt ?? null,
       runningSteps: machineRunningCount(db, row.id),
       enabledRuntimes: availableRuntimes(row),
-      hardware,
+      hardware:
+        opts.hideMemoryStrain === true && hardware !== null && hardware.memoryPressure !== undefined
+          ? (({ memoryPressure: _omitted, ...rest }) => rest)(hardware)
+          : hardware,
       workspaceDisk,
-      strain: machineStrain(hardware),
+      strain:
+        opts.hideMemoryStrain === true
+          ? machineStrain(hardware).filter((reason) => reason !== 'memory')
+          : machineStrain(hardware),
       cachedProjects,
       roleNote: row.roleNote ?? null,
       tags,

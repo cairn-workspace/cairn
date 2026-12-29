@@ -1,5 +1,6 @@
 import { freemem, totalmem } from 'node:os';
 import {
+  type DarwinMemoryPressureLevel,
   parseDarwinAvailableMemoryBytes,
   parseLinuxAvailableMemoryBytes,
   probeAvailableMemoryBytes,
@@ -10,6 +11,7 @@ const DEFAULT_POLL_MS = 15_000;
 const MIN_POLL_MS = 500;
 const AUTO_LOW_MIN_MIB = 512;
 const AUTO_LOW_MAX_MIB = 2048;
+const DEFAULT_IDLE_EVICT_TTL_MS = 10 * 60_000;
 
 export type MemoryPressureLevel = 'ok' | 'low' | 'critical';
 
@@ -17,6 +19,7 @@ export interface MemoryHoldThresholds {
   lowBytes: number;
   criticalBytes: number;
   pollMs: number;
+  idleTtlMs: number;
 }
 
 export interface MemoryHoldCheckOutcome {
@@ -107,11 +110,20 @@ export function resolveMemoryHoldThresholds(
     Number.isFinite(parsedPoll) && parsedPoll >= MIN_POLL_MS
       ? Math.floor(parsedPoll)
       : DEFAULT_POLL_MS;
-  return { lowBytes, criticalBytes, pollMs };
+  const idleTtlRaw = env.CAIRN_WORKER_IDLE_TTL_MS?.trim();
+  const parsedIdleTtl =
+    idleTtlRaw !== undefined && idleTtlRaw !== '' ? Number(idleTtlRaw) : Number.NaN;
+  const idleTtlMs =
+    Number.isFinite(parsedIdleTtl) && parsedIdleTtl >= 0
+      ? Math.floor(parsedIdleTtl)
+      : DEFAULT_IDLE_EVICT_TTL_MS;
+  return { lowBytes, criticalBytes, pollMs, idleTtlMs };
 }
 
 export interface MemoryHoldOptions {
   releaseIdleSessions: () => Promise<number> | number;
+  releaseExpiredIdleSessions?: (maxIdleMs: number) => Promise<number> | number;
+  darwinPressureLevel?: () => DarwinMemoryPressureLevel | null;
   env?: Record<string, string | undefined>;
   availableMemoryBytes?: () => number;
   totalMemoryBytes?: () => number;
@@ -156,13 +168,20 @@ export class MemoryHold {
   }
 
   private async runCheck(): Promise<MemoryHoldCheckOutcome> {
-    const { lowBytes, criticalBytes } = this.thresholds();
+    const { lowBytes, criticalBytes, idleTtlMs } = this.thresholds();
     const availableBytes = (this.opts.availableMemoryBytes ?? readAvailableMemoryBytes)();
+    const darwinPressure = this.opts.darwinPressureLevel?.() ?? null;
     const level: MemoryPressureLevel =
-      availableBytes <= criticalBytes ? 'critical' : availableBytes <= lowBytes ? 'low' : 'ok';
+      availableBytes <= criticalBytes || darwinPressure === 'critical'
+        ? 'critical'
+        : availableBytes <= lowBytes || darwinPressure === 'warn'
+          ? 'low'
+          : 'ok';
     let released = 0;
     if (level !== 'ok') {
       released = await this.opts.releaseIdleSessions();
+    } else if (idleTtlMs > 0 && this.opts.releaseExpiredIdleSessions !== undefined) {
+      released = await this.opts.releaseExpiredIdleSessions(idleTtlMs);
     }
     const outcome: MemoryHoldCheckOutcome = {
       level,

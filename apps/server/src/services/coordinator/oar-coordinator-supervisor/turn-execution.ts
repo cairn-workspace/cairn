@@ -69,6 +69,18 @@ import type {
   SupervisorState,
 } from './types.js';
 
+const SHORT_OPENING_ZH_RE =
+  /^(?:好的|好|收到|明白|了解|嗯|行|没问题|当然|我来|我先|马上|稍等|正在|让我|先帮你|帮你)[，,、。！!：:\s]*(?:我|先|来|马上|立刻|正在|帮你|给您|为你|去|查|看|检查|确认|处理|安排|跟进|找|试试|试一下|看一下|看看|查一下|查查|搜一下|确认一下|处理一下|核实一下)*[，,、。！!：:….\s]*$/u;
+const SHORT_OPENING_EN_RE =
+  /^(?:sure|ok|okay|got it|understood|alright|all right|let me|i(?:'ll| will| am going to)|checking|looking|one moment|hang on|hold on|just a sec|on it)\b[^.!?\n]{0,45}[.!?:…\s]*$/i;
+
+export function isShortNonSubstantiveOpeningDraft(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || trimmed.length > 60) return false;
+  if (/[\r\n`]/.test(trimmed) || trimmed.includes('](')) return false;
+  return SHORT_OPENING_ZH_RE.test(trimmed) || SHORT_OPENING_EN_RE.test(trimmed);
+}
+
 export async function executeTurn(
   state: SupervisorState,
   managed: ManagedThreadSession,
@@ -570,7 +582,13 @@ export async function executeTurn(
       heldSinceCut = null;
       for (const record of held ?? []) onRaw(record);
     },
-    hasVisibleOutput: () => assistantText.trim().length > 0 || sealedSegments.length > 0,
+    hasVisibleOutput: () => {
+      if (sealedSegments.length > 0) return true;
+      const trimmed = assistantText.trim();
+      if (trimmed.length === 0) return false;
+      if (!sawToolCall && isShortNonSubstantiveOpeningDraft(trimmed)) return false;
+      return true;
+    },
     unansweredUserPrompts: () => unansweredPrompts,
     beginInterruptDelivery: (opts) => {
       interruptDeliveriesInFlight += 1;
