@@ -74,4 +74,37 @@ describe('probeAntigravityLocalPlan timeout budget', () => {
     expect(elapsed).toBeGreaterThanOrEqual(5_400);
     expect(elapsed).toBeLessThan(9_000);
   }, 15_000);
+
+  it('never emits unhandled EPIPE when the child closes stdin or exits before reading initialize', async () => {
+    for (const mode of ['exit-immediate', 'close-stdin-then-exit']) {
+      const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-epipe-'));
+      tempDirs.push(dir);
+      const scriptPath = join(dir, `${mode}.mjs`);
+      const body =
+        mode === 'exit-immediate'
+          ? `#!${process.execPath}\nprocess.exit(0);\n`
+          : `#!${process.execPath}\nprocess.stdin.destroy();\nsetTimeout(() => process.exit(0), 3);\n`;
+      writeFileSync(scriptPath, body, { mode: 0o755 });
+      chmodSync(scriptPath, 0o755);
+
+      const uncaught: unknown[] = [];
+      const onUncaught = (err: unknown) => {
+        uncaught.push(err);
+      };
+      process.on('uncaughtException', onUncaught);
+      try {
+        const plan = await probeAntigravityLocalPlan(
+          scriptPath,
+          { HOME: dir },
+          { timeoutMs: 2_000 },
+        );
+        expect(plan).toBeUndefined();
+        // Allow late async EPIPE callbacks (which land after exit) to flush.
+        await new Promise((r) => setTimeout(r, 120));
+        expect(uncaught).toEqual([]);
+      } finally {
+        process.off('uncaughtException', onUncaught);
+      }
+    }
+  }, 10_000);
 });
