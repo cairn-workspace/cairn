@@ -13,7 +13,14 @@ import { openMacPermissionPane } from "../api/auth-and-machines";
 import { t } from "../i18n";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { draftScopeForView } from "../lib/composer-drafts";
-import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
+import { composerNeedsTwoRows } from "../lib/composer-layout";
+import {
+  composerBottomControlsWidth,
+  quotedComposerBody,
+  shouldRestoreClearedQuote,
+  shouldRestoreDraftText,
+  withOptionalQuote,
+} from "../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../lib/format";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
@@ -52,7 +59,6 @@ import {
 } from "./ConversationComposer";
 import { AssistantReply } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
-import { effortDisplayLabel } from "./ModelPickerControl";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
 
@@ -89,20 +95,23 @@ export function SideChatTab(props: { scope?: string }) {
     const parsed = parseSideChatCommand(raw);
     const questionText = parsed.isSideChat ? parsed.question : raw;
     if (!questionText) return;
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${questionText}` : questionText;
+    const body = withOptionalQuote(quote?.text, questionText);
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
     composer.setText("");
     const modelOverride = untracked(() => sideChatModelOverrideOf(scope())?.modelId);
     const ok = await askBtwForScope(untracked(scope), body, modelOverride);
-    if (!ok && !untracked(composer.text)) {
+    const afterSend = { ok, currentText: untracked(composer.text) };
+    if (shouldRestoreDraftText(afterSend)) {
       composer.setText(raw);
-      if (quote && !untracked(quoted)) quoted.set(quote);
+      if (quote && shouldRestoreClearedQuote({ ok, currentQuotePresent: Boolean(untracked(quoted)) })) {
+        quoted.set(quote);
+      }
     }
   };
 
   const sendQuotedBtw = async (quotedText: string, note: string): Promise<boolean> => {
-    const body = `> ${quotedText.replace(/\n/g, "\n> ")}\n\n${note}`;
+    const body = quotedComposerBody(quotedText, note);
     scrollCtrl.onSend();
     const modelOverride = untracked(() => sideChatModelOverrideOf(scope())?.modelId);
     return askBtwForScope(untracked(scope), body, modelOverride);
@@ -183,17 +192,15 @@ export function SideChatTab(props: { scope?: string }) {
       draft: mentionsAsText(composer.text()),
       placeholder: placeholder(),
       composerWidth: composerWidth(),
-      controlsWidth: mainComposerControlsWidth({
+      controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: voice.available(),
         question: null,
         modelLabel: activeModelChoice()?.label || t("composer.selectModel"),
-        effortLabel: activeModelChoice()
-          ? effortDisplayLabel(
-              activeModelChoice()?.thinkingLevel ??
-                defaultEffortFor(modelMeta()?.thinkingLevels, modelMeta()?.thinkingDefault),
-            )
-          : "",
+        hasModelChoice: Boolean(activeModelChoice()),
+        thinkingLevel:
+          activeModelChoice()?.thinkingLevel ??
+          defaultEffortFor(modelMeta()?.thinkingLevels, modelMeta()?.thinkingDefault),
       }),
       attachments: quoted() ? 1 : 0,
       voiceActive: voice.active(),

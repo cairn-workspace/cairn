@@ -35,7 +35,12 @@ import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-
 import { answerFor } from "../lib/pending-question";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
-import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
+import { composerNeedsTwoRows } from "../lib/composer-layout";
+import {
+  composerBottomControlsWidth,
+  shouldRestoreClearedQuote,
+  withOptionalQuote,
+} from "../lib/composer-shared-behavior";
 import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
@@ -150,7 +155,6 @@ import { drawnPages, replyFindBlocks, userFindBlock } from "./ConversationMessag
 import { createQuestionSession, QuestionPanel, type QuestionSession, QuestionActions} from "./QuestionPanel";
 import { handKeyToCard } from "./SecretCard";
 import { StartPage, startLift } from "./StartPage";
-import { effortDisplayLabel } from "./ModelPickerControl";
 import { MEASURE } from "../ui/typography-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
@@ -332,14 +336,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       draft: mentionsAsText(draft()),
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
-      controlsWidth: mainComposerControlsWidth({
+      controlsWidth: composerBottomControlsWidth({
         hasContextRing: Boolean(conversationContext()),
         hasVoiceButton: voice.available(),
-        question: question() ? { canDismiss: question()!.canDismiss() } : null,
+        question: question(),
         modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
-        effortLabel: selectedModelChoice()
-          ? effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)
-          : "",
+        hasModelChoice: Boolean(selectedModelChoice()),
+        thinkingLevel: selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null,
       }),
       attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
       voiceActive: voice.active() || talk.active(),
@@ -900,14 +903,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
     const replyState = consumeDirtyReplyContext(currentDraftScope());
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const body = withOptionalQuote(quote?.text, words);
     const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
     const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
     scrollCtrl.onSend();
     if (quote) quotedSnippet.set(null);
     if (starting()) animateLayout("dock");
     const sent = await sendAndEmpty(() => submitMessage(body, arrival, replyState));
-    if (!sent && quote && !quotedSnippet()) quotedSnippet.set(quote);
+    if (quote && shouldRestoreClearedQuote({ ok: sent, currentQuotePresent: Boolean(quotedSnippet()) }))
+      quotedSnippet.set(quote);
   };
 
   const blockingOverlayOpen = () =>
