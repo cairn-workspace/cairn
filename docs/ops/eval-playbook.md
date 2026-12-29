@@ -48,3 +48,13 @@ Every live driver runs inside a temporary `homeDir` checked by `assertEvalTraceA
 2. Route actions through `startCairnCliDriver` (or `runBehaviorCase`) and worker sandboxes through `connectOarMachineRunner`.
 3. Register the suite in `eval/cli/index.ts` and add a label in `eval/cli/html-report.ts`.
 4. Pass `node scripts/gates/eval-cli-only-gate.mjs` and its tests (`node --test scripts/gates/eval-cli-only-gate.test.mjs`).
+
+## Eval Tiers (Capability `pass@k` vs Production Regression `pass^3`) & Graduation Rules
+
+- **Capability tier (`tier: "capability"`, default)**: Exploratory or new-capability cases scored with `pass@k` (passes if at least 1 of `k` repeats succeeds).
+- **Production Regression tier (`tier: "regression"`)**: Strict `pass^3 = 100%` consecutive pass requirement across at least 3 repeats (`REGRESSION_PASS_POW_K = 3`). Even 1 failed repeat out of 3 fails the tier (`regression_flake`) — never average away flakes.
+- **Conciseness & Discipline Grader**: `coordinator` cases may enable `expect.conciseness` (`forbidPreamble`, `forbidToolLeak`, `maxChars`) to deterministically fail synthetic filler preambles and leaked internal tool names/markup while allowing concise direct replies.
+- **Bug -> Permanent Regression Graduation**:
+  1. Reproduce the production bug on `origin/main` and capture the minimal deterministic seed/input.
+  2. Add a case with `tier: "regression"` and deterministic expectations (never mock the coordinator or model).
+  3. Prove red-on-parent before the fix, then require 3/3 consecutive green runs (`pass^3 = 100%`) after the fix.
