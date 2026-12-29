@@ -27,6 +27,8 @@ export const enUSLibWorkspace: Record<keyof typeof zhCNLibWorkspace, string> = {
   "outputs.type.image": "Image",
   "outputs.type.video": "Video",
   "outputs.type.file": "File",
+  "outputs.badge.publicLink": "Public link",
+  "outputs.meta.publicLink": "Public external link",
 
   "paired.unnamedDevice": "Unnamed device",
   "paired.webBrowser": "Web browser",
