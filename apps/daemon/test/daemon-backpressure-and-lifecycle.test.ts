@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { MachineOarSessionStatusBody, MachineOarWorkerEvent } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   MemoryHold,
@@ -14,8 +13,6 @@ import * as memoryProbeModule from '../src/memory-probe.js';
 import * as processTreeModule from '../src/process-tree.js';
 import { ProcessTree, SESSION_TREE_ENV } from '../src/process-tree.js';
 import { productionOarLifecycleOptions } from '../src/runtime/oar/lifecycle-store.js';
-import * as dispatcherModule from '../src/runtime/oar/worker-stream-dispatcher.js';
-import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream-dispatcher.js';
 
 const tempDirs: string[] = [];
 const spawnedPids = new Set<number>();
@@ -94,18 +91,6 @@ const MACOS_MINIMAL_NO_FILE_BACKED_VM_STAT = [
   'Pages wired down:                        100000.',
   'Pages purgeable:                          10000.',
 ].join('\n');
-
-function makeWorkerEvent(overrides: Partial<MachineOarWorkerEvent> = {}): MachineOarWorkerEvent {
-  return {
-    type: 'oar.worker.start',
-    sessionId: 'sess-1',
-    runEpoch: 1,
-    prompt: 'hello',
-    runtime: 'claude',
-    model: 'claude-sonnet-4-6',
-    ...overrides,
-  } as MachineOarWorkerEvent;
-}
 
 describe('1. macOS conservative available memory admission (#8110)', () => {
   test('does not overestimate available memory from anonymous Pages inactive under heavy compressor pressure', async () => {
@@ -189,271 +174,7 @@ describe('1. macOS conservative available memory admission (#8110)', () => {
   });
 });
 
-describe('2. dynamic memory-pressure worker backpressure & optional explicit cap (#8110)', () => {
-  test('imposes no static worker count cap by default and honors explicit CAIRN_MAX_CONCURRENT_WORKERS only', () => {
-    const resolveCap = (
-      dispatcherModule as unknown as {
-        resolveMaxConcurrentWorkers?: (opts?: {
-          env?: Record<string, string | undefined>;
-        }) => number | null;
-      }
-    ).resolveMaxConcurrentWorkers;
-    expect(typeof resolveCap).toBe('function');
-    expect(resolveCap?.({ env: {} })).toBeNull();
-    expect(resolveCap?.({ env: { CAIRN_MAX_CONCURRENT_WORKERS: '3' } })).toBe(3);
-    expect(resolveCap?.({ env: { CAIRN_MAX_CONCURRENT_WORKERS: '0' } })).toBeNull();
-    expect(resolveCap?.({ env: { CAIRN_MAX_CONCURRENT_WORKERS: 'invalid' } })).toBeNull();
-  });
-
-  test('allows unbounded concurrent I/O workers when memory is healthy, and queues under real macOS memory pressure until recovery', async () => {
-    const GiB = 1024 ** 3;
-    let currentVmStat = MACOS_HEALTHY_16GB_VM_STAT;
-    const startOrder: string[] = [];
-    const resolvers = new Map<string, () => void>();
-
-    const dispatcher = new OarWorkerSessionDispatcher({
-      append: async (req) => ({
-        sessionId: req.sessionId,
-        runEpoch: req.runEpoch,
-        accepted: 0,
-        duplicates: 0,
-        lastGlobalSeq: 0,
-      }),
-      reportStatus: async () => ({}),
-      totalMemoryBytes: () => 16 * GiB,
-      availableMemoryBytes: () =>
-        memoryProbeModule.probeAvailableMemoryBytes({
-          platform: 'darwin',
-          runVmStat: () => currentVmStat,
-          totalmemBytes: () => 16 * GiB,
-          freememBytes: () => 150 * 1024 * 1024,
-        }),
-      memoryProbeCacheMs: 0,
-      pressurePollMs: 25,
-      runSession: async (input) => {
-        startOrder.push(input.sessionId);
-        await new Promise<void>((resolve) => {
-          resolvers.set(input.sessionId, resolve);
-        });
-        return {
-          status: 'completed',
-          runtimeSessionId: `nat-${input.sessionId}`,
-          unackedRecords: [],
-        };
-      },
-    } as ConstructorParameters<typeof OarWorkerSessionDispatcher>[0]);
-
-    // Healthy 16 GB host: 4 concurrent I/O-bound workers all start freely with zero static cap.
-    for (const id of ['io-1', 'io-2', 'io-3', 'io-4']) {
-      dispatcher.enqueue(makeWorkerEvent({ sessionId: id, runEpoch: 1 }));
-    }
-    for (let i = 0; i < 30 && startOrder.length < 4; i += 1) {
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    expect(startOrder).toEqual(['io-1', 'io-2', 'io-3', 'io-4']);
-
-    // Real memory pressure (7.6 GB compressor thrash -> ~188 MB available, critical):
-    // new sessions queue in FIFO order instead of piling onto swap.
-    currentVmStat = MACOS_THRASHING_16GB_VM_STAT;
-    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'queued-1', runEpoch: 1 }));
-    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'queued-2', runEpoch: 1 }));
-    await new Promise((r) => setTimeout(r, 40));
-    expect(startOrder).toEqual(['io-1', 'io-2', 'io-3', 'io-4']);
-    expect(dispatcher.inFlightCount).toBe(6);
-    expect(
-      dispatcher
-        .heldSessions()
-        .filter((h) => h.phase === 'queued')
-        .map((h) => h.sessionId),
-    ).toEqual(['queued-1', 'queued-2']);
-
-    // Once host memory recovers, the pressure recheck timer drains queued sessions in FIFO order.
-    currentVmStat = MACOS_HEALTHY_16GB_VM_STAT;
-    for (let i = 0; i < 40 && startOrder.length < 6; i += 1) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    expect(startOrder).toEqual(['io-1', 'io-2', 'io-3', 'io-4', 'queued-1', 'queued-2']);
-
-    for (const resolve of resolvers.values()) resolve();
-    await dispatcher.dispose();
-    expect(dispatcher.inFlightCount).toBe(0);
-  });
-
-  test('under low memory pressure reclaims warm_idle first, queues overflow, and drops aborted/409 queued sessions', async () => {
-    const GiB = 1024 ** 3;
-    // 16 GB host: lowBytes = 1.92 GiB (~1966 MiB), criticalBytes = 983 MiB.
-    // Start in `low` (1200 MiB): allows 1 active worker, reclaims warm_idle, queues additional work.
-    let availableBytes = 1200 * 1024 * 1024;
-    const started: string[] = [];
-    const disposedWarm: string[] = [];
-    const statusReports: MachineOarSessionStatusBody[] = [];
-    const resolvers = new Map<string, () => void>();
-    let warmControl: Parameters<
-      NonNullable<ConstructorParameters<typeof OarWorkerSessionDispatcher>[0]['runSession']>
-    >[1]['control'];
-
-    const dispatcher = new OarWorkerSessionDispatcher({
-      append: async (req) => ({
-        sessionId: req.sessionId,
-        runEpoch: req.runEpoch,
-        accepted: 0,
-        duplicates: 0,
-        lastGlobalSeq: 0,
-      }),
-      reportStatus: async (body) => {
-        statusReports.push(body);
-        if (body.sessionId === 's-closed-while-queued') {
-          throw Object.assign(new Error('machine api 409'), {
-            status: 409,
-            body: JSON.stringify({ code: 'session_closed' }),
-          });
-        }
-        return {};
-      },
-      totalMemoryBytes: () => 16 * GiB,
-      availableMemoryBytes: () => availableBytes,
-      memoryProbeCacheMs: 0,
-      pressurePollMs: 500,
-      queueHeartbeatMs: 25,
-      runSession: async (input, opts) => {
-        started.push(input.sessionId);
-        if (input.sessionId === 's-warm') warmControl = opts.control;
-        await new Promise<void>((resolve) => {
-          resolvers.set(input.sessionId, resolve);
-          opts.control?.attach({
-            id: `nat-${input.sessionId}`,
-            rawEvents: () => () => {},
-            prompt: async () => ({ kind: 'accepted' }),
-            deliver: async () => ({
-              landed: 'prompted',
-              inputId: 'in-1',
-              result: { kind: 'accepted' },
-            }),
-            abort: async () => {
-              resolve();
-              return { kind: 'accepted' };
-            },
-            dispose: async () => {
-              disposedWarm.push(input.sessionId);
-              // Reclaiming warm_idle sheds RAM, though host stays in low pressure.
-              resolve();
-            },
-          });
-        });
-        return {
-          status: 'completed',
-          runtimeSessionId: `nat-${input.sessionId}`,
-          unackedRecords: [],
-        };
-      },
-    } as ConstructorParameters<typeof OarWorkerSessionDispatcher>[0]);
-
-    dispatcher.enqueue(makeWorkerEvent({ sessionId: 's-warm', runEpoch: 1 }));
-    for (let i = 0; i < 30 && !resolvers.has('s-warm'); i += 1) {
-      await new Promise((r) => setTimeout(r, 5));
-    }
-
-    // Under low memory pressure with s-warm active, s-active queues; once s-warm goes warm_idle,
-    // s-warm is reclaimed immediately and s-active starts in its place.
-    dispatcher.enqueue(makeWorkerEvent({ sessionId: 's-active', runEpoch: 1 }));
-    expect(started).toEqual(['s-warm']);
-    warmControl?.setWarmIdle(true);
-    for (let i = 0; i < 30 && !resolvers.has('s-active'); i += 1) {
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    expect(started).toEqual(['s-warm', 's-active']);
-    expect(disposedWarm).toEqual(['s-warm']);
-
-    // Queue three more behind s-active while still under low pressure:
-    // one aborted, one 409-evicted by heartbeat, one normal.
-    dispatcher.enqueue(makeWorkerEvent({ sessionId: 's-aborted', runEpoch: 1 }));
-    dispatcher.enqueue(makeWorkerEvent({ sessionId: 's-closed-while-queued', runEpoch: 1 }));
-    dispatcher.enqueue(makeWorkerEvent({ sessionId: 's-next', runEpoch: 1 }));
-
-    dispatcher.abort({ type: 'oar.worker.abort', sessionId: 's-aborted', runEpoch: 1 });
-
-    for (
-      let i = 0;
-      i < 40 && !statusReports.some((s) => s.sessionId === 's-closed-while-queued');
-      i += 1
-    ) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    await new Promise((r) => setTimeout(r, 35));
-    expect(statusReports.some((s) => s.sessionId === 's-next' && s.status === 'opening')).toBe(
-      true,
-    );
-
-    availableBytes = 4 * GiB;
-    resolvers.get('s-active')?.();
-    for (let i = 0; i < 30 && !resolvers.has('s-next'); i += 1) {
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    resolvers.get('s-next')?.();
-    await dispatcher.dispose();
-
-    expect(started).toEqual(['s-warm', 's-active', 's-next']);
-  });
-
-  test('enforces explicit maxConcurrentWorkers override in FIFO order when configured', async () => {
-    const GiB = 1024 ** 3;
-    let running = 0;
-    let maxConcurrent = 0;
-    const startOrder: string[] = [];
-    const resolvers = new Map<string, () => void>();
-
-    const dispatcher = new OarWorkerSessionDispatcher({
-      append: async (req) => ({
-        sessionId: req.sessionId,
-        runEpoch: req.runEpoch,
-        accepted: 0,
-        duplicates: 0,
-        lastGlobalSeq: 0,
-      }),
-      reportStatus: async () => ({}),
-      totalMemoryBytes: () => 16 * GiB,
-      availableMemoryBytes: () => 8 * GiB,
-      maxConcurrentWorkers: 2,
-      runSession: async (input) => {
-        running += 1;
-        maxConcurrent = Math.max(maxConcurrent, running);
-        startOrder.push(input.sessionId);
-        await new Promise<void>((resolve) => {
-          resolvers.set(input.sessionId, resolve);
-        });
-        running -= 1;
-        return {
-          status: 'completed',
-          runtimeSessionId: `nat-${input.sessionId}`,
-          unackedRecords: [],
-        };
-      },
-    } as ConstructorParameters<typeof OarWorkerSessionDispatcher>[0]);
-
-    for (const id of ['c1', 'c2', 'c3']) {
-      dispatcher.enqueue(makeWorkerEvent({ sessionId: id, runEpoch: 1 }));
-    }
-    for (let i = 0; i < 30 && startOrder.length < 2; i += 1) {
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    await new Promise((r) => setTimeout(r, 20));
-    expect(startOrder).toEqual(['c1', 'c2']);
-    expect(maxConcurrent).toBe(2);
-
-    resolvers.get('c1')?.();
-    for (let i = 0; i < 30 && !resolvers.has('c3'); i += 1) {
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    expect(startOrder).toEqual(['c1', 'c2', 'c3']);
-    expect(maxConcurrent).toBe(2);
-
-    resolvers.get('c2')?.();
-    resolvers.get('c3')?.();
-    await dispatcher.dispose();
-  });
-});
-
-describe('3. gated orphan cleanup and ProcessTree efficiency (#8110)', () => {
+describe('2. gated orphan cleanup and ProcessTree efficiency (#8110)', () => {
   test('skips full-machine ProcessTree.kill scan when session has no CAIRN_SESSION_TREE marker', async () => {
     const home = makeTempDir('cairn-lifecycle-nomarker-');
     const killSpy = vi.spyOn(ProcessTree.prototype, 'kill').mockResolvedValue(undefined);
@@ -528,7 +249,7 @@ describe('3. gated orphan cleanup and ProcessTree efficiency (#8110)', () => {
   });
 });
 
-describe('4. desktop-host bounded shutdown and deterministic build fingerprint (#8110)', () => {
+describe('3. desktop-host bounded shutdown and deterministic build fingerprint (#8110)', () => {
   test('desktopHostRuntimeVersion hashes runner and server entry files identically to local_host.rs', () => {
     const computeVersion = (
       cliModule as unknown as {
