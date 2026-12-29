@@ -12,7 +12,7 @@ const QUERY_ARCHIVE_INTENT_RE = /(?:\barchive[ds]?\b|归档|历史)/i;
 const QUERY_STALE_INTENT_RE =
   /(?:\b(?:deprecated|superseded|obsolete|retired|legacy|temporary)\b|废弃|过时|历史|临时)/i;
 const ACTIVE_SUPERSESSION_CLAUSE_RE =
-  /(?:统一采用|改用|切换到|切换回|迁移到|升级为|替换为|现用|当前使用|改为|(?<!不再|不|禁止|不要|不得|严禁|勿|停止|停用|避免)使用|switched\s+to|replaced\b.+\bwith|migrat(?:ed|ing)\s+(?:to|off)|mov(?:ed|ing)\s+(?:to|off)|adopted)/i;
+  /(?:统一采用|改用|切换到|切换回|切到|切回|迁移到|升级为|替换为|回滚[至到]|恢复[至为]|现用|当前使用|改为|(?<!不再|不|禁止|不要|不得|严禁|勿|停止|停用|避免)使用|(?:switched|migrat(?:ed|ing)|mov(?:ed|ing)|rolled\s+back|reverted|updated|returned)\b[^.\n]{0,80}\b(?:to|off)\b|replaced\b.+\bwith|adopted)/i;
 
 /**
  * Classifies whether a memory line represents an obsolete entry to prune or

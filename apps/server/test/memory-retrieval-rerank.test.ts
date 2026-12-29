@@ -184,4 +184,64 @@ describe('memory retrieval rerank and bi-temporal search metadata', () => {
       ),
     ).toBe(false);
   });
+
+  test('does not penalize active transitive supersession notes that mention a retired or legacy value', () => {
+    expect(
+      isNonAuthoritativeMemoryDoc(
+        'Switched Coordinator default model to claude-sonnet-5-5 and retired gpt-5-mini.',
+      ),
+    ).toBe(false);
+    expect(isNonAuthoritativeMemoryDoc('Migrated auth gateway off legacy-v1 to v2.')).toBe(false);
+    expect(
+      isNonAuthoritativeMemoryDoc('Rolled back health check port to 9443 and retired 8443.'),
+    ).toBe(false);
+    expect(
+      isNonAuthoritativeMemoryDoc('因旧代理已下线，网关健康检查已回滚至 9443，已废弃 8443。'),
+    ).toBe(false);
+    expect(isNonAuthoritativeMemoryDoc('Legacy gpt-5-mini model is retired.')).toBe(true);
+
+    const dataDir = makeTempDir();
+    const db = openMemoryDb();
+    const scope = { teamId: 'team-1' };
+    const oldDoc = writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope,
+        relPath: 'memory/model-old.md',
+        content: '# e1\n\n[2026-10-15T10:00:00Z] Coordinator default model is set to gpt-5-mini.\n',
+        createOnly: true,
+        actor: 'coordinator',
+      },
+    );
+    utimesSync(
+      oldDoc.document.absPath,
+      new Date('2026-10-15T10:00:00Z'),
+      new Date('2026-10-15T10:00:00Z'),
+    );
+
+    const newDoc = writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope,
+        relPath: 'memory/model-new.md',
+        content:
+          '# e2\n\n[2026-11-28T10:00:00Z] Switched Coordinator default model to claude-sonnet-5-5 and retired gpt-5-mini.\n',
+        createOnly: true,
+        actor: 'coordinator',
+      },
+    );
+    utimesSync(
+      newDoc.document.absPath,
+      new Date('2026-11-28T10:00:00Z'),
+      new Date('2026-11-28T10:00:00Z'),
+    );
+
+    reconcileMemoryFts(db, dataDir, { teamId: 'team-1' });
+    const { hits } = searchMemoryFts(db, {
+      teamId: 'team-1',
+      query: 'What is the current Coordinator default model?',
+      limit: 3,
+    });
+    expect(hits[0]?.relPath).toBe('memory/model-new.md');
+  });
 });
