@@ -119,6 +119,14 @@ test("ANNOTATE_LAYER aligns host-frame rects with visualViewport scale/offset an
   expect(ANNOTATE_LAYER).toContain("(r.y - oy) * s");
   expect(ANNOTATE_LAYER).toContain("window.visualViewport.addEventListener('resize', locate)");
   expect(ANNOTATE_LAYER).toContain("window.visualViewport.addEventListener('scroll', locate)");
+  expect(ANNOTATE_LAYER).toContain("14px 14px 14px 3px");
+  expect(ANNOTATE_LAYER).toContain("backdrop-filter");
+  expect(ANNOTATE_LAYER).toContain(".box.pinned");
+  expect(ANNOTATE_LAYER).toContain("tag-role");
+  expect(ANNOTATE_LAYER).toContain("tag-name");
+  expect(ANNOTATE_LAYER).toContain("tip-head");
+  expect(ANNOTATE_LAYER).toContain("tip-body");
+  expect(ANNOTATE_LAYER).toContain("tip-foot");
 
   const raw = { x: 110, y: 80, width: 40, height: 20 };
   expect(hostRectForViewport(raw, null)).toEqual(raw);
