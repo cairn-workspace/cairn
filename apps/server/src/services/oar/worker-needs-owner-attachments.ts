@@ -6,7 +6,7 @@ import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { attachOarWorkerFile } from '../conversations/agent-attachments.js';
 import type { MachineDeps } from '../machines/machines.js';
 
-const ALLOWED_EXTENSIONS = new Set([
+const ALLOWED_EXTENSIONS: readonly string[] = [
   '.html',
   '.htm',
   '.png',
@@ -17,7 +17,7 @@ const ALLOWED_EXTENSIONS = new Set([
   '.svg',
   '.pdf',
   '.md',
-]);
+];
 
 const FILE_URI_MD_RE = /\[([^\]]+)\]\((file:\/\/[^)\s]+)\)/gi;
 const BARE_FILE_URI_RE = /file:\/\/[^\s<>()'"`\]]+/gi;
@@ -47,7 +47,7 @@ function tryIngestPath(
       return null;
     }
     const ext = extname(real).toLowerCase();
-    if (!ALLOWED_EXTENSIONS.has(ext)) {
+    if (!ALLOWED_EXTENSIONS.includes(ext)) {
       cache.set(absolute, null);
       return null;
     }
