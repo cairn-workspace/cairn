@@ -23,6 +23,7 @@ jobs:
     outputs:
       has-code: ${{ steps.classify.outputs.has-code }}
       has-docs: ${{ steps.classify.outputs.has-docs }}
+      docs-only: ${{ steps.classify.outputs.docs-only }}
       base-sha: ${{ steps.classify.outputs.base-sha }}
       vitest-light: ${{ steps.classify.outputs.vitest-light }}
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
@@ -66,8 +67,14 @@ jobs:
             changed=$(git diff --name-only "$base_ref" HEAD)
           fi
 
+          code_changed=$(printf '%s\n' "$changed" | grep -Ev '^(docs/|.+\.(md|mdx)$)' || true)
+          prompt_or_wf=$(printf '%s\n' "$changed" | grep -E '^(packages/shared/src/prompts/|apps/server/src/prompts/|\.github/)' || true)
+          if [ -n "$prompt_or_wf" ]; then
+            code_changed=$(printf '%s\n%s\n' "$code_changed" "$prompt_or_wf" | sed '/^$/d')
+          fi
+
           has_code=false
-          if printf '%s\n' "$changed" | grep -qEv '^(docs/|.+\.(md|mdx)$)'; then
+          if [ -n "$code_changed" ]; then
             has_code=true
           fi
 
@@ -78,23 +85,25 @@ jobs:
 
           vitest_light=false
           if [ "$has_code" = "true" ]; then
-            if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|packages/|eval/|scripts/|\.github/workflows/ci\.yml$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|vitest)'; then
+            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/server/|apps/daemon/|packages/|eval/|scripts/|\.github/workflows/ci\.yml$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|vitest)'; then
               vitest_light=true
             fi
           fi
 
           native_client=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|scripts/testing/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|scripts/site/|\.github/workflows/ci\.yml$)'; then
-            native_client=true
+          if [ "$has_code" = "true" ]; then
+            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/nsh/|packages/shared/|scripts/testing/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|scripts/site/|\.github/workflows/ci\.yml$)'; then
+              native_client=true
+            fi
           fi
 
           needs_integration=false
           pr_integration=false
           if [ "$has_code" = "true" ]; then
-            if printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|packages/oar-runtime/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
+            if printf '%s\n' "$code_changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|packages/oar-runtime/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
               needs_integration=true
             fi
-            if printf '%s\n' "$changed" | grep -qE '^(packages/oar-runtime/|packages/shared/|integration/|apps/server/src/services/coordinator/|apps/daemon/src/runtime/oar/)'; then
+            if printf '%s\n' "$code_changed" | grep -qE '^(packages/oar-runtime/|packages/shared/|integration/|apps/server/src/services/coordinator/|apps/daemon/src/runtime/oar/)'; then
               pr_integration=true
             fi
           fi
@@ -104,7 +113,8 @@ jobs:
           fi
 
           ops_tests=false
-          if printf '%s\n' "$changed" | grep -qE '^(scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|AGENTS\.md$|docs/tla/)'; then
+          if printf '%s\n' "$changed" | grep -qE '^(\.github/|package\.json$|pnpm-lock\.yaml$|docs/tla/)' \
+            || printf '%s\n' "$code_changed" | grep -qE '^scripts/'; then
             ops_tests=true
           fi
 
@@ -114,28 +124,35 @@ jobs:
           fi
 
           eval_overfit=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(eval/|apps/server/src/services/memory/|apps/server/src/services/coordinator/|packages/shared/src/prompts/|apps/server/src/prompts/|scripts/gates/eval-overfit-gate\.|scripts/gates/eval-cli-only-gate\.)'; then
-            eval_overfit=true
+          if [ "$has_code" = "true" ]; then
+            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(eval/|apps/server/src/services/memory/|apps/server/src/services/coordinator/|packages/shared/src/prompts/|apps/server/src/prompts/|scripts/gates/eval-overfit-gate\.|scripts/gates/eval-cli-only-gate\.)'; then
+              eval_overfit=true
+            fi
           fi
 
           macos_cross_os=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|packages/shared/src/shell-env|packages/shared/test/shell-env|apps/server/src/lib/env-proxy|apps/server/test/env-proxy|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
-            macos_cross_os=true
-          fi
-
           nsh_native=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|apps/nsh/\.cargo/|apps/nsh/Cargo\.|apps/nsh/tsconfig\.json$|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$|(.*/)?Cargo\.(toml|lock)$|(.*/)?rust-toolchain(\.toml)?$)'; then
-            nsh_native=true
-          fi
-
           windows_daemon=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/daemon/|packages/oar-runtime/|packages/shared/|\.github/workflows/ci\.yml$)'; then
-            windows_daemon=true
+          if [ "$has_code" = "true" ]; then
+            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|packages/shared/src/shell-env|packages/shared/test/shell-env|apps/server/src/lib/env-proxy|apps/server/test/env-proxy|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
+              macos_cross_os=true
+            fi
+            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|apps/nsh/\.cargo/|apps/nsh/Cargo\.|apps/nsh/tsconfig\.json$|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$|(.*/)?Cargo\.(toml|lock)$|(.*/)?rust-toolchain(\.toml)?$)'; then
+              nsh_native=true
+            fi
+            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/daemon/|packages/oar-runtime/|packages/shared/|\.github/workflows/ci\.yml$)'; then
+              windows_daemon=true
+            fi
           fi
 
           cross_os=false
           if [ "$macos_cross_os" = true ] || [ "$windows_daemon" = true ]; then
             cross_os=true
+          fi
+
+          docs_only=false
+          if [ "$has_code" = "false" ] && [ "$tla_tlc" = "false" ] && [ "$ops_tests" = "false" ]; then
+            docs_only=true
           fi
 
           # Draft code PRs are rejected by `check`; skip heavy suites so WIP claim PRs do not starve queue runners.
@@ -153,6 +170,7 @@ jobs:
 
           printf 'has-code=%s\n' "$has_code" >> "$GITHUB_OUTPUT"
           printf 'has-docs=%s\n' "$has_docs" >> "$GITHUB_OUTPUT"
+          printf 'docs-only=%s\n' "$docs_only" >> "$GITHUB_OUTPUT"
           printf 'base-sha=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
           printf 'vitest-light=%s\n' "$vitest_light" >> "$GITHUB_OUTPUT"
           printf 'needs-integration=%s\n' "$needs_integration" >> "$GITHUB_OUTPUT"
@@ -178,9 +196,15 @@ jobs:
       issues: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: needs.changes.outputs.docs-only != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - if: needs.changes.outputs.docs-only == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - if: needs.changes.outputs.has-code != 'false'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: needs.changes.outputs.has-code != 'false'
@@ -252,7 +276,14 @@ jobs:
         run: |
           node scripts/gates/arch-doc-sync-gate.mjs
           node --test scripts/gates/arch-doc-sync-gate.test.mjs
+      - name: AGENTS.md governance and topology-sync gate
+        run: |
+          node --test --test-name-pattern "governance invariant: AGENTS.md" scripts/ops/landing/merge-queue-invariants.test.mjs
+          if [ -f scripts/gates/architecture/sync-agents-topology.mjs ]; then
+            node scripts/gates/architecture/sync-agents-topology.mjs --check
+          fi
       - name: Dune slot AST gate
+        if: needs.changes.outputs.has-code != 'false'
         run: |
           node scripts/gates/dune-slot-gate.mjs
           node --test scripts/gates/dune-slot-gate.test.mjs
@@ -274,6 +305,7 @@ jobs:
         if: needs.changes.outputs.has-code != 'false'
         run: node --test scripts/gates/backend-cli-acceptance-gate.test.mjs
       - name: TLA+ runtime inventory gate
+        if: needs.changes.outputs.docs-only != 'true'
         run: node --test scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs
       - name: Native client desktop picture decoder
         if: needs.changes.outputs.has-code != 'false'
@@ -435,6 +467,15 @@ jobs:
       - name: OAR exhaustive coverage & drift gate (s248)
         if: needs.changes.outputs.has-code != 'false'
         run: pnpm check:oar-drift
+      - name: Warm diff blobs for blobless secret scan
+        if: needs.changes.outputs.docs-only == 'true'
+        env:
+          BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+        run: |
+          scan_base=$(git merge-base origin/main HEAD 2>/dev/null || printf '%s' "${BASE_SHA:-}")
+          if [ -n "$scan_base" ]; then
+            git log -p --format= --diff-merges=remerge "$scan_base..HEAD" >/dev/null
+          fi
       - name: Install gitleaks for secret scan (sha256-verified)
         run: |
           node scripts/ops/security/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
@@ -449,6 +490,7 @@ jobs:
       - name: No retired web client gate
         run: node scripts/gates/no-retired-web-client-gate.mjs
       - name: Workflow silent-skip lint gate
+        if: needs.changes.outputs.docs-only != 'true'
         run: node scripts/gates/workflow-silent-skip-gate.mjs
       - name: Issue reference gate (warn-only)
         if: github.event_name == 'pull_request'
@@ -484,6 +526,7 @@ jobs:
           pnpm --filter @xiechimon/cairn db:generate
           node scripts/gates/drizzle-drift-gate.mjs
       - name: Windows update smoke script and wiring tests
+        if: needs.changes.outputs.docs-only != 'true'
         run: node --test scripts/release/verify-windows-update-smoke.test.mjs scripts/release/verify-windows-installer-acceptance.test.mjs
       - name: Fail fast and cancel sibling jobs on merge_group failure
         if: failure() && github.event_name == 'merge_group'
@@ -599,6 +642,8 @@ jobs:
     if: needs.changes.outputs.native-client == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      artifact-uploaded: ${{ needs.changes.outputs.nsh-native == 'true' || steps.rust-cache.outputs.cache-hit != 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -613,14 +658,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install ALSA headers for the microphone
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
-      - uses: ./.github/actions/nsh-rust-cache
+      - id: rust-cache
+        uses: ./.github/actions/nsh-rust-cache
       - name: Type check
         run: nsh check
         working-directory: apps/nsh
       - name: Prebuild native test runner
+        if: needs.changes.outputs.nsh-native == 'true' || steps.rust-cache.outputs.cache-hit != 'true'
         run: nsh test feature-map/FeatureMap.test.tsx --filter nothing-by-this-name < /dev/null || true
         working-directory: apps/nsh
       - name: Pack native build artifact
+        if: needs.changes.outputs.nsh-native == 'true' || steps.rust-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/nsh-build-artifact"
           cargo_paths=()
@@ -632,6 +680,7 @@ jobs:
             tar -cf "$RUNNER_TEMP/nsh-build-artifact/nsh-target.tar.zst" --use-compress-program="zstd -T0 -3" -C "$GITHUB_WORKSPACE" apps/nsh/target
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.changes.outputs.nsh-native == 'true' || steps.rust-cache.outputs.cache-hit != 'true'
         with:
           name: nsh-build
           path: ${{ runner.temp }}/nsh-build-artifact
@@ -661,11 +710,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install ALSA headers for the microphone
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - name: Restore native build cache
+        if: needs.nsh-build.outputs.artifact-uploaded != 'true'
+        uses: ./.github/actions/nsh-rust-cache
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.nsh-build.outputs.artifact-uploaded == 'true'
         with:
           name: nsh-build
           path: ${{ runner.temp }}/nsh-build-artifact
       - name: Extract native build artifact
+        if: needs.nsh-build.outputs.artifact-uploaded == 'true'
         run: |
           tar -xf "$RUNNER_TEMP/nsh-build-artifact/nsh-cargo-build.tar.zst" --use-compress-program unzstd -C "$HOME"
           if [ -f "$RUNNER_TEMP/nsh-build-artifact/nsh-target.tar.zst" ]; then
