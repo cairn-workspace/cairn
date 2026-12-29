@@ -1,4 +1,4 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   type CoordinatorTurnOutcomeKind,
@@ -61,37 +61,6 @@ export function readTurnOutcome(db: Db, turnId: string): CoordinatorTurnOutcomeR
 
 export function readTurnOutcomeKind(db: Db, turnId: string): CoordinatorTurnOutcomeKind | null {
   return readTurnOutcome(db, turnId)?.kind ?? null;
-}
-
-export function listTurnOutcomes(db: Db, threadId: string): CoordinatorTurnOutcomeRow[] {
-  return db
-    .select()
-    .from(coordinatorTurnOutcome)
-    .where(eq(coordinatorTurnOutcome.threadId, threadId))
-    .orderBy(asc(coordinatorTurnOutcome.createdAt), sql`rowid asc`)
-    .all();
-}
-
-export function reduceTurnOutcome(
-  rows: readonly { readonly kind: CoordinatorTurnOutcomeKind; readonly text: string | null }[],
-): { readonly mode: 'reply' | 'silent' | 'none'; readonly texts: readonly string[] } {
-  let texts: string[] = [];
-  let sawNoAction = false;
-  for (const row of rows) {
-    if (row.kind === 'no_action') {
-      texts = [];
-      sawNoAction = true;
-    } else if (row.kind === 'reply') {
-      const trimmed = (row.text ?? '').trim();
-      if (trimmed !== '') {
-        texts.push(trimmed);
-        sawNoAction = false;
-      }
-    }
-  }
-  if (texts.length > 0) return { mode: 'reply', texts };
-  if (sawNoAction) return { mode: 'silent', texts: [] };
-  return { mode: 'none', texts: [] };
 }
 
 export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutcomeResult {

@@ -12,13 +12,14 @@ import {
   type StreamRecordInput,
   toolCallRecordSchema,
 } from '@cairn/shared';
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import {
   agentMemory,
   chiefMessage,
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
+  coordinatorTurnOutcome,
   machine as machineTable,
   project as projectTable,
   schedule as scheduleTable,
@@ -39,10 +40,6 @@ import {
   extractText,
   scheduleChiefThreadTurn,
 } from '../../../apps/server/src/services/coordinator/service.js';
-import {
-  listTurnOutcomes,
-  reduceTurnOutcome,
-} from '../../../apps/server/src/services/coordinator/turn-outcome.js';
 import type { OarStreamStore } from '../../../apps/server/src/services/oar/oar-stream-store.js';
 import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../../../apps/server/src/services/oar/oar-worker-todo-sync.js';
@@ -463,6 +460,28 @@ async function runOpenCodeWithModel(
 
 export function bareToolName(name: string): string {
   return name.replace(/^mcp__(?:(?!__).)+__/i, '');
+}
+
+function reduceTurnOutcomeRows(
+  rows: readonly { readonly kind: string; readonly text: string | null }[],
+): { readonly mode: 'reply' | 'silent' | 'none'; readonly texts: readonly string[] } {
+  let texts: string[] = [];
+  let sawNoAction = false;
+  for (const row of rows) {
+    if (row.kind === 'no_action') {
+      texts = [];
+      sawNoAction = true;
+    } else if (row.kind === 'reply') {
+      const trimmed = (row.text ?? '').trim();
+      if (trimmed !== '') {
+        texts.push(trimmed);
+        sawNoAction = false;
+      }
+    }
+  }
+  if (texts.length > 0) return { mode: 'reply', texts };
+  if (sawNoAction) return { mode: 'silent', texts: [] };
+  return { mode: 'none', texts: [] };
 }
 
 export function unwrapObservedToolCall(
@@ -1643,7 +1662,14 @@ export async function runBehaviorCase(
     const failedToolCalls = toolCalls
       .filter((call) => call.isError === true)
       .map((call) => call.name);
-    const reducedOutcome = reduceTurnOutcome(listTurnOutcomes(s.db, threadId));
+    const reducedOutcome = reduceTurnOutcomeRows(
+      s.db
+        .select({ kind: coordinatorTurnOutcome.kind, text: coordinatorTurnOutcome.text })
+        .from(coordinatorTurnOutcome)
+        .where(eq(coordinatorTurnOutcome.threadId, threadId))
+        .orderBy(asc(coordinatorTurnOutcome.createdAt), sql`rowid asc`)
+        .all(),
+    );
     const spoken =
       reducedOutcome.mode === 'silent'
         ? []

@@ -10,10 +10,8 @@ import {
 } from '../src/services/coordinator/communication-tools.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
-  listTurnOutcomes,
   NO_ACTION_REASONS,
   readTurnOutcomeKind,
-  reduceTurnOutcome,
 } from '../src/services/coordinator/turn-outcome.js';
 import { formatCoordinatorWakeSnapshot } from '../src/services/schedules/wake-state-snapshot.js';
 import { bootServer } from './helpers.js';
@@ -160,7 +158,7 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     ).rejects.toThrow(/turn context/);
   });
 
-  test('readTurnOutcomeKind reads live SQLite without stale process cache, and reducer honors closure', () => {
+  test('readTurnOutcomeKind reads live SQLite without stale process cache', () => {
     const s = boot();
     s.db
       .insert(coordinatorTurnOutcome)
@@ -179,19 +177,6 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
       .where(eq(coordinatorTurnOutcome.turnId, 'turn-cache-check'))
       .run();
     expect(readTurnOutcomeKind(s.db, 'turn-cache-check')).toBe('reply');
-
-    const rows = listTurnOutcomes(s.db, 'thread-cache');
-    expect(reduceTurnOutcome(rows)).toEqual({ mode: 'reply', texts: ['更新后的回复'] });
-    expect(
-      reduceTurnOutcome([
-        { kind: 'reply', text: '先发一条' },
-        { kind: 'no_action', text: null },
-      ]),
-    ).toEqual({
-      mode: 'silent',
-      texts: [],
-    });
-    expect(reduceTurnOutcome([])).toEqual({ mode: 'none', texts: [] });
   });
 
   test('OAR wake prompts instruct closing tools instead of <noop/> or notify_owner', () => {
