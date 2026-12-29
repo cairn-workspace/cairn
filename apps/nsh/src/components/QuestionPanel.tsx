@@ -1,29 +1,36 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
+import type { CairnTodo } from "../api/types";
 import { mentionsAsText } from "../lib/mentions";
 import {
   answerFor,
   answerText,
   asksApproval,
+  formatReviseFeedbackAnswer,
+  isSupersededByDiscussion,
+  linkedTodoOfCard,
   needsListedChoice,
   type QuestionAnswer,
   type QuestionAttachment,
   type QuestionCard,
   questionAttachmentsUncited,
   quickAnswersOf,
+  reviseOptionOf,
+  splitTaskHeading,
 } from "../lib/pending-question";
 import { isPhone } from "../lib/phone";
 import { activeTodos, answerQuestion, dismissQuestion, mediaViewer, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { SentMention } from "../ui/mention-chip";
+import { NativeTooltip } from "../ui/native-tooltip";
 import { FindableText } from "./ConversationFind";
 import { CardActionPill } from "../ui/action-card";
 import { SheetButton } from "../ui/settings-parts";
 import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
-import { FILL, OPTION_ROW } from "../ui/surface-tokens";
+import { FILL, HOVER_FADE, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 import { isOptionVisuallyHighlighted } from "../lib/window-shortcuts";
 
@@ -35,26 +42,39 @@ export interface QuestionSession {
   setCollapsed: (next: boolean) => void;
   highlighted: () => number;
   checked: () => readonly string[];
+  reviseLabel: () => string | null;
   goTo: (step: number) => void;
   move: (by: number) => void;
   pick: (index: number) => void;
   submit: (typed: string) => boolean;
+  startRevise: (label: string) => void;
+  cancelRevise: () => void;
+  submitPlainRevise: () => void;
   canDismiss: () => boolean;
   dismiss: () => void;
+}
+
+export interface QuestionSessionHooks {
+  onStartRevise?: (label: string) => void;
+  readDraft?: () => string;
 }
 
 export function createQuestionSession(
   cardSource: QuestionCard | (() => QuestionCard),
   deliver?: (answers: readonly QuestionAnswer[]) => Promise<unknown>,
+  cancel?: () => Promise<unknown>,
+  hooks?: QuestionSessionHooks,
 ): QuestionSession {
   const readCard = typeof cardSource === "function" ? cardSource : () => cardSource;
   const initial = readCard();
   const sendAnswers = deliver ?? ((answers: readonly QuestionAnswer[]) => answerQuestion(readCard().requestId, answers));
+  const sendCancel = cancel ?? (() => dismissQuestion(readCard().requestId));
   const step = signal(0);
   const busy = signal(false);
   const collapsed = signal(false);
   const highlighted = signal(0);
   const checked = signal<readonly string[]>([]);
+  const reviseLabel = signal<string | null>(null);
   const answers: (QuestionAnswer | undefined)[] = initial.questions.map(() => undefined);
   const prompt = () => {
     const questions = readCard().questions;
@@ -70,8 +90,32 @@ export function createQuestionSession(
     checked.set(questions[to]!.multiSelect ? earlier : []);
     highlighted.set(Math.max(0, options.findIndex((o) => earlier.includes(o.label))));
   };
+  const deliverAnswers = (payload: readonly QuestionAnswer[]) => {
+    busy.set(true);
+    void sendAnswers(payload).finally(() => {
+      busy.set(false);
+      reviseLabel.set(null);
+    });
+  };
+  const startRevise = (label: string) => {
+    reviseLabel.set(label);
+    hooks?.onStartRevise?.(label);
+  };
+  const cancelRevise = () => {
+    reviseLabel.set(null);
+  };
+  const submitPlainRevise = () => {
+    const label = reviseLabel();
+    if (!label || busy()) return;
+    deliverAnswers([formatReviseFeedbackAnswer(prompt().header, label, "")]);
+  };
   const submit = (typed: string): boolean => {
     if (busy()) return false;
+    const revising = reviseLabel();
+    if (revising !== null) {
+      deliverAnswers([formatReviseFeedbackAnswer(prompt().header, revising, typed)]);
+      return true;
+    }
     const answer = answerFor(prompt(), { typed, checked: checked(), highlighted: highlighted() });
     if (!answer) {
       if (typed.trim() && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
@@ -83,8 +127,7 @@ export function createQuestionSession(
       goTo(missing);
       return true;
     }
-    busy.set(true);
-    void sendAnswers(answers as QuestionAnswer[]).then(() => busy.set(false));
+    deliverAnswers(answers as QuestionAnswer[]);
     return true;
   };
   return {
@@ -97,6 +140,7 @@ export function createQuestionSession(
     setCollapsed: (next) => collapsed.set(next),
     highlighted,
     checked,
+    reviseLabel,
     goTo,
     move: (by) => {
       const count = prompt().options.length;
@@ -106,6 +150,16 @@ export function createQuestionSession(
       const option = prompt().options[index];
       if (!option || busy()) return;
       highlighted.set(index);
+      const reviseOpt = reviseOptionOf(readCard());
+      if (reviseOpt && option.label === reviseOpt.label) {
+        const draft = hooks?.readDraft?.().trim() ?? "";
+        if (draft.length > 0) {
+          deliverAnswers([formatReviseFeedbackAnswer(prompt().header, option.label, draft)]);
+        } else {
+          startRevise(option.label);
+        }
+        return;
+      }
       if (!prompt().multiSelect) {
         submit("");
         return;
@@ -113,11 +167,19 @@ export function createQuestionSession(
       checked.set(checked().includes(option.label) ? checked().filter((c) => c !== option.label) : [...checked(), option.label]);
     },
     submit,
+    startRevise,
+    cancelRevise,
+    submitPlainRevise,
     canDismiss,
     dismiss: () => {
-      if (busy() || !canDismiss()) return;
+      if (busy()) return;
+      if (reviseLabel() !== null) {
+        cancelRevise();
+        return;
+      }
+      if (!canDismiss()) return;
       busy.set(true);
-      void dismissQuestion(readCard().requestId).then(() => busy.set(false));
+      void sendCancel().finally(() => busy.set(false));
     },
   };
 }
@@ -145,7 +207,7 @@ function PanelKeys(props: {
     ),
   );
   return (
-    <If when={!props.typing}>
+    <If when={!props.typing && props.session.reviseLabel() === null}>
       <OptionKeys session={props.session} onReturnToOptions={props.onReturnToOptions} />
     </If>
   );
@@ -181,7 +243,7 @@ function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () =>
       }
     };
   }
-  cleanup(keymap.bind(digitBindings, { when: "always" }));
+  cleanup(keymap.bind(digitBindings, { when: "notEditing" }));
   return null;
 }
 
@@ -242,31 +304,98 @@ function PagerButton(props: { testID: string; icon: string; label: string; disab
   );
 }
 
-export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean; composerFocused?: boolean; onAnswer?: () => void; onReturnToOptions?: () => void }) {
+export function QuestionPanel(props: {
+  session: QuestionSession;
+  typing: boolean;
+  live: boolean;
+  composerFocused?: boolean;
+  inTaskView?: boolean;
+  queuedCount?: number;
+  onOpenTask?: (todo: CairnTodo) => void;
+  onAnswer?: () => void;
+  onReturnToOptions?: () => void;
+}) {
   const open = () => !props.session.collapsed();
   const card = () => props.session.card;
   const total = () => card().questions.length;
   const prompt = () => card().questions[props.session.step()]!;
   const approval = () => asksApproval(prompt());
-  const heading = () => {
-    if (!approval()) return t("question.needsAnswer");
-    const task = activeTodos().find((todo) => todo.id === card().todoId)?.title;
-    return task ? t("approval.fromTask", { task: withLatinSpaces(task) }) : t("approval.title");
+  const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
+  const clickableTask = () => (!props.inTaskView && props.onOpenTask ? linkedTodo() : null);
+  const headingTemplate = () =>
+    approval() ? t("approval.fromTask") : card().merge ? t("question.mergeFromTask") : t("question.fromTask");
+  const headingParts = () => splitTaskHeading(headingTemplate());
+  const plainHeading = () => {
+    const task = linkedTodo();
+    if (approval()) {
+      return !props.inTaskView && task ? t("approval.fromTask", { task: withLatinSpaces(task.title) }) : t("approval.title");
+    }
+    if (card().merge) {
+      return !props.inTaskView && task ? t("question.mergeFromTask", { task: withLatinSpaces(task.title) }) : t("question.mergeTitle");
+    }
+    if (!props.inTaskView && task) {
+      return t("question.fromTask", { task: withLatinSpaces(task.title) });
+    }
+    return t("question.needsAnswer");
   };
+  const queuedCount = () => Math.max(0, props.queuedCount ?? 0);
+  const queuedLabel = () =>
+    queuedCount() === 1 ? t("question.moreQueuedOne") : t("question.moreQueued", { count: queuedCount() });
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
       <If when={props.live && open()}>
         <PanelKeys session={props.session} typing={props.typing} onAnswer={props.onAnswer} onReturnToOptions={props.onReturnToOptions} />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
-        <Icon name={approval() ? "shield" : "help"} size={16} tone="fg" />
-        <Text
-          testID="question-heading"
-          class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
-          style={{ numberOfLines: 1 }}
+        <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
+        <If
+          when={open() ? clickableTask() : null}
+          else={
+            <Text
+              testID="question-heading"
+              class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
+              style={{ numberOfLines: 1 }}
+            >
+              {open() ? plainHeading() : withLatinSpaces(mentionsAsText(prompt().question))}
+            </Text>
+          }
         >
-          {open() ? heading() : withLatinSpaces(mentionsAsText(prompt().question))}
-        </Text>
+          {(task) => (
+            <View testID="question-heading" class="min-w-0 flex-1 flex-row items-center">
+              <If when={headingParts().prefix.length > 0}>
+                <Text
+                  class={`shrink-0 text-[13px] text-muted-foreground ${headingParts().prefixSpace ? "mr-1" : ""}`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  {headingParts().prefix}
+                </Text>
+              </If>
+              <Button
+                testID="question-open-task"
+                accessibilityLabel={t("question.openTaskNamed", { task: withLatinSpaces(task().title) })}
+                onPress={() => props.onOpenTask?.(task())}
+                style={{ cursor: "default" }}
+                class="group min-w-0 shrink flex-row items-center active:opacity-70"
+              >
+                <Text
+                  testID="question-open-task-title"
+                  class={`min-w-0 shrink text-[13px] text-muted-foreground ${HOVER_FADE} group-hover:text-foreground`}
+                  style={{ numberOfLines: 1, cursor: "default" }}
+                >
+                  {withLatinSpaces(task().title)}
+                </Text>
+              </Button>
+              <If when={headingParts().suffix.length > 0}>
+                <Text
+                  class={`shrink-0 text-[13px] text-muted-foreground ${headingParts().suffixSpace ? "ml-1" : ""}`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  {headingParts().suffix}
+                </Text>
+              </If>
+            </View>
+          )}
+        </If>
         <If when={!open() && card().attachments.length > 0}>
           <View testID="question-attachment-count" class="shrink-0 flex-row items-center gap-1">
             <Icon name="paperclip" size={12} tone="muted" />
@@ -274,6 +403,22 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               {String(card().attachments.length)}
             </Text>
           </View>
+        </If>
+        <If when={queuedCount() > 0}>
+          <NativeTooltip text={queuedLabel()} testID="tooltip-question-queue">
+            <View
+              testID="question-queue-count"
+              accessibilityLabel={queuedLabel()}
+              class="h-5 min-w-[22px] shrink-0 items-center justify-center rounded-full bg-foreground/[0.08] px-1.5"
+            >
+              <Text
+                class="text-[11px] font-medium text-muted-foreground"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
+                {`+${queuedCount()}`}
+              </Text>
+            </View>
+          </NativeTooltip>
         </If>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
@@ -307,6 +452,35 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               >
                 {command()}
               </Text>
+            </View>
+          )}
+        </If>
+        <If when={props.session.reviseLabel()}>
+          {(label) => (
+            <View
+              testID="question-revise-banner"
+              class="mx-2 mb-2 flex-row flex-wrap items-center gap-2 rounded-[10px] bg-foreground/[0.05] px-3 py-2"
+              style={{ borderCurve: "continuous" }}
+            >
+              <Text class="min-w-0 flex-1 text-[13px] leading-[18px] text-foreground">
+                {t("question.reviseBanner", { label: withLatinSpaces(label()) })}
+              </Text>
+              <Button
+                testID="question-revise-send-plain"
+                disabled={props.session.busy()}
+                onPress={props.session.submitPlainRevise}
+                class={`h-6 shrink-0 items-center justify-center rounded-full px-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+              >
+                <Text class="text-[12px] text-foreground">{t("question.reviseSendPlain")}</Text>
+              </Button>
+              <Button
+                testID="question-revise-back"
+                disabled={props.session.busy()}
+                onPress={props.session.cancelRevise}
+                class={`h-6 shrink-0 items-center justify-center rounded-full px-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+              >
+                <Text class="text-[12px] text-muted-foreground">{t("question.reviseBack")}</Text>
+              </Button>
             </View>
           )}
         </If>
@@ -368,6 +542,10 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
 
 export function QuestionActions(props: { session: QuestionSession; onAnswer: () => void }) {
   const last = () => props.session.step() === props.session.card.questions.length - 1;
+  const label = () => {
+    if (props.session.reviseLabel() !== null) return t("question.reviseSubmit");
+    return last() ? t("question.answer") : t("question.nextQuestion");
+  };
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
       <If when={props.session.canDismiss()}>
@@ -381,7 +559,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
       </If>
       <SheetButton
         testID="question-answer"
-        label={last() ? t("question.answer") : t("question.nextQuestion")}
+        label={label()}
         keys={["↵"]}
         primary
         busy={props.session.busy()}
@@ -458,6 +636,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
 function outcomeOf(card: QuestionCard, index: number): string {
   if (card.status === "pending") return asksApproval(card.questions[index]!) ? t("approval.waiting") : t("question.pending");
   if (card.status === "answered") return answerText(card.answers[index]);
+  if (isSupersededByDiscussion(card)) return t("question.supersededByDiscussion");
   return card.replaced ? t("question.replaced") : t("question.unanswered");
 }
 

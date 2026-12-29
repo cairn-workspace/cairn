@@ -49,7 +49,7 @@ import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
 import { questionCardOf } from "../lib/pending-question";
 import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
-import { firstPendingQuestion, quickAnswersOf } from "../lib/pending-question";
+import { pendingQuestions, pendingQuestionsForTask, quickAnswersOf } from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeReportedTasks } from "../lib/reported-tasks";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -85,6 +85,7 @@ import {
   activeRun,
   activeTodos,
   activeView,
+  answerQuestion,
   bootstrapData,
   connectionState,
   conversationContext,
@@ -94,6 +95,7 @@ import {
   currentOarSession,
   currentProject,
   currentTodo,
+  dismissQuestion,
   earlierError,
   earlierLoading,
   ensureTodoDetail,
@@ -318,10 +320,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
     }
     if (voice.active()) return t("convPane.placeholderListening");
+    if (activeQuestion()?.reviseLabel()) return t("convPane.placeholderRevise");
     if (activeQuestion()) {
       return activeQuestion()!.card.questions[activeQuestion()!.step()]!.options.length > 0
         ? t("convPane.placeholderQuestionOptions")
         : t("convPane.placeholderQuestion");
+    }
+    if (activeView().kind === "worker") {
+      return narrow() ? t("convPane.placeholderWorkerCompact") : t("convPane.placeholderWorker");
     }
     return narrow() ? t("convPane.placeholderCompact") : t("convPane.placeholderDefault");
   };
@@ -781,18 +787,42 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     draft().trim().length > 0 ||
     pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
 
-  const rawPendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages(), settledQuestions())));
-  const pendingCardId = computed(() => rawPendingCard()?.requestId ?? null);
+  const pendingQueue = computed(() => {
+    if (isOarView()) {
+      const todo = currentTodo();
+      if (!todo) return [];
+      return pendingQuestionsForTask({
+        todo,
+        messages: messages(),
+        bootstrap: bootstrapData(),
+        settled: settledQuestions(),
+      });
+    }
+    const threadId = currentConversationId();
+    if (!threadId) return [];
+    return pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId }));
+  });
+  const pendingCard = computed(() => pendingQueue()[0] ?? null, {
+    equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
+  });
+  const queuedQuestionCount = () => Math.max(0, pendingQueue().length - 1);
   const asked = computed(() => {
-    const id = pendingCardId();
-    if (!id) return null;
-    const initial = untracked(rawPendingCard);
-    if (!initial) return null;
+    const found = pendingCard();
+    if (!found) return null;
     const readCard = () => {
-      const current = rawPendingCard();
-      return current && current.requestId === id ? current : initial;
+      const current = pendingQueue()[0];
+      return current && current.card.requestId === found.card.requestId ? current.card : found.card;
     };
-    return { session: createQuestionSession(readCard), quick: quickAnswersOf(initial) !== null };
+    const quick = !isOarView() && !found.card.merge && quickAnswersOf(found.card) !== null;
+    return {
+      session: createQuestionSession(
+        readCard,
+        (answers) => answerQuestion(found.card.requestId, answers, found.threadId),
+        () => dismissQuestion(found.card.requestId, found.threadId),
+        { onStartRevise: () => focusComposer(), readDraft: () => untracked(draft) },
+      ),
+      quick,
+    };
   });
   const secretWanted = computed(() => (isOarView() ? null : waitingSecret(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
@@ -958,12 +988,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         const prompt = session.card.questions[session.step()]!;
         const typed = draft();
         const canSubmit = Boolean(
-          answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+          session.reviseLabel() !== null ||
+            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
         );
         return {
           busy: session.busy(),
           typing: typed.trim().length > 0,
-          canDismiss: session.canDismiss(),
+          canDismiss: session.canDismiss() || session.reviseLabel() !== null,
           canSubmit,
           optionCount: prompt.options.length,
           answer: () => answerWithDraft(session),
@@ -1195,7 +1226,17 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
                   <View class="pb-2">
-                    <QuestionPanel session={session()} typing={draft().trim().length > 0} composerFocused={composer.editor.isFocused} live={activeQuestion() !== null} onAnswer={() => answerWithDraft(session())} onReturnToOptions={() => composer.editor.blur()} />
+                    <QuestionPanel
+                      session={session()}
+                      typing={draft().trim().length > 0}
+                      composerFocused={composer.editor.isFocused}
+                      live={activeQuestion() !== null}
+                      inTaskView={isOarView()}
+                      queuedCount={queuedQuestionCount()}
+                      onOpenTask={(todo) => openTask(todo)}
+                      onAnswer={() => answerWithDraft(session())}
+                      onReturnToOptions={() => composer.editor.blur()}
+                    />
                   </View>
                 </Reveal>
               )}

@@ -1,7 +1,9 @@
 import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt } from "../../../../packages/shared/src/attachment-token";
-import type { CairnMessage } from "../api/types";
+import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces } from "./mentions";
 import type { Attachment } from "./message-attachments";
+
+const OAR_QUESTION_SESSION_PREFIX = "oar-question-session:";
 
 export interface QuestionAttachment {
   attachmentId: string;
@@ -17,6 +19,7 @@ export interface QuestionOption {
   description?: string;
   recommended?: boolean;
   decision?: string;
+  action?: "revise";
 }
 
 export interface QuestionPrompt {
@@ -33,14 +36,74 @@ export interface QuestionAnswer {
   text?: string;
 }
 
+export interface QuestionMergeMeta {
+  sessionId: string;
+  headSha: string;
+  option: string;
+  reviseOption?: string;
+  shipId?: string;
+}
+
+export type QuestionCancelKind =
+  | "skipped"
+  | "superseded_by_message"
+  | "superseded_by_discussion"
+  | "task_ended"
+  | "turn_ended"
+  | "replaced";
+
+const CANCEL_KINDS = new Set<string>([
+  "skipped",
+  "superseded_by_message",
+  "superseded_by_discussion",
+  "task_ended",
+  "turn_ended",
+  "replaced",
+]);
+
 export interface QuestionCard {
   requestId: string;
   status: "pending" | "answered" | "cancelled";
   replaced: boolean;
+  cancelKind?: QuestionCancelKind;
   questions: QuestionPrompt[];
   answers: QuestionAnswer[];
   attachments: QuestionAttachment[];
   todoId?: string;
+  sessionId?: string;
+  merge?: QuestionMergeMeta;
+}
+
+export interface PendingTaskQuestion {
+  card: QuestionCard;
+  threadId: string;
+}
+
+function parseMergeMeta(raw: unknown): QuestionMergeMeta | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const row = raw as Record<string, unknown>;
+  if (typeof row.sessionId !== "string" || typeof row.headSha !== "string" || typeof row.option !== "string") {
+    return undefined;
+  }
+  return {
+    sessionId: row.sessionId,
+    headSha: row.headSha,
+    option: row.option,
+    ...(typeof row.reviseOption === "string" && row.reviseOption ? { reviseOption: row.reviseOption } : {}),
+    ...(typeof row.shipId === "string" && row.shipId ? { shipId: row.shipId } : {}),
+  };
+}
+
+function sessionIdFromAskedFor(askedFor: unknown): string | undefined {
+  if (!Array.isArray(askedFor)) return undefined;
+  for (let i = askedFor.length - 1; i >= 0; i -= 1) {
+    const marker = askedFor[i];
+    if (typeof marker === "string" && marker.startsWith(OAR_QUESTION_SESSION_PREFIX)) {
+      const sid = marker.slice(OAR_QUESTION_SESSION_PREFIX.length).trim();
+      if (sid) return sid;
+    }
+  }
+  return undefined;
 }
 
 function parseQuestionAttachments(raw: unknown): QuestionAttachment[] {
@@ -117,21 +180,99 @@ export function questionCardOf(content: unknown): QuestionCard | null {
   const row = value as Record<string, unknown>;
   if (row.kind !== "ask_user_question" || typeof row.requestId !== "string" || !Array.isArray(row.questions)) return null;
   if (row.status !== "pending" && row.status !== "answered" && row.status !== "cancelled") return null;
+  const merge = parseMergeMeta(row.merge);
+  const forwarded = row.forwardedFrom && typeof row.forwardedFrom === "object"
+    ? (row.forwardedFrom as Record<string, unknown>)
+    : undefined;
+  const todoId = typeof row.todoId === "string" && row.todoId
+    ? row.todoId
+    : typeof forwarded?.todoId === "string" && forwarded.todoId
+      ? forwarded.todoId
+      : undefined;
+  const sessionId = typeof row.sessionId === "string" && row.sessionId
+    ? row.sessionId
+    : merge?.sessionId ?? sessionIdFromAskedFor(row.askedFor);
+  const cancelKind = typeof row.cancelKind === "string" && CANCEL_KINDS.has(row.cancelKind)
+    ? (row.cancelKind as QuestionCancelKind)
+    : undefined;
   return {
     requestId: row.requestId,
     status: row.status,
-    replaced: row.cancelKind === "replaced",
-    questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean; command?: unknown })[]).map((q) => ({
+    replaced: cancelKind === "replaced",
+    ...(cancelKind ? { cancelKind } : {}),
+    questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean; command?: unknown; options?: (QuestionOption & { action?: unknown })[] })[]).map((q) => ({
       header: q.header,
       question: q.question,
-      options: q.options ?? [],
+      options: (q.options ?? []).map((o) => ({
+        label: o.label,
+        ...(o.description !== undefined ? { description: o.description } : {}),
+        ...(o.recommended !== undefined ? { recommended: o.recommended } : {}),
+        ...(o.decision !== undefined ? { decision: o.decision } : {}),
+        ...(o.action === "revise" ? { action: "revise" as const } : {}),
+      })),
       multiSelect: q.multiSelect === true,
       ...(typeof q.command === "string" && q.command ? { command: q.command } : {}),
     })),
     answers: Array.isArray(row.answers) ? (row.answers as QuestionAnswer[]) : [],
     attachments: parseQuestionAttachments(row.attachments),
-    ...(typeof row.todoId === "string" ? { todoId: row.todoId } : {}),
+    ...(todoId ? { todoId } : {}),
+    ...(sessionId ? { sessionId } : {}),
+    ...(merge ? { merge } : {}),
   };
+}
+
+export function isSupersededByDiscussion(card: Pick<QuestionCard, "cancelKind">): boolean {
+  return card.cancelKind === "superseded_by_message" || card.cancelKind === "superseded_by_discussion";
+}
+
+export function reviseOptionOf(card: QuestionCard): QuestionOption | null {
+  if (!card.merge || card.questions.length !== 1) return null;
+  const prompt = card.questions[0]!;
+  if (prompt.multiSelect || prompt.options.length < 2) return null;
+  const explicit = prompt.options.find((o) => o.action === "revise");
+  if (explicit) return explicit;
+  if (card.merge.reviseOption) {
+    const named = prompt.options.find((o) => o.label === card.merge!.reviseOption);
+    if (named) return named;
+  }
+  const last = prompt.options.at(-1);
+  if (last && last.label !== card.merge.option && last.decision === undefined) return last;
+  return null;
+}
+
+export function formatReviseFeedbackAnswer(header: string, reviseLabel: string, feedback: string): QuestionAnswer {
+  const trimmed = feedback.trim();
+  return trimmed ? { header, text: `${reviseLabel}：${trimmed}` } : { header, choices: [reviseLabel] };
+}
+
+export function cardMatchesTodo(
+  card: QuestionCard,
+  todo: Pick<CairnTodo, "id" | "oarSessionId" | "latestBuildId">,
+): boolean {
+  if (card.todoId && card.todoId === todo.id) return true;
+  if (todo.oarSessionId && (card.sessionId === todo.oarSessionId || card.merge?.sessionId === todo.oarSessionId)) {
+    return true;
+  }
+  if (todo.latestBuildId && (card.sessionId === todo.latestBuildId || card.merge?.sessionId === todo.latestBuildId)) {
+    return true;
+  }
+  return false;
+}
+
+export function linkedTodoOfCard(card: QuestionCard, todos: readonly CairnTodo[]): CairnTodo | null {
+  return todos.find((todo) => cardMatchesTodo(card, todo)) ?? null;
+}
+
+export function chiefThreadIdForTodo(
+  todo: Pick<CairnTodo, "projectId">,
+  bootstrap: CairnBootstrap | null,
+): string | null {
+  if (!bootstrap) return null;
+  if (todo.projectId) {
+    const projectThread = bootstrap.chiefThreads.find((t) => t.projectId === todo.projectId)?.id;
+    if (projectThread) return projectThread;
+  }
+  return bootstrap.coordinatorChief?.threadId ?? bootstrap.chiefThreads[0]?.id ?? null;
 }
 
 export type SettledQuestion = { answers: readonly QuestionAnswer[] } | "dismissed";
@@ -141,19 +282,98 @@ export function settledCard(card: QuestionCard, settled: SettledQuestion | undef
   return settled === "dismissed" ? { ...card, status: "cancelled" } : { ...card, status: "answered", answers: [...settled.answers] };
 }
 
-export function firstPendingQuestion(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard | null {
+export function pendingQuestions(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard[] {
+  const result: QuestionCard[] = [];
+  const seen = new Set<string>();
   for (const message of messages) {
     const asked = questionCardOf(message.content);
     const card = asked && settledCard(asked, settled.get(asked.requestId));
-    if (card?.status === "pending") return card;
+    if (card?.status !== "pending" || seen.has(card.requestId)) continue;
+    seen.add(card.requestId);
+    result.push(card);
   }
-  return null;
+  return result;
+}
+
+export function firstPendingQuestion(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard | null {
+  return pendingQuestions(messages, settled)[0] ?? null;
+}
+
+export function pendingQuestionsForTask(input: {
+  todo: CairnTodo;
+  messages: readonly CairnMessage[];
+  bootstrap: CairnBootstrap | null;
+  settled: ReadonlyMap<string, SettledQuestion>;
+}): PendingTaskQuestion[] {
+  const { todo, messages, bootstrap, settled } = input;
+  const entries = bootstrap?.tasks?.entries ?? [];
+  const result: PendingTaskQuestion[] = [];
+  const seen = new Set<string>();
+  const push = (card: QuestionCard | null, threadId: string | null | undefined) => {
+    if (!card || card.status !== "pending" || !threadId || seen.has(card.requestId)) return;
+    seen.add(card.requestId);
+    result.push({ card, threadId });
+  };
+  for (const entry of entries) {
+    if (entry.kind === "todo" && entry.id === todo.id && entry.question?.content !== undefined) {
+      const asked = questionCardOf(entry.question.content);
+      const card = asked && settledCard(asked, settled.get(asked.requestId));
+      push(card, entry.question.threadId);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.kind === "question") {
+      const asked = questionCardOf(entry.content);
+      const card = asked && settledCard(asked, settled.get(asked.requestId));
+      if (card && cardMatchesTodo(card, todo)) push(card, entry.threadId);
+    }
+  }
+  const fallbackThreadId = chiefThreadIdForTodo(todo, bootstrap);
+  for (const message of messages) {
+    const asked = questionCardOf(message.content);
+    const card = asked && settledCard(asked, settled.get(asked.requestId));
+    if (card && cardMatchesTodo(card, todo)) push(card, fallbackThreadId);
+  }
+  return result;
+}
+
+export function pendingQuestionForTask(input: {
+  todo: CairnTodo;
+  messages: readonly CairnMessage[];
+  bootstrap: CairnBootstrap | null;
+  settled: ReadonlyMap<string, SettledQuestion>;
+}): PendingTaskQuestion | null {
+  return pendingQuestionsForTask(input)[0] ?? null;
+}
+
+export interface SplitTaskHeading {
+  prefix: string;
+  prefixSpace: boolean;
+  suffix: string;
+  suffixSpace: boolean;
+}
+
+export function splitTaskHeading(template: string): SplitTaskHeading {
+  const token = "{task}";
+  const idx = template.indexOf(token);
+  if (idx === -1) {
+    return { prefix: template, prefixSpace: false, suffix: "", suffixSpace: false };
+  }
+  const rawPrefix = template.slice(0, idx);
+  const rawSuffix = template.slice(idx + token.length);
+  return {
+    prefix: rawPrefix.trimEnd(),
+    prefixSpace: rawPrefix.endsWith(" "),
+    suffix: rawSuffix.trimStart(),
+    suffixSpace: rawSuffix.startsWith(" "),
+  };
 }
 
 const QUICK_OPTIONS = 3;
 const QUICK_LABEL_CHARS = 18;
 
 export function quickAnswersOf(card: QuestionCard): { index: number; label: string }[] | null {
+  if (card.merge) return null;
   const [prompt, ...more] = card.questions;
   if (!prompt || more.length > 0 || prompt.multiSelect || needsListedChoice(prompt)) return null;
   const { options } = prompt;

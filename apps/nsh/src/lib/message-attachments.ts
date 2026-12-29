@@ -64,6 +64,10 @@ export function isPageFile(ext: string): boolean {
   return /^html?$/.test(ext);
 }
 
+export function isMarkdownFile(ext: string): boolean {
+  return /^(?:md|markdown|mdx)$/i.test(ext.trim());
+}
+
 export function isTextFile(ext: string): boolean {
   return TEXT_EXTS.has(ext);
 }
