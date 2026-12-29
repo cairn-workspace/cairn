@@ -90,9 +90,15 @@ export interface UsageProbeOutcome {
   readonly detail?: string;
 }
 
+export interface AccountChangeEvent {
+  readonly kind: 'mutation' | 'retry' | 'progressive';
+  readonly vendor?: RunnerAccountVendor;
+}
+
 export interface AccountSnapshotOptions {
   readonly forceRefresh?: boolean;
   readonly manualRefresh?: boolean;
+  readonly vendors?: readonly RunnerAccountVendor[];
   readonly onUsageOutcome?: (outcome: UsageProbeOutcome) => void;
 }
 

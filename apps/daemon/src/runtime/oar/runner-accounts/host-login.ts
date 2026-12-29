@@ -45,6 +45,7 @@ import {
   removeAccountDirInsideStore,
 } from './storage.js';
 import {
+  type AccountChangeEvent,
   type AccountSnapshotOptions,
   HOST_LOGIN_RETRY_DELAYS_MS,
   type HostLoginProbeResult,
@@ -122,8 +123,9 @@ export interface HostLoginContext {
     host: { loggedIn: boolean; signedOut?: boolean; reason?: string; identity?: string },
   ): { identity?: string } | null;
   saveState(): void;
-  notifyChange(): void;
+  notifyChange(change?: AccountChangeEvent): void;
   onVendorSnapshot?(vendor: RunnerAccountVendor, data: MachineVendorAccounts): void;
+  cachedVendorSnapshot?(vendor: RunnerAccountVendor): MachineVendorAccounts | undefined;
 }
 
 export function resetVendorHostLoginRetry(
@@ -162,7 +164,7 @@ export function adoptVendorAccountAsSystemLogin(
   removeAccountDirInsideStore(ctx.home, vendor, accountId);
   ctx.resetAccountProbeCache(vendor, accountId);
   ctx.saveState();
-  ctx.notifyChange();
+  ctx.notifyChange({ kind: 'mutation', vendor });
 }
 
 export async function migrateVendorCopiesToSystemLogin(
@@ -431,7 +433,7 @@ export function resolveVendorHostLogin(
     const timer = setTimeout(() => {
       ctx.hostLoginRetryTimers.delete(vendor);
       ctx.hostLoginRetries.delete(vendor);
-      ctx.notifyChange();
+      ctx.notifyChange({ kind: 'retry', vendor });
     }, delayMs);
     timer.unref?.();
     ctx.hostLoginRetryTimers.set(vendor, timer);
@@ -502,7 +504,7 @@ export async function importVendorHostLogin(
     ctx.resetAccountProbeCache(vendor, accountId);
     ctx.saveState();
     emitPostImportVendorSnapshot(ctx, vendor, accountId);
-    ctx.notifyChange();
+    ctx.notifyChange({ kind: 'mutation', vendor });
     return accountId;
   }
   const host = ctx.hostLoginOf(vendor, await ctx.probeHostLogin(vendor));
@@ -539,13 +541,17 @@ export async function importVendorHostLogin(
   ctx.resetAccountProbeCache(vendor, accountId);
   ctx.saveState();
   emitPostImportVendorSnapshot(ctx, vendor, accountId);
-  ctx.notifyChange();
+  ctx.notifyChange({ kind: 'mutation', vendor });
   return accountId;
 }
 
-function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
+function seedPersistedVendorSnapshots(
+  ctx: HostLoginContext,
+  targetVendors?: ReadonlySet<RunnerAccountVendor> | null,
+): void {
   if (ctx.onVendorSnapshot === undefined) return;
   for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    if (targetVendors != null && !targetVendors.has(vendor)) continue;
     const cur = ctx.vendors[vendor];
     if (cur.order.length === 0) continue;
     const entries: MachineAccountEntry[] = cur.order
@@ -609,7 +615,11 @@ export async function buildAccountsSnapshot(
   });
 
   const forceRefresh = options?.forceRefresh === true;
-  seedPersistedVendorSnapshots(ctx);
+  const targetVendors =
+    options?.vendors !== undefined && options.vendors.length > 0
+      ? new Set<RunnerAccountVendor>(options.vendors)
+      : null;
+  seedPersistedVendorSnapshots(ctx, targetVendors);
   const hydratedCatalog =
     !ctx.disableHostProbes && !forceRefresh
       ? resolveHydratedCatalogInstallations(ctx.catalogCache)
@@ -618,7 +628,7 @@ export async function buildAccountsSnapshot(
     [...hydratedCatalog.entries()].map(([v, h]) => [v, h.fingerprint]),
   );
 
-  if (!ctx.disableHostProbes) {
+  if (!ctx.disableHostProbes && targetVendors === null) {
     hydrateFastHostLogins({
       fallbackFingerprints,
       platform: ctx.platform,
@@ -635,6 +645,12 @@ export async function buildAccountsSnapshot(
 
   const vendorEntries = await Promise.all(
     RUNNER_ACCOUNT_VENDORS.map(async (vendor) => {
+      if (targetVendors !== null && !targetVendors.has(vendor)) {
+        const preserved = ctx.cachedVendorSnapshot?.(vendor);
+        return preserved !== undefined
+          ? ([vendor, preserved] as [RunnerAccountVendor, MachineVendorAccounts])
+          : null;
+      }
       const runtime = ctx.runtimes[vendor];
       const installFn = runtime.installation;
       const installBudgetMs =
@@ -714,7 +730,7 @@ export async function buildAccountsSnapshot(
             cache.flush();
           },
           onVendorSnapshot: ctx.onVendorSnapshot,
-          notifyChange: ctx.notifyChange,
+          notifyChange: () => ctx.notifyChange({ kind: 'progressive', vendor }),
         });
         return [vendor, vendorData] as [RunnerAccountVendor, MachineVendorAccounts];
       }

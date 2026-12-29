@@ -5,6 +5,10 @@ import { fileURLToPath } from 'node:url';
 import type { CredentialStore } from '@botiverse/oar';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import {
+  cleanupNewEmptyAntigravityBrainDirs,
+  snapshotAntigravityBrainDirs,
+} from './acp/antigravity-brain-cleanup.js';
 import { readCodebuddyAccountUsage } from './codebuddy-usage.js';
 import {
   antigravityRuntime,
@@ -141,9 +145,20 @@ function withAntigravityFileTokenQueries(runtime: Runtime): Runtime {
   const listModels: Runtime['listModels'] = baseListModels
     ? async (installation, options) => {
         const home = antigravityIsolatedHome(options?.env);
-        if (home === undefined) return baseListModels(installation, options);
-        const env = { ...options?.env, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
-        return baseListModels(installation, { ...options, env });
+        const env =
+          home !== undefined
+            ? { ...options?.env, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' }
+            : options?.env;
+        const brainEnv = env as Readonly<Record<string, string | undefined>> | undefined;
+        const brainBefore = snapshotAntigravityBrainDirs(brainEnv);
+        try {
+          return await baseListModels(
+            installation,
+            env !== undefined ? { ...options, env } : options,
+          );
+        } finally {
+          cleanupNewEmptyAntigravityBrainDirs(brainEnv, brainBefore);
+        }
       }
     : undefined;
 

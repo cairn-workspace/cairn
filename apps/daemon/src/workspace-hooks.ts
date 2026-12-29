@@ -50,7 +50,26 @@ export interface RunWorkspaceHookInput {
   credentials: BoundGitCredentials | null;
   env?: NodeJS.ProcessEnv;
   timeoutMs: number;
+  signal?: AbortSignal;
   log: (line: string) => void;
+}
+
+function createHookAbortError(name: 'setup' | 'resume', signal?: AbortSignal): Error {
+  const reason = signal?.reason;
+  if (reason instanceof Error && reason.name === 'AbortError') return reason;
+  const suffix =
+    reason instanceof Error && reason.message !== ''
+      ? `: ${reason.message}`
+      : typeof reason === 'string' && reason !== ''
+        ? `: ${reason}`
+        : '';
+  return Object.assign(
+    new Error(
+      `workspace hook .agents/${name} aborted${suffix}`,
+      reason !== undefined ? { cause: reason } : undefined,
+    ),
+    { name: 'AbortError' },
+  );
 }
 
 export function isHookExecutable(
@@ -218,7 +237,8 @@ export function resolveHookCommand(
 export async function runWorkspaceHook(
   input: RunWorkspaceHookInput,
 ): Promise<WorkspaceHookNote | null> {
-  const { cwd, name, credentials, timeoutMs, log } = input;
+  const { cwd, name, credentials, timeoutMs, signal, log } = input;
+  if (signal?.aborted) throw createHookAbortError(name, signal);
   const path = join(cwd, WORKSPACE_MARKERS.agentsDir, name);
   if (!existsSync(path)) return null;
   const st = statSync(path);
@@ -252,6 +272,7 @@ export async function runWorkspaceHook(
     }
   };
   let timedOut = false;
+  let aborted = false;
   let spawnError: Error | null = null;
   let settled = false;
   const { command, args } = resolveHookCommand(path, { env });
@@ -272,8 +293,7 @@ export async function runWorkspaceHook(
   };
   let exitGraceTimer: ReturnType<typeof setTimeout> | null = null;
   const note = await new Promise<WorkspaceHookNote>((resolve) => {
-    const timer = setTimeout(() => {
-      timedOut = true;
+    const killHookTree = (onDone: () => void): void => {
       destroyStdio();
       if (child.pid !== undefined) {
         if (process.platform === 'win32') {
@@ -281,7 +301,7 @@ export async function runWorkspaceHook(
             windowsHide: true,
             stdio: 'ignore',
           }).on('error', () => child.kill('SIGKILL'));
-          finish(null);
+          onDone();
           return;
         }
         try {
@@ -295,10 +315,26 @@ export async function runWorkspaceHook(
           }
         }
         const tree = new ProcessTree(child.pid, { env: HOOK_TREE_ENV, value: hookTreeId }, 100);
-        void tree.kill().finally(() => finish(null));
+        void tree.kill().finally(onDone);
         return;
       }
-      finish(null);
+      onDone();
+    };
+    const onAbort = (): void => {
+      if (aborted || settled) return;
+      aborted = true;
+      killHookTree(() => finish(null));
+    };
+    if (signal !== undefined) {
+      if (signal.aborted) {
+        onAbort();
+      } else {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killHookTree(() => finish(null));
     }, timeoutMs);
     child.on('error', (err: Error) => {
       spawnError = err;
@@ -317,11 +353,17 @@ export async function runWorkspaceHook(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       if (exitGraceTimer !== null) {
         clearTimeout(exitGraceTimer);
         exitGraceTimer = null;
       }
       const ms = Date.now() - startedAt;
+      if (aborted) {
+        log(`${name} hook: aborted (${ms}ms)`);
+        resolve(hookNote(name, 'failed', null, kept, total, ms));
+        return;
+      }
       if (spawnError !== null) {
         log(`${name} hook: spawn failed (${spawnError.message})`);
         resolve(hookNote(name, 'failed', null, kept, total, ms));
@@ -334,6 +376,9 @@ export async function runWorkspaceHook(
       resolve(hookNote(name, code === 0 ? 'ok' : 'failed', code, kept, total, ms));
     }
   });
+  if (aborted || signal?.aborted) {
+    throw createHookAbortError(name, signal);
+  }
   if (note.status === 'ok') {
     log(`${name} hook: ok (${note.ms}ms)`);
     return note;
