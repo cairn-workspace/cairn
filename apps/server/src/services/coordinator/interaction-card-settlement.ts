@@ -10,7 +10,7 @@ import {
   type SecretRequestAnswer,
   type SecretRequestAnswered,
 } from '@cairn/shared';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { chiefMessage, session } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -40,6 +40,7 @@ import {
   type OarWorkerDispatchDeps,
   reopenTodoForFollowup,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import type { ProjectPatchDeps } from '../projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
 import {
@@ -208,17 +209,13 @@ export function settleOarApprovalCard(
       requestId: input.requestId,
       answers: input.answers,
     });
-    const updated = deps.db
-      .update(session)
-      .set({ status: 'active', updatedAt: Date.now() })
-      .where(
-        and(
-          eq(session.id, input.sessionId),
-          or(eq(session.status, 'waiting_approval'), eq(session.status, 'waiting_question')),
-        ),
-      )
-      .run();
-    return { settled: outcome, resumed: updated.changes > 0 };
+    const updated = writeSessionStatus(deps.db, {
+      sessionId: input.sessionId,
+      status: 'active',
+      allowedFromStatuses: ['waiting_approval', 'waiting_question'],
+      updatedAt: Date.now(),
+    });
+    return { settled: outcome, resumed: updated > 0 };
   });
   if (resumed && deps.oarWorkers !== undefined) {
     reopenTodoForFollowup(deps.oarWorkers(), input.sessionId);
@@ -432,12 +429,13 @@ async function settleQuestionCard(
         requestId: input.requestId,
         answers,
       });
-      const updated = deps.db
-        .update(session)
-        .set({ status: 'active', updatedAt: Date.now() })
-        .where(and(eq(session.id, workerRow.id), eq(session.status, 'waiting_question')))
-        .run();
-      return { answered: settled, resumed: updated.changes > 0 };
+      const updated = writeSessionStatus(deps.db, {
+        sessionId: workerRow.id,
+        status: 'active',
+        allowedFromStatuses: ['waiting_question'],
+        updatedAt: Date.now(),
+      });
+      return { answered: settled, resumed: updated > 0 };
     });
     const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
     if (ownerAnswerTexts.length > 0 && deps.oarWorkers !== undefined) {

@@ -12,6 +12,7 @@ import type { Db } from '../../db/client.js';
 import { type build, chiefMessage, machine, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from '../coordinator/service.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import type { TodoDeps } from '../tasks/todo-read.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { machineRowDisplayName } from './machine-display.js';
@@ -110,11 +111,13 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
   for (const { sessionRow, machineRow } of rows) {
     // A warm worker lives in its runner's memory: offline means it is gone, not parked.
     if (sessionRow.status === 'warm_idle' && !machineRow.online) {
-      deps.db
-        .update(session)
-        .set({ status: 'disposed', closedAt: sessionRow.closedAt ?? now, updatedAt: now })
-        .where(and(eq(session.id, sessionRow.id), eq(session.status, 'warm_idle')))
-        .run();
+      writeSessionStatus(deps.db, {
+        sessionId: sessionRow.id,
+        status: 'disposed',
+        allowedFromStatuses: ['warm_idle'],
+        closedAt: sessionRow.closedAt ?? now,
+        updatedAt: now,
+      });
       continue;
     }
     if (
@@ -133,12 +136,13 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
     // flipped to active with a synthetic resume input on reconnect.
     if ((WAITING_HOLD_OAR_STATUSES as readonly string[]).includes(sessionRow.status)) continue;
     if (!machineRow.online && sessionRow.status !== 'parked_offline') {
-      const parked = deps.db
-        .update(session)
-        .set({ status: 'parked_offline', updatedAt: now })
-        .where(and(eq(session.id, sessionRow.id), eq(session.status, sessionRow.status)))
-        .run();
-      if (parked.changes === 1) publishLinkedTodo(deps, sessionRow.id);
+      const parked = writeSessionStatus(deps.db, {
+        sessionId: sessionRow.id,
+        status: 'parked_offline',
+        allowedFromStatuses: [sessionRow.status],
+        updatedAt: now,
+      });
+      if (parked === 1) publishLinkedTodo(deps, sessionRow.id);
     }
     // Do not auto-resume parked_offline to active with synthetic input.
     // Presence reconciliation (b02) re-dispatches or resends based on held/bootId.
