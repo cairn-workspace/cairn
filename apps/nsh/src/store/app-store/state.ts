@@ -146,7 +146,49 @@ export const activeRightTabId = signal<string>("tab-tasks");
 
 export const visitedRightTabIds = signal<ReadonlySet<string>>(new Set());
 
-export const pendingAttachments = signal<PendingAttachment[]>([]);
+export const MAIN_ATTACHMENT_SCOPE = "main";
+
+export function taskAttachmentScope(todoId: string): string {
+  return `todo:${todoId}`;
+}
+
+export const pendingAttachmentsByScope = signal<Record<string, PendingAttachment[]>>({});
+
+export function pendingAttachmentsFor(scope = MAIN_ATTACHMENT_SCOPE): PendingAttachment[] {
+  return pendingAttachmentsByScope()[scope] ?? [];
+}
+
+export function setPendingAttachmentsFor(scope: string, next: PendingAttachment[]): void {
+  pendingAttachmentsByScope.update((prev) => {
+    if (next.length === 0) {
+      if (!(scope in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[scope];
+      return copy;
+    }
+    return { ...prev, [scope]: next };
+  });
+}
+
+export function updatePendingAttachmentsFor(
+  scope: string,
+  updater: (prev: PendingAttachment[]) => PendingAttachment[],
+): void {
+  setPendingAttachmentsFor(scope, updater(pendingAttachmentsFor(scope)));
+}
+
+export function clearAllPendingAttachments(): void {
+  pendingAttachmentsByScope.set({});
+}
+
+export const pendingAttachments = Object.assign(
+  () => pendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE),
+  {
+    set: (next: PendingAttachment[]) => setPendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, next),
+    update: (updater: (prev: PendingAttachment[]) => PendingAttachment[]) =>
+      updatePendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, updater),
+  },
+);
 
 export const computerScreenSessions = signal<
   Record<

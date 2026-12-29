@@ -46,6 +46,7 @@ import {
   usePaneArea,
 } from "../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../lib/transcript-quote";
+import { createScopedComposer } from "../lib/use-scoped-composer";
 import { createVoiceInput } from "../lib/voice-input";
 import {
   extractMessageWorkSteps,
@@ -85,6 +86,7 @@ import {
   retryOfflineMessage,
   withdrawOfflineMessage,
   withdrawQueuedTaskThreadInput,
+  taskAttachmentScope,
   taskThreadOf,
 } from "../store/app-store";
 import { createComposerEditor } from "../ui/composer-editor";
@@ -108,6 +110,9 @@ import { OarTranscript } from "./ConversationOarTranscript";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
 import { UserBubble } from "./MessageAttachments";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
+import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
+import { FileDropOverlay } from "./FileDropOverlay";
+import { PendingAttachments } from "./MessageAttachments";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { limitSignIn } from "./TaskLimitNotice";
 import {
@@ -184,6 +189,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const selectionSource = `todo:${props.todoId}`;
   const pane = usePaneArea(336);
   const composerWidth = signal(312);
+  const paneHeight = signal(640);
+  const attachmentScope = () => taskAttachmentScope(props.todoId);
+  const scopedComposer = createScopedComposer({ scope: attachmentScope });
   const composerHeight = signal(72);
   const quoted = signal<{ msgId: string; text: string } | null>(null);
   const farFromLatest = signal(false);
@@ -288,7 +296,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     }
     const words = untracked(composer.text);
     const quote = untracked(quoted);
-    if (!words.trim() || untracked(thread).sending) return;
+    if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending) return;
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
       sendingWords = words;
@@ -353,6 +361,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       draftManager.edit(scope, last);
     },
   );
+
+  const suggestions = createComposerSuggestions(composer.editor, {
+    running,
+    quiet: () => activeTaskQuestion() !== null,
+    pickModel: () => {},
+    inTask: () => true,
+    attachmentScope,
+    onStop: () => void stopTaskThreadRun(props.todoId),
+  });
 
   const voice = createVoiceInput({
     editor: composer.editor,
@@ -505,11 +522,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
           taskChoice()?.thinkingLevel ??
           defaultEffortFor(taskMeta()?.thinkingLevels, taskMeta()?.thinkingDefault),
       }),
-      attachments: quoted() ? 1 : 0,
+      attachments: scopedComposer.attachmentsCount() + (quoted() ? 1 : 0),
       voiceActive: voice.active(),
     });
 
-  const canSend = () => composer.text().trim().length > 0;
+  const canSend = () => scopedComposer.canSend(composer.text());
   const ownSelection = () => (selectionQuote()?.source === selectionSource ? selectionQuote() : null);
   const overlayOpen = () => Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
   const focusTaskComposer = () => {
@@ -583,8 +600,12 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         }}
         focusable
         onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
+        onFileDragEnter={scopedComposer.onFileDragEnter}
+        onFileDragLeave={scopedComposer.onFileDragLeave}
+        onFileDrop={scopedComposer.onFileDrop}
         onLayout={(e) => {
           pane.onLayout(e.bounds.size.width);
+          if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
           scrollCtrl.noteViewportHeight(e.bounds.size.height);
         }}
         class="flex-1"
@@ -788,6 +809,12 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   busy={() => thread().sending}
                   onSend={sendQuotedFollowup}
                 />
+                <ComposerSuggestionPanel
+                  suggestions={suggestions}
+                  width="max-w-full"
+                  bottom={composerHeight() + 14}
+                  room={paneHeight()}
+                />
                 <SubDialogComposerDock
                   farFromLatest={farFromLatest}
                   composerHeight={composerHeight}
@@ -822,6 +849,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     micTestID="task-thread-mic-btn"
                     session={composer}
                     placeholder={taskPlaceholder()}
+                    onPasteFiles={scopedComposer.onPasteFiles}
                     voice={voice}
                     canSend={canSend()}
                     busy={thread().sending}
@@ -832,7 +860,16 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     onSend={() => void sendDraft()}
                     onStop={() => void stopTaskThreadRun(props.todoId)}
                     header={
-                      <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
+                      <>
+                        <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
+                        <If when={scopedComposer.attachmentsCount() > 0}>
+                          <PendingAttachments
+                            files={scopedComposer.attachments()}
+                            scope={attachmentScope()}
+                            testID={`task-pending-attachments-${props.todoId}`}
+                          />
+                        </If>
+                      </>
                     }
                     controls={
                       <If when={!activeTaskQuestion()}>
@@ -862,7 +899,12 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                           testID="task-thread-menu-btn"
                           above
                           accessibilityLabel={tr("taskThread.actionsLabel")}
-                          items={() => taskMenuItems(t(), { inTaskTab: true })}
+                          items={() => [
+                            { id: "upload-files", label: tr("convMenu.files"), onPress: scopedComposer.pickFiles },
+                            { id: "upload-images", label: tr("convMenu.images"), onPress: scopedComposer.pickImages },
+                            { kind: "separator" as const },
+                            ...taskMenuItems(t(), { inTaskTab: true }),
+                          ]}
                           class="h-7 w-7 rounded-full items-center justify-center shrink-0"
                         >
                           <Icon name="plus-20" size={18} tone="fg" />
@@ -875,6 +917,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
             </>
           )}
         </If>
+        <FileDropOverlay active={scopedComposer.fileDropActive()} />
       </View>
     </TranscriptQuoteContext.Provider>
   );

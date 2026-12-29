@@ -12,7 +12,7 @@ import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, pairWithCod
 import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, pendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -304,7 +304,7 @@ export async function signOutHost() {
     sessionSyncState.loadingToken = null;
     messages.set([]);
     oarRecords.set([]);
-    pendingAttachments.set([]);
+    clearAllPendingAttachments();
     pendingMachineEnrollments.set([]);
     dismissedEnrollmentIds.set({});
     enrollmentError.set(null);

@@ -1,4 +1,5 @@
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
+import { prepareScopedAttachmentsForSend } from "./session-attachments";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch, signal } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
 import {
@@ -30,7 +31,7 @@ import { phrase } from "../../lib/phrase";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
-import { activeTodos, errorText, hostConfig, sessionBridge } from "./state";
+import { activeTodos, errorText, hostConfig, taskAttachmentScope, sessionBridge } from "./state";
 
 export interface TaskThreadHelperView {
   session: ChildSession;
@@ -540,10 +541,12 @@ function refreshTaskThreadSession(host: HostConfig, todoId: string, sessionId: s
 }
 
 export async function sendTaskThreadMessage(todoId: string, raw: string, arrival?: MessageArrival): Promise<boolean> {
-  const content = raw.trim();
   const host = hostConfig();
-  if (!content || !host) return false;
+  if (!host) return false;
   if (taskThreads()[todoId]?.sending) return false;
+  const prepared = prepareScopedAttachmentsForSend(taskAttachmentScope(todoId), raw);
+  if (!prepared.ok) return false;
+  const { content, restore: restoreAttachments } = prepared;
   patchThread(todoId, (prev) => ({ ...prev, sending: true }));
   try {
     const todo = activeTodos().find((t) => t.id === todoId);
@@ -605,6 +608,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
     setTimeout(() => void ensureTaskThreadLoaded(todoId, { force: true }), LEGACY_REFRESH_DELAY_MS);
     return true;
   } catch (err) {
+    restoreAttachments();
     showToast(t("storeOar.sendFailed", { message: errorText(err) }));
     return false;
   } finally {

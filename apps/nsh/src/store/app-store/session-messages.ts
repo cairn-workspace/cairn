@@ -8,12 +8,13 @@ import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
 import type { CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, settingsOpen, activeTodos, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
 import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadArtifactsForActiveView } from "./settings";
 import { notesLeft } from "./artifact-notes";
+import { prepareScopedAttachmentsForSend } from "./session-attachments";
 import { MESSAGE_REFRESH_RETRY_SLOW_MS, MESSAGE_REFRESH_RETRY_FAST_MS, activeFetchBuffers, lastLiveWriteByConv, sessionSyncState, noteLiveWrite, tombstonesFor, addTombstone, removeTombstone } from "./session-sync-state";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView, syncFollowedConversation } from "./sessions";
 
@@ -169,29 +170,11 @@ async function deliverMessage(
   replyUiContext?: string | null,
 ): Promise<boolean> {
   const cleanReplyUiContext = replyUiContext?.trim() || undefined;
-  const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
-  const attTokens = readyAtts.map((a) => a.token!).join("\n");
-  const trimmed = raw.trim();
-  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
-  if (!content) return false;
-  if (pendingAttachments().some((a) => a.error)) {
-    showToast(t("storeSessions.uploadFailedBeforeSend"));
-    return false;
-  }
-  if (pendingAttachments().some((a) => a.uploading)) {
-    showToast(t("storeSessions.waitUpload"));
-    return false;
-  }
   const host = hostConfig();
   if (!host) return false;
-
-  const takenAttachments = pendingAttachments();
-  const restoreAttachments = () => {
-    if (takenAttachments.length > 0 && pendingAttachments().length === 0) {
-      pendingAttachments.set(takenAttachments);
-    }
-  };
-  if (takenAttachments.length > 0) pendingAttachments.set([]);
+  const prepared = prepareScopedAttachmentsForSend(MAIN_ATTACHMENT_SCOPE, raw);
+  if (!prepared.ok) return false;
+  const { content, restore: restoreAttachments } = prepared;
 
   const v = activeView();
   notePresenceActivity();
