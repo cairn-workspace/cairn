@@ -108,7 +108,8 @@ export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutc
   if (input.kind === 'reply' && (text === null || text === '')) {
     throw new HttpError(400, 'reply_to_owner requires non-empty text');
   }
-  const reason = input.kind === 'no_action' ? input.reason : undefined;
+  const reason: NoActionReason | undefined =
+    input.kind === 'no_action' ? (input.reason ?? undefined) : undefined;
   if (
     input.kind === 'no_action' &&
     (reason === undefined || !(NO_ACTION_REASONS as readonly string[]).includes(reason))
