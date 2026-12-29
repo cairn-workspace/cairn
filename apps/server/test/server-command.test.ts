@@ -119,3 +119,39 @@ test('`--help` and unknown flags exit with usage without opening or creating ser
   expect(badResult.stdout).not.toContain('cairn-server online');
   expect(existsSync(join(badHome, 'server'))).toBe(false);
 });
+
+test('subcommands token, password, pair, and docs-search print usage to stdout and exit 0 on --help/-h without side effects', () => {
+  const token = 'c'.repeat(64);
+  const home = homeWithToken(token);
+  const env: NodeJS.ProcessEnv = { CAIRN_HOME: home };
+
+  for (const args of [
+    ['token', '--help'],
+    ['token', '-h'],
+    ['token', '--rotate', '--help'],
+    ['password', '--help'],
+    ['password', '-h'],
+    ['pair', '--help'],
+    ['pair', '-h'],
+    ['docs-search', '--help'],
+    ['docs-search', '-h'],
+  ]) {
+    let out = '';
+    let err = '';
+    const code = runServerCommand(args, {
+      env,
+      writeOut: (text) => {
+        out += text;
+      },
+      writeErr: (text) => {
+        err += text;
+      },
+    });
+    expect(code, `args=${args.join(' ')} stderr=${err}`).toBe(0);
+    expect(out, `args=${args.join(' ')}`).toContain(`Usage: cairn ${args[0]}`);
+    expect(out, `args=${args.join(' ')}`).not.toContain(token);
+    expect(err, `args=${args.join(' ')}`).toBe('');
+  }
+
+  expect(existsSync(join(home, 'server', 'server.db'))).toBe(false);
+});
