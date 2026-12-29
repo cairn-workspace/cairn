@@ -14,6 +14,7 @@ import {
   parseInstallerAcceptanceArgs,
   REQUIRED_INSTALLER_CHECKS,
   runInstallerAcceptance,
+  seedIsolatedCloseBehaviorStorage,
 } from './verify-windows-installer-acceptance.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -461,4 +462,123 @@ test('prepare-windows-versioned-layout.test.mjs runs in verify-core through this
     0,
     `prepare-windows-versioned-layout.test.mjs failed (status=${r.status}):\n${String(r.stderr).slice(-4000)}\n${String(r.stdout).slice(-4000)}`,
   );
+});
+
+test('seedIsolatedCloseBehaviorStorage seeds quit behavior strictly under workDir and rejects outside paths', (t) => {
+  const root = makeTempRoot(t);
+  const workDir = path.join(root, 'work');
+  const appData = path.join(workDir, 'child-env', 'profile', 'Roaming');
+  const localAppData = path.join(workDir, 'child-env', 'profile', 'Local');
+  const userProfile = path.join(workDir, 'user-profile');
+  fs.mkdirSync(appData, { recursive: true });
+  fs.mkdirSync(localAppData, { recursive: true });
+  fs.mkdirSync(userProfile, { recursive: true });
+
+  const seeded = seedIsolatedCloseBehaviorStorage({
+    workDir,
+    env: { APPDATA: appData, LOCALAPPDATA: localAppData, USERPROFILE: userProfile },
+    platform: 'win32',
+  });
+
+  const nshConfig = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'apps/nsh/nsh.json'), 'utf8'));
+  const expectedFolders = [...new Set([nshConfig.id, nshConfig.name].filter(Boolean))];
+  assert.ok(expectedFolders.includes('dev.cairn.nsh'));
+  assert.ok(expectedFolders.includes('Cairn'));
+
+  const expectedRoots = [
+    appData,
+    localAppData,
+    path.join(userProfile, 'AppData', 'Roaming'),
+    path.join(userProfile, 'AppData', 'Local'),
+  ];
+  assert.equal(seeded.length, expectedRoots.length * expectedFolders.length);
+  for (const filePath of seeded) {
+    assert.equal(isStrictChildPath(workDir, filePath, true), true);
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    assert.equal(parsed['cairn.close-behavior.v1'], 'quit');
+  }
+  for (const baseRoot of expectedRoots) {
+    for (const folder of expectedFolders) {
+      const target = path.join(baseRoot, folder, 'storage.json');
+      assert.ok(seeded.includes(target), `missing seeded storage.json at ${target}`);
+    }
+  }
+
+  const outsideDir = path.join(root, 'outside-appdata');
+  fs.mkdirSync(outsideDir, { recursive: true });
+  assert.throws(
+    () =>
+      seedIsolatedCloseBehaviorStorage({
+        workDir,
+        env: { APPDATA: outsideDir, LOCALAPPDATA: localAppData, USERPROFILE: userProfile },
+        platform: 'win32',
+      }),
+    /strict subdirectory|outside workDir/i,
+  );
+  assert.equal(fs.existsSync(path.join(outsideDir, 'dev.cairn.nsh', 'storage.json')), false);
+  assert.equal(fs.existsSync(path.join(outsideDir, 'Cairn', 'storage.json')), false);
+});
+
+test('two-process outer + inner lifecycle seeds quit storage and passes both PIDs to gracefulCloseProcesses', async (t) => {
+  const { opts, state, deps } = makeSim(t);
+  const innerPid = 7002;
+  const innerExePath = path.join(opts.installDir, 'versions', '0.1.10101', 'Cairn.exe');
+  const seenClosePids = [];
+
+  deps.spawnInstalledApp = (exePath, info) => {
+    const child = new EventEmitter();
+    child.pid = 7001;
+    state.procs.set(child.pid, {
+      pid: child.pid,
+      alive: true,
+      underInstall: true,
+      isMain: true,
+      exePath,
+      child,
+    });
+    state.procs.set(innerPid, {
+      pid: innerPid,
+      alive: true,
+      underInstall: true,
+      isMain: false,
+      exePath: innerExePath,
+    });
+    state.launched.push({ exePath, ...info });
+    return child;
+  };
+
+  deps.queryInstallProcesses = () =>
+    [...state.procs.values()]
+      .filter((p) => p.alive && p.underInstall)
+      .map((p) => ({ pid: p.pid, exePath: p.exePath ?? path.join(opts.installDir, 'Cairn.exe') }));
+
+  deps.gracefulCloseProcesses = async (pids) => {
+    seenClosePids.push(...pids);
+    const launchEnv = state.launched[0]?.env ?? {};
+    const storagePath = path.join(launchEnv.APPDATA ?? '', 'dev.cairn.nsh', 'storage.json');
+    const quitSeeded =
+      fs.existsSync(storagePath) &&
+      JSON.parse(fs.readFileSync(storagePath, 'utf8'))['cairn.close-behavior.v1'] === 'quit';
+    if (!quitSeeded || !pids.includes(innerPid)) {
+      return {
+        allExited: false,
+        remainingPids: [...state.procs.values()].filter((p) => p.alive).map((p) => p.pid),
+        attempts: ['close-main-window', 'wm-close-taskkill'],
+      };
+    }
+    for (const pid of pids) {
+      const p = state.procs.get(pid);
+      if (p) p.alive = false;
+    }
+    return { allExited: true, remainingPids: [], attempts: ['close-main-window'] };
+  };
+
+  const summary = await runInstallerAcceptance(opts, deps);
+  assert.equal(summary.passed, true, JSON.stringify(summary));
+  assert.ok(seenClosePids.includes(7001), 'outer PID must be passed to gracefulCloseProcesses');
+  assert.ok(seenClosePids.includes(innerPid), 'inner PID must be passed to gracefulCloseProcesses');
+  assert.equal(summary.checks.find((c) => c.name === 'graceful-exit-without-force')?.ok, true);
+  assert.equal(summary.checks.find((c) => c.name === 'no-leftover-processes-after-exit')?.ok, true);
+  assert.equal(summary.checks.find((c) => c.name === 'inno-silent-uninstall')?.ok, true);
+  assert.equal(summary.checks.find((c) => c.name === 'clean-after-uninstall')?.ok, true);
 });

@@ -15,6 +15,10 @@ import {
 } from './verify-windows-update-smoke.mjs';
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const REPO_ROOT = path.resolve(path.dirname(SCRIPT_PATH), '..', '..');
+const DEFAULT_NSH_CONFIG_PATH = path.join(REPO_ROOT, 'apps', 'nsh', 'nsh.json');
+const CLOSE_BEHAVIOR_STORAGE_KEY = 'cairn.close-behavior.v1';
+const CLOSE_BEHAVIOR_QUIT = 'quit';
 const HKCU_CAIRN_KEY = 'HKCU:\\Software\\Classes\\cairn';
 
 export const REQUIRED_INSTALLER_CHECKS = Object.freeze([
@@ -157,6 +161,96 @@ export function parseInstallerAcceptanceArgs(argv, { platform = process.platform
     }
   }
   return opts;
+}
+
+function readNshStorageFolderNames(nshConfigPath = DEFAULT_NSH_CONFIG_PATH) {
+  const config = JSON.parse(fs.readFileSync(nshConfigPath, 'utf8'));
+  const names = [];
+  for (const raw of [config?.id, config?.name]) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    if (trimmed === '.' || trimmed === '..' || /[\\/]/.test(trimmed)) {
+      throw new Error(`Invalid NSH storage folder name in nsh.json: ${trimmed}`);
+    }
+    if (!names.includes(trimmed)) names.push(trimmed);
+  }
+  if (names.length === 0) {
+    throw new Error(`No valid id or name found in ${nshConfigPath}`);
+  }
+  return names;
+}
+
+export function seedIsolatedCloseBehaviorStorage({
+  workDir,
+  env,
+  platform = process.platform,
+  nshConfigPath = DEFAULT_NSH_CONFIG_PATH,
+}) {
+  if (!workDir || typeof workDir !== 'string') {
+    throw new Error('workDir is required to seed isolated close-behavior storage');
+  }
+  const caseInsensitive = platform === 'win32';
+  const resolvedWorkDir = path.resolve(workDir);
+  const rawEnvRoots = [env?.APPDATA, env?.LOCALAPPDATA, env?.USERPROFILE].filter(
+    (value) => typeof value === 'string' && value.trim() !== '',
+  );
+  if (rawEnvRoots.length === 0) {
+    throw new Error(
+      'Isolated env must define APPDATA, LOCALAPPDATA, or USERPROFILE inside workDir',
+    );
+  }
+  for (const rawRoot of rawEnvRoots) {
+    const resolvedRoot = path.resolve(rawRoot);
+    if (!isStrictChildPath(resolvedWorkDir, resolvedRoot, caseInsensitive)) {
+      throw new Error(
+        `Refusing to seed storage.json outside workDir (must be a strict subdirectory): ${resolvedRoot}`,
+      );
+    }
+  }
+  const candidateRoots = [];
+  if (typeof env?.APPDATA === 'string' && env.APPDATA.trim()) {
+    candidateRoots.push(path.resolve(env.APPDATA));
+  }
+  if (typeof env?.LOCALAPPDATA === 'string' && env.LOCALAPPDATA.trim()) {
+    candidateRoots.push(path.resolve(env.LOCALAPPDATA));
+  }
+  if (typeof env?.USERPROFILE === 'string' && env.USERPROFILE.trim()) {
+    const profileRoot = path.resolve(env.USERPROFILE);
+    candidateRoots.push(path.join(profileRoot, 'AppData', 'Roaming'));
+    candidateRoots.push(path.join(profileRoot, 'AppData', 'Local'));
+  }
+  const folderNames = readNshStorageFolderNames(nshConfigPath);
+  const targetFiles = [];
+  const seen = new Set();
+  for (const baseRoot of candidateRoots) {
+    for (const folder of folderNames) {
+      const targetFile = path.resolve(baseRoot, folder, 'storage.json');
+      if (!isStrictChildPath(resolvedWorkDir, targetFile, caseInsensitive)) {
+        throw new Error(
+          `Refusing to seed storage.json outside workDir (must be a strict subdirectory): ${targetFile}`,
+        );
+      }
+      const dedupeKey = caseInsensitive ? targetFile.toLowerCase() : targetFile;
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey);
+        targetFiles.push(targetFile);
+      }
+    }
+  }
+  for (const targetFile of targetFiles) {
+    fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+    let existing = {};
+    if (fs.existsSync(targetFile)) {
+      const parsed = JSON.parse(fs.readFileSync(targetFile, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        existing = parsed;
+      }
+    }
+    const next = { ...existing, [CLOSE_BEHAVIOR_STORAGE_KEY]: CLOSE_BEHAVIOR_QUIT };
+    fs.writeFileSync(targetFile, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  }
+  return targetFiles;
 }
 
 export function spawnInstalledApp(exePath, { cwd, env, logPath }) {
@@ -320,6 +414,11 @@ export async function runInstallerAcceptance(opts, deps = {}) {
           HOME: path.join(opts.workDir, 'user-profile'),
         };
         fs.mkdirSync(isolatedEnv.USERPROFILE, { recursive: true });
+        seedIsolatedCloseBehaviorStorage({
+          workDir: opts.workDir,
+          env: isolatedEnv,
+          platform,
+        });
         child = spawnApp(exePath, { cwd: launchCwd, env: isolatedEnv, logPath });
         child.once('exit', (code, signal) => {
           childExit = { code, signal };
@@ -348,7 +447,15 @@ export async function runInstallerAcceptance(opts, deps = {}) {
           logTail: readLogTailSafe(logPath, 2000),
         });
 
-        const closeResult = await closeGracefully([pid], { timeoutMs: opts.gracefulCloseMs });
+        const closeTargets = new Set([pid]);
+        for (const proc of queryProcs(opts.installDir)) {
+          if (Number.isInteger(proc?.pid) && proc.pid > 0) {
+            closeTargets.add(proc.pid);
+          }
+        }
+        const closeResult = await closeGracefully([...closeTargets], {
+          timeoutMs: opts.gracefulCloseMs,
+        });
         push('graceful-exit-without-force', closeResult.allExited === true, {
           remainingPids: closeResult.remainingPids ?? [],
           attempts: closeResult.attempts ?? [],
