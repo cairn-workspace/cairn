@@ -1,7 +1,12 @@
 import type { ChiefGetResponse } from '@cairn/shared';
+import { and, eq, ne } from 'drizzle-orm';
+import { chiefThread } from '../../db/schema.js';
 import { threadModel } from '../conversations/conversation-model.js';
-import type { TeamRoutingSnapshot } from '../providers/routing-rules.js';
-import { type ChiefDeps, getChiefEnvelope, getChiefThread } from './service.js';
+import { coordinatorProfile, type TeamRoutingSnapshot } from '../providers/routing-rules.js';
+import { includingArchived } from '../tasks/active-records.js';
+import { channelUsageSummary, lastTurnContext } from './coordinator-context.js';
+import { coordinatorRecordOf, toChiefRecord } from './helpers.js';
+import { type ChiefDeps, ensureChief, getChiefEnvelope, getChiefThread } from './service.js';
 
 export function chiefThreadEnvelope(
   svc: ChiefDeps,
@@ -13,5 +18,64 @@ export function chiefThreadEnvelope(
   return {
     ...getChiefEnvelope(svc, teamId, threadId, snapshot),
     conversationModel: thread === undefined ? null : threadModel(svc.db, teamId, thread, snapshot),
+  };
+}
+
+/**
+ * Computes both the team-level `chief` envelope and the global `coordinatorChief`
+ * envelope for bootstrap in a single `getChiefEnvelope` pass, avoiding duplicate
+ * watch refreshes, orchestration queries, and outage resolution.
+ */
+export function bootstrapChiefEnvelopes(
+  svc: ChiefDeps,
+  teamId: string,
+  coordinatorThreadId: string | null,
+  snapshot?: TeamRoutingSnapshot,
+): {
+  chief: ChiefGetResponse;
+  coordinatorChief: { threadId: string; chief: ChiefGetResponse } | null;
+} {
+  if (coordinatorThreadId === null) {
+    return {
+      chief: chiefThreadEnvelope(svc, teamId, undefined, snapshot),
+      coordinatorChief: null,
+    };
+  }
+  const coordinatorEnvelope = chiefThreadEnvelope(svc, teamId, coordinatorThreadId, snapshot);
+  const chiefRow = ensureChief(svc, teamId);
+  const teamAgentRow = coordinatorProfile(svc.db, teamId, null, null, snapshot);
+  const hasOtherThreads =
+    svc.db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(
+        and(
+          eq(chiefThread.chiefId, chiefRow.id),
+          ne(chiefThread.id, coordinatorThreadId),
+          includingArchived(),
+        ),
+      )
+      .limit(1)
+      .get() !== undefined;
+  return {
+    chief: {
+      chief: toChiefRecord(chiefRow, teamAgentRow),
+      agentActor: teamAgentRow ? coordinatorRecordOf(teamAgentRow) : null,
+      context: hasOtherThreads
+        ? lastTurnContext(svc.db, chiefRow, undefined, snapshot)
+        : coordinatorEnvelope.context,
+      usage: hasOtherThreads
+        ? channelUsageSummary(svc.db, chiefRow, undefined, snapshot)
+        : coordinatorEnvelope.usage,
+      watches: coordinatorEnvelope.watches,
+      wakes: coordinatorEnvelope.wakes,
+      orchestration: coordinatorEnvelope.orchestration,
+      outage: coordinatorEnvelope.outage,
+      conversationModel: null,
+    },
+    coordinatorChief: {
+      threadId: coordinatorThreadId,
+      chief: coordinatorEnvelope,
+    },
   };
 }

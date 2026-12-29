@@ -3,7 +3,8 @@ import { t } from "../../i18n";
 import { isLoginExpired, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
 import { showToast } from "../../lib/toast";
-import { clearHostCache, hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap } from "../../lib/offline-cache";
+import { clearHostCache, hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView } from "../../lib/offline-cache";
+import { persistBootstrapCache, resetBootstrapCachePersistence } from "./offline-cache";
 import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
@@ -280,7 +281,12 @@ export async function signOutHost() {
       await signOutDevice(activeHost).catch(() => {});
     }
   await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
-  if (activeHost) { void clearHostCache(hostCacheKey(activeHost)); void clearHostOutbox(hostCacheKey(activeHost)); }
+  if (activeHost) {
+    const key = hostCacheKey(activeHost);
+    resetBootstrapCachePersistence(key);
+    void clearHostCache(key);
+    void clearHostOutbox(key);
+  }
   if (activeHost && activeHost.source !== "this-computer") await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
   closeWorkerStream();
   closeCoordinatorStream();
@@ -439,7 +445,7 @@ export async function connect(chosen?: SavedHostEntry) {
     if (loaded.etag !== null) bootstrapEtagByHost.set(cacheKey, loaded.etag);
     stopRetrying();
     if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
-    writeCachedBootstrap(cacheKey, data);
+    void persistBootstrapCache(cacheKey, data, { immediate: true });
     batch(() => {
       const nextView = reconcileActiveView(activeView(), data);
       if (!sameView(activeView(), nextView)) activeView.set(nextView);

@@ -124,6 +124,7 @@ export function oarEntryGroupState(
   entries: readonly OarGroupableEntry[],
   idx: number,
   hasTaskOrigin: boolean,
+  firstUserIndex?: number,
 ): {
   isFirstUser: boolean;
   isCoordinator: boolean;
@@ -131,7 +132,7 @@ export function oarEntryGroupState(
   groupedPrev: boolean;
   groupedNext: boolean;
 } {
-  const firstUserIdx = entries.findIndex((entry) => entry.kind === "user");
+  const firstUserIdx = firstUserIndex ?? entries.findIndex((entry) => entry.kind === "user");
   const entry = entries[idx];
   const isFirstUser = entry?.kind === "user" && idx === firstUserIdx;
   const roleOf = (item: OarGroupableEntry | undefined, itemIdx: number) => {
