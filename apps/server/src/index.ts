@@ -707,7 +707,11 @@ const autoDreamTick = createAutoDreamBackgroundTick(
       db: ctx.db,
       dataDir: ctx.dataDir,
       teamId: ctx.team.id,
-      resolveRunner: createCoordinatorAutoDreamResolver({ db: ctx.db, box: secretBox }),
+      resolveRunner: createCoordinatorAutoDreamResolver({
+        db: ctx.db,
+        box: secretBox,
+        oarOneShot: (req) => ctx.oarCoordinatorSupervisor?.runOneShot(req) ?? Promise.resolve(null),
+      }),
     }),
   (error) => {
     logger.warn({ err: error }, 'autoDream background memory consolidation failed');

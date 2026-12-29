@@ -216,9 +216,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     const projectId = threadProject(row.buildId);
     const { providers, resolvedProvider, runtime, formattedModel, effort } =
       resolveThreadLaunchConfig(teamId, row.buildId, projectId);
-    const keyed = [providers?.router.provider, providers?.summary.provider].filter(
-      (id): id is string => id !== undefined,
-    );
+    const keyed = providers?.router.provider !== undefined ? [providers.router.provider] : [];
     const resolveSettledRow = (txDb: typeof db, stepRow: StepRow) => {
       const deliveredOwners = txDb
         .select({
