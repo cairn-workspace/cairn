@@ -23,7 +23,7 @@ import { GlassFill } from "./glass-fill";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 function EscapeKey(props: { onEscape: () => void }) {
-  cleanup(keymap.bind({ escape: props.onEscape }, { when: "always" }));
+  cleanup(keymap.bind({ escape: props.onEscape }, { when: "always", overFocused: true }));
   return null;
 }
 
@@ -226,7 +226,7 @@ function ConfirmKey(props: { mode?: SheetEnterMode; onConfirm: () => void }) {
     mode === "multiline"
       ? { "mod+enter": props.onConfirm }
       : { enter: props.onConfirm, "mod+enter": props.onConfirm };
-  cleanup(keymap.bind(bindings, { when: "always" }));
+  cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
   return null;
 }
 
