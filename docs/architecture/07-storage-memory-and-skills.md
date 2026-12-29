@@ -40,7 +40,7 @@ Key database invariants:
 flowchart LR
   Correction["Owner Correction / Failed Run"] --> Write["memory-files.ts / memory-tools-vnext.ts"]
   Write --> Layout["memory-file-layout.ts (shared markers & regexes)"]
-  Write --> Cap["Index Rotation (200 lines / 25 KB; topic files 64 KB)"]
+  Write --> Cap["Index Rotation (200 lines / 25 KB; topics 8 KB soft target, 64 KB cap)"]
   Write --> Fts["cjk-fts5.ts (CJK-aware FTS5 index)"]
   Layout --> Conflict["memory-conflict.ts (supersede stale bullets)"]
   Layout --> Dream["memory-autodream.ts / memory-autodream-consolidate.ts"]
@@ -50,7 +50,9 @@ flowchart LR
 
 - **Shared layout SSOT (`apps/server/src/services/memory/memory-file-layout.ts`)**: Holds `STALE_MEMORY_MARKER_RE`, `STRIKETHROUGH_BULLET_RE`, `TRAILING_PUNCT_RE`, and line-hash helpers so `memory-conflict.ts` and `memory-autodream-consolidate.ts` never disagree on which bullets are superseded.
 - **Lossless retrieval**: `memory_search` obeys the 8 KB MCP gate with byte/line cursors, supported by `apps/server/src/services/memory/cjk-fts5.ts` for Chinese and English queries.
-- **Atomic writes & index protection**: `memory_write` uses atomic `append`/`patch` and rotates indexes while preserving protected owner lines.
+- **Atomic writes & index protection**: `memory_write` keeps SHA-256 `baseVersion` compare-and-swap on its typed operations and rotates indexes while preserving protected owner lines and provenance markers. Callers cannot spoof `actor: 'owner'` from a Worker session.
+- **Typed memory category and owner provenance**: `memory_write` accepts optional `memoryKind` (`user_feedback`, `project_fact`, `reference_pointer`, `session_note` — distinct from layout file `kind` such as `topic` or `journal`) and `triggerDescription` (when a future agent should read the entry). Content writes with `memoryKind: "user_feedback"` must supply `ownerMessageId`, which the server verifies against an owner-authored message in the same team (never Worker, peer, or Coordinator text); failures reject with `400` and leave file hashes unchanged. Existing files without provenance markers remain readable and writable without forced migration.
+- **Earlier topic splitting**: Topic writes steer files toward an 8 KB soft target through `memory-topic-split.ts` guidance to reduce `baseVersion` conflicts between concurrent writers, while the 64 KB hard ceiling (`memory_topic_too_large`) remains the hard stop.
 - **Subdirectory lazy loading**: `apps/server/src/services/memory/subdir-agents-lazyload.ts` surfaces scoped `AGENTS.md` instructions only when work touches those directories.
 
 ## Skills & MCP Synchronization
