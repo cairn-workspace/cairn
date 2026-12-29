@@ -1,4 +1,4 @@
-import { isRecord } from '../record.js';
+import { isRecord } from './record.js';
 
 const KNOWN_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']);
 const MAX_DEPTH = 32;

@@ -172,7 +172,7 @@ it('findCandidateTestsForFile prioritizes exact basename test match deterministi
     ]) {
       fs.writeFileSync(path.join(testDir, name), '// test\n');
     }
-    const found = findCandidateTestsForFile(tmp, 'packages/shared/src/records/stream.ts');
+    const found = findCandidateTestsForFile(tmp, 'packages/shared/src/protocol/stream.ts');
     assert.ok(found);
     assert.equal(found.tests[0], 'test/stream.test.ts');
     assert.deepEqual(found.tests, [

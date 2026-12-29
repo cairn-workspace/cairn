@@ -12,7 +12,7 @@ import {
   PREVIEW_THEME_SYNC_TYPE,
   safePreviewOpenLinkUrl,
   withPreviewCsp,
-} from '../src/srcdoc-html.js';
+} from '../src/ui-tokens/srcdoc-html.js';
 
 const META_OPEN = '<meta http-equiv="Content-Security-Policy"';
 

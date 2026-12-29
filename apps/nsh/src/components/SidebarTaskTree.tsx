@@ -5,7 +5,7 @@ import {
   planSidebarTaskTree,
   resolveUpNextExpanded,
   type UpNextToggleManualState,
-} from "../../../../packages/shared/src/sidebar-task-tree";
+} from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { withLatinSpaces } from "../lib/task-standing";

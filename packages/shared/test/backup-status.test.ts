@@ -5,7 +5,7 @@ import {
   backupHealthSchema,
   backupNotice,
   DAILY_BACKUP_STALE_AFTER_MS,
-} from '../src/records/backup-status.js';
+} from '../src/protocol/backup-status.js';
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;

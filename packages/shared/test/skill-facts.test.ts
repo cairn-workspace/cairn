@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import type { ToolCallRecord } from '../src/agent-backend.js';
-import { classifySkillFact, skillCallName } from '../src/skill-facts.js';
+import { classifySkillFact, skillCallName } from '../src/contracts/skill-facts.js';
+import type { ToolCallRecord } from '../src/models/agent-backend.js';
 
 function call(partial: Partial<ToolCallRecord> & { name: string }): ToolCallRecord {
   return { id: 'call-1', arguments: {}, ...partial };

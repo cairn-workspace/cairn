@@ -1,4 +1,4 @@
-import { isFastModeServiceTier } from "../../../../../packages/shared/src/fast-mode";
+import { isFastModeServiceTier } from "../../../../../packages/shared/src/models/fast-mode";
 import type { ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import type { ModelChoiceView } from "./state";
 

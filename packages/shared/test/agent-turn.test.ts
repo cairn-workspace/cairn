@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { COORDINATOR_COMPACT_AT } from '../src/agent-backend.js';
-import { agentTurnKindOf, agentTurnPolicyFor, startTurnHeartbeat } from '../src/agent-turn.js';
+import { COORDINATOR_COMPACT_AT } from '../src/models/agent-backend.js';
+import {
+  agentTurnKindOf,
+  agentTurnPolicyFor,
+  startTurnHeartbeat,
+} from '../src/protocol/agent-turn.js';
 
 afterEach(() => {
   vi.useRealTimers();

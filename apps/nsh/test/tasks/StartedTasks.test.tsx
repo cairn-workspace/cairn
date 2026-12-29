@@ -1,6 +1,6 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
-import { OAR_MANAGED_HARNESSES } from "../../../../packages/shared/src/oar-harnesses";
-import { PHASE_VALUES } from "../../../../packages/shared/src/phase";
+import { OAR_MANAGED_HARNESSES } from "../../../../packages/shared/src/contracts/oar-harnesses";
+import { PHASE_VALUES } from "../../../../packages/shared/src/protocol/phase";
 import type { CairnMessage, CairnTodo } from "../../src/api/types";
 import { phaseLabel } from "../../src/lib/format";
 import { placeStartedTasks } from "../../src/lib/started-tasks";

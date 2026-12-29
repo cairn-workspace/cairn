@@ -12,7 +12,7 @@ import {
   todoAllowsAction,
   todoLeftControl,
   todoPhaseContract,
-} from '../src/phase.js';
+} from '../src/protocol/phase.js';
 
 describe('TODO_PHASE_CONTRACT state-matrix invariants (s230)', () => {
   it('covers every TodoPhase in PHASE_VALUES with valid contract entries', () => {

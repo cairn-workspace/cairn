@@ -1,21 +1,21 @@
-import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
+import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-} from "../../../../packages/shared/src/records/stream";
+} from "../../../../packages/shared/src/protocol/stream";
 import {
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
-} from "../../../../packages/shared/src/records/stream-workspace-checkout";
-import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+} from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";

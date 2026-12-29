@@ -1,9 +1,9 @@
 import { batch, Image, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/records/stream";
-import { CHIEF_THREAD_ID_PREFIX } from "../../../packages/shared/src/records/chief";
-import { orchestrationSourceRef } from "../../../packages/shared/src/records/todo";
-import { renderForwardedSteerText } from "../../../packages/shared/src/records/task-request";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/protocol/stream";
+import { CHIEF_THREAD_ID_PREFIX } from "../../../packages/shared/src/protocol/chief";
+import { orchestrationSourceRef } from "../../../packages/shared/src/protocol/todo";
+import { renderForwardedSteerText } from "../../../packages/shared/src/protocol/task-request";
 import type { OarStreamRecord } from "../src/api/types";
 import { OarRecordRow } from "../src/components/ConversationMessageParts";
 import { CheckoutBranchRow, traceText } from "../src/components/WorkTrace";

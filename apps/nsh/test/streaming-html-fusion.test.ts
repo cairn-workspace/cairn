@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { streamingWithMarks } from "../../../packages/shared/src/records/reply-mark";
+import { streamingWithMarks } from "../../../packages/shared/src/protocol/reply-mark";
 import { pagesNotIn, readReply } from "../src/lib/message-attachments";
 import { stillScope, UiView } from "../src/lib/reply-ui/element";
 import { extractInlineUiTags, hasInlineUiTag } from "../src/lib/reply-ui/inline";

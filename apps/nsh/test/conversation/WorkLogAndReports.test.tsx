@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { expect, test } from "nsh/test";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/protocol/stream";
 import type { CairnMessage, OarStreamRecord } from "../../src/api/types";
 import { isPureSystemNoise } from "../../src/lib/format";
 import { placeReportedTasks } from "../../src/lib/reported-tasks";

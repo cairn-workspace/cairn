@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ENV_VARS } from '../src/brand.js';
 import {
   generateOwnerPassword,
   hasOwnerPassword,
@@ -12,7 +11,8 @@ import {
   verifyOwnerPassword,
   writeOwnerPassword,
 } from '../src/node/owner-password.js';
-import { OWNER_PASSWORD_MIN_CHARS } from '../src/remote-access.js';
+import { OWNER_PASSWORD_MIN_CHARS } from '../src/tools/remote-access.js';
+import { ENV_VARS } from '../src/ui-tokens/brand.js';
 
 const tempDirs: string[] = [];
 

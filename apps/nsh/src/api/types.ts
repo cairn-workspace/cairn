@@ -1,5 +1,5 @@
-import type { TaskApp } from "../../../../packages/shared/src/records/task-app";
-import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/git-settings";
+import type { TaskApp } from "../../../../packages/shared/src/protocol/task-app";
+import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/tools/git-settings";
 import type { ComputerRecord as SharedComputerRecord } from "../../../../packages/shared/src/protocol/computer";
 import type { PendingMachineEnrollment } from "../../../../packages/shared/src/protocol/machine-wire";
 import type { MachineWorktree } from "../../../../packages/shared/src/protocol/worktrees-wire";
@@ -7,12 +7,12 @@ import type {
   ConversationUsage,
   ConversationUsageEntry,
   ConversationUsageModel,
-} from "../../../../packages/shared/src/records/conversation-usage";
+} from "../../../../packages/shared/src/models/conversation-usage";
 import type {
   DailyUsage,
   DailyUsageDay as SharedDailyUsageDay,
   DailyUsageModel,
-} from "../../../../packages/shared/src/records/daily-usage";
+} from "../../../../packages/shared/src/models/daily-usage";
 import type {
   MachineAccountEntry as SharedMachineAccountEntry,
   MachineAccountUsageWindow as SharedMachineAccountUsageWindow,
@@ -20,32 +20,32 @@ import type {
   MachineSpeechModel,
   MachineTtsModel,
   MachineVendorAccounts as SharedMachineVendorAccounts,
-} from "../../../../packages/shared/src/records/machine-capabilities";
+} from "../../../../packages/shared/src/protocol/machine-capabilities";
 import type {
   GithubReposResponse,
   GithubRepoSummary,
-} from "../../../../packages/shared/src/records/github";
+} from "../../../../packages/shared/src/protocol/github";
 import type {
   ProjectBranchesResponse,
   ProjectRepository,
-} from "../../../../packages/shared/src/records/project";
-import type { SkillRecord } from "../../../../packages/shared/src/records/skill";
-import type { QuotaWait } from "../../../../packages/shared/src/records/step";
+} from "../../../../packages/shared/src/protocol/project";
+import type { SkillRecord } from "../../../../packages/shared/src/tools/skill";
+import type { QuotaWait } from "../../../../packages/shared/src/protocol/step";
 import type {
   OarPreparing,
   StreamRecord,
   StreamRecordKind,
   TaskMergeConflict,
   TaskShip,
-} from "../../../../packages/shared/src/records/stream";
-import type { PrPanelRow } from "../../../../packages/shared/src/records/thread-pr";
-import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
-import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/records/chief";
-import type { MessageArrival } from "../../../../packages/shared/src/records/common";
-import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
-import type { ModelOptionDetail as OptionDetail } from "../../../../packages/shared/src/fast-mode";
-import type { OarRuntimeInstallProgress as InstallProgress } from "../../../../packages/shared/src/oar-install-progress";
-import type { MachineAccountLimitResetEntry as LimitReset, MachineAccountLimitResets as LimitResets } from "../../../../packages/shared/src/records/account-limit-resets";
+} from "../../../../packages/shared/src/protocol/stream";
+import type { PrPanelRow } from "../../../../packages/shared/src/protocol/thread-pr";
+import type { TodoWaitingOn } from "../../../../packages/shared/src/protocol/todo";
+import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/protocol/chief";
+import type { MessageArrival } from "../../../../packages/shared/src/protocol/common";
+import type { MessageTokenUsage } from "../../../../packages/shared/src/models/token-usage";
+import type { ModelOptionDetail as OptionDetail } from "../../../../packages/shared/src/models/fast-mode";
+import type { OarRuntimeInstallProgress as InstallProgress } from "../../../../packages/shared/src/contracts/oar-install-progress";
+import type { MachineAccountLimitResetEntry as LimitReset, MachineAccountLimitResets as LimitResets } from "../../../../packages/shared/src/models/account-limit-resets";
 export type { ChiefPendingMessage, HoldingUpdatesState, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
 export interface OarQueuedInput {
   clientMessageId: string;
@@ -208,9 +208,9 @@ export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn
   routingMode?: AccountRoutingMode;
 };
 
-export type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
-import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
-import type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
+export type { MachineOfflineReason } from "../../../../packages/shared/src/protocol/machine";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
+import type { MachineOfflineReason } from "../../../../packages/shared/src/protocol/machine";
 export type CleanupGroup = MachineCleanupGroup;
 
 export interface CairnMachine {

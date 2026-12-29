@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { toolResultText, toolResultValue } from '../src/tool-result.js';
+import { toolResultText, toolResultValue } from '../src/tools/tool-result.js';
 
 describe('stored tool results', () => {
   test.each([

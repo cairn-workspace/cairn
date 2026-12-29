@@ -26,7 +26,7 @@ function makeTempRepo() {
     `export const tools = [{ name: 'spawn_helper' }];\n`,
   );
   write(
-    'packages/shared/src/records/stream.ts',
+    'packages/shared/src/protocol/stream.ts',
     `export const harnessRuntimeSchema = z.enum(['pi', 'claude-code', 'codex']);\n`,
   );
   return dir;

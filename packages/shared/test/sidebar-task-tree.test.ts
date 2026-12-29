@@ -9,7 +9,7 @@ import {
   planSidebarTaskTree,
   resolveUpNextExpanded,
   SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD,
-} from '../src/sidebar-task-tree.js';
+} from '../src/ui-tokens/sidebar-task-tree.js';
 
 describe('sidebar-task-tree', () => {
   it('classifies done, resolved, merged, closed, and archived tasks as excluded from sidebar', () => {

@@ -4,7 +4,7 @@ import {
   type MachineAccountUsageWindow,
   type MachineCapabilities,
   mergeReportedCapabilities,
-} from '../src/records/machine-capabilities.js';
+} from '../src/protocol/machine-capabilities.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

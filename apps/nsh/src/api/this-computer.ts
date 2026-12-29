@@ -4,7 +4,7 @@ import {
   type DiscoveredLanHost,
   type DiscoverLanQueryOptions,
   normalizeDiscoveredLanHosts,
-} from "../../../../packages/shared/src/mdns";
+} from "../../../../packages/shared/src/tools/mdns";
 import { HOME_IN_USE } from "../../../../packages/shared/src/protocol/local-host";
 import { t } from "../i18n";
 import { isReadyHostConfig, type HostConfig, type SavedHostEntry } from "./types";

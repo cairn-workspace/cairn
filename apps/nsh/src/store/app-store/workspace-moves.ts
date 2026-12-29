@@ -1,5 +1,5 @@
 import { untracked } from "nsh";
-import { isCompletedSidebarTodo } from "../../../../../packages/shared/src/sidebar-task-tree";
+import { isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnBootstrap } from "../../api/types";
 import { animateLayout } from "../../lib/animate-layout";
 import {

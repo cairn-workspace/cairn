@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { ENV_VARS } from '../brand.js';
+import { ENV_VARS } from '../ui-tokens/brand.js';
 
 const DEFAULT_INTERVAL_MS = 2_000;
 

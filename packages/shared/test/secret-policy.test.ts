@@ -6,7 +6,7 @@ import {
   isSecretHeaderName,
   isSecretHeaderTemplate,
   normalizeSecretOrigin,
-} from '../src/records/secret.js';
+} from '../src/protocol/secret.js';
 
 describe('secret http policy rules', () => {
   test.each([

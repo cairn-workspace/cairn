@@ -169,7 +169,7 @@ import { StartPage, startLift } from "./StartPage";
 import { MEASURE } from "../ui/typography-tokens";
 import { createScopedComposer } from "../lib/use-scoped-composer";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
-import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
+import { liveQuickReplies } from "../../../../packages/shared/src/protocol/quick-replies";
 import { ConversationChiefTranscript } from "./ConversationChiefTranscript";
 import { ConversationOarTranscript } from "./ConversationOarTranscript";
 import { Button } from "nsh/base";

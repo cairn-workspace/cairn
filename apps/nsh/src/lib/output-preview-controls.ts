@@ -1,4 +1,4 @@
-import type { DesignVersionRecord } from "../../../../packages/shared/src/records/design";
+import type { DesignVersionRecord } from "../../../../packages/shared/src/protocol/design";
 import type { RightPanelTab } from "../api/types";
 
 export type PreviewViewportMode = "desktop" | "mobile";

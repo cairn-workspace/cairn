@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { parseHostPairingLink, parseRelayPairingLink, type RelayPairingPayload } from "../../../../packages/shared/src/e2ee-relay/relay-protocol";
+import { parseHostPairingLink, parseRelayPairingLink, type RelayPairingPayload } from "../../../../packages/shared/src/protocol/e2ee-relay/relay-protocol";
 
 export const CAIRN_URL_SCHEME = "cairn";
 

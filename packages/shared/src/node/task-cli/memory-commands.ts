@@ -1,4 +1,4 @@
-import { createCairnApiClient } from '../../client-api/index.js';
+import { createCairnApiClient } from '../../protocol/client-api/index.js';
 import { flagStr, taskCliUsage } from './args.js';
 import { readTargetThreadOrProject, requireCoordinatorThreadId } from './chat-commands.js';
 import { type TaskCliClientOptions, taskApiTransport } from './client.js';

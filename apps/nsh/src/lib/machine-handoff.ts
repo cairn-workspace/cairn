@@ -1,4 +1,4 @@
-import { isTerminalTodoPhase as isSharedTerminalTodoPhase } from "../../../../packages/shared/src/phase";
+import { isTerminalTodoPhase as isSharedTerminalTodoPhase } from "../../../../packages/shared/src/protocol/phase";
 import type { CairnMachine, CairnTodo, OarHandoffTarget } from "../api/types";
 import { getLocale, t } from "../i18n";
 import { joinWords } from "./task-standing";

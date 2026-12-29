@@ -1,7 +1,7 @@
 import { platform, signal, Storage } from "nsh";
 import { arch as nativeArch } from "os";
 import { shellInfo } from "nsh/updater";
-import type { FeedbackClientContext } from "../../../../packages/shared/src/remote-access";
+import type { FeedbackClientContext } from "../../../../packages/shared/src/tools/remote-access";
 import nshConfig from "../../nsh.json";
 import { submitFeedbackToServer, probeFeedbackAfterFailure } from "../api/feedback";
 import { resolveReleaseChannelLabel } from "./app-update";

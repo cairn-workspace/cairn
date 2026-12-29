@@ -3,7 +3,7 @@ import {
   type BatchImportApiKeyStatus,
   type ParsedApiKeyLine,
   parseApiKeyBatchText,
-} from "../../../../packages/shared/src/api-key-batch";
+} from "../../../../packages/shared/src/models/api-key-batch";
 
 export interface BatchPreviewLine extends ParsedApiKeyLine {
   maskedKey: string;

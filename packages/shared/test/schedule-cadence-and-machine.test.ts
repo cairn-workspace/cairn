@@ -7,7 +7,7 @@ import {
   extractAutomationTrigger,
   scheduleRecordSchema,
   updateScheduleBodySchema,
-} from '../src/records/schedule.js';
+} from '../src/protocol/schedule.js';
 
 describe('schedule 5-minute cadence minimum and optional machineId (#7915)', () => {
   test('accepts 5/10/15/30 minute cron cadences and rejects intervals below 5 minutes', () => {
