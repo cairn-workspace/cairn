@@ -1,12 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import {
-  chiefMessage,
-  machine as machineTable,
-  project,
-  session,
-  todo,
-} from '../../../apps/server/src/db/schema.js';
+import { chiefMessage, machine as machineTable } from '../../../apps/server/src/db/schema.js';
 import {
   coordinatorThreadRow,
   ensureChief,
@@ -132,41 +126,6 @@ describe('OAR ACP coordinator eval routing (#7207)', () => {
       expect(rows.filter((r) => ids.includes(r.id))).toHaveLength(5);
       expect(rows.find((r) => r.id === ids[0])?.role).toBe('user');
       expect(rows.find((r) => r.id === ids[1])?.role).toBe('assistant');
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('seedPriorMessagesForColdStart materializes active todo and session for dispatch_task', () => {
-    const s = bootServer();
-    try {
-      const threadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, s.team.id)).id;
-      s.db.insert(project).values({ id: 'proj-web', teamId: s.team.id, name: 'web-app' }).run();
-      const ids = seedPriorMessagesForColdStart(s, threadId, [
-        { role: 'user', text: '给注册页加短信验证码登录' },
-        {
-          role: 'assistant',
-          toolCall: {
-            name: 'dispatch_task',
-            arguments: {
-              projectId: 'web-app',
-              title: '注册页加短信验证码登录',
-              prompt: '在注册页实现短信验证码登录',
-            },
-          },
-        },
-      ]);
-      expect(ids).toHaveLength(2);
-      const todos = s.db.select().from(todo).all();
-      const seededTodo = todos.find((row) => row.title === '注册页加短信验证码登录');
-      expect(seededTodo).toBeDefined();
-      expect(seededTodo?.projectId).toBe('proj-web');
-      expect(seededTodo?.phase).toBe('building');
-      expect(seededTodo?.latestBuildId).toBeTruthy();
-      const sessions = s.db.select().from(session).all();
-      const seededSession = sessions.find((row) => row.id === seededTodo?.latestBuildId);
-      expect(seededSession?.status).toBe('active');
-      expect(seededSession?.projectId).toBe('proj-web');
     } finally {
       s.dispose();
     }

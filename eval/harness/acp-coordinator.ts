@@ -7,19 +7,12 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import {
-  chiefMessage,
-  machine as machineTable,
-  session as sessionTable,
-  todo as todoTable,
-} from '../../apps/server/src/db/schema.js';
+import { chiefMessage, machine as machineTable } from '../../apps/server/src/db/schema.js';
 import { nowMs } from '../../apps/server/src/lib/ids.js';
-import { findTeamProjectByIdOrName } from '../../apps/server/src/services/coordinator/oar-coordinator-mcp-validation.js';
 import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorRuntimeRegistry,
 } from '../../apps/server/src/services/coordinator/oar-coordinator-runtime.js';
-import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { seedRoute, type TestServer } from '../../apps/server/test/helpers.js';
 import {
   type AcpPermissionPolicy,
@@ -318,91 +311,13 @@ export function seedPriorMessagesForColdStart(
         insert('assistant', [{ type: 'text', text: '没有特别要留意的。' }]);
       }
     } else if ('toolCall' in entry) {
-      let result: string = 'ok';
-      if (entry.toolCall.name === 'dispatch_task') {
-        const args = entry.toolCall.arguments;
-        const title =
-          typeof args.title === 'string' && args.title.trim().length > 0
-            ? args.title.trim()
-            : typeof args.prompt === 'string' && args.prompt.trim().length > 0
-              ? args.prompt.trim().slice(0, 80)
-              : `Seeded task ${insertedIds.length + 1}`;
-        const spec =
-          typeof args.prompt === 'string' && args.prompt.trim().length > 0
-            ? args.prompt.trim()
-            : title;
-        const rawProject =
-          typeof args.projectId === 'string'
-            ? args.projectId
-            : typeof args.project === 'string'
-              ? args.project
-              : undefined;
-        const projectId =
-          rawProject !== undefined
-            ? (findTeamProjectByIdOrName(s.db, s.team.id, rawProject)?.id ?? null)
-            : null;
-        const onlineMachine = s.db
-          .select({ id: machineTable.id })
-          .from(machineTable)
-          .where(and(eq(machineTable.teamId, s.team.id), eq(machineTable.online, true)))
-          .get();
-        const sessionId = `seed-sess-${insertedIds.length + 1}-${ts}`;
-        const todoId = `seed-todo-${insertedIds.length + 1}-${ts}`;
-        s.db
-          .insert(sessionTable)
-          .values({
-            id: sessionId,
-            teamId: s.team.id,
-            kind: 'worker',
-            runtime: 'pi',
-            machineId: onlineMachine?.id ?? null,
-            projectId,
-            parentChiefThreadId: threadId,
-            status: 'active',
-            runEpoch: 1,
-            nextGlobalSeq: 1,
-            epochCursors: {},
-            checkpointEveryRecords: 50,
-            sharedWrite: false,
-            dispatchLossCount: 0,
-            createdAt: ts,
-            updatedAt: ts,
-          })
-          .run();
-        oarStreamStoreOf(s.ctx).appendServerOwnedSync({
-          sessionId,
-          runEpoch: 1,
-          records: [{ oarSeq: 0, at: ts, kind: 'user', payload: { text: spec } }],
-        });
-        s.db
-          .insert(todoTable)
-          .values({
-            id: todoId,
-            teamId: s.team.id,
-            projectId,
-            title,
-            spec,
-            phase: 'building',
-            phaseAt: ts,
-            seqNum: 500 + insertedIds.length + 1,
-            latestBuildId: sessionId,
-            ownerId: s.user.id,
-          })
-          .run();
-        result = JSON.stringify({
-          todoId,
-          workerSessionId: sessionId,
-          title,
-          link: `/todos/${todoId}`,
-        });
-      }
       insert('assistant', {
         kind: 'toolcall',
         call: {
           id: `seed-tc-${insertedIds.length + 1}`,
           name: entry.toolCall.name,
           arguments: entry.toolCall.arguments,
-          result,
+          result: 'ok',
         },
       });
     } else if (entry.role === 'user') {
