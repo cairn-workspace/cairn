@@ -291,17 +291,36 @@ test("the account shows the GitHub name, picture and login once GitHub is connec
 });
 
 test("local computer migration wizard embeds target-server discovery inside Connection & Migration", async () => {
+  const LOCAL = "http://127.0.0.1:5001";
   const LAN_MINI = "http://192.168.1.42:8787";
-  const { app } = await openHere(SAVED, {
-    [`GET ${BRIDGE}/host/discover-lan*`]: {
-      status: 200,
-      body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1106,
+    height: 760,
+    storage: { ...SAVED, ...DONE },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "cairn/native": {
+        "LocalHost.available": true,
+        "LocalHost.start": async () => ({ url: BRIDGE, token: "key" }),
+        "LocalHost.stop": async () => undefined,
+      },
     },
-    [`GET ${LOCAL}/api/remote/routes`]: { status: 200, body: { routes: [] } },
-    [`GET ${LOCAL}/api/remote/devices`]: { status: 200, body: [] },
-    [`GET ${LOCAL}/api/remote/lan/hosts`]: {
-      status: 200,
-      body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+    network: {
+      [`GET ${BRIDGE}/host/boot`]: { status: 200, body: { origin: LOCAL, serverRunning: true, lastBootError: null } },
+      [`GET ${BRIDGE}/host/discover-lan*`]: {
+        status: 200,
+        body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+      },
+      [`GET ${LOCAL}/api/bootstrap*`]: { status: 200, body: BOOTSTRAP },
+      [`GET ${LOCAL}/api/conversations/*`]: { status: 200, body: { messages: [] } },
+      [`GET ${LOCAL}/api/oar/sessions*`]: { status: 200, body: { sessions: [] } },
+      [`GET ${LOCAL}/api/remote/routes`]: { status: 200, body: { routes: [] } },
+      [`GET ${LOCAL}/api/remote/devices`]: { status: 200, body: [] },
+      [`GET ${LOCAL}/api/remote/lan/hosts`]: {
+        status: 200,
+        body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+      },
     },
   });
 
