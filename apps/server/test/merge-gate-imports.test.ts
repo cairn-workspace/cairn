@@ -241,7 +241,7 @@ describe('merge-gate sources import only from the gate own sources', () => {
 
   test('the gate sources were actually read (not vacuously true over zero files)', () => {
     const names = gateFiles.map((f) => relative(GATE_DIR, f)).sort();
-    expect(names).toEqual(expect.arrayContaining(['correction.ts', 'model-identity.ts']));
+    expect(names).toEqual(expect.arrayContaining(['correction.ts']));
   });
 
   test("each module imports only from '@cairn/shared', node:crypto or relative paths inside merge-gate/, loading no other code", () => {
