@@ -10,6 +10,7 @@ import { FILL } from "../ui/surface-tokens";
 export function FavoriteStar(props: {
   testID: string;
   model: { provider: string; modelId: string; label: string };
+  alwaysVisible?: boolean;
   onToggle?: () => void;
 }) {
   const saving = signal(false);
@@ -31,7 +32,7 @@ export function FavoriteStar(props: {
         selected={starred()}
         onPress={() => void toggle()}
         class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] ${FILL.idle} ${
-          starred() ? "" : "opacity-0 group-hover:opacity-100"
+          starred() || props.alwaysVisible ? "" : "opacity-0 group-hover:opacity-100"
         }`}
       >
         <Icon name={starred() ? "star-fill" : "star"} size={16} tone="muted" />
