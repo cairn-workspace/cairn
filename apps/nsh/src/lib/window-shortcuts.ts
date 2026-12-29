@@ -1,4 +1,5 @@
-import { Clipboard, type KeyEvent, platform } from "nsh";
+import { Clipboard, type KeyEvent } from "nsh";
+import { currentPlatformOs } from "./platform/index";
 import { handleTypeToFocus } from "./type-to-focus";
 
 export interface WindowQuestionControls {
@@ -310,12 +311,12 @@ export async function pasteToActiveShortcutTarget(
 
 export function handleWindowKeyDown(event: KeyEvent): WindowKeyOutcome {
   for (const scope of modShortcutFallbackScopes) {
-    if (dispatchPrimaryModShortcut(event, platform.os, scope)) return "shortcut-handled";
+    if (dispatchPrimaryModShortcut(event, currentPlatformOs(), scope)) return "shortcut-handled";
   }
   const target = resolveActiveShortcutTarget();
   if (!target) return "ignored";
   return dispatchWindowKey(event, {
-    platformOs: platform.os,
+    platformOs: currentPlatformOs(),
     overlayOpen: target.isOverlayOpen(),
     hasTextSelection: target.hasTextSelection(),
     clearTextSelection: target.clearTextSelection,
