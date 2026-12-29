@@ -65,7 +65,7 @@ import {
   toolSnapshotPath,
   writeToolSnapshot,
 } from './prompts.js';
-import { summarizeWithOwnModel } from './scratch-session.js';
+import { runManagedTitleRefine } from './title-oneshot.js';
 import type {
   CoordinatorSessionInput,
   CoordinatorTurnInput,
@@ -134,10 +134,10 @@ export function mountMcpServers(
     ...(state.deps.onMcpToolCall !== undefined ? { onMcpToolCall: state.deps.onMcpToolCall } : {}),
     ...(threadIdForTitle !== null
       ? {
-          refineTaskTitle: async (requestText: string) => {
+          refineTaskTitle: async (requestText, options) => {
             const managed = state.threads.get(threadIdForTitle);
             if (managed === undefined || state.disposingAll) return null;
-            return summarizeWithOwnModel(state, managed)(requestText);
+            return runManagedTitleRefine(state, managed, requestText, options);
           },
         }
       : {}),

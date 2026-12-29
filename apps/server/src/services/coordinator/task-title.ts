@@ -20,6 +20,8 @@ const MAX_ASCII_TASK_TITLE_CHARS = 48;
 const TITLE_REFINE_TIMEOUT_MS = 15_000;
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/u;
+const WORD_CHAR_RE = /[\p{Script=Latin}\p{Nd}]/u;
+const WORD_CONTINUATION_RE = /[\p{Script=Latin}\p{Nd}._/-]/u;
 const TRUNCATED_SUFFIX_RE = /(?:…|\.{3})\s*$/;
 const MARKDOWN_LIST_PREFIX_RE = /^(?:#{1,6}\s+|[-*+]\s+|\d+[.)、]\s+)/;
 const QUOTE_WRAP_RE = /^[\s"'`「」『』《》“”‘’]+|[\s"'`「」『』《》“”‘’]+$/g;
@@ -81,10 +83,10 @@ function clipToConciseBudget(text: string): string {
   if (chars.length <= limit) return cleaned.replace(TRAILING_PUNCT_RE, '').trim();
 
   let cut = limit;
-  // Avoid cutting an ASCII word in half (e.g. "Sonnet" -> "Sonn")
-  if (/[a-zA-Z0-9]/.test(chars[cut - 1] ?? '') && /[a-zA-Z0-9]/.test(chars[cut] ?? '')) {
+  // Avoid cutting a Latin/numeric word in half (e.g. "Sonnet" -> "Sonn")
+  if (WORD_CHAR_RE.test(chars[cut - 1] ?? '') && WORD_CHAR_RE.test(chars[cut] ?? '')) {
     let wordStart = cut - 1;
-    while (wordStart > 0 && /[a-zA-Z0-9._/-]/.test(chars[wordStart - 1] ?? '')) {
+    while (wordStart > 0 && WORD_CONTINUATION_RE.test(chars[wordStart - 1] ?? '')) {
       wordStart -= 1;
     }
     if (wordStart >= Math.floor(limit * 0.4)) {
@@ -293,13 +295,17 @@ export function scheduleAsyncTaskTitleRefine(
   if (refine === undefined) return;
   const requestText = buildTaskTitleRefineInput(args.sourceText);
   void (async () => {
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let raw: string | null = null;
     try {
       raw = await Promise.race([
-        refine(requestText),
+        refine(requestText, { timeoutMs: TITLE_REFINE_TIMEOUT_MS, signal: controller.signal }),
         new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), TITLE_REFINE_TIMEOUT_MS);
+          timer = setTimeout(() => {
+            controller.abort();
+            resolve(null);
+          }, TITLE_REFINE_TIMEOUT_MS);
           timer.unref?.();
         }),
       ]);
@@ -311,6 +317,7 @@ export function scheduleAsyncTaskTitleRefine(
       return;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      controller.abort();
     }
 
     const refined = normalizeRefinedTaskTitle(raw, args.initialTitle);
