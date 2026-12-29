@@ -17,7 +17,9 @@ import {
   type MemoryScope,
   memoryDocKey,
 } from './memory-file-layout.js';
+import { discoverMultiHopMatches } from './memory-multihop.js';
 import { isFullySupersededMemoryDoc, isNonAuthoritativeMemoryDoc } from './memory-stale-rules.js';
+import { expandCrossLingualQuery } from './memory-xling.js';
 
 const DIGIT_TOKEN_RE = /\d/;
 const LONG_ASCII_TOKEN_RE = /^[a-z0-9_-]{5,}$/;
@@ -26,6 +28,7 @@ const COVERAGE_BOOST_WEIGHT = 1.1;
 const TITLE_COVERAGE_BOOST_WEIGHT = 0.35;
 const SUPERSEDED_DOC_PENALTY = 2.5;
 const NON_AUTHORITATIVE_DOC_PENALTY = 1.4;
+const BRIDGE_BOOST_WEIGHT = 1.6;
 const PROJECT_BOOST_SCORE = 1.25;
 // Keep strictly below PROJECT_BOOST_SCORE (1.25) so scoped project docs always outrank team docs.
 const MAX_RECENCY_BOOST_SCORE = 1.0;
@@ -354,6 +357,33 @@ export function memoryFtsMatchQuery(query: string): string {
   return buildBigramMatchQuery(query);
 }
 
+function buildExpandedMatchQuery(baseMatch: string, extraTerms: readonly string[]): string {
+  if (extraTerms.length === 0) return baseMatch;
+  const parts = baseMatch === '' ? [] : [baseMatch];
+  const seen = new Set<string>();
+  for (const term of extraTerms) {
+    if (term === '' || seen.has(term)) continue;
+    seen.add(term);
+    parts.push(`"${term.replaceAll('"', '""')}"`);
+    if (parts.length >= 64) break;
+  }
+  return parts.join(' OR ');
+}
+
+function hasTokenOrEquiv(
+  tokenSet: ReadonlySet<string>,
+  tok: string,
+  stem: string,
+  equivalents: ReadonlySet<string> | undefined,
+): boolean {
+  if (tokenSet.has(tok) || tokenSet.has(stem)) return true;
+  if (equivalents === undefined) return false;
+  for (const eq of equivalents) {
+    if (tokenSet.has(eq)) return true;
+  }
+  return false;
+}
+
 export function searchMemoryFts(
   db: Db,
   input: {
@@ -366,7 +396,9 @@ export function searchMemoryFts(
   },
 ): { hits: MemoryFtsHit[]; total: number } {
   ensureMemoryFts(db);
-  const match = memoryFtsMatchQuery(input.query);
+  const baseMatch = memoryFtsMatchQuery(input.query);
+  const xling = expandCrossLingualQuery(input.query);
+  const match = buildExpandedMatchQuery(baseMatch, xling.ftsTerms);
   if (match === '') return { hits: [], total: 0 };
   const sqlite = sqliteOf(db);
   const scopeParams: unknown[] = [];
@@ -378,24 +410,20 @@ export function searchMemoryFts(
     scopeParams.push(input.projectId);
   }
   if (input.includeJournal !== true) scopeSql += " AND f.relPath NOT LIKE 'journal/%'";
-  const params: unknown[] = [match, input.teamId, ...scopeParams];
   const rows = sqlite
     .prepare(
       `SELECT f.docKey, f.teamId, f.projectId, f.scope, f.relPath, f.title, f.content,
               m.updatedAt, m.sha256, m.size, bm25(memory_fts, 0, 0, 0, 0, 0, 10, 1, 5) AS rank
-       FROM memory_fts f
-       JOIN memory_fts_meta m ON m.docKey = f.docKey
-       WHERE memory_fts MATCH ?
-         AND f.teamId = ?
-         ${scopeSql}`,
+       FROM memory_fts f JOIN memory_fts_meta m ON m.docKey = f.docKey
+       WHERE memory_fts MATCH ? AND f.teamId = ? ${scopeSql}`,
     )
-    .all(...params) as Array<Omit<MemoryFtsHit, 'score' | 'superseded'>>;
+    .all(match, input.teamId, ...scopeParams) as Array<Omit<MemoryFtsHit, 'score' | 'superseded'>>;
   const byDocKey = new Map(rows.map((row) => [row.docKey, row]));
-  const dualHits = searchCjkDualFts(sqlite, input.query, 'memory_fts', input.teamId);
+  const dualQuery =
+    xling.ftsTerms.length > 0 ? `${input.query} ${xling.ftsTerms.join(' ')}` : input.query;
+  const dualHits = searchCjkDualFts(sqlite, dualQuery, 'memory_fts', input.teamId);
   const dualRankByKey = new Map(dualHits.map((hit) => [hit.docKey, hit.rank]));
-  const missingDualKeys = dualHits
-    .map((hit) => hit.docKey)
-    .filter((docKey) => !byDocKey.has(docKey));
+  const missingDualKeys = dualHits.map((h) => h.docKey).filter((k) => !byDocKey.has(k));
   for (let start = 0; start < missingDualKeys.length; start += 200) {
     const chunk = missingDualKeys.slice(start, start + 200);
     const placeholders = chunk.map(() => '?').join(', ');
@@ -403,20 +431,14 @@ export function searchMemoryFts(
       .prepare(
         `SELECT f.docKey, f.teamId, f.projectId, f.scope, f.relPath, f.title, f.content,
                 m.updatedAt, m.sha256, m.size, 0 AS rank
-         FROM memory_fts f
-         JOIN memory_fts_meta m ON m.docKey = f.docKey
-         WHERE f.teamId = ?
-           AND f.docKey IN (${placeholders})
-           ${scopeSql}`,
+         FROM memory_fts f JOIN memory_fts_meta m ON m.docKey = f.docKey
+         WHERE f.teamId = ? AND f.docKey IN (${placeholders}) ${scopeSql}`,
       )
       .all(input.teamId, ...chunk, ...scopeParams) as Array<
       Omit<MemoryFtsHit, 'score' | 'superseded'>
     >;
     for (const extra of extraRows) {
-      byDocKey.set(extra.docKey, {
-        ...extra,
-        rank: dualRankByKey.get(extra.docKey) ?? extra.rank,
-      });
+      byDocKey.set(extra.docKey, { ...extra, rank: dualRankByKey.get(extra.docKey) ?? extra.rank });
     }
   }
   const candidates = [...byDocKey.values()];
@@ -426,60 +448,122 @@ export function searchMemoryFts(
     tok,
     stem: stemEnglishWord(tok),
     w: queryTokenWeight(tok, entityTokens),
+    equivs: xling.equivalentsByToken.get(tok),
   }));
   const totalQueryWeight = queryTokenWeights.reduce((sum, entry) => sum + entry.w, 0);
   const maxUpdatedAt = candidates.reduce((max, row) => Math.max(max, row.updatedAt), 0);
   const maxAbsRank = candidates.reduce((max, row) => Math.max(max, Math.abs(row.rank)), 1);
-  const scored = candidates
-    .map((row) => {
-      const projectBoost =
-        typeof input.projectId === 'string' && row.projectId === input.projectId
-          ? PROJECT_BOOST_SCORE
-          : 0;
-      const docTokens = new Set(tokenizeSearchIndexTerms(`${row.title}\n${row.content}`));
-      const titleTokens = new Set(tokenizeSearchIndexTerms(row.title));
-      let matchedWeight = 0;
-      let matchedTitleWeight = 0;
-      for (const { tok, stem, w } of queryTokenWeights) {
-        if (docTokens.has(tok) || docTokens.has(stem)) matchedWeight += w;
-        if (titleTokens.has(tok) || titleTokens.has(stem)) matchedTitleWeight += w;
-      }
-      const coverage = totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
-      const titleCoverage = totalQueryWeight > 0 ? matchedTitleWeight / totalQueryWeight : 0;
-      const normRank = (row.rank / maxAbsRank) * LEXICAL_SCALE;
-      const coverageBoost = coverage * COVERAGE_BOOST_WEIGHT;
-      const titleBoost = titleCoverage * TITLE_COVERAGE_BOOST_WEIGHT;
-      const superseded = isFullySupersededMemoryDoc(row.content);
-      const supersededPenalty = superseded ? SUPERSEDED_DOC_PENALTY : 0;
-      const nonAuth = !superseded && isNonAuthoritativeMemoryDoc(row.content, input.query);
-      const nonAuthPenalty = nonAuth ? NON_AUTHORITATIVE_DOC_PENALTY : 0;
-      const ageDays = Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
-      const recencyBoost =
-        (coverage > 0 ? MAX_RECENCY_BOOST_SCORE : 0.45) * Math.exp(-ageDays / 30);
-      return {
-        row: {
-          ...row,
-          superseded,
-          score:
-            normRank -
-            projectBoost -
-            coverageBoost -
-            titleBoost -
-            recencyBoost +
-            supersededPenalty +
-            nonAuthPenalty,
-        },
-        coverage,
+
+  const scoreCandidate = (row: Omit<MemoryFtsHit, 'score' | 'superseded'>) => {
+    const projectBoost =
+      typeof input.projectId === 'string' && row.projectId === input.projectId
+        ? PROJECT_BOOST_SCORE
+        : 0;
+    const docTokens = new Set(tokenizeSearchIndexTerms(`${row.title}\n${row.content}`));
+    const titleTokens = new Set(tokenizeSearchIndexTerms(row.title));
+    let matchedWeight = 0;
+    let matchedTitleWeight = 0;
+    for (const { tok, stem, w, equivs } of queryTokenWeights) {
+      if (hasTokenOrEquiv(docTokens, tok, stem, equivs)) matchedWeight += w;
+      if (hasTokenOrEquiv(titleTokens, tok, stem, equivs)) matchedTitleWeight += w;
+    }
+    const coverage = totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
+    const titleCoverage = totalQueryWeight > 0 ? matchedTitleWeight / totalQueryWeight : 0;
+    const normRank = (row.rank / maxAbsRank) * LEXICAL_SCALE;
+    const coverageBoost = coverage * COVERAGE_BOOST_WEIGHT;
+    const titleBoost = titleCoverage * TITLE_COVERAGE_BOOST_WEIGHT;
+    const superseded = isFullySupersededMemoryDoc(row.content);
+    const supersededPenalty = superseded ? SUPERSEDED_DOC_PENALTY : 0;
+    const nonAuth = !superseded && isNonAuthoritativeMemoryDoc(row.content, input.query);
+    const nonAuthPenalty = nonAuth ? NON_AUTHORITATIVE_DOC_PENALTY : 0;
+    const ageDays = Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
+    const recencyBoost = (coverage > 0 ? MAX_RECENCY_BOOST_SCORE : 0.45) * Math.exp(-ageDays / 30);
+    return {
+      row: {
+        ...row,
         superseded,
-        nonAuth,
-      };
-    })
-    .sort(
-      (a, b) =>
-        a.row.score - b.row.score ||
-        b.row.updatedAt - a.row.updatedAt ||
-        a.row.relPath.localeCompare(b.row.relPath),
-    );
+        score:
+          normRank -
+          projectBoost -
+          coverageBoost -
+          titleBoost -
+          recencyBoost +
+          supersededPenalty +
+          nonAuthPenalty,
+      },
+      coverage,
+      superseded,
+      nonAuth,
+      bridgeLinked: false,
+    };
+  };
+
+  const sortScored = (a: ReturnType<typeof scoreCandidate>, b: ReturnType<typeof scoreCandidate>) =>
+    a.row.score - b.row.score ||
+    b.row.updatedAt - a.row.updatedAt ||
+    a.row.relPath.localeCompare(b.row.relPath);
+
+  const scored = candidates.map(scoreCandidate).sort(sortScored);
+  const initialSeeds = scored
+    .filter((entry) => !entry.superseded && !entry.nonAuth && entry.coverage > 0)
+    .slice(0, 2)
+    .map((entry) => ({
+      docKey: entry.row.docKey,
+      title: entry.row.title,
+      content: entry.row.content,
+      score: entry.row.score,
+    }));
+
+  if (initialSeeds.length > 0) {
+    const excludedTokens = new Set<string>();
+    for (const tok of queryTokens) {
+      excludedTokens.add(tok);
+      excludedTokens.add(stemEnglishWord(tok));
+    }
+    for (const term of xling.ftsTerms) {
+      excludedTokens.add(term);
+      excludedTokens.add(stemEnglishWord(term));
+    }
+    const bridgeMatches = discoverMultiHopMatches({
+      sqlite,
+      teamId: input.teamId,
+      scopeSql,
+      scopeParams,
+      initialSeeds,
+      excludedTokens,
+      isAuthoritative: (content) =>
+        !isFullySupersededMemoryDoc(content) && !isNonAuthoritativeMemoryDoc(content, input.query),
+    });
+    if (bridgeMatches.size > 0) {
+      const scoredByKey = new Map(scored.map((entry) => [entry.row.docKey, entry]));
+      for (const [docKey, bm] of bridgeMatches) {
+        const strength = Math.min(1, bm.bridgeWeight / 4.5);
+        const bridgeBoost = strength * BRIDGE_BOOST_WEIGHT * (bm.hop === 1 ? 1.0 : 0.85);
+        const minBridgeScore = bm.seedScore + 0.05 * bm.hop;
+        const anchoredScore =
+          bm.seedScore + 0.08 * bm.hop + (1 - Math.min(1, bm.bridgeWeight / 6)) * 0.2;
+        const existing = scoredByKey.get(docKey);
+        if (existing !== undefined) {
+          if (!existing.superseded && !existing.nonAuth) {
+            const boosted = Math.min(existing.row.score - bridgeBoost, anchoredScore);
+            existing.row.score = Math.min(existing.row.score, Math.max(minBridgeScore, boosted));
+            existing.bridgeLinked = true;
+          }
+        } else {
+          const entry = scoreCandidate(bm.row);
+          if (!entry.superseded && !entry.nonAuth) {
+            const boosted = Math.min(entry.row.score - bridgeBoost, anchoredScore);
+            entry.row.score = Math.max(minBridgeScore, boosted);
+            entry.bridgeLinked = true;
+            scored.push(entry);
+            scoredByKey.set(docKey, entry);
+          }
+        }
+      }
+      scored.sort(sortScored);
+    }
+  }
+
   const first = scored[0];
   const shouldPruneTail =
     scored.length > 1 &&
@@ -491,6 +575,7 @@ export function searchMemoryFts(
   const pruned = shouldPruneTail
     ? scored.filter(
         (entry) =>
+          entry.bridgeLinked ||
           entry.coverage >= first.coverage * 0.5 ||
           (entry.superseded && entry.coverage >= 0.5) ||
           entry.row.score <= first.row.score * 0.55,
