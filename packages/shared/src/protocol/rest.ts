@@ -163,11 +163,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: "MCP entries found in runners' host harness configs, not yet added",
   },
   {
-    method: 'POST',
-    path: '/api/teams/{id}/mcp-connectors/local/import',
-    note: 'add one found entry to the team MCP list',
-  },
-  {
     method: 'GET',
     path: '/api/teams/{id}/mcp-connectors/directory',
     note: 'curated remote MCP directory and Composio key status',

@@ -42,8 +42,6 @@
     "POST /api/teams/:id/github/connection/device/:attempt",
     "POST /api/teams/:id/github/oauth/authorize",
     "POST /api/teams/:id/machines/:mid/accounts/:vendor/:accountId/quota/refresh",
-    "POST /api/teams/:id/mcp-connectors/local/import",
-    "POST /api/teams/:id/mcp-servers/parse-paste",
     "POST /api/teams/:id/memories/autodream/undo",
     "POST /api/teams/:id/memory-edits/:eid/stop",
     "POST /api/teams/:id/notifications/:entityId/read",
