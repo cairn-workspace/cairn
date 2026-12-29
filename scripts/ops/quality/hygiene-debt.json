@@ -4,7 +4,7 @@
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
-    "apps/server/src/runtime-otel.ts": ["emitCompactionSpan", "flushRuntimeOtel"],
+    "apps/server/src/runtime-otel.ts": ["flushRuntimeOtel"],
     "apps/server/src/services/conversations/agent-attachments.ts": [
       "attachCoordinatorFile",
       "attachWorkerFile"
@@ -48,7 +48,6 @@
       "memoriesInScope",
       "saveMemoryEntry"
     ],
-    "apps/server/src/services/memory/subdir-agents-lazyload.ts": ["withSubdirAgentsLazyLoad"],
     "apps/server/src/services/notifications/push.ts": ["pushToUserSafely"],
     "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
     "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [
