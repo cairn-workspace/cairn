@@ -31,10 +31,10 @@ const CRASH_BEFORE_CONFIRM = `${RECORD_RUN}\nprocess.exit(3);\n`;
 const HANG_BEFORE_CONFIRM = `${RECORD_RUN}\nsetInterval(() => {}, 1000);\n`;
 
 async function setup() {
-  const su = await import('../src/self-update.js');
-  const suState = await import('../src/self-update/state.js');
-  const shim = await import('../src/self-update-shim.js');
-  const boot = await import('../src/self-update-bootstrap.js');
+  const su = await import('../src/updater/index.js');
+  const suState = await import('../src/updater/state.js');
+  const shim = await import('../src/updater/shim.js');
+  const boot = await import('../src/updater/bootstrap.js');
   const home = makeTestTempDir('cairn-su-handoff-');
   tempDirs.push(home);
   const { versionsDir } = su.selfUpdatePaths(home);
@@ -448,7 +448,7 @@ describe('a draining child is never orphaned by its supervisor', () => {
 
 describe('the real cli answers the protocol probe', () => {
   test('--bootstrap-protocol prints the protocol this build speaks and nothing else', async () => {
-    const { BOOTSTRAP_PROTOCOL } = await import('../src/self-update-shim.js');
+    const { BOOTSTRAP_PROTOCOL } = await import('../src/updater/shim.js');
     const out = execFileSync(
       process.execPath,
       ['--import', 'tsx', join(import.meta.dirname, '../src/cli.ts'), '--bootstrap-protocol'],
@@ -460,7 +460,7 @@ describe('the real cli answers the protocol probe', () => {
 
 describe('launcher/slot contract (frozen once installed bases carry it)', () => {
   test('names, exit codes and file layout the installed shim and a slot supervisor agree on', async () => {
-    const shim = await import('../src/self-update-shim.js');
+    const shim = await import('../src/updater/shim.js');
     expect(shim.BOOTSTRAP_PROTOCOL).toBe(1);
     expect(shim.BOOTSTRAP_HANDOFF_EXIT_CODE).toBe(76);
     expect(shim.BOOTSTRAP_INTERNAL_ERROR_EXIT_CODE).toBe(77);
@@ -472,7 +472,7 @@ describe('launcher/slot contract (frozen once installed bases carry it)', () => 
       baseEntry: 'CAIRN_BOOTSTRAP_BASE_ENTRY',
       baseVersion: 'CAIRN_BOOTSTRAP_BASE_VERSION',
     });
-    const su = await import('../src/self-update.js');
+    const su = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-contract-');
     tempDirs.push(home);
     expect(su.selfUpdatePaths(home).root).toBe(join(home, 'self-update'));

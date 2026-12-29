@@ -38,8 +38,8 @@ import {
   runOarWorkerSession,
 } from '../src/runtime/oar/worker-adapter.js';
 import type { WorkerPersistedState } from '../src/runtime/oar/worker-lifecycle.js';
-import { readSelfUpdateState } from '../src/self-update.js';
 import { statePaths } from '../src/state.js';
+import { readSelfUpdateState } from '../src/updater/index.js';
 import { testTempDir } from './test-temp-dir.js';
 
 /** A minimal conforming OAR runtime session that completes immediately on prompt. */

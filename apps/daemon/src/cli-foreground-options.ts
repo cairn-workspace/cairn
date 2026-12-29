@@ -50,12 +50,12 @@ import {
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
 import { createProviderCatalogCache } from './runtime/oar/provider-catalog-cache.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import type { StatePaths } from './state.js';
 import {
   createRunnerSelfUpdater,
   type RunnerSelfUpdater,
   readRunnerReleaseVersion,
-} from './self-update.js';
-import type { StatePaths } from './state.js';
+} from './updater/index.js';
 import { OUTSIDE_USAGE_COMMAND, scanOutsideUsageInProcess } from './usage/outside-usage-process.js';
 
 export interface ForegroundRunnerOptionsInput {

@@ -19,7 +19,7 @@ import {
   selfUpdatePaths,
   syncBaseBinaryOverride,
   updateSelfUpdateState,
-} from './self-update.js';
+} from './index.js';
 import {
   BOOTSTRAP_ENV,
   BOOTSTRAP_HANDOFF_EXIT_CODE,
@@ -27,7 +27,7 @@ import {
   chooseBootstrap,
   WATCH_INTERVAL_MS,
   WATCH_STALL_MS,
-} from './self-update-shim.js';
+} from './shim.js';
 
 const SPAWN_RETRY_BASE_MS = 1_000;
 const SPAWN_RETRY_MAX_MS = 30_000;

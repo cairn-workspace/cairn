@@ -3,16 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runnerUnitName, type ServiceHost } from '../src/runner-service.js';
+import { statePaths, writeDaemonJson } from '../src/state.js';
+import { startRunner, stopRunner } from '../src/supervisor.js';
 import {
   CAIRN_RUNNER_PID_ENV,
   collectAncestorPids,
   detectSelfUpgradeEscape,
   readDeferredSwapRequest,
   writeDeferredSwapRequest,
-} from '../src/self-update/escape-guard.js';
-import { createRunnerSelfUpdater, SELF_UPDATE_EXIT_CODE } from '../src/self-update.js';
-import { statePaths, writeDaemonJson } from '../src/state.js';
-import { startRunner, stopRunner } from '../src/supervisor.js';
+} from '../src/updater/escape-guard.js';
+import { createRunnerSelfUpdater, SELF_UPDATE_EXIT_CODE } from '../src/updater/index.js';
 
 const tempDirs: string[] = [];
 

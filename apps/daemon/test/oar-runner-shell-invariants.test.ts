@@ -50,8 +50,8 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['enrollThroughBrowser', 'machineNameSuffix'],
   },
   {
-    rel: 'self-update.ts',
-    load: () => import('../src/self-update.js'),
+    rel: 'updater/index.ts',
+    load: () => import('../src/updater/index.js'),
     symbols: ['createRunnerSelfUpdater', 'SELF_UPDATE_EXIT_CODE'],
   },
   {
