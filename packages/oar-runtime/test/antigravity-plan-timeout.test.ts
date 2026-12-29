@@ -76,14 +76,14 @@ describe('probeAntigravityLocalPlan timeout budget', () => {
   }, 15_000);
 
   it('never emits unhandled EPIPE when the child closes stdin or exits before reading initialize', async () => {
-    for (const mode of ['exit-immediate', 'close-stdin-then-exit']) {
+    for (const mode of ['close-stdin-hold-open', 'close-stdin-after-tick']) {
       const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-epipe-'));
       tempDirs.push(dir);
       const scriptPath = join(dir, `${mode}.mjs`);
       const body =
-        mode === 'exit-immediate'
-          ? `#!${process.execPath}\nprocess.exit(0);\n`
-          : `#!${process.execPath}\nprocess.stdin.destroy();\nsetTimeout(() => process.exit(0), 3);\n`;
+        mode === 'close-stdin-hold-open'
+          ? `#!${process.execPath}\nprocess.stdin.destroy();\nsetTimeout(() => process.exit(0), 400);\n`
+          : `#!${process.execPath}\nprocess.stdin.destroy();\nsetTimeout(() => process.exit(0), 15);\n`;
       writeFileSync(scriptPath, body, { mode: 0o755 });
       chmodSync(scriptPath, 0o755);
 
