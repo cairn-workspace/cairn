@@ -60,6 +60,13 @@ function ClientErrorReportEntry() {
           <Text class="text-[10px] text-foreground">{"step"}</Text>
         </Button>
         <Button
+          testID="ctl-er-disable"
+          class="h-[20px] px-2 rounded bg-foreground/[0.1]"
+          onPress={() => setClientErrorAutoReportEnabled(false)}
+        >
+          <Text class="text-[10px] text-foreground">{"off"}</Text>
+        </Button>
+        <Button
           testID="ctl-er-enable"
           class="h-[20px] px-2 rounded bg-foreground/[0.1]"
           onPress={() => setClientErrorAutoReportEnabled(true)}

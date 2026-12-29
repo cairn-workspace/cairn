@@ -14,9 +14,9 @@ async function setSwitchState(
 ) {
   if (currentlyChecked === checked) return;
   try {
-    await app.nativeEvent(testID, "change", { checked });
-  } catch {
     await app.press(testID);
+  } catch {
+    await app.nativeEvent(testID, "change", { checked });
   }
 }
 
@@ -97,8 +97,8 @@ test("error report status slot and surrounding settings rows have zero layout sh
   assertZeroLayoutShift(idleSnap, sendingSnap, 1);
   expect(app.shows(t("settings.errorReport.sending"))).toBe(true);
 
-  // Retry press while busy/pending is disabled and must not advance state.
-  await app.press("error-auto-report-retry");
+  // Retry button is disabled while pending (prevents double taps).
+  expect(app.enabled("error-auto-report-retry")).toBe(false);
   expect(app.shows(t("settings.errorReport.sending"))).toBe(true);
 
   await app.press("ctl-er-step");
@@ -108,6 +108,7 @@ test("error report status slot and surrounding settings rows have zero layout sh
     actionButtonTestIds: ["error-auto-report-retry"],
   });
   assertZeroLayoutShift(sendingSnap, failedSnap, 1);
+  expect(app.enabled("error-auto-report-retry")).toBe(true);
   expect(app.shows(t("settings.errorReport.rejected"))).toBe(true);
 
   await app.press("ctl-er-step");
