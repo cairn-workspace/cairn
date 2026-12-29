@@ -74,12 +74,19 @@ stateDiagram-v2
 
 | Domain | Server Modules | Invariant |
 |---|---|---|
-| Coordinator turns & MCP | `apps/server/src/services/coordinator/coordinator-turns.ts`, `oar-coordinator-mcp.ts`, `oar-coordinator-mcp-dispatch.ts` | Coordinator executes control-plane tools through typed MCP schemas and never bypasses confirmation cards |
+| Coordinator turns & MCP | `apps/server/src/services/coordinator/coordinator-turns.ts`, `oar-coordinator-mcp.ts`, `oar-coordinator-mcp-dispatch.ts`, `turn-outcome.ts`, `communication-tools.ts` | Coordinator executes control-plane tools through typed MCP schemas and never bypasses confirmation cards; closing replies and silence persist to `coordinator_turn_outcome` |
 | Worker dispatch & sync | `apps/server/src/services/oar/oar-worker-dispatch.ts`, `oar-worker-todo-sync.ts`, `worker-todo-sync-lifecycle.ts` | One active worker session per task (`latestBuildId`); each tick runs `retireSupersededWorkerSessions` (`superseded-session.ts`) |
 | Wake coalescing | `apps/server/src/services/oar/oar-worker-wake-coalesce.ts`, `apps/server/src/services/coordinator/wakes.ts` | Bursts of worker updates coalesce into one Coordinator wake instead of thrashing turns |
 | Questions & hand-back | `apps/server/src/services/coordinator/coordinator-questions.ts`, `apps/server/src/services/oar/worker-hand-back.ts` | Worker escalations surface as structured cards; `ask_user` decisions route back through `answerChiefQuestion` |
 | Retry & parking | `apps/server/src/services/tasks/retry-policy.ts`, `retry-parking.ts`, `stranded-todo-repair.ts` | Follow-ups failing before real work reopen up to `RETRY_STREAK_LIMIT` (deterministic failures once), then wake Coordinator |
 | Helper subagents | `apps/server/src/services/oar/hierarchical-workers.ts`, `apps/daemon/src/runtime/oar/helper-crew/mcp-mount.ts` | Depth-1 only; carry parent `runEpoch`; capped by `DEFAULT_MAX_RUNNING_HELPERS` with FIFO queueing; mount role-scoped MCP (`cairn-helper` for `worktree`, `cairn-helper-ro` for `shared` with read-only ACL on both `tools/list` and `tools/call`) reusing the parent Worker stdio pool while excluding `helperTools` and owner-card tools |
+
+### Owner Reply and Silence Outcomes
+
+- **One closing channel per OAR turn**: OAR Coordinator mounts `reply_to_owner({ text, evidence? })` and `no_action_needed({ reason, evidence? })` as L1 built-ins and does not mount `notify_owner`. Each `coordinator_turn_outcome` row is keyed by `turnId` and read directly from SQLite (`readTurnOutcomeKind` in `turn-outcome.ts`); non-OAR IM keeps its legacy `isStrictNoop` handling of `<noop/>` text and never reads `coordinator_turn_outcome`.
+- **Mutex and idempotency**: A turn records at most one closing outcome. An identical retry returns without writing a second row; a conflicting second closing call fails with HTTP 409, which the host bridge surfaces as `isError: true` so the turn continues.
+- **Delivery and silent promotion**: Turn settlement in `services/coordinator/index.ts` delivers `reply` outcomes through the normal assistant message and automation relay path and suppresses text delivery on non-user `no_action` turns. `promoteSilentResultReply` skips turns whose `coordinator_turn_outcome.kind` is `no_action` so leftover prose is never promoted into a system notice bubble.
+- **Evidence guidance, not a merge gate**: `evidence` is optional; outcomes without evidence record `verificationState = 'reported'` with guidance to attach proof. Merge authority stays with CI checks and the owner merge card.
 
 ## Role-Scoped MCP Access & Two-Tier Tool Loading
 

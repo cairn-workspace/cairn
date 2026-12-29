@@ -1,0 +1,30 @@
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+
+export const COORDINATOR_TURN_OUTCOME_KINDS = ['reply', 'no_action', 'ask', 'none'] as const;
+export type CoordinatorTurnOutcomeKind = (typeof COORDINATOR_TURN_OUTCOME_KINDS)[number];
+
+export const NO_ACTION_REASONS = [
+  'nothing_new',
+  'already_reported',
+  'internal_only',
+  'ignored_untrusted',
+] as const;
+export type NoActionReason = (typeof NO_ACTION_REASONS)[number];
+
+export const TURN_VERIFICATION_STATES = ['reported', 'evidence_attached'] as const;
+export type TurnVerificationState = (typeof TURN_VERIFICATION_STATES)[number];
+
+export const coordinatorTurnOutcome = sqliteTable(
+  'coordinator_turn_outcome',
+  {
+    turnId: text('turnId').primaryKey(),
+    threadId: text('threadId').notNull(),
+    kind: text('kind').$type<CoordinatorTurnOutcomeKind>().notNull(),
+    text: text('text'),
+    reason: text('reason').$type<NoActionReason>(),
+    evidence: text('evidence', { mode: 'json' }).$type<string[]>(),
+    verificationState: text('verificationState').$type<TurnVerificationState>(),
+    createdAt: integer('createdAt').notNull(),
+  },
+  (t) => [index('coordinator_turn_outcome_thread_idx').on(t.threadId, t.createdAt)],
+);

@@ -39,6 +39,10 @@ import {
   extractText,
   scheduleChiefThreadTurn,
 } from '../../../apps/server/src/services/coordinator/service.js';
+import {
+  listTurnOutcomes,
+  reduceTurnOutcome,
+} from '../../../apps/server/src/services/coordinator/turn-outcome.js';
 import type { OarStreamStore } from '../../../apps/server/src/services/oar/oar-stream-store.js';
 import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../../../apps/server/src/services/oar/oar-worker-todo-sync.js';
@@ -1639,9 +1643,15 @@ export async function runBehaviorCase(
     const failedToolCalls = toolCalls
       .filter((call) => call.isError === true)
       .map((call) => call.name);
-    const spoken = replyTexts.filter(
-      (text) => !isStrictNoop(text, { isDirectUserTurn: testCase.trigger === 'user' }),
-    );
+    const reducedOutcome = reduceTurnOutcome(listTurnOutcomes(s.db, threadId));
+    const spoken =
+      reducedOutcome.mode === 'silent'
+        ? []
+        : reducedOutcome.mode === 'reply'
+          ? [...reducedOutcome.texts]
+          : replyTexts.filter(
+              (text) => !isStrictNoop(text, { isDirectUserTurn: testCase.trigger === 'user' }),
+            );
     const notifications = testCase.trigger === 'user' ? [] : spoken;
     const plainQuestions = spoken.filter((text) => /[?？]/.test(text));
     const quickReplies = liveQuickReplies(msgs, { running: false });

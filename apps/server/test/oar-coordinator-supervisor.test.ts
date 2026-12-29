@@ -30,12 +30,11 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createOarStreamRoutes } from '../src/routes/oar-streams.js';
+import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
 import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
-import { recordTurnOwnerNotification } from '../src/services/coordinator/notify-owner.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
@@ -51,10 +50,12 @@ import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordi
 import {
   enqueueChiefStep,
   extractText,
+  promoteSilentResultReply,
   scheduleChiefThreadTurn,
   sendChiefMessage,
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
+import { readTurnOutcomeKind } from '../src/services/coordinator/turn-outcome.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
@@ -2104,7 +2105,8 @@ describe('OAR Coordinator Supervisor', () => {
     ).toEqual([]);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('[automation_wake]');
-    expect(prompts[0]).toContain('reply with exact `<noop/>`');
+    expect(prompts[0]).toContain('no_action_needed');
+    expect(prompts[0]).not.toContain('<noop/>');
     expect(prompts[0]).toContain('declarative sentences');
     expect(
       s.db
@@ -2149,7 +2151,7 @@ describe('OAR Coordinator Supervisor', () => {
     ).toBeDefined();
   });
 
-  test('automation_wake stays silent on plain prose without notify_owner and delivers only explicit notify_owner calls (#7495 PR 3)', async () => {
+  test('automation_wake stays silent on plain prose without reply_to_owner and delivers explicit reply_to_owner outcomes (#7972)', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => {
       s.dispose();
@@ -2159,24 +2161,27 @@ describe('OAR Coordinator Supervisor', () => {
 
     let turnIndex = 0;
     let notifyRunThreadId = '';
+    let alertTurnIdForTool: string | null = null;
     const fake = createFakeOarRuntime({
       onPrompt: (_input, emit, { sessionId, seq }) => {
         turnIndex += 1;
-        if (turnIndex === 2) {
-          recordTurnOwnerNotification({
+        if (turnIndex === 2 && alertTurnIdForTool !== null) {
+          const replyTool = buildCoordinatorMcpTools({
             db: s.db,
             teamId: s.team.id,
+            user: s.user,
+            hub: s.hub,
+            convHub: s.convHub,
+            machineHub: s.machineHub,
+            secretBox: s.secretBox,
+            store: oarWorkerDispatchOf(s.ctx).store,
+            sessionId: 'wake-notify-reply-tool',
             threadId: notifyRunThreadId,
-            message: 'Runner mac-mini went offline.',
-            dedupeKey: 'runner-offline-mac-mini',
-          });
-          recordTurnOwnerNotification({
-            db: s.db,
-            teamId: s.team.id,
-            threadId: notifyRunThreadId,
-            message: 'Duplicate alert.',
-            dedupeKey: 'runner-offline-mac-mini',
-          });
+            turnId: () => alertTurnIdForTool,
+            dataDir: s.dataDir,
+            attachmentsDir: s.dataDir,
+          }).find((tool) => tool.name === 'reply_to_owner');
+          replyTool?.invoke({ text: 'Runner mac-mini went offline.' });
         }
         emit({
           kind: 'frame',
@@ -2189,10 +2194,7 @@ describe('OAR Coordinator Supervisor', () => {
             events: [
               {
                 kind: 'text_delta',
-                text:
-                  turnIndex === 1
-                    ? 'Checked all tasks, nothing new. <noop/>'
-                    : 'Internal reasoning.',
+                text: turnIndex === 1 ? 'Checked all tasks, nothing new.' : 'Internal reasoning.',
               },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
@@ -2266,6 +2268,9 @@ describe('OAR Coordinator Supervisor', () => {
       .where(eq(scheduleTable.id, alertSched.id))
       .run();
     await scheduler.tick(dueAt + 2);
+    alertTurnIdForTool =
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, alertSched.id)).get()
+        ?.lastRunStepId ?? null;
     coordinator.tick();
     await coordinator.idle();
 
@@ -2283,6 +2288,136 @@ describe('OAR Coordinator Supervisor', () => {
       .get();
     expect(extractText(relayed?.content)).toBe('Runner mac-mini went offline.');
     expect(latestAutomationRun(s.db, { sessionId: alertStepId })?.status).toBe('completed');
+  });
+
+  test('no_action_needed suppresses trailing prose and silent-result promotion on OAR wake turns (#7972)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => {
+      s.dispose();
+    });
+    const threadId = seedChiefThread(s, 'chief-wake-no-action-needed');
+    seedInServerCoordinatorProvider(s, 'wake-no-action-provider');
+
+    let runThreadId = '';
+    let targetTurnId: string | null = null;
+    const fake = createFakeOarRuntime({
+      onPrompt: (_input, emit, { sessionId, seq }) => {
+        if (targetTurnId !== null) {
+          const silentTool = buildCoordinatorMcpTools({
+            db: s.db,
+            teamId: s.team.id,
+            user: s.user,
+            hub: s.hub,
+            convHub: s.convHub,
+            machineHub: s.machineHub,
+            secretBox: s.secretBox,
+            store: oarWorkerDispatchOf(s.ctx).store,
+            sessionId: 'wake-no-action-tool',
+            threadId: runThreadId,
+            turnId: () => targetTurnId,
+            dataDir: s.dataDir,
+            attachmentsDir: s.dataDir,
+          }).find((tool) => tool.name === 'no_action_needed');
+          silentTool?.invoke({ reason: 'nothing_new' });
+        }
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'I am writing leftover prose that must stay silent.' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+
+    const sched = createSchedule(s.svc, {
+      teamId: s.team.id,
+      chiefThreadId: threadId,
+      kind: 'once',
+      at: Date.now() + 60_000,
+      tz: 'UTC',
+      prompt: 'Background check that finishes silent.',
+      createdBy: s.user.id,
+    });
+    runThreadId = chiefAutomationThreadId(sched.id);
+    const dueAt = Date.now() - 1;
+    s.db
+      .update(scheduleTable)
+      .set({ nextRunAt: dueAt })
+      .where(eq(scheduleTable.id, sched.id))
+      .run();
+    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    await scheduler.tick(dueAt + 1);
+    targetTurnId =
+      s.db.select().from(scheduleTable).where(eq(scheduleTable.id, sched.id)).get()
+        ?.lastRunStepId ?? null;
+
+    const coordinator = startInServerCoordinator(s, fake);
+    disposables.push(async () => {
+      await coordinator.close();
+    });
+    await coordinator.idle();
+
+    expect(targetTurnId).toBeTruthy();
+    if (!targetTurnId) return;
+    expect(readTurnOutcomeKind(s.db, targetTurnId)).toBe('no_action');
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-msg-${targetTurnId}`))
+        .get(),
+    ).toBeUndefined();
+    expect(latestAutomationRun(s.db, { sessionId: targetTurnId })?.status).toBe('no_update');
+
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: `control-assistant-${targetTurnId}`,
+        threadId: runThreadId,
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Control turn text eligible for silent promotion.' }],
+        createdAt: Date.now() - 1_000,
+      })
+      .run();
+    const controlStepId = `control-step-${targetTurnId}`;
+    promoteSilentResultReply(s.svc, {
+      id: controlStepId,
+      buildId: runThreadId,
+      prompt: '[wake:settle] control worker done',
+      claimedAt: Date.now() - 10_000,
+      createdAt: Date.now() - 20_000,
+    });
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `notice-result-${controlStepId}`))
+        .get(),
+    ).toBeDefined();
+
+    promoteSilentResultReply(s.svc, {
+      id: targetTurnId,
+      buildId: runThreadId,
+      prompt: '[wake:settle] worker done',
+      claimedAt: Date.now() - 10_000,
+      createdAt: Date.now() - 20_000,
+    });
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `notice-result-${targetTurnId}`))
+        .get(),
+    ).toBeUndefined();
   });
 
   test('a recurring schedule starts the next wake after the prior coordinator turn finishes', async () => {
