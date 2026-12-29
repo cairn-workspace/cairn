@@ -1,6 +1,6 @@
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { fieldWidth } from "../lib/phone";
-import { Image, openUrl, signal, Text, View } from "nsh";
+import { If, Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
 import { parseAccountLoginError } from "../lib/account-login-error";
@@ -51,6 +51,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const checking = () => login()?.checkingCode === true;
   const asksCode = () => state() === "enter-code";
   const failed = () => state() === "failed";
+  const isWebQuota = () => login()?.mode === "web_quota";
   const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url");
   const quotaFollows = () => {
     const key = vendor();
@@ -60,12 +61,16 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const parsedError = () => (failed() ? parseAccountLoginError(status()?.error ?? "") : null);
   const line = () => {
     const result = outcome();
-    if (result) return t(OUTCOME[result.kind], { name: result.name ?? t("accountLogin.unnamed", { provider: providerName(vendor()) }) });
+    if (result) {
+      if (isWebQuota()) return t("accountLogin.webQuotaOutcome");
+      return t(OUTCOME[result.kind], { name: result.name ?? t("accountLogin.unnamed", { provider: providerName(vendor()) }) });
+    }
     if (failed()) {
       const parsed = parsedError();
       if (parsed?.kind === "google-verify") return t("accountLogin.verifyRequired");
       return t("accountLogin.failed", { error: parsed?.summary ?? status()?.error ?? "" });
     }
+    if (state() === "scan" && isWebQuota()) return t("accountLogin.state.webQuotaScan");
     const key = WAITING[state()];
     return checking() ? t("accountLogin.checking") : key ? t(key) : "";
   };
@@ -95,10 +100,12 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
       testID="account-login-sheet"
       open={login() !== null}
       icon={<EngineMark runtime={vendor()} size={22} />}
-      title={t("accountLogin.title", {
-        action: login()?.accountId ? t("accountLogin.actionRelogin") : t("accountLogin.actionAdd"),
-        provider: providerName(vendor()),
-      })}
+      title={isWebQuota()
+        ? t("accountLogin.webQuotaTitle", { provider: providerName(vendor()) })
+        : t("accountLogin.title", {
+            action: login()?.accountId ? t("accountLogin.actionRelogin") : t("accountLogin.actionAdd"),
+            provider: providerName(vendor()),
+          })}
       confirm={outcome() ? t("accountLogin.confirmDone") : failed() ? t("accountLogin.confirmRetry") : t("accountLogin.confirmContinue")}
       busy={checking() || state() === "starting"}
       disabled={!outcome() && !failed() && !(asksCode() && code().trim().length > 0)}
@@ -110,16 +117,18 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
         <SheetRow label={t("accountLogin.savedOn")}>
           <Text class="text-[13px] text-muted-foreground">{login()?.hostName ?? ""}</Text>
         </SheetRow>
-        <SheetRow label={t("accountLogin.aliasLabel")} hint={t("accountLogin.aliasHint")}>
-          <Input
-            testID="account-login-label"
-            value={customLabel()}
-            onChange={(e) => customLabel.set(e.value)}
-            placeholder={t("accountLogin.aliasPlaceholder")}
-            class={SHEET_INPUT}
-            style={{ width: fieldWidth(210) }}
-          />
-        </SheetRow>
+        <If when={!isWebQuota()}>
+          <SheetRow label={t("accountLogin.aliasLabel")} hint={t("accountLogin.aliasHint")}>
+            <Input
+              testID="account-login-label"
+              value={customLabel()}
+              onChange={(e) => customLabel.set(e.value)}
+              placeholder={t("accountLogin.aliasPlaceholder")}
+              class={SHEET_INPUT}
+              style={{ width: fieldWidth(210) }}
+            />
+          </SheetRow>
+        </If>
         <View class="gap-3 py-3" style={{ minHeight: 140 }}>
           <View class="min-h-[19px] flex-row items-center gap-2">
             <If when={spins()}>
