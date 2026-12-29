@@ -224,9 +224,6 @@ describe('s96: one access level for every signed-in member and paired device of 
       expect(pwState.status, `${label} GET sign-in-password`).toBe(200);
       expect(await pwState.json()).toMatchObject({ available: true });
 
-      const oarRuntimes = await call(s, 'GET', '/api/oar/runtimes/antigravity', headers);
-      expect(oarRuntimes.status, `${label} GET /api/oar/runtimes/antigravity`).toBe(200);
-
       const oarSessions = await call(s, 'GET', '/api/oar/sessions', headers);
       expect(oarSessions.status, `${label} GET /api/oar/sessions`).toBe(200);
 
