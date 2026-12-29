@@ -7,6 +7,7 @@ mod local_host_reattach;
 #[cfg(any(windows, test))]
 mod local_host_runtime;
 mod microphone;
+pub mod platform;
 pub mod version_migration;
 pub mod version_store;
 mod version_updater;
