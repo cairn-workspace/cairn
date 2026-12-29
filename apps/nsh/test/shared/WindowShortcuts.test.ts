@@ -1,6 +1,8 @@
 import { expect, test } from "nsh/test";
 import {
+  dispatchPrimaryModShortcut,
   dispatchWindowKey,
+  normalizePrimaryModPunctuationKey,
   isOptionVisuallyHighlighted,
   markActiveShortcutTarget,
   pasteClipboardToTarget,
@@ -146,4 +148,56 @@ test("isOptionVisuallyHighlighted suppresses option highlight when typing or com
   expect(isOptionVisuallyHighlighted({ multiSelect: false, typing: true, composerFocused: false, highlightedIndex: 0, optionIndex: 0 })).toBe(false);
   expect(isOptionVisuallyHighlighted({ multiSelect: false, typing: false, composerFocused: true, highlightedIndex: 0, optionIndex: 0 })).toBe(false);
   expect(isOptionVisuallyHighlighted({ multiSelect: true, typing: true, composerFocused: true, highlightedIndex: 0, optionIndex: 0 })).toBe(true);
+});
+
+test("dispatchPrimaryModShortcut handles Windows Ctrl+, and Chinese-IME punctuation fallbacks without double-firing", () => {
+  expect(normalizePrimaryModPunctuationKey(",")).toBe(",");
+  expect(normalizePrimaryModPunctuationKey("，")).toBe(",");
+  expect(normalizePrimaryModPunctuationKey("Comma")).toBe(",");
+  expect(normalizePrimaryModPunctuationKey("。")).toBe(".");
+  expect(normalizePrimaryModPunctuationKey("？")).toBe("/");
+  expect(normalizePrimaryModPunctuationKey("、")).toBe("\\");
+  expect(normalizePrimaryModPunctuationKey("【")).toBe("[");
+  expect(normalizePrimaryModPunctuationKey("】")).toBe("]");
+  expect(normalizePrimaryModPunctuationKey("k")).toBeNull();
+
+  const fired: string[] = [];
+  const bindings: Record<string, () => void> = {
+    "mod+,": () => fired.push("settings"),
+    "mod+.": () => fired.push("rightPanel"),
+    "mod+shift+.": () => fired.push("rightExpand"),
+    "mod+/": () => fired.push("help"),
+    "mod+\\": () => fired.push("sidebar"),
+    "mod+[": () => fired.push("back"),
+    "mod+]": () => fired.push("forward"),
+  };
+  const mods = (overrides: Partial<{ control: boolean; alt: boolean; shift: boolean; platform: boolean; altGraph: boolean }> = {}) => ({
+    control: false,
+    alt: false,
+    shift: false,
+    platform: false,
+    altGraph: false,
+    ...overrides,
+  });
+
+  let prevented = 0;
+  const preventDefault = () => {
+    prevented += 1;
+  };
+
+  expect(dispatchPrimaryModShortcut({ key: ",", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(dispatchPrimaryModShortcut({ key: "，", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(dispatchPrimaryModShortcut({ key: "。", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(dispatchPrimaryModShortcut({ key: ".", modifiers: mods({ control: true, shift: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(dispatchPrimaryModShortcut({ key: "？", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(dispatchPrimaryModShortcut({ key: "、", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(dispatchPrimaryModShortcut({ key: "【", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(dispatchPrimaryModShortcut({ key: "】", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(true);
+  expect(fired).toEqual(["settings", "settings", "rightPanel", "rightExpand", "help", "sidebar", "back", "forward"]);
+  expect(prevented).toBe(8);
+
+  expect(dispatchPrimaryModShortcut({ key: ",", modifiers: mods({ control: true }), defaultPrevented: true, preventDefault }, "windows", bindings)).toBe(false);
+  expect(dispatchPrimaryModShortcut({ key: ",", modifiers: mods({ control: true }), defaultPrevented: false, preventDefault }, "macos", bindings)).toBe(false);
+  expect(dispatchPrimaryModShortcut({ key: ",", modifiers: mods({ control: true, alt: true }), defaultPrevented: false, preventDefault }, "windows", bindings)).toBe(false);
+  expect(fired).toHaveLength(8);
 });
