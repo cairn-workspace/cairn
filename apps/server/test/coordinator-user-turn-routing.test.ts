@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { chiefMessage, project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
@@ -10,7 +11,12 @@ import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordi
 import { renderUserTurnRoutingContext } from '../src/services/coordinator/user-turn-routing.js';
 import { bootServer } from './helpers.js';
 
-function seedProject(s: ReturnType<typeof bootServer>, id: string, name: string): void {
+function seedProject(
+  s: ReturnType<typeof bootServer>,
+  id: string,
+  name: string,
+  repositories?: readonly { readonly owner?: string; readonly name?: string }[],
+): void {
   s.db
     .insert(project)
     .values({
@@ -19,6 +25,11 @@ function seedProject(s: ReturnType<typeof bootServer>, id: string, name: string)
       name,
     })
     .run();
+  if (repositories) {
+    s.db.run(
+      sql`UPDATE project SET repositories = ${JSON.stringify(repositories)} WHERE id = ${id}`,
+    );
+  }
 }
 
 describe('renderUserTurnRoutingContext', () => {
@@ -192,5 +203,77 @@ describe('renderUserTurnRoutingContext', () => {
     expect(dispatch).toBeDefined();
     expect((dispatch?.description ?? '').length).toBeLessThanOrEqual(860);
     expect(dispatch?.description ?? '').toMatch(/research|audit|scope/i);
+  });
+
+  it('resolves two-character project names, four-character ids, explicit project markers, and CJK names', () => {
+    const s = bootServer();
+    onTestFinished(() => s.dispose());
+    seedProject(s, 'p1', 'ui');
+    seedProject(s, 'auth', 'Identity Service');
+    seedProject(s, 'p3', '支付系统');
+
+    const shortNamePrompt = 'fix ui header spacing';
+    expect(
+      renderUserTurnRoutingContext(s.db, shortNamePrompt, {
+        teamId: s.team.id,
+        threadId: 'chief-alias-short',
+        projectId: null,
+      }),
+    ).toBe(shortNamePrompt);
+
+    const fourCharIdPrompt = 'update auth retry policy';
+    expect(
+      renderUserTurnRoutingContext(s.db, fourCharIdPrompt, {
+        teamId: s.team.id,
+        threadId: 'chief-alias-id',
+        projectId: null,
+      }),
+    ).toBe(fourCharIdPrompt);
+
+    const markerPrompt = '把超时重试加上 (project:p1)';
+    expect(
+      renderUserTurnRoutingContext(s.db, markerPrompt, {
+        teamId: s.team.id,
+        threadId: 'chief-alias-marker',
+        projectId: null,
+      }),
+    ).toBe(markerPrompt);
+
+    const cjkPrompt = '给支付系统加上幂等校验';
+    expect(
+      renderUserTurnRoutingContext(s.db, cjkPrompt, {
+        teamId: s.team.id,
+        threadId: 'chief-alias-cjk',
+        projectId: null,
+      }),
+    ).toBe(cjkPrompt);
+  });
+
+  it('matches repository aliases while ignoring incomplete repository metadata', () => {
+    const s = bootServer();
+    onTestFinished(() => s.dispose());
+    seedProject(s, 'p1', 'alpha-svc', [
+      { owner: 'acme' },
+      { owner: 'acme', name: '' },
+      { owner: 'acme', name: 'pay-core' },
+    ]);
+    seedProject(s, 'p2', 'beta-svc');
+
+    const repoPrompt = 'update acme/pay-core retry logic';
+    expect(
+      renderUserTurnRoutingContext(s.db, repoPrompt, {
+        teamId: s.team.id,
+        threadId: 'chief-repo-full',
+        projectId: null,
+      }),
+    ).toBe(repoPrompt);
+
+    const partialRepoPrompt = 'check acme/ status';
+    const rendered = renderUserTurnRoutingContext(s.db, partialRepoPrompt, {
+      teamId: s.team.id,
+      threadId: 'chief-repo-partial',
+      projectId: null,
+    });
+    expect(rendered).toContain('[workspace_routing_state]');
   });
 });
