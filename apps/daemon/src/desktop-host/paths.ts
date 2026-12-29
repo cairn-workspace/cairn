@@ -1,1 +1,1 @@
-export { type DesktopHostPaths, resolveDesktopHostPaths } from '../paths.js';
+export { type DesktopHostPaths, resolveDesktopHostPaths } from '../machine/paths.js';

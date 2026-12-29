@@ -19,14 +19,14 @@ import {
   systemdManager,
   writeServiceEnv,
 } from './runner-service.js';
+import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
 import {
   CAIRN_RUNNER_PID_ENV,
   deferredSwapMarkerPath,
   detectSelfUpgradeEscape,
   type EscapeCheckOptions,
   writeDeferredSwapRequest,
-} from './self-update/escape-guard.js';
-import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
+} from './updater/escape-guard.js';
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;

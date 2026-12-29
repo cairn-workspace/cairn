@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { runGitOk } from '../src/git.js';
-import { settleCustomShipOutcome } from '../src/oar-git-receipt/custom-ship.js';
-import { workspaceGitReceipt } from '../src/oar-git-receipt.js';
-import type { WorkspaceManager } from '../src/workspace.js';
+import { runGitOk } from '../src/workspace/git/index.js';
+import { settleCustomShipOutcome } from '../src/workspace/git-receipt/custom-ship.js';
+import { workspaceGitReceipt } from '../src/workspace/git-receipt/index.js';
+import type { WorkspaceManager } from '../src/workspace/index.js';
 
 const tmpDirs: string[] = [];
 

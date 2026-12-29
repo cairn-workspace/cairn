@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { decideLocalMerge } from '../src/merge-decision.js';
+import { decideLocalMerge } from '../src/workspace/merge-decision.js';
 
 const facts = {
   defaultBranch: 'main',

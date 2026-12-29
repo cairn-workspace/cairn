@@ -54,27 +54,12 @@ import { migrateLegacyRunnerWrapper } from './legacy-wrapper.js';
 import { createDaemonLogger } from './log.js';
 import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine-enroll.js';
 import { connectOarMachineRunner, type OarMachineRunnerOptions } from './machine-oar-runner.js';
-import { runStdioMcpProxyCli } from './mcp-proxy-cli.js';
 import { browseLanCairnHosts } from './mdns-discovery.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { followTerminalProxy } from './proxy.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
-import {
-  classifyRunnerInstall,
-  readRunnerReleaseVersion,
-  readSelfUpdateState,
-} from './self-update.js';
-import { runSelfUpdateBootstrap } from './self-update-bootstrap.js';
-import {
-  BOOTSTRAP_ENV,
-  BOOTSTRAP_INTERNAL_ERROR_EXIT_CODE,
-  BOOTSTRAP_PROTOCOL,
-  BOOTSTRAP_SUPERVISOR_ROLE,
-  runBootstrapShim,
-  writeBootstrapConfirmation,
-} from './self-update-shim.js';
 import { registerSessionSearchCommand } from './sessions/cli-command.js';
 import { ensureDaemonShellEnv } from './shell-env.js';
 import {
@@ -94,7 +79,22 @@ import {
   startRunner,
   stopRunner,
 } from './supervisor.js';
+import { runStdioMcpProxyCli } from './sync/mcp-proxy-cli.js';
 import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './transcribe/speech-worker.js';
+import { runSelfUpdateBootstrap } from './updater/bootstrap.js';
+import {
+  classifyRunnerInstall,
+  readRunnerReleaseVersion,
+  readSelfUpdateState,
+} from './updater/index.js';
+import {
+  BOOTSTRAP_ENV,
+  BOOTSTRAP_INTERNAL_ERROR_EXIT_CODE,
+  BOOTSTRAP_PROTOCOL,
+  BOOTSTRAP_SUPERVISOR_ROLE,
+  runBootstrapShim,
+  writeBootstrapConfirmation,
+} from './updater/shim.js';
 import { registerOutsideUsageCommand } from './usage/outside-usage-process.js';
 import { DAEMON_VERSION } from './version.js';
 import {

@@ -992,6 +992,7 @@ export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<
     machineHub: deps.machineHub,
     ...(onlineOnly !== undefined ? { onlineOnly } : {}),
     ...(tag !== undefined ? { tag } : {}),
+    hideMemoryStrain: true,
   });
 }
 

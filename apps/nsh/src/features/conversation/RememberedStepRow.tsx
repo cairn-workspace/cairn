@@ -9,6 +9,8 @@ import { TRACE_TEXT, toolTitle } from "../../lib/trace-text";
 import { holdTraceScroll } from "../../lib/trace-scroll-hold";
 import type { WorkStep } from "../../lib/work-trace";
 import { loadMemories, memories, removeMemory, traceLocale } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { TYPE } from "../../ui/typography-tokens";
 import { StepExpandCard } from "./StepExpandCard";
@@ -25,9 +27,8 @@ async function undoRememberedMemory(meta: RememberedMemoryMeta): Promise<boolean
 
 export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
   const open = signal(false);
-  const undoing = signal(false);
   const undone = signal(false);
-  const error = signal<string | null>(null);
+  const action = useFallibleAction({ resetOn: () => `${props.step.kind}:${props.step.command ?? ''}` });
   const s = () => props.step;
   const text = () => TRACE_TEXT[traceLocale()];
   const meta = () => rememberedMetaOf(s());
@@ -36,23 +37,16 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
 
   const handleUndo = () => {
     const current = meta();
-    if (!current || undoing() || undone()) return;
-    error.set(null);
-    undoing.set(true);
-    void undoRememberedMemory(current)
-      .then((ok) => {
-        if (ok) {
-          undone.set(true);
-        } else {
-          error.set(text().rememberedUndoFailed);
-        }
-      })
-      .catch(() => {
-        error.set(text().rememberedUndoFailed);
-      })
-      .finally(() => {
-        undoing.set(false);
-      });
+    if (!current || undone()) return;
+    return action.run(
+      async () => {
+        const ok = await undoRememberedMemory(current);
+        if (!ok) return { ok: false, error: text().rememberedUndoFailed };
+        undone.set(true);
+        return { ok: true };
+      },
+      { fallbackError: text().rememberedUndoFailed },
+    );
   };
 
   return (
@@ -92,12 +86,12 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
         <If when={canUndo()}>
           <Button
             testID="work-remembered-undo"
-            disabled={undoing()}
-            onPress={handleUndo}
+            disabled={action.pending()}
+            onPress={() => void handleUndo()}
             class="shrink-0 py-0.5 active:opacity-70"
           >
             <Text class="text-[12px] text-muted-foreground underline hover:text-foreground">
-              {undoing() ? text().rememberedUndoing : text().rememberedUndo}
+              {action.pending() ? text().rememberedUndoing : text().rememberedUndo}
             </Text>
           </Button>
         </If>
@@ -109,18 +103,14 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
             {text().rememberedUndone}
           </Text>
         </If>
-        <If when={error()}>
+        <If when={action.error()}>
           {(message) => (
-            <View testID="work-remembered-error" role="alert" class="flex-row items-center gap-1.5">
-              <Text class="text-[12px] text-status-error">{message()}</Text>
-              <Button
-                testID="work-remembered-error-dismiss"
-                onPress={() => error.set(null)}
-                class="px-1 py-0.5"
-              >
-                <Text class="text-[12px] text-muted-foreground">×</Text>
-              </Button>
-            </View>
+            <InlineError
+              testID="work-remembered-error"
+              message={message()}
+              onRetry={() => void handleUndo()}
+              onDismiss={action.clearError}
+            />
           )}
         </If>
       </View>

@@ -42,7 +42,7 @@ Phone: `src/features/shell/AGENTS.md`. **Feature map & UI index**: `node scripts
 - Motion takes Raycast Agents' durations and curves: `FoldChevron` for every fold arrow, `animateLayout("fold")` for what it folds, `Appear` for a step arriving in a running trace.
 
 ## Native Controls, Forms & References
-- On macOS prefer AppKit controls whenever they look at least as good. Switch, spinner, scroller, date field and sheet live in `native/src/macos.rs` and `src/ui/native-controls.tsx` (`ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField`, `AppSheet`). Sheets wait for every `Mark` (`MarksShown` in `src/ui/app-sheet.tsx`).
+- On macOS prefer AppKit controls whenever they look at least as good. Switch, spinner, scroller, date field and sheet live in `native/src/platform/macos_components.rs` and `src/ui/native-controls.tsx` (`ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField`, `AppSheet`). Sheets wait for every `Mark` (`MarksShown` in `src/ui/app-sheet.tsx`).
 - The crate pins every NSH crate to the version of the `nsh` CLI in `scripts/testing/install-nsh.mjs`; raise both together.
 - Tests drive a native control with `app.nativeEvent(testID, "change", …)`.
 - Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`. ⌘↩ confirms. Clear its state right at close.

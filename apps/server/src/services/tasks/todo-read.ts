@@ -26,6 +26,7 @@ import {
   type StreamFileRecord,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
+  workStateOfPhase,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -664,6 +665,7 @@ function todoRecordOf(
     title: row.title,
     spec: row.spec,
     phase: row.phase,
+    workState: workStateOfPhase(row.phase),
     phaseAt: row.phaseAt,
     archivedAt: row.archivedAt,
     ...(row.decisions.length > 0 ? { decisions: row.decisions } : {}),

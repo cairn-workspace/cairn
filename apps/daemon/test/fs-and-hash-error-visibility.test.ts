@@ -19,7 +19,7 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-import { writeFileIfChanged } from '../src/skills-mcp-sync/fs-and-hash.js';
+import { writeFileIfChanged } from '../src/sync/fs-and-hash.js';
 
 describe('skills-mcp-sync fs-and-hash error visibility (#6365)', () => {
   const dirs: string[] = [];

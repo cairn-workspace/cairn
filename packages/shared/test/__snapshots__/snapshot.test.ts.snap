@@ -9827,6 +9827,12 @@ exports[`body/envelope schema snapshots > createProjectBody > createProjectBody.
       "minLength": 1,
       "type": "string",
     },
+    "preferredMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "repoKind": {
       "enum": [
         "hosted",
@@ -14251,6 +14257,22 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               ],
               "type": "object",
             },
+            "workState": {
+              "enum": [
+                "unstarted",
+                "queued",
+                "planning",
+                "confirm",
+                "building",
+                "needs_input",
+                "waiting_merge",
+                "done",
+                "failed",
+                "stopped",
+                "closed",
+              ],
+              "type": "string",
+            },
           },
           "required": [
             "id",
@@ -16938,11 +16960,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "GET",
     "note": "exact zero-cooldown counts of active coordinator turns, worker sessions, and computer calls",
     "path": "/api/server/drain-status",
-  },
-  {
-    "method": "POST",
-    "note": "asks the host updater to update the server when safe",
-    "path": "/api/server/update",
   },
   {
     "method": "GET",
@@ -29758,6 +29775,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     "name": {
       "type": "string",
     },
+    "preferredMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "repoKind": {
       "enum": [
         "hosted",
@@ -32369,6 +32392,22 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "retryAt",
       ],
       "type": "object",
+    },
+    "workState": {
+      "enum": [
+        "unstarted",
+        "queued",
+        "planning",
+        "confirm",
+        "building",
+        "needs_input",
+        "waiting_merge",
+        "done",
+        "failed",
+        "stopped",
+        "closed",
+      ],
+      "type": "string",
     },
   },
   "required": [

@@ -1,9 +1,9 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { commitEnv, runGit } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import { commitEnv, runGit } from '../src/workspace/git/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };

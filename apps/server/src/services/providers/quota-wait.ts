@@ -46,6 +46,7 @@ import {
   resolveMeteredFallback,
   resumeQuotaParkedWorker,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { isSupersededWorkerSession } from '../oar/superseded-session.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
@@ -244,11 +245,12 @@ function markSession(
   sessionId: string,
   status: 'active' | 'rate_limited' | 'parked_offline',
 ): void {
-  deps.db
-    .update(session)
-    .set({ status, updatedAt: nowMs(), closedAt: status === 'active' ? null : undefined })
-    .where(eq(session.id, sessionId))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId,
+    status,
+    ...(status === 'active' ? { closedAt: null } : {}),
+    updatedAt: nowMs(),
+  });
 }
 
 /**

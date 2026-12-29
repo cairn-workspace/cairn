@@ -62,8 +62,31 @@ export interface EvalTrialSummary {
   replyTexts: string[];
 }
 
+export type EvalCaseTier = 'capability' | 'regression';
+
+export function enforcePassPowK(
+  passedCount: number,
+  totalCount: number,
+  tier: EvalCaseTier = 'capability',
+  requiredConsecutive = 3,
+): { passed: boolean; reason?: string } {
+  if (tier === 'regression') {
+    if (totalCount < requiredConsecutive) {
+      return { passed: false, reason: `insufficient_repeats:${totalCount}<${requiredConsecutive}` };
+    }
+    if (passedCount !== totalCount) {
+      return { passed: false, reason: `regression_flake:${passedCount}/${totalCount}` };
+    }
+    return { passed: true };
+  }
+  return passedCount >= 1
+    ? { passed: true }
+    : { passed: false, reason: `capability_failed:0/${totalCount}` };
+}
+
 export interface EvalCaseOutcome {
   id: string;
+  tier?: EvalCaseTier;
   split?: string;
   category?: string;
   verdict: EvalVerdict;

@@ -10,7 +10,7 @@ import {
   runWorkspaceHook,
   WorkspaceHookError,
   workspaceHookErrorMessage,
-} from '../src/workspace-hooks.js';
+} from '../src/workspace/hooks.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 

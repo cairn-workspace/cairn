@@ -7,7 +7,7 @@ import {
   resolveCairnHomeDir,
   resolveDaemonDiskPaths,
   resolveDesktopAppDataDir,
-} from '../src/paths.js';
+} from '../src/machine/paths.js';
 import { QuotaRefreshCoordinator } from '../src/runtime/oar/runner-accounts/quota-refresh-coordinator.js';
 import { createRunnerInventoryProbe } from '../src/runtime/oar/runner-inventory-probe.js';
 

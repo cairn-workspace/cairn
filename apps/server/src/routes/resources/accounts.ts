@@ -28,7 +28,6 @@ import {
   setMachineVendorRoutingMode,
 } from '../../services/machines/machine-accounts.js';
 import { listAccountSyncs, startAccountSync } from '../../services/providers/account-sync.js';
-import { getSubscriptionQuota } from '../../services/providers/subscription-quota.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, requireTeam } from '../helpers.js';
 
@@ -40,8 +39,6 @@ const ensureFreshQuotaBodySchema = z.object({
 });
 
 export function createAccountResourceRoutes(ctx: AppContext) {
-  const keysvc = { db: ctx.db, box: ctx.secretBox };
-
   return new Hono()
     .get('/api/teams/:id/machines/:mid/accounts', conditionalGet(), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -269,20 +266,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
           accountId: c.req.param('accountId'),
           everywhere: c.req.query('everywhere') === '1',
         }),
-      );
-    })
-
-    .get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      c.header('Cache-Control', 'no-store');
-      return c.json(
-        await getSubscriptionQuota(
-          { ...keysvc, fetch: ctx.oauthFetch ?? globalThis.fetch },
-          teamId,
-          c.req.param('kind'),
-          c.req.param('accountId'),
-          c.req.raw.signal,
-        ),
       );
     });
 }

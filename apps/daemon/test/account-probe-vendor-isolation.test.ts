@@ -19,7 +19,7 @@ import {
 } from '../src/runtime/oar/runner-accounts/types.js';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 import { statePaths } from '../src/state.js';
-import type { WorkspaceDiskGuard } from '../src/workspace-disk.js';
+import type { WorkspaceDiskGuard } from '../src/workspace/disk.js';
 import { fakeLogger } from './fake-logger.js';
 
 const tempDirs: string[] = [];

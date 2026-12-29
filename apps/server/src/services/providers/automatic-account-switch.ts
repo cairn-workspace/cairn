@@ -5,7 +5,7 @@ import {
   accountVendorOfHarnessRuntime,
   parseStoredCapabilities,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import type { AppContext } from '../../system/context.js';
@@ -26,6 +26,7 @@ import {
   type OarWorkerDispatchDeps,
   resolveFollowupEpochRestartInTransaction,
 } from '../oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import {
   currentManualSelectionSeq,
   currentSettingDisableSeq,
@@ -612,18 +613,16 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     const updatedAt = nowMs();
     const committed = ctx.db.transaction(
       () => {
-        const claimed = ctx.db
-          .update(session)
-          .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt })
-          .where(
-            and(
-              eq(session.id, targetRow.id),
-              eq(session.runEpoch, settledEpoch),
-              notInArray(session.status, ['disposed', 'stopping']),
-            ),
-          )
-          .run();
-        if (claimed.changes !== 1) return null;
+        const claimed = writeSessionStatus(ctx.db, {
+          sessionId: targetRow.id,
+          status: 'opening',
+          expectedRunEpoch: settledEpoch,
+          excludedFromStatuses: ['disposed', 'stopping'],
+          closedAt: null,
+          updatedAt,
+          extra: { runEpoch: nextEpoch },
+        });
+        if (claimed !== 1) return null;
         const epochRestart = resolveFollowupEpochRestartInTransaction(input.dispatchDeps, {
           sessionId: targetRow.id,
           fromEpoch: settledEpoch,

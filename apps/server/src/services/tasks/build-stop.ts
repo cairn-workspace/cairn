@@ -16,6 +16,7 @@ import { closeOarWorkerCardsForSession } from '../oar/oar-control-plane-hooks.js
 import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from '../oar/oar-stop-timeout.js';
 import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js';
 import { notifyCoordinatorOfStoppedWorker } from '../oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../oar/session-writers.js';
 import { supersededSessionCondition } from '../oar/superseded-session.js';
 import { cancelQuotaWaitControl } from '../providers/quota-classifier.js';
 import type { BuildDeps } from './build-core.js';
@@ -63,11 +64,12 @@ export function stopOarWorker(
     offlineTolerant: true,
   });
   const status: OarSessionStatus = delivered ? 'stopping' : 'needs_attention';
-  deps.db
-    .update(session)
-    .set({ status, closedAt: null, updatedAt: now })
-    .where(eq(session.id, sessionRow.id))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId: sessionRow.id,
+    status,
+    closedAt: null,
+    updatedAt: now,
+  });
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
   endMergeOfStopped(deps, sessionRow.id);
@@ -96,11 +98,12 @@ function disposeOarWorker(
     reason,
     offlineTolerant: true,
   });
-  deps.db
-    .update(session)
-    .set({ status: 'disposed', closedAt: now, updatedAt: now })
-    .where(eq(session.id, sessionRow.id))
-    .run();
+  writeSessionStatus(deps.db, {
+    sessionId: sessionRow.id,
+    status: 'disposed',
+    closedAt: now,
+    updatedAt: now,
+  });
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
   endMergeOfStopped(deps, sessionRow.id);
@@ -174,11 +177,12 @@ export function stopProjectWorkerSessions(
     if ((TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(row.status)) {
       const result = stopOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
       if (!result.delivered) {
-        deps.db
-          .update(session)
-          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
-          .where(eq(session.id, row.id))
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: 'interrupted',
+          closedAt: now,
+          updatedAt: now,
+        });
       }
     } else if (row.status === 'stopping') {
       const delivered = sendOarWorkerControl(controlDeps, row, 'abort', {
@@ -186,11 +190,12 @@ export function stopProjectWorkerSessions(
         offlineTolerant: true,
       });
       if (!delivered) {
-        deps.db
-          .update(session)
-          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
-          .where(eq(session.id, row.id))
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: 'interrupted',
+          closedAt: now,
+          updatedAt: now,
+        });
         cancelQuotaWaitControl(deps.db, row.id, now);
         cancelPendingOarSessionFollowups(deps.db, row.id);
         closeOarWorkerCardsForSession(controlDeps, row.id);
@@ -198,11 +203,12 @@ export function stopProjectWorkerSessions(
     } else {
       const result = disposeOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
       if (!result.delivered) {
-        deps.db
-          .update(session)
-          .set({ status: 'interrupted', closedAt: now, updatedAt: now })
-          .where(eq(session.id, row.id))
-          .run();
+        writeSessionStatus(deps.db, {
+          sessionId: row.id,
+          status: 'interrupted',
+          closedAt: now,
+          updatedAt: now,
+        });
       }
     }
   }

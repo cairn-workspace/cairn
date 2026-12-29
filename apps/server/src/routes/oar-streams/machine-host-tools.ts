@@ -62,6 +62,7 @@ import {
   parkOarWorkerTodoForQuestion,
   surfaceWorkerSessionAttachments,
 } from '../../services/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import { workPolicyFor } from '../../services/providers/routing-rules.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
@@ -249,12 +250,13 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
     if (resolved.kind === 'answered') {
       const text = oarQuestionAnswerText(resolved.content);
-      const resumed = ctx.db
-        .update(session)
-        .set({ status: 'active', updatedAt: Date.now() })
-        .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_question')))
-        .run();
-      if (resumed.changes > 0) {
+      const resumed = writeSessionStatus(ctx.db, {
+        sessionId: bound.id,
+        status: 'active',
+        allowedFromStatuses: ['waiting_question'],
+        updatedAt: Date.now(),
+      });
+      if (resumed > 0) {
         reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
       }
       return c.json({ requestId: forwarded.requestId, answer: text });
@@ -323,23 +325,25 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
           (candidate) => candidate.label === choice,
         );
         const approved = option?.decision === 'allow-once' || choice === 'Approve';
-        const resumed = ctx.db
-          .update(session)
-          .set({ status: 'active', updatedAt: Date.now() })
-          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
-          .run();
-        if (resumed.changes > 0) {
+        const resumed = writeSessionStatus(ctx.db, {
+          sessionId: bound.id,
+          status: 'active',
+          allowedFromStatuses: ['waiting_approval'],
+          updatedAt: Date.now(),
+        });
+        if (resumed > 0) {
           reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
         }
         return c.json({ requestId: body.requestId, approved });
       }
       if (content?.status === 'cancelled') {
-        const resumed = ctx.db
-          .update(session)
-          .set({ status: 'active', updatedAt: Date.now() })
-          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
-          .run();
-        if (resumed.changes > 0) {
+        const resumed = writeSessionStatus(ctx.db, {
+          sessionId: bound.id,
+          status: 'active',
+          allowedFromStatuses: ['waiting_approval'],
+          updatedAt: Date.now(),
+        });
+        if (resumed > 0) {
           reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
         }
         return c.json({ requestId: body.requestId, approved: false, cancelled: true });

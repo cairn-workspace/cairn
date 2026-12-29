@@ -4,7 +4,7 @@ import {
   GITHUB_PUSH_CACHE_TTL_MS,
   GITHUB_PUSH_UNKNOWN_TTL_MS,
   GithubPushProbe,
-} from '../src/github-push-probe.js';
+} from '../src/workspace/github-push-probe.js';
 
 function okResult(stdout: string, stderr = ''): GhExecResult {
   return { ok: true, stdout, stderr, code: 0, killed: false, enoent: false };

@@ -11,8 +11,8 @@ import {
 import { join } from 'node:path';
 import { type BoundGitCredentials, conversationBranch } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, gitPrim, runGit } from '../src/git.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import { commitEnv, gitPrim, runGit } from '../src/workspace/git/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
 

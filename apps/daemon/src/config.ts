@@ -8,7 +8,7 @@ import {
   WORKSPACES_DIR_GUARD_CANON,
 } from '@cairn/shared';
 import { z } from 'zod';
-import { resolveDaemonDiskPaths } from './paths.js';
+import { resolveDaemonDiskPaths } from './machine/paths.js';
 import { loadMachineJson, statePaths } from './state.js';
 
 export const daemonConfigSchema = z.object({

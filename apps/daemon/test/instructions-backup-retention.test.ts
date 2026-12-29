@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { backupGlobalInstructionFile } from '../src/skills-mcp-sync/instructions-and-cleanup.js';
+import { backupGlobalInstructionFile } from '../src/sync/instructions-and-cleanup.js';
 
 const tempDirs: string[] = [];
 

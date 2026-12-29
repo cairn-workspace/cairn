@@ -13,10 +13,6 @@
     "GET /api/teams/:id/github/connection",
     "GET /api/teams/:id/memories/autodream/snapshots",
     "GET /api/teams/:id/memory-edits/current",
-    "GET /api/teams/:id/push/test/:deliveryId",
-    "GET /api/teams/:id/subscription-models/:vendor",
-    "GET /api/teams/:id/subscription-models/:vendor/upstream",
-    "GET /api/teams/:id/subscription-quota/:kind/:accountId",
     "GET /api/todos/:id/model",
     "PATCH /api/teams/:id/work-policies/:use",
     "POST /api/actions/journal/:id/undo",
@@ -25,7 +21,6 @@
     "POST /api/oar/sessions/:id/ship",
     "POST /api/oar/sessions/:id/side-question",
     "POST /api/server/host-migration/export",
-    "POST /api/server/update",
     "POST /api/teams/:id/chief/threads/:tid/handoff",
     "POST /api/teams/:id/chief/threads/:tid/side-question",
     "POST /api/teams/:id/github/connection/device",
@@ -35,7 +30,6 @@
     "POST /api/teams/:id/memory-edits/:eid/stop",
     "POST /api/teams/:id/notifications/:entityId/read",
     "POST /api/teams/:id/notifications/:entityId/unread",
-    "PUT /api/teams/:id/subscription-models/:vendor",
     "PUT /api/todos/:id/model"
   ]
 }

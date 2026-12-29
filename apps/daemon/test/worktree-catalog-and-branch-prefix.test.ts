@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { isTaskOwnedBranch, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
-import { resolveRemoteShipLanding } from '../src/oar-git-receipt/remote-landing.js';
+import { isTaskOwnedBranch, runGitOk } from '../src/workspace/git/index.js';
+import { resolveRemoteShipLanding } from '../src/workspace/git-receipt/remote-landing.js';
 import {
   listWorktreeSummaries,
   removeWorktreeById,

@@ -12,15 +12,11 @@ import {
   WORKSPACE_MARKERS,
   type WorkspaceHookNoteData,
 } from '@cairn/shared';
-import { gitPrim } from '../git.js';
 import type { DaemonLogger } from '../log.js';
-import { hydrateWorktreeDeps } from '../workspace-deps-template.js';
-import {
-  runWorkspaceHook,
-  WorkspaceHookError,
-  workspaceHookErrorMessage,
-} from '../workspace-hooks.js';
-import { copyWorktreeIncludes, linkSharedDirectories } from '../workspace-include.js';
+import { hydrateWorktreeDeps } from './deps-template.js';
+import { gitPrim } from './git/index.js';
+import { runWorkspaceHook, WorkspaceHookError, workspaceHookErrorMessage } from './hooks.js';
+import { copyWorktreeIncludes, linkSharedDirectories } from './include.js';
 import { hasGitEntry, isBareish, isReadonlyExportDir } from './paths.js';
 import { removeStaleWorktree } from './reclaim.js';
 

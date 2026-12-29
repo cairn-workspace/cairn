@@ -6,7 +6,7 @@ import type { CodeRequestAnswer } from "../../../../../packages/shared/src/proto
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, withHost, messages, settledQuestions, recentSettledReceipts } from "./state";
+import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions, recentSettledReceipts } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView } from "./sessions";
@@ -227,9 +227,12 @@ export async function linkCode(requestId: string, repository: Extract<CodeReques
   return null;
 }
 
-export async function declineCode(requestId: string) {
-  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerCodeRequest(host, teamId, { decision: "cancel", requestId }));
-  await loadCurrentMessages();
+export async function declineCode(requestId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
+    answerCodeRequest(host, teamId, { decision: "cancel", requestId }),
+  );
+  if (res.ok) await loadCurrentMessages();
+  return res;
 }
 
 export async function approveCreateProject(
@@ -254,10 +257,11 @@ export async function approveCreateProject(
   return null;
 }
 
-export async function declineCreateProject(requestId: string) {
-  await withHost(t("storeSessions.skipFailed"), (host, teamId) =>
+export async function declineCreateProject(requestId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
     answerProjectCreateRequest(host, teamId, { decision: "cancel", requestId }),
   );
-  await loadCurrentMessages();
+  if (res.ok) await loadCurrentMessages();
+  return res;
 }
 

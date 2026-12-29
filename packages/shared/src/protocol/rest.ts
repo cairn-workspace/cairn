@@ -87,11 +87,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'exact zero-cooldown counts of active coordinator turns, worker sessions, and computer calls',
   },
   {
-    method: 'POST',
-    path: '/api/server/update',
-    note: 'asks the host updater to update the server when safe',
-  },
-  {
     method: 'GET',
     path: '/api/server/host-migration/status',
     note: 'whether target host is empty enough to receive a migration',
