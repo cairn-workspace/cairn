@@ -1,6 +1,8 @@
 import { isRecord, type StreamRecord } from '@cairn/shared';
 
-const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
+function isTeardownErrorEvent(event: string): boolean {
+  return event === 'exited' || event === 'cleanup';
+}
 
 export interface ProviderFailureFoldState {
   structuredPayload: Record<string, unknown> | null;
@@ -26,7 +28,7 @@ function isStructuredProviderRecord(record: Pick<StreamRecord, 'kind' | 'payload
   if (!isRecord(record.payload) || isSubagentRecord(record.payload)) return false;
   const payload = record.payload;
   const event = typeof payload.event === 'string' ? payload.event : undefined;
-  if (event !== undefined && TEARDOWN_ERROR_EVENTS.has(event)) return false;
+  if (event !== undefined && isTeardownErrorEvent(event)) return false;
   if (record.kind === 'lifecycle') return event === 'turn_ended';
   if (record.kind !== 'error') return false;
   if (event === 'turn_ended' || event === 'control_rejected') return true;
@@ -38,7 +40,7 @@ function isFallbackErrorRecord(record: Pick<StreamRecord, 'kind' | 'payload'>): 
   if (isSubagentRecord(record.payload)) return false;
   const event = record.payload.event;
   if (event === 'runner_refused') return false;
-  return typeof event !== 'string' || !TEARDOWN_ERROR_EVENTS.has(event);
+  return typeof event !== 'string' || !isTeardownErrorEvent(event);
 }
 
 export function foldProviderFailureRecord(
