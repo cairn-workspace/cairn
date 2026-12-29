@@ -614,6 +614,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
           }),
           authStatus: async (_inst, opts) => ({
             kind: 'logged_in',
+            source: 'test-doubao',
             account: {
               displayName: String(
                 (opts as { env?: Record<string, string> } | undefined)?.env
