@@ -87,6 +87,6 @@ test("renders horizontal automation trigger divider instead of user bubble and o
   await app.screenshot(`${SHOT_DIR}/01-automation-trigger-line.png`).catch(() => undefined);
 
   await app.press("automation-trigger-open-sched-daily");
-  await app.waitFor("automation-next", { timeout: 4000 });
+  await app.waitFor("automation-where", { timeout: 4000 });
   await app.screenshot(`${SHOT_DIR}/02-automation-trigger-opens-sheet.png`).catch(() => undefined);
 });
