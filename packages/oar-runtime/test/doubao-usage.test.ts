@@ -441,7 +441,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     );
     expect(res.kind).toBe('logged_in');
     expect(sawRedirectCookie).toContain('passport_csrf_token=csrf-redir');
-    expect(seenUrls.some((u) => u.includes('evil.example.com'))).toBe(false);
+    expect(seenUrls.map((u) => new URL(u).hostname)).not.toContain('evil.example.com');
     expect(
       readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))?.cookie,
     ).toContain('sessionid=redirect-sid');
