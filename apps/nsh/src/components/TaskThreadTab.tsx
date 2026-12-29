@@ -410,6 +410,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       running: running(),
     }),
     onAutoLoad: () => triggerEarlierLoad(false),
+    onCancelFollow: () => {
+      clearTimeout(replyAnchorTimer);
+      clearTimeout(followTimer);
+      clearTimeout(settleTimer);
+    },
   });
 
   effect(() => {
@@ -446,14 +451,23 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (shouldAnchorReplyTop && latestAssistantKey) {
       clearTimeout(replyAnchorTimer);
       replyAnchorTimer = setTimeout(() => void scroller.anchorReplyTop(latestAssistantKey!), 60);
-    } else if ((scrollCtrl.mode() === "bottom" || !latestAssistantKey) && hasItems && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+    } else if (
+      (scrollCtrl.mode() === "bottom" || !latestAssistantKey) &&
+      hasItems &&
+      scrollCtrl.snapshot().pinned &&
+      !scrollCtrl.snapshot().held &&
+      !scrollCtrl.snapshot().userDragging
+    ) {
       scrollCtrl.beginSettling();
       clearTimeout(settleTimer);
       settleTimer = setTimeout(() => scrollCtrl.clearSettling(), 700);
       clearTimeout(followTimer);
       followTimer = setTimeout(() => {
         const snap = scrollCtrl.snapshot();
-        if (snap.pinned && !snap.held) scrollRef?.scrollToEnd({ animated: false });
+        if (snap.pinned && !snap.held && !snap.userDragging) {
+          scrollCtrl.noteProgrammaticScrollToEnd();
+          scrollRef?.scrollToEnd({ animated: false });
+        }
       }, 60);
     }
   });
@@ -571,6 +585,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
         onLayout={(e) => {
           pane.onLayout(e.bounds.size.width);
+          scrollCtrl.noteViewportHeight(e.bounds.size.height);
         }}
         class="flex-1"
       >
@@ -591,6 +606,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   scrollRef = ref;
                 }}
                 onScroll={scroller.onScroll}
+                onWheel={scroller.onWheel}
+                onScrollBarDrag={scroller.onScrollBarDrag}
+                onScrollDragStart={scroller.onScrollDragStart}
+                onScrollDragEnd={scroller.onScrollDragEnd}
                 contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
                 contentStyle={{ paddingTop: 8 }}
               >
