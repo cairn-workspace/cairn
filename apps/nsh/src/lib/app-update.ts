@@ -860,7 +860,6 @@ export function createUpdateCheckScheduler(args: {
   };
 }
 
-
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise;
   let timer: ReturnType<typeof setTimeout> | undefined;

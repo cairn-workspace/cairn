@@ -1179,6 +1179,7 @@ test("createUpdateCheckScheduler schedules fast backoff retries after transient 
 
   scheduler.stop();
   expect(timers.every((entry) => entry.cleared || entry === retry1)).toBe(true);
+});
 
 test("resolveUpdateCheckTimeoutMs keeps fast 8s mirror failover and gives final fallback 20s", () => {
   expect(DEFAULT_UPDATE_CHECK_TIMEOUT_MS).toBe(8_000);
