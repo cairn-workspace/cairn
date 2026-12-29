@@ -219,4 +219,58 @@ describe('verification-evidence', () => {
     const failPrompt = failedWakePrompt(todo, 'Tests failed', null, null, [], [], summary);
     expect(failPrompt).toContain('[exit=1] pnpm vitest run test/a.test.ts');
   });
+
+  test('recognizes Mac mini and iOS native UI verification runner commands', () => {
+    const summary = extractVerificationEvidence([
+      {
+        runEpoch: 1,
+        globalSeq: 1,
+        oarSeq: 1,
+        at: 1000,
+        kind: 'tool',
+        payload: {
+          callId: 'c-mac-verify',
+          tool: 'bash',
+          stage: 'started',
+          args: {
+            command: 'node scripts/testing/macmini-nsh-verify.mjs screenshot test/chat.test.tsx',
+          },
+        },
+      },
+      {
+        runEpoch: 1,
+        globalSeq: 2,
+        oarSeq: 2,
+        at: 1100,
+        kind: 'tool',
+        payload: { callId: 'c-mac-verify', tool: 'bash', stage: 'ended', exitCode: 0 },
+      },
+      {
+        runEpoch: 1,
+        globalSeq: 3,
+        oarSeq: 3,
+        at: 1200,
+        kind: 'tool',
+        payload: {
+          callId: 'c-ios-shot',
+          tool: 'bash',
+          stage: 'started',
+          args: { command: '$HOME/cairn-qa/ios-nsh-screenshot.sh 8039 test/mobile.test.tsx' },
+        },
+      },
+      {
+        runEpoch: 1,
+        globalSeq: 4,
+        oarSeq: 4,
+        at: 1300,
+        kind: 'tool',
+        payload: { callId: 'c-ios-shot', tool: 'bash', stage: 'ended', exitCode: 0 },
+      },
+    ]);
+    expect(summary?.passedCount).toBe(2);
+    expect(summary?.checks.map((c) => c.command)).toEqual([
+      'node scripts/testing/macmini-nsh-verify.mjs screenshot test/chat.test.tsx',
+      '$HOME/cairn-qa/ios-nsh-screenshot.sh 8039 test/mobile.test.tsx',
+    ]);
+  });
 });

@@ -44,6 +44,8 @@ flowchart TD
 | `scripts/geo/quality-gate.mjs` | Validates guide frontmatter, internal links, CLI subcommands, and JSON-LD |
 | `scripts/ops/quality/run-s175-gates.mjs` | Runs feature inventory, simulation, and mutation coverage checks |
 
+- **Isolated Mac mini UI verification & channel report carrier**: Native `apps/nsh` UI verification runs in isolated detached worktrees on the dedicated Mac mini host via `node scripts/testing/macmini-nsh-verify.mjs screenshot|record <test-relpath>` (validating PNG headers, non-empty size, and rejecting `1440x900` legacy web captures). `worker-artifact-check` enforces real visual media on `apps/nsh` UI diffs and flags workstation-isolation skip excuses, while `wake-state` preserves `status=warn`. Cairn Worker tasks deliver one self-contained HTML report via `attach_file`; external fleets without `attach_file` publish to `:18931`.
+
 ## Operations, Backups & Deployment
 
 - **Landing queue (`docs/ops/landing.md`, `scripts/ops/landing/land.mjs`)**: Direct pushes to `main` are forbidden; every commit lands through the merge queue with green CI.

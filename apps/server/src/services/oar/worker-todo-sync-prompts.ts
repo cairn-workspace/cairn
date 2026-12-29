@@ -107,6 +107,7 @@ export function completedWakePrompt(
   ownerFollowup?: string | null,
   staleMemoryOutcome: ReconcileStaleMemoryHintsResult | null = null,
   verification: RunVerificationSummary | null = null,
+  attachmentsDir: string | null = null,
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
   const statusSuffix = `${sid} status=completed. ${wakeStateToken('headline-worker', record.id)}`;
@@ -120,6 +121,7 @@ export function completedWakePrompt(
     gitFiles: gitReceipt?.files ?? null,
     deliverables: allDeliverables,
     freshDeliverableIds: new Set(deliverables.map((d) => d.id)),
+    attachmentsDir,
     hasChanges: record.hasChanges,
   });
   return [
@@ -137,7 +139,10 @@ export function completedWakePrompt(
     ...formatVerificationEvidenceLines(verification),
     ...staleMemoryLines(staleMemoryOutcome),
     ...handBackLines(record, result),
-    wakeStateToken('closing', record.id, { sessionId: sessionId ?? '' }),
+    wakeStateToken('closing', record.id, {
+      sessionId: sessionId ?? '',
+      ...(artifactCheck.status === 'warn' ? { artifactWarn: true } : {}),
+    }),
   ].join('\n');
 }
 

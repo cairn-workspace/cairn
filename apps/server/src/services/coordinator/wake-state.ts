@@ -27,6 +27,7 @@ export type WakeReceipt = Pick<GitReceipt, 'branch' | 'headSha' | 'ahead' | 'shi
 interface WakeStateData {
   readonly sessionId?: string;
   readonly receipt?: WakeReceipt;
+  readonly artifactWarn?: boolean;
 }
 
 const TOKEN_RE = /⟦wake:(headline-chief|headline-worker|delivery|closing):([^:⟧]+)(?::([^⟧]*))?⟧/g;
@@ -169,14 +170,16 @@ export function renderWakeState(
             todoId: row.id,
           });
           const artifactWarn =
-            deliverables.length > 0 &&
-            evaluateWorkerArtifactCheck({
-              title: row.title,
-              requestText: requestTextOfTodo(row),
-              spec: row.spec,
-              deliverables,
-              hasChanges: row.hasChanges,
-            }).status === 'warn';
+            data.artifactWarn === true ||
+            content.includes(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`) ||
+            (deliverables.length > 0 &&
+              evaluateWorkerArtifactCheck({
+                title: row.title,
+                requestText: requestTextOfTodo(row),
+                spec: row.spec,
+                deliverables,
+                hasChanges: row.hasChanges,
+              }).status === 'warn');
           const mergeRequest = recordedMergeRequest(db, meta?.threadId, row.mergeRequestMessageId);
           const existingMergeCardId =
             row.phase === 'waiting_merge'

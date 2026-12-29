@@ -253,6 +253,7 @@ test('every check in scripts/gates and scripts/testing is wired into .github/wor
     'scripts/testing/clock-skew-preload.mjs',
     'scripts/testing/fake-stack-scripts.mjs',
     'scripts/testing/heavy-slots.mjs',
+    'scripts/testing/macmini-nsh-verify.mjs',
     'scripts/testing/nsh-feature-map.mjs',
     'scripts/testing/owned-process.mjs',
     'scripts/testing/red-on-parent.mjs',

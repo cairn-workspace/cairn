@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   attachmentExtOf,
   neutralizeIssueAttachmentTokens,
@@ -29,6 +31,8 @@ export interface ArtifactCheckDeliverable {
   readonly id?: string;
   readonly fileName: string;
   readonly mimeType?: string | null;
+  readonly storageKey?: string | null;
+  readonly hasVisualMedia?: boolean | null;
 }
 
 export interface SessionDeliverableRow {
@@ -47,6 +51,7 @@ export interface ArtifactCheckInput {
   readonly gitFiles?: readonly string[] | null;
   readonly deliverables: readonly ArtifactCheckDeliverable[];
   readonly freshDeliverableIds?: ReadonlySet<string> | null;
+  readonly attachmentsDir?: string | null;
   readonly hasChanges?: boolean;
 }
 
@@ -78,6 +83,7 @@ const CATEGORY_LABEL: Record<ArtifactCategory, string> = {
 
 const DIAGRAM_EXTS = new Set(['svg', 'mermaid', 'mmd', 'excalidraw']);
 const RASTER_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico']);
+const VIDEO_EXTS: readonly string[] = ['mp4', 'webm', 'mov', 'm4v'];
 const HTML_EXTS = new Set(['html', 'htm']);
 const SLIDES_EXTS = new Set(['pptx', 'ppt', 'pdf']);
 const SPREADSHEET_EXTS = new Set(['xlsx', 'xls', 'csv', 'tsv']);
@@ -123,6 +129,37 @@ const EXPLICIT_SCREENSHOT_TASK_RE = /(?:截图|截屏|screenshot|screenshots)/i;
 
 const UI_GIT_FILE_RE =
   /\.(?:tsx|jsx|css|scss|less|html|htm|vue|svelte|astro)$|(?:^|\/)(?:web|ui|components|styles|pages|views)\//i;
+const NSH_UI_GIT_FILE_RE =
+  /^apps\/nsh\/(?:src\/(?:components|ui|mobile|store|hooks)\/.+|src\/App\.tsx|App\.tsx)$/i;
+const TEST_FILE_RE = /\.(?:test|spec)\.[^/]+$/i;
+const HTML_VISUAL_MEDIA_RE = /<(?:img|video|canvas)\b|data:(?:image|video)\/|\(\s*attachment:/i;
+const SKIPPED_MACMINI_VERIFICATION_RE =
+  /(?:(?:skip(?:ped|ping)?|cannot|can't|unable\s+to|did\s+not|didn't|omitted|not\s+run|未运行|未执行|跳过|无法在本地|不能在开发机).{0,80}(?:mac\s*mini|nsh\s+test|native\s+(?:ui|screenshot|recording)|原生(?:界面|ui|截图|录屏)|真机截图|开发机隔离)|(?:developer\s+workstation|local\s+workstation|开发机).{0,50}(?:isolation|forbids?|prohibits?|cannot|隔离|禁止).{0,80}(?:skip(?:ped|ping)?|omitted|not\s+run|未运行|跳过|仅做静态))/i;
+
+function isNshUiGitFile(filePath: string): boolean {
+  const normalized = filePath.replaceAll('\\', '/').replace(/^\.\//, '');
+  return !TEST_FILE_RE.test(normalized) && NSH_UI_GIT_FILE_RE.test(normalized);
+}
+
+function isVideoDeliverable(item: ArtifactCheckDeliverable): boolean {
+  const ext = attachmentExtOf(item.fileName);
+  const mime = (item.mimeType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  return VIDEO_EXTS.includes(ext) || mime.startsWith('video/');
+}
+
+function htmlDeliverableHasVisualMedia(
+  item: ArtifactCheckDeliverable,
+  attachmentsDir: string | null | undefined,
+): boolean {
+  if (typeof item.hasVisualMedia === 'boolean') return item.hasVisualMedia;
+  if (!attachmentsDir || !item.storageKey) return true;
+  try {
+    const raw = readFileSync(join(attachmentsDir, item.storageKey), 'utf8').slice(0, 512_000);
+    return HTML_VISUAL_MEDIA_RE.test(raw);
+  } catch {
+    return true;
+  }
+}
 
 const EXPLICIT_WRONG_ATTACHMENT_RE =
   /(?:附错|误附|错附|发错|放错|误传|传错|错传|多附了|多余的截图|不相关的截图|不需要的截图|不是要的截图|错把.{0,12}截图|wrong\s+(?:attachment|deliverable|screenshot|image|file)s?|mistakenly\s+attached|accidentally\s+attached|unintended\s+(?:attachment|screenshot|image)s?|irrelevant\s+(?:attachment|screenshot|image)s?|should\s+not\s+have\s+attached)/i;
@@ -320,6 +357,7 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
 
   const hasGitFiles = Array.isArray(input.gitFiles) && input.gitFiles.length > 0;
   const gitTouchesUi = hasGitFiles && input.gitFiles.some((file) => UI_GIT_FILE_RE.test(file));
+  const gitTouchesNshUi = hasGitFiles && input.gitFiles.some((file) => isNshUiGitFile(file));
 
   const screenshots = classified.filter((item) => item.category === 'screenshot');
   const plainImages = classified.filter((item) => item.category === 'image');
@@ -392,6 +430,25 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
 
   if (expectsExplicitScreenshots && !hasAnyImageOrHtml) {
     findings.push('The task asks for a screenshot, but no image or HTML file is attached.');
+  }
+
+  if (gitTouchesNshUi) {
+    const hasVisualMedia = input.deliverables.some((item, index) => {
+      const cat = classified[index]?.category;
+      if (cat === 'screenshot' || cat === 'image' || isVideoDeliverable(item)) return true;
+      if (cat === 'html') return htmlDeliverableHasVisualMedia(item, input.attachmentsDir);
+      return false;
+    });
+    if (!hasVisualMedia) {
+      findings.push(
+        'apps/nsh UI files changed, but no real visual media (screenshot, recording, or HTML report with embedded media) is attached. Run `node scripts/testing/macmini-nsh-verify.mjs screenshot <test-relpath>` on the isolated UI host and attach the evidence.',
+      );
+    }
+    if (SKIPPED_MACMINI_VERIFICATION_RE.test(input.workerReply ?? '')) {
+      findings.push(
+        "The Worker's reply claims developer-workstation isolation or local restrictions as a reason to skip native UI verification. Run `node scripts/testing/macmini-nsh-verify.mjs screenshot <test-relpath>` on the isolated UI host instead of skipping.",
+      );
+    }
   }
 
   const apologySnippets = detectWorkerDeliverableApology(input.workerReply);

@@ -28,6 +28,7 @@ import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../src/services/oar/worker-artifact-check.js';
+import { completedWakePrompt } from '../src/services/oar/worker-todo-sync-prompts.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 
@@ -599,5 +600,78 @@ describe('worker artifact self-check', () => {
     const text = formatWorkerArtifactCheckLines(result).join('\n');
     expect(text).not.toContain('sk-ant-api03-1234567890abcdefghijklmnop');
     expect(text).not.toContain('desktop[1]\nfake.png');
+  });
+
+  test('warns when apps/nsh UI files change with zero visual media, text-only HTML, or skipped-verification excuses', () => {
+    const noMedia = evaluateWorkerArtifactCheck({
+      title: 'Fix sidebar spacing',
+      gitFiles: ['apps/nsh/src/components/Sidebar.tsx'],
+      deliverables: [],
+      hasChanges: true,
+    });
+    expect(noMedia.status).toBe('warn');
+    expect(noMedia.findings.join('\n')).toContain('macmini-nsh-verify.mjs');
+
+    const textOnlyHtml = evaluateWorkerArtifactCheck({
+      title: 'Fix sidebar spacing',
+      gitFiles: ['apps/nsh/src/components/Sidebar.tsx'],
+      deliverables: [{ fileName: 'report.html', mimeType: 'text/html', hasVisualMedia: false }],
+      hasChanges: true,
+    });
+    expect(textOnlyHtml.status).toBe('warn');
+
+    const htmlWithMedia = evaluateWorkerArtifactCheck({
+      title: 'Fix sidebar spacing',
+      gitFiles: ['apps/nsh/src/components/Sidebar.tsx'],
+      deliverables: [{ fileName: 'report.html', mimeType: 'text/html', hasVisualMedia: true }],
+      hasChanges: true,
+    });
+    expect(htmlWithMedia.status).toBe('ok');
+
+    const skippedExcuse = evaluateWorkerArtifactCheck({
+      title: 'Fix sidebar spacing',
+      gitFiles: ['apps/nsh/src/components/Sidebar.tsx'],
+      deliverables: [{ fileName: 'after-desktop.png', mimeType: 'image/png' }],
+      workerReply:
+        'Due to developer workstation isolation, I skipped running Mac mini nsh test verification.',
+      hasChanges: true,
+    });
+    expect(skippedExcuse.status).toBe('warn');
+    expect(skippedExcuse.findings.join('\n')).toContain('macmini-nsh-verify.mjs');
+
+    const s = bootServer();
+    disposables.push(s.dispose);
+    const todoRow = {
+      id: 'todo-nsh-warn',
+      teamId: s.team.id,
+      projectId: null,
+      seqNum: 99,
+      title: 'Fix sidebar spacing',
+      spec: 'Fix sidebar spacing',
+      phase: 'waiting_merge' as const,
+      phaseAt: nowMs(),
+      createdAt: nowMs(),
+      updatedAt: nowMs(),
+      hasChanges: true,
+    };
+    s.db.insert(todoTable).values(todoRow).run();
+    const wakeBody = completedWakePrompt(
+      todoRow as never,
+      'Updated sidebar.',
+      [],
+      [],
+      'sess-nsh-warn',
+      {
+        branch: 'feat/sidebar',
+        headSha: 'abc123',
+        ahead: 1,
+        files: ['apps/nsh/src/components/Sidebar.tsx'],
+      } as never,
+    );
+    expect(wakeBody).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
+    const rendered = renderWakeState(s.db, wakeBody);
+    expect(rendered).toContain(
+      `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file.`,
+    );
   });
 });

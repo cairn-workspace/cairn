@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import {
   type GitReceipt,
   isEndedPhase,
@@ -369,6 +370,7 @@ async function syncOarWorkerTodoStatusInner(
         ownerFollowup,
         staleMemoryOutcome,
         verification,
+        deps.dataDir ? join(deps.dataDir, 'attachments') : null,
       ),
       scopeProjectId: record.projectId,
     });
