@@ -58,7 +58,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/api/teams/{id}/accounts/quota/ensure-fresh',
-    note: 'owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })',
+    note: 'owner-only fan-out asking connected runners to ensure Antigravity and Doubao account quota freshness via the event refresher (optional vendor antigravity|doubao; omitted fans out to both) (returns 202 { ok, dispatched, machineIds })',
   },
   {
     method: 'GET',

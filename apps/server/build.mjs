@@ -2,14 +2,17 @@ import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import {
   assertSelfContainedBundle,
@@ -279,4 +282,46 @@ const photonRequire = createRequire(import.meta.url);
 copyFileSync(
   photonRequire.resolve('@silvia-odwyer/photon/photon_rs_bg.wasm'),
   resolve(root, 'dist/photon_rs_bg.wasm'),
+);
+
+// Ship compressed Cairn docs corpus beside dist/index.mjs so packaged servers (desktop local-host,
+// npm installs, standalone VPS) answer cairn_docs_search / `cairn docs-search` without a git checkout.
+function collectDocsCorpus(repoRoot) {
+  const files = [];
+  const walk = (dir) => {
+    if (!existsSync(dir)) return;
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && (entry.name.endsWith('.md') || entry.name.endsWith('.mdx'))) {
+        files.push(full);
+      }
+    }
+  };
+  walk(join(repoRoot, 'docs'));
+  walk(join(repoRoot, 'site', 'src', 'content', 'docs'));
+  walk(join(repoRoot, 'site', 'public', 'docs'));
+  const llmsTxt = join(repoRoot, 'site', 'public', 'llms.txt');
+  if (existsSync(llmsTxt)) files.push(llmsTxt);
+  return files.map((absPath) => ({
+    path: relative(repoRoot, absPath).split('\\').join('/'),
+    content: readFileSync(absPath, 'utf8'),
+  }));
+}
+
+const repoRoot = resolve(root, '../..');
+const bundledDocs = collectDocsCorpus(repoRoot);
+if (bundledDocs.length === 0) {
+  throw new Error(
+    `No Cairn documentation files found under ${repoRoot} for dist/cairn-docs.json.gz`,
+  );
+}
+writeFileSync(
+  resolve(root, 'dist/cairn-docs.json.gz'),
+  gzipSync(Buffer.from(JSON.stringify({ version: 1, documents: bundledDocs }), 'utf8'), {
+    level: 9,
+  }),
 );

@@ -83,6 +83,7 @@ export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
   return (
     <NativeTooltip
       testID="tooltip-voice-input"
+      class="shrink-0"
       content={
         <View class="gap-0.5 py-0.5">
           <View class="flex-row items-center gap-1.5">

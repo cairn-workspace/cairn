@@ -47,6 +47,7 @@ import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worke
 import { extractVerificationEvidence } from './verification-evidence.js';
 import { enrichDeliverablesWithVisualInspection } from './worker-artifact-check.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
+import { ingestNeedsOwnerWorkspaceAttachments } from './worker-needs-owner-attachments.js';
 import { clearPendingScopeWait, resumeScopeUnblockedWorkers } from './worker-scope-dispatch.js';
 import { releaseWorkerScopeLease } from './worker-scope-leases.js';
 import {
@@ -335,6 +336,43 @@ async function syncOarWorkerTodoStatusInner(
     }
     const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
       parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
+    let effectiveResult = result;
+    let effectiveSurfaced = surfaced;
+    let effectiveInspected = inspectedDeliverables;
+    if (
+      completedPhase === 'needs_input' &&
+      effectiveResult !== null &&
+      deps.attachmentsDir !== undefined
+    ) {
+      const workspaceMeta = deps.store.readSessionMetadata(sessionRow.id)?.workspace;
+      const workspaceDir = workspaceMeta?.repoKind === 'local' ? workspaceMeta.localPath : null;
+      const ingested = ingestNeedsOwnerWorkspaceAttachments(
+        {
+          db: deps.db,
+          attachmentsDir: deps.attachmentsDir,
+          ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+        },
+        {
+          sessionId: sessionRow.id,
+          todoId: currentRecord.id,
+          threadId,
+          workspaceDir,
+          text: effectiveResult,
+        },
+      );
+      effectiveResult = ingested.text;
+      if (ingested.attachedIds.length > 0 && deps.quietWakes !== true) {
+        effectiveSurfaced = surfaceWorkerDeliverables(deps, {
+          sessionId: sessionRow.id,
+          record: currentRecord,
+          threadId,
+        });
+        effectiveInspected = enrichDeliverablesWithVisualInspection(
+          deps.attachmentsDir,
+          effectiveSurfaced,
+        );
+      }
+    }
     if (
       unmerged &&
       currentRecord.projectId !== null &&
@@ -407,9 +445,9 @@ async function syncOarWorkerTodoStatusInner(
       status: 'completed',
       body: completedWakePrompt(
         currentRecord,
-        result,
-        announce(),
-        inspectedDeliverables,
+        effectiveResult,
+        announceDeliverables(deps.store, sessionRow.id, effectiveSurfaced),
+        effectiveInspected,
         sessionRow.id,
         gitReceipt,
         ownerFollowup,

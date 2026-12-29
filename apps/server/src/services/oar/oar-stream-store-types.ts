@@ -120,6 +120,8 @@ export interface ListOarSessionsInput {
   teamId: string;
   kind?: OarSessionKind;
   status?: OarSessionStatus;
+  parentSessionId?: string;
+  parentChiefThreadId?: string;
   limit?: number;
 }
 

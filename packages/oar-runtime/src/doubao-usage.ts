@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -11,6 +19,12 @@ import {
 
 export const DOUBAO_QR_GET_URL = 'https://accounts.doubao.com/passport/web/get_qrcode/';
 export const DOUBAO_QR_CHECK_URL = 'https://accounts.doubao.com/passport/web/check_qrconnect/';
+const DOUBAO_WEB_AID = '497858';
+const DOUBAO_WEB_HOME = 'https://www.doubao.com/';
+const DOUBAO_WEB_NEXT = 'https://www.doubao.com';
+const DOUBAO_WEB_USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const DOUBAO_SESSION_COOKIE_NAMES = ['sessionid', 'sessionid_ss', 'sid_tt', 'sid_guard'] as const;
 export const DOUBAO_SUMMARY_URL =
   'https://www.doubao.com/alice/commerce/sale/subscription/quota/summary/';
 export const DOUBAO_OVERVIEW_URL =
@@ -132,14 +146,21 @@ export function writeDoubaoWebSession(
       chmodSync(dir, 0o700);
     } catch {}
   }
-  writeFileSync(sessionPath, `${JSON.stringify(session, null, 2)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
-  if (process.platform !== 'win32') {
+  const tmpPath = `${sessionPath}.tmp-${process.pid}`;
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(session, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    if (process.platform !== 'win32') {
+      chmodSync(tmpPath, 0o600);
+    }
+    renameSync(tmpPath, sessionPath);
+  } catch (error) {
     try {
-      chmodSync(sessionPath, 0o600);
+      unlinkSync(tmpPath);
     } catch {}
+    throw error;
   }
 }
 
@@ -152,9 +173,21 @@ export function clearDoubaoWebSession(sessionPath = resolveDoubaoWebSessionPath(
 interface ParsedPoolWindow {
   readonly id: string;
   readonly label: string;
+  readonly durationMs?: number;
   readonly usedRatio: number;
   readonly scope: { readonly kind: 'account' };
   readonly resetsAt?: UtcInstant;
+}
+
+function inferDoubaoDurationMs(id: string, label: string): number | undefined {
+  const text = `${id} ${label}`.toLowerCase();
+  if (/(?:\b5\s*h\b|\b5h\b|five\s*hour|5\s*小时)/.test(text)) return 5 * 3_600_000;
+  if (/(?:weekly|week|seven_day|\b7\s*d\b|7\s*天|周额度|每周)/.test(text)) return 7 * 86_400_000;
+  if (/(?:\bday\b|daily|\b24\s*h\b|每日|每天|1\s*天)/.test(text)) return 86_400_000;
+  if (/(?:monthly|month|\b30\s*d\b|\b30\s*days?\b|每月|月度|月额度|30\s*天)/.test(text)) {
+    return 30 * 86_400_000;
+  }
+  return undefined;
 }
 
 function collectGroupEntries(rawGroup: unknown): readonly Record<string, unknown>[] {
@@ -212,9 +245,11 @@ function extractPoolsFromList(
         toUtcInstant(entry.end_time) ??
         toUtcInstant(entry.reset_time) ??
         toUtcInstant(entry.expire_time);
+      const durationMs = inferDoubaoDurationMs(rawId, label);
       out.push({
         id: rawId,
         label,
+        ...(durationMs !== undefined ? { durationMs } : {}),
         usedRatio,
         scope: { kind: 'account' },
         ...(resetsAt !== undefined ? { resetsAt } : {}),
@@ -412,6 +447,68 @@ function mergeCookieHeader(existing: Map<string, string>, pairs: readonly string
   return [...existing.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
+function cookieMapHeader(jar: Map<string, string>): string {
+  return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
+function hasDoubaoSessionCookie(jar: Map<string, string>): boolean {
+  return DOUBAO_SESSION_COOKIE_NAMES.some((name) => (jar.get(name) ?? '') !== '');
+}
+
+function isDoubaoCookieHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === 'doubao.com' || host.endsWith('.doubao.com');
+  } catch {
+    return false;
+  }
+}
+
+function buildDoubaoQrRequestUrl(base: string, token?: string): string {
+  const url = new URL(base);
+  url.searchParams.set('aid', DOUBAO_WEB_AID);
+  url.searchParams.set('next', DOUBAO_WEB_NEXT);
+  url.searchParams.set('account_sdk_source', 'web');
+  url.searchParams.set('language', 'zh');
+  if (token !== undefined) url.searchParams.set('token', token);
+  return url.toString();
+}
+
+function doubaoQrRequestHeaders(cookieHeader?: string): Record<string, string> {
+  return {
+    accept: 'application/json, text/plain, */*',
+    'user-agent': DOUBAO_WEB_USER_AGENT,
+    referer: DOUBAO_WEB_HOME,
+    ...(cookieHeader !== undefined && cookieHeader !== '' ? { cookie: cookieHeader } : {}),
+  };
+}
+
+async function followDoubaoRedirectCookies(
+  startUrl: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal | undefined,
+  jar: Map<string, string>,
+): Promise<void> {
+  let current = startUrl;
+  for (let hop = 0; hop < 5 && isDoubaoCookieHost(current); hop += 1) {
+    const res = await fetchImpl(current, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: doubaoQrRequestHeaders(cookieMapHeader(jar)),
+      signal: signal ?? null,
+    });
+    mergeCookieHeader(jar, extractCookiesFromHeaders(res.headers));
+    if (res.status < 300 || res.status >= 400) {
+      await res.body?.cancel().catch(() => {});
+      return;
+    }
+    const location = res.headers.get('location');
+    await res.body?.cancel().catch(() => {});
+    if (location === null || location.trim() === '') return;
+    current = new URL(location, current).toString();
+  }
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
@@ -439,16 +536,16 @@ export async function startDoubaoWebQrLogin(
   const fetchImpl = deps?.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_QR_TIMEOUT_MS;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_QR_POLL_INTERVAL_MS;
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
   const cookieJar = new Map<string, string>();
   const sessionPath =
     options.sessionPath ?? resolveDoubaoWebSessionPath({ ...process.env, ...(options.env ?? {}) });
 
   let qrPayload: Record<string, unknown>;
   try {
-    const res = await fetchImpl(DOUBAO_QR_GET_URL, {
+    const res = await fetchImpl(buildDoubaoQrRequestUrl(DOUBAO_QR_GET_URL), {
       method: 'GET',
-      headers: { accept: 'application/json' },
+      headers: doubaoQrRequestHeaders(),
       signal: options.signal,
     });
     mergeCookieHeader(cookieJar, extractCookiesFromHeaders(res.headers));
@@ -473,33 +570,66 @@ export async function startDoubaoWebQrLogin(
   const token = asNonEmptyString(qrPayload.token);
   const rawQr = asNonEmptyString(qrPayload.qrcode);
   if (token === undefined || rawQr === undefined) {
-    return { kind: 'failed', reason: 'request_failed', detail: 'Missing QR token or image' };
+    const serverDesc = asNonEmptyString(qrPayload.description);
+    const errCode = asFiniteNumber(qrPayload.error_code);
+    const detail =
+      serverDesc !== undefined
+        ? `${serverDesc}${errCode !== undefined ? ` (error_code=${errCode})` : ''}`
+        : 'Missing QR token or image';
+    return { kind: 'failed', reason: 'request_failed', detail };
   }
   const expiresAt = toUtcInstant(qrPayload.expire_time);
+  if (expiresAt !== undefined) {
+    const expireMs = Date.parse(expiresAt);
+    if (Number.isFinite(expireMs) && expireMs > Date.now()) deadline = Math.min(deadline, expireMs);
+  }
   options.onScan?.(rawQr.replace(DATA_URL_PREFIX, ''));
 
+  let consecutiveErrors = 0;
   while (Date.now() < deadline) {
     if (options.signal?.aborted) return { kind: 'cancelled' };
     try {
-      const checkUrl = `${DOUBAO_QR_CHECK_URL}?token=${encodeURIComponent(token)}`;
-      const cookieHeader = [...cookieJar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+      const checkUrl = buildDoubaoQrRequestUrl(DOUBAO_QR_CHECK_URL, token);
       const res = await fetchImpl(checkUrl, {
         method: 'GET',
-        headers: {
-          accept: 'application/json',
-          ...(cookieHeader !== '' ? { cookie: cookieHeader } : {}),
-        },
+        headers: doubaoQrRequestHeaders(cookieMapHeader(cookieJar)),
         signal: options.signal,
       });
-      const merged = mergeCookieHeader(cookieJar, extractCookiesFromHeaders(res.headers));
+      mergeCookieHeader(cookieJar, extractCookiesFromHeaders(res.headers));
       const parsed: unknown = await res.json();
+      consecutiveErrors = 0;
       const data = isRecord(parsed) && isRecord(parsed.data) ? parsed.data : {};
       const status = asNonEmptyString(data.status);
+      const checkErrCode = asFiniteNumber(data.error_code);
+      const checkDesc = asNonEmptyString(data.description);
+      if (
+        status === 'expired' ||
+        checkErrCode === 1107 ||
+        (checkErrCode !== undefined &&
+          checkErrCode !== 0 &&
+          checkDesc !== undefined &&
+          /过期|失效|expired/i.test(checkDesc))
+      ) {
+        return { kind: 'failed', reason: 'expired', detail: checkDesc ?? 'QR code expired' };
+      }
       if (status === 'new' || status === 'scanned') {
         options.onStatus?.(status);
       } else if (status === 'confirmed') {
         options.onStatus?.('confirmed');
-        if (merged === '') {
+        const redirectUrl = asNonEmptyString(data.redirect_url);
+        if (
+          !hasDoubaoSessionCookie(cookieJar) &&
+          redirectUrl !== undefined &&
+          isDoubaoCookieHost(redirectUrl)
+        ) {
+          try {
+            await followDoubaoRedirectCookies(redirectUrl, fetchImpl, options.signal, cookieJar);
+          } catch (redirectError) {
+            if (options.signal?.aborted) return { kind: 'cancelled' };
+            void redirectError;
+          }
+        }
+        if (!hasDoubaoSessionCookie(cookieJar)) {
           return {
             kind: 'failed',
             reason: 'request_failed',
@@ -508,25 +638,26 @@ export async function startDoubaoWebQrLogin(
         }
         writeDoubaoWebSession(
           {
-            cookie: merged,
+            cookie: cookieMapHeader(cookieJar),
             updatedAt: new Date().toISOString(),
             ...(expiresAt !== undefined ? { expiresAt } : {}),
           },
           sessionPath,
         );
         return { kind: 'logged_in', sessionPath };
-      } else if (status === 'expired') {
-        return { kind: 'failed', reason: 'expired', detail: 'QR code expired' };
       } else if (status === 'refused') {
         return { kind: 'failed', reason: 'refused', detail: 'QR login refused' };
       }
     } catch (error) {
       if (options.signal?.aborted) return { kind: 'cancelled' };
-      return {
-        kind: 'failed',
-        reason: 'request_failed',
-        detail: error instanceof Error ? error.message : String(error),
-      };
+      consecutiveErrors += 1;
+      if (consecutiveErrors >= 10) {
+        return {
+          kind: 'failed',
+          reason: 'request_failed',
+          detail: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
     await sleep(pollIntervalMs, options.signal);
   }

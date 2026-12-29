@@ -7,6 +7,7 @@ import {
   accountEnvFor,
   accountProbeEnvFor,
   createAntigravityOwnStore,
+  type DoubaoUsageDeps,
   defaultRuntimeProbeTimeoutMs,
   ensureDir0700,
   ensureStandardCliPathsInEnv,
@@ -185,6 +186,8 @@ export class RunnerAccountsManager {
   private readonly antigravityPlanCache = new Map<string, AntigravityPlanCacheEntry>();
   private readonly antigravityModelProbeCache: AntigravityModelProbeCache = new Map();
   private readonly catalogCache: ProviderCatalogCache | undefined;
+  private readonly doubaoUsageDeps: DoubaoUsageDeps | undefined;
+  private readonly doubaoWebPollIntervalMs: number | undefined;
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
   constructor(options: RunnerAccountsManagerOptions) {
@@ -198,6 +201,8 @@ export class RunnerAccountsManager {
     this.now = options.now ?? (() => Date.now());
     this.log = options.log;
     this.catalogCache = options.catalogCache;
+    this.doubaoUsageDeps = options.doubaoUsageDeps;
+    this.doubaoWebPollIntervalMs = options.doubaoWebPollIntervalMs;
     this.probeOpencodeAuth =
       options.probeOpencodeAuth ??
       ((installation, env) =>
@@ -738,6 +743,14 @@ export class RunnerAccountsManager {
     return {
       ...baseVendorProbeEnv(vendor, process.env, this.platform),
       ...this.accountProbeEnv(vendor, accountId),
+      ...(vendor === 'doubao'
+        ? {
+            DOUBAO_WEB_SESSION_FILE: join(
+              accountDirFor(this.home, 'doubao', accountId),
+              'web-session.json',
+            ),
+          }
+        : {}),
     };
   }
 
@@ -773,6 +786,8 @@ export class RunnerAccountsManager {
       vendors: this.vendors,
       activeLogins: this.activeLogins,
       pendingSignOuts: this.pendingSignOuts,
+      doubaoUsageDeps: this.doubaoUsageDeps,
+      doubaoWebPollIntervalMs: this.doubaoWebPollIntervalMs,
       accountEnvOptions: () => this.accountEnvOptions(),
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
       ensureAccount: (v, id, label, known) => this.ensureAccount(v, id, label, known),
@@ -789,14 +804,28 @@ export class RunnerAccountsManager {
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
       onAccountSignedIn: (vendor, accountId) => {
-        if (vendor !== 'antigravity') return;
-        queueMicrotask(() => {
-          this.ensureFreshQuota({
-            vendor: 'antigravity',
-            accountIds: [accountId],
-            trigger: 'manual_refresh',
+        if (vendor === 'antigravity') {
+          queueMicrotask(() => {
+            this.ensureFreshQuota({
+              vendor: 'antigravity',
+              accountIds: [accountId],
+              trigger: 'manual_refresh',
+            });
           });
-        });
+          return;
+        }
+        if (vendor === 'doubao') {
+          queueMicrotask(() => {
+            this.lastProbedStates.set(`doubao:${accountId}`, 'signed-in');
+            const refresher = this.ensureEventQuota();
+            refresher.clearAttemptRecord('doubao', accountId);
+            refresher.ensureFresh({
+              vendor: 'doubao',
+              accountIds: [accountId],
+              trigger: 'manual_refresh',
+            });
+          });
+        }
       },
       signedInTwinOf: (v, freshId, result, inst, prefetchedProbe) =>
         findSignedInTwin(this.loginContext(), v, freshId, result, inst, prefetchedProbe),
@@ -1038,6 +1067,7 @@ export class RunnerAccountsManager {
           return entry?.state;
         },
         notifyObserved: () => this.notifyObserved(),
+        doubaoUsageDeps: this.doubaoUsageDeps,
         resolveFreshPlan: (accountId, usagePlan) =>
           this.resolveEventQuotaFreshPlan(accountId, usagePlan),
         confirmPlan: (vendor, accountId, plan) =>
@@ -1102,7 +1132,15 @@ export class RunnerAccountsManager {
   }
 
   ensureFreshQuota(request: EventQuotaEnsureRequest): EventQuotaEnsureResult {
-    return this.ensureEventQuota().ensureFresh(request);
+    const refresher = this.ensureEventQuota();
+    if (request.vendor !== undefined) return refresher.ensureFresh(request);
+    const antigravity = refresher.ensureFresh({ ...request, vendor: 'antigravity' });
+    const doubao = refresher.ensureFresh({ ...request, vendor: 'doubao' });
+    return {
+      scheduled: [...antigravity.scheduled, ...doubao.scheduled],
+      deferred: [...antigravity.deferred, ...doubao.deferred],
+      skipped: { ...antigravity.skipped, ...doubao.skipped },
+    };
   }
 
   notifyAntigravityTurnQuotaLimit(accountId: string | null | undefined): void {
@@ -1118,10 +1156,10 @@ export class RunnerAccountsManager {
           ...slot,
           activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId,
           accounts:
-            vendor === 'antigravity'
+            vendor === 'antigravity' || vendor === 'doubao'
               ? slot.accounts.map((entry) => ({
                   ...entry,
-                  quotaSync: refresher.getQuotaSync('antigravity', entry.id),
+                  quotaSync: refresher.getQuotaSync(vendor as RunnerAccountVendor, entry.id),
                 }))
               : slot.accounts,
         },

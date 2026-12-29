@@ -119,7 +119,7 @@ import { TaskBeforeLogSection, coordinatorOriginProps } from "./TaskOriginLink";
 import { WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
-  const todo = () => allTodos().find((t) => t.id === props.todoId);
+  const todo = computed(() => allTodos().find((t) => t.id === props.todoId));
   effect(() => {
     const id = props.todoId;
     const sessionId = todo()?.oarSessionId ?? null;
@@ -135,18 +135,20 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
   const groupedOar = computed(() => groupOarRecords(thread().records, running()));
-  const checkoutBranch = () => taskCheckoutBranch(thread().records);
-  const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
-  const unechoedInputs = () =>
-    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
-  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), props.todoId);
-  const queuedOarInputs = () => {
+  const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
+  const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
+  const unechoedInputs = computed(() =>
+    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId),
+  );
+  const offlineWorkerMessages = computed(() => outboxForWorker(hostConfig(), props.todoId));
+  const queuedOarInputs = computed(() => {
     const sid = todo()?.oarSessionId;
     const session = thread().session;
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
-  };
-  const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
+  });
+  const hasEarlier = computed(() => (thread().records[0]?.globalSeq ?? 1) > 1);
   const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
+  const firstUserIdx = computed(() => visibleMessages().findIndex((m) => m.role === "user"));
   const taskReplies = computed(() =>
     isOar()
       ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
@@ -669,7 +671,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     <Each of={visibleMessages()} key={(m) => m.id}>
                       {(msg, idx) => {
                         const isUser = () => msg().role === "user";
-                        const firstUserIdx = () => visibleMessages().findIndex((m) => m.role === "user");
                         const isCoordMsg = () => {
                           if (!isUser()) return false;
                           const origin = msg().origin;
@@ -679,8 +680,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                           if (origin === "user") return false;
                           return idx() === firstUserIdx() && taskOrigin() !== null;
                         };
-                        const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
-                        const workSteps = () => extractMessageWorkSteps(msg());
+                        const text = computed(() => extractMessageText(isUser() ? msg().content : visibleReply(msg().content)));
+                        const workSteps = computed(() => extractMessageWorkSteps(msg()));
                         const prevMsg = () => visibleMessages()[idx() - 1];
                         const nextMsg = () => visibleMessages()[idx() + 1];
                         const showDivider = () => {
@@ -836,6 +837,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       <NativeTooltip
                         text={tr("taskThread.actionsLabel")}
                         testID="tooltip-task-thread-menu"
+                        class="shrink-0"
                       >
                         <MenuButton
                           testID="task-thread-menu-btn"
