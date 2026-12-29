@@ -59,6 +59,8 @@ export {
   type InventoryOptions,
   type InventoryResult,
   kimiRuntime,
+  type LimitResetResult,
+  type LoginResult,
   type McpServer,
   ModelConfirmationError,
   type ModelRequest,
@@ -98,6 +100,7 @@ export {
   type SideQuestionOptions,
   type SideQuestionResult,
   type SkillEntry,
+  type TurnOutcome,
   UnsupportedOptionError,
   type UserQuestionAnswer,
   type UserQuestionItem,
@@ -105,6 +108,7 @@ export {
   type VoyageHeader,
   type VoyageRecorder,
 } from '@botiverse/oar';
+export { createSubagents, type SpawnOptions, type SubagentsOptions } from '@botiverse/oar/agents';
 export {
   type HostTool,
   type HostToolContent,

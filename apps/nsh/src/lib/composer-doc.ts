@@ -1,5 +1,8 @@
-import type { RichNodeJSON } from "nsh/base";
+import type { RichNodeJSON, RichSliceJSON } from "nsh/base";
 import { type Mention, mentionPieces, mentionToken } from "./mentions";
+
+const ORDERED_ITEM_RE = /^(\s*)(\d{1,9})\. (.*)$/;
+const BULLET_ITEM_RE = /^(\s*)([-*+]) (.*)$/;
 
 const mentionOf = (attrs: RichNodeJSON["attrs"]): Mention => ({
   kind: String(attrs?.kind) as Mention["kind"],
@@ -48,10 +51,182 @@ const lineContent = (line: string): RichNodeJSON[] =>
     "text" in piece ? { type: "text", text: piece.text } : { type: "mention", attrs: { ...piece.mention } },
   );
 
+const paragraphNode = (line: string): RichNodeJSON =>
+  line ? { type: "paragraph", content: lineContent(line) } : { type: "paragraph" };
+
+interface ParsedListItem {
+  indent: number;
+  markerLen: number;
+  type: "orderedList" | "bulletList";
+  start: number;
+  text: string;
+}
+
+function parseListItem(line: string): ParsedListItem | null {
+  const ordered = ORDERED_ITEM_RE.exec(line);
+  if (ordered) {
+    const indent = ordered[1]!.length;
+    const digits = ordered[2]!;
+    return {
+      indent,
+      markerLen: digits.length + 2,
+      type: "orderedList",
+      start: Number(digits),
+      text: ordered[3]!,
+    };
+  }
+  const bullet = BULLET_ITEM_RE.exec(line);
+  if (bullet) {
+    return {
+      indent: bullet[1]!.length,
+      markerLen: 2,
+      type: "bulletList",
+      start: 1,
+      text: bullet[3]!,
+    };
+  }
+  return null;
+}
+
+export function hasComposerRichText(text: string): boolean {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  for (const line of normalized.split("\n")) {
+    if (parseListItem(line) !== null) return true;
+  }
+  return mentionPieces(normalized).some((piece) => "mention" in piece);
+}
+
+interface ListFrame {
+  indent: number;
+  markerLen: number;
+  type: "orderedList" | "bulletList";
+  start: number;
+  list: RichNodeJSON;
+  lastItem: RichNodeJSON;
+}
+
 export function composerTextDoc(text: string): RichNodeJSON {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const content: RichNodeJSON[] = [];
+  const stack: ListFrame[] = [];
+  let pendingBlank = false;
+
+  const makeListNode = (item: ParsedListItem): RichNodeJSON =>
+    item.type === "orderedList"
+      ? { type: "orderedList", attrs: { start: item.start }, content: [] }
+      : { type: "bulletList", content: [] };
+
+  const pushItem = (item: ParsedListItem) => {
+    const listItem: RichNodeJSON = { type: "listItem", content: [paragraphNode(item.text)] };
+
+    while (stack.length > 0 && stack.at(-1)!.indent > item.indent) {
+      stack.pop();
+    }
+
+    const top = stack.at(-1);
+    if (top && item.indent > top.indent) {
+      const nested = makeListNode(item);
+      nested.content!.push(listItem);
+      top.lastItem.content!.push(nested);
+      stack.push({
+        indent: item.indent,
+        markerLen: item.markerLen,
+        type: item.type,
+        start: item.start,
+        list: nested,
+        lastItem: listItem,
+      });
+      return;
+    }
+
+    if (top && top.indent === item.indent && top.type === item.type) {
+      const nextIndex = top.start + (top.list.content?.length ?? 0);
+      const continuesOrdered = item.type !== "orderedList" || !pendingBlank || item.start === nextIndex;
+      if (continuesOrdered) {
+        top.list.content!.push(listItem);
+        top.lastItem = listItem;
+        return;
+      }
+      stack.pop();
+    } else if (top && top.indent === item.indent) {
+      stack.pop();
+    }
+
+    const parent = stack.at(-1);
+    const list = makeListNode(item);
+    list.content!.push(listItem);
+    if (parent) {
+      parent.lastItem.content!.push(list);
+    } else {
+      content.push(list);
+    }
+    stack.push({
+      indent: item.indent,
+      markerLen: item.markerLen,
+      type: item.type,
+      start: item.start,
+      list,
+      lastItem: listItem,
+    });
+  };
+
+  for (const line of lines) {
+    if (line === "") {
+      if (stack.length > 0) {
+        if (pendingBlank) {
+          stack.length = 0;
+          content.push({ type: "paragraph" });
+          pendingBlank = false;
+        } else {
+          pendingBlank = true;
+        }
+      } else {
+        content.push({ type: "paragraph" });
+      }
+      continue;
+    }
+
+    const item = parseListItem(line);
+    if (item) {
+      pushItem(item);
+      pendingBlank = false;
+      continue;
+    }
+
+    if (stack.length > 0 && !pendingBlank) {
+      const top = stack.at(-1)!;
+      const minIndent = top.indent + top.markerLen;
+      const leadingSpaces = line.length - line.trimStart().length;
+      if (leadingSpaces >= minIndent) {
+        top.lastItem.content!.push(paragraphNode(line.slice(minIndent)));
+        continue;
+      }
+    }
+
+    stack.length = 0;
+    pendingBlank = false;
+    content.push(paragraphNode(line));
+  }
+
+  if (pendingBlank) {
+    content.push({ type: "paragraph" });
+  }
+
+  return { type: "doc", content };
+}
+
+export function transformPastedComposerSlice(slice: RichSliceJSON): RichSliceJSON {
+  if (!slice.content || slice.content.length === 0) return slice;
+  if (slice.content.some((block) => block.type !== "paragraph")) return slice;
+  const raw = composerDocText({ type: "doc", content: slice.content });
+  if (!hasComposerRichText(raw)) return slice;
+  const blocks = composerTextDoc(raw).content ?? [];
+  if (blocks.length === 0) return slice;
   return {
-    type: "doc",
-    content: text.split("\n").map((line) => (line ? { type: "paragraph", content: lineContent(line) } : { type: "paragraph" })),
+    content: blocks,
+    openStart: blocks[0]?.type === "paragraph" ? Math.min(slice.openStart ?? 0, 1) : 0,
+    openEnd: blocks.at(-1)?.type === "paragraph" ? Math.min(slice.openEnd ?? 0, 1) : 0,
   };
 }
 
@@ -63,4 +238,13 @@ const nodeSize = (node: RichNodeJSON): number => {
 
 const contentSize = (node: RichNodeJSON): number => (node.content ?? []).reduce((sum, child) => sum + nodeSize(child), 0);
 
-export const composerTextEnd = (doc: RichNodeJSON): number => Math.max(1, contentSize(doc) - 1);
+export const composerTextEnd = (doc: RichNodeJSON): number => {
+  let pos = contentSize(doc);
+  let cur = doc.content?.at(-1);
+  while (cur) {
+    if (cur.type === "paragraph") return Math.max(1, pos - 1);
+    pos -= 1;
+    cur = cur.content?.at(-1);
+  }
+  return Math.max(1, pos);
+};

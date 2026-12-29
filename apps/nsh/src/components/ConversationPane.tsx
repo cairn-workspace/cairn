@@ -32,7 +32,6 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
-import { answerFor } from "../lib/pending-question";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows } from "../lib/composer-layout";
@@ -49,7 +48,14 @@ import { readableReply } from "../lib/reply-ui/readable";
 import { isCardMessage } from "../lib/code-card";
 import { questionCardOf } from "../lib/pending-question";
 import { keyIn, waitingSecret, secretTitle} from "../lib/secret-card";
-import { pendingQuestions, pendingQuestionsForTask, quickAnswersOf } from "../lib/pending-question";
+import {
+  pendingQuestions,
+  pendingQuestionsForTask,
+  questionAttachmentsUncitedAcrossCard,
+  questionTextWithInlineAttachments,
+  quickAnswersOf,
+  sameQuestionCard,
+} from "../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeReportedTasks } from "../lib/reported-tasks";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -69,7 +75,7 @@ import {
   latestTurnReplyKey,
   registerTranscriptMediaLoad,
 } from "../lib/transcript-follow";
-import { scrollReplyTopIntoView } from "../lib/transcript-pane";
+import { createTranscriptUserScrollHandlers, scrollReplyTopIntoView } from "../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../lib/transcript-quote";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
@@ -148,7 +154,12 @@ import {
   createManagedComposer,
   focusComposer,
   isComposerFocused,
-  modelPickerOpen, ComposerQuoteChip, ModelPickerPopover, SelectionCommentOverlay} from "./ConversationComposer";
+  modelPickerOpen,
+  toWindowQuestionControls,
+  ComposerQuoteChip,
+  ModelPickerPopover,
+  SelectionCommentOverlay,
+} from "./ConversationComposer";
 import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
 import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -321,8 +332,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }
     if (voice.active()) return t("convPane.placeholderListening");
     if (activeQuestion()?.reviseLabel()) return t("convPane.placeholderRevise");
-    if (activeQuestion()) {
-      return activeQuestion()!.card.questions[activeQuestion()!.step()]!.options.length > 0
+    const activeQ = activeQuestion();
+    if (activeQ) {
+      return activeQ.card.questions[activeQ.step()]!.options.length > 0
         ? t("convPane.placeholderQuestionOptions")
         : t("convPane.placeholderQuestion");
     }
@@ -369,15 +381,29 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let mediaTimer: ReturnType<typeof setTimeout> | undefined;
   let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
   const endFollower = createEndFollower(
-    () => scrollRef?.scrollToEnd({ animated: false }),
-    () => scrollCtrl.mode() === "bottom" && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held,
+    () => followBottom(false),
+    () => {
+      const snap = scrollCtrl.snapshot();
+      return snap.mode === "bottom" && snap.pinned && !snap.held && !snap.userDragging;
+    },
   );
-  cleanup(() => {
+  const cancelFollowTimers = () => {
     clearTimeout(settleTimer);
     clearTimeout(followTimer);
+    endFollower.cancel();
+  };
+  const followBottom = (animated = false) => {
+    scrollCtrl.noteProgrammaticScrollToEnd();
+    scrollRef?.scrollToEnd({ animated });
+  };
+  const userScrollHandlers = createTranscriptUserScrollHandlers({
+    ctrl: scrollCtrl,
+    onCancelFollow: cancelFollowTimers,
+  });
+  cleanup(() => {
+    cancelFollowTimers();
     clearTimeout(mediaTimer);
     clearTimeout(replyAnchorTimer);
-    endFollower.cancel();
   });
   let lastComposerHeight = 68;
   let lastSpacerWidth = -1;
@@ -398,6 +424,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         const cur = scrollCtrl.snapshot();
         return cur.pinned && !cur.held && cur.anchoredReplyKey === replyKey;
       },
+      onBeforeScroll: (targetY) => scrollCtrl.noteProgrammaticScrollTo(targetY),
     });
     if (reachedTop && scrollCtrl.snapshot().anchoredReplyKey === replyKey) {
       scrollCtrl.markReplyAnchorSettled(true);
@@ -462,11 +489,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     prevTailCount = 0;
     lastSpacerTop = 0;
     assistantViews.clear();
-    clearTimeout(followTimer);
+    cancelFollowTimers();
     clearTimeout(mediaTimer);
     clearTimeout(replyAnchorTimer);
     mediaResized = false;
-    endFollower.cancel();
     const jumpingHere = untracked(pendingMessageJump)?.viewKey === viewKeyOf(v);
     if (!jumpingHere) clearHighlightedMessage();
     scrollCtrl.setMode(v.kind === "worker" || Boolean(untracked(helperView)) ? "top-of-reply" : "bottom");
@@ -484,8 +510,20 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }
   });
 
+  let prevQuestionId: string | null = null;
+  let prevCollapsed = false;
   effect(() => {
-    if (question() !== null && untracked(draft).trim().length === 0) {
+    const q = question();
+    const id = q?.card.requestId ?? null;
+    const isCollapsed = q?.collapsed() ?? false;
+    const justCollapsed = id !== null && id === prevQuestionId && !prevCollapsed && isCollapsed;
+    prevQuestionId = id;
+    prevCollapsed = isCollapsed;
+    if (justCollapsed) {
+      focusComposer();
+      return;
+    }
+    if (q !== null && !isCollapsed && untracked(draft).trim().length === 0) {
       composer.editor.blur();
     }
   });
@@ -525,19 +563,17 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       earlierError: Boolean(earlierError()),
       running: isRunningNow(),
     });
-    if (res.cancelEndFollow) endFollower.cancel();
-    if (res.grewWhilePinnedBottom) scrollRef?.scrollToEnd({ animated: false });
+    if (res.cancelEndFollow) cancelFollowTimers();
+    if (res.grewWhilePinnedBottom) followBottom(false);
     if (res.triggerAutoLoad) triggerEarlierLoad(false);
   };
 
   const holdStill = () => {
     scrollCtrl.onTraceHold();
     mediaResized = false;
-    clearTimeout(settleTimer);
-    clearTimeout(followTimer);
+    cancelFollowTimers();
     clearTimeout(mediaTimer);
     clearTimeout(replyAnchorTimer);
-    endFollower.cancel();
   };
   cleanup(registerTraceScrollHold(holdStill));
   cleanup(
@@ -573,12 +609,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (shouldAnchorReplyTop && latestKey) {
         clearTimeout(replyAnchorTimer);
         replyAnchorTimer = setTimeout(() => void anchorReplyTop(latestKey), 60);
-      } else if (!latestKey && items.length > 0 && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+      } else if (
+        !latestKey &&
+        items.length > 0 &&
+        scrollCtrl.snapshot().pinned &&
+        !scrollCtrl.snapshot().held &&
+        !scrollCtrl.snapshot().userDragging
+      ) {
         clearTimeout(followTimer);
         followTimer = setTimeout(() => {
           const snap = scrollCtrl.snapshot();
-          if (snap.pinned && !snap.held && scrollCtrl.mode() === "top-of-reply") {
-            scrollRef?.scrollToEnd({ animated: false });
+          if (snap.pinned && !snap.held && !snap.userDragging && scrollCtrl.mode() === "top-of-reply") {
+            followBottom(false);
           }
         }, 60);
       }
@@ -592,7 +634,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (streaming > 0 || count > prevTailCount) answerSettling = false;
     prevTailCount = count + streaming;
     const snap = scrollCtrl.snapshot();
-    if (!snap.pinned || snap.held) return;
+    if (!snap.pinned || snap.held || snap.userDragging) return;
     scrollCtrl.beginSettling();
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
@@ -601,8 +643,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     clearTimeout(followTimer);
     followTimer = setTimeout(() => {
       const cur = scrollCtrl.snapshot();
-      if (!cur.pinned || cur.held || cur.mode !== "bottom") return;
-      scrollRef?.scrollToEnd({ animated: !isInitial && streaming === 0 });
+      if (!cur.pinned || cur.held || cur.userDragging || cur.mode !== "bottom") return;
+      followBottom(!isInitial && streaming === 0);
     }, 60);
   });
 
@@ -750,9 +792,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (compaction) return replyFindBlocks(m.id, compactionHeadline());
       const asked = questionCardOf(m.content);
       if (asked) {
+        const uncited = questionAttachmentsUncitedAcrossCard(asked);
         return asked.questions.map((q, idx) => ({
           key: `question-${asked.requestId}-${idx}`,
-          text: plainFindText(withLatinSpaces(q.question)),
+          text: plainFindText(
+            withLatinSpaces(questionTextWithInlineAttachments(q.question, idx === 0 ? uncited : [])),
+          ),
         }));
       }
       return isCardMessage(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
@@ -828,13 +873,16 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const pendingCard = computed(() => pendingQueue()[0] ?? null, {
     equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
   });
+  const livePendingCard = computed(() => pendingQueue()[0]?.card ?? null, {
+    equals: sameQuestionCard,
+  });
   const queuedQuestionCount = () => Math.max(0, pendingQueue().length - 1);
   const asked = computed(() => {
     const found = pendingCard();
     if (!found) return null;
     const readCard = () => {
-      const current = pendingQueue()[0];
-      return current && current.card.requestId === found.card.requestId ? current.card : found.card;
+      const current = livePendingCard();
+      return current && current.requestId === found.card.requestId ? current : found.card;
     };
     const quick = !isOarView() && !found.card.merge && quickAnswersOf(found.card) !== null;
     return {
@@ -930,7 +978,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const before = endAt(lastSpacerTop);
     if (untracked(composerHeight) !== height) composerHeight.set(height);
     const snap = scrollCtrl.snapshot();
-    if (cardShown() && snap.pinned && !snap.held) easePage(endAt(lastSpacerTop) - before);
+    if (cardShown() && snap.pinned && !snap.held && !snap.userDragging) easePage(endAt(lastSpacerTop) - before);
   };
   effect(() => {
     const session = question();
@@ -949,11 +997,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const sendDraft = async (mode?: MessageArrival) => {
     const waiting = asked();
-    if (waiting && !waiting.session.collapsed() && (!waiting.quick || canSend())) {
+    if (waiting && (!waiting.quick ? !waiting.session.collapsed() : canSend())) {
       answerWithDraft(waiting.session);
       return;
     }
     if (!canSend() || sendingMessage() || keptFromSending()) return;
+    const deferQuestions = Boolean(question()?.collapsed());
     const quote = quotedSnippet();
     const words = draft();
     const sideChat = parseSideChatCommand(words);
@@ -972,7 +1021,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     scrollCtrl.onSend();
     if (quote) quotedSnippet.set(null);
     if (starting()) animateLayout("dock");
-    const sent = await sendAndEmpty(() => submitMessage(body, arrival, replyState));
+    const sent = await sendAndEmpty(() =>
+      submitMessage(body, arrival, replyState, deferQuestions ? { deferQuestions: true } : undefined),
+    );
     if (quote && shouldRestoreClearedQuote({ ok: sent, currentQuotePresent: Boolean(quotedSnippet()) }))
       quotedSnippet.set(quote);
   };
@@ -1005,33 +1056,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       focusComposer,
       appendText: appendToComposer,
       pasteFiles: (paste) => uploadPastedFiles(paste),
-      activeQuestion: () => {
-        const session = activeQuestion();
-        if (!session) return null;
-        const prompt = session.card.questions[session.step()]!;
-        const typed = draft();
-        const canSubmit = Boolean(
-          session.reviseLabel() !== null ||
-            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
-        );
-        return {
-          busy: session.busy(),
-          typing: typed.trim().length > 0,
-          canDismiss: session.canDismiss() || session.reviseLabel() !== null,
-          canSubmit,
-          optionCount: prompt.options.length,
-          answer: () => answerWithDraft(session),
-          dismiss: () => session.dismiss(),
-          move: (by) => {
-            composer.editor.blur();
-            session.move(by);
-          },
-          pick: (idx) => {
-            composer.editor.blur();
-            session.pick(idx);
-          },
-        };
-      },
+      activeQuestion: () =>
+        toWindowQuestionControls(activeQuestion(), draft(), () => composer.editor.blur(), answerWithDraft),
     }),
   );
 
@@ -1051,6 +1077,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       onLayout={(e) => {
         if (untracked(paneWidth) !== e.bounds.size.width) paneWidth.set(e.bounds.size.width);
         if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
+        scrollCtrl.noteViewportHeight(e.bounds.size.height);
       }}
     >
       <ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />
@@ -1063,6 +1090,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
+        onWheel={userScrollHandlers.onWheel}
+        onScrollBarDrag={userScrollHandlers.onScrollBarDrag}
+        onScrollDragStart={userScrollHandlers.onScrollDragStart}
+        onScrollDragEnd={userScrollHandlers.onScrollDragEnd}
         contentClass={`w-full ${MEASURE.conversation} self-center ${isPhone ? "px-4" : "px-10"} pb-5 gap-7`}
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
@@ -1149,12 +1180,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               snap.mode === "bottom" &&
               snap.pinned &&
               !snap.held &&
+              !snap.userDragging &&
               inSight &&
               !composerResized &&
               !widthResized &&
               (answerSettling || isRunningNow())
             ) {
-              scrollRef?.scrollToEnd({ animated: false });
+              followBottom(false);
               if (liveStreamText().length === 0) easePage(scrolled);
               return;
             }
@@ -1206,7 +1238,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           onPress={() => {
             scrollCtrl.onJumpToLatest();
             farFromLatest.set(false);
-            scrollRef?.scrollToEnd({ animated: true });
+            followBottom(true);
           }}
         >
           <If when={secretAbove() ? secretWanted() : null}>

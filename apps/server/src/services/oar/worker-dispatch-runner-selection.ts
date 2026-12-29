@@ -70,6 +70,7 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   grantAttachmentIds?: readonly string[];
 
   routeOverrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  overrideEffort?: string | null;
 
   grantPromptAttachments?: boolean;
 };

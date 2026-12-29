@@ -1,12 +1,18 @@
 export * from './account-env.js';
 export * from './acp/index.js';
 export * from './adapter.js';
+export {
+  ensureHostToolsReadyAfterOpen,
+  type HostToolsReadinessProbe,
+  HostToolsUnavailableError,
+} from './adapter-host-tools-readiness.js';
 export * from './codebuddy-usage.js';
 export * from './credentials.js';
 export * from './cut-in.js';
 export * from './doubao-binary.js';
 export * from './doubao-runtime.js';
 export * from './doubao-usage.js';
+export * from './dune-harness-slot.js';
 export * from './fake-login-matrix.js';
 export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
@@ -23,6 +29,7 @@ export {
 } from './harness-config-locations.js';
 export * from './harness-fallback.js';
 export * from './harness-registry.js';
+export * from './host-tools-kernel.js';
 export * from './lifecycle.js';
 export * from './managed-install.js';
 export type {
@@ -103,13 +110,16 @@ export * from './output-limit.js';
 export * from './owned-capabilities.js';
 export { probeSafeEnv } from './probe-env.js';
 export * from './provider-auth.js';
+export * from './quota-signal-normalizer.js';
 export type { OarAppendRecords, OarPumpSleep, OarStreamRecordPumpOptions } from './record-pump.js';
 export * from './record-pump.js';
 export { httpStatusOf, isTerminalOarAppendError } from './record-pump.js';
 export * from './repo-instructions.js';
+export * from './role-profile.js';
 export * from './runtime-probe-singleflight.js';
 export * from './runtimes.js';
 export * from './session-options.js';
+export * from './sessionless.js';
 export type {
   BuiltinSkillDefinition,
   BuiltinSkillResource,

@@ -8,20 +8,13 @@ import type { AvailableInstallation, Runtime } from './runtimes.js';
 
 export type { ManualCompaction, SessionCapabilityDeclaration };
 
-export type ContextCompactionPlan =
-  { readonly route: 'native' } | { readonly route: 'handoff'; readonly reason: string };
+export type ContextCompactionPlan = { readonly route: 'handoff'; readonly reason: string };
 
 export function planContextCompaction(
-  manualCompaction: ManualCompaction | undefined,
-  session: { readonly canCompact: boolean },
+  _manualCompaction: ManualCompaction | undefined,
+  _session: { readonly canCompact: boolean },
 ): ContextCompactionPlan {
-  if (manualCompaction === undefined) return { route: 'handoff', reason: 'unmeasured' };
-  if (manualCompaction.kind === 'unsupported') {
-    return { route: 'handoff', reason: `unsupported: ${manualCompaction.reason}` };
-  }
-  return session.canCompact
-    ? { route: 'native' }
-    : { route: 'handoff', reason: 'session_has_no_compact' };
+  return { route: 'handoff', reason: 'shadow_compaction' };
 }
 
 export type HarnessControl =
@@ -116,14 +109,11 @@ export function planHarnessDegradations(input: HarnessDegradationInput): Harness
   const compactionPlan = planContextCompaction(declaration.manualCompaction, {
     canCompact: input.session.canCompact,
   });
-  const compaction: HarnessDegradation =
-    compactionPlan.route === 'native'
-      ? { control: 'compaction', mode: 'native', reason: 'native manual compaction' }
-      : {
-          control: 'compaction',
-          mode: 'handoff',
-          reason: `MEMORY.md flush + state handoff + fresh session (${compactionPlan.reason})`,
-        };
+  const compaction: HarnessDegradation = {
+    control: 'compaction',
+    mode: 'handoff',
+    reason: `MEMORY.md flush + state handoff + fresh session (${compactionPlan.reason})`,
+  };
   const promptRefusal =
     refused.appendSystemPrompt ??
     (input.droppedOptions.includes('appendSystemPrompt') ? 'refused at open' : undefined);

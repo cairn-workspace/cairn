@@ -1,5 +1,6 @@
 import {
   type GitReceipt,
+  isEndedPhase,
   latestGitReceipt,
   type OarWorkerAdditionalWorkspace,
   type OarWorkerShipSpec,
@@ -32,14 +33,23 @@ import {
   testMerge,
 } from '../projects/main-catch-up.js';
 import type { TeamStreamHub } from '../system/events.js';
-import {
-  aheadInMergeQueue,
-  inLine,
-  isMerging,
-  type MergeQueueEntry,
-  mergeQueueEntries,
-  shippingCanProgress,
-} from './merge-queue.js';
+
+const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
+
+function isShippingOrLegacyQueued(ship: TaskShip | null | undefined): boolean {
+  return ship?.state === 'shipping' || ship?.state === 'queued';
+}
+
+function shippingCanProgress(entry: {
+  archived: boolean;
+  todoPhase: string;
+  status: string;
+}): boolean {
+  return (
+    !entry.archived && !isEndedPhase(entry.todoPhase) && !DEAD_SHIPPING_STATUSES.has(entry.status)
+  );
+}
+
 import { toTodoRecord } from './todo-read.js';
 
 const PR_URL_RE = new RegExp(
@@ -117,14 +127,12 @@ export function buildDefaultShipPrompt(input: {
     ].join('\n');
   }
   return [
-    `Ship the changes on branch \`${input.taskBranch}\` into base branch \`${input.baseBranch}\`:`,
+    `Land the owner-approved changes on branch \`${input.taskBranch}\` into base branch \`${input.baseBranch}\` using the repository's own landing mechanism:`,
     `1. Commit any uncommitted task changes in your current worktree. Each commit subject must say what the change does (for example \`fix(web): stop ghost hover cards\`), never a copied brief header such as \`[Forwarded verbatim from the owner]\`, and keeps the commit identity already configured in your environment.`,
     `2. Run \`git fetch origin\`. If \`origin/${input.baseBranch}\` has commits ahead of HEAD (\`git rev-list --count HEAD..origin/${input.baseBranch}\` > 0), rebase onto \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, and rerun the tests your change touched.`,
-    `3. Push HEAD directly to the base branch without force: \`git push --no-force origin HEAD:refs/heads/${input.baseBranch}\`. This is an explicit owner Ship action—run this direct push yourself; do not divert to a separate push-queue or CI-queue script unless a custom project ship instruction asks for it.`,
-    `4. If that push is rejected because \`${input.baseBranch}\` moved after your fetch (git reports \`non-fast-forward\` or \`fetch first\`), go back to step 2: fetch again, rebase onto the new \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, rerun the tests your change touched, and push again. Repeat until the push lands.`,
-    `5. Only if the remote rejects pushing to \`${input.baseBranch}\` for a protection (protected branch, required reviews or failing required checks), never because \`${input.baseBranch}\` moved, push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open a pull request when the forge allows (and print its URL), and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
-    `6. After a push to \`${input.baseBranch}\` lands, follow the CI runs of that commit with the forge's own CLI until they finish, then check the change where the project deploys when the repository says how. Report each result, including what failed or could not be checked.`,
-    `7. Never force-push.`,
+    `3. Detect and delegate to the repository's landing source of truth rather than pushing directly to \`${input.baseBranch}\`: if the repository provides a landing script (such as \`scripts/ops/landing/land.mjs\` or instructions in \`docs/ops/landing.md\`), run it; otherwise push \`${input.taskBranch}\` without force (\`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\`), open or update a pull request targeting \`${input.baseBranch}\` (printing its URL), and merge via the forge's own merge queue or PR merge (\`gh pr merge --auto --squash\` when auto-merge / GitHub Merge Queue is enabled, or standard forge PR merge).`,
+    `4. If base branch drift, merge conflict, or required CI check failure prevents landing, report the exact failure and leave the task ready for follow-up.`,
+    `5. Never force-push.`,
   ].join('\n');
 }
 
@@ -377,7 +385,7 @@ export function startOarSessionShip(
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
   }
-  if (isMerging(row.ship)) {
+  if (row.ship?.state === 'shipping') {
     throwShipConflict('already-shipping', 'This task is already shipping.');
   }
   if (sessionIsBusy(deps, sessionId, row.status)) {
@@ -385,24 +393,20 @@ export function startOarSessionShip(
   }
 
   const shipId = `ship_${newRecordId()}`;
-  const { shipSpec, targetBranch, projectId, headSha } = shipPlanOf(deps, sessionId, shipId);
+  const { shipSpec, targetBranch, headSha } = shipPlanOf(deps, sessionId, shipId);
   if (confirmed?.headSha !== undefined && confirmed.headSha !== headSha) {
     throwShipConflict('head-moved', 'The task has newer commits than the ones confirmed.');
   }
-  const at = mergeQueueEntries(deps.db, deps.teamId, projectId).reduce(
-    (latest, entry) => Math.max(latest, entry.ship.at + 1),
-    nowMs(),
-  );
+  const at = nowMs();
+  const prevOwnerMessageId = confirmed?.ownerMessageId ?? row.ship?.ownerMessageId;
   deps.db.transaction(() => {
     deps.db
       .update(session)
       .set({
         ship: taskShipSchema.parse({
-          state: 'queued',
+          state: 'shipping',
           target: targetBranch,
-          ...(confirmed?.ownerMessageId !== undefined
-            ? { ownerMessageId: confirmed.ownerMessageId }
-            : {}),
+          ...(prevOwnerMessageId !== undefined ? { ownerMessageId: prevOwnerMessageId } : {}),
           at,
         }),
         updatedAt: at,
@@ -415,7 +419,6 @@ export function startOarSessionShip(
       .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
       .get();
     if (linked !== undefined) {
-      // One request covers one merge: work added afterwards needs a new one.
       deps.db.update(todo).set({ mergeRequestMessageId: null }).where(eq(todo.id, linked.id)).run();
     }
     if (linked?.phase === 'needs_input') {
@@ -431,23 +434,52 @@ export function startOarSessionShip(
     pendingShip: { ...shipSpec, startedAt: at },
   });
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
-  advanceMergeQueue(deps, projectId);
-  const entries = mergeQueueEntries(deps.db, deps.teamId, projectId);
-  const ahead = aheadInMergeQueue(entries, sessionId);
-  return { shipId, queued: ahead !== null, ahead: ahead ?? 0 };
+  beginMerge(deps, sessionId, shipId).catch((error: unknown) => {
+    deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
+  });
+  return { shipId, queued: false, ahead: 0 };
+}
+
+function reconcileShippingStates(deps: OarWorkerDispatchDeps, projectId?: string): void {
+  const rows = deps.db
+    .select({
+      sessionId: session.id,
+      ship: session.ship,
+      status: session.status,
+      todoPhase: todo.phase,
+      archivedAt: todo.archivedAt,
+    })
+    .from(session)
+    .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .where(
+      and(
+        eq(session.teamId, deps.teamId),
+        eq(session.kind, 'worker'),
+        sql`json_extract(${session.ship}, '$.state') in ('queued', 'shipping')`,
+        ...(projectId !== undefined ? [eq(todo.projectId, projectId)] : []),
+      ),
+    )
+    .all();
+  for (const row of rows) {
+    if (row.ship?.state === 'queued') {
+      endMerge(deps, row.sessionId);
+      continue;
+    }
+    if (
+      row.ship?.state === 'shipping' &&
+      !shippingCanProgress({
+        archived: row.archivedAt !== null,
+        todoPhase: row.todoPhase,
+        status: row.status,
+      })
+    ) {
+      settleStoppedMerge(deps, row.sessionId);
+    }
+  }
 }
 
 export function advanceMergeQueues(deps: OarWorkerDispatchDeps): void {
-  const projectIds = new Set(
-    mergeQueueEntries(deps.db, deps.teamId)
-      .filter(
-        (entry) =>
-          entry.ship.state === 'queued' ||
-          (entry.ship.state === 'shipping' && !shippingCanProgress(entry)),
-      )
-      .map((entry) => entry.projectId),
-  );
-  for (const projectId of projectIds) advanceMergeQueue(deps, projectId);
+  reconcileShippingStates(deps);
 }
 
 export function advanceMergeQueueOfSession(deps: OarWorkerDispatchDeps, sessionId: string): void {
@@ -456,88 +488,7 @@ export function advanceMergeQueueOfSession(deps: OarWorkerDispatchDeps, sessionI
     .from(todo)
     .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
     .get()?.projectId;
-  if (projectId != null) advanceMergeQueue(deps, projectId);
-}
-
-function advanceMergeQueue(deps: OarWorkerDispatchDeps, projectId: string): void {
-  const entries = mergeQueueEntries(deps.db, deps.teamId, projectId);
-  const connected = (entry: MergeQueueEntry) =>
-    entry.machineId !== null && deps.machineHub.isConnected(entry.machineId);
-  const waiting: MergeQueueEntry[] = [];
-  for (const entry of entries) {
-    if (entry.ship.state === 'shipping') {
-      if (!shippingCanProgress(entry)) settleStoppedMerge(deps, entry.sessionId);
-      continue;
-    }
-    if (!inLine(entry) || sessionIsBusy(deps, entry.sessionId, entry.status)) {
-      endMerge(deps, entry.sessionId);
-    } else waiting.push(entry);
-  }
-  const holding = new Set(
-    entries
-      .filter(
-        (entry) =>
-          entry.ship.state === 'shipping' &&
-          shippingCanProgress(entry) &&
-          entry.status !== 'rate_limited' &&
-          connected(entry),
-      )
-      .map((entry) => entry.target),
-  );
-  const started = new Set<string>();
-  for (const entry of waiting) {
-    const linked = deps.db
-      .select({ id: todo.id, phase: todo.phase })
-      .from(todo)
-      .where(and(eq(todo.latestBuildId, entry.sessionId), eq(todo.teamId, deps.teamId)))
-      .get();
-    if (linked?.phase === 'needs_input') {
-      deps.db
-        .update(todo)
-        .set({ phase: 'waiting_merge', phaseAt: nowMs(), v: sql`${todo.v} + 1` })
-        .where(eq(todo.id, linked.id))
-        .run();
-      publishLinkedTodoForSession(deps.db, deps.hub, entry.sessionId);
-    }
-    if (!connected(entry)) continue;
-    if (holding.has(entry.target) || started.has(entry.target)) continue;
-    if (startQueueTurn(deps, entry.sessionId)) started.add(entry.target);
-  }
-}
-
-function startQueueTurn(deps: OarWorkerDispatchDeps, sessionId: string): boolean {
-  const pending = deps.store.readSessionMetadata(sessionId)?.pendingShip;
-  let targetBranch: string;
-  try {
-    if (pending == null) throw new Error('no pending ship');
-    targetBranch = shipPlanOf(deps, sessionId, pending.shipId).targetBranch;
-  } catch {
-    endMerge(deps, sessionId);
-    return false;
-  }
-  const prevOwnerMessageId = deps.db
-    .select({ ship: session.ship })
-    .from(session)
-    .where(eq(session.id, sessionId))
-    .get()?.ship?.ownerMessageId;
-  deps.db
-    .update(session)
-    .set({
-      ship: taskShipSchema.parse({
-        state: 'shipping',
-        target: targetBranch,
-        ...(prevOwnerMessageId !== undefined ? { ownerMessageId: prevOwnerMessageId } : {}),
-        at: nowMs(),
-      }),
-      updatedAt: nowMs(),
-    })
-    .where(eq(session.id, sessionId))
-    .run();
-  publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
-  beginMerge(deps, sessionId, pending.shipId).catch((error: unknown) => {
-    deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
-  });
-  return true;
+  if (projectId != null) reconcileShippingStates(deps, projectId);
 }
 
 async function beginMerge(
@@ -754,7 +705,7 @@ function settleStoppedMerge(deps: OarWorkerDispatchDeps, sessionId: string): boo
     .from(session)
     .where(eq(session.id, sessionId))
     .get();
-  if (row?.ship == null || !isMerging(row.ship)) return false;
+  if (row?.ship == null || !isShippingOrLegacyQueued(row.ship)) return false;
   const stage = mergeConflictOf(deps.db, sessionId)?.state;
   if (row.ship.state === 'shipping' && stage !== 'handing_back' && stage !== 'caught_up') {
     const settled = settleOarSessionShipIfPending({

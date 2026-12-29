@@ -89,6 +89,7 @@ export interface OutgoingMessageInput {
   readonly arrival?: unknown;
   readonly tz?: string;
   readonly replyUiContext?: string;
+  readonly deferQuestions?: boolean;
 }
 
 export function enc(value: unknown, label: string): string {
@@ -139,6 +140,7 @@ export function buildOutgoingMessageBody(
     ...(input.arrival !== undefined ? { arrival: input.arrival } : {}),
     ...(tz ? { tz } : {}),
     ...(input.replyUiContext ? { replyUiContext: input.replyUiContext } : {}),
+    ...(input.deferQuestions === true ? { deferQuestions: true } : {}),
   };
 }
 

@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Session, TurnOutcome } from '@botiverse/oar';
+import type { Session, TurnOutcome } from '@cairn/oar-runtime';
 import { mapOarRawEvent } from '@cairn/oar-runtime';
 import {
   isTerminalOarAppendError,

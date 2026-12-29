@@ -523,7 +523,7 @@ test("bottom follow mode never anchors reply top during streaming growth and pre
   });
   expect(rUp.grewWhilePinnedBottom).toBe(false);
   expect(ctrl.snapshot().pinned).toBe(false);
-  expect(ctrl.snapshot().held).toBe(false);
+  expect(ctrl.snapshot().held).toBe(true);
 
   const rAfterUnpin = ctrl.onScroll({
     offsetY: 120,

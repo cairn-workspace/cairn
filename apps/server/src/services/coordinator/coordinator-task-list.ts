@@ -50,9 +50,20 @@ export interface TaskListItem {
   readonly sessionStatus: string | null;
   readonly machine: { readonly name: string; readonly online: boolean } | null;
   readonly runtime: string | null;
+  readonly model: string | null;
+  readonly accountId: string | null;
   readonly lastActivityAt: string;
   readonly note: string | null;
   readonly error?: string;
+}
+
+export interface TaskListWindow {
+  readonly kind: 'default_recent_resolved' | 'since_hours' | 'all';
+  readonly resolvedSinceHours: number | null;
+  readonly sinceHours: number | null;
+  readonly omittedOlderResolved: number;
+  readonly includeArchived: boolean;
+  readonly archivedCount: number;
 }
 
 export interface TaskListMachine {
@@ -66,6 +77,8 @@ export interface TaskListResult {
   readonly tasks: readonly TaskListItem[];
   readonly machines: readonly TaskListMachine[];
   readonly total: number;
+  readonly totalCount: number;
+  readonly window: TaskListWindow;
   readonly nextCursor: string | null;
 }
 
@@ -271,8 +284,40 @@ function needsAttentionPriority(task: {
   return false;
 }
 
-function summarize(tasks: readonly TaskListItem[], total: number): string {
-  if (total === 0) return 'No matching tasks.';
+function windowSummaryNote(totalCount: number, window: TaskListWindow): string {
+  const archivedPart =
+    !window.includeArchived && window.archivedCount > 0
+      ? `; ${window.archivedCount} archived excluded (pass includeArchived: true)`
+      : '';
+  if (window.kind === 'default_recent_resolved') {
+    if (window.omittedOlderResolved > 0) {
+      return `Window: open tasks + resolved in last 24h (${window.omittedOlderResolved} older resolved >24h omitted; totalCount=${totalCount}; pass status: ["resolved"], sinceHours, or includeArchived: true to view them${archivedPart}).`;
+    }
+    return `Window: open tasks + resolved in last 24h (totalCount=${totalCount}${archivedPart}).`;
+  }
+  if (window.kind === 'since_hours') {
+    return `Window: last ${window.sinceHours}h (totalCount=${totalCount}${archivedPart}).`;
+  }
+  return `Window: all time (totalCount=${totalCount}${archivedPart}).`;
+}
+
+function summarize(
+  tasks: readonly TaskListItem[],
+  total: number,
+  totalCount: number,
+  window: TaskListWindow,
+): string {
+  if (
+    total === 0 &&
+    totalCount === 0 &&
+    window.omittedOlderResolved === 0 &&
+    window.archivedCount === 0 &&
+    window.kind !== 'since_hours'
+  ) {
+    return 'No matching tasks.';
+  }
+  const windowNote = windowSummaryNote(totalCount, window);
+  if (total === 0) return `No matching tasks in current window. ${windowNote}`;
   const counts = new Map<TodoContractSection, number>();
   for (const task of tasks) counts.set(task.section, (counts.get(task.section) ?? 0) + 1);
   const parts = TASK_LIST_SECTIONS.flatMap((section) => {
@@ -293,7 +338,36 @@ function summarize(tasks: readonly TaskListItem[], total: number): string {
     attention.length > 0
       ? ' Call inspect_task on failed or blocked tasks to verify details and notify the owner of actionable issues.'
       : '';
-  return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${inspectHint}${shown}`;
+  return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${inspectHint}${shown} ${windowNote}`;
+}
+
+function taskModelOf(
+  meta: ReturnType<OarStreamStore['readSessionMetadata']>,
+  routeOverrideModel: { readonly provider: string; readonly modelId: string } | null | undefined,
+): string | null {
+  const rawModel = meta?.model?.trim();
+  if (rawModel) {
+    if (rawModel.includes('/')) return rawModel;
+    if (meta?.modelChoice?.provider) return `${meta.modelChoice.provider}/${rawModel}`;
+    if (routeOverrideModel?.provider && routeOverrideModel.modelId === rawModel) {
+      return `${routeOverrideModel.provider}/${rawModel}`;
+    }
+    return rawModel;
+  }
+  if (meta?.modelChoice) {
+    return `${meta.modelChoice.provider}/${meta.modelChoice.modelId}`;
+  }
+  if (routeOverrideModel) {
+    return `${routeOverrideModel.provider}/${routeOverrideModel.modelId}`;
+  }
+  return null;
+}
+
+function taskAccountIdOf(meta: ReturnType<OarStreamStore['readSessionMetadata']>): string | null {
+  const primary = meta?.accountId?.trim();
+  if (primary) return primary;
+  const native = meta?.nativeSessionAccountId?.trim();
+  return native || null;
 }
 
 export async function listCoordinatorTasks(
@@ -308,8 +382,9 @@ export async function listCoordinatorTasks(
       ? now - input.sinceHours * 60 * 60 * 1000
       : null;
   const wanted = input.status !== undefined && input.status.length > 0 ? input.status : null;
+  const includeArchived = input.includeArchived === true;
 
-  const rows = deps.db
+  const allRows = deps.db
     .select({
       todo,
       projectName: project.name,
@@ -334,14 +409,20 @@ export async function listCoordinatorTasks(
     .where(
       and(
         eq(todo.teamId, input.teamId),
-        ...(input.includeArchived === true ? [] : [isNull(todo.archivedAt)]),
         ...(input.projectId !== undefined ? [eq(todo.projectId, input.projectId)] : []),
       ),
     )
     .all();
 
+  const archivedCount = allRows.filter((row) => row.todo.archivedAt !== null).length;
+  const rows = includeArchived ? allRows : allRows.filter((row) => row.todo.archivedAt === null);
+
   const tokens =
     input.query !== undefined && input.query.trim() !== '' ? queryTokens(input.query) : [];
+  const applyDefaultResolvedCutoff =
+    wanted === null && sinceMs === null && !includeArchived && tokens.length === 0;
+
+  let omittedOlderResolved = 0;
   const scoped = rows
     .map((row) => {
       const section = sectionOf(row.todo.phase, row.todo.supersededBy);
@@ -353,17 +434,16 @@ export async function listCoordinatorTasks(
       return { row, section, lastActivity };
     })
     .filter(({ section, lastActivity }) => {
-      if (wanted !== null) {
-        if (!wanted.includes(section)) return false;
-      } else if (
+      if (wanted !== null && !wanted.includes(section)) return false;
+      if (sinceMs !== null && lastActivity < sinceMs) return false;
+      if (
+        applyDefaultResolvedCutoff &&
         section === 'resolved' &&
-        input.includeArchived !== true &&
-        tokens.length === 0 &&
         now - lastActivity > RECENTLY_RESOLVED_MS
       ) {
+        omittedOlderResolved += 1;
         return false;
       }
-      if (sinceMs !== null && lastActivity < sinceMs) return false;
       return true;
     });
   const exactMatched =
@@ -408,6 +488,7 @@ export async function listCoordinatorTasks(
         ? { name: hostName, online: row.machine.online === true }
         : null;
     const sessionId = row.session?.id ?? null;
+    const meta = sessionId !== null ? deps.store.readSessionMetadata(sessionId) : null;
     const shouldLoadError =
       section === 'failed' ||
       row.session?.status === 'failed' ||
@@ -441,6 +522,8 @@ export async function listCoordinatorTasks(
       sessionStatus: row.session?.status ?? null,
       machine: host,
       runtime: row.session?.runtime ?? null,
+      model: taskModelOf(meta, row.todo.routeOverride?.model),
+      accountId: taskAccountIdOf(meta),
       lastActivityAt: new Date(lastActivity).toISOString(),
       note,
       ...(error !== null ? { error } : {}),
@@ -448,11 +531,27 @@ export async function listCoordinatorTasks(
   }
   const nextOffset = offset + page.length;
   const machines = listTeamMachines(deps.db, input.teamId);
+  const totalCount = matched.length + omittedOlderResolved;
+  const window: TaskListWindow = {
+    kind:
+      sinceMs !== null
+        ? 'since_hours'
+        : applyDefaultResolvedCutoff
+          ? 'default_recent_resolved'
+          : 'all',
+    resolvedSinceHours: applyDefaultResolvedCutoff ? 24 : null,
+    sinceHours: sinceMs !== null ? (input.sinceHours ?? null) : null,
+    omittedOlderResolved,
+    includeArchived,
+    archivedCount,
+  };
   return {
-    summary: `${summarize(tasks, matched.length)}${machinesLine(machines)}`,
+    summary: `${summarize(tasks, matched.length, totalCount, window)}${machinesLine(machines)}`,
     tasks,
     machines,
     total: matched.length,
+    totalCount,
+    window,
     nextCursor: nextOffset < matched.length ? String(nextOffset) : null,
   };
 }

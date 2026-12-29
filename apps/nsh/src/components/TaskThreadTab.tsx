@@ -29,7 +29,7 @@ import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } fr
 import { mentionsAsText } from "../lib/mentions";
 import { isGroupedUserPair, shouldShowChiefTimeDivider } from "../lib/message-grouping";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
-import { answerFor, pendingQuestionsForTask } from "../lib/pending-question";
+import { answerFor, pendingQuestionsForTask, sameQuestionCard } from "../lib/pending-question";
 import { approvalCard } from "../lib/approval";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
@@ -229,6 +229,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const askedApproval = computed(() => pendingApprovals().at(-1) ?? null, {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
+  const liveTaskApprovalCard = computed(
+    () => {
+      const ask = askedApproval();
+      return ask ? approvalCard(ask, tr("approval.title")) : null;
+    },
+    { equals: sameQuestionCard },
+  );
   const pendingTaskQueue = computed(() => {
     const current = todo();
     if (helper() || !current) return [];
@@ -241,6 +248,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   });
   const pendingTaskCard = computed(() => pendingTaskQueue()[0] ?? null, {
     equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
+  });
+  const livePendingTaskCard = computed(() => pendingTaskQueue()[0]?.card ?? null, {
+    equals: sameQuestionCard,
   });
   const taskQueuedCount = () => {
     const ask = askedApproval();
@@ -255,15 +265,26 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const taskQuestion = computed<QuestionSession | null>(() => {
     const ask = askedApproval();
     if (ask) {
-      return createQuestionSession(approvalCard(ask, tr("approval.title")), async (answers) => {
-        const option = ask.options.find((one) => one.label === answers[0]?.choices?.[0]);
-        if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
+      const initial = untracked(liveTaskApprovalCard) ?? approvalCard(ask, tr("approval.title"));
+      const readCard = () => {
+        const cur = liveTaskApprovalCard();
+        return cur && cur.requestId === ask.requestId ? cur : initial;
+      };
+      return createQuestionSession(readCard, async (answers) => {
+        const latest = untracked(askedApproval);
+        if (!latest || latest.requestId !== ask.requestId) return;
+        const option = latest.options.find((one) => one.label === answers[0]?.choices?.[0]);
+        if (option) await answerTaskApproval(latest.sessionId, latest.requestId, option.optionId, answers);
       });
     }
     const pending = pendingTaskCard();
     if (!pending) return null;
+    const readCard = () => {
+      const cur = livePendingTaskCard();
+      return cur && cur.requestId === pending.card.requestId ? cur : pending.card;
+    };
     return createQuestionSession(
-      pending.card,
+      readCard,
       (answers) => answerQuestion(pending.card.requestId, answers, pending.threadId),
       () => dismissQuestion(pending.card.requestId, pending.threadId),
       { onStartRevise: () => composer.editor.focus(), readDraft: () => untracked(composer.text) },
@@ -273,6 +294,17 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     const session = taskQuestion();
     return session && !session.collapsed() ? session : null;
   };
+  let prevTaskQuestionId: string | null = null;
+  let prevTaskCollapsed = false;
+  effect(() => {
+    const q = taskQuestion();
+    const id = q?.card.requestId ?? null;
+    const isCollapsed = q?.collapsed() ?? false;
+    const justCollapsed = id !== null && id === prevTaskQuestionId && !prevTaskCollapsed && isCollapsed;
+    prevTaskQuestionId = id;
+    prevTaskCollapsed = isCollapsed;
+    if (justCollapsed) focusTaskComposer();
+  });
   const answerTaskQuestion = (session: QuestionSession) => {
     if (session.submit(untracked(composer.text))) {
       composer.setText("");
@@ -410,6 +442,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       running: running(),
     }),
     onAutoLoad: () => triggerEarlierLoad(false),
+    onCancelFollow: () => {
+      clearTimeout(replyAnchorTimer);
+      clearTimeout(followTimer);
+      clearTimeout(settleTimer);
+    },
   });
 
   effect(() => {
@@ -446,14 +483,23 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (shouldAnchorReplyTop && latestAssistantKey) {
       clearTimeout(replyAnchorTimer);
       replyAnchorTimer = setTimeout(() => void scroller.anchorReplyTop(latestAssistantKey!), 60);
-    } else if ((scrollCtrl.mode() === "bottom" || !latestAssistantKey) && hasItems && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+    } else if (
+      (scrollCtrl.mode() === "bottom" || !latestAssistantKey) &&
+      hasItems &&
+      scrollCtrl.snapshot().pinned &&
+      !scrollCtrl.snapshot().held &&
+      !scrollCtrl.snapshot().userDragging
+    ) {
       scrollCtrl.beginSettling();
       clearTimeout(settleTimer);
       settleTimer = setTimeout(() => scrollCtrl.clearSettling(), 700);
       clearTimeout(followTimer);
       followTimer = setTimeout(() => {
         const snap = scrollCtrl.snapshot();
-        if (snap.pinned && !snap.held) scrollRef?.scrollToEnd({ animated: false });
+        if (snap.pinned && !snap.held && !snap.userDragging) {
+          scrollCtrl.noteProgrammaticScrollToEnd();
+          scrollRef?.scrollToEnd({ animated: false });
+        }
       }, 60);
     }
   });
@@ -571,6 +617,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
         onLayout={(e) => {
           pane.onLayout(e.bounds.size.width);
+          scrollCtrl.noteViewportHeight(e.bounds.size.height);
         }}
         class="flex-1"
       >
@@ -591,6 +638,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   scrollRef = ref;
                 }}
                 onScroll={scroller.onScroll}
+                onWheel={scroller.onWheel}
+                onScrollBarDrag={scroller.onScrollBarDrag}
+                onScrollDragStart={scroller.onScrollDragStart}
+                onScrollDragEnd={scroller.onScrollDragEnd}
                 contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
                 contentStyle={{ paddingTop: 8 }}
               >

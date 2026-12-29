@@ -26,6 +26,21 @@ module.exports = {
       from: { path: '^packages/shared/src/(?!node/)' },
       to: { dependencyTypes: ['core'] },
     },
+    {
+      name: 'no-cross-state-internal-imports',
+      severity: 'error',
+      from: { path: '^apps/server/src/state/([^/]+)/' },
+      to: {
+        path: '^apps/server/src/state/[^/]+/internal/',
+        pathNot: '^apps/server/src/state/$1/internal/',
+      },
+    },
+    {
+      name: 'no-external-state-internal-imports',
+      severity: 'error',
+      from: { path: '^apps/server/src/(?!state/)' },
+      to: { path: '^apps/server/src/state/[^/]+/internal/' },
+    },
   ],
   options: {
     doNotFollow: { path: 'node_modules|dist|^apps/server/web/|\\.d\\.[cm]?ts$' },

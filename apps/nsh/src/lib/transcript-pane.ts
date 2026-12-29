@@ -1,4 +1,4 @@
-import { type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef } from "nsh";
+import { type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef, type WheelEvent } from "nsh";
 import { t } from "../i18n";
 import { screensFromEnd } from "./conversation-find";
 import { computeReplyTopScrollTarget, type TranscriptScrollController } from "./transcript-follow";
@@ -73,6 +73,7 @@ export async function scrollReplyTopIntoView(opts: {
   lastContentHeight: number;
   viewportHeight: number;
   stillActive: () => boolean;
+  onBeforeScroll?: (targetY: number) => void;
   topInset?: number;
 }): Promise<boolean> {
   if (opts.lastContentHeight <= 0) return false;
@@ -89,8 +90,38 @@ export async function scrollReplyTopIntoView(opts: {
     contentHeight: opts.lastContentHeight,
     viewportHeight: viewport,
   });
+  opts.onBeforeScroll?.(targetY);
   opts.scrollRef.scrollTo({ y: targetY, animated: false });
   return maxScrollY >= replyTopY - 1;
+}
+
+export function createTranscriptUserScrollHandlers(opts: {
+  ctrl: TranscriptScrollController;
+  onCancelFollow?: () => void;
+}) {
+  return {
+    onWheel: (e: WheelEvent) => {
+      if (e.delta.y < -0.5) {
+        if (opts.ctrl.onUserScrollUp()) opts.onCancelFollow?.();
+      } else if (e.delta.y > 0.5) {
+        opts.ctrl.onUserScrollDown();
+      }
+    },
+    onScrollBarDrag: (e: { offset: number; prevOffset: number }) => {
+      if (e.offset < e.prevOffset - 1) {
+        if (opts.ctrl.onUserScrollUp()) opts.onCancelFollow?.();
+      } else if (e.offset > e.prevOffset + 1) {
+        opts.ctrl.onUserScrollDown();
+      }
+    },
+    onScrollDragStart: () => {
+      opts.ctrl.onUserDragStart();
+      opts.onCancelFollow?.();
+    },
+    onScrollDragEnd: () => {
+      opts.ctrl.onUserDragEnd();
+    },
+  };
 }
 
 export function createSubTranscriptScroller(opts: {
@@ -105,7 +136,12 @@ export function createSubTranscriptScroller(opts: {
     running: boolean;
   };
   onAutoLoad?: () => void;
+  onCancelFollow?: () => void;
 }) {
+  const userScrollHandlers = createTranscriptUserScrollHandlers({
+    ctrl: opts.ctrl,
+    onCancelFollow: opts.onCancelFollow,
+  });
   const anchorReplyTop = async (replyKey: string) => {
     const snap = opts.ctrl.snapshot();
     const contentHeight = Math.max(snap.lastContentHeight, snap.measuredContentHeight);
@@ -119,6 +155,7 @@ export function createSubTranscriptScroller(opts: {
         const cur = opts.ctrl.snapshot();
         return cur.pinned && !cur.held && cur.anchoredReplyKey === replyKey;
       },
+      onBeforeScroll: (targetY) => opts.ctrl.noteProgrammaticScrollTo(targetY),
     });
     if (reachedTop && opts.ctrl.snapshot().anchoredReplyKey === replyKey) {
       opts.ctrl.markReplyAnchorSettled(true);
@@ -138,7 +175,11 @@ export function createSubTranscriptScroller(opts: {
       earlierError: meta.earlierError,
       running: meta.running,
     });
-    if (res.grewWhilePinnedBottom) opts.getScrollRef()?.scrollToEnd({ animated: false });
+    if (res.cancelEndFollow) opts.onCancelFollow?.();
+    if (res.grewWhilePinnedBottom) {
+      opts.ctrl.noteProgrammaticScrollToEnd();
+      opts.getScrollRef()?.scrollToEnd({ animated: false });
+    }
     if (res.triggerAutoLoad) opts.onAutoLoad?.();
   };
   const onSpacerLayout = (approxContentHeight: number) => {
@@ -158,15 +199,18 @@ export function createSubTranscriptScroller(opts: {
       snap.mode === "bottom" &&
       snap.pinned &&
       !snap.held &&
+      !snap.userDragging &&
       approxContentHeight > prevMeasured
     ) {
+      opts.ctrl.noteProgrammaticScrollToEnd();
       opts.getScrollRef()?.scrollToEnd({ animated: false });
     }
   };
   const jumpToLatest = () => {
     opts.ctrl.onJumpToLatest();
     opts.farFromLatest.set(false);
+    opts.ctrl.noteProgrammaticScrollToEnd();
     opts.getScrollRef()?.scrollToEnd({ animated: true });
   };
-  return { anchorReplyTop, onScroll, onSpacerLayout, jumpToLatest };
+  return { anchorReplyTop, onScroll, onSpacerLayout, jumpToLatest, ...userScrollHandlers };
 }

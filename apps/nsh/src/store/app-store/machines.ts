@@ -196,7 +196,7 @@ export interface AccountLogin {
   hostName: string;
   vendor: string;
   window: LoginSheetWindow;
-  mode?: "import" | "replace";
+  mode?: "import" | "replace" | "web_quota";
   accountId?: string;
   label?: string;
   loginId?: string;

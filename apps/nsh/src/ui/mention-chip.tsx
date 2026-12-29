@@ -19,10 +19,10 @@ import {
 } from "../store/app-store";
 import { EntityHover } from "./entity-hover";
 import {
-  attachmentOf,
   machineOf,
   MentionIcon,
   projectOf,
+  resolveAttachmentMention,
   resolveTodo,
   skillOf,
 } from "./mention-icon";
@@ -78,7 +78,7 @@ function openerOf(
   attachments?: readonly QuestionAttachment[],
 ): (() => void | Promise<unknown>) | null {
   if (mention.kind === "attachment") {
-    const att = attachmentOf(mention.id, attachments);
+    const att = resolveAttachmentMention(mention, attachments);
     if (!att) return null;
     return () => openQuestionAttachment(att, attachments);
   }
@@ -110,10 +110,12 @@ export function SentMention(props: {
 }) {
   const opening = signal(false);
   const open = () => openerOf(props.mention, props.report, props.todos, props.attachments);
-  const activePreview = () =>
-    props.mention.kind === "attachment" &&
-    rightOpen() &&
-    activeRightTabObj()?.outputItem?.artifact?.attachmentId === props.mention.id;
+  const activePreview = () => {
+    if (props.mention.kind !== "attachment" || !rightOpen()) return false;
+    const resolved = resolveAttachmentMention(props.mention, props.attachments);
+    const activeAttId = activeRightTabObj()?.outputItem?.artifact?.attachmentId;
+    return Boolean(activeAttId && (activeAttId === props.mention.id || (resolved && activeAttId === resolved.attachmentId)));
+  };
   effect(() => {
     if (props.mention.kind === "app" && !untracked(settingsCache).apps) untracked(() => void loadSettingsSection("apps"));
   });

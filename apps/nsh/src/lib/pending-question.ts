@@ -1,6 +1,6 @@
 import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt } from "../../../../packages/shared/src/attachment-token";
 import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
-import { mentionPieces } from "./mentions";
+import { mentionPieces, mentionToken } from "./mentions";
 import type { Attachment } from "./message-attachments";
 
 const OAR_QUESTION_SESSION_PREFIX = "oar-question-session:";
@@ -156,15 +156,104 @@ function parseQuestionAttachments(raw: unknown): QuestionAttachment[] {
   return out;
 }
 
-export function questionAttachmentsUncited(card: QuestionCard, promptText: string): QuestionAttachment[] {
+export function questionAttachmentsUncitedAcrossCard(card: QuestionCard): QuestionAttachment[] {
   if (card.attachments.length === 0) return [];
   const cited = new Set<string>();
-  for (const piece of mentionPieces(promptText)) {
-    if ("mention" in piece && piece.mention.kind === "attachment") {
-      cited.add(piece.mention.id);
+  for (const prompt of card.questions) {
+    for (const piece of mentionPieces(prompt.question)) {
+      if ("mention" in piece && piece.mention.kind === "attachment") {
+        cited.add(piece.mention.id);
+      }
     }
   }
   return card.attachments.filter((att) => !cited.has(att.attachmentId));
+}
+
+export function questionTextWithInlineAttachments(
+  questionText: string,
+  uncited: readonly QuestionAttachment[],
+): string {
+  if (uncited.length === 0) return questionText;
+  const tokens = uncited.map((att) =>
+    mentionToken({
+      kind: "attachment",
+      id: att.attachmentId,
+      label: att.label.replace(/[\r\n]+/g, " ").trim() || att.attachmentId,
+    }),
+  );
+  const base = questionText.trimEnd();
+  return base.length > 0 ? `${base} ${tokens.join(" ")}` : tokens.join(" ");
+}
+
+function sameQuestionAttachment(a: QuestionAttachment, b: QuestionAttachment): boolean {
+  return (
+    a.attachmentId === b.attachmentId &&
+    a.key === b.key &&
+    a.label === b.label &&
+    a.ext === b.ext &&
+    a.mimeType === b.mimeType &&
+    a.seq === b.seq
+  );
+}
+
+function sameQuestionOption(a: QuestionOption, b: QuestionOption): boolean {
+  return (
+    a.label === b.label &&
+    a.description === b.description &&
+    a.recommended === b.recommended &&
+    a.decision === b.decision &&
+    a.action === b.action
+  );
+}
+
+function sameQuestionMergeMeta(a?: QuestionMergeMeta, b?: QuestionMergeMeta): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.sessionId === b.sessionId &&
+    a.headSha === b.headSha &&
+    a.option === b.option &&
+    a.reviseOption === b.reviseOption &&
+    a.shipId === b.shipId
+  );
+}
+
+function sameQuestionPrompt(a: QuestionPrompt, b: QuestionPrompt): boolean {
+  return (
+    a.header === b.header &&
+    a.question === b.question &&
+    a.multiSelect === b.multiSelect &&
+    a.command === b.command &&
+    a.options.length === b.options.length &&
+    a.options.every((opt, idx) => sameQuestionOption(opt, b.options[idx]!))
+  );
+}
+
+function sameQuestionAnswer(a: QuestionAnswer, b: QuestionAnswer): boolean {
+  if (a.header !== b.header || a.text !== b.text) return false;
+  const ac = a.choices ?? [];
+  const bc = b.choices ?? [];
+  return ac.length === bc.length && ac.every((c, idx) => c === bc[idx]);
+}
+
+export function sameQuestionCard(a: QuestionCard | null, b: QuestionCard | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.requestId === b.requestId &&
+    a.status === b.status &&
+    a.replaced === b.replaced &&
+    a.cancelKind === b.cancelKind &&
+    a.todoId === b.todoId &&
+    a.sessionId === b.sessionId &&
+    sameQuestionMergeMeta(a.merge, b.merge) &&
+    a.questions.length === b.questions.length &&
+    a.questions.every((q, idx) => sameQuestionPrompt(q, b.questions[idx]!)) &&
+    a.answers.length === b.answers.length &&
+    a.answers.every((ans, idx) => sameQuestionAnswer(ans, b.answers[idx]!)) &&
+    a.attachments.length === b.attachments.length &&
+    a.attachments.every((att, idx) => sameQuestionAttachment(att, b.attachments[idx]!))
+  );
 }
 
 export function questionAttachmentToAttachment(att: QuestionAttachment): Attachment {

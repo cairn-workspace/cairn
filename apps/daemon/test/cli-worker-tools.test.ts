@@ -1,11 +1,14 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createOarHostTools,
   HostToolRejectedError,
   hostToolsRunnerCommand,
+  nodeCliArgv,
+  resolveDaemonMcpBridgeScript,
 } from '../src/cli-worker-tools.js';
 import { statePaths } from '../src/state.js';
 
@@ -26,10 +29,47 @@ describe('cli-worker-tools', () => {
     expect(err.code).toBe('FORBIDDEN');
   });
 
-  it('resolves hostToolsRunnerCommand with executable and mcp-bridge args', () => {
-    const cmd = hostToolsRunnerCommand();
-    expect(cmd.command.length).toBeGreaterThan(0);
-    expect(cmd.args).toContain('mcp-bridge');
+  it('resolves standalone cairn-oar-mcp-bridge.mjs for source and bundled daemon entrypoints and falls back for legacy cli.mjs', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'cairn-bridge-resolve-'));
+    dirs.push(tmp);
+    const bundledDir = join(tmp, 'bundled');
+    const legacyDir = join(tmp, 'legacy');
+    mkdirSync(bundledDir, { recursive: true });
+    mkdirSync(legacyDir, { recursive: true });
+    const bundledCli = join(bundledDir, 'cli.mjs');
+    const bundledBridge = join(bundledDir, 'cairn-oar-mcp-bridge.mjs');
+    writeFileSync(bundledCli, '#!/usr/bin/env node\n');
+    writeFileSync(bundledBridge, '#!/usr/bin/env node\n');
+    const legacyCli = join(legacyDir, 'cli.mjs');
+    writeFileSync(legacyCli, '#!/usr/bin/env node\n');
+
+    const sourceCli = resolve(import.meta.dirname, '../src/cli.ts');
+    expect(resolveDaemonMcpBridgeScript(sourceCli)).toMatch(/cairn-oar-mcp-bridge\.mjs$/);
+    expect(resolveDaemonMcpBridgeScript(bundledCli)).toBe(bundledBridge);
+    expect(resolveDaemonMcpBridgeScript(legacyCli)).toBeUndefined();
+
+    const originalArgv1 = process.argv[1];
+    try {
+      process.argv[1] = bundledCli;
+      expect(hostToolsRunnerCommand().args).toEqual([bundledBridge, 'mcp-bridge']);
+      process.argv[1] = legacyCli;
+      expect(hostToolsRunnerCommand().args).toEqual(nodeCliArgv(legacyCli, ['mcp-bridge']));
+      process.argv[1] = sourceCli;
+      const cmd = hostToolsRunnerCommand();
+      expect(cmd.command.length).toBeGreaterThan(0);
+      expect(cmd.args).toContain('mcp-bridge');
+      expect(cmd.args[0]).toMatch(/cairn-oar-mcp-bridge\.mjs$/);
+      const scratchCwd = mkdtempSync(join(tmpdir(), 'cairn-bridge-cwd-'));
+      dirs.push(scratchCwd);
+      const stdout = execFileSync(cmd.command, [...cmd.args, '--help'], {
+        cwd: scratchCwd,
+        encoding: 'utf8',
+      });
+      expect(stdout).toContain('mcp-bridge');
+    } finally {
+      if (originalArgv1 === undefined) process.argv.splice(1, 1);
+      else process.argv[1] = originalArgv1;
+    }
   });
 
   it('forwards non-empty ask_user attachmentIds and omits empty or undefined attachmentIds', async () => {

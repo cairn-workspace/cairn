@@ -271,7 +271,14 @@ export function recordTodoWithoutStarting(
     prompt: string;
     title: string | undefined;
     projectId: string | undefined;
-    model?: { provider: string; modelId: string } | null | undefined;
+    model?:
+      | {
+          provider: string;
+          modelId: string;
+          thinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
+        }
+      | null
+      | undefined;
     origin?: DispatchOrigin | undefined;
     sourceTodoId?: string | undefined;
     decisions?: readonly TaskDecision[] | undefined;
@@ -302,7 +309,17 @@ export function recordTodoWithoutStarting(
       ...(args.userSpecAttachmentIds && args.userSpecAttachmentIds.length > 0
         ? { userSpecAttachmentIds: [...args.userSpecAttachmentIds] }
         : {}),
-      ...(args.model ? { routeOverride: { model: { ...args.model, thinkingLevel: null } } } : {}),
+      ...(args.model
+        ? {
+            routeOverride: {
+              model: {
+                provider: args.model.provider,
+                modelId: args.model.modelId,
+                thinkingLevel: args.model.thinkingLevel ?? null,
+              },
+            },
+          }
+        : {}),
       output: projectRow?.repoKind ? 'code' : 'info',
       publish: false,
       ...(deps.threadId?.startsWith('chief-')

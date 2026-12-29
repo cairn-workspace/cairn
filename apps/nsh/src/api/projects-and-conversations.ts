@@ -98,6 +98,7 @@ interface OutgoingMessage {
   projectId?: string | null;
   arrival?: MessageArrival;
   replyUiContext?: string;
+  deferQuestions?: boolean;
 }
 
 export function steerChiefMessage(

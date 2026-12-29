@@ -1,4 +1,4 @@
-import type { SubagentsOptions } from '@botiverse/oar/agents';
+import type { SubagentsOptions } from '@cairn/oar-runtime';
 import {
   type Runtime,
   UnsupportedOptionError,

@@ -1,4 +1,4 @@
-import type { AvailableInstallation, Runtime } from '@botiverse/oar';
+import type { AvailableInstallation, Runtime } from '@cairn/oar-runtime';
 import {
   claudeRuntime,
   type DoubaoUsageDeps,

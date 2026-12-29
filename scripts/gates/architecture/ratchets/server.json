@@ -1,0 +1,22 @@
+{
+  "slice": "server",
+  "issue": 8182,
+  "root": "apps/server/src",
+  "locked": false,
+  "unplacedRootFiles": [
+    "app.ts",
+    "build-info.ts",
+    "bundle-form.ts",
+    "config.ts",
+    "context.ts",
+    "pair-command.ts",
+    "rehearse-migrations.ts",
+    "runtime-otel-target.ts",
+    "runtime-otel.ts",
+    "server-command.ts",
+    "server-owner.ts",
+    "shutdown-http.ts",
+    "startup-log.ts"
+  ],
+  "legacyDirs": ["services"]
+}

@@ -7,7 +7,10 @@ import { Application, currentWindow, focusedWindow, isAvailable, Menu, Tray, Win
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
+import { ConversationPane, copyConversation, copyLatestReply, focusComposer, toggleVoiceInput } from "./src/components/ConversationPane";
+import { toggleActiveModelPicker } from "./src/components/ConversationComposer";
+import { StageCoordinatorPortal } from "./src/components/StageCoordinatorPortal";
+import { requestStagePortalToggleTail } from "./src/lib/stage-portal";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { AddProviderSheet } from "./src/components/ProviderChoices";
 import { detachThisComputer } from "./src/api/this-computer";
@@ -278,7 +281,8 @@ function Workspace() {
     [SHORTCUTS.copyReply.binding]: copyLatestReply,
     [SHORTCUTS.attachFiles.binding]: () => void pickAndUploadFiles(),
     [SHORTCUTS.voiceInput.binding]: toggleVoiceInput,
-    [SHORTCUTS.switchModel.binding]: () => modelPickerOpen.update((v) => !v),
+    [SHORTCUTS.switchModel.binding]: toggleActiveModelPicker,
+    [SHORTCUTS.toggleStageTail.binding]: requestStagePortalToggleTail,
     [SHORTCUTS.trayPanel.binding]: () => toggleTrayPopover(null),
     [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
     [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
@@ -410,6 +414,9 @@ function Workspace() {
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
+      <If when={!isPhone && inWorkspace()}>
+        <StageCoordinatorPortal />
+      </If>
 
       <SearchPalette onNewConversation={startNewConversation} />
 
