@@ -865,12 +865,19 @@ mod tests {
             )
             .unwrap();
 
-            let mut cmd = Command::new("cmd.exe");
-            cmd.args(["/c", "ping -n 30 127.0.0.1 > nul"])
-                .current_dir(&old_dir)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
+            // Spawn the CWD-holding process directly (no cmd.exe wrapper that would
+            // orphan a grandchild ping.exe still holding CWD after cmd.exe is killed).
+            let mut cmd = Command::new("powershell.exe");
+            cmd.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "Start-Sleep -Seconds 120",
+            ])
+            .current_dir(&old_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
             let child = cmd.spawn().expect("spawn child with CWD in old generation");
             let mut child_guard = ChildGuard(child);
 
@@ -921,14 +928,16 @@ mod tests {
             drop(open_handle);
             let _ = child_guard.0.kill();
             let _ = child_guard.0.wait();
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut last_err = None;
             loop {
-                if move_to_retired(root, &g_old, 3_000).is_ok() {
-                    break;
+                match move_to_retired(root, &g_old, 3_000) {
+                    Ok(_) => break,
+                    Err(err) => last_err = Some(err),
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "old dir should be movable after exit"
+                    "old dir should be movable after CWD holder exit: {last_err:?}"
                 );
                 thread::sleep(Duration::from_millis(100));
             }
