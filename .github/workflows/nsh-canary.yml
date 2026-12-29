@@ -577,8 +577,137 @@ jobs:
           name: cairn-screenshots-canary-windows-x86_64
           path: apps/nsh/dist/nsh-screenshots/*.png
 
+  verify-windows-upgrade:
+    needs: [decide, build-windows]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    environment: desktop-release
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install nsh (sha256-verified)
+        shell: bash
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - name: Download candidate Windows artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cairn-nsh-canary-windows-x86_64
+          path: dist/candidate-windows
+
+      - name: Fetch published previous Windows archive (or record explicit skip reason)
+        id: previous
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/previous-windows "$RUNNER_TEMP/previous-meta"
+          ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)"
+          SKIP_REASON=""
+          PREVIOUS_ZIP=
+          PUBLISHED=""
+          PREVIOUS_VERSION=""
+          if grep -qx 'latest.json' <<< "$ASSETS"; then
+            gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir "$RUNNER_TEMP/previous-meta" --pattern latest.json
+            PUBLISHED="$(node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d.version||""));' "$RUNNER_TEMP/previous-meta/latest.json")"
+            test -n "$PUBLISHED"
+            if [ "$PUBLISHED" = "$BUILD_VERSION" ]; then
+              SKIP_REASON="Published version $PUBLISHED equals candidate build version $BUILD_VERSION (re-publish); running candidate self-update positive control smoke"
+            else
+              gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir dist/previous-windows \
+                --pattern "Cairn-$PUBLISHED-windows-*.zip"
+              shopt -s nullglob
+              ZIPS=(dist/previous-windows/Cairn-"$PUBLISHED"-windows-*.zip)
+              test "${#ZIPS[@]}" -ge 1
+              PREVIOUS_ZIP="${ZIPS[0]}"
+            fi
+          else
+            SKIP_REASON="Release tag $RELEASE_TAG has no published latest.json (first release on this channel); running candidate self-update positive control smoke"
+          fi
+          if [ -z "$PREVIOUS_ZIP" ]; then
+            test -n "$SKIP_REASON"
+            echo "::notice::$SKIP_REASON"
+          else
+            PREVIOUS_VERSION="$PUBLISHED"
+          fi
+          printf 'previous_zip=%s\nskip_reason=%s\nprevious_version=%s\n' "$PREVIOUS_ZIP" "$SKIP_REASON" "$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Stamp release and run real Windows N-1 to N upgrade smoke
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          NSH_CHANNEL: canary
+          CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          PREVIOUS_ZIP: ${{ steps.previous.outputs.previous_zip }}
+          SKIP_REASON: ${{ steps.previous.outputs.skip_reason }}
+          PREVIOUS_VERSION: ${{ steps.previous.outputs.previous_version }}
+          # First published build containing #7909 (canary run 52298220438, commit 4cb22511, BUILD_VERSION 0.1.9999)
+          WINDOWS_SELF_UPDATE_FLOOR: '0.1.9999'
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/nsh:$PATH"
+          test -n "$CAIRN_NSH_UPDATE_PRIVATE_KEY" || { echo "::error::missing secret CAIRN_NSH_UPDATE_PRIVATE_KEY"; exit 1; }
+          node scripts/release/nsh-stamp-release.mjs \
+            --config apps/nsh/nsh.json \
+            --version "$BUILD_VERSION" \
+            --build "${BUILD_VERSION##*.}" \
+            --repo "${{ github.repository }}" \
+            --channel "$NSH_CHANNEL"
+          KEY_FILE="$RUNNER_TEMP/nsh-update-secret.key"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          shopt -s nullglob
+          CANDIDATES=(dist/candidate-windows/Cairn-"$BUILD_VERSION"-windows-*.zip)
+          test "${#CANDIDATES[@]}" -ge 1 || { echo "::error::candidate Windows zip not found"; exit 1; }
+          CANDIDATE_ZIP="${CANDIDATES[0]}"
+          if [ -n "$PREVIOUS_ZIP" ]; then
+            node scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --previous-zip "$PREVIOUS_ZIP" \
+              --previous-version "$PREVIOUS_VERSION" \
+              --require-previous-floor "$WINDOWS_SELF_UPDATE_FLOOR" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$RUNNER_TEMP/win-upgrade-smoke" \
+              --mode both
+          else
+            test -n "$SKIP_REASON"
+            node scripts/release/verify-windows-update-smoke.mjs \
+              --candidate-zip "$CANDIDATE_ZIP" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$RUNNER_TEMP/win-upgrade-smoke" \
+              --synthetic-previous \
+              --skip-reason "$SKIP_REASON"
+          fi
+
+      - name: Upload Windows upgrade smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-upgrade-smoke-diagnostics-canary-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/win-upgrade-smoke/summary.json
+            ${{ runner.temp }}/win-upgrade-smoke/**/*.log
+          if-no-files-found: ignore
+
   release:
-    needs: [decide, build-macos, build-windows, build-linux]
+    needs: [decide, build-macos, build-windows, build-linux, verify-windows-upgrade]
     environment: desktop-release
     runs-on: ubuntu-latest
     timeout-minutes: 20

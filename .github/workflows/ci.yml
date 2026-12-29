@@ -439,6 +439,8 @@ jobs:
         run: |
           pnpm --filter @xiechimon/cairn db:generate
           node scripts/gates/drizzle-drift-gate.mjs
+      - name: Windows update smoke script and wiring tests
+        run: node --test scripts/release/verify-windows-update-smoke.test.mjs
 
   ops-tests:
     needs: changes
@@ -662,6 +664,9 @@ jobs:
         shell: bash
         working-directory: apps/nsh
         run: nsh check
+      - name: Native client Rust unit tests on Windows
+        if: matrix.os == 'windows-latest'
+        run: cargo test --manifest-path apps/nsh/native/Cargo.toml --lib
       - name: Windows workspace-hooks test
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
