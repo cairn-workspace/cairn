@@ -147,11 +147,11 @@ describe('settleInteractionCard and unified chiefMessage pending task cards (#81
         connId,
         {
           stop: async () => {},
-          send: async () => ({ messageId: 'm1' }),
-          settleCard: async (_ref: unknown, summary: string) => {
+          send: async () => {},
+          settleCard: async (_ref, summary) => {
             settledSummaries.push(summary);
           },
-        } as unknown as ImLiveSession,
+        },
       ],
     ]);
     const handleCard = createImCardHandler({
@@ -232,11 +232,11 @@ describe('settleInteractionCard and unified chiefMessage pending task cards (#81
         connId,
         {
           stop: async () => {},
-          send: async () => ({ messageId: 'm2' }),
-          settleCard: async (_ref: unknown, summary: string) => {
+          send: async () => {},
+          settleCard: async (_ref, summary) => {
             settledSummaries.push(summary);
           },
-        } as unknown as ImLiveSession,
+        },
       ],
     ]);
     const handleCard = createImCardHandler({
