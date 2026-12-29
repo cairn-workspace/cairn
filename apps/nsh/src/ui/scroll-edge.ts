@@ -59,3 +59,26 @@ export function scrollEdgeMask(topPx: number, bottomPx: number, viewHeight: numb
   else stops.push(`#000000ff ${viewHeight}px`);
   return `linear-gradient(to ${toward}, ${stops.join(", ")})`;
 }
+
+export function topFootMask(offset: number, topEdge: Edge, below: number, foot: number, viewHeight = 0): string {
+  const topProgress = edgeProgress(offset, topEdge);
+  const bottomEdge = footEdge(foot);
+  const bottomProgress = edgeProgress(below, bottomEdge);
+  if (topProgress === 0 && bottomProgress === 0) return "none";
+  const topShown = 1 - (1 - topEdge.through) * topProgress;
+  const topMid = topEdge.height * topEdge.middle * topProgress;
+  const bottomShown = 1 - (1 - bottomEdge.through) * bottomProgress;
+  const bottomMid = bottomEdge.height * bottomEdge.middle * bottomProgress;
+  if (topProgress > 0 && bottomProgress === 0) {
+    return `linear-gradient(to bottom, #00000000 0px, #000000${hexAlpha(topShown)} ${topMid}px, #000000ff ${topEdge.height}px)`;
+  }
+  if (topProgress === 0 && bottomProgress > 0) {
+    return `linear-gradient(to top, #00000000 0px, #000000${hexAlpha(bottomShown)} ${bottomMid}px, #000000ff ${bottomEdge.height}px)`;
+  }
+  if (viewHeight > 0) {
+    const bottomStart = Math.max(topEdge.height, viewHeight - bottomEdge.height);
+    const bottomMidPos = Math.max(bottomStart, viewHeight - bottomMid);
+    return `linear-gradient(to bottom, #00000000 0px, #000000${hexAlpha(topShown)} ${topMid}px, #000000ff ${topEdge.height}px, #000000ff ${bottomStart}px, #000000${hexAlpha(bottomShown)} ${bottomMidPos}px, #00000000 ${viewHeight}px)`;
+  }
+  return `linear-gradient(to bottom, #00000000 0px, #000000${hexAlpha(topShown)} ${topMid}px, #000000ff ${topEdge.height}px), linear-gradient(to top, #00000000 0px, #000000${hexAlpha(bottomShown)} ${bottomMid}px, #000000ff ${bottomEdge.height}px)`;
+}

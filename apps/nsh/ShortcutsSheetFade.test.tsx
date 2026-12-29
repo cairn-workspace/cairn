@@ -70,6 +70,13 @@ test("ShortcutsSheet scrolls cleanly from top state to mid-scroll state with Lis
   expect((topHeadingAfter?.y ?? 0) < (topHeadingBefore?.y ?? 0) - 100).toBe(true);
   await snap(sheetWin, "dist/nsh-screenshots/02-shortcuts-sheet-mid-scroll.png");
 
+  await app.scroll("shortcuts-sheet-list", 1200);
+  await pause(400);
+  const topHeadingBottom = app.layout("text:导航与搜索");
+  expect(topHeadingBottom).not.toBeNull();
+  expect((topHeadingBottom?.y ?? 0) < (topHeadingAfter?.y ?? 0) - 50).toBe(true);
+  await snap(sheetWin, "dist/nsh-screenshots/03-shortcuts-sheet-bottom.png");
+
   await app.press("shortcuts-sheet-close").catch(ignoreClosedWindow);
   await app.waitUntil(() => !app.shows("shortcuts-sheet"));
 });

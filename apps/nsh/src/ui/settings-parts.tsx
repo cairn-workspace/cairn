@@ -14,6 +14,7 @@ import { KeyCaps } from "./key-cap";
 import { NativeTooltip } from "./native-tooltip";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
+import { type Edge, MASK, topFootMask } from "./scroll-edge";
 import { AppSheet } from "./app-sheet";
 import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
@@ -271,16 +272,57 @@ export function SheetFooter(props: {
   );
 }
 
+const SHEET_INSET = 20;
+const HEADER_HEIGHT = 40;
+const ACTIONS_HEIGHT = 50;
+const SHEET_TOP_MASK: Edge = { height: HEADER_HEIGHT + 28, middle: MASK.middle, through: MASK.through };
+
 function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
+  const offset = signal(0);
+  const extent = signal(0);
+  const viewHeight = signal(props.height + HEADER_HEIGHT + SHEET_INSET);
+  const below = () => Math.max(0, extent() - viewHeight() - offset());
   return (
-    <View>
-      <View style={{ height: props.height }}>
-        <AppScroll testID={`${props.testID}-list`} fadeEdges={28} class="flex-1" contentClass="gap-4 py-3 pr-1">
+    <View
+      class="relative"
+      style={{
+        height: props.height + HEADER_HEIGHT + SHEET_INSET,
+        marginTop: -HEADER_HEIGHT,
+        marginBottom: -SHEET_INSET,
+      }}
+    >
+      <AppScroll
+        testID={`${props.testID}-list`}
+        class="flex-1"
+        scrollbarInset={{ top: HEADER_HEIGHT, bottom: ACTIONS_HEIGHT }}
+        style={{ maskImage: topFootMask(offset(), SHEET_TOP_MASK, below(), ACTIONS_HEIGHT, viewHeight()) }}
+        onLayout={(e) => {
+          const next = e.bounds.size.height;
+          if (next > 0 && viewHeight() !== next) viewHeight.set(next);
+        }}
+        onScroll={(e) => {
+          extent.set(e.contentSize.height);
+          if (e.size.height > 0) viewHeight.set(e.size.height);
+          offset.set(e.offset.y);
+        }}
+      >
+        <View
+          class="gap-4 pr-1"
+          style={{ paddingTop: HEADER_HEIGHT, paddingBottom: ACTIONS_HEIGHT + 12 }}
+          onLayout={(e) => {
+            const next = e.bounds.size.height;
+            if (extent() !== next) extent.set(next);
+          }}
+        >
           {props.children}
-        </AppScroll>
-      </View>
+        </View>
+      </AppScroll>
       <If when={props.actions}>
-        <View testID={`${props.testID}-footer`} class="shrink-0 flex-row items-center justify-end gap-2 pt-4">
+        <View
+          testID={`${props.testID}-footer`}
+          class="flex-row items-center justify-end gap-2"
+          style={{ position: "absolute", right: 0, bottom: SHEET_INSET, zIndex: 1 }}
+        >
           {props.actions}
         </View>
       </If>
@@ -325,7 +367,7 @@ export function FormSheet(props: {
       keepOnBackdropPress={!props.closeOnBackdropPress}
       onClose={props.onClose}
     >
-      <View class="flex-row items-center gap-3 pb-4">
+      <View class="flex-row items-center gap-3 pb-4" style={props.listHeight ? { zIndex: 1 } : undefined}>
         <If when={props.icon}>{props.icon}</If>
         <Text class={`flex-1 text-[16px] ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
         <If when={props.headerAccessory}>{props.headerAccessory}</If>

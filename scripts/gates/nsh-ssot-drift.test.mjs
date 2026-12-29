@@ -168,15 +168,25 @@ test('new fallible async components in apps/nsh/src/components enforce the 3-sta
   );
 });
 
-test('FormSheet ListUnderActions enables AppScroll fadeEdges={28} without flat top/bottom hairline borders', () => {
+test('FormSheet ListUnderActions uses topFootMask and scrollbarInset without fadeEdges or flat hairline borders', () => {
   const src = readFileSync(join(ROOT, 'apps/nsh/src/ui/settings-parts.tsx'), 'utf8');
   const blockMatch = src.match(/function ListUnderActions\([\s\S]*?\n\}/);
   assert.ok(blockMatch, 'ListUnderActions definition must exist in settings-parts.tsx');
   const block = blockMatch[0];
   assert.match(
     block,
-    /<AppScroll[^>]*\bfadeEdges=\{28\}/,
-    'ListUnderActions must pass fadeEdges={28} to AppScroll for symmetric scroll-edge fading',
+    /topFootMask\(/,
+    'ListUnderActions must apply topFootMask for 3-stop translucent top/bottom edge fading',
+  );
+  assert.match(
+    block,
+    /scrollbarInset=\{\{\s*top:\s*HEADER_HEIGHT,\s*bottom:\s*ACTIONS_HEIGHT\s*\}\}/,
+    'ListUnderActions must set scrollbarInset={{ top: HEADER_HEIGHT, bottom: ACTIONS_HEIGHT }}',
+  );
+  assert.doesNotMatch(
+    block,
+    /\bfadeEdges\b/,
+    'ListUnderActions must not use 2-stop AppScroll fadeEdges',
   );
   assert.doesNotMatch(
     block,
