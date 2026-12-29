@@ -22,7 +22,7 @@ import {
 } from '@botiverse/oar/kernel';
 import { ACP_AUTO_DETECT_PRESETS, type AcpReport, parseAcpWireModel } from '@cairn/shared';
 import type { OarRuntimeClient, OarRuntimeSession, OarSessionTerminal } from '../adapter.js';
-import { UnsupportedOptionError } from '../runtimes.js';
+import { UnsupportedOptionError } from '../harnesses/runtimes.js';
 import { classifyOarFailureClass } from '../stream-mapper.js';
 import { type AcpRuntimeSession, AcpSessionRuntime, AcpTurnConflictError } from './adapter.js';
 import type { AcpAgentCatalogEntry } from './catalog.js';

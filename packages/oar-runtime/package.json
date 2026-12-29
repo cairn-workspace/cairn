@@ -19,7 +19,7 @@
     "./mcp": "./src/mcp.ts",
     "./mcp-bridge": "./src/mcp-bridge.ts",
     "./record-pump": "./src/record-pump.ts",
-    "./runtimes": "./src/runtimes.ts",
+    "./runtimes": "./src/harnesses/runtimes.ts",
     "./stream-mapper": "./src/stream-mapper.ts",
     "./session-options": "./src/session-options.ts",
     "./outside-usage": "./src/usage/outside-usage.ts",

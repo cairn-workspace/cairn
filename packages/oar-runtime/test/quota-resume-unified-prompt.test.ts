@@ -14,7 +14,7 @@ import type {
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
-import { SessionNotFoundError } from '../src/runtimes.js';
+import { SessionNotFoundError } from '../src/harnesses/runtimes.js';
 
 const EXPECTED_CONTINUE_PROMPT =
   'Continue the current task from this resumed session context. Keep following the established goal and constraints; do not re-summarize prior work or redo completed steps. If blocked by a new error, report it honestly.';

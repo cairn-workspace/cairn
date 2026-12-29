@@ -4,7 +4,7 @@ import {
   isOarHarnessRuntimeId,
   OAR_HARNESS_RUNTIME_IDS,
   resolveOarHarnessRuntime,
-} from '../src/harness-registry.js';
+} from '../src/harnesses/harness-registry.js';
 
 describe('per-session MCP support invariant (#7787)', () => {
   it('guarantees every managed harness supports per-session mcpServers and declares mcpTransports', () => {

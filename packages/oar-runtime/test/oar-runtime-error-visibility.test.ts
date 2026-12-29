@@ -27,7 +27,7 @@ import { type OarRuntimeClient, runOarWorkerSession } from '../src/adapter.js';
 import {
   readCodebuddyAccountUsage,
   resolveCodebuddyBillingBaseUrl,
-} from '../src/codebuddy-usage.js';
+} from '../src/usage/codebuddy-usage.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

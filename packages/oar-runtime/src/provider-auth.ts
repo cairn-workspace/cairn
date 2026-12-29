@@ -20,7 +20,7 @@ import {
   type Runtime,
   type SessionOptions,
   type SkillEntry,
-} from './runtimes.js';
+} from './harnesses/runtimes.js';
 
 export interface OpencodeAuthProbeResult {
   readonly kind: 'logged_in' | 'logged_out' | 'unknown';

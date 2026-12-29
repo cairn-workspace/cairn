@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defineHarness } from '../src/dune-harness-slot.js';
+import { defineHarness } from '../src/harnesses/dune-harness-slot.js';
 
 describe('dune harness slot (#8181)', () => {
   test('defineHarness registers typed capabilities including nativeSideQuestion and required hooks', () => {

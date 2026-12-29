@@ -1,6 +1,6 @@
 import type { HarnessRuntime } from '@cairn/shared';
-import { verifierDisallowedToolsForRuntime } from './adapter-helpers.js';
-import { ownedDisallowedToolsForRuntime } from './owned-capabilities.js';
+import { verifierDisallowedToolsForRuntime } from '../adapter-helpers.js';
+import { ownedDisallowedToolsForRuntime } from '../owned-capabilities.js';
 
 export const AGENT_ROLES = ['coordinator', 'worker', 'helper', 'side_chat', 'oneshot'] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];

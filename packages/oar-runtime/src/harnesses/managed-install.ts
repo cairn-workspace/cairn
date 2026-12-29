@@ -32,13 +32,13 @@ import {
   reportedThinking,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
-import { probeEnvScopeKeyFromEnv } from './account-directory-env.js';
-import { augmentPathEnv } from './acp/platform.js';
+import { probeEnvScopeKeyFromEnv } from '../account-directory-env.js';
+import { augmentPathEnv } from '../acp/platform.js';
+import { probeOpencodeProviderAuth } from '../provider-auth.js';
+import { singleFlightRuntimeProbe } from '../runtime-probe-singleflight.js';
 import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { mapServiceTierDetails, mapThinkingDetails } from './model-option-details.js';
-import { probeOpencodeProviderAuth } from './provider-auth.js';
-import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_PROBE_TIMEOUT_MS = 25_000;

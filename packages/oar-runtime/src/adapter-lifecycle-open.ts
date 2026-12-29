@@ -20,10 +20,10 @@ import {
   ensureHostToolsReadyAfterOpen,
   type HostToolsReadinessProbe,
 } from './adapter-host-tools-readiness.js';
+import { getRoleProfile, resolveRuntimeToolPolicy } from './engine/role-profile.js';
+import type { McpServer } from './harnesses/runtimes.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
 import { ownedPromptGuidanceForRuntime } from './owned-capabilities.js';
-import { getRoleProfile, resolveRuntimeToolPolicy } from './role-profile.js';
-import type { McpServer } from './runtimes.js';
 import { oarWorkerSessionOptions } from './session-options.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
 

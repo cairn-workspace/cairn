@@ -1,5 +1,5 @@
 import { antigravityQuotaGroupOfModel, type ModelFamilyQuotaGroup } from '@cairn/shared';
-import type { AcpStreamRecordPart } from './acp/translate.js';
+import type { AcpStreamRecordPart } from '../acp/translate.js';
 
 export const MIN_QUOTA_SIGNAL_COOLDOWN_MS = 60_000;
 

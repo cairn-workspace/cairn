@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { createDoubaoRuntime } from '../src/doubao-runtime.js';
+import { createDoubaoRuntime } from '../src/harnesses/doubao-runtime.js';
 
 describe('doubaoRuntime.listModels (#8203)', () => {
   test('lists models directly via doubao model list --json without ACP initialize', async () => {

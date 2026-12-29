@@ -5,7 +5,7 @@ import {
   CANONICAL_GLOBAL_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
   OAR_HARNESS_CONFIG_LOCATIONS,
-} from '../src/harness-config-locations.js';
+} from '../src/harnesses/harness-config-locations.js';
 import * as oarRuntime from '../src/index.js';
 
 describe('s290 harness config locations', () => {

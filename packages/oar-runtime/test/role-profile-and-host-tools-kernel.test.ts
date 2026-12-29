@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import { createHostToolsKernel } from '../src/host-tools-kernel.js';
 import {
   AGENT_ROLES,
   foldsStreamTokenUsageForRole,
@@ -8,7 +7,8 @@ import {
   ROLE_PROFILES,
   resolveRuntimeToolPolicy,
   streamViewKindForRole,
-} from '../src/role-profile.js';
+} from '../src/engine/role-profile.js';
+import { createHostToolsKernel } from '../src/mcp/host-tools-kernel.js';
 
 describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
   test('declares all 5 canonical roles with uniform token usage tracking and runtime tool policy', () => {
@@ -169,7 +169,7 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
 describe('RoleProfile capability predicates (#8184)', () => {
   test('derives subagent support, workspace task ownership, and trace owner kind from RoleProfile', async () => {
     const { AGENT_ROLES, isWorkspaceTaskRole, supportsSubagentsForRole, traceOwnerKindForRole } =
-      await import('../src/role-profile.js');
+      await import('../src/engine/role-profile.js');
     for (const role of AGENT_ROLES) {
       const isWorker = role === 'worker';
       expect(supportsSubagentsForRole(role)).toBe(isWorker);

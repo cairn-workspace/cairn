@@ -6,7 +6,7 @@ import {
   mapRuntimeModels,
   probeAllManagedRuntimes,
   probeManagedRuntime,
-} from '../src/managed-install.js';
+} from '../src/harnesses/managed-install.js';
 
 describe('managed runtime on-demand catalog policy', () => {
   it('classifies core startup catalog runtimes separately from heavy on-demand runtimes', () => {

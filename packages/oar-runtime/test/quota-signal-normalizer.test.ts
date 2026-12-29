@@ -4,7 +4,7 @@ import {
   MIN_QUOTA_SIGNAL_COOLDOWN_MS,
   normalizeQuotaSignal,
   parseResetsInDurationMs,
-} from '../src/quota-signal-normalizer.js';
+} from '../src/quota/quota-signal-normalizer.js';
 
 const NOW = 1_750_000_000_000;
 
