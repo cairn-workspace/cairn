@@ -23,6 +23,7 @@
 \*   "startIgnoresBackoff"                dequeued probe starts while probe-429 backoff is active
 \*   "staleProbeClobbersObs"              in-flight probe completion overwrites a newer observation
 \*   "tailRefreshDropped"                 completion drops trailing exhaust refresh instead of scheduling timer
+\*   "probeWithoutToken"                 spawns agy /usage without a local token refresh_token
 
 EXTENDS Naturals
 
@@ -56,14 +57,17 @@ VARIABLES
   badBackoffProbeStart,
   badWeeklyFrom5hNotice,
   badStaleClobber,
-  badMissingTailExhaust
+  badMissingTailExhaust,
+  localToken,
+  agyChild,
+  badTokenlessUsageSpawn
 
 vars == <<
   inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
   failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
   nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
   badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-  badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust
+  badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn
 >>
 
 ActiveTotal == inFlight["a1"] + inFlight["a2"]
@@ -95,6 +99,9 @@ TypeOK ==
   /\ badWeeklyFrom5hNotice \in BOOLEAN
   /\ badStaleClobber \in BOOLEAN
   /\ badMissingTailExhaust \in BOOLEAN
+  /\ localToken \in [Accounts -> BOOLEAN]
+  /\ agyChild \in [Accounts -> 0..1]
+  /\ badTokenlessUsageSpawn \in BOOLEAN
 
 Init ==
   /\ inFlight = [a \in Accounts |-> 0]
@@ -121,6 +128,9 @@ Init ==
   /\ badWeeklyFrom5hNotice = FALSE
   /\ badStaleClobber = FALSE
   /\ badMissingTailExhaust = FALSE
+  /\ localToken = [a \in Accounts |-> TRUE]
+  /\ agyChild = [a \in Accounts |-> 0]
+  /\ badTokenlessUsageSpawn = FALSE
 
 FocusBaseGateOk ==
   /\ accState \in {"signed-in", "limited"}
@@ -156,14 +166,11 @@ FocusPanelOpen ==
     /\ IF startsNow
        THEN FocusStartAssigns
        ELSE /\ queued' = [queued EXCEPT !["a1"] = TRUE]
-            /\ UNCHANGED <<inFlight, lastAttemptObsSeq, everAttempted, attemptAge, resetSettled>>
+            /\ UNCHANGED <<inFlight, lastAttemptObsSeq, everAttempted, attemptAge, resetSettled, localToken, agyChild, badTokenlessUsageSpawn>>
     /\ badFailureCooldownProbe' =
          (badFailureCooldownProbe \/
            (startsNow /\ failCount >= 2 /\ attemptAge < 3 /\ ~resetSettled))
-    /\ UNCHANGED <<accState, obsSeq, failCount, probeBackoff, unsupportedLatch, exhaustTimer,
-                   exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                   badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice,
-                   badStaleClobber, badMissingTailExhaust>>
+    /\ UNCHANGED <<accState, obsSeq, failCount, probeBackoff, unsupportedLatch, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 \* Sibling a2 activity (never blocked by a1's cooldown or probe backoff).
 SiblingPanelOpen ==
@@ -173,11 +180,7 @@ SiblingPanelOpen ==
           /\ UNCHANGED queued
      ELSE /\ queued' = [queued EXCEPT !["a2"] = TRUE]
           /\ UNCHANGED inFlight
-  /\ UNCHANGED <<accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount,
-                 probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 StartQueuedA1 ==
   LET backoffOk == (Mut = "startIgnoresBackoff") \/ ~probeBackoff
@@ -188,10 +191,7 @@ StartQueuedA1 ==
     /\ backoffOk
     /\ FocusStartAssigns
     /\ badBackoffProbeStart' = (badBackoffProbeStart \/ probeBackoff)
-    /\ UNCHANGED <<accState, obsSeq, failCount, probeBackoff, unsupportedLatch, exhaustTimer,
-                   exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                   badFailureCooldownProbe, badProbe429Limited, badTickPoll,
-                   badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+    /\ UNCHANGED <<accState, obsSeq, failCount, probeBackoff, unsupportedLatch, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 StartQueuedSibling ==
   /\ queued["a2"]
@@ -199,11 +199,7 @@ StartQueuedSibling ==
   /\ HasMachineSlot
   /\ queued' = [queued EXCEPT !["a2"] = FALSE]
   /\ inFlight' = [inFlight EXCEPT !["a2"] = 1]
-  /\ UNCHANGED <<accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount,
-                 probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 \* T3 timer callback: always removes itself first, re-checks gate, retries at most once
 \* only for cooldown decisions when rate-limit backoff is inactive.
@@ -221,12 +217,10 @@ FireFocusExhaustTimer ==
         /\ resetSettled' = IF startNow THEN FALSE ELSE resetSettled
         /\ exhaustTimer' = retry
         /\ exhaustRetries' = 0
-  /\ UNCHANGED <<accState, obsSeq, failCount, probeBackoff, unsupportedLatch,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<accState, obsSeq, failCount, probeBackoff, unsupportedLatch, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 FocusProbeSuccess ==
+  /\ agyChild' = [agyChild EXCEPT !["a1"] = 0]
   /\ inFlight["a1"] >= 1
   /\ LET hasNewerObs == (everAttempted /\ obsSeq > lastAttemptObsSeq)
          keepObs == hasNewerObs /\ Mut # "staleProbeClobbersObs"
@@ -244,51 +238,36 @@ FocusProbeSuccess ==
         /\ probeBackoff' = FALSE
         /\ unsupportedLatch' = FALSE
         /\ failCount' = 0
-  /\ UNCHANGED <<queued, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 resetSettled, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice>>
+  /\ UNCHANGED <<queued, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, resetSettled, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, localToken, badTokenlessUsageSpawn>>
 
 SiblingProbeDone ==
+  /\ agyChild' = [agyChild EXCEPT !["a2"] = 0]
   /\ inFlight["a2"] >= 1
   /\ inFlight' = [inFlight EXCEPT !["a2"] = inFlight["a2"] - 1]
-  /\ UNCHANGED <<queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer,
-                 exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, badTokenlessUsageSpawn>>
 FocusProbeRateLimited429 ==
+  /\ agyChild' = [agyChild EXCEPT !["a1"] = 0]
   /\ inFlight["a1"] >= 1
   /\ LET nextState == IF Mut = "probe429MarksLimited" THEN "limited" ELSE accState
      IN /\ inFlight' = [inFlight EXCEPT !["a1"] = inFlight["a1"] - 1]
         /\ accState' = nextState
         /\ probeBackoff' = TRUE
         /\ badProbe429Limited' = (badProbe429Limited \/ (nextState # accState))
-  /\ UNCHANGED <<queued, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount,
-                 unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<queued, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, badTokenlessUsageSpawn>>
 
 FocusProbeGenericFailure ==
+  /\ agyChild' = [agyChild EXCEPT !["a1"] = 0]
   /\ inFlight["a1"] >= 1 /\ failCount < 2
   /\ inFlight' = [inFlight EXCEPT !["a1"] = inFlight["a1"] - 1]
   /\ failCount' = failCount + 1
-  /\ UNCHANGED <<queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, badTokenlessUsageSpawn>>
 
 FocusProbeUnsupported ==
+  /\ agyChild' = [agyChild EXCEPT !["a1"] = 0]
   /\ inFlight["a1"] >= 1 /\ ~unsupportedLatch
   /\ inFlight' = [inFlight EXCEPT !["a1"] = inFlight["a1"] - 1]
   /\ unsupportedLatch' = TRUE
-  /\ UNCHANGED <<queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 failCount, probeBackoff, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, badTokenlessUsageSpawn>>
 
 FocusObserveTurnExhaust ==
   /\ obsSeq < MaxObs
@@ -305,87 +284,91 @@ FocusObserveTurnExhaust ==
         /\ bucket5hPct' = next5h
         /\ weeklyPct' = nextWeekly
         /\ badWeeklyFrom5hNotice' = (badWeeklyFrom5hNotice \/ (nextWeekly # weeklyPct))
-  /\ UNCHANGED <<inFlight, queued, everAttempted, lastAttemptObsSeq, attemptAge, failCount,
-                 probeBackoff, unsupportedLatch, nativeWindowsPresent,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, nativeWindowsPresent, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 FocusObserveNativeUpdate ==
   /\ placeholderRow \/ ~nativeWindowsPresent
   /\ placeholderRow' = IF Mut = "nativeUpdateLeavesStalePlaceholder" THEN placeholderRow ELSE FALSE
   /\ nativeWindowsPresent' = TRUE
-  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer,
-                 exhaustRetries, bucket5hPct, weeklyPct, badFailureCooldownProbe,
-                 badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice,
-                 badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 FocusWindowResetSettled ==
   /\ ~resetSettled
   /\ (bucket5hPct = "p100" \/ weeklyPct = "p100")
   /\ resetSettled' = TRUE
-  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 failCount, probeBackoff, unsupportedLatch, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 FocusAuthLost ==
   /\ accState # "ineligible"
   /\ accState' = "ineligible"
-  /\ UNCHANGED <<inFlight, queued, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer,
-                 exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 ExternalUsageProbeRateLimit ==
   /\ ~probeBackoff
   /\ probeBackoff' = TRUE
-  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 failCount, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 PeriodicPollTick ==
   /\ Mut = "tickAutoPollsManualMode"
   /\ badTickPoll' = TRUE
-  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge,
-                 failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer,
-                 exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 TimeAdvance60s ==
   /\ attemptAge = 0
   /\ attemptAge' = 1
-  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, failCount,
-                 probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 TimeAdvance10m ==
   /\ attemptAge = 1
   /\ attemptAge' = 2
   /\ probeBackoff' = FALSE
-  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, failCount,
-                 unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, failCount, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
 
 TimeAdvance30m ==
   /\ attemptAge = 2 \/ unsupportedLatch
   /\ attemptAge' = IF attemptAge = 2 THEN 3 ELSE attemptAge
   /\ unsupportedLatch' = FALSE
   /\ probeBackoff' = FALSE
-  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, failCount,
-                 resetSettled, exhaustTimer, exhaustRetries,
-                 nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct,
-                 badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart,
-                 badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust>>
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, failCount, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
+
+\* accountUsage gate: spawns an agy /usage child only when the local token refresh_token exists.
+SpawnUsageChild ==
+  /\ \E a \in Accounts :
+       /\ inFlight[a] >= 1
+       /\ agyChild[a] = 0
+       /\ localToken[a]
+       /\ agyChild' = [agyChild EXCEPT ![a] = 1]
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, badTokenlessUsageSpawn>>
+
+\* accountUsage token gate miss: returns reauth_required with zero agy child spawned.
+FocusTokenGateReauth ==
+  /\ inFlight["a1"] >= 1
+  /\ ~localToken["a1"]
+  /\ agyChild["a1"] = 0
+  /\ inFlight' = [inFlight EXCEPT !["a1"] = inFlight["a1"] - 1]
+  /\ failCount' = IF failCount < 2 THEN failCount + 1 ELSE 2
+  /\ UNCHANGED <<queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
+
+LoseLocalToken ==
+  /\ \E a \in Accounts :
+       /\ localToken[a]
+       /\ localToken' = [localToken EXCEPT ![a] = FALSE]
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, agyChild, badTokenlessUsageSpawn>>
+
+RestoreLocalToken ==
+  /\ \E a \in Accounts :
+       /\ ~localToken[a]
+       /\ localToken' = [localToken EXCEPT ![a] = TRUE]
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, agyChild, badTokenlessUsageSpawn>>
+
+\* Negative control: probeWithoutToken bypasses the local-token gate and spawns /usage anyway.
+SpawnTokenlessUsageChild ==
+  /\ Mut = "probeWithoutToken"
+  /\ ~localToken["a1"]
+  /\ agyChild["a1"] = 0
+  /\ agyChild' = [agyChild EXCEPT !["a1"] = 1]
+  /\ badTokenlessUsageSpawn' = TRUE
+  /\ UNCHANGED <<inFlight, queued, accState, obsSeq, everAttempted, lastAttemptObsSeq, attemptAge, failCount, probeBackoff, unsupportedLatch, resetSettled, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badFailureCooldownProbe, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken>>
 
 Next ==
   \/ FocusPanelOpen
@@ -407,6 +390,11 @@ Next ==
   \/ TimeAdvance60s
   \/ TimeAdvance10m
   \/ TimeAdvance30m
+  \/ SpawnUsageChild
+  \/ FocusTokenGateReauth
+  \/ LoseLocalToken
+  \/ RestoreLocalToken
+  \/ SpawnTokenlessUsageChild
 
 Spec == Init /\ [][Next]_vars
 
@@ -421,4 +409,5 @@ InvFiveHourNoticeKeepsWeekly == ~badWeeklyFrom5hNotice
 InvQueuedProbeRespectsBackoff == ~badBackoffProbeStart
 InvStaleProbePreservesNewerObs == ~badStaleClobber
 InvStaleProbeSchedulesTailRefresh == ~badMissingTailExhaust
+InvNoUsageSpawnWithoutLocalToken == ~badTokenlessUsageSpawn
 ====

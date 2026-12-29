@@ -255,7 +255,7 @@ export async function probeAntigravityLocalPlan(
   const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 12_000, 200), 15_000);
   const child = spawn(command, ['acp'], {
     stdio: ['pipe', 'pipe', 'ignore'],
-    env: probeSafeEnv('antigravity', probeEnv),
+    env: { ...probeSafeEnv('antigravity', probeEnv), AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
   });
 
   return await new Promise<string | undefined>((resolvePromise) => {
