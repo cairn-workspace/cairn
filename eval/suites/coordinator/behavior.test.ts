@@ -1044,3 +1044,25 @@ describe('coverage of multi-turn, infrastructure, stop, modality and tool-format
     },
   );
 });
+
+describe('INFRA_ERROR vs model behavior separation', () => {
+  test('turn-failure incompleteReason excludes trial from behavior pass-rate denominators while model misses stay completed', () => {
+    const target = loadBehaviorSuite().cases[0];
+    if (target === undefined) throw new Error('coordinator suite is empty');
+    const infraObs = makeObs(target, {
+      stepStatus: 'failed',
+      incompleteReason: 'coordinator_turn_failed:Coordinator runtime acp is unavailable: not_found',
+    });
+    const infraTrial = gradeBehaviorTrial(target, infraObs, 0);
+    expect(infraTrial.incomplete).toBe(true);
+
+    const modelMissObs = makeObs(target, { stepStatus: 'done', toolCalls: [] });
+    const modelMissTrial = gradeBehaviorTrial(target, modelMissObs, 0);
+    expect(modelMissTrial.incomplete).toBe(false);
+
+    const summary = summarizeBehaviorRun([infraTrial, modelMissTrial]);
+    expect(summary.totalTrials).toBe(2);
+    expect(summary.incompleteTrials).toBe(1);
+    expect(summary.completedTrials).toBe(1);
+  });
+});

@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { mergeCoordinatorToolCalls, NATIVE_ACP_TOOL_CALL_ID_PREFIX } from './observed-calls.js';
+import {
+  collectCoordinatorTurnFailure,
+  formatCoordinatorTurnIncompleteReason,
+  mergeCoordinatorToolCalls,
+  NATIVE_ACP_TOOL_CALL_ID_PREFIX,
+} from './observed-calls.js';
 
 describe('mergeCoordinatorToolCalls', () => {
   test('always includes native audit cards alongside non-empty observedMcpCalls', () => {
@@ -33,5 +38,27 @@ describe('mergeCoordinatorToolCalls', () => {
   test('uses the persisted native tool audit call-id prefix', () => {
     expect(NATIVE_ACP_TOOL_CALL_ID_PREFIX).toBe('native-acp-');
     expect(`${NATIVE_ACP_TOOL_CALL_ID_PREFIX}toolu_01abc`.startsWith('native-acp-')).toBe(true);
+  });
+});
+
+describe('coordinator turn failure classification', () => {
+  test('captures error text from coordinator turn failed logs', () => {
+    expect(
+      collectCoordinatorTurnFailure('coordinator turn failed', {
+        error: 'Coordinator runtime acp is unavailable: not_found',
+      }),
+    ).toBe('Coordinator runtime acp is unavailable: not_found');
+    expect(collectCoordinatorTurnFailure('coordinator turn failed', {})).toBe(
+      'coordinator turn failed',
+    );
+  });
+
+  test('ignores unrelated warnings or tool logs so model behavior failures stay graded', () => {
+    expect(collectCoordinatorTurnFailure('tool call failed', { error: 'bad arg' })).toBeNull();
+    expect(collectCoordinatorTurnFailure('turn completed', { error: 'none' })).toBeNull();
+    expect(formatCoordinatorTurnIncompleteReason([])).toBeUndefined();
+    expect(formatCoordinatorTurnIncompleteReason(['x'.repeat(200)])).toHaveLength(
+      'coordinator_turn_failed:'.length + 140,
+    );
   });
 });

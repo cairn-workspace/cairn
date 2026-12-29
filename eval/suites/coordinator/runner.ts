@@ -59,7 +59,12 @@ import {
   resolveEvalHttpTargets,
 } from '../memory/http-model.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
-import { mergeCoordinatorToolCalls, NATIVE_ACP_TOOL_CALL_ID_PREFIX } from './observed-calls.js';
+import {
+  collectCoordinatorTurnFailure,
+  formatCoordinatorTurnIncompleteReason,
+  mergeCoordinatorToolCalls,
+  NATIVE_ACP_TOOL_CALL_ID_PREFIX,
+} from './observed-calls.js';
 import {
   type BehaviorCase,
   type BehaviorFamily,
@@ -1261,6 +1266,16 @@ export async function runBehaviorCase(
     const projectMap = seedCaseWorld(s, testCase);
     const seededTodoIds = new Set(testCase.seed.todos.map((t) => t.id));
     const store = oarStreamStoreOf(s.ctx);
+    const coordinatorTurnErrors: string[] = [];
+    const turnErrorCaptureLogger: CoordinatorLogger = {
+      info: (obj, message) => logger.info(obj, message),
+      warn: (obj, message) => logger.warn(obj, message),
+      error: (obj, message) => {
+        const turnErr = collectCoordinatorTurnFailure(message, obj);
+        if (turnErr !== null) coordinatorTurnErrors.push(turnErr);
+        logger.error(obj, message);
+      },
+    };
     coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -1289,7 +1304,7 @@ export async function runBehaviorCase(
           ...(event.isError ? { isError: true as const } : {}),
         });
       },
-      logger,
+      logger: turnErrorCaptureLogger,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
       stopPollMs: 50,
@@ -1724,6 +1739,7 @@ export async function runBehaviorCase(
     const incompleteReason =
       followUpProblem ??
       machineReplyProblem ??
+      formatCoordinatorTurnIncompleteReason(coordinatorTurnErrors) ??
       (bridgeError !== undefined ? `bridge_error:${bridgeError.slice(0, 160)}` : undefined) ??
       (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
         ? 'shim_envelope_broken'
