@@ -14,7 +14,7 @@ import {
 } from "../store/app-store";
 import { errorText } from "../store/app-store/state";
 import { SkeletonRows } from "../ui/loading";
-import { MacButton } from "../ui/native-controls";
+import { MacButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
 import { ComputerLive } from "./ComputerLive";
 
