@@ -8,9 +8,7 @@ import {
   streamWriteCheckpointResponseSchema,
 } from '@cairn/shared';
 import type { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
-import { emitOarWorkerSessionSpans } from '../../runtime-otel.js';
 import {
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
@@ -70,6 +68,8 @@ import {
   settleOarSessionShipIfPending,
 } from '../../services/tasks/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from '../../services/tasks/todo-read.js';
+import type { AppContext } from '../../system/context.js';
+import { emitOarWorkerSessionSpans } from '../../system/runtime-otel.js';
 import { jsonBody } from '../helpers.js';
 import {
   latestErrorPayloadOf,

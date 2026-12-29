@@ -6,9 +6,9 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { AppContext } from '../../system/context.js';
 import {
   isModelConfirmationMismatchError,
   markAccountModelIneligible,

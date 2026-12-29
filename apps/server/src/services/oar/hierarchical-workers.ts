@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { supportsSubagentsForRole } from '@cairn/oar-runtime';
 import type {
   HarnessRuntime,
   HelperPolicy,
@@ -233,7 +234,7 @@ export function registerHelperSession(
       `OAR session ${input.parentSessionId} not found`,
     );
   }
-  if (parent.kind !== 'worker') {
+  if (!supportsSubagentsForRole(parent.kind)) {
     refuseHelper('helper_depth_limit', 'only a worker can start helpers');
   }
   if ((STOPPED_PARENT_OAR_STATUSES as readonly string[]).includes(parent.status)) {

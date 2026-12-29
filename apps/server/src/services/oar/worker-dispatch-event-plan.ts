@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { supportsSubagentsForRole } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
@@ -392,10 +393,9 @@ export function buildOarWorkerEventPlan(
   });
   if (placement === 'unreachable') throw workspaceUnreachableError(input.runner);
   const projectId = input.projectId;
-  const effectiveHelperPolicy: HelperPolicy =
-    row.kind === 'worker'
-      ? (input.helperPolicy ?? existingMeta?.helperPolicy ?? DEFAULT_HELPER_POLICY)
-      : 'none';
+  const effectiveHelperPolicy: HelperPolicy = supportsSubagentsForRole(row.kind)
+    ? (input.helperPolicy ?? existingMeta?.helperPolicy ?? DEFAULT_HELPER_POLICY)
+    : 'none';
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,

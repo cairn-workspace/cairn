@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   canonicalHarnessWireModel,
@@ -636,7 +637,7 @@ export function redispatchMeteredWorker(
   if (row === undefined || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${plan.sessionId}`);
   }
-  if (row.kind !== 'worker') {
+  if (!isWorkspaceTaskRole(row.kind)) {
     throw new HttpError(409, 'Only worker sessions can switch to a metered API key.');
   }
   if (row.status !== 'rate_limited') {

@@ -7,8 +7,8 @@ import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { isTaskCliInvocation, runTaskCliCommand } from '@cairn/shared/task-cli';
 import { runTokenCommand } from '@cairn/shared/token-command';
+import { searchCairnDocs } from '../services/coordinator/cairn-docs-search.js';
 import { runPairCommand } from './pair-command.js';
-import { searchCairnDocs } from './services/coordinator/cairn-docs-search.js';
 
 export interface ServerCommandIo {
   env: NodeJS.ProcessEnv;

@@ -20,14 +20,10 @@ import {
   mergeRankedMemoryCallHits,
 } from './real-coordinator.js';
 import {
-  askHttpTargetsWithFallback,
   askModelWithFallback,
-  askOpenAiCompatible,
   DEFAULT_FALLBACK_MODEL,
   executeMemoryCase,
   parseMemoryRunnerArgs,
-  resolveEvalHttpTarget,
-  resolveEvalHttpTargets,
   retrieveTopMemories,
 } from './runner.js';
 import {
@@ -186,198 +182,6 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(Date.parse(byId.get('e2')?.timestamp ?? '')).toBeGreaterThan(
       Date.parse(byId.get('e1')?.timestamp ?? ''),
     );
-  });
-
-  test('resolveEvalHttpTarget supports custom endpoint, free keys, and GitHub Models fallback', async () => {
-    expect(resolveEvalHttpTarget(undefined, {})).toBeNull();
-    expect(
-      resolveEvalHttpTarget(undefined, {
-        CAIRN_EVAL_API_BASE: 'https://proxy.example/v1/',
-        CAIRN_EVAL_API_KEY: 'sk-test',
-        CAIRN_EVAL_MODEL: 'custom-model',
-      }),
-    ).toEqual({
-      endpoint: 'https://proxy.example/v1/chat/completions',
-      apiKey: 'sk-test',
-      model: 'custom-model',
-      provider: 'custom',
-    });
-    expect(
-      resolveEvalHttpTarget(undefined, {
-        CAIRN_EVAL_USE_GITHUB_MODELS: '1',
-        GITHUB_TOKEN: 'ghp-test',
-      }),
-    ).toEqual({
-      endpoint: 'https://models.github.ai/inference/chat/completions',
-      apiKey: 'ghp-test',
-      model: 'openai/gpt-4o-mini',
-      provider: 'github-models',
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
-    });
-    expect(resolveEvalHttpTarget(undefined, { GITHUB_TOKEN: 'ghp-fallback' })?.provider).toBe(
-      'github-models',
-    );
-    expect(resolveEvalHttpTarget(undefined, { OPENCODE_API_KEY: 'oc-key' })?.provider).toBe(
-      'opencode',
-    );
-    expect(resolveEvalHttpTarget(undefined, { OPENROUTER_API_KEY: 'or-key' })?.provider).toBe(
-      'openrouter',
-    );
-    expect(resolveEvalHttpTarget(undefined, { GOOGLE_API_KEY: 'g-key' })?.provider).toBe('google');
-
-    const seen: { url: string; auth: string | null; body: unknown }[] = [];
-    const answer = await askOpenAiCompatible(
-      {
-        endpoint: 'https://models.github.ai/inference/chat/completions',
-        apiKey: 'ghp-test',
-        model: 'openai/gpt-4o-mini',
-        provider: 'github-models',
-      },
-      'Say 9443',
-      async (input, init) => {
-        const headers = new Headers(init?.headers);
-        seen.push({
-          url: String(input),
-          auth: headers.get('authorization'),
-          body: JSON.parse(String(init?.body ?? '{}')),
-        });
-        return new Response(JSON.stringify({ choices: [{ message: { content: '  9443  ' } }] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      },
-    );
-    expect(answer).toBe('9443');
-    expect(seen).toEqual([
-      {
-        url: 'https://models.github.ai/inference/chat/completions',
-        auth: 'Bearer ghp-test',
-        body: {
-          model: 'openai/gpt-4o-mini',
-          messages: [{ role: 'user', content: 'Say 9443' }],
-          temperature: 0,
-        },
-      },
-    ]);
-  });
-
-  test('resolveEvalHttpTargets orders google (3.5-flash) -> openrouter (free) -> opencode -> github-models', () => {
-    const targets = resolveEvalHttpTargets(undefined, {
-      OPENCODE_API_KEY: 'oc-key',
-      OPENROUTER_API_KEY: 'or-key',
-      GOOGLE_API_KEY: 'g-key',
-      GITHUB_TOKEN: 'ghp-token',
-    });
-    expect(targets.map((t) => ({ provider: t.provider, model: t.model }))).toEqual([
-      { provider: 'google', model: 'gemini-3.5-flash' },
-      { provider: 'openrouter', model: 'openrouter/free' },
-      { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
-      { provider: 'github-models', model: 'openai/gpt-4o-mini' },
-    ]);
-    expect(targets[1]?.headers).toEqual({
-      'HTTP-Referer': 'https://cairne.org',
-      'X-Title': 'Cairn Eval',
-    });
-    expect(targets[3]?.headers).toEqual({
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    });
-    expect(
-      resolveEvalHttpTarget(undefined, {
-        GOOGLE_API_KEY: 'g-key',
-        CAIRN_EVAL_GOOGLE_MODEL: 'gemini-3.5-flash-lite',
-      })?.model,
-    ).toBe('gemini-3.5-flash-lite');
-  });
-
-  test('askOpenAiCompatible retries once on empty 200 and surfaces clear non-JSON error; askHttpTargetsWithFallback fails over on 429 and plain-text OK', async () => {
-    const targets = resolveEvalHttpTargets(undefined, {
-      OPENROUTER_API_KEY: 'or-key',
-      GOOGLE_API_KEY: 'g-key',
-      OPENCODE_API_KEY: 'oc-key',
-      GITHUB_TOKEN: 'ghp-token',
-    });
-
-    let empty200Attempts = 0;
-    const retriedAnswer = await askOpenAiCompatible(
-      targets[1] as (typeof targets)[number],
-      'Say 9443',
-      async () => {
-        empty200Attempts += 1;
-        if (empty200Attempts === 1) return new Response('', { status: 200 });
-        return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        });
-      },
-    );
-    expect(empty200Attempts).toBe(2);
-    expect(retriedAnswer).toBe('9443');
-
-    await expect(
-      askOpenAiCompatible(
-        targets[3] as (typeof targets)[number],
-        'ping',
-        async () =>
-          new Response('OK\n', { status: 200, headers: { 'content-type': 'text/plain' } }),
-      ),
-    ).rejects.toThrow(/github-models.*non-JSON.*200.*OK/);
-
-    const warnings: string[] = [];
-    const calledProviders: string[] = [];
-    const res429 = await askHttpTargetsWithFallback(targets, 'Say 9443', {
-      onWarn: (msg) => warnings.push(msg),
-      fetchImpl: async (input, init) => {
-        const url = String(input);
-        const headers = new Headers(init?.headers);
-        if (url.includes('generativelanguage.googleapis.com')) {
-          calledProviders.push('google');
-          return new Response(JSON.stringify({ error: { message: 'rate limited' } }), {
-            status: 429,
-          });
-        }
-        if (url.includes('openrouter.ai')) {
-          calledProviders.push('openrouter');
-          expect(headers.get('http-referer')).toBe('https://cairne.org');
-          expect(headers.get('x-title')).toBe('Cairn Eval');
-          return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        throw new Error(`unexpected url: ${url}`);
-      },
-    });
-    expect(res429).toEqual({ model: 'openrouter/free', provider: 'openrouter', answer: '9443' });
-    expect(calledProviders).toEqual(['google', 'openrouter']);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/provider google failed.*429.*trying next provider/);
-
-    const okPlainTextFallback = await askHttpTargetsWithFallback(targets, 'Say 9443', {
-      preferredProvider: 'github-models',
-      onWarn: () => {},
-      fetchImpl: async (input) => {
-        const url = String(input);
-        if (url.includes('models.github.ai')) {
-          return new Response('OK\n', { status: 200, headers: { 'content-type': 'text/plain' } });
-        }
-        if (url.includes('generativelanguage.googleapis.com')) {
-          return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        throw new Error(`unexpected url: ${url}`);
-      },
-    });
-    expect(okPlainTextFallback).toEqual({
-      model: 'gemini-3.5-flash',
-      provider: 'google',
-      answer: '9443',
-    });
   });
 
   test('eval/baselines/memory.json exists and matches cairn-eval-run/1 baseline schema', () => {
@@ -734,5 +538,16 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(compactRes.model).toBe(DEFAULT_FALLBACK_MODEL);
     expect(compactRes.grade.verdict).not.toBe('INFRA_ERROR');
     expect(seenModels).toHaveLength(2);
+  });
+
+  test('askModelWithFallback rejects non-CLI/HTTP model specs after retiring http-model shim', async () => {
+    await expect(
+      askModelWithFallback({
+        explicitModel: 'google/gemini-3.5-flash',
+        fallbackModel: null,
+        prompt: 'test',
+        retryDelayMs: 0,
+      }),
+    ).rejects.toThrow(/unsupported memory eval model/i);
   });
 });

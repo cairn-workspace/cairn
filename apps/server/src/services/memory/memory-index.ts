@@ -19,6 +19,13 @@ import {
 } from './memory-file-layout.js';
 import { discoverMultiHopMatches } from './memory-multihop.js';
 import { isFullySupersededMemoryDoc, isNonAuthoritativeMemoryDoc } from './memory-stale-rules.js';
+import {
+  extractTemporalPeriodTokens,
+  fetchTemporalNeighbors,
+  isTemporalRelationQuery,
+  matchesTemporalPeriod,
+  TEMPORAL_PERIOD_BOOST_SCORE,
+} from './memory-temporal.js';
 import { expandCrossLingualQuery } from './memory-xling.js';
 
 const DIGIT_TOKEN_RE = /\d/;
@@ -30,8 +37,15 @@ const SUPERSEDED_DOC_PENALTY = 2.5;
 const NON_AUTHORITATIVE_DOC_PENALTY = 1.4;
 const BRIDGE_BOOST_WEIGHT = 1.6;
 const PROJECT_BOOST_SCORE = 1.25;
+const TEMPORAL_ANCHOR_BOOST_SCORE = 0.85;
 // Keep strictly below PROJECT_BOOST_SCORE (1.25) so scoped project docs always outrank team docs.
 const MAX_RECENCY_BOOST_SCORE = 1.0;
+
+const RELATIVE_TEMPORAL_QUERY_RE =
+  /(?:\b(?:before|after|prior\s+to|earlier(?:\s+than)?|later(?:\s+than)?|following|preceding|between|chronolog(?:y|ical)|timeline|sequence)\b|之前|之后|以前|以后|早于|晚于|先后|时间线)/i;
+
+const CALENDAR_MONTH_TOKEN_RE =
+  /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)$/;
 
 const GENERIC_QUERY_WORDS = new Set([
   'current',
@@ -444,6 +458,10 @@ export function searchMemoryFts(
   const candidates = [...byDocKey.values()];
   const queryTokens = extractSearchQueryTokens(input.query);
   const entityTokens = extractQueryEntityTokens(input.query);
+  const isRelativeTemporalQuery = RELATIVE_TEMPORAL_QUERY_RE.test(input.query);
+  const temporalMonthTokens = isRelativeTemporalQuery
+    ? queryTokens.filter((tok) => CALENDAR_MONTH_TOKEN_RE.test(tok))
+    : [];
   const queryTokenWeights = queryTokens.map((tok) => ({
     tok,
     stem: stemEnglishWord(tok),
@@ -451,10 +469,13 @@ export function searchMemoryFts(
     equivs: xling.equivalentsByToken.get(tok),
   }));
   const totalQueryWeight = queryTokenWeights.reduce((sum, entry) => sum + entry.w, 0);
+  const temporalRelation = isTemporalRelationQuery(input.query);
+  const temporalPeriodTokens = temporalRelation
+    ? extractTemporalPeriodTokens(input.query)
+    : new Set<string>();
   const maxUpdatedAt = candidates.reduce((max, row) => Math.max(max, row.updatedAt), 0);
   const maxAbsRank = candidates.reduce((max, row) => Math.max(max, Math.abs(row.rank)), 1);
-
-  const scoreCandidate = (row: Omit<MemoryFtsHit, 'score' | 'superseded'>) => {
+  const preScoreCandidate = (row: Omit<MemoryFtsHit, 'score' | 'superseded'>) => {
     const projectBoost =
       typeof input.projectId === 'string' && row.projectId === input.projectId
         ? PROJECT_BOOST_SCORE
@@ -476,27 +497,59 @@ export function searchMemoryFts(
     const supersededPenalty = superseded ? SUPERSEDED_DOC_PENALTY : 0;
     const nonAuth = !superseded && isNonAuthoritativeMemoryDoc(row.content, input.query);
     const nonAuthPenalty = nonAuth ? NON_AUTHORITATIVE_DOC_PENALTY : 0;
-    const ageDays = Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
+    const temporalAnchorMatch =
+      !superseded &&
+      !nonAuth &&
+      ((temporalMonthTokens.length > 0 && temporalMonthTokens.some((tok) => docTokens.has(tok))) ||
+        (temporalRelation && matchesTemporalPeriod(docTokens, temporalPeriodTokens, row.content)));
+    const temporalBoost = temporalAnchorMatch
+      ? Math.max(TEMPORAL_ANCHOR_BOOST_SCORE, TEMPORAL_PERIOD_BOOST_SCORE)
+      : 0;
+    const baseScore =
+      normRank -
+      projectBoost -
+      coverageBoost -
+      titleBoost -
+      temporalBoost +
+      supersededPenalty +
+      nonAuthPenalty;
+    return { row, coverage, superseded, nonAuth, temporalAnchorMatch, baseScore };
+  };
+
+  const preScored = candidates.map(preScoreCandidate);
+  let anchorUpdatedAt = maxUpdatedAt;
+  if (temporalRelation && preScored.length > 0) {
+    let bestAnchor = preScored[0];
+    for (const item of preScored) {
+      if (bestAnchor === undefined || item.baseScore < bestAnchor.baseScore) bestAnchor = item;
+    }
+    if (bestAnchor !== undefined) anchorUpdatedAt = bestAnchor.row.updatedAt;
+  }
+
+  const finalizeCandidate = ({
+    row,
+    coverage,
+    superseded,
+    nonAuth,
+    temporalAnchorMatch,
+    baseScore,
+  }: ReturnType<typeof preScoreCandidate>) => {
+    const ageDays = temporalRelation
+      ? Math.abs(anchorUpdatedAt - row.updatedAt) / 86_400_000
+      : Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
     const recencyBoost = (coverage > 0 ? MAX_RECENCY_BOOST_SCORE : 0.45) * Math.exp(-ageDays / 30);
     return {
-      row: {
-        ...row,
-        superseded,
-        score:
-          normRank -
-          projectBoost -
-          coverageBoost -
-          titleBoost -
-          recencyBoost +
-          supersededPenalty +
-          nonAuthPenalty,
-      },
+      row: { ...row, superseded, score: baseScore - recencyBoost },
       coverage,
       superseded,
       nonAuth,
       bridgeLinked: false,
+      temporalAnchorMatch,
     };
   };
+
+  const scoreCandidate = (row: Omit<MemoryFtsHit, 'score' | 'superseded'>) =>
+    finalizeCandidate(preScoreCandidate(row));
 
   const sortScored = (a: ReturnType<typeof scoreCandidate>, b: ReturnType<typeof scoreCandidate>) =>
     a.row.score - b.row.score ||
@@ -566,6 +619,7 @@ export function searchMemoryFts(
 
   const first = scored[0];
   const shouldPruneTail =
+    !temporalRelation &&
     scored.length > 1 &&
     queryTokens.length >= 2 &&
     first !== undefined &&
@@ -578,10 +632,23 @@ export function searchMemoryFts(
           entry.bridgeLinked ||
           entry.coverage >= first.coverage * 0.5 ||
           (entry.superseded && entry.coverage >= 0.5) ||
+          entry.temporalAnchorMatch ||
           entry.row.score <= first.row.score * 0.55,
       )
     : scored;
   const ranked: MemoryFtsHit[] = pruned.map((entry) => entry.row);
+  if (temporalRelation && first !== undefined && !first.superseded && !first.nonAuth) {
+    ranked.push(
+      ...fetchTemporalNeighbors(sqlite, {
+        teamId: input.teamId,
+        query: input.query,
+        anchorUpdatedAt: first.row.updatedAt,
+        existingDocKeys: new Set(byDocKey.keys()),
+        scopeSql,
+        scopeParams,
+      }),
+    );
+  }
   const rawOffset = input.offset ?? 0;
   const rawLimit = input.limit ?? 20;
   const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;

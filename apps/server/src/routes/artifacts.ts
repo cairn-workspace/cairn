@@ -1,6 +1,5 @@
 import { artifactUserVersionSchema } from '@cairn/shared';
 import type { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { listTeamArtifacts } from '../services/tasks/artifact-list.js';
 import {
   artifactOfAttachment,
@@ -12,6 +11,7 @@ import {
   requireDesignVersion,
   saveUserVersion,
 } from '../services/tasks/artifact-versions.js';
+import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
 export function registerArtifactRoutes(app: Hono, ctx: AppContext): void {

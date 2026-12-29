@@ -3,7 +3,6 @@ import { Readable } from 'node:stream';
 import { isInlineAttachment, isInlineImageAttachment, servedAttachmentMime } from '@cairn/shared';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { attachmentDownloadDisposition } from '../lib/attachment-disposition.js';
 import { HttpError } from '../lib/errors.js';
 import {
@@ -16,6 +15,7 @@ import {
   readOrCreateImagePreview,
 } from '../services/conversations/image-preview.js';
 import { assertDeviceActive } from '../services/machines/paired-devices.js';
+import type { AppContext } from '../system/context.js';
 import { formDataBody, zodJson } from './helpers.js';
 
 function parseByteRange(header: string, size: number): { start: number; end: number } | null {

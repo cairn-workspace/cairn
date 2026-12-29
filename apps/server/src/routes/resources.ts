@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
+import type { AppContext } from '../system/context.js';
 import { createEventTriggerRoutes } from './event-triggers.js';
 import { createAccountResourceRoutes } from './resources/accounts.js';
 import { createAgentSettingsResourceRoutes } from './resources/agent-settings.js';

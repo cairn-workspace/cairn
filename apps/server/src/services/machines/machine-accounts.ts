@@ -13,10 +13,10 @@ import {
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { AppContext } from '../../system/context.js';
 import { bindTeamThreadsToAccount } from '../coordinator/thread-account.js';
 import { handoffOarSession } from '../oar/oar-session-handoff.js';
 import {

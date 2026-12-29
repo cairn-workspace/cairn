@@ -12,7 +12,7 @@ import {
   emitOarWorkerSessionSpans,
   flushRuntimeOtel,
   shutdownRuntimeOtel,
-} from '../src/runtime-otel.js';
+} from '../src/system/runtime-otel.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 interface CapturedOtlp {

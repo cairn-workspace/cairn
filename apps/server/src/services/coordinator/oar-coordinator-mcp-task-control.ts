@@ -11,6 +11,7 @@ import {
 import { stopOarWorker } from '../tasks/build-stop.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-ship.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { closeMergeCardsForSession, hasPendingTaskCard } from './coordinator-question-store.js';
 import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
@@ -99,16 +100,13 @@ export function createCoordinatorDispatchRuntime(
       linked.phase === 'failed'
     ) {
       const at = Date.now();
-      deps.db
-        .update(todo)
-        .set({
-          phase: 'building',
-          phaseAt: at,
-          v: linked.v + 1,
-          ...(linked.phase === 'confirm' ? { mergeRequestMessageId: null } : {}),
-        })
-        .where(eq(todo.id, linked.id))
-        .run();
+      writeTodoPhase(deps.db, {
+        target: { todoId: linked.id },
+        phase: 'building',
+        phaseAt: at,
+        nextVersion: linked.v + 1,
+        ...(linked.phase === 'confirm' ? { extra: { mergeRequestMessageId: null } } : {}),
+      });
       deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: linked.id }));
     }
   };
@@ -467,11 +465,13 @@ export async function handleCompleteTask(
   }
   const at = Date.now();
   if (row.phase !== 'done') {
-    deps.db
-      .update(todo)
-      .set({ phase: 'done', phaseAt: at, lastRunAt: at, v: row.v + 1 })
-      .where(eq(todo.id, row.id))
-      .run();
+    writeTodoPhase(deps.db, {
+      target: { todoId: row.id },
+      phase: 'done',
+      phaseAt: at,
+      lastRunAt: at,
+      nextVersion: row.v + 1,
+    });
     deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: row.id }));
   }
   return {

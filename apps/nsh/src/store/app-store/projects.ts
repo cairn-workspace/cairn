@@ -15,6 +15,7 @@ import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pi
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
 import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
+import type { HostActionResult } from "./state";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { openSettings } from "./settings";
 
@@ -280,12 +281,12 @@ export function openProjectSettings(projectId: string) {
   openSettings("projects");
 }
 
-export async function updateProjectGitSettings(
+export async function updateProjectGitSettingsResult(
   projectId: string,
   patch: PatchProjectInput,
-): Promise<boolean> {
+): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return false;
+  if (!host) return { ok: false, error: t("storeProjects.notConnected") };
   const previous = bootstrapData()?.projects.find((p) => p.id === projectId);
   bootstrapData.update((data) =>
     data
@@ -310,8 +311,8 @@ export async function updateProjectGitSettings(
       );
     }
     showToast(t("storeProjects.gitSaved"));
-    return true;
-  } catch {
+    return { ok: true };
+  } catch (err) {
     if (previous) {
       bootstrapData.update((data) =>
         data
@@ -322,9 +323,17 @@ export async function updateProjectGitSettings(
           : data,
       );
     }
+    const message = errorText(err);
     showToast(t("storeProjects.gitSaveFailed"));
-    return false;
+    return { ok: false, error: message };
   }
+}
+
+export async function updateProjectGitSettings(
+  projectId: string,
+  patch: PatchProjectInput,
+): Promise<boolean> {
+  return (await updateProjectGitSettingsResult(projectId, patch)).ok;
 }
 
 export function groupedProjects(): { name: string; projects: CairnProject[] }[] {

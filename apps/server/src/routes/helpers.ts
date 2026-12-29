@@ -13,7 +13,6 @@ import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { validator } from 'hono/validator';
 import { z } from 'zod';
-import type { AppContext } from '../context.js';
 import { project, team } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
@@ -21,6 +20,7 @@ import { assertDeviceActive } from '../services/machines/paired-devices.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { isPersonalSpace } from '../services/projects/project-scope.js';
 import { type ResolvedGitAuth, resolveGitAuth } from '../services/providers/credentials.js';
+import type { AppContext } from '../system/context.js';
 
 export const SESSION_COOKIE = BRAND.sessionCookieName;
 

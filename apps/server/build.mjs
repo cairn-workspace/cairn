@@ -26,7 +26,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const bundleFormFlag = {
   name: 'cairn-bundle-form',
   setup(b) {
-    b.onLoad({ filter: /src[\\/]bundle-form\.ts$/ }, () => ({
+    b.onLoad({ filter: /src[\\/]system[\\/]bundle-form\.ts$/ }, () => ({
       contents: 'export const BUNDLED_FORM = true;',
       loader: 'js',
     }));
@@ -58,7 +58,7 @@ const serverBuildInfoPlugin = {
   setup(b) {
     const version = resolveBuildVersion({ cwd: root });
     const commit = resolveBuildCommit();
-    b.onLoad({ filter: /src[\\/]build-info\.ts$/ }, () => ({
+    b.onLoad({ filter: /src[\\/]system[\\/]build-info\.ts$/ }, () => ({
       contents: [
         `export const SERVER_BUILD_VERSION = ${JSON.stringify(version)};`,
         `export const SERVER_BUILD_COMMIT = ${JSON.stringify(commit)};`,
@@ -89,7 +89,7 @@ await build({
 });
 
 await build({
-  entryPoints: ['src/rehearse-migrations.ts'],
+  entryPoints: ['src/system/rehearse-migrations.ts'],
   outfile: 'dist/rehearse-migrations.mjs',
   bundle: true,
   platform: 'node',

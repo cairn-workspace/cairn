@@ -1,3 +1,4 @@
+import { traceOwnerKindForRole } from '@cairn/oar-runtime';
 import {
   imPlatformOfTranscriptRow,
   type RunStatus,
@@ -127,7 +128,7 @@ function sessionsTrace(
   const verification = extractVerificationEvidence(records);
   const fallbackTitle = promptParts[0] === undefined ? '' : firstLineOf(promptParts[0]);
   return {
-    kind: owner.kind === 'worker' ? 'task' : 'coordinator',
+    kind: traceOwnerKindForRole(owner.kind),
     id: owner.id,
     runPath: runTracePath(owner.id),
     title: title ?? (fallbackTitle !== '' ? fallbackTitle : owner.id),

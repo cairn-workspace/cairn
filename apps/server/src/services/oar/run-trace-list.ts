@@ -1,3 +1,4 @@
+import { traceOwnerKindForRole } from '@cairn/oar-runtime';
 import {
   chiefTurnErrorContentSchema,
   type RunListPage,
@@ -290,7 +291,7 @@ function cheapWorkerListRow(
   const terminal = status !== 'running';
   return {
     id: listing.owner.id,
-    kind: listing.owner.kind === 'worker' ? 'task' : 'coordinator',
+    kind: traceOwnerKindForRole(listing.owner.kind),
     runPath: runTracePath(listing.owner.id),
     threadId: parent?.id ?? null,
     at: listing.owner.createdAt,
@@ -325,7 +326,7 @@ function workerListRow(
   const lastAt = records.at(-1)?.at;
   return {
     id: listing.owner.id,
-    kind: listing.owner.kind === 'worker' ? 'task' : 'coordinator',
+    kind: traceOwnerKindForRole(listing.owner.kind),
     runPath: runTracePath(listing.owner.id),
     threadId: parent?.id ?? null,
     at: listing.owner.createdAt,
@@ -407,7 +408,7 @@ function threadListRow(db: Db, thread: ThreadListing, withCounts: boolean): RunL
 }
 
 type ListedRun =
-  | { kind: 'worker'; listing: WorkerListing; row: RunListRow }
+  | { kind: 'session'; listing: WorkerListing; row: RunListRow }
   | { kind: 'thread'; thread: ThreadListing; row: RunListRow };
 
 function recordsOf(
@@ -468,7 +469,7 @@ export function listRuns(
   const cache = new Map<string, StreamRecord[]>();
 
   const listings: ListedRun[] = workerListings(db, teamId, query, cursor).map((listing) => ({
-    kind: 'worker',
+    kind: 'session',
     listing,
     row: cheapWorkerListRow(
       db,
@@ -495,7 +496,7 @@ export function listRuns(
     [...listings, ...threadRuns]
       .filter((entry) => pageIds.has(entry.row.id))
       .map((entry) =>
-        entry.kind === 'worker'
+        entry.kind === 'session'
           ? workerListRow(
               db,
               teamId,

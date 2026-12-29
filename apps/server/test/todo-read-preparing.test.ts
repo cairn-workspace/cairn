@@ -1,6 +1,5 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { AppContext } from '../src/context.js';
 import {
   machine as machineTable,
   session as sessionTable,
@@ -9,6 +8,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { getTodo } from '../src/services/tasks/todos.js';
+import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 const disposables: Array<() => void> = [];

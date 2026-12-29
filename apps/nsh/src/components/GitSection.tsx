@@ -4,8 +4,9 @@ import { t } from "../i18n";
 import { isBootstrapPending } from "../lib/async-list-state";
 import { presentRepoKind, projectRepoTarget } from "../lib/git-settings";
 import { activeProjects, bootstrapData, connectionState, openProjectSettings, refreshBootstrapQuiet } from "../store/app-store";
-import { loadWorktrees, saveGitSettings, worktreesOpen } from "../store/git-settings";
+import { loadWorktrees, saveGitSettingsResult, worktreesOpen } from "../store/git-settings";
 import { ClippedText } from "../ui/clipped-text";
+import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassIconButton, GlassPillGroup, SettingsGroup, SettingsPressRow, StatusBadge } from "../ui/primitives";
@@ -56,8 +57,19 @@ export function GitSection() {
   const data = () => bootstrapData();
   const settings = () => data()?.gitSettings ?? null;
   const listing = () => Boolean(settings() && worktreesOpen());
+  const autoFixPending = signal(false);
+  const autoFixError = signal<{ message: string; next: boolean } | null>(null);
   cleanup(() => worktreesOpen.set(false));
   const projects = activeProjects;
+
+  const updateAutoFix = async (autoFixNewPrs: boolean) => {
+    if (autoFixPending()) return;
+    autoFixPending.set(true);
+    autoFixError.set(null);
+    const res = await saveGitSettingsResult({ autoFixNewPrs });
+    autoFixPending.set(false);
+    if (!res.ok) autoFixError.set({ message: res.error, next: autoFixNewPrs });
+  };
 
   return (
     <View class="gap-5">
@@ -87,7 +99,8 @@ export function GitSection() {
                     testID="git-autofix-toggle"
                     accessibilityLabel={t("git.autoFixDefaultTitle")}
                     checked={git().autoFixNewPrs}
-                    onChange={(autoFixNewPrs) => void saveGitSettings({ autoFixNewPrs })}
+                    disabled={autoFixPending()}
+                    onChange={(autoFixNewPrs) => void updateAutoFix(autoFixNewPrs)}
                   />
                 )}
               </If>
@@ -95,6 +108,18 @@ export function GitSection() {
                 <StatusBadge label={t("git.autoFixDefaultBadge")} tone="running" />
               </If>
             </View>
+            <If when={autoFixError()}>
+              {(err) => (
+                <InlineError
+                  testID="git-autofix-error"
+                  compact
+                  class="mb-2"
+                  message={err().message}
+                  onRetry={() => void updateAutoFix(err().next)}
+                  onDismiss={() => autoFixError.set(null)}
+                />
+              )}
+            </If>
           </SettingsGroup>
 
           <If when={settings()}>{(git) => <WorktreeSettings settings={git()} />}</If>

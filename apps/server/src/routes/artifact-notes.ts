@@ -4,13 +4,13 @@ import {
   artifactNoteUpdateSchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import {
   createArtifactNote,
   deleteArtifactNote,
   listArtifactNotes,
   updateArtifactNote,
 } from '../services/artifacts/artifact-notes.js';
+import type { AppContext } from '../system/context.js';
 import { requireTeam, zodJson, zodQuery } from './helpers.js';
 
 export function createArtifactNoteRoutes(ctx: AppContext) {

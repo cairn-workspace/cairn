@@ -18,18 +18,7 @@ async function scanViolations(): Promise<readonly DuneViolation[]> {
   return mod.scanRepositoryDuneViolations(REPO_ROOT);
 }
 
-const MIGRATED_PHASE_FILES = new Set([
-  'apps/server/src/services/projects/main-catch-up.ts',
-  'apps/server/src/services/schedules/scheduler-fire.ts',
-  'apps/server/src/services/tasks/build-stop.ts',
-  'apps/server/src/services/tasks/task-ship.ts',
-  'apps/server/src/services/oar/oar-session-handoff.ts',
-  'apps/server/src/services/oar/worker-scope-dispatch.ts',
-  'apps/server/src/services/oar/worker-todo-sync-lifecycle.ts',
-  'apps/server/src/services/oar/worker-todo-sync-state.ts',
-]);
-
-describe('issue #8340: single-writer burn-down for deleteTodo and non-coordinator todo.phase', () => {
+describe('issue #8340: single-writer burn-down for deleteTodo and todo.phase', () => {
   test('zero single-writer:deleteTodo violations remain across the repository', async () => {
     const violations = (await scanViolations()).filter(
       (f) => f.rule === 'single-writer:deleteTodo',
@@ -37,9 +26,9 @@ describe('issue #8340: single-writer burn-down for deleteTodo and non-coordinato
     expect(violations).toEqual([]);
   });
 
-  test('migrated project, schedule, task, and oar files have zero single-writer:todo.phase violations', async () => {
+  test('zero single-writer:todo.phase violations remain across the repository', async () => {
     const violations = (await scanViolations()).filter(
-      (f) => f.rule === 'single-writer:todo.phase' && MIGRATED_PHASE_FILES.has(f.filePath),
+      (f) => f.rule === 'single-writer:todo.phase',
     );
     expect(violations).toEqual([]);
   });

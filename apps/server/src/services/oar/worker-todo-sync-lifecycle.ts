@@ -1,3 +1,4 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   type GitReceipt,
   isEndedPhase,
@@ -118,7 +119,7 @@ export async function syncOarWorkerTodoStatus(
   status: OarWorkerTerminalStatus,
   options: { fromStatus?: string } = {},
 ): Promise<TodoRecord | null> {
-  if (sessionRow.kind !== 'worker') return null;
+  if (!isWorkspaceTaskRole(sessionRow.kind)) return null;
   if (status !== 'active') {
     clearPendingScopeWait(deps.db, sessionRow.id);
     const { unblockedSessionIds } = releaseWorkerScopeLease(deps.db, sessionRow.id);

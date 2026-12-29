@@ -13,7 +13,6 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import type { AppContext } from '../context.js';
 import { machine, mcpConnector } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { isDirectLoopbackPeer, requestPeerOf } from '../lib/request-origin.js';
@@ -63,6 +62,7 @@ import {
   sweepQuotaWaitSteps,
 } from '../services/providers/quota-wait.js';
 import { localeOfTeam } from '../services/system/user-locale.js';
+import type { AppContext } from '../system/context.js';
 import { jsonBody, zodJson } from './helpers.js';
 import {
   bearer,
