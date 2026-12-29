@@ -63,6 +63,8 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/services/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
+  'apps/server/src/services/memory/memory-multihop.ts:GENERIC_BRIDGE_WORDS':
+    'constant lookup table',
   'apps/server/src/services/providers/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/providers/model-liveness.ts:minProbeCache':
