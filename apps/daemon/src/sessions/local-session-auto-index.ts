@@ -49,6 +49,7 @@ export function startLocalSessionAutoIndex(options: LocalSessionAutoIndexOptions
     cairnDirs: [options.cairnHome],
     maxFileUpdatesPerScan: options.fileBatchSize ?? DEFAULT_FILE_BATCH,
     maxAntigravityDbsPerScan: options.antigravityDbBatchSize ?? DEFAULT_AGY_DB_BATCH,
+    prioritizeDirtyCandidates: true,
   });
 
   const activeMs = options.activeIntervalMs ?? DEFAULT_ACTIVE_INTERVAL_MS;

@@ -79,11 +79,7 @@ import {
   machineSpeechModelEventSchema,
   machineTranscribeOpenEventSchema,
 } from './transcribe-wire.js';
-import {
-  workspaceFileInstanceSchema,
-  workspaceFileRawReadEventSchema,
-  workspaceFileReadEventSchema,
-} from './workspace-file.js';
+import { workspaceFileInstanceSchema, workspaceFileReadEventSchema } from './workspace-file.js';
 import { workspaceTestMergeEventSchema } from './workspace-test-merge.js';
 import { machineWorktreesRemoveEventSchema } from './worktrees-wire.js';
 
@@ -588,7 +584,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
   workspaceFileReadEventSchema,
-  workspaceFileRawReadEventSchema,
   workspaceTestMergeEventSchema,
   machineToolCallEventSchema,
   z.object({

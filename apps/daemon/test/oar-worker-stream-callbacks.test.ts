@@ -54,7 +54,6 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       onBrowserFileChooserRespond: rec('onBrowserFileChooserRespond'),
       onMachineTool: rec('onMachineTool'),
       onWorkspaceFileRead: rec('onWorkspaceFileRead'),
-      onWorkspaceFileRaw: rec('onWorkspaceFileRaw'),
       onWorkspaceTestMerge: rec('onWorkspaceTestMerge'),
       onAccountLoginStart: rec('onAccountLoginStart'),
       onAccountLoginCode: rec('onAccountLoginCode'),
@@ -115,7 +114,6 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       { type: 'browser.filechooser.respond', requestId: 'r1', scopeKey: 's1', canceled: true },
       { type: 'machine.tool', requestId: 'req-1', tool: 'read_file', args: {}, scopeKey: 's1' },
       { type: 'workspace.file.read', requestId: uuid, workspace: 'ws-1', path: 'a' },
-      { type: 'workspace.file.raw', requestId: uuid, workspace: 'ws-1', path: 'a' },
       {
         type: 'workspace.test_merge',
         requestId: uuid,

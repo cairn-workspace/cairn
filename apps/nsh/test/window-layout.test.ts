@@ -5,6 +5,9 @@ import {
   mainWindowPanelBounds,
   modelsSplitLayout,
   settingsLayoutMetrics,
+  effectiveZoomedSize,
+  estimateModelsSplitWidth,
+  seedSettingsWidth,
   zoomSurfaceStyle,
 } from "../src/lib/window-layout";
 
@@ -64,5 +67,25 @@ describe("window responsive layout and zoom scaling", () => {
     expect(medium.providerListWidth).toBeGreaterThanOrEqual(148);
     expect(modelsSplitLayout(420, false).stacked).toBe(true);
     expect(modelsSplitLayout(800, true).stacked).toBe(true);
+  });
+
+  test("frame-0 seeding avoids wide defaults on narrow or zoomed viewports", () => {
+    expect(effectiveZoomedSize({ width: 720, height: 520 }, 1.2)).toEqual({ width: 600, height: 433 });
+    expect(effectiveZoomedSize({ width: 1280, height: 820 }, 1)).toEqual({ width: 1280, height: 820 });
+
+    const narrowSettingsWidth = seedSettingsWidth(720, 1.2);
+    expect(narrowSettingsWidth).toBe(600);
+    expect(settingsLayoutMetrics(narrowSettingsWidth).sidebarWidth).toBeLessThan(212);
+    expect(modelsSplitLayout(estimateModelsSplitWidth(narrowSettingsWidth), false).stacked).toBe(true);
+
+    const zoomedWideSettingsWidth = seedSettingsWidth(1280, 1.5);
+    expect(zoomedWideSettingsWidth).toBe(640);
+    expect(settingsLayoutMetrics(zoomedWideSettingsWidth).sidebarWidth).toBeLessThan(212);
+    expect(modelsSplitLayout(estimateModelsSplitWidth(zoomedWideSettingsWidth), false).stacked).toBe(true);
+
+    const standardSettingsWidth = seedSettingsWidth(1280, 1);
+    expect(standardSettingsWidth).toBe(960);
+    expect(settingsLayoutMetrics(standardSettingsWidth).sidebarWidth).toBe(212);
+    expect(modelsSplitLayout(estimateModelsSplitWidth(standardSettingsWidth), false).stacked).toBe(false);
   });
 });

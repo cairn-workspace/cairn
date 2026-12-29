@@ -567,15 +567,6 @@ export function createChiefRoutes(ctx: AppContext) {
       });
       return c.json({ ok: true as const });
     })
-    .post('/api/conversations/:id/stop', async (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(session).where(eq(session.id, id)).get();
-      if (row && row.teamId === ctx.team.id && row.kind === 'worker') {
-        const { stopOarSessionByOwner } = await import('./oar-streams.js');
-        return c.json(await stopOarSessionByOwner(ctx, id, { allowHelper: false }));
-      }
-      throw notFound(`conversation ${id}`);
-    })
     .post('/api/conversations/:id/messages', async (c) => {
       const conversationId = c.req.param('id');
       requireTeamConversation(ctx.db, conversationId, ctx.team.id);

@@ -536,6 +536,7 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
             typeof value === 'string' && (TASK_LIST_SECTIONS as readonly string[]).includes(value),
         );
   const query = str(args, 'query');
+  const includeArchived = bool(args, 'includeArchived');
   const sinceHours = num(args, 'sinceHours');
   const limit = num(args, 'limit');
   const cursor = str(args, 'cursor');
@@ -546,6 +547,7 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
       teamId: deps.teamId,
       ...(status !== undefined ? { status } : {}),
       ...(query !== undefined ? { query } : {}),
+      ...(includeArchived !== undefined ? { includeArchived } : {}),
       ...(sinceHours !== undefined ? { sinceHours } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
       ...(limit !== undefined ? { limit } : {}),
