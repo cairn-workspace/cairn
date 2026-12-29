@@ -122,4 +122,12 @@ test("Antigravity Starter weekly-only tier renders 1 real slot and zero phantom 
   };
   expect(accountQuotaSlotCount(pro, "antigravity")).toBe(4);
   expect(accountQuotaBodyModel(pro, true, now, "antigravity").kind).toBe("rows");
+
+  // Unknown plan with only a partial Gemini weekly window must NOT collapse schema to 1 slot.
+  const unknownPartial: MachineAccountEntry = {
+    id: "unknown-partial",
+    state: "signed-in",
+    usage: { windows: [weeklyWindow()], updatedAt: now },
+  };
+  expect(accountQuotaSlotCount(unknownPartial, "antigravity")).toBe(4);
 });

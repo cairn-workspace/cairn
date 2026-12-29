@@ -303,19 +303,14 @@ export type AccountQuotaBodyModel =
 
 /**
  * Starter-tier Antigravity quota only exposes a single Gemini weekly window
- * (no 5h or Claude/GPT buckets). Only infer weekly-only schema from a known
- * Starter plan badge or an already-populated weekly-only window set so an
- * unprobed Pro account keeps the standard 4-slot schema while it loads.
+ * (no 5h or Claude/GPT buckets). Gate weekly-only slots strictly on a confirmed
+ * Starter `plan` badge so partial reads on Pro or unknown-tier accounts never
+ * collapse the 4-slot schema.
  */
 function isAntigravityWeeklyOnlySchema(account: MachineAccountEntry): boolean {
   const plan = account.plan?.toLowerCase() ?? "";
   if (plan.includes("pro") || plan.includes("ultra")) return false;
-  if (plan.includes("starter")) return true;
-  const windows = account.usage?.windows ?? [];
-  if (windows.length === 0) return false;
-  return windows.every(
-    (w) => antigravityPoolOfWindow(w) === "gemini" && quotaWindowPeriod(w) === "weekly",
-  );
+  return plan.includes("starter");
 }
 
 function isDualPoolQuotaAccount(account: MachineAccountEntry, vendor?: string): boolean {
