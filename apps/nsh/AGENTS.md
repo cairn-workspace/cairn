@@ -106,6 +106,6 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
   - Pure display/ack sheets (`enterMode="ack"`, e.g. `ShortcutsSheet`, changelog ack): `↵` and `Esc` close; primary button shows `↵`.
   - Single-line form sheets (`enterMode="submit"`): `↵` submits; primary button shows `↵`.
   - Multiline form sheets (`enterMode="multiline"`, default): `↵` inserts a newline and `⌘↵` submits; primary button shows `⌘↵`.
-  - Scrollable `FormSheet` lists (`listHeight`) must separate `AppScroll` from a dedicated non-overlapping Footer (never `absolute` buttons over the native scrollbar) and frame the scroll area with symmetric `0.5px` top and bottom `border-hairline` dividers.
+  - Scrollable `FormSheet` lists (`listHeight`) must separate `AppScroll` from a dedicated non-overlapping Footer (never `absolute` buttons over the native scrollbar) and enable `<AppScroll fadeEdges={28}>` for symmetric top/bottom scroll-edge fading (no flat `0.5px` top/bottom `border-hairline` dividers).
 - **Shortcuts & tooltips**: Interactive toolbar/status actions expose `NativeTooltip` + `KeyCaps` and register in `SHORTCUTS` (`⌘/`). Restart & Update binds `mod+r` (`⌘R`) with `when: "notEditing"` when `appUpdatePhase() === "ready"`.
 - **Before/after screenshot discipline**: Capture and inspect real Mac mini screenshots published on `:18931` before and after changing UI copy, badges, or layout.

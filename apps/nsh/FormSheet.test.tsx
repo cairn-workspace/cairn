@@ -90,7 +90,10 @@ test("MachineEnrollmentSheet, ShortcutsSheet, and AddProviderSheet share the uni
   expect(app.shows("shortcuts-sheet")).toBe(true);
   expect(app.shows("按 ⌘/ 随时打开")).toBe(true);
   await pause(400);
-  await snap(app, "dist/nsh-screenshots/shortcuts-sheet-before-esc.png");
+  await snap(app, "dist/nsh-screenshots/shortcuts-sheet-top.png");
+  await app.scroll("shortcuts-sheet-list", 180);
+  await pause(300);
+  await snap(app, "dist/nsh-screenshots/shortcuts-sheet-mid-scroll.png");
   await app.keyboard.press("escape").catch(ignoreClosedWindow);
   await app.waitUntil(() => !app.shows("shortcuts-sheet"));
   await pause(450);

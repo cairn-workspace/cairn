@@ -15,7 +15,6 @@ import { NativeTooltip } from "./native-tooltip";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
-import { footMask } from "./scroll-edge";
 import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { dimmedBehind } from "./app-focus";
@@ -275,8 +274,8 @@ export function SheetFooter(props: {
 function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
   return (
     <View>
-      <View class="border-t-[0.5px] border-b-[0.5px] border-hairline" style={{ height: props.height }}>
-        <AppScroll testID={`${props.testID}-list`} class="flex-1" contentClass="gap-4 py-3 pr-1">
+      <View style={{ height: props.height }}>
+        <AppScroll testID={`${props.testID}-list`} fadeEdges={28} class="flex-1" contentClass="gap-4 py-3 pr-1">
           {props.children}
         </AppScroll>
       </View>
