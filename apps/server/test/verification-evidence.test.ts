@@ -280,4 +280,48 @@ describe('verification-evidence', () => {
       '[exit=0] node scripts/ops/verify/macmini-nsh-verify.mjs screenshot DialogUnifyAndScroll.test.tsx',
     );
   });
+
+  test('directs transient runtime crashes in failedWakePrompt to auto-retry without interrupting the owner', () => {
+    const todo = {
+      id: 'todo-crash',
+      teamId: 'team-1',
+      projectId: 'proj-1',
+      seqNum: 8,
+      title: 'Add pagination to orders endpoint',
+      phase: 'failed',
+      hasChanges: false,
+      latestBuildId: 'sess-crash',
+      spec: 'Add pagination',
+      createdAt: 1,
+      updatedAt: 1,
+      phaseAt: 1,
+      archivedAt: null,
+      v: 1,
+    } as unknown as Parameters<typeof failedWakePrompt>[0];
+
+    const runtimeCrashPrompt = failedWakePrompt(
+      todo,
+      'Runtime exited unexpectedly (exit code 137) before the task reported a result',
+    );
+    expect(runtimeCrashPrompt).toContain(
+      'transient runtime/infrastructure interruption (runtime_exited)',
+    );
+    expect(runtimeCrashPrompt).toContain('steer_task (todoId: "todo-crash")');
+    expect(runtimeCrashPrompt).toContain('no_action_needed (reason "internal_only")');
+    expect(runtimeCrashPrompt).not.toContain('whether they need to decide something');
+
+    const ownerDecisionPrompt = failedWakePrompt(
+      todo,
+      'Cannot proceed without owner decision: use Redis or SQLite?',
+    );
+    expect(ownerDecisionPrompt).toContain('whether they need to decide something');
+    expect(ownerDecisionPrompt).not.toContain('transient runtime/infrastructure interruption');
+
+    const workspaceBusyPrompt = failedWakePrompt(
+      todo,
+      'Workspace is busy: another task holds this repository checkout',
+    );
+    expect(workspaceBusyPrompt).toContain('whether they need to decide something');
+    expect(workspaceBusyPrompt).not.toContain('transient runtime/infrastructure interruption');
+  });
 });
