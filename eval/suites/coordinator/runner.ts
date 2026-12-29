@@ -870,7 +870,6 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
         sourceKind: (item.sourceKind ?? null) as typeof todoTable.$inferInsert.sourceKind,
         sourceRef: item.sourceRef ?? null,
         blockedBy: item.blockedBy ?? null,
-        archivedAt: item.archived ? now - 48 * 60 * 60 * 1000 : null,
         ownerId: s.user.id,
       })
       .run();
