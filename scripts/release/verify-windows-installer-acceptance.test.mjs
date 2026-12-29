@@ -599,3 +599,47 @@ test('simulation guard: without close-on-quit seed WM_CLOSE leaves tray-minimize
   assert.equal(closeRes.allExited, false);
   assert.equal(state.procs.get(7002).alive, true);
 });
+
+test('nsh workflows checking out an older decide SHA fetch Windows verification tooling from github.sha (#7919)', () => {
+  const workflowsDir = path.join(REPO_ROOT, '.github/workflows');
+  const checked = [];
+  for (const name of fs.readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const text = fs.readFileSync(path.join(workflowsDir, name), 'utf8').replace(/\r\n/g, '\n');
+    const start = text.indexOf('\n  verify-windows-upgrade:\n');
+    if (start === -1) continue;
+    const rest = text.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
+    const job = next === -1 ? rest : rest.slice(0, next + 1);
+    if (!/needs\.decide\.outputs\.sha/.test(job)) continue;
+    checked.push(name);
+    for (const script of [
+      'scripts/release/verify-windows-installer-acceptance.mjs',
+      'scripts/release/verify-windows-update-smoke.mjs',
+    ]) {
+      if (!job.includes(script)) continue;
+      const escaped = script.replaceAll('/', '\\/').replaceAll('.', '\\.');
+      assert.match(
+        job,
+        new RegExp(
+          `ref:\\s*\\$\\{\\{\\s*github\\.sha\\s*\\}\\}[\\s\\S]*?path:\\s*\\.ci-release-tools[\\s\\S]*?sparse-checkout:[\\s\\S]*?apps\\/nsh\\/nsh\\.json[\\s\\S]*?${escaped}`,
+        ),
+        `${name} verify-windows-upgrade must sparse-checkout apps/nsh/nsh.json and ${script} at github.sha into .ci-release-tools so an older decide SHA cannot fail with MODULE_NOT_FOUND`,
+      );
+      assert.equal(
+        new RegExp(`node\\s+${escaped}`).test(job),
+        false,
+        `${name} verify-windows-upgrade must not run ${script} directly from the older decide SHA checkout`,
+      );
+      assert.match(
+        job,
+        new RegExp(`node\\s+\\.ci-release-tools\\/${escaped}`),
+        `${name} verify-windows-upgrade must execute .ci-release-tools/${script}`,
+      );
+    }
+  }
+  assert.ok(
+    checked.length >= 2,
+    `expected nsh-build.yml and nsh-canary.yml, got ${checked.join(', ')}`,
+  );
+});
