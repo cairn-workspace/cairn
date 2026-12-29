@@ -14,7 +14,7 @@ async function maybeShoot(target: { screenshot: (path?: string | null) => Promis
   }
 }
 
-test("left sidebar hides completed/archived tasks, orders active groups, folds up_next >3, and right panel unifies 已归档 · N", async () => {
+test("left sidebar hides completed/archived tasks, folds up_next >3, and right panel splits 已完成 · N vs 已归档 · M", async () => {
   const todos = [
     { id: "coord-work", projectId: null, title: "整理季度发布节奏", phase: "building", section: "working", seqNum: 15, lastRunAt: NOW - 60_000, phaseAt: NOW - 60_000 },
     { id: "coord-wait", projectId: null, title: "确认上线审批单", phase: "needs_input", section: "needs_input", seqNum: 14, lastRunAt: NOW - 120_000, phaseAt: NOW - 120_000 },
@@ -26,7 +26,6 @@ test("left sidebar hides completed/archived tasks, orders active groups, folds u
     { id: "p1-work", projectId: "p1", title: "修复侧边栏折叠态", phase: "building", section: "working", seqNum: 8, lastRunAt: NOW - 90_000, phaseAt: NOW - 90_000 },
     { id: "p1-merged-1", projectId: "p1", title: "合并发布分支", phase: "merged", section: "", seqNum: 7, lastRunAt: NOW - 400_000, phaseAt: NOW - 400_000 },
     { id: "p1-closed-1", projectId: "p1", title: "关闭旧需求单", phase: "closed", section: "closed", seqNum: 6, lastRunAt: NOW - 500_000, phaseAt: NOW - 500_000 },
-    { id: "p1-arch-1", projectId: "p1", title: "历史归档记录", phase: "done", section: "archived", archivedAt: NOW - 600_000, seqNum: 5, lastRunAt: NOW - 600_000, phaseAt: NOW - 600_000 },
     { id: "p2-work", projectId: "p2", title: "更新接口文档", phase: "building", section: "working", seqNum: 4, lastRunAt: NOW - 150_000, phaseAt: NOW - 150_000 },
     { id: "p2-up-1", projectId: "p2", title: "补充示例一", phase: "queued", section: "up_next", seqNum: 3, lastRunAt: NOW - 200_000, phaseAt: NOW - 200_000 },
     { id: "p2-up-2", projectId: "p2", title: "补充示例二", phase: "queued", section: "up_next", seqNum: 2, lastRunAt: NOW - 210_000, phaseAt: NOW - 210_000 },
@@ -53,6 +52,9 @@ test("left sidebar hides completed/archived tasks, orders active groups, folds u
             { id: "p2", name: "docs", icon: "book", baseBranch: "main" },
           ],
           todos,
+          archivedTodos: [
+            { id: "p1-arch-1", projectId: "p1", title: "历史归档记录", phase: "done", section: "archived", archivedAt: NOW - 600_000, seqNum: 5, lastRunAt: NOW - 600_000, phaseAt: NOW - 600_000 },
+          ],
           machines: [],
           chiefThreads: [
             { id: "chief-1", projectId: null, title: "Main" },
@@ -96,23 +98,28 @@ test("left sidebar hides completed/archived tasks, orders active groups, folds u
   await app.waitFor("worker-row-coord-up-4");
 
   await app.press("right-toggle-btn");
+  await app.waitFor("tasks-section-resolved");
   await app.waitFor("tasks-section-archived");
-  expect(app.shows("tasks-section-resolved")).toBe(false);
   expect(app.shows("task-row-coord-done-1")).toBe(false);
-  expect(app.texts()).toContain("已归档 · 4");
+  expect(app.shows("task-row-p1-arch-1")).toBe(false);
+  expect(app.texts()).toContain("已完成 · 2");
+  expect(app.texts()).toContain("已归档 · 2");
   expect(app.texts()).not.toContain("已解决");
 
   await app.wait(600);
-  await maybeShoot(app, "02-right-panel-archived-collapsed");
+  await maybeShoot(app, "02-right-panel-history-collapsed");
 
-  await app.press("tasks-section-archived");
+  await app.press("tasks-section-resolved");
   await app.waitFor("task-row-coord-done-1");
   await app.waitFor("task-row-p1-merged-1");
+  expect(app.shows("task-row-p1-arch-1")).toBe(false);
+
+  await app.press("tasks-section-archived");
   await app.waitFor("task-row-p1-closed-1");
   await app.waitFor("task-row-p1-arch-1");
 
   await app.wait(600);
-  await maybeShoot(app, "03-right-panel-archived-expanded");
+  await maybeShoot(app, "03-right-panel-history-expanded");
 
   await app.press("task-row-p1-arch-1");
   await app.waitFor("task-thread-tab-p1-arch-1");

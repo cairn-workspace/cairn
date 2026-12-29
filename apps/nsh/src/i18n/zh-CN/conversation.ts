@@ -96,6 +96,7 @@ export const zhCNConversation = {
   "convMenu.refresh": "刷新对话",
   "convMenu.retryTurn": "重试本轮",
   "convMenu.archiveTask": "归档任务",
+  "convMenu.restoreTask": "恢复任务",
   "convMenu.renameTask": "重命名任务…",
   "convMenu.copyLink": "复制链接",
   "convMenu.copyConversation": "复制整段对话",
