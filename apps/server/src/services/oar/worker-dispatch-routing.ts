@@ -182,6 +182,7 @@ type WorkerRouteOptions = {
     thinkingLevel?: string | null;
     serviceTier?: ServiceTier | null;
   } | null;
+  overrideEffort?: string | null;
   machineId?: string | undefined;
 };
 
@@ -259,7 +260,9 @@ export function resolveWorkerRouteCandidates(
   opts: WorkerRouteOptions,
 ): WorkerRouteCandidate[] {
   const override = opts.overrideModel ?? null;
+  const explicitEffort = opts.overrideEffort?.trim() || undefined;
   if (override) {
+    const effectiveThinkingLevel = explicitEffort ?? override.thinkingLevel ?? null;
     const runtime =
       opts.explicitRuntime ?? harnessRuntimeForTeamProvider(db, teamId, override.provider);
     const model = resolveHarnessWireModel(
@@ -268,7 +271,7 @@ export function resolveWorkerRouteCandidates(
       runtime,
       override.provider,
       override.modelId,
-      override.thinkingLevel,
+      effectiveThinkingLevel,
       opts.machineId,
     );
     if (model === null) {
@@ -282,7 +285,7 @@ export function resolveWorkerRouteCandidates(
         `Unknown or invalid model: ${override.provider}/${override.modelId}.${suffix}`,
       );
     }
-    const effort = resolveHarnessEffort(runtime, override.thinkingLevel);
+    const effort = resolveHarnessEffort(runtime, effectiveThinkingLevel);
     return [
       {
         runtime,
@@ -290,11 +293,17 @@ export function resolveWorkerRouteCandidates(
         ...(effort !== undefined ? { effort } : {}),
         ...(override.serviceTier ? { serviceTier: override.serviceTier } : {}),
         source: 'override',
+        choice: {
+          provider: override.provider,
+          modelId: override.modelId,
+          thinkingLevel: effectiveThinkingLevel,
+        },
       },
     ];
   }
   const top = listAvailableTopModels(db, teamId)
     .map((picked, index) => {
+      const effectiveThinkingLevel = explicitEffort ?? picked.thinkingLevel ?? null;
       const runtime = harnessRuntimeForTeamProvider(db, teamId, picked.provider);
       const model = resolveHarnessWireModel(
         db,
@@ -302,18 +311,18 @@ export function resolveWorkerRouteCandidates(
         runtime,
         picked.provider,
         picked.modelId,
-        picked.thinkingLevel,
+        effectiveThinkingLevel,
         opts.machineId,
       );
-      return { picked, rank: index + 1, runtime, model };
+      return { picked, effectiveThinkingLevel, rank: index + 1, runtime, model };
     })
     .filter(
       (entry): entry is typeof entry & { model: string } =>
         entry.model !== null &&
         (opts.explicitRuntime === undefined || entry.runtime === opts.explicitRuntime),
     )
-    .map(({ picked, rank, runtime, model }) => {
-      const effort = resolveHarnessEffort(runtime, picked.thinkingLevel);
+    .map(({ picked, effectiveThinkingLevel, rank, runtime, model }) => {
+      const effort = resolveHarnessEffort(runtime, effectiveThinkingLevel);
       return {
         runtime,
         model,
@@ -325,7 +334,7 @@ export function resolveWorkerRouteCandidates(
         choice: {
           provider: picked.provider,
           modelId: picked.modelId,
-          thinkingLevel: picked.thinkingLevel ?? null,
+          thinkingLevel: effectiveThinkingLevel,
           ...(picked.serviceTier !== undefined ? { serviceTier: picked.serviceTier } : {}),
         },
       };
@@ -337,7 +346,7 @@ export function resolveWorkerRouteCandidates(
       ? {
           provider: coord.provider,
           modelId: coord.modelId,
-          thinkingLevel: coord.thinkingLevel,
+          thinkingLevel: explicitEffort ?? coord.thinkingLevel,
         }
       : null;
   const routedRuntime: HarnessRuntime =
@@ -357,7 +366,7 @@ export function resolveWorkerRouteCandidates(
   const effort =
     route !== null && runtime === routedRuntime
       ? resolveHarnessEffort(runtime, route.thinkingLevel)
-      : undefined;
+      : resolveHarnessEffort(runtime, explicitEffort);
   return [
     {
       runtime,

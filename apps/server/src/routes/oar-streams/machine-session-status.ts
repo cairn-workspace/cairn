@@ -164,6 +164,18 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
     }
     const streamStore = oarStreamStoreOf(ctx);
+    if (row.kind === 'worker' && body.status === 'opening' && row.status !== 'opening') {
+      return c.json(
+        streamCreateSessionResponseSchema.parse({
+          session: withOarSessionAccount(streamStore, row),
+        }),
+      );
+    }
+    const existingMeta = streamStore.readSessionMetadata(sessionId);
+    const preparingUnchanged =
+      body.preparing !== undefined &&
+      existingMeta?.preparing?.step === body.preparing.step &&
+      existingMeta?.preparing?.since === body.preparing.since;
     const clearsPreparing =
       row.kind === 'worker' &&
       (row.status === 'stopping' ||
@@ -175,8 +187,10 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           'rate_limited',
           'parked_offline',
         ].includes(body.status));
-    if (body.workspace !== undefined || (body.preparing !== undefined && !clearsPreparing)) {
-      const existingMeta = streamStore.readSessionMetadata(sessionId);
+    if (
+      body.workspace !== undefined ||
+      (body.preparing !== undefined && !clearsPreparing && !preparingUnchanged)
+    ) {
       const baseMeta =
         clearsPreparing && existingMeta?.preparing != null
           ? (() => {
@@ -302,7 +316,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       )
     ) {
       clearSessionPreparing(ctx, updated.id);
-    } else if (updated.kind === 'worker' && body.preparing !== undefined) {
+    } else if (updated.kind === 'worker' && body.preparing !== undefined && !preparingUnchanged) {
       publishLinkedTodo(oarWorkerTodoSyncDepsOf(ctx), sessionId);
     }
     if (

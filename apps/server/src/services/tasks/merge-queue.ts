@@ -1,17 +1,19 @@
 import {
   IN_PROGRESS_PHASES,
   isEndedPhase,
+  type ProjectRepoKind,
   resolveDefaultBranch,
   type TaskShip,
 } from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { session, todo } from '../../db/schema.js';
+import { project, session, todo } from '../../db/schema.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 
 export type MergeQueueEntry = {
   sessionId: string;
   projectId: string;
+  repoKind?: ProjectRepoKind | null;
   target: string;
   ship: TaskShip & { state: 'queued' | 'shipping' };
   machineId: string | null;
@@ -19,6 +21,10 @@ export type MergeQueueEntry = {
   todoPhase: string;
   archived: boolean;
 };
+
+export function serializesMergeQueue(entry: Pick<MergeQueueEntry, 'repoKind'>): boolean {
+  return entry.repoKind !== 'github';
+}
 
 export function isMerging(ship: TaskShip | null | undefined): boolean {
   return ship?.state === 'queued' || ship?.state === 'shipping';
@@ -29,6 +35,7 @@ export function mergeQueueEntries(db: Db, teamId: string, projectId?: string): M
     .select({
       sessionId: session.id,
       projectId: todo.projectId,
+      repoKind: project.repoKind,
       ship: session.ship,
       machineId: session.machineId,
       status: session.status,
@@ -37,6 +44,7 @@ export function mergeQueueEntries(db: Db, teamId: string, projectId?: string): M
     })
     .from(session)
     .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(
       and(
         eq(session.teamId, teamId),
@@ -52,6 +60,7 @@ export function mergeQueueEntries(db: Db, teamId: string, projectId?: string): M
             {
               sessionId: row.sessionId,
               projectId: row.projectId,
+              repoKind: row.repoKind ?? null,
               target: resolveDefaultBranch(row.ship.target),
               ship: row.ship as MergeQueueEntry['ship'],
               machineId: row.machineId,
@@ -101,6 +110,7 @@ export function aheadInMergeQueue(
 ): number | null {
   const self = entries.find((entry) => entry.sessionId === sessionId);
   if (self === undefined || self.ship.state !== 'queued') return null;
+  if (!serializesMergeQueue(self)) return 0;
   return entries.filter(
     (entry) =>
       entry.sessionId !== sessionId &&

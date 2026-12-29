@@ -7,7 +7,7 @@ describe('sanitizeToolParameters', () => {
     expect(sanitizeToolParameters(null)).toBeUndefined();
   });
 
-  test('keeps the vocabulary keys and drops constraint keywords', () => {
+  test('keeps validating schema keywords and drops non-validating metadata keywords', () => {
     expect(
       sanitizeToolParameters({
         $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -25,12 +25,13 @@ describe('sanitizeToolParameters', () => {
       }),
     ).toEqual({
       type: 'object',
+      additionalProperties: false,
       required: ['to', 'subject'],
       properties: {
-        to: { type: 'string' },
-        subject: { type: 'string' },
+        to: { type: 'string', maxLength: 254 },
+        subject: { type: 'string', minLength: 1, pattern: '^[^\\r\\n]+$' },
         body: { type: 'string' },
-        count: { type: 'integer' },
+        count: { type: 'integer', minimum: 1, maximum: 50 },
         verbose: { type: 'boolean' },
       },
     });
@@ -90,7 +91,7 @@ describe('sanitizeToolParameters', () => {
     });
   });
 
-  test('missing type infers from properties or items, else string', () => {
+  test('missing type infers from properties, items, enum, or resolved local $ref, else string', () => {
     expect(
       sanitizeToolParameters({
         type: 'object',
@@ -98,21 +99,22 @@ describe('sanitizeToolParameters', () => {
           byProps: { properties: { a: { type: 'string' } } },
           byItems: { items: { type: 'number' } },
           byEnum: { enum: ['a', 'b'] },
-          byRef: { $ref: '#/$defs/Thing', $defs: { Thing: { type: 'string' } } },
+          byRef: { $ref: '#/$defs/Thing' },
         },
+        $defs: { Thing: { type: 'string' } },
       }),
     ).toEqual({
       type: 'object',
       properties: {
         byProps: { type: 'object', properties: { a: { type: 'string' } } },
         byItems: { type: 'array', items: { type: 'number' } },
-        byEnum: { type: 'string' },
+        byEnum: { type: 'string', enum: ['a', 'b'] },
         byRef: { type: 'string' },
       },
     });
   });
 
-  test('objects without declared properties stay free-form, arrays always carry items', () => {
+  test('objects preserve additionalProperties and arrays always carry items', () => {
     expect(
       sanitizeToolParameters({
         type: 'object',
@@ -127,7 +129,7 @@ describe('sanitizeToolParameters', () => {
       type: 'object',
       properties: {
         bare: { type: 'object' },
-        record: { type: 'object' },
+        record: { type: 'object', additionalProperties: { type: 'string' } },
         empty: { type: 'object', properties: {} },
         list: { type: 'array', items: { type: 'string' } },
       },

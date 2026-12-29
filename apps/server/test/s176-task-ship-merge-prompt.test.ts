@@ -138,7 +138,7 @@ describe('s176-merge-is-a-prompt', () => {
     expect(empty).toBe('');
   });
 
-  it('the default GitHub ship goes back to rebase when its push loses a race with the base, and opens a PR only for a protection', () => {
+  it('the default GitHub ship checks Merge Queue/branch protection before direct push, rebases on race, and falls back to PR on protection', () => {
     const steps = taskShip
       .buildDefaultShipPrompt({
         repoKind: 'github',
@@ -146,13 +146,20 @@ describe('s176-merge-is-a-prompt', () => {
         baseBranch: 'main',
       })
       .split('\n');
+    const mergeQueueStep = steps.find(
+      (step) => /Merge Queue/i.test(step) && /before attempting/i.test(step),
+    );
+    expect(mergeQueueStep).toMatch(/do NOT push directly to `main`/);
+    expect(mergeQueueStep).toMatch(/gh pr merge --auto/);
     const raced = steps.find((step) => /non-fast-forward/.test(step) && /fetch first/.test(step));
     expect(raced).toMatch(/go back to step 2/);
     expect(raced).toMatch(/push again/);
-    const pullRequest = steps.find((step) => /pull request/.test(step));
-    expect(pullRequest).toMatch(/protected branch/);
-    expect(pullRequest).toMatch(/never because `main` moved/);
-    expect(steps.indexOf(raced ?? '')).toBeLessThan(steps.indexOf(pullRequest ?? ''));
+    const fallbackPr = steps.find(
+      (step) => /protected branch/.test(step) && /never because `main` moved/.test(step),
+    );
+    expect(fallbackPr).toMatch(/pull request/);
+    expect(steps.indexOf(mergeQueueStep ?? '')).toBeLessThan(steps.indexOf(raced ?? ''));
+    expect(steps.indexOf(raced ?? '')).toBeLessThan(steps.indexOf(fallbackPr ?? ''));
   });
 
   it.each(['github', 'local'] as const)(
