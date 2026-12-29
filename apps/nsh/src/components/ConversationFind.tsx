@@ -301,10 +301,10 @@ function documentOf(text: string, trailing?: TrailingQuestionAttachments): TextV
 const customNode = (
   node: TextViewCustomNode,
   width: () => number,
-  reports?: ReadonlyMap<string, ThreadReportItem>,
-  todos?: readonly CairnTodo[],
-  attachments?: readonly QuestionAttachment[],
-  trailing?: TrailingQuestionAttachments,
+  reports: () => ReadonlyMap<string, ThreadReportItem> | undefined,
+  todos: () => readonly CairnTodo[] | undefined,
+  attachments: () => readonly QuestionAttachment[] | undefined,
+  trailing: () => TrailingQuestionAttachments | undefined,
   scope?: Scope | null,
   streaming?: boolean,
   onReachUi?: () => void,
@@ -324,7 +324,7 @@ const customNode = (
     return (
       <Button
         testID="question-attachments-more"
-        onPress={() => trailing?.onExpandOverflow?.()}
+        onPress={() => trailing()?.onExpandOverflow?.()}
         style={{ borderCurve: "continuous", cursor: "default" }}
         class={`${isPhone ? "min-h-[34px] px-2.5" : "h-[20px] px-1.5"} items-center justify-center rounded-[5px] bg-foreground/[0.08] ${FILL.idle}`}
       >
@@ -348,9 +348,9 @@ const customNode = (
       testID={mention.testID}
       maxWidth={room()}
       mention={mention}
-      report={mention.kind === "todo" ? reports?.get(mention.id) : undefined}
-      todos={todos}
-      attachments={attachments}
+      report={mention.kind === "todo" ? reports()?.get(mention.id) : undefined}
+      todos={todos()}
+      attachments={attachments()}
     />
   );
 };
@@ -410,10 +410,10 @@ export function FindableText(
             customNode(
               node,
               width,
-              props.reports,
-              props.todos,
-              props.attachments,
-              props.trailingAttachments,
+              () => props.reports,
+              () => props.todos,
+              () => props.attachments,
+              () => props.trailingAttachments,
               props.scope,
               props.streaming,
               props.onReachUi,

@@ -14,7 +14,7 @@ import {
   type QuestionAnswer,
   type QuestionAttachment,
   type QuestionCard,
-  questionAttachmentsUncited,
+  questionAttachmentsUncitedAcrossCard,
   quickAnswersOf,
   reviseOptionOf,
   splitTaskHeading,
@@ -28,7 +28,6 @@ import {
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
-import { SentMention } from "../ui/mention-chip";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
 import { CardActionPill } from "../ui/action-card";
@@ -40,7 +39,7 @@ import { withLatinSpaces } from "../lib/task-standing";
 import { isOptionVisuallyHighlighted } from "../lib/window-shortcuts";
 
 export interface QuestionSession {
-  card: QuestionCard;
+  readonly card: QuestionCard;
   step: () => number;
   busy: () => boolean;
   collapsed: () => boolean;
@@ -71,7 +70,7 @@ export function createQuestionSession(
   hooks?: QuestionSessionHooks,
 ): QuestionSession {
   const readCard = typeof cardSource === "function" ? cardSource : () => cardSource;
-  const initial = readCard();
+  const initial = untracked(readCard);
   const sendAnswers = deliver ?? ((answers: readonly QuestionAnswer[]) => answerQuestion(readCard().requestId, answers));
   const sendCancel = cancel ?? (() => dismissQuestion(readCard().requestId));
   const step = signal(0);
@@ -126,7 +125,11 @@ export function createQuestionSession(
       if (typed.trim() && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
       return false;
     }
-    answers[step()] = answer;
+    const total = readCard().questions.length;
+    while (answers.length < total) answers.push(undefined);
+    if (answers.length > total) answers.length = total;
+    const currentStep = Math.min(step(), Math.max(0, total - 1));
+    answers[currentStep] = answer;
     const missing = answers.findIndex((a) => a === undefined);
     if (missing >= 0) {
       goTo(missing);
@@ -294,18 +297,18 @@ export function QuestionPanel(props: {
   onAnswer?: () => void;
   onReturnToOptions?: () => void;
 }) {
+  const open = () => !props.session.collapsed();
+  const card = () => props.session.card;
+  const total = () => card().questions.length;
+  const prompt = () => card().questions[Math.min(props.session.step(), Math.max(0, total() - 1))]!;
   const expandedFor = signal<string | null>(null);
   const expanded = () => expandedFor() === card().requestId;
   const trailingAttachments = () =>
     trailingQuestionAttachmentsOf(
-      questionAttachmentsUncited(card(), prompt().question),
+      questionAttachmentsUncitedAcrossCard(card()),
       expanded(),
       () => expandedFor.set(card().requestId),
     );
-  const open = () => !props.session.collapsed();
-  const card = () => props.session.card;
-  const total = () => card().questions.length;
-  const prompt = () => card().questions[props.session.step()]!;
   const approval = () => asksApproval(prompt());
   const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
   const clickableTask = () => (!props.inTaskView && props.onOpenTask ? linkedTodo() : null);
@@ -591,11 +594,9 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
   });
   const expandedFor = signal<string | null>(null);
   const expanded = () => expandedFor() === props.card.requestId;
-  const uncitedAttachments = () =>
-    questionAttachmentsUncited(props.card, props.card.questions.map((q) => q.question).join("\n"));
   const trailingAttachments = () =>
     trailingQuestionAttachmentsOf(
-      uncitedAttachments(),
+      questionAttachmentsUncitedAcrossCard(props.card),
       expanded(),
       () => expandedFor.set(props.card.requestId),
     );
@@ -603,16 +604,14 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
     <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
         {(question, index) => (
-          <View class="gap-1">
-            <QuestionLine
-              findKey={`question-${props.card.requestId}-${index()}`}
-              question={question().question}
-              attachments={props.card.attachments}
-              trailingAttachments={index() === props.card.questions.length - 1 ? trailingAttachments() : undefined}
-              outcome={settled() ? outcomeOf(props.card, index()) : null}
-              answered={props.card.status === "answered"}
-            />
-          </View>
+          <QuestionLine
+            findKey={`question-${props.card.requestId}-${index()}`}
+            question={question().question}
+            attachments={props.card.attachments}
+            trailingAttachments={index() === 0 ? trailingAttachments() : undefined}
+            outcome={settled() ? outcomeOf(props.card, index()) : null}
+            answered={props.card.status === "answered"}
+          />
         )}
       </Each>
       <If when={asking()}>

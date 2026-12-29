@@ -373,6 +373,27 @@ function closeByMessage(
   publishQuestion(deps, threadId, requestId);
 }
 
+export function deferQuestionsForOwnerMessage(
+  deps: StoreDeps,
+  threadId: string,
+  projectId: string | null,
+  at = nowMs(),
+): void {
+  const rows = deps.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all();
+  for (const row of rows) {
+    if (projectId !== null && row.projectId !== projectId) continue;
+    const content = closableCard(row);
+    if (content === null) continue;
+    const next: AskUserQuestionContent = {
+      ...content,
+      parkedAt: content.parkedAt ?? at,
+      deferredAt: content.deferredAt ?? at,
+    };
+    writeQuestion(deps.db, threadId, row.id, next, row.createdAt);
+    publishQuestion(deps, threadId, row.id);
+  }
+}
+
 export function closeQuestionsForOwnerMessage(
   deps: StoreDeps,
   threadId: string,
@@ -558,7 +579,7 @@ export function closeQuestionsOwnerWrotePast(db: Db): number {
   let closed = 0;
   for (const row of rows) {
     const content = closableCard(row);
-    if (content === null) continue;
+    if (content === null || content.deferredAt !== undefined) continue;
     const wrotePast = ownerWrites.some(
       (write) =>
         write.threadId === row.threadId &&

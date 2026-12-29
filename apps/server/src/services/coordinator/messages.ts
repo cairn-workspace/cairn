@@ -30,6 +30,7 @@ import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
+  deferQuestionsForOwnerMessage,
   readQuestion,
 } from './coordinator-question-store.js';
 import {
@@ -77,6 +78,7 @@ export interface ChiefSendBody {
   tz?: string | undefined;
   arrival?: MessageArrival | undefined;
   replyUiContext?: string | undefined;
+  deferQuestions?: boolean | undefined;
 }
 
 export interface ChiefSendResult {
@@ -231,10 +233,14 @@ export function submitChiefMessage(
           now,
         });
       }
-      const closed =
-        origin === 'user'
-          ? answerQuestionsWith(deps, threadRow.id, message.projectId, message)
-          : [];
+      let closed: ReturnType<typeof answerQuestionsWith> = [];
+      if (origin === 'user') {
+        if (body.deferQuestions === true) {
+          deferQuestionsForOwnerMessage(deps, threadRow.id, message.projectId, now);
+        } else {
+          closed = answerQuestionsWith(deps, threadRow.id, message.projectId, message);
+        }
+      }
       const closedNote =
         closed.length === 0
           ? ''
