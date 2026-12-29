@@ -35,9 +35,10 @@ describe("window responsive layout and zoom scaling", () => {
 
   test("mainWindowPanelBounds preserves defaults when wide and prevents overflow when zoomed or narrow", () => {
     const wide = mainWindowPanelBounds(1280, { sidebarVisible: true, rightVisible: true });
-    expect(wide.sidebarMin).toBe(232);
+    expect(wide.sidebarMin).toBe(220);
     expect(wide.centerMin).toBe(360);
     expect(wide.rightMin).toBe(280);
+    expect(wide.rightMax).toBe(760);
 
     for (const width of [800, 680, 613, 520]) {
       const b = mainWindowPanelBounds(width, { sidebarVisible: true, rightVisible: true });

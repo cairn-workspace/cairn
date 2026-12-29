@@ -68,7 +68,7 @@ test("MarkerText stays visible and persistent across sidebar drag resize without
   expect(app.shows("marker-text")).toBe(true);
 });
 
-test("dragging sidebar handle past collapse threshold closes sidebar and reopening restores expanded width", async () => {
+test("sidebar stops at 220px min width without drag-collapse and right-tab-track stays inside right-panel", async () => {
   const app = await open("App.tsx", {
     platform: "macos",
     width: 1280,
@@ -78,21 +78,23 @@ test("dragging sidebar handle past collapse threshold closes sidebar and reopeni
   });
 
   await app.waitFor("sidebar-collapse-btn");
-  await app.drag("调整面板宽度", { x: 40 });
-  await new Promise((done) => setTimeout(done, 100));
-  const widened = app.layout("project-open-p1");
-  expect(widened).toBeDefined();
-  const expandedRight = widened!.x + widened!.width;
-
   await app.drag("调整面板宽度", { x: -240 });
-  await app.waitFor("sidebar-expand-btn");
-  await capture(app, "sidebar-drag-collapsed");
+  await new Promise((done) => setTimeout(done, 180));
+  expect(app.shows("sidebar-collapse-btn")).toBe(true);
+  expect(app.shows("sidebar-search-btn")).toBe(true);
+  const actions = app.layout("sidebar-actions");
+  expect(actions).toBeDefined();
+  expect(actions!.x + actions!.width).toBeGreaterThanOrEqual(200);
 
-  await app.press("sidebar-expand-btn");
-  await app.waitFor("sidebar-collapse-btn");
+  await app.keyboard.press("mod+t");
+  await app.waitFor("right-panel");
+  await app.waitFor("right-tab-track");
   await new Promise((done) => setTimeout(done, 260));
-  const reopened = app.layout("project-open-p1");
-  expect(reopened).toBeDefined();
-  expect(Math.abs(reopened!.x + reopened!.width - expandedRight)).toBeLessThanOrEqual(24);
-  await capture(app, "sidebar-reopened-restored");
+
+  const panel = app.layout("right-panel")!;
+  const track = app.layout("right-tab-track")!;
+  expect(panel.width).toBeGreaterThanOrEqual(280);
+  expect(track.x).toBeGreaterThanOrEqual(panel.x);
+  expect(track.x + track.width).toBeLessThanOrEqual(panel.x + panel.width);
+  await capture(app, "panel-bounds-and-track-sync");
 });

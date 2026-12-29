@@ -365,7 +365,7 @@ export function ModelPickerControl(props: {
   return (
     <>
       <If when={needsModelSetup()}>
-        <NativeTooltip text={t("modelPicker.connectTooltip")} disabled={props.tooltipDisabled} testID="tooltip-model-picker">
+        <NativeTooltip text={t("modelPicker.connectTooltip")} disabled={props.tooltipDisabled} testID="tooltip-model-picker" class="min-w-0 shrink flex-row">
           <NativePressButton
             testID={props.triggerTestID ?? "model-picker-trigger"}
             accessibilityLabel={emptyText()}
@@ -373,12 +373,12 @@ export function ModelPickerControl(props: {
             class={
               props.iconOnly
                 ? "h-8 w-8 shrink-0 rounded-full items-center justify-center"
-                : "h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
+                : "h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
             }
           >
             <Icon name="plus" size={props.iconOnly ? 16 : 12} tone="muted" />
             <If when={!props.iconOnly}>
-              <Text class="shrink-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="min-w-0 shrink text-[13px] font-medium text-foreground" style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}>
                 {emptyText()}
               </Text>
             </If>
@@ -413,6 +413,7 @@ export function ModelPickerControl(props: {
               keys={SHORTCUTS.switchModel.keys}
               disabled={props.tooltipDisabled ?? props.open}
               testID="tooltip-model-picker"
+              class="min-w-0 shrink flex-row"
             >
               <NativePressButton
                 testID={props.triggerTestID ?? "model-picker-trigger"}

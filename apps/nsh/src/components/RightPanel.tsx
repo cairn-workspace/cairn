@@ -70,6 +70,8 @@ import {
   rightExpanded,
   rightOpen,
   rightTabs,
+  rightWidth,
+  sidebarOpen,
   selectView,
   selfMachineId,
   settingsCache,
@@ -85,6 +87,7 @@ import { MobileLiveTab } from "./MobileLiveTab";
 import { OutputCard, OutputFile } from "./MessageAttachments";
 import { AnnotatedPage } from "./AnnotatedPage";
 import { appMenu, TaskAppCard, TaskAppTab } from "./TaskApp";
+import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
 import { SideChatTab } from "./SideChatTab";
 import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
@@ -284,6 +287,7 @@ function TasksTab() {
   );
 }
 
+export const OUTPUTS_SINGLE_COL_BELOW_PX = 280;
 const OUTPUT_GRID = { gap: 10, tile: 190, most: 4, single: 460 };
 
 function OutputsTab() {
@@ -293,7 +297,7 @@ function OutputsTab() {
       .map((type) => ({ type, items: outputs().filter((o) => o.type === type) }))
       .filter((section) => section.items.length > 0);
   const thumbnails = () => new Set(outputs().filter((o) => o.type === "page").slice(0, THUMBNAIL_LIMIT).map((o) => o.key));
-  const columns = () => Math.min(OUTPUT_GRID.most, Math.max(2, Math.floor((width() + OUTPUT_GRID.gap) / (OUTPUT_GRID.tile + OUTPUT_GRID.gap))));
+  const columns = () => (width() > 0 && width() < OUTPUTS_SINGLE_COL_BELOW_PX ? 1 : Math.min(OUTPUT_GRID.most, Math.max(2, Math.floor((width() + OUTPUT_GRID.gap) / (OUTPUT_GRID.tile + OUTPUT_GRID.gap)))));
   const tile = (type: OutputType, count: number) =>
     count === 1 && type !== "image" ? Math.min(width(), OUTPUT_GRID.single) : Math.floor((width() - OUTPUT_GRID.gap * (columns() - 1)) / columns()) - 1;
   const empty = () => outputs().length === 0;
@@ -951,81 +955,10 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   );
 }
 
-export function RightToolbar(props: { width: number; slideWidth?: number }) {
+export function RightToolbar() {
   const windowRightInset = () => hostWindow().titleBar().right;
-  const tabSpace = () => props.width - 20 - windowRightInset() - toolbarWidth() - TRACK_CHROME_PX;
-  const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
-  const overflow = () =>
-    rightTabs().length > 1 && (rightTabs().length - 1) * TAB_ICON_ONLY_PX + TAB_LABEL_MIN_PX > tabSpace();
-  const visibleTabs = () => {
-    const tabs = rightTabs();
-    if (!overflow()) return tabs;
-    const count = Math.max(1, 1 + Math.floor((tabSpace() - 32 - TAB_LABEL_MIN_PX) / TAB_ICON_ONLY_PX));
-    const last = Math.max(
-      count - 1,
-      tabs.findIndex((t) => t.id === activeRightTabId()),
-    );
-    return tabs.slice(last - count + 1, last + 1);
-  };
-  const nextIdOf = (id: string) => {
-    const tabs = rightTabs();
-    return tabs[tabs.findIndex((t) => t.id === id) + 1]?.id ?? null;
-  };
-
   return (
-    <>
-      <If when={rightSlide.mounted()}>
-        <View
-          testID="right-tab-track"
-          style={{
-            pointerEvents: rightOpen() ? "auto" : "none",
-            ...SURFACE_PRESETS.track,
-            position: "absolute",
-            top: 8,
-            right: 10 + windowRightInset() + toolbarWidth(),
-            width: Math.max(0, props.width - 20 - windowRightInset() - toolbarWidth()),
-            opacity: rightSlide.fade(),
-            ...rightSlide.panel(props.slideWidth ?? props.width),
-          }}
-          class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
-        >
-          <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
-            <Each of={visibleTabs()} key={(t) => t.id}>
-              {(tab, index) => {
-                const isActive = () => activeRightTabId() === tab().id;
-                const following = () => visibleTabs()[index() + 1];
-                return (
-                  <RightTabPill
-                    tab={tab()}
-                    active={isActive()}
-                    iconOnly={compact() && !isActive()}
-                    divider={!isActive() && Boolean(following()) && following()?.id !== activeRightTabId()}
-                    nextId={nextIdOf(tab().id)}
-                  />
-                );
-              }}
-            </Each>
-          </View>
-          <If when={overflow()}>
-            <MenuButton
-              testID="right-tab-list"
-              accessibilityLabel={t("rightPanel.allTabs")}
-              items={() => rightTabs().map((t) => ({
-                label: t.title,
-                checked: t.id === activeRightTabId(),
-                onSelect: () => activateRightTab(t.id),
-              }))}
-              class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
-            >
-              <Icon name="chevron-down" size={16} tone="fg" />
-            </MenuButton>
-          </If>
-          <View class={dimmedBehind()}>
-            <NewTabMenu />
-          </View>
-        </View>
-      </If>
-      <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset() }}>
+    <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset() }}>
         <GlassPillGroup>
           <If when={annotatable()}>
             {(id) => (
@@ -1070,7 +1003,77 @@ export function RightToolbar(props: { width: number; slideWidth?: number }) {
           />
         </GlassPillGroup>
       </View>
-    </>
+  );
+}
+
+function RightTabTrack(props: { width: number; leftInset?: number }) {
+  const windowRightInset = () => hostWindow().titleBar().right;
+  const leftInset = () => Math.max(0, props.leftInset ?? 0);
+  const tabSpace = () => props.width - leftInset() - 20 - windowRightInset() - toolbarWidth() - TRACK_CHROME_PX;
+  const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
+  const overflow = () =>
+    rightTabs().length > 1 && (rightTabs().length - 1) * TAB_ICON_ONLY_PX + TAB_LABEL_MIN_PX > tabSpace();
+  const visibleTabs = () => {
+    const tabs = rightTabs();
+    if (!overflow()) return tabs;
+    const count = Math.max(1, 1 + Math.floor((tabSpace() - 32 - TAB_LABEL_MIN_PX) / TAB_ICON_ONLY_PX));
+    const last = Math.max(count - 1, tabs.findIndex((t) => t.id === activeRightTabId()));
+    return tabs.slice(last - count + 1, last + 1);
+  };
+  const nextIdOf = (id: string) => {
+    const tabs = rightTabs();
+    return tabs[tabs.findIndex((t) => t.id === id) + 1]?.id ?? null;
+  };
+  return (
+    <View
+          testID="right-tab-track"
+          style={{
+            pointerEvents: rightOpen() ? "auto" : "none",
+            ...SURFACE_PRESETS.track,
+            position: "absolute",
+            top: 8,
+            left: 10 + leftInset(),
+            right: 10 + windowRightInset() + toolbarWidth(),
+            opacity: rightSlide.fade(),
+          }}
+          class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
+        >
+          <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
+            <Each of={visibleTabs()} key={(t) => t.id}>
+              {(tab, index) => {
+                const isActive = () => activeRightTabId() === tab().id;
+                const following = () => visibleTabs()[index() + 1];
+                return (
+                  <RightTabPill
+                    tab={tab()}
+                    active={isActive()}
+                    iconOnly={compact() && !isActive()}
+                    divider={!isActive() && Boolean(following()) && following()?.id !== activeRightTabId()}
+                    nextId={nextIdOf(tab().id)}
+                  />
+                );
+              }}
+            </Each>
+          </View>
+          <If when={overflow()}>
+            <MenuButton
+              testID="right-tab-list"
+              accessibilityLabel={t("rightPanel.allTabs")}
+              items={() => rightTabs().map((t) => ({
+                label: t.title,
+                checked: t.id === activeRightTabId(),
+                onSelect: () => activateRightTab(t.id),
+              }))}
+              class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
+            >
+              <Icon name="chevron-down" size={16} tone="fg" />
+            </MenuButton>
+          </If>
+          <View class={dimmedBehind()}>
+            <NewTabMenu />
+          </View>
+        </View>
+
   );
 }
 
@@ -1092,6 +1095,7 @@ export function RightTabBody(props: { tab: RightPanelTab; active?: boolean }) {
 }
 
 export function RightPanel() {
+  const panelWidth = signal(rightWidth());
   const activeId = () => activeRightTabObj()?.id ?? "";
   let keepAliveOrder: string[] = [];
   const mountedTabs = computed(() => {
@@ -1110,6 +1114,10 @@ export function RightPanel() {
     <View
       testID="right-panel"
       class="flex-1 border-l-[0.5px] border-border bg-panel"
+      onLayout={(e) => {
+        const next = e.bounds.size.width;
+        if (next > 0 && Math.abs(next - panelWidth()) >= 1) panelWidth.set(next);
+      }}
     >
       <TopBar />
       <View class="flex-1">
@@ -1124,6 +1132,7 @@ export function RightPanel() {
           }}
         </Each>
       </View>
+      <RightTabTrack width={panelWidth()} leftInset={rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0} />
     </View>
   );
 }

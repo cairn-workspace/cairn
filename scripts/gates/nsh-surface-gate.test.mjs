@@ -913,3 +913,15 @@ test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass
   assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
   assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
 });
+
+test('RightTabTrack lives inside RightPanel and ModelPickerControl truncates cleanly on narrow panels (#8134)', () => {
+  const rp = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const appTsx = readFileSync(join(APP, 'App.tsx'), 'utf8');
+  const mpc = readFileSync(join(APP, 'src/components/ModelPickerControl.tsx'), 'utf8');
+  const icons = readFileSync(join(APP, 'src/ui/icons.tsx'), 'utf8');
+  assert.match(rp, /<RightTabTrack\b/);
+  assert.equal(/rightPanelTargetGeometry/.test(appTsx), false);
+  assert.equal(/panel-drag-collapse/.test(appTsx), false);
+  assert.match(mpc, /class="min-w-0 shrink flex-row"/);
+  assert.match(icons, /flexShrink:\s*0/);
+});
