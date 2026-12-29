@@ -89,7 +89,12 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
         );
       }
 
-      const candidateDriverFiles = ['runner.ts', 'real-coordinator.ts', 'real-cli-driver.ts']
+      const candidateDriverFiles = [
+        'runner.ts',
+        'real-coordinator.ts',
+        'sandbox-session.ts',
+        'real-cli-driver.ts',
+      ]
         .map((f) => ({ rel: `eval/suites/${suiteName}/${f}`, abs: join(suiteDir, f) }))
         .filter((f) => existsSync(f.abs));
 
@@ -97,7 +102,11 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
       let hasChainMonitor = false;
       for (const file of candidateDriverFiles) {
         const text = readFileSync(file.abs, 'utf8');
-        if (text.includes('startCairnCliDriver') || text.includes('runBehaviorCase')) {
+        if (
+          text.includes('startCairnCliDriver') ||
+          text.includes('createWorkerSandboxDriver') ||
+          text.includes('runBehaviorCase')
+        ) {
           routesThroughCli = true;
         }
         if (
@@ -148,16 +157,32 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
     }
   }
 
+  if (existsSync(join(evalRoot, 'suites/reply-drawing/model.ts'))) {
+    violations.push(
+      'eval/suites/reply-drawing/model.ts must be retired (legacy raw <tool_call> shim parser).',
+    );
+  }
+
   for (const suiteName of WORKER_SANDBOX_SUITES) {
-    const driverRel = `eval/suites/${suiteName}/real-cli-driver.ts`;
-    const driverAbs = join(rootDir, driverRel);
-    if (!existsSync(driverAbs)) continue;
-    const text = readFileSync(driverAbs, 'utf8');
+    const legacyRel = `eval/suites/${suiteName}/real-cli-driver.ts`;
+    if (existsSync(join(rootDir, legacyRel))) {
+      violations.push(
+        `${legacyRel} must be retired in favor of shared eval/harness/worker-sandbox-driver.ts.`,
+      );
+    }
+  }
+
+  const sharedDriverRel = 'eval/harness/worker-sandbox-driver.ts';
+  const sharedDriverAbs = join(rootDir, sharedDriverRel);
+  if (existsSync(sharedDriverAbs)) {
+    const text = readFileSync(sharedDriverAbs, 'utf8');
     if (!text.includes('connectOarMachineRunner')) {
-      violations.push(`${driverRel} must execute tasks via real connectOarMachineRunner daemon.`);
+      violations.push(
+        `${sharedDriverRel} must execute tasks via real connectOarMachineRunner daemon.`,
+      );
     }
     if (/subscribeMachine\s*\(/.test(text)) {
-      violations.push(`${driverRel} must not use fake machineHub.subscribeMachine bypass.`);
+      violations.push(`${sharedDriverRel} must not use fake machineHub.subscribeMachine bypass.`);
     }
   }
 
