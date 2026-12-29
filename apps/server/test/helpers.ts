@@ -175,7 +175,6 @@ export function bootServer(
     mcpIconFetch?: AppContext['mcpIconFetch'];
     mcpDnsLookupFn?: AppContext['mcpDnsLookupFn'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
-    oauthRelayFetch?: AppContext['oauthRelayFetch'];
     deployRecordPath?: string;
     hostUpdate?: AppContext['hostUpdate'];
     releaseWatcher?: AppContext['releaseWatcher'];
@@ -279,8 +278,6 @@ export function bootServer(
       }),
       enrollments: new Map(),
       oauthStates,
-      mcpOAuthRelayFlows: new Map(),
-      ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
       githubConnectionDeviceStates,
       mcpOAuthState,
       oauthClient: opts.oauthClient ?? null,
@@ -383,8 +380,6 @@ export function bootServer(
       dataDir,
       workspacesDir,
       oauthStates,
-      mcpOAuthRelayFlows: new Map(),
-      ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
       githubConnectionDeviceStates,
       mcpOAuthState,
       discloseLocalPath: true,
