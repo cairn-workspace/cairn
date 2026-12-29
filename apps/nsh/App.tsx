@@ -335,8 +335,7 @@ function Workspace() {
             handleAccessibilityLabel="调整面板宽度"
             renderHandle={(ctx) => {
               syncHandleState(ctx.index, ctx.state);
-              const handleId = ctx.index === 0 && sidebarSlide.mounted() ? "sidebar-resize-handle" : "right-resize-handle";
-              return <View testID={handleId} class="w-[2px] flex-1 bg-transparent" />;
+              return <View class="w-[2px] flex-1 bg-transparent" />;
             }}
             class="flex-1"
           >

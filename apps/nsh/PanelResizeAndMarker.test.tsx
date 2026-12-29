@@ -79,8 +79,8 @@ test("dragging sidebar to 180px keeps it open and hides search below 210px, then
 
   await app.waitFor("sidebar-collapse-btn");
   await app.waitFor("sidebar-search-btn");
-  await app.drag("sidebar-resize-handle", { x: -120 });
-  await app.wait(200);
+  await app.drag("调整面板宽度", { x: -120 });
+  await app.wait(220);
   expect(app.shows("sidebar")).toBe(true);
   const narrowSidebar = app.layout("sidebar")!;
   const narrowActions = app.layout("sidebar-actions")!;
@@ -90,8 +90,8 @@ test("dragging sidebar to 180px keeps it open and hides search below 210px, then
   expect(narrowSidebar.x + narrowSidebar.width - (narrowActions.x + narrowActions.width)).toBeGreaterThanOrEqual(8);
   await capture(app, "panel-after-left-narrow");
 
-  await app.drag("sidebar-resize-handle", { x: 80 });
-  await app.wait(200);
+  await app.drag("调整面板宽度", { x: 80 });
+  await app.wait(220);
   const restoredSidebar = app.layout("sidebar")!;
   expect(restoredSidebar.width).toBeGreaterThanOrEqual(220);
   expect(app.shows("sidebar-search-btn")).toBe(true);
@@ -108,12 +108,16 @@ test("right-tab-track stays flush inside RightPanel when widening, narrowing to 
   });
 
   await app.waitFor("right-toggle-btn");
+  await app.press("sidebar-collapse-btn");
+  await app.wait(260);
   await app.press("right-toggle-btn");
   await app.waitFor("right-panel");
   await app.wait(300);
 
-  await app.drag("right-resize-handle", { x: -220 });
-  await app.wait(200);
+  await app.drag("调整面板宽度", { x: -220 });
+  await app.wait(220);
+  await app.press("sidebar-expand-btn");
+  await app.wait(260);
   const widePanel = app.layout("right-panel")!;
   const wideTrack = app.layout("right-tab-track")!;
   const wideToolbar = app.layout("right-toolbar")!;
@@ -122,9 +126,13 @@ test("right-tab-track stays flush inside RightPanel when widening, narrowing to 
   expect(Math.abs(wideToolbar.x - (wideTrack.x + wideTrack.width) - 6)).toBeLessThanOrEqual(4);
   await capture(app, "panel-after-right-wide");
 
-  await app.drag("right-resize-handle", { x: 400 });
-  await app.wait(200);
+  await app.press("sidebar-collapse-btn");
+  await app.wait(260);
+  await app.drag("调整面板宽度", { x: 400 });
+  await app.wait(220);
   expect(app.shows("right-panel")).toBe(true);
+  await app.press("sidebar-expand-btn");
+  await app.wait(260);
   const narrowPanel = app.layout("right-panel")!;
   const narrowTrack = app.layout("right-tab-track")!;
   expect(narrowPanel.width).toBeGreaterThanOrEqual(218);
