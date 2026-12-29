@@ -4,7 +4,8 @@ import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/
 import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
-import { t } from "../../i18n"; import { isConflict } from "../../lib/request-error";
+import { t } from "../../i18n";
+import type { FallibleOutcome } from "../../ui/fallible-action"; import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import {
   accountVendorOf,
@@ -43,21 +44,19 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
 
 export async function batchImportProvidersFromOnboarding(
   input: BatchImportApiKeysRequest,
-): Promise<BatchImportApiKeysResponse | null> {
+): Promise<FallibleOutcome<BatchImportApiKeysResponse>> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) {
-    showToast(t("storeModels.connectBeforeSave"));
-    return null;
+    return { ok: false, error: t("storeModels.connectBeforeSave") };
   }
   providerSaving.set(true);
   try {
     const res = await batchImportCairnProviders(host, teamId, input);
     if (res.summary.added > 0) void sessionBridge.refreshBootstrapQuiet();
-    return res;
+    return { ok: true, value: res };
   } catch (err) {
-    showToast(t("storeModels.saveFailed", { message: errorText(err) }));
-    return null;
+    return { ok: false, error: t("storeModels.saveFailed", { message: errorText(err) }) };
   } finally {
     providerSaving.set(false);
   }

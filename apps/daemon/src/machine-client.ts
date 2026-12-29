@@ -29,7 +29,6 @@ import {
   type MachineSyncPayload,
   type MachineSyncResponse,
   type MachineToolResultBody,
-  type MachineWorkspaceFileRawError,
   type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
   type MachineWorkspaceTestMergeReply,
@@ -548,51 +547,6 @@ export class MachineClient implements MachineApi {
       body,
       ...(signal ? { signal } : {}),
     });
-  }
-
-  async workspaceFileRawError(
-    requestId: string,
-    body: MachineWorkspaceFileRawError,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    return this.request('POST', machineApiPath.workspaceFileRaw(requestId), {
-      body,
-      ...(signal ? { signal } : {}),
-    });
-  }
-
-  async workspaceFileRawStream(
-    requestId: string,
-    meta: {
-      connectionId: string;
-      totalSize: number;
-      start: number;
-      end: number;
-      partial: boolean;
-    },
-    body: ReadableStream<Uint8Array>,
-    signal?: AbortSignal,
-  ): Promise<unknown> {
-    const token = this.opts.getToken?.();
-    const headers: Record<string, string> = {
-      'content-type': 'application/octet-stream',
-      [CAIRN_HEADERS.connectionId]: meta.connectionId,
-      [CAIRN_HEADERS.totalSize]: String(meta.totalSize),
-      [CAIRN_HEADERS.rangeStart]: String(meta.start),
-      [CAIRN_HEADERS.rangeEnd]: String(meta.end),
-      [CAIRN_HEADERS.partial]: meta.partial ? '1' : '0',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    };
-    const init: RequestInit & { duplex: 'half' } = {
-      method: 'POST',
-      headers,
-      body,
-      duplex: 'half',
-      ...(signal ? { signal } : {}),
-    };
-    const res = await this.fetchImpl(this.url(machineApiPath.workspaceFileRaw(requestId)), init);
-    if (!res.ok) throw new MachineApiError(res.status, await res.text());
-    return (await res.json()) as unknown;
   }
 
   async claimAntigravityUsageProbe(

@@ -97,3 +97,74 @@ test('apps/nsh/src/lib/window-shortcuts.ts reads ClipboardImage.url for unfocuse
   const src = readFileSync(join(ROOT, 'apps/nsh/src/lib/window-shortcuts.ts'), 'utf8');
   assert.match(src, /img\.url\s*\?\?\s*img\.uri/);
 });
+
+const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
+  'AnnotatedPage.tsx',
+  'CodeCard.tsx',
+  'CodeSource.tsx',
+  'ComputerLive.tsx',
+  'ConversationComposer.tsx',
+  'ConversationPane.tsx',
+  'CreateProjectCard.tsx',
+  'FavoriteModelsGroup.tsx',
+  'FavoriteStar.tsx',
+  'GitSection.tsx',
+  'GithubRepoField.tsx',
+  'LimitResetRow.tsx',
+  'MessageAttachments.tsx',
+  'MobileLiveTab.tsx',
+  'OnboardingFlow.tsx',
+  'OwnBrowserSetupCard.tsx',
+  'ProjectBaseBranchPicker.tsx',
+  'ProjectDetails.tsx',
+  'ProjectGitSettings.tsx',
+  'ProjectsSection.tsx',
+  'ProviderSubscriptionTab.tsx',
+  'RememberedStepRow.tsx',
+  'RightPanel.tsx',
+  'SecretCard.tsx',
+  'SettingsWindow.tsx',
+  'SideChatTab.tsx',
+  'SignInForm.tsx',
+  'TakeoverCard.tsx',
+  'TaskApp.tsx',
+  'TaskThreadTab.tsx',
+  'UpdatedNotice.tsx',
+  'UsageSection.tsx',
+  'VoiceSection.tsx',
+  'WorkTrace.tsx',
+  'Worktrees.tsx',
+]);
+
+test('new fallible async components in apps/nsh/src/components enforce the 3-state UI contract', () => {
+  const dir = join(ROOT, 'apps/nsh/src/components');
+  const files = readdirSync(dir)
+    .filter((name) => name.endsWith('.tsx'))
+    .sort();
+  const violations = [];
+  const staleAllowlist = [];
+  for (const name of files) {
+    const content = readFileSync(join(dir, name), 'utf8');
+    const hasAsync = /\basync\s*\(|\basync\s+function\b|\bawait\s+/.test(content);
+    const has3State = /\b(?:useFallibleAction|InlineActionFeedback|InlineError|FormSheet)\b/.test(
+      content,
+    );
+    if (hasAsync && !has3State) {
+      if (!LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE.has(name)) {
+        violations.push(name);
+      }
+    } else if (LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE.has(name)) {
+      staleAllowlist.push(name);
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `Async components must use useFallibleAction + InlineActionFeedback/InlineError (or FormSheet): ${violations.join(', ')}`,
+  );
+  assert.deepEqual(
+    staleAllowlist,
+    [],
+    `Remove migrated or non-async components from LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE: ${staleAllowlist.join(', ')}`,
+  );
+});

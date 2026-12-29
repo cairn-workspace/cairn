@@ -273,7 +273,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
     });
 }
 
-export async function stopOarSessionByOwner(
+async function stopOarSessionByOwner(
   ctx: AppContext,
   sessionId: string,
   options: { allowHelper?: boolean } = {},

@@ -7,7 +7,6 @@ import type {
   DesiredHarnessVersions,
   MachineStreamEvent,
   ManagedUpdateRuntime,
-  WorkspaceFileRawReadEvent,
   WorkspaceFileReadEvent,
   WorkspaceTestMergeEvent,
 } from '@cairn/shared';
@@ -295,20 +294,6 @@ export class MachineWakeHub {
     machineId: string,
     connectionId: string,
     event: WorkspaceTestMergeEvent,
-  ): boolean {
-    const entry = this.streamsByMachine.get(machineId);
-    return (
-      entry?.teamId === teamId &&
-      entry.connectionId === connectionId &&
-      this.sendToMachine(machineId, event)
-    );
-  }
-
-  pushWorkspaceFileRawRead(
-    teamId: string,
-    machineId: string,
-    connectionId: string,
-    event: WorkspaceFileRawReadEvent,
   ): boolean {
     const entry = this.streamsByMachine.get(machineId);
     return (

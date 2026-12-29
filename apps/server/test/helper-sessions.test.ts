@@ -232,18 +232,6 @@ describe('helper sessions a Runner reports', () => {
     expect(rowOf(s, helperA)?.status).toBe('interrupted');
     expect(published).toContainEqual({ type: 'session.updated' });
 
-    const workerB = await startWorker(s, token);
-    const helperB = await startHelper(s, token, workerB, 'stop-via-conversations');
-    await say(s, token, helperB, 0, 'working');
-    published.length = 0;
-    const resB = await s.app.request(`/api/conversations/${workerB}/stop`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
-    });
-    expect(resB.status).toBe(200);
-    expect(rowOf(s, helperB)?.status).toBe('interrupted');
-    expect(published).toContainEqual({ type: 'session.updated' });
-
     const workerC = await startWorker(s, token);
     const helperC = await startHelper(s, token, workerC, 'stop-direct');
     await say(s, token, helperC, 0, 'working');

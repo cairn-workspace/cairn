@@ -61,6 +61,8 @@ export function runnersInProtocolWindow<T extends RunnerRow>(connected: readonly
 export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   projectId?: string;
   parentChiefThreadId?: string | null;
+  /** Task title used to disambiguate active-window dedup when several tasks share the same forwarded owner prompt. */
+  title?: string;
   runtime?: HarnessRuntime;
   requiredCapabilities?: RequiredCapabilities | null;
 

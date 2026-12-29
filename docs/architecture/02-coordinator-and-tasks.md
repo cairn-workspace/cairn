@@ -83,6 +83,12 @@ stateDiagram-v2
 - **Stranded todos**: `repairStrandedWorkerTodos` reconciles lost status syncs when the underlying OAR session has already settled.
 - **Deterministic deletion/archiving**: Archiving or closing a task stops active work, follow-ups, wait timers, and queued merges via `apps/server/src/services/tasks/build-stop.ts`.
 
+## Dispatch Idempotency and Active-Dedup Boundary
+
+- Three distinct mechanisms govern duplicate worker dispatches in `worker-dispatch-core.ts` and never share keys: explicit `clientMessageId` coalescing (`coalesceClientMessage` plus `dispatchClientMessageId` persistence) returns the original session for retries of the same request; the deterministic failure circuit breaker hashes `[teamId, parentChiefThreadId, projectId, runtime, model, normalizedPrompt]` without task title; and the 2-minute active-session dedup index (`parentChiefThreadId` set, no `clientMessageId`) hashes that prompt tuple **plus normalized `title`**.
+- Because Coordinator `dispatch_task` on an owner chat turn forwards the owner's verbatim request (`workerPrompt`), two sibling `dispatch_task` calls in the same turn share `prompt` even when targeting different deliverables; including normalized `title` in `activeDispatchDedupFingerprint` ensures differently titled tasks each spawn their own Worker session and Todo instead of silently coalescing into the first task.
+- `oarWorkerDispatchResponseSchema` exposes optional `deduplicated` (`true` when an existing session was returned rather than a new session created). When `dispatch_task` receives `deduplicated: true`, it still links/returns the existing Todo via `linkWorkerTodoAndWatch` but does **not** overwrite the existing chief tool-call message (`dispatch-call-<workerSessionId>`), and returns an explicit reuse `summary`/`note` (telling the model no new worker started, to use `steer_task` for additions, or pass a distinct `title`/`clientMessageId` for a genuinely separate task) instead of the generic "Started on ..." message.
+
 ## Related Decisions
 
 - [03. Merge Queue & Delivery Pipeline](./03-merge-queue-and-delivery.md)

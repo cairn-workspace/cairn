@@ -15,7 +15,15 @@ import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
-import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
+import { composerNeedsTwoRows } from "../lib/composer-layout";
+import {
+  composerBottomControlsWidth,
+  quotedComposerBody,
+  shouldClearPersistedDraft,
+  shouldRestoreClearedQuote,
+  shouldRestoreDraftText,
+  withOptionalQuote,
+} from "../lib/composer-shared-behavior";
 import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { mentionsAsText } from "../lib/mentions";
@@ -96,7 +104,6 @@ import { AssistantReply } from "./ConversationMessageParts";
 import { OarTranscript } from "./ConversationOarTranscript";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
 import { UserBubble } from "./MessageAttachments";
-import { effortDisplayLabel } from "./ModelPickerControl";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { limitSignIn } from "./TaskLimitNotice";
@@ -243,14 +250,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       composer.setText("");
       const ok = await openSideChatTab({ initialPrompt: sideChat.question, scope });
       sendingWords = null;
-      if (ok && !untracked(composer.text)) void draftManager.clear(scope);
-      else if (!ok && !untracked(composer.text)) {
+      const afterSend = { ok, currentText: untracked(composer.text) };
+      if (shouldClearPersistedDraft(afterSend)) void draftManager.clear(scope);
+      else if (shouldRestoreDraftText(afterSend)) {
         composer.setText(words);
         draftManager.edit(scope, words);
       }
       return;
     }
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const body = withOptionalQuote(quote?.text, words);
     const arrival: MessageArrival | undefined = running() ? (mode ?? "steer") : undefined;
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
@@ -258,17 +266,20 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     composer.setText("");
     const ok = await sendTaskThreadMessage(props.todoId, body, arrival);
     sendingWords = null;
-    if (ok && !untracked(composer.text)) {
+    const afterSend = { ok, currentText: untracked(composer.text) };
+    if (shouldClearPersistedDraft(afterSend)) {
       void draftManager.clear(scope);
-    } else if (!ok && !untracked(composer.text)) {
+    } else if (shouldRestoreDraftText(afterSend)) {
       composer.setText(words);
       draftManager.edit(scope, words);
-      if (quote && !untracked(quoted)) quoted.set(quote);
+      if (quote && shouldRestoreClearedQuote({ ok, currentQuotePresent: Boolean(untracked(quoted)) })) {
+        quoted.set(quote);
+      }
     }
   };
 
   const sendQuotedFollowup = async (quotedText: string, note: string): Promise<boolean> => {
-    const body = `> ${quotedText.replace(/\n/g, "\n> ")}\n\n${note}`;
+    const body = quotedComposerBody(quotedText, note);
     const arrival: MessageArrival | undefined = running() ? "steer" : undefined;
     scrollCtrl.onSend();
     return sendTaskThreadMessage(props.todoId, body, arrival);
@@ -412,16 +423,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       draft: mentionsAsText(composer.text()),
       placeholder: taskPlaceholder(),
       composerWidth: composerWidth(),
-      controlsWidth: mainComposerControlsWidth({
+      controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: voice.available(),
-        question: taskQuestion() ? { canDismiss: taskQuestion()!.canDismiss() } : null,
+        question: taskQuestion(),
         modelLabel: taskChoice()?.label || tr("composer.selectModel"),
-        effortLabel: taskChoice()
-          ? effortDisplayLabel(
-              taskChoice()?.thinkingLevel ?? defaultEffortFor(taskMeta()?.thinkingLevels, taskMeta()?.thinkingDefault),
-            )
-          : "",
+        hasModelChoice: Boolean(taskChoice()),
+        thinkingLevel:
+          taskChoice()?.thinkingLevel ??
+          defaultEffortFor(taskMeta()?.thinkingLevels, taskMeta()?.thinkingDefault),
       }),
       attachments: quoted() ? 1 : 0,
       voiceActive: voice.active(),
