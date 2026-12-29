@@ -202,7 +202,6 @@ export function submitMemoryEdit(
     const projectId = body.projectId ?? null;
     if (projectId !== null) {
       assertProjectWritable(tx, teamId, projectId);
-      executeMemoryDocumentTool(tx, owner, 'memories', { scope: projectId });
     }
     const now = nowMs();
     let row: EditRow;

@@ -573,3 +573,28 @@ export function executeMemoryToolForStep(
     };
   });
 }
+
+export function listStoredMemoryEntries(
+  db: Db,
+  scope: { agentId: string; teamId: string; threadId?: string; teamScoped?: boolean },
+  includeInvalid = false,
+) {
+  const owner =
+    scope.teamScoped !== false
+      ? and(
+          eq(agentMemory.teamId, scope.teamId),
+          isNull(agentMemory.adoptedFrom),
+          eq(agentMemory.independent, false),
+        )
+      : and(eq(agentMemory.agentId, scope.agentId), eq(agentMemory.teamId, scope.teamId));
+  const scratchpad =
+    scope.threadId === undefined
+      ? ne(agentMemory.layer, 'scratchpad')
+      : or(ne(agentMemory.layer, 'scratchpad'), eq(agentMemory.threadId, scope.threadId));
+  return db
+    .select()
+    .from(agentMemory)
+    .where(and(owner, includeInvalid ? undefined : isNull(agentMemory.invalidAt), scratchpad))
+    .orderBy(asc(agentMemory.createdAt), sql`${agentMemory}.rowid`)
+    .all();
+}

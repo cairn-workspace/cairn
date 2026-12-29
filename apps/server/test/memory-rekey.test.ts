@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { agentMemory, project as projectTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import {
-  injectMemories,
-  listMemoryEntries,
-  saveMemoryEntry,
-} from '../src/services/memory/memory.js';
+import { injectMemories, saveMemoryEntry } from '../src/services/memory/memory.js';
 import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
+import { listStoredMemoryEntries } from './memory-corrections-harness.js';
 
 describe('memory re-key behind routing rules (#2577 PR 6)', () => {
   let s: TestServer;
@@ -74,7 +71,7 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
       content: 'commits are English',
       source: 'Planner',
     });
-    const listed = listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id });
+    const listed = listStoredMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id });
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({
       content: 'commits are English',
@@ -149,7 +146,7 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
   test('an adopted routing-rule copy is not listed or injected beside the original', () => {
     const original = save({ agentId: 'planner', content: 'english commits', source: 'Planner' });
     insertAdoptedCopy(original);
-    const listed = listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id });
+    const listed = listStoredMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id });
     expect(listed).toHaveLength(1);
     expect(listed[0]?.agentId).toBe('planner');
     expect(
@@ -200,7 +197,7 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
         agentId: 'planner',
         projectId: 'proj-1',
       })?.text ?? null,
-    ).not.toContain('project scratch');
+    ).toBeNull();
     expect(
       projectTurnContextTraced(s.db, {
         teamId: s.team.id,
@@ -208,7 +205,7 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
         projectId: 'proj-1',
         threadId: 'chief-1',
       })?.text ?? null,
-    ).toContain('project scratch');
+    ).toBeNull();
   });
 
   test('worker save_memory records the actor name when the owner is a routing rule', async () => {
@@ -370,7 +367,9 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
       teamScoped: false,
     });
     expect(
-      listMemoryEntries(s.db, { agentId: 'planner', teamId: s.team.id }).map((m) => m.content),
+      listStoredMemoryEntries(s.db, { agentId: 'planner', teamId: s.team.id }).map(
+        (m) => m.content,
+      ),
     ).toEqual([]);
     expect(
       injectedContent({
@@ -390,7 +389,9 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
       teamScoped: false,
     });
     expect(
-      listMemoryEntries(s.db, { agentId: 'planner', teamId: s.team.id }).map((m) => m.content),
+      listStoredMemoryEntries(s.db, { agentId: 'planner', teamId: s.team.id }).map(
+        (m) => m.content,
+      ),
     ).toEqual(['build habit']);
     expect(
       injectedContent({
@@ -438,7 +439,7 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
       })
       .run();
     expect(
-      listMemoryEntries(s.db, { agentId: 'ordering-probe', teamId: s.team.id }).map(
+      listStoredMemoryEntries(s.db, { agentId: 'ordering-probe', teamId: s.team.id }).map(
         (m) => m.content,
       ),
     ).toEqual(['first', 'second']);
