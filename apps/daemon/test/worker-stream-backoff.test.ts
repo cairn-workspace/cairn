@@ -1,4 +1,3 @@
-import type { MachineStreamEvent } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import {
   type OarWorkerMachineStreamClient,
@@ -72,7 +71,7 @@ describe('worker-stream reconnect backoff', () => {
       }
       if (attempt === 3) {
         onConnected?.();
-        onEvent({ type: 'ping' } as unknown as MachineStreamEvent);
+        onEvent({ type: 'oar.worker.abort', sessionId: 's-1', runEpoch: 1 });
         throw new Error('socket hang up');
       }
       controller.abort();
