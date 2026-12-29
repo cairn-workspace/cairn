@@ -10,10 +10,7 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
-import {
-  promoteUndeliveredSteers,
-  steerQueuedCoordinatorTurns,
-} from '../src/services/coordinator/coordinator-inputs.js';
+import { promoteUndeliveredSteers } from '../src/services/coordinator/coordinator-inputs.js';
 import { steerChiefMessage } from '../src/services/coordinator/coordinator-turns.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { deliverPendingSteers } from '../src/services/coordinator/oar-coordinator-supervisor/steer.js';
@@ -21,6 +18,7 @@ import type {
   ManagedThreadSession,
   SupervisorState,
 } from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
+import { isRestrictedCoordinatorStep } from '../src/services/coordinator/report-turn.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -418,7 +416,8 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
         })
         .run();
 
-      expect(steerQueuedCoordinatorTurns(s.db, threadId, stepId)).toBe(0);
+      expect(isRestrictedCoordinatorStep(s.db, stepId)).toBe(true);
+      expect(isRestrictedCoordinatorStep(s.db, userMsgId)).toBe(false);
       expect(steerChiefMessage(s.svc, s.team.id, threadId, userMsgId, 'interrupt')).toEqual({
         steered: false,
       });

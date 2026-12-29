@@ -53,6 +53,7 @@ import {
 } from './oar-coordinator-runtime.js';
 import { DEFAULT_COORDINATOR_IDLE_CLOSE_MS } from './oar-coordinator-supervisor/idle-eviction.js';
 import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
+import { isRestrictedCoordinatorStep } from './report-turn.js';
 import { renderWakeState } from './wake-state.js';
 
 const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
@@ -496,7 +497,11 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     dirty.add(threadId);
     if (draining.has(threadId)) {
       const runningStepId = runningSteps.get(threadId);
-      if (runningStepId !== undefined && supervisor.hasActiveTurn(threadId)) {
+      if (
+        runningStepId !== undefined &&
+        supervisor.hasActiveTurn(threadId) &&
+        !isRestrictedCoordinatorStep(db, runningStepId)
+      ) {
         steerQueuedCoordinatorTurns(db, threadId, runningStepId);
         void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
       }

@@ -1,3 +1,4 @@
+import type { TodoSourceKind } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread, coordinatorInput, project, session, todo } from '../src/db/schema.js';
@@ -55,7 +56,6 @@ function setup() {
         name: 'Active Repo',
         repoKind: 'local',
         localPath: '/tmp/active',
-        createdAt: now,
       },
       {
         id: 'proj-to-archive',
@@ -63,9 +63,8 @@ function setup() {
         name: 'Archived Repo',
         repoKind: 'local',
         localPath: '/tmp/archived',
-        createdAt: now,
       },
-    ] as (typeof project.$inferInsert)[])
+    ])
     .run();
   s.db
     .insert(chiefThread)
@@ -95,7 +94,7 @@ function insertWatchedTodo(
     seqNum: number;
     archivedAt?: number | null;
     latestBuildId?: string | null;
-    sourceKind?: 'manual' | 'orchestration';
+    sourceKind?: TodoSourceKind | null;
     sourceRef?: string | null;
   },
 ) {

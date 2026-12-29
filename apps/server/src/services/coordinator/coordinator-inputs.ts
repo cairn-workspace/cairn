@@ -7,7 +7,6 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { StepRow } from '../machines/step-row.js';
 import type { StepQuota } from '../step-groups/quota.js';
 import type { StepSkillInjection } from '../step-groups/skill-injection.js';
-import { restrictedTurnKind } from './report-turn.js';
 
 export const STEER_WITHDRAW_HOLD = 'steer_withdraw';
 
@@ -266,8 +265,6 @@ export function steerQueuedCoordinatorTurns(
   chosen?: { messageId: string; how: 'steer' | 'interrupt' },
 ): number {
   return db.transaction(() => {
-    const running = turnInputOf(db, runningStepId);
-    if (running !== undefined && restrictedTurnKind(db, running.content) !== null) return 0;
     const waitsItsTurn = (owners: readonly string[]) =>
       db
         .select({ id: chiefMessage.id })
