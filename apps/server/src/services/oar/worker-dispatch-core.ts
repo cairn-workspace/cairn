@@ -15,6 +15,7 @@ import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { coalesceClientMessage } from '../conversations/client-message.js';
+import { schedulePreParkAntigravityQuotaProbe } from '../machines/machine-account-quota-ensure-fresh.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 
 import {
@@ -84,6 +85,23 @@ async function selectWorkerDispatchRoute(
   const first = candidates[0];
   if (first === undefined) throw new Error('worker routing produced no candidate');
   const attempt = async (route: WorkerRouteCandidate): Promise<DispatchTarget> => {
+    const guardPrePark = (target: DispatchTarget): DispatchTarget => {
+      if (
+        target.rateLimited !== undefined &&
+        input.explicitAccountId === undefined &&
+        accountVendorOfHarnessRuntime(route.runtime) === 'antigravity'
+      ) {
+        try {
+          schedulePreParkAntigravityQuotaProbe(deps, {
+            teamId: deps.teamId,
+            ...(route.model !== undefined ? { model: route.model } : {}),
+          });
+        } catch {
+          // Narrow probe is advisory only; dispatch must return its original rate-limited result.
+        }
+      }
+      return target;
+    };
     if (input.explicitAccountId === undefined) {
       const providerKey = providerKeyOf(route.runtime, route.model);
       const cooldownUntil = teamWideProviderQuotaCooldownUntil(
@@ -94,20 +112,22 @@ async function selectWorkerDispatchRoute(
         route.runtime,
       );
       if (cooldownUntil !== null) {
-        return {
+        return guardPrePark({
           runner: null,
           rateLimited: {
             vendor: accountVendorOfHarnessRuntime(route.runtime),
             limitedUntil: cooldownUntil,
           },
-        };
+        });
       }
     }
-    return resolveLocalProjectDispatchTarget(deps, {
-      ...input,
-      runtime: route.runtime,
-      model: route.model,
-    });
+    return guardPrePark(
+      await resolveLocalProjectDispatchTarget(deps, {
+        ...input,
+        runtime: route.runtime,
+        model: route.model,
+      }),
+    );
   };
   const movable = candidates.length > 1 && candidates.every((c) => c.source === 'top_models');
   if (!movable) return { route: first, target: await attempt(first) };

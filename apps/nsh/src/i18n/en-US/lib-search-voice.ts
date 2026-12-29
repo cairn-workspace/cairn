@@ -113,6 +113,8 @@ export const enUSLibSearchVoice: Record<keyof typeof zhCNLibSearchVoice, string>
   "trayStatus.needsSignIn": "Sign-in required",
   "trayStatus.error": "Error",
   "trayStatus.leftPct": "{pct}% left",
+  "trayStatus.weeklyLeft": "Wk {pct}%",
+  "trayStatus.syncing": "Syncing",
   "trayStatus.ok": "OK",
   "trayStatus.cpuCores": "{cores}\u00a0cores",
   "trayStatus.diskFree": "{gb}\u00a0GB free",

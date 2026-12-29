@@ -186,6 +186,7 @@ export function UpdatedNotice() {
                 <SheetFooter
                   testID="changelog-sheet"
                   confirm={t("updatedNotice.gotIt")}
+                  enterMode="ack"
                   onConfirm={dismissAll}
                   leading={
                     <GithubLinkButton

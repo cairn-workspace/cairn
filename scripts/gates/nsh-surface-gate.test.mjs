@@ -43,7 +43,7 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(
     tokens,
-    /const GLASS: ViewStyle = (?:isMac|hasGlass)\s*\? \{ glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS/,
+    /const GLASS: ViewStyle = (?:isMac|hasGlass)\s*\? \{ glassEffect: "regular", backdropFilter: BEHIND_GLASS/,
   );
   assert.match(shell, /<FloatingSurface[\s\S]*?preset="composer"/);
   assert.doesNotMatch(pane, /overPage/);
@@ -622,6 +622,42 @@ test('every nsh workflow packaging Linux AppImage installs appimagetool (#7719)'
   }
 });
 
+test('nsh workflows checking out an older decide SHA fetch install-appimagetool.mjs from github.sha (#7919)', () => {
+  const root = join(APP, '../..');
+  const workflowsDir = join(root, '.github/workflows');
+  const checked = [];
+  for (const name of readdirSync(workflowsDir)) {
+    if (!name.startsWith('nsh-') || !name.endsWith('.yml')) continue;
+    const content = readFileSync(join(workflowsDir, name), 'utf8');
+    if (
+      !/needs\.decide\.outputs\.sha/.test(content) ||
+      !/scripts\/release\/install-appimagetool\.mjs/.test(content)
+    ) {
+      continue;
+    }
+    checked.push(name);
+    assert.match(
+      content,
+      /ref:\s*\$\{\{\s*github\.sha\s*\}\}[\s\S]*?path:\s*\.ci-release-tools[\s\S]*?sparse-checkout:[\s\S]*?scripts\/release\/install-appimagetool\.mjs/,
+      `${name} must sparse-checkout scripts/release/install-appimagetool.mjs at github.sha into .ci-release-tools so an older decide SHA cannot fail with MODULE_NOT_FOUND`,
+    );
+    assert.equal(
+      /node\s+scripts\/release\/install-appimagetool\.mjs/.test(content),
+      false,
+      `${name} must not run scripts/release/install-appimagetool.mjs directly from the older decide SHA checkout`,
+    );
+    assert.match(
+      content,
+      /node\s+\.ci-release-tools\/scripts\/release\/install-appimagetool\.mjs/,
+      `${name} must execute .ci-release-tools/scripts/release/install-appimagetool.mjs`,
+    );
+  }
+  assert.ok(
+    checked.length > 0,
+    'expected at least one nsh workflow using decide SHA + appimagetool',
+  );
+});
+
 test('task row surfaces keep default arrow cursor instead of pointing hand', () => {
   const taskFiles = [
     'src/components/TaskGroup.tsx',
@@ -849,4 +885,14 @@ test('apps/nsh/src does not hijack standard editing keymaps with when:"always" w
     [],
     `Found standard editing keymap hijacks in apps/nsh/src:\n${violations.join('\n')}`,
   );
+});
+
+test('no glassEffect token in apps/nsh/src uses interactive wobble', () => {
+  const files = sources(join(APP, 'src'));
+  const offenders = files
+    .filter((path) =>
+      /glassEffect\s*:\s*["'][^"']*\binteractive\b/.test(readFileSync(path, 'utf8')),
+    )
+    .map((path) => relative(APP, path));
+  assert.deepEqual(offenders, []);
 });

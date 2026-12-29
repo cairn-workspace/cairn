@@ -48,6 +48,7 @@ export const SHORTCUTS = {
   zoomIn: { id: "zoomIn", binding: "mod+plus", keys: ["⌘", "+"], labelKey: "shortcuts.window.zoomIn", group: "window" },
   zoomOut: { id: "zoomOut", binding: "mod+minus", keys: ["⌘", "−"], labelKey: "shortcuts.window.zoomOut", group: "window" },
   zoomReset: { id: "zoomReset", binding: "mod+0", keys: ["⌘", "0"], labelKey: "shortcuts.window.zoomReset", group: "window" },
+  restartUpdate: { id: "restartUpdate", binding: "mod+r", keys: ["⌘", "R"], labelKey: "shortcuts.window.restartUpdate", group: "window" },
 } as const satisfies Record<string, { id: string; binding?: string; keys: readonly string[]; labelKey: I18nKey; group: ShortcutGroupId }>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

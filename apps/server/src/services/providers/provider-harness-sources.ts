@@ -1,4 +1,5 @@
 import {
+  accountVendorOfHarnessRuntime,
   acpProviderId,
   canonicalClaudeModels,
   claudeCodeThinkingDefault,
@@ -9,6 +10,7 @@ import {
   devinCatalogFamilies,
   devinInferredThinking,
   isFreeModel,
+  type MachineVendorAccounts,
   type ModelSourceModel,
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
@@ -16,6 +18,7 @@ import {
   normalizeModelDisplayName,
   OAR_MANAGED_HARNESSES,
   type OarRuntimeInventoryEntry,
+  type OarRuntimeModel,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_IDS,
   PROVIDER_XAI_PRESET,
@@ -286,6 +289,54 @@ function mapInventoryAuthState(
   return 'unknown';
 }
 
+/**
+ * Models reported by the account `sourceAccount` will select for a harness source, or an empty list
+ * when that account is not signed in / limited or has not reported models.
+ */
+export function pickAccountModels(slot: MachineVendorAccounts | undefined): OarRuntimeModel[] {
+  if (slot === undefined || slot.accounts.length === 0) return [];
+  const acct =
+    (slot.activeAccountId != null
+      ? slot.accounts.find((entry) => entry.id === slot.activeAccountId)
+      : undefined) ??
+    slot.accounts.find((entry) => entry.state === 'signed-in' || entry.state === 'limited') ??
+    slot.accounts[0];
+  if (
+    acct === undefined ||
+    (acct.state !== 'signed-in' && acct.state !== 'limited') ||
+    acct.models === undefined ||
+    acct.models.length === 0
+  ) {
+    return [];
+  }
+  return acct.models;
+}
+
+export function mapHarnessSourceModels(
+  reportedModels: readonly OarRuntimeModel[],
+  harnessId: string,
+  teamId: string,
+): ModelSourceModel[] {
+  return reportedModels.map((m) => {
+    const supportsFastMode =
+      m.supportsFastMode === true ||
+      modelSupportsFastMode(m.id, { runtime: harnessId, provider: harnessId });
+    const free = isFreeModel(m.id, m.name, m);
+    return {
+      id: m.id,
+      name: normalizeModelDisplayName(m.id, m.name, m),
+      liveness: getModelLiveness(teamId, harnessId, m.id),
+      ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
+      ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),
+      ...(m.thinkingDetails !== undefined ? { thinkingDetails: m.thinkingDetails } : {}),
+      ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
+      ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+      ...(free ? { free: true as const } : {}),
+      ...(m.serviceTierDetails !== undefined ? { serviceTierDetails: m.serviceTierDetails } : {}),
+    };
+  });
+}
+
 export function listCatalogOarHarnessSources(
   db: Db,
   teamId: string,
@@ -306,29 +357,20 @@ export function listCatalogOarHarnessSources(
       if (alreadyEmitted.has(dedupKey)) continue;
       const entry = byId.get(harness.id);
       if (entry === undefined) continue;
-      if (entry.installState !== 'available' && (entry.models?.length ?? 0) === 0) continue;
-      const reportedModels =
-        harness.id === 'claude' ? canonicalClaudeModels(entry.models ?? []) : (entry.models ?? []);
-      const models: ModelSourceModel[] = reportedModels.map((m) => {
-        const supportsFastMode =
-          m.supportsFastMode === true ||
-          modelSupportsFastMode(m.id, { runtime: harness.id, provider: harness.id });
-        const free = isFreeModel(m.id, m.name, m);
-        return {
-          id: m.id,
-          name: normalizeModelDisplayName(m.id, m.name, m),
-          liveness: getModelLiveness(teamId, harness.id, m.id),
-          ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
-          ...(m.thinkingDefault !== undefined ? { thinkingDefault: m.thinkingDefault } : {}),
-          ...(m.thinkingDetails !== undefined ? { thinkingDetails: m.thinkingDetails } : {}),
-          ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
-          ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
-          ...(free ? { free: true as const } : {}),
-          ...(m.serviceTierDetails !== undefined
-            ? { serviceTierDetails: m.serviceTierDetails }
-            : {}),
-        };
-      });
+      const entryModels = entry.models ?? [];
+      const vendor = accountVendorOfHarnessRuntime(harness.id);
+      const accountModels =
+        harness.id !== 'claude' && entryModels.length === 0 && vendor !== null
+          ? pickAccountModels(row.capabilities?.accounts?.[vendor])
+          : [];
+      const reportedModels: readonly OarRuntimeModel[] =
+        harness.id === 'claude'
+          ? canonicalClaudeModels(entryModels)
+          : entryModels.length > 0
+            ? entryModels
+            : accountModels;
+      if (entry.installState !== 'available' && reportedModels.length === 0) continue;
+      const models = mapHarnessSourceModels(reportedModels, harness.id, teamId);
       out.push({
         runtime: sourceRuntime,
         provider: harness.id,

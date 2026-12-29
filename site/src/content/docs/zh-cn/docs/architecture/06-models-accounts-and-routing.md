@@ -79,6 +79,9 @@ flowchart LR
   - 使用原生 `Collapsible`（`reveal`）叠加遵循 `reduceMotion()` 的透明度动画，并将顶部间距放进折叠内容内部，收起时保持零额外纵向空隙。
   - 账号标题/复制按钮与额度/消耗元数据拆成两行并在窄窗下自动换行；耗尽账号改为独立圆角小卡，避免多行换行时出现多余左边框；可点击任务行显示 `chevron-right` 并与不可点击的 Coordinator 行保持百分比列严格对齐。
 
+
+  - **Antigravity 500K 换号交接三档压缩与原生续跑契约**（`handoff-compaction-policy.ts`，TLA 模型 `docs/tla/runtime/AccountSwitchHandoffCompaction.tla`）：以流里最后一条带 `context.tokens` 的 `usage` 记录估算当前上下文占用（不用历史峰值，缺窗口时回退 500K），自动 429 换号（`automatic-account-switch.ts`）与手动 `handoffOarSession` 共用唯一组装器（`assembleHandoffBrief` 与 `composeHandoffPromptWithOrigin`）；对无投递证明的 durable follow-up，自动换号传 `followupMode: 'verbatim'` 原样重放 `epochRestart.prompt`（保留原 `clientMessageId` 的 durable input 身份），手动 handoff 传 `'append_brief'` 拼接 `[Queued follow-up]`。明确测到低于窗口一半（500K 下 `<250K`）走 `direct`：直接用确定性 Brief 续跑，零额外模型摘要调用；上下文 token 未知（尚无 `context.tokens` 记录）绝不默认当成小会话，在配置了摘要模型时走 `summary`；一半到 shadow 阈值之间（500K 下 `250K–340K`，复用 `SHADOW_COMPACTION_CONTEXT_RATIO`）走 `resume_then_idle_compact`：先用确定性 Brief 在健康新号上开跑，后续压缩交给健康新会话自身的 `compactionWindow`/shadow 机制，不在耗尽旧号预压，也不承诺 Antigravity 不支持的手动压缩；达到阈值（`>=340K`）走 `summary`：在服务端摘要模型通道（`ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer`）生成摘要，失败/空返回回退确定性 Brief，保留 20,000 字符上限与 `Original task request:` 目标段；窗口更大时按比例缩放。非 Antigravity runtime 保留原摘要策略。只有纯系统 Brief（没有拼接用户排队的 follow-up）才标记 `promptOrigin: SYSTEM_INPUT.quotaSwitched`，且只有 `(runtime, accountId)` 匹配的原生 `direct-resumed` 才由 adapter 替换成极短续跑指令，跨账号冷开一律保留完整 Brief。手动 handoff 仅在当前号仍为 `signed-in`、未暂停且不在 `limitedUntil` 内时沿用当前号，否则通过 `workerAccountOnRunner` 选健康兄弟号。摘要只跑在服务端摘要通道，绝不在已耗尽旧 Worker 账号上跑 turn。
+
 ## 单一真源契约
 
 | 关注点 | 权威模块 | 不变量 |
@@ -91,11 +94,24 @@ flowchart LR
 | 路由规则与回退 | `apps/server/src/services/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
 | 用量统计 | `apps/server/src/services/providers/token-usage-cost.ts`、`usage-daily.ts`、`outside-usage.ts` | 记录 Token 消耗与账号归属，支撑每日用量视图与外部 CLI 统计 |
 
-## 多账号优先级规则
+## 多账号优先级与额度刷新规则
 
 1. 执行机实时上报的账号能力（经 `mergeReportedCapabilities` 保留）优先于兜底的按机状态表 `provider_credential_state`。
-2. 实时在线心跳与探活自动清除过期的受限状态，无需人工改库。
-3. Coordinator 的 `dispatch_task` 与 `oarWorkerDispatchOf` 共用 `quotaWaitDispatchPorts`，确保两条入口的调度与等待语义完全一致。
+2. 实时在线心跳与探活自动清除过期的受限状态及 `(vendor, normalizedIdentity, quotaGroup)` 全局冷却，无需人工改库。
+3. **刷新模式边界**：Claude 与 Codex 使用流式被动观测 + TTL/退避刷新；Antigravity 保持 `vendorQuotaRefreshMode('antigravity') === 'manual'`（`PassiveQuotaRefresh.tla`），**绝不设 `setInterval` 轮询、绝不靠 TTL 后台自动拉起 `agy`**。窄 `/usage` 读取只走明确事件触发并由 `EventQuotaRefresher` 把关（`AntigravityEventQuotaRefresh.tla`）。
+4. **Antigravity 事件驱动额度刷新（`EventQuotaRefresher`）**：
+   - **为何不在派单前/正常任务结束时/中途定时探**：这些做法会把自动任务吞吐量变成对 Google 额度接口的高频机械请求。Antigravity 只在以下受控事件读取 `/usage`：
+     - **T1 打开面板**：打开 Settings 模型页、侧栏执行机弹窗点进具体设备（`place-popover-accounts`，通过 `machineIds` 定向该机）、打开 macOS 菜单栏托盘弹窗。客户端 30 秒内合并面板打开类请求至多一次 `POST /api/teams/:id/accounts/quota/ensure-fresh`；顶部 Refresh All 与设备页刷新按钮额外携带 `manual_refresh`。接口请求体为 `{ trigger?, machineIds?, accountIds? }`（`machineIds` 至多 32 个、`accountIds` 至多 64 个）；显式传空 `machineIds` 或空 `accountIds` 返回 `dispatched: 0` 且不广播任何帧，省略 `accountIds` 交给 runner 冷却闸自行筛选，显式传 `accountIds` 则去重后原样写入 wire 帧。
+     - **T2 切回前台**：额度面板可见且主窗口重新获得焦点时，仅当距上次 ensure 请求已满 10 分钟才发送 `workbench_visible`。
+     - **T3 额度耗尽**：turn 错误帧命中额度失败（`isAntigravityTurnQuotaFailure`）、流式观测到 `rateLimited` 或对应模型桶 `usedPercent >= 100` 时，延迟 30 秒稳定期后只补刷这一个账号（单账号最小间隔 60 秒），同机健康兄弟账号不被唤醒。
+     - **首次派单挂起前窄探（Pre-park）**：新任务首次选路返回 `rate_limited`（尚未开跑）时，服务端异步挑选作用域内 `resetsAt` 最早或已过期的 1 个首选候选账号，发一条只含该 `accountIds` 的窄 ensure 帧（同 `(teamId, model)` 60 秒内至多一次）。有健康账号可正常派单时不触发；周期恢复扫描直调 `tryWorkerDispatchRunner`，不经过此入口。最早重置时间相同时优先 `activeAccountId`，wire 帧同时收窄 `machineIds` 与该单个 `accountIds`；由于 runner 端只有 `exhausted`（T3）走独立 60s 分支，非 `exhausted` 的 ensure 触发仍受 runner 自身 10 分钟冷却、探测 429 退避与并发上限约束。
+     - **服务端窄上下文边界**：服务端扇出与 pre-park 辅助函数位于 `machine-account-quota-ensure-fresh.ts`，参数只接收本地声明的 `QuotaEnsureContext`（`db: Db` 加最小的 `machineHub.isConnected` / `sendToMachine` 方法，帧类型用 `MachineStreamEvent`），**禁止 import `context.ts`，连 `import type` 也不行**——因为 `worker-dispatch-core.ts` 在运行时引用了 pre-park 探测函数，而 `context.ts` 又会经各服务间接依赖回 `worker-dispatch-core.ts`（dependency-cruiser 会把纯类型边计入环检测，之前一个 `AppContext` 类型引用就闭合出 204 条环报告）。由 `apps/server/test/quota-ensure-context-boundary.test.ts` 与 `import-cycle-gate` 共同守护。
+   - **按账号闸门与有界并发**：只查 `signed-in`/`limited` 账号；正在跑或已排队的去重；非耗尽触发受单账号 10 分钟 `lastAttemptAt` 冷却（发起前打时间戳，失败/超时不重试风暴；连续非限流失败 2 次放宽到 30 分钟），唯一例外是满额窗口 `resetsAt` 已过 30 秒稳定期（`hasSettledExhaustedWindowReset`）。队列上限 16、**单机并发上限 2 个 `agy` 进程**（每个用账号独立 `OAR_HOME` 环境）。
+   - **两种 429 分开处理**：`/usage` 探测自身 429 只走 `rateLimitTracker` 阶梯退避（5/15/30/60 分钟 + `Retry-After` + 抖动）并保留旧进度条，绝不把账号判成 `limited`；turn 内撞 429 才计入额度受限并触发 T3。
+5. **流内被动观测（`observeUsage`）**：流帧携带结构化配额字段或官方额度耗尽提示文本时（`extractObservedAccountQuota` -> `extractAntigravityObservedQuota`），零额外进程直接更新缓存窗口。普通助手输出不携带剩余百分比，因此被动观测负责耗尽/精确 `resetsAt` 恢复而非每轮百分比。手动添加账号成功后的现有短暂 `quotaPending` 轮询保留，登录完自动出首次进度条。
+6. **惰性重置与缓存秒开展示**：`resetsAt <= now` 的窗口在服务端派单（`activeQuotaUsedPercentOrNull`、`limitedStateElapsed`）和前端 `quotaLines` 中均视为已重置（无 `resetsAt` 或 epoch 哨兵窗口保留）。当账号全部缓存窗口都已过期：Settings 与侧栏渲染固定槽位的 loading 骨架占位与标题行内联状态胶囊（槽位高度契约见 `09-clients-realtime-and-local-first.md`），侧栏与菜单栏绝不画过期红条或因过期缓存显示已达上限；菜单栏显示 `同步中` 或未过期周桶（`durationMs === 604_800_000`）最小周剩余（`周 N`），账号卡片下方不再渲染手动单账号刷新小图标行。
+7. **共享派发入口**：Coordinator 的 `dispatch_task` 与 `oarWorkerDispatchOf` 共用 `quotaWaitDispatchPorts`，确保两条入口的调度与等待语义完全一致。
+8. **零子进程发现与发布安全**：执行机能力上报对未变化的二进制使用 `ProviderCatalogCache` 预热，非核心与未登录运行时目录保持 `on_demand`（`catalogPolicy: 'core_when_logged_in'`），统一从 `runtimes` 清单派生 `antigravity`/`codexLogin`/`devin`，只对真正不完整的活动运行时调用 `probeOneRuntime`，绝不调用全局 `startProbe(true)` 或在后台探测失败时覆盖健康缓存（`05-oar-runtime-and-harnesses.md`）。对于 `runtimes[].models` 缺失或为空的非 Claude 运行时（目录延迟到 `on_demand` 探测），`modelSources` 从 `sourceAccount` 选中的同一账号条目读取 `accounts[vendor].accounts[].models`（需为 `signed-in` 或 `limited`）补齐 `source.models`；`runtimes[].models` 非空时以其为准，Claude 规范目录保持不变，`accounts[vendor]` 兜底来源同样使用账号模型。
 
 ## 竞品对比与 Cairn 最佳实践
 

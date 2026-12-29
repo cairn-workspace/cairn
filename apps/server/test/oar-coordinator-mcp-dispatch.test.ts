@@ -5,8 +5,8 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
-  supersedePriorFailedTodos,
 } from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
+import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
 import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 

@@ -29,12 +29,3 @@ export const updateGlobalInstructionsBodySchema = z.object({
   content: z.string().max(MAX_GLOBAL_INSTRUCTIONS_BYTES),
 });
 export type UpdateGlobalInstructionsBody = z.infer<typeof updateGlobalInstructionsBodySchema>;
-
-export const resolveGlobalInstructionsConflictBodySchema = z.object({
-  resolution: z.enum(['keep_canonical', 'use_machine', 'custom']),
-  conflictId: z.string().min(1).max(128),
-  customContent: z.string().max(MAX_GLOBAL_INSTRUCTIONS_BYTES).optional(),
-});
-export type ResolveGlobalInstructionsConflictBody = z.infer<
-  typeof resolveGlobalInstructionsConflictBodySchema
->;

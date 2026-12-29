@@ -11,7 +11,6 @@ import { openDbWithHandle } from '../../apps/server/src/db/client.js';
 import { build, project, todo } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
 import { type FetchLike, githubUserRepos } from '../../apps/server/src/lib/github.js';
-import { githubPrFeedback } from '../../apps/server/src/lib/github-feedback.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
 import { upsertGithubConnection } from '../../apps/server/src/services/integrations/github-connection.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
@@ -185,7 +184,27 @@ export async function runGithubEmulatorCase() {
         prNumber: number,
       })
       .run();
-    const feedback = await githubPrFeedback(wire, 'emulate-local-token', 'octo', 'demo', number);
+    const reviewsResponse = await wire(`${base}/repos/octo/demo/pulls/${number}/reviews`, {
+      headers: { authorization: 'Bearer emulate-local-token' },
+    });
+    assert.equal(reviewsResponse.ok, true);
+    const reviews = (await reviewsResponse.json()) as Array<{ state?: unknown; body?: unknown }>;
+    const reviewCommentsResponse = await wire(`${base}/repos/octo/demo/pulls/${number}/comments`, {
+      headers: { authorization: 'Bearer emulate-local-token' },
+    });
+    assert.equal(reviewCommentsResponse.ok, true);
+    const reviewComments = (await reviewCommentsResponse.json()) as Array<{ body?: unknown }>;
+    const feedback = {
+      comments: [
+        ...reviews
+          .filter((row) => row.state === 'CHANGES_REQUESTED')
+          .map((row) => ({ kind: 'review' as const, body: String(row.body ?? '') })),
+        ...reviewComments.map((row) => ({
+          kind: 'review-comment' as const,
+          body: String(row.body ?? ''),
+        })),
+      ],
+    };
     assert(
       feedback.comments.some((row) => row.kind === 'review' && row.body === 'Please add coverage.'),
     );

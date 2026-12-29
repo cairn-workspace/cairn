@@ -137,6 +137,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
   'apps/server/src/services/integrations/mcp-http-transport.ts:detectedProtocolByUrl':
     'Bounded (max 256) process-wide cache of detected Streamable HTTP vs legacy SSE protocol per normalized external MCP URL',
+  'apps/server/src/services/machines/machine-account-quota-ensure-fresh.ts:preParkProbeLastAtByKey':
+    'coalesces concurrent pre-park Antigravity quota probes per (teamId, model) for 60s across the server process; prunes entries older than 10 min once over 512 keys',
 };
 
 function sources(dir: string): string[] {

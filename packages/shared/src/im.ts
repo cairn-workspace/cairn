@@ -154,8 +154,3 @@ export const imDiagnosticEventSchema = z.object({
   at: z.number().int(),
 });
 export type ImDiagnosticEvent = z.infer<typeof imDiagnosticEventSchema>;
-
-export const imDiagnosticsResponseSchema = z.object({
-  events: z.array(imDiagnosticEventSchema),
-});
-export type ImDiagnosticsResponse = z.infer<typeof imDiagnosticsResponseSchema>;

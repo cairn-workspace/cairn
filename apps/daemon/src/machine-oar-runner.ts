@@ -9,6 +9,7 @@ import {
 import {
   type BoundGitCredentials,
   gitReceiptStreamPayload,
+  isQuotaOrRateLimitError,
   type OarWorkerShipSpec,
   taskBranchForSession,
   workspaceCheckoutStreamPayload,
@@ -73,6 +74,7 @@ import {
   type OarWorkerMachineStreamOptions,
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
+import { startLocalSessionAutoIndex } from './sessions/local-session-auto-index.js';
 import { TaskApps } from './task-apps.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
@@ -304,10 +306,24 @@ export async function connectOarMachineRunner(
       onRawEvent: (record) => {
         ctx.onRawEvent?.(record);
         if (observedVendor === null || event.runtime === undefined) return;
-        const observed = extractObservedAccountQuota(event.runtime, record);
-        if (observed === null) return;
         const targetAccountId = event.accountId ?? accounts.activeAccountId(observedVendor);
-        accounts.observeUsage(observedVendor, targetAccountId, observed);
+        const observed = extractObservedAccountQuota(event.runtime, record);
+        if (observed !== null) {
+          accounts.observeUsage(observedVendor, targetAccountId, observed);
+          return;
+        }
+        if (observedVendor !== 'antigravity' || record.kind !== 'frame') return;
+        const body =
+          record.body !== null && typeof record.body === 'object'
+            ? (record.body as unknown as Record<string, unknown>)
+            : undefined;
+        if (body === undefined) return;
+        const bodyType = typeof body.type === 'string' ? body.type : '';
+        if (bodyType !== 'error' && !bodyType.endsWith('/error') && bodyType !== 'turn_ended')
+          return;
+        if (isAntigravityTurnQuotaFailure(body)) {
+          accounts.notifyAntigravityTurnQuotaLimit(targetAccountId);
+        }
       },
       reportStatus: (body) =>
         ctx.reportStatus({
@@ -617,6 +633,11 @@ export async function connectOarMachineRunner(
       log: (line) => options.logger.machine(line),
     });
   }
+  startLocalSessionAutoIndex({
+    cairnHome: options.paths.home,
+    signal: provisionSignal,
+    log: (line) => options.logger.machine(line),
+  });
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
     signal: options.signal,
@@ -670,4 +691,47 @@ export async function connectOarMachineRunner(
       runnerDisposeStarted = true;
     },
   });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hasExplicitQuotaSignal(value: Record<string, unknown>): boolean {
+  if (isQuotaOrRateLimitError(value)) return true;
+  for (const key of ['code', 'status']) {
+    const v = value[key];
+    if (v === 429 || v === '429' || v === 'RESOURCE_EXHAUSTED' || v === 'resource_exhausted')
+      return true;
+  }
+  for (const key of ['message', 'statusText', 'error', 'reason']) {
+    const v = value[key];
+    if (
+      typeof v === 'string' &&
+      (/\b429\b/u.test(v) || /resource_exhausted|too many requests/iu.test(v))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Pure numeric 429 / RESOURCE_EXHAUSTED turn errors that carry neither a
+ * structured quota bucket nor the standalone notice text (so
+ * extractObservedAccountQuota returned null). Deliberately ignores generic
+ * "limit" text such as context-length errors. Never mutates account state here;
+ * it only schedules a throttled read-only /usage refresh.
+ */
+function isAntigravityTurnQuotaFailure(body: Record<string, unknown>): boolean {
+  if (hasExplicitQuotaSignal(body)) return true;
+  const native = isRecord(body.native) ? body.native : undefined;
+  if (native !== undefined && hasExplicitQuotaSignal(native)) return true;
+  const err =
+    native !== undefined && isRecord(native.error)
+      ? native.error
+      : isRecord(body.error)
+        ? body.error
+        : undefined;
+  return err !== undefined && hasExplicitQuotaSignal(err);
 }

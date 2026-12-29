@@ -323,6 +323,7 @@ export const zhCNSettings = {
   "shortcuts.window.zoomIn": "放大界面",
   "shortcuts.window.zoomOut": "缩小界面",
   "shortcuts.window.zoomReset": "恢复实际大小",
+  "shortcuts.window.restartUpdate": "重启并更新",
   "shortcuts.title": "键盘快捷键",
   "shortcuts.hintPrefix": "按 ",
   "shortcuts.hintSuffix": " 随时打开",

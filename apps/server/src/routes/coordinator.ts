@@ -1,7 +1,6 @@
 import {
   type AskUserAnswer,
   buildSteerBodySchema,
-  type ChiefMemoryUsageResponse,
   type ChiefSendMessageBody,
   chiefChannelOpenBodySchema,
   chiefHandoffBodySchema,
@@ -52,7 +51,6 @@ import {
   validateAnswers,
 } from '../services/coordinator/coordinator-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from '../services/coordinator/coordinator-rows.js';
-import { latestChiefMemoryUsage } from '../services/coordinator/coordinator-steps.js';
 import {
   steerChiefMessage,
   stopChiefTurn,
@@ -74,7 +72,6 @@ import {
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
 import { isChiefConversation } from '../services/machines/machines.js';
-import { listMemoryCorrections } from '../services/memory/memory-corrections.js';
 import {
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
   QUESTION_CANCEL_FOLLOWUP_PREFIX,
@@ -90,7 +87,7 @@ import {
   grantWorkerAttachments,
   reopenTodoForFollowup,
 } from '../services/oar/oar-worker-dispatch.js';
-import { chiefModelChoices, pickChiefTurnModel } from '../services/providers/model-pick.js';
+import { pickChiefTurnModel } from '../services/providers/model-pick.js';
 import { sendBuildSteer } from '../services/tasks/builds.js';
 import {
   cancelQueuedMessage,
@@ -235,10 +232,6 @@ export function createChiefRoutes(ctx: AppContext) {
       prewarmCoordinator(row.id);
       return c.json(chiefThreadView(svc, teamId, row));
     })
-    .get('/api/teams/:id/chief/threads/:tid/model-choices', conditionalGet(), (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json({ models: chiefModelChoices(svc, teamId, c.req.param('tid')) });
-    })
     .post('/api/teams/:id/chief/threads/:tid/model', zodJson(pickModelBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
@@ -248,16 +241,6 @@ export function createChiefRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       return c.json(setThreadModel(svc, teamId, c.req.param('tid'), body.model));
-    })
-    .get('/api/teams/:id/chief/threads/:tid/context-breakdown', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const tid = c.req.param('tid');
-      const row = getChiefThread(svc, tid);
-      if (row === undefined || row.teamId !== teamId) throw notFound(`chief thread ${tid}`);
-      const breakdown = ctx.oarCoordinatorSupervisor
-        ? await ctx.oarCoordinatorSupervisor.contextBreakdown(tid)
-        : null;
-      return c.json({ breakdown });
     })
     .post(
       '/api/teams/:id/chief/threads/:tid/side-question',
@@ -280,17 +263,6 @@ export function createChiefRoutes(ctx: AppContext) {
         return c.json(result);
       },
     )
-    .get('/api/teams/:id/chief/memory-usage', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body: ChiefMemoryUsageResponse = {
-        usage: latestChiefMemoryUsage(ctx.db, teamId),
-      };
-      return c.json(body);
-    })
-    .get('/api/teams/:id/chief/memory-corrections', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(listMemoryCorrections(ctx.db, teamId));
-    })
     .post('/api/teams/:id/chief/threads', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = chiefSendBody(await jsonBody(c), null);

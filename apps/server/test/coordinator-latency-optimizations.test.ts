@@ -28,8 +28,8 @@ import {
   enqueueChiefStep,
   sendChiefMessage,
   sendChiefMessageFromComposer,
-  wakeProvenance,
 } from '../src/services/coordinator/service.js';
+import { wakeProvenance } from '../src/services/coordinator/steps.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {

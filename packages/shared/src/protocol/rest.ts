@@ -56,6 +56,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'owner-only ask every connected runner to look for CLI logins again (returns 202 { asked })',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/accounts/quota/ensure-fresh',
+    note: 'owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/account-syncs',
     note: 'owner-only syncs of a signed-in account to other runners, with per-runner state',
@@ -298,11 +303,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   },
   {
     method: 'GET',
-    path: '/api/teams/{id}/chief/memory-usage',
-    note: '{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists',
-  },
-  {
-    method: 'GET',
     path: '/api/teams/{id}/runs',
     query: ['thread', 'limit', 'before', 'problems'],
     note: 'RunListPage: Coordinator turns of one thread (thread=) or of every team thread merged with task builds, newest first, 20 a page, with a cursor; problems=1 keeps failed, stopped and quota runs',
@@ -312,11 +312,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     path: '/api/teams/{id}/runs/{runId}',
     query: ['download'],
     note: 'RunTrace of one Coordinator turn or task build, redacted; the page caps long values, download=1 returns the whole run as a JSON file',
-  },
-  {
-    method: 'GET',
-    path: '/api/teams/{id}/chief/memory-corrections',
-    note: '{corrections}: recorded user corrections, newest first, at most 200, each with the user words, the saved rule the agent pointed at, whether the turn memory index held it, and the turn',
   },
   {
     method: 'POST',

@@ -1219,6 +1219,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountsRefresh: () => {
         handled.push('machine.accounts.refresh');
       },
+      onAccountEnsureQuotaFresh: () => {
+        handled.push('machine.account.ensure_quota_fresh');
+      },
       onAccountSync: (event) => {
         handled.push(event.type);
       },
@@ -1460,6 +1463,12 @@ describe('foreground OAR machine presence heartbeat', () => {
         text: 'hello',
       },
       'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
+      'machine.account.ensure_quota_fresh': {
+        type: 'machine.account.ensure_quota_fresh',
+        vendor: 'antigravity',
+        trigger: 'panel_open',
+        accountIds: ['acc-1'],
+      },
       'machine.worktrees.remove': {
         type: 'machine.worktrees.remove',
         requestId: 'req_wt_remove_012345',

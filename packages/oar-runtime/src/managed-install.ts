@@ -8,6 +8,7 @@ import type {
   InstallOptions,
   InstallPlan,
   InstallResult,
+  ModelEntry,
   Runtime,
   UpgradeOptions,
   UpgradeResult,
@@ -358,6 +359,41 @@ function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {
   return { installState: 'unsupported', ...(reason !== undefined ? { reason } : {}) };
 }
 
+/**
+ * Map raw `listModels` entries into the shared model record shape used by both
+ * `runtimes[].models` and per-account `accounts[vendor].accounts[].models`.
+ */
+export function mapRuntimeModels(
+  runtime: string,
+  rawModels: readonly ModelEntry[],
+): OarRuntimeModel[] {
+  const mapped: OarRuntimeModel[] = [];
+  for (const m of rawModels) {
+    if (mapped.length >= MAX_MODELS) break;
+    const id = m.id?.trim().slice(0, 256);
+    if (!id) continue;
+    const freeMeta = m as ModelFreeMetadata;
+    const free = isFreeModel(id, m.displayName, freeMeta);
+    const name = normalizeModelDisplayName(id, m.displayName, freeMeta).slice(0, 256) || id;
+    const thinkingDetails = mapThinkingDetails(m.effortDetails);
+    const serviceTierDetails = mapServiceTierDetails(m.serviceTierDetails, m.serviceTiers);
+    const supportsFastMode = modelSupportsFastMode(id, {
+      runtime,
+      serviceTiers: m.serviceTiers,
+    });
+    mapped.push({
+      id,
+      name,
+      ...reportedThinking(m),
+      ...(thinkingDetails !== undefined ? { thinkingDetails } : {}),
+      ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+      ...(free ? { free: true as const } : {}),
+      ...(serviceTierDetails !== undefined ? { serviceTierDetails } : {}),
+    });
+  }
+  return mapped;
+}
+
 export async function probeManagedRuntime(
   runtime: ManagedInstallRuntime,
   opts?: ProbeManagedRuntimeOptions,
@@ -537,31 +573,7 @@ export async function probeManagedRuntime(
         ? rawResult.models
         : undefined;
     if (rawModels !== undefined) {
-      const mapped: OarRuntimeModel[] = [];
-      for (const m of rawModels) {
-        if (mapped.length >= MAX_MODELS) break;
-        const id = m.id?.trim().slice(0, 256);
-        if (!id) continue;
-        const freeMeta = m as ModelFreeMetadata;
-        const free = isFreeModel(id, m.displayName, freeMeta);
-        const name = normalizeModelDisplayName(id, m.displayName, freeMeta).slice(0, 256) || id;
-        const thinkingDetails = mapThinkingDetails(m.effortDetails);
-        const serviceTierDetails = mapServiceTierDetails(m.serviceTierDetails, m.serviceTiers);
-        const supportsFastMode = modelSupportsFastMode(id, {
-          runtime,
-          serviceTiers: m.serviceTiers,
-        });
-        mapped.push({
-          id,
-          name,
-          ...reportedThinking(m),
-          ...(thinkingDetails !== undefined ? { thinkingDetails } : {}),
-          ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
-          ...(free ? { free: true as const } : {}),
-          ...(serviceTierDetails !== undefined ? { serviceTierDetails } : {}),
-        });
-      }
-      models = mapped;
+      models = mapRuntimeModels(runtime, rawModels);
     }
   }
 

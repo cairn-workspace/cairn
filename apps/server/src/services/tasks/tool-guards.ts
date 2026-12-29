@@ -1,23 +1,8 @@
 import { isChiefConversationId } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, chiefThread, project, todo } from '../../db/schema.js';
+import { build, chiefThread, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { listedProjects, projectNotFound } from '../projects/project-scope.js';
-
-export function teamProjectRow(db: Db, projectId: string, teamId: string) {
-  return db
-    .select()
-    .from(project)
-    .where(and(eq(project.id, projectId), listedProjects(teamId)))
-    .get();
-}
-
-export function requireProjectRow(db: Db, projectId: string, teamId: string) {
-  const row = teamProjectRow(db, projectId, teamId);
-  if (!row) throw projectNotFound(db, teamId, projectId);
-  return row;
-}
 
 export function requireTeamTodo(db: Db, todoId: string, teamId: string) {
   const row = db

@@ -161,6 +161,7 @@ export function TaskLimitNotice(props: {
               placement="bottom"
               popoverTestID="task-limit-model-picker"
               triggerTestID="task-account-limit-model"
+              showQuota
               offset={8}
               renderTrigger={({ measure, toggle }) => (
                 <Button

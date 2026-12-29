@@ -3,31 +3,73 @@ import {
   askUserQuestionContentSchema,
   MEMORY_CORRECTION_WORDS_MAX_CHARS,
   MEMORY_INDEX_TITLE,
-  type MemoryCorrectionsResponse,
   memoryToolParamsSchemas,
   type StepKind,
   type StepPromptOrigin,
 } from '@cairn/shared';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
+import type { Db } from '../src/db/client.js';
 import {
-  type agentMemory,
+  agentMemory,
   chiefMessage,
   coordinatorInput,
   memoryCorrection,
   message,
-} from '../../db/schema.js';
-import { HttpError, parseWith } from '../../lib/errors.js';
-import { newRecordId, nowMs } from '../../lib/ids.js';
-import { askQuestionContentOf } from '../coordinator/coordinator-question-store.js';
-import { ownerSaidText } from '../coordinator/owner-messages.js';
-import { memoryIndexText } from './memory.js';
+} from '../src/db/schema.js';
+import { HttpError, parseWith } from '../src/lib/errors.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { ownerSaidText } from '../src/services/coordinator/owner-messages.js';
+import { memoryIndexText } from '../src/services/memory/memory.js';
 import {
-  currentMemoryDocument,
   executeMemoryDocumentTool,
   type MemoryDocumentOwner,
-  memoryDocumentRows,
-} from './memory-documents.js';
+} from '../src/services/memory/memory-documents.js';
+
+function memoryDocumentRows(db: Db | Tx, owner: MemoryDocumentOwner, scope: string) {
+  const projectId = scope === 'team' ? null : scope;
+  return db
+    .select()
+    .from(agentMemory)
+    .where(
+      and(
+        eq(agentMemory.teamId, owner.teamId),
+        eq(agentMemory.independent, owner.teamScoped === false),
+        isNull(agentMemory.adoptedFrom),
+        owner.teamScoped === false ? eq(agentMemory.agentId, owner.agentId) : undefined,
+        projectId === null ? isNull(agentMemory.projectId) : eq(agentMemory.projectId, projectId),
+      ),
+    )
+    .all();
+}
+
+function currentMemoryDocument(
+  db: Db | Tx,
+  owner: MemoryDocumentOwner,
+  scope: string,
+  file: string,
+) {
+  const projectId = scope === 'team' ? null : scope;
+  const rows = db
+    .select()
+    .from(agentMemory)
+    .where(
+      and(
+        eq(agentMemory.teamId, owner.teamId),
+        eq(agentMemory.independent, owner.teamScoped === false),
+        isNull(agentMemory.adoptedFrom),
+        owner.teamScoped === false ? eq(agentMemory.agentId, owner.agentId) : undefined,
+        projectId === null ? isNull(agentMemory.projectId) : eq(agentMemory.projectId, projectId),
+      ),
+    )
+    .orderBy(desc(agentMemory.updatedAt), sql`${agentMemory}.rowid desc`)
+    .all()
+    .filter((r) => r.title === file && (r.layer === 'core' || r.layer === 'searchable'));
+  const leaves = rows.filter((r) => r.supersededBy === null);
+  const row = leaves.find((r) => r.invalidAt === null) ?? leaves[0];
+  if (!row) throw new HttpError(404, `memory file ${file}`);
+  return row;
+}
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Row = typeof agentMemory.$inferSelect;
@@ -45,7 +87,6 @@ type StepRow = {
   sessionId: string | null;
 };
 
-const LISTED_MAX = 200;
 const NOT_RECORDED = 'correction not recorded. The memory write itself was applied.';
 export function hasCheckPointerText(text: string): boolean {
   const lastClose = text.lastIndexOf(')');
@@ -138,7 +179,6 @@ function saidInCoordinatorTurn(tx: Tx, turn: StepRow): Said[] {
 }
 
 function lastDoneWorkerStepAt(tx: Tx, turn: StepRow): number | undefined {
-  // OAR worker sessions are conversational; they do not have separate done step legs.
   void tx;
   void turn;
   return undefined;
@@ -169,7 +209,6 @@ function saidInTask(tx: Tx, turn: StepRow, answered: number | undefined): Said[]
 }
 
 function threadStarter(tx: Tx, turn: StepRow): StepRow | undefined {
-  // The first owner input is already represented as a conversation message.
   void tx;
   void turn;
   return undefined;
@@ -372,7 +411,6 @@ function savedBy(time: number, entry: Entry, versions: readonly Row[]): boolean 
 }
 
 function inAttachedIndex(tx: Tx, teamId: string, turn: StepRow, entry: Entry): boolean | null {
-  // Legacy memory-trace tracking is retired, so attachment is unknown.
   void tx;
   void teamId;
   void turn;
@@ -534,16 +572,4 @@ export function executeMemoryToolForStep(
       ...(next === undefined ? {} : { next }),
     };
   });
-}
-
-export function listMemoryCorrections(db: Db, teamId: string): MemoryCorrectionsResponse {
-  const corrections = db
-    .select()
-    .from(memoryCorrection)
-    .where(eq(memoryCorrection.teamId, teamId))
-    .orderBy(desc(memoryCorrection.createdAt), sql`rowid desc`)
-    .limit(LISTED_MAX)
-    .all()
-    .map(({ teamId: _team, ...record }) => record);
-  return { corrections };
 }

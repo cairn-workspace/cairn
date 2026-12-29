@@ -35,7 +35,6 @@ import {
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
-  supersedePriorFailedTodos,
 } from './oar-coordinator-mcp-todo-link.js';
 import {
   type CoordinatorMcpDeps,
@@ -53,7 +52,6 @@ export {
   handleShipTask,
   handleSteerTask,
   handleStopTask,
-  supersedePriorFailedTodos,
 };
 
 export const DISPATCH_SCOPE_TOOL_PROPERTIES = {

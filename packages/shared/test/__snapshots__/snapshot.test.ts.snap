@@ -6285,6 +6285,40 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountIds": {
+          "items": {
+            "minLength": 1,
+            "type": "string",
+          },
+          "maxItems": 64,
+          "type": "array",
+        },
+        "trigger": {
+          "enum": [
+            "panel_open",
+            "workbench_visible",
+            "tray_open",
+            "manual_refresh",
+          ],
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.ensure_quota_fresh",
+          "type": "string",
+        },
+        "vendor": {
+          "const": "antigravity",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "transferId": {
           "pattern": "^[A-Za-z0-9_-]{16,64}$",
           "type": "string",
@@ -16421,6 +16455,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/account-logins/refresh",
   },
   {
+    "method": "POST",
+    "note": "owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })",
+    "path": "/api/teams/{id}/accounts/quota/ensure-fresh",
+  },
+  {
     "method": "GET",
     "note": "owner-only syncs of a signed-in account to other runners, with per-runner state",
     "path": "/api/teams/{id}/account-syncs",
@@ -16700,11 +16739,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
-    "note": "{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists",
-    "path": "/api/teams/{id}/chief/memory-usage",
-  },
-  {
-    "method": "GET",
     "note": "RunListPage: Coordinator turns of one thread (thread=) or of every team thread merged with task builds, newest first, 20 a page, with a cursor; problems=1 keeps failed, stopped and quota runs",
     "path": "/api/teams/{id}/runs",
     "query": [
@@ -16721,11 +16755,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "query": [
       "download",
     ],
-  },
-  {
-    "method": "GET",
-    "note": "{corrections}: recorded user corrections, newest first, at most 200, each with the user words, the saved rule the agent pointed at, whether the turn memory index held it, and the turn",
-    "path": "/api/teams/{id}/chief/memory-corrections",
   },
   {
     "method": "POST",
@@ -18184,6 +18213,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -18535,6 +18683,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",
@@ -18888,6 +19155,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -19239,6 +19625,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",
@@ -19592,6 +20097,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -19943,6 +20567,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",
@@ -20296,6 +21039,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -20647,6 +21509,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",
@@ -21000,6 +21981,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -21351,6 +22451,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",
@@ -21704,6 +22923,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -22055,6 +23393,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",
@@ -22408,6 +23865,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -22759,6 +24335,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",
@@ -23112,6 +24807,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -23464,6 +25278,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
+                          },
                           "paused": {
                             "type": "boolean",
                           },
@@ -23815,6 +25748,125 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "models": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "free": {
+                                  "type": "boolean",
+                                },
+                                "id": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "maxLength": 256,
+                                  "minLength": 1,
+                                  "type": "string",
+                                },
+                                "serviceTierDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "supportsFastMode": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                                "thinkingDefault": {
+                                  "enum": [
+                                    "off",
+                                    "minimal",
+                                    "low",
+                                    "medium",
+                                    "high",
+                                    "xhigh",
+                                    "max",
+                                  ],
+                                  "type": "string",
+                                },
+                                "thinkingDetails": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "description": {
+                                        "maxLength": 512,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "id": {
+                                        "maxLength": 64,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                      "label": {
+                                        "maxLength": 128,
+                                        "minLength": 1,
+                                        "type": "string",
+                                      },
+                                    },
+                                    "required": [
+                                      "id",
+                                    ],
+                                    "type": "object",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingLevels": {
+                                  "items": {
+                                    "enum": [
+                                      "off",
+                                      "minimal",
+                                      "low",
+                                      "medium",
+                                      "high",
+                                      "xhigh",
+                                      "max",
+                                    ],
+                                    "type": "string",
+                                  },
+                                  "maxItems": 12,
+                                  "type": "array",
+                                },
+                                "thinkingUnknown": {
+                                  "const": true,
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "maxItems": 500,
+                            "type": "array",
                           },
                           "paused": {
                             "type": "boolean",

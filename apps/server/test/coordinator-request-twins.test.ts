@@ -7,7 +7,7 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { ownershipOf } from '../src/services/system/owner.js';
+import { ownershipOf } from '../src/services/system/owner-state.js';
 import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
 import type { BuildDeps } from '../src/services/tasks/builds.js';
 import { sweepFailedRetries } from '../src/services/tasks/needs-you.js';

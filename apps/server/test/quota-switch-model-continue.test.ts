@@ -214,19 +214,6 @@ describe('quota exhausted -> switch model and continue', () => {
       reason: 'quota',
     });
 
-    const choicesRes = await req(
-      s.app,
-      'GET',
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/model-choices`,
-    );
-    expect(choicesRes.status).toBe(200);
-    const choicesJson = (await choicesRes.json()) as {
-      models: Array<{ provider: string; modelId: string }>;
-    };
-    expect(choicesJson.models).toEqual([
-      expect.objectContaining({ provider: 'relay-b', modelId: 'model-b' }),
-    ]);
-
     const pickRes = await req(
       s.app,
       'POST',

@@ -139,6 +139,9 @@ export interface OarWorkerStreamCallbackOptions {
     event: Extract<MachineStreamEvent, { type: 'machine.account.refresh_quota' }>,
   ) => void | Promise<void>;
   readonly onAccountsRefresh?: () => void;
+  readonly onAccountEnsureQuotaFresh?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.ensure_quota_fresh' }>,
+  ) => void | Promise<void>;
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
@@ -299,6 +302,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.accounts.refresh':
         runAsync(() => options.onAccountsRefresh?.());
+        return;
+      case 'machine.account.ensure_quota_fresh':
+        runAsync(() => options.onAccountEnsureQuotaFresh?.(event));
         return;
       case 'machine.account.sync.prepare':
       case 'machine.account.sync.export':

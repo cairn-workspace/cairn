@@ -1,26 +1,15 @@
 import { createHash } from 'node:crypto';
 import { redactSecrets } from '@cairn/shared';
 import { otlpTraceIdOfTurn } from '@cairn/shared/otel';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { build, chiefThread, coordinatorTurnSnapshot, project, todo } from '../../db/schema.js';
-import { listedProjects } from '../projects/project-scope.js';
-import { ownershipOf } from '../system/owner.js';
-import { activeTodoScope } from '../tasks/active-records.js';
+import { chiefThread, coordinatorTurnSnapshot } from '../../db/schema.js';
 
 type StepRow = { id: string; buildId: string };
 
-export const COORDINATOR_SNAPSHOT_SCHEMA_VERSION = 2;
-export const COORDINATOR_SNAPSHOT_PAYLOAD_MAX_BYTES = 2 * 1024 * 1024;
-export const COORDINATOR_SNAPSHOT_MAX_CALL_VIEWS = 128;
-
-export const CAPTURE_TOOLS = ['projects', 'create_todo'] as const;
-export type CaptureTool = (typeof CAPTURE_TOOLS)[number];
-
-export function isCaptureTool(name: string): name is CaptureTool {
-  return (CAPTURE_TOOLS as readonly string[]).includes(name);
-}
+const COORDINATOR_SNAPSHOT_SCHEMA_VERSION = 2;
+const COORDINATOR_SNAPSHOT_PAYLOAD_MAX_BYTES = 2 * 1024 * 1024;
 
 const todoView = z.object({
   id: z.string(),
@@ -113,7 +102,7 @@ const snapshotPayload = z.object({
 
 interface OpenToolView {
   callId: string;
-  tool: CaptureTool;
+  tool: string;
   params: Record<string, unknown>;
   preCallTodos: z.infer<typeof todoView>[];
 }
@@ -142,152 +131,10 @@ export function openTurnCapture(stepId: string): TurnCaptureState {
   return capture;
 }
 
-export function existingTurnCapture(stepId: string): TurnCaptureState | undefined {
-  return liveCaptures.get(stepId);
-}
-
-export function takeTurnCapture(stepId: string): TurnCaptureState | undefined {
+function takeTurnCapture(stepId: string): TurnCaptureState | undefined {
   const capture = liveCaptures.get(stepId);
   liveCaptures.delete(stepId);
   return capture;
-}
-
-export function captureClaimInputs(stepId: string, claim: z.infer<typeof claimView>): void {
-  const capture = existingTurnCapture(stepId);
-  if (capture === undefined || capture.claim !== null) return;
-  capture.claim = claimView.parse(claim);
-}
-
-export function captureCoordinatorClaim(
-  db: Db,
-  stepId: string,
-  teamId: string,
-  input: {
-    systemPrompt: string;
-    instruction: string | null;
-    trigger: string;
-    memories: string[];
-    provider: string;
-    modelId: string;
-    thinkingLevel: string | null;
-    volatileText: string | null;
-  },
-): void {
-  const capture = existingTurnCapture(stepId);
-  if (capture === undefined || capture.claim !== null) return;
-  const todoRows = db
-    .select()
-    .from(todo)
-    .where(and(eq(todo.teamId, teamId), isNull(todo.archivedAt)))
-    .all();
-  const buildIds = todoRows.map((t) => t.latestBuildId).filter((id): id is string => id !== null);
-  const initialTodos = todoRows.map((t) => ({
-    id: t.id,
-    projectId: t.projectId,
-    title: t.title,
-    spec: t.spec,
-    phase: t.phase,
-    phaseAt: t.phaseAt,
-    archivedAt: t.archivedAt ?? null,
-    seqNum: t.seqNum,
-    orderIndex: t.orderIndex,
-    latestBuildId: t.latestBuildId ?? null,
-    sourceKind: t.sourceKind ?? null,
-    sourceRef: t.sourceRef ?? null,
-    request: t.request ?? null,
-    output: t.output,
-  }));
-  const initialThreads =
-    buildIds.length === 0
-      ? []
-      : db
-          .select()
-          .from(build)
-          .where(inArray(build.id, buildIds))
-          .all()
-          .map((b) => ({
-            id: b.id,
-            todoId: b.todoId,
-            withPlan: b.withPlan,
-            prevPhase: b.prevPhase ?? null,
-            triggerSource: b.triggerSource,
-            planDocId: b.planDocId ?? null,
-            errorMessage: b.errorMessage ?? null,
-            prUrl: b.prUrl ?? null,
-            prNumber: b.prNumber ?? null,
-            diffHash: b.diffHash ?? null,
-            reportAttachmentId: b.reportAttachmentId ?? null,
-            stop: b.stop ?? null,
-            reportLine: b.reportLine ?? null,
-            createdAt: b.createdAt,
-          }));
-  const initialVisible = todoRows.map((t) => {
-    const ownership = ownershipOf(db, t);
-    return {
-      id: t.id,
-      ownership: ownership === null ? null : { owner: ownership.owner, reason: ownership.reason },
-      blocks: false,
-    };
-  });
-  const projects = db
-    .select()
-    .from(project)
-    .where(and(listedProjects(teamId), isNull(project.archivedAt)))
-    .all()
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      description: p.description ?? null,
-      repoKind: p.repoKind ?? null,
-      archivedAt: p.archivedAt ?? null,
-    }));
-  captureClaimInputs(stepId, {
-    initialTodos,
-    initialThreads,
-    initialVisible,
-    projects,
-    ...input,
-  });
-}
-
-export function capturePreCallWorld(
-  db: Db,
-  stepId: string,
-  teamId: string,
-  tool: CaptureTool,
-  callId: string | undefined,
-  params: Record<string, unknown>,
-): void {
-  const capture = existingTurnCapture(stepId);
-  if (capture === undefined) return;
-  if (capture.views.length + capture.open.length >= COORDINATOR_SNAPSHOT_MAX_CALL_VIEWS) {
-    capture.overLimit = true;
-    return;
-  }
-  const preCallTodos = db
-    .select()
-    .from(todo)
-    .where(and(eq(todo.teamId, teamId), activeTodoScope(db)))
-    .all()
-    .map((row) => ({
-      id: row.id,
-      projectId: row.projectId,
-      title: row.title,
-      phase: row.phase,
-      archivedAt: row.archivedAt ?? null,
-    }));
-  capture.open.push({ callId: callId ?? '', tool, params, preCallTodos });
-}
-
-export function captureToolResult(stepId: string, tool: CaptureTool, result: unknown): void {
-  const capture = existingTurnCapture(stepId);
-  if (capture === undefined) return;
-  const open = capture.open.pop();
-  if (open === undefined || open.tool !== tool) {
-    if (open !== undefined) capture.open.push(open);
-    return;
-  }
-  capture.views.push({ ...open, result });
 }
 
 function toolViewForSecretScan(view: z.infer<typeof toolView>, chiefId: string | undefined) {

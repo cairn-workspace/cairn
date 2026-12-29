@@ -5,6 +5,7 @@ import { join, resolve, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { CredentialStore, Runtime } from '@botiverse/oar';
 import { readEnvValue } from '@cairn/shared/shell-env';
+import { probeSafeEnv } from './probe-env.js';
 
 function errorCodeOf(err: unknown): string | undefined {
   if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
@@ -254,7 +255,7 @@ export async function probeAntigravityLocalPlan(
   const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 4_000, 200), 5_000);
   const child = spawn(command, ['acp'], {
     stdio: ['pipe', 'pipe', 'ignore'],
-    env: { ...probeEnv, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
+    env: probeSafeEnv('antigravity', probeEnv),
   });
 
   return await new Promise<string | undefined>((resolvePromise) => {

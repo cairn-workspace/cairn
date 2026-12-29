@@ -325,6 +325,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "shortcuts.window.zoomIn": "Zoom in",
   "shortcuts.window.zoomOut": "Zoom out",
   "shortcuts.window.zoomReset": "Actual size",
+  "shortcuts.window.restartUpdate": "Restart & update",
   "shortcuts.title": "Keyboard Shortcuts",
   "shortcuts.hintPrefix": "Press ",
   "shortcuts.hintSuffix": " anytime",

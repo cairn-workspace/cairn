@@ -5,6 +5,7 @@ import {
   accountDisplay,
   accountsOnHosts,
   accountVendorOf,
+  cachedQuotaWindowsAllExpired,
   quotaLines,
   sourceOfVendor,
 } from "./accounts";
@@ -52,14 +53,44 @@ export interface TrayStatusModel {
 }
 
 
-function accountStatusOf(account: MachineAccountEntry): { tone: TrayStatusTone; statusText: string } {
+const WEEKLY_DURATION_MS = 604_800_000;
+
+function antigravityWeeklyLeft(account: MachineAccountEntry, now: number): number | null {
+  const values = (account.usage?.windows ?? []).flatMap((w) => {
+    if (typeof w.usedPercent !== "number") return [];
+    if (w.durationMs !== WEEKLY_DURATION_MS && !(w.id ?? "").toLowerCase().includes("weekly")) return [];
+    if (w.resetsAt) {
+      const ms = new Date(w.resetsAt).getTime();
+      if (Number.isFinite(ms) && ms > 0 && ms <= now) return [];
+    }
+    const used = w.usedPercent;
+    return [Math.max(0, Math.min(100, Math.round((100 - used) * 10) / 10))];
+  });
+  return values.length === 0 ? null : Math.min(...values);
+}
+
+function accountStatusOf(account: MachineAccountEntry, vendor: string, now: number): { tone: TrayStatusTone; statusText: string } {
   const state = account.state ?? "signed-in";
+  if (vendor === "antigravity") {
+    if (cachedQuotaWindowsAllExpired(account, now)) {
+      return { tone: "neutral", statusText: t("trayStatus.syncing") };
+    }
+    if (state === "limited") return { tone: "waiting", statusText: t("trayStatus.limited") };
+    const weeklyLeft = antigravityWeeklyLeft(account, now);
+    if (weeklyLeft !== null) {
+      if (weeklyLeft <= 0) return { tone: "waiting", statusText: t("trayStatus.limited") };
+      return {
+        tone: weeklyLeft < 15 ? "waiting" : "running",
+        statusText: t("trayStatus.weeklyLeft", { pct: formatQuotaPercent(weeklyLeft) }),
+      };
+    }
+  }
   if (state === "limited") return { tone: "waiting", statusText: t("trayStatus.limited") };
   if (state === "expired" || state === "logged-out" || state === "needs-sign-in" || state === "signed-out") {
     return { tone: "error", statusText: t("trayStatus.needsSignIn") };
   }
   if (state === "error") return { tone: "error", statusText: t("trayStatus.error") };
-  const lines = quotaLines(account);
+  const lines = quotaLines(account, now);
   if (lines.length > 0) {
     const minLeft = Math.min(...lines.map((l) => l.left));
     return { tone: minLeft < 15 ? "waiting" : "running", statusText: t("trayStatus.leftPct", { pct: formatQuotaPercent(minLeft) }) };
@@ -113,7 +144,7 @@ export function buildTrayStatus(input: {
         list.push(acc);
         accountsByVendor.set(vendor, list);
         const info = accountDisplay(acc, vendor);
-        const status = accountStatusOf(acc);
+        const status = accountStatusOf(acc, vendor, Date.now());
         accounts.push({
           key: `${vendor}:${entry.host.id}:${acc.id}`,
           vendor,

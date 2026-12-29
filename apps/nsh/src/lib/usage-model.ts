@@ -75,6 +75,7 @@ export function outsideToolLabel(tool: string): string {
     codex: "Codex",
     opencode: "OpenCode",
     antigravity: "Antigravity",
+    "antigravity-acp": "Antigravity (ACP)",
     devin: "Devin",
     codebuddy: "CodeBuddy",
     grok: "Grok",

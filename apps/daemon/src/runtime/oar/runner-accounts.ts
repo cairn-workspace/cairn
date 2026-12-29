@@ -25,6 +25,7 @@ import {
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
   mergeAccountOrder,
+  type OarRuntimeModel,
   type QuotaGroup,
 } from '@cairn/shared';
 import {
@@ -77,6 +78,11 @@ import {
   withTimeout,
 } from './runner-accounts/probe.js';
 import { ProgressiveVendorCache } from './runner-accounts/progressive-cache.js';
+import {
+  type EventQuotaEnsureRequest,
+  type EventQuotaEnsureResult,
+  EventQuotaRefresher,
+} from './runner-accounts/quota-event-refresh.js';
 import {
   type AccountQuotaRefreshResult,
   refreshRunnerAccountQuota,
@@ -166,7 +172,9 @@ export class RunnerAccountsManager {
   private readonly lastLoggedStates = new Map<string, string>();
   private readonly log: ((line: string) => void) | undefined;
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
+  private readonly lastProbedModels = new Map<string, OarRuntimeModel[]>();
   private readonly rateLimitTracker = new QuotaRateLimitTracker();
+  private eventQuotaRefresher: EventQuotaRefresher | undefined;
   private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
   private readonly antigravityModelProbeCache: AntigravityModelProbeCache = new Map();
@@ -357,6 +365,7 @@ export class RunnerAccountsManager {
     const accountKey = `${vendor}:${accountId}`;
     this.accountGenerations.set(accountKey, (this.accountGenerations.get(accountKey) ?? 0) + 1);
     this.lastProbedUsage.delete(accountKey);
+    this.lastProbedModels.delete(accountKey);
     this.lastProbedStates.delete(accountKey);
     this.rateLimitTracker.clear(accountKey);
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
@@ -731,6 +740,7 @@ export class RunnerAccountsManager {
       lastProbedStates: this.lastProbedStates,
       lastLoggedStates: this.lastLoggedStates,
       lastProbedUsage: this.lastProbedUsage,
+      lastProbedModels: this.lastProbedModels,
       rateLimitTracker: this.rateLimitTracker,
       antigravityPlanCache: this.antigravityPlanCache,
       antigravityModelProbeCache: this.antigravityModelProbeCache,
@@ -789,6 +799,8 @@ export class RunnerAccountsManager {
       hostMigrated: this.hostMigrated,
       lastProbedStates: this.lastProbedStates,
       lastProbedUsage: this.lastProbedUsage,
+      lastProbedModels: this.lastProbedModels,
+      catalogCache: this.catalogCache,
       listVendorAccounts: (v) => this.listVendorAccounts(v),
       setActive: (v, id) => this.setActive(v, id),
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
@@ -919,11 +931,26 @@ export class RunnerAccountsManager {
       plan,
       identity,
     });
+    const isAntigravityExhaustion =
+      vendor === 'antigravity' &&
+      (observed.rateLimited === true || observed.windows.some((w) => w.usedPercent >= 100));
     if (
       prevRecord !== undefined &&
       prevRecord.fingerprint === fingerprint &&
       nextState === prevState
     ) {
+      const mergedObservedWindows =
+        observed.windows.length > 0
+          ? mergeObservedUsageWindows(prevRecord.observedWindows, observed.windows)
+          : prevRecord.observedWindows;
+      this.lastProbedUsage.set(accountKey, {
+        ...prevRecord,
+        lastObservedAt: updatedAt,
+        ...(mergedObservedWindows !== undefined ? { observedWindows: mergedObservedWindows } : {}),
+      });
+      if (isAntigravityExhaustion) {
+        this.ensureEventQuota().scheduleExhaustedRefresh('antigravity', resolvedId);
+      }
       return false;
     }
 
@@ -951,7 +978,51 @@ export class RunnerAccountsManager {
       ...(mergedWindows.length > 0 ? { usage: cloneUsage(nextUsage) } : {}),
     }));
     this.notifyObserved();
+    if (isAntigravityExhaustion) {
+      this.ensureEventQuota().scheduleExhaustedRefresh('antigravity', resolvedId);
+    }
     return true;
+  }
+
+  private ensureEventQuota(): EventQuotaRefresher {
+    if (this.eventQuotaRefresher === undefined) {
+      this.eventQuotaRefresher = new EventQuotaRefresher({
+        now: this.now,
+        log: this.log,
+        probeTimeoutMs: this.probeTimeoutMs,
+        usageProbeTimeoutMs: this.usageProbeTimeoutMs,
+        runtimes: this.runtimes,
+        vendors: () => this.vendors,
+        lastProbedStates: this.lastProbedStates,
+        lastProbedUsage: this.lastProbedUsage,
+        rateLimitTracker: this.rateLimitTracker,
+        progressive: this.progressive,
+        accountCliEnv: (v, id) => this.accountCliEnv(v, id),
+        cachedAccountState: (v, id) => {
+          const lastState = this.lastProbedStates.get(`${v}:${id}`);
+          if (lastState !== undefined) return lastState;
+          const entry = this.progressive.snapshot()[v]?.accounts.find((e) => e.id === id);
+          if (entry !== undefined && entry.state !== 'unknown') return entry.state;
+          if (
+            this.vendors[v]?.accounts[id]?.lastIdentity !== undefined ||
+            entry?.identity !== undefined
+          ) {
+            return 'signed-in';
+          }
+          return entry?.state;
+        },
+        notifyObserved: () => this.notifyObserved(),
+      });
+    }
+    return this.eventQuotaRefresher;
+  }
+
+  ensureFreshQuota(request: EventQuotaEnsureRequest): EventQuotaEnsureResult {
+    return this.ensureEventQuota().ensureFresh(request);
+  }
+
+  notifyAntigravityTurnQuotaLimit(accountId: string | null | undefined): void {
+    this.ensureEventQuota().scheduleExhaustedRefresh('antigravity', accountId);
   }
 
   private withActiveAccounts(snapshot: MachineAccountsCapabilities): MachineAccountsCapabilities {

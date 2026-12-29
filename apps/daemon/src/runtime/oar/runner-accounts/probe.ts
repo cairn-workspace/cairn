@@ -4,6 +4,7 @@ import {
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
   probeAntigravityLocalPlan,
+  probeSafeEnv,
   resolveOarHarnessRuntime,
   runtimePrimaryStoreFile,
   singleFlightRuntimeProbe,
@@ -18,6 +19,7 @@ import {
   type MachineAccountEntry,
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
+  type OarRuntimeModel,
 } from '@cairn/shared';
 import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import { heldAccountState } from './held-state.js';
@@ -44,6 +46,7 @@ import {
   canonicalUsageFingerprint,
   cloneUsage,
   mergeObservedUsageWindows,
+  normalizeUsageWindows,
 } from './usage-record.js';
 
 export function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
@@ -158,6 +161,7 @@ export interface ProbeAccountContext {
   readonly lastProbedStates: Map<string, AccountState>;
   readonly lastLoggedStates: Map<string, string>;
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
+  readonly lastProbedModels?: Map<string, OarRuntimeModel[]>;
   readonly rateLimitTracker?: QuotaRateLimitTracker;
   readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
   readonly antigravityModelProbeCache?: AntigravityModelProbeCache;
@@ -181,7 +185,7 @@ export async function probeRunnerAccount(
   ctx.accountGenerations.set(accountKey, startGen);
   const isCurrentProbe = (): boolean => (ctx.accountGenerations.get(accountKey) ?? 0) === startGen;
   const runtime = ctx.runtimes[vendor];
-  const probeEnv = ctx.accountCliEnv(vendor, meta.id);
+  const probeEnv = probeSafeEnv(vendor, ctx.accountCliEnv(vendor, meta.id));
 
   const installFn = runtime.installation;
   let inst = ctx.disableHostProbes ? null : installation;
@@ -386,47 +390,7 @@ export async function probeRunnerAccount(
       reason = 'limited';
     }
     if (Array.isArray(u.windows) && u.windows.length > 0) {
-      const windows = u.windows
-        .map((w) => {
-          const pct =
-            typeof w.usedPercent === 'number' && Number.isFinite(w.usedPercent)
-              ? w.usedPercent
-              : typeof w.usedRatio === 'number' && Number.isFinite(w.usedRatio)
-                ? Math.round(w.usedRatio * 1000) / 10
-                : null;
-          if (pct === null) return null;
-          const id =
-            typeof w.id === 'string' && w.id.trim() !== '' ? w.id.trim().slice(0, 64) : undefined;
-          const roundedDuration =
-            typeof w.durationMs === 'number' && Number.isFinite(w.durationMs)
-              ? Math.round(w.durationMs)
-              : 0;
-          const durationMs = roundedDuration > 0 ? roundedDuration : undefined;
-          const rawScope = w.scope;
-          const scope =
-            rawScope?.kind === 'account'
-              ? ({ kind: 'account' } as const)
-              : (rawScope?.kind === 'model' || rawScope?.kind === 'models') &&
-                  typeof rawScope.name === 'string' &&
-                  rawScope.name.trim() !== ''
-                ? ({ kind: rawScope.kind, name: rawScope.name.trim().slice(0, 64) } as const)
-                : undefined;
-          const trimmedName = typeof w.name === 'string' ? w.name.trim() : '';
-          const trimmedLabel = typeof w.label === 'string' ? w.label.trim() : '';
-          const name = (id ?? (trimmedName || trimmedLabel || 'window')).slice(0, 64);
-          return {
-            name,
-            ...(id !== undefined ? { id } : {}),
-            ...(durationMs !== undefined ? { durationMs } : {}),
-            ...(scope !== undefined ? { scope } : {}),
-            usedPercent: Math.max(0, Math.min(100, pct)),
-            ...(typeof w.resetsAt === 'string' && w.resetsAt.trim() !== ''
-              ? { resetsAt: w.resetsAt.trim().slice(0, 64) }
-              : {}),
-          };
-        })
-        .filter((w): w is NonNullable<typeof w> => w !== null)
-        .slice(0, 16);
+      const windows = normalizeUsageWindows(u.windows);
       if (windows.length > 0) {
         probedWindows = windows;
       }
@@ -577,6 +541,7 @@ export async function probeRunnerAccount(
           previousIdentity.toLowerCase() !== nextIdentity.toLowerCase();
         if (identityChanged) {
           ctx.lastProbedUsage.delete(accountKey);
+          ctx.lastProbedModels?.delete(accountKey);
           ctx.antigravityPlanCache.delete(`${meta.id}:${previousIdentity ?? ''}`);
         }
         if (plan === undefined && !identityChanged) plan = latestMeta.lastPlan;
@@ -775,6 +740,21 @@ export async function probeRunnerAccount(
     );
   }
 
+  if (ctx.lastProbedModels !== undefined && currentProbe) {
+    if (state === 'signed-out' || state === 'expired' || state === 'suspended') {
+      ctx.lastProbedModels.delete(accountKey);
+    } else if (modelProbe.models !== undefined && modelProbe.models.length > 0) {
+      ctx.lastProbedModels.set(accountKey, modelProbe.models);
+    }
+  }
+  const resolvedModels =
+    state !== 'signed-in' && state !== 'limited'
+      ? undefined
+      : modelProbe.models !== undefined && modelProbe.models.length > 0
+        ? modelProbe.models
+        : !identityChanged
+          ? ctx.lastProbedModels?.get(accountKey)
+          : undefined;
   const resolvedMeta = currentProbe ? (ctx.vendors[vendor].accounts[meta.id] ?? meta) : meta;
   return {
     id: resolvedMeta.id,
@@ -787,6 +767,9 @@ export async function probeRunnerAccount(
       : {}),
     ...(plan !== undefined ? { plan } : {}),
     ...(usage !== undefined ? { usage } : {}),
+    ...(resolvedModels !== undefined && resolvedModels.length > 0
+      ? { models: resolvedModels }
+      : {}),
     ...(probedLimitResets !== undefined ? { limitResets: probedLimitResets } : {}),
     paused: resolvedMeta.paused,
     ...(resolvedMeta.limitedUntil !== undefined ? { limitedUntil: resolvedMeta.limitedUntil } : {}),

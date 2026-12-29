@@ -7,10 +7,6 @@ export function turnProvenance(prompt: string | null): string | null {
   return WAKE_PROVENANCE_LINE_RE.exec(prompt ?? '')?.[1] ?? null;
 }
 
-export function handBackProvenance(todoId: string): string {
-  return `${HAND_BACK_PROVENANCE_PREFIX}${todoId}`;
-}
-
 export function isHandBackPrompt(prompt: string | null): boolean {
   return turnProvenance(prompt)?.startsWith(HAND_BACK_PROVENANCE_PREFIX) === true;
 }

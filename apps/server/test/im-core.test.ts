@@ -44,9 +44,9 @@ import type {
   ImOutboundMessage,
 } from '../src/services/im/types.js';
 import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
-import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
 import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+import { executeMemoryToolForStep } from './memory-corrections-harness.js';
 
 let s: TestServer;
 let service: ImService;
