@@ -9827,6 +9827,12 @@ exports[`body/envelope schema snapshots > createProjectBody > createProjectBody.
       "minLength": 1,
       "type": "string",
     },
+    "preferredMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "repoKind": {
       "enum": [
         "hosted",
@@ -29757,6 +29763,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     },
     "name": {
       "type": "string",
+    },
+    "preferredMachineId": {
+      "type": [
+        "string",
+        "null",
+      ],
     },
     "repoKind": {
       "enum": [

@@ -19,7 +19,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { machine, providerCredentialState, session, team } from '../../db/schema.js';
+import { machine, project, providerCredentialState, session, team } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { earliestResumeAt } from '../coordinator/coordinator-account.js';
@@ -700,6 +700,16 @@ export function tryWorkerDispatchRunner(
         })()
       : eligible;
 
+  const projectPreferredMachineId =
+    options?.tieBreakMachineId === undefined &&
+    options?.projectId != null &&
+    options.projectId !== ''
+      ? (deps.db
+          .select({ preferredMachineId: project.preferredMachineId })
+          .from(project)
+          .where(and(eq(project.id, options.projectId), eq(project.teamId, deps.teamId)))
+          .get()?.preferredMachineId ?? null)
+      : null;
   const defaultMachineId =
     options?.tieBreakMachineId ??
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
@@ -716,6 +726,7 @@ export function tryWorkerDispatchRunner(
     defaultMachineId,
     options?.projectId,
     healthBucket,
+    projectPreferredMachineId,
   );
   if (runner === undefined) return { kind: 'offline' };
   return { kind: 'selected', runner };
@@ -843,9 +854,20 @@ function pickLeastBusyRunner(
   defaultMachineId: string | null,
   projectId: string | null | undefined,
   healthBucket: (row: FullMachineRow) => number,
+  projectPreferredMachineId: string | null = null,
 ): FullMachineRow | undefined {
   const counts = runningWorkerCountsByMachine(db, teamId);
   const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
+  if (projectPreferredMachineId !== null) {
+    const preferredRunner = eligible.find((row) => row.id === projectPreferredMachineId);
+    if (
+      preferredRunner !== undefined &&
+      healthBucket(preferredRunner) < RESERVE_ZONE_HEALTH_BUCKET &&
+      load(preferredRunner) < WARM_RUNNER_SPILL_LOAD
+    ) {
+      return preferredRunner;
+    }
+  }
   const bestOverall = pickLeastBusyInPool(eligible, load, healthBucket, defaultMachineId);
   if (bestOverall === undefined || projectId == null || projectId === '') return bestOverall;
   const warmPool = eligible.filter((row) => runnerCachesProject(row, projectId));
