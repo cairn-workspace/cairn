@@ -89,7 +89,7 @@ async function openScene(opts: {
       activity: { title: "Stripe Dashboard", url: "https://dashboard.stripe.com" },
     });
   }
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
     width: 1280,
