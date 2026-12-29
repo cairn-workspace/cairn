@@ -18,8 +18,8 @@ use nsh_updater::install::Installation;
 use crate::version_migration::{activate_generation, stage_generation};
 use crate::version_store::{
     BootDecision, BootSignal, CurrentPointer, PendingBoot, UpdateOutcome, UpdateResultRecord,
-    begin_pending_boot, format_generation_id, is_transient_windows_lock_error,
-    plan_boot_decision, read_pointer, should_back_off_auto_retry, write_pointer_atomic,
+    begin_pending_boot, format_generation_id, plan_boot_decision, read_pointer,
+    retry_on_windows_lock, should_back_off_auto_retry, write_pointer_atomic,
 };
 
 const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
@@ -103,21 +103,9 @@ fn write_atomic_text(path: &Path, content: &str) -> io::Result<()> {
         f.write_all(content.as_bytes())?;
         f.sync_all()?;
     }
-    for attempt in 0..8 {
-        match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(err)
-                if cfg!(windows)
-                    && is_transient_windows_lock_error(&err)
-                    && attempt < 7 =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Err(err) => {
-                let _ = fs::remove_file(&tmp);
-                return Err(err);
-            }
-        }
+    if let Err(err) = retry_on_windows_lock(|| fs::rename(&tmp, path)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
     }
     Ok(())
 }
@@ -375,7 +363,7 @@ fn copy_tree_no_symlinks(src: &Path, dst: &Path) -> io::Result<()> {
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(src, dst)?;
+        retry_on_windows_lock(|| fs::copy(src, dst))?;
         return Ok(());
     }
     fs::create_dir_all(dst)?;
@@ -699,22 +687,24 @@ impl VersionUpdater {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
             if cfg!(windows) {
                 let spawn_result = if is_versioned_outer_installed(&root) {
-                    Command::new(root.join("Cairn.exe"))
-                        .current_dir(&root)
-                        .spawn()
+                    let outer_exe = root.join("Cairn.exe");
+                    retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
                 } else {
                     write_handoff_launch_intent(&root, true).map_err(|e| e.to_string())?;
                     let bootstrap =
                         write_embedded_bootstrap_exe(&root).map_err(|e| e.to_string())?;
-                    Command::new(&bootstrap)
-                        .arg("--handoff")
-                        .arg("--install-root")
-                        .arg(&root)
-                        .arg("--parent-pid")
-                        .arg(std::process::id().to_string())
-                        .arg("--launch")
-                        .arg("1")
-                        .spawn()
+                    let pid_arg = std::process::id().to_string();
+                    retry_on_windows_lock(|| {
+                        Command::new(&bootstrap)
+                            .arg("--handoff")
+                            .arg("--install-root")
+                            .arg(&root)
+                            .arg("--parent-pid")
+                            .arg(&pid_arg)
+                            .arg("--launch")
+                            .arg("1")
+                            .spawn()
+                    })
                 };
                 spawn_result.map_err(|e| format!("failed to spawn outer launcher: {e}"))?;
                 return Ok(());
