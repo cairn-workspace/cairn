@@ -8,19 +8,19 @@ import {
   type HostToolDefinition,
   startHostToolsBridge,
   startHttpHostToolsBridge,
-} from '../src/mcp.js';
-import { runStdioMcpBridge } from '../src/mcp-bridge.js';
+} from '../src/mcp/mcp.js';
+import { runStdioMcpBridge } from '../src/mcp/mcp-bridge.js';
 import {
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
-} from '../src/mcp-codemode.js';
-import { McpResultGate, QUERY_RESULT_TOOL_NAME } from '../src/mcp-result-gate.js';
+} from '../src/mcp/mcp-codemode.js';
+import { McpResultGate, QUERY_RESULT_TOOL_NAME } from '../src/mcp/mcp-result-gate.js';
 import {
   CLAUDE_CODE_CLIENT_NAME,
   MCP_CALL_TOOL_NAME,
   MCP_SEARCH_TOOLS_NAME,
-} from '../src/mcp-tool-economy.js';
+} from '../src/mcp/mcp-tool-economy.js';
 
 interface JsonRpcMessage {
   jsonrpc: '2.0';

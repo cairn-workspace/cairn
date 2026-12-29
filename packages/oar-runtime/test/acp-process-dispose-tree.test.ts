@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AcpProcess } from '../src/acp/process.js';
+import { AcpProcess } from '../src/harnesses/acp/process.js';
 
 function isPidAlive(pid: number): boolean {
   try {

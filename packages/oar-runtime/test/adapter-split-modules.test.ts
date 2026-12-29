@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { OarRuntimeSession } from '../src/adapter.js';
-import * as adapter from '../src/adapter.js';
-import type { TerminalState } from '../src/adapter-helpers.js';
-import { setupAdapterHostBridge } from '../src/adapter-host-bridge.js';
-import { attachSessionStreamObserver } from '../src/adapter-stream-observer.js';
+import type { OarRuntimeSession } from '../src/engine/adapter.js';
+import * as adapter from '../src/engine/adapter.js';
+import type { TerminalState } from '../src/engine/adapter-helpers.js';
+import { setupAdapterHostBridge } from '../src/engine/adapter-host-bridge.js';
+import { attachSessionStreamObserver } from '../src/engine/adapter-stream-observer.js';
 
 describe('adapter split modules', () => {
   it('keeps adapter.ts under 1000 lines and preserves core exports', () => {

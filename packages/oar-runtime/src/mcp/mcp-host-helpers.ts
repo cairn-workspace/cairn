@@ -1,7 +1,7 @@
 import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
+import { CAIRN_MCP_SERVER_NAME } from '../prompt/skills/index.js';
 import type { QueryResultArgs } from './mcp-result-gate.js';
-import { CAIRN_MCP_SERVER_NAME } from './skills/index.js';
 
 export const HOST_TOOLS_BRIDGE_NAME = CAIRN_MCP_SERVER_NAME;
 export const HOST_TOOLS_BRIDGE_VERSION = '0.1.0';

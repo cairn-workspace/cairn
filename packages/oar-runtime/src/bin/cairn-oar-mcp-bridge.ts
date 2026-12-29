@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import process from 'node:process';
-import { runStdioMcpBridge } from '../mcp-bridge.ts';
+import { runStdioMcpBridge } from '../mcp/mcp-bridge.ts';
 
 function usage(): string {
   return 'usage: cairn-oar-mcp-bridge [mcp-bridge] --socket <path>';

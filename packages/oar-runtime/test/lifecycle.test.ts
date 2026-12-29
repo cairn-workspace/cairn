@@ -1,11 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
-import { type OarRuntimeSession, OarWorkerControl } from '../src/adapter.js';
+import { type OarRuntimeSession, OarWorkerControl } from '../src/engine/adapter.js';
 import {
   OarWorkerLifecycle,
   type WorkerLifecycleClock,
   type WorkerLifecycleTimer,
   type WorkerPersistedState,
-} from '../src/lifecycle.js';
+} from '../src/engine/lifecycle.js';
 
 function createFakeClock() {
   let now = 0;

@@ -1,6 +1,6 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
-import type { OarStreamRecordPump } from '../record-pump.js';
-import type { OarStreamRecordPart } from '../stream-mapper.js';
+import type { OarStreamRecordPump } from './record-pump.js';
+import type { OarStreamRecordPart } from './stream-mapper.js';
 
 export type GuiTuiHandoffState = 'OAR_ACTIVE' | 'HANDOFF_DRAINING' | 'TUI_ACTIVE';
 export type TuiResumeRuntime = 'claude-code' | 'codex' | 'pi';

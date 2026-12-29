@@ -8,7 +8,7 @@ import type {
   AcpSessionOpenOptions,
   AcpStreamRecordPart,
   HomeAcpRuntime,
-} from '../../../packages/oar-runtime/src/acp/index.js';
+} from '../../../packages/oar-runtime/src/harnesses/acp/index.js';
 import {
   buildEvalDoubaoAcpAgentConfig,
   createEvalAcpRuntime,

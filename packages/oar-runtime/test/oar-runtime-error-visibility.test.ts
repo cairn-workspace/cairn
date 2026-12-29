@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const bridgeCloseMock = vi.fn<() => Promise<void>>();
 
-vi.mock('../src/mcp.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/mcp.js')>();
+vi.mock('../src/mcp/mcp.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/mcp/mcp.js')>();
   return {
     ...actual,
     startHostToolsBridge: vi.fn(async () => ({
@@ -23,7 +23,7 @@ vi.mock('../src/mcp.js', async (importOriginal) => {
   };
 });
 
-import { type OarRuntimeClient, runOarWorkerSession } from '../src/adapter.js';
+import { type OarRuntimeClient, runOarWorkerSession } from '../src/engine/adapter.js';
 import {
   readCodebuddyAccountUsage,
   resolveCodebuddyBillingBaseUrl,

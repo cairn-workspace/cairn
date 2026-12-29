@@ -13,7 +13,11 @@ import type {
   StreamAppendResponse,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  runOarSession,
+} from '../src/engine/adapter.js';
 import { SessionNotFoundError } from '../src/harnesses/runtimes.js';
 
 const EXPECTED_CONTINUE_PROMPT =

@@ -37,8 +37,8 @@ export const RULE_B_ALLOWLIST = new Set([
   'apps/server/src/services/oar/worker-dispatch-event-plan.ts',
   'apps/server/src/services/coordinator/oar-coordinator-runtime.ts',
   'apps/server/src/services/coordinator/oar-coordinator-supervisor/session-lifecycle.ts',
-  'packages/oar-runtime/src/session-options.ts',
-  'packages/oar-runtime/src/acp/oar-client.ts',
+  'packages/oar-runtime/src/engine/session-options.ts',
+  'packages/oar-runtime/src/harnesses/acp/oar-client.ts',
 ]);
 
 function normalizePath(filePath) {

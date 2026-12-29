@@ -7,8 +7,8 @@ import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../../../apps/server/src/prompts/worker.js';
-import type { AcpSessionOpenOptions } from '../../../packages/oar-runtime/src/acp/index.js';
-import { acpClientRequestHandler } from '../../../packages/oar-runtime/src/acp/wire-helpers.js';
+import type { AcpSessionOpenOptions } from '../../../packages/oar-runtime/src/harnesses/acp/index.js';
+import { acpClientRequestHandler } from '../../../packages/oar-runtime/src/harnesses/acp/wire-helpers.js';
 import { loadWorkerToolSuite } from './cases.js';
 import { computePassAtK, computePassPowerK, summarizeWorkerToolSuite } from './grader.js';
 import {
