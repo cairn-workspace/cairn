@@ -215,16 +215,22 @@ fn mark_boot_healthy_core(install_root: &Path, now_ms: u64) -> io::Result<bool> 
     Ok(false)
 }
 
+fn is_complete_downloaded_archive_name(name: &str) -> bool {
+    let is_full_download = name.starts_with("download-")
+        && name.len() > "download-".len()
+        && !name.ends_with(".part")
+        && !name.ends_with(".part.lock");
+    let is_delta_tar =
+        name.starts_with("delta-") && name.ends_with(".tar") && name.len() > "delta-.tar".len();
+    is_full_download || is_delta_tar
+}
+
 fn find_downloaded_archive(updates_dir: &Path) -> io::Result<PathBuf> {
     let mut candidates: Vec<(SystemTime, String, PathBuf)> = Vec::new();
     for entry in fs::read_dir(updates_dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("download-")
-            || name.len() <= "download-".len()
-            || name.ends_with(".part")
-            || name.ends_with(".part.lock")
-        {
+        if !is_complete_downloaded_archive_name(&name) {
             continue;
         }
         let ft = entry.file_type()?;
@@ -779,6 +785,20 @@ impl VersionUpdater {
         Ok(())
     }
 
+    pub async fn verify_downloaded_archive() -> Result<String, JsError> {
+        let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+        let path: Result<String, String> = blocking(move || {
+            let dir = updates_dir
+                .as_deref()
+                .ok_or_else(|| "no app updates dir available".to_string())?;
+            let archive = find_downloaded_archive(dir).map_err(|e| e.to_string())?;
+            Ok(archive.to_string_lossy().into_owned())
+        })
+        .await
+        .map_err(|e| JsError::Error(e.to_string()))?;
+        path.map_err(JsError::Error)
+    }
+
     /// Commits candidate boot as healthy (`update-result.json` outcome `ok`, `previous`
     /// preserved for rollback, `pending-boot.json` removed so outer stops rollback watch).
     pub async fn mark_boot_healthy(install_root: String) -> Result<bool, JsError> {
@@ -998,6 +1018,91 @@ mod tests {
         let found = find_downloaded_archive(&updates).unwrap();
         assert!(found.file_name().unwrap() == "download-bbb");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn find_downloaded_archive_accepts_delta_tar_and_ignores_delta_partials() {
+        let dir = temp_dir("delta-updates");
+        let updates = dir.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        fs::write(updates.join("delta-abc.base"), b"BASE").unwrap();
+        fs::write(updates.join("delta-abc.patch"), b"PATCH").unwrap();
+        fs::write(updates.join("delta-abc.patch.part"), b"PART").unwrap();
+        fs::write(updates.join("delta-abc.patch.part.lock"), b"LOCK").unwrap();
+        fs::write(updates.join("delta-abc.tar"), b"").unwrap();
+        assert!(find_downloaded_archive(&updates).is_err());
+
+        fs::write(updates.join("delta-abc.tar"), b"DELTA_TAR_ARCHIVE").unwrap();
+        let found = find_downloaded_archive(&updates).unwrap();
+        assert_eq!(found.file_name().unwrap(), "delta-abc.tar");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn find_downloaded_archive_prefers_newest_between_download_and_delta_tar() {
+        let dir = temp_dir("delta-order");
+        let updates = dir.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let download_old = updates.join("download-old");
+        let delta_new = updates.join("delta-new.tar");
+        let download_newer = updates.join("download-newer");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let write_at = |p: &Path, data: &[u8], secs: u64| {
+            let f = fs::File::create(p).unwrap();
+            let mut f = f;
+            f.write_all(data).unwrap();
+            f.set_modified(t0 + Duration::from_secs(secs)).unwrap();
+        };
+        write_at(&download_old, b"OLD_FULL", 10);
+        write_at(&delta_new, b"NEW_DELTA", 20);
+        assert_eq!(
+            find_downloaded_archive(&updates).unwrap().file_name().unwrap(),
+            "delta-new.tar"
+        );
+        write_at(&download_newer, b"NEWER_FULL", 30);
+        assert_eq!(
+            find_downloaded_archive(&updates).unwrap().file_name().unwrap(),
+            "download-newer"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn stage_and_activate_unpacks_delta_tar_archive() {
+        let root = temp_dir("delta-stage");
+        make_flat_install(&root);
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive = updates.join("delta-deadbeef.tar");
+        let f = fs::File::create(&archive).unwrap();
+        let mut tb = tar::Builder::new(f);
+        let mut hdr1 = tar::Header::new_ustar();
+        hdr1.set_path("Cairn.exe").unwrap();
+        hdr1.set_size(9);
+        hdr1.set_mode(0o755);
+        hdr1.set_cksum();
+        tb.append(&hdr1, &b"DELTA_EXE"[..]).unwrap();
+        let mut hdr2 = tar::Header::new_ustar();
+        hdr2.set_path("nsh/app.js").unwrap();
+        hdr2.set_size(11);
+        hdr2.set_mode(0o644);
+        hdr2.set_cksum();
+        tb.append(&hdr2, &b"DELTA_JS_V2"[..]).unwrap();
+        tb.finish().unwrap();
+
+        let (ptr, picked) =
+            stage_and_activate_core(&root, "0.1.10168", "", Some(&updates), 20_000).unwrap();
+        assert_eq!(picked, archive);
+        assert_eq!(
+            fs::read_to_string(
+                root.join("versions")
+                    .join(&ptr.generation)
+                    .join("nsh/app.js")
+            )
+            .unwrap(),
+            "DELTA_JS_V2"
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
