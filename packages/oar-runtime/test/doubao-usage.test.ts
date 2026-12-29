@@ -306,7 +306,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       const headers = new Headers(
-        input instanceof Request ? input.headers : new Headers(init?.headers as HeadersInit),
+        input instanceof Request ? input.headers : new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]),
       );
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         sawGetUrl = url;
@@ -386,7 +386,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
       expect(res.reason).toBe('request_failed');
       expect(res.detail).toContain('session cookies');
     }
-    expect(readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))).toBeUndefined();
+    expect(readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))).toBeNull();
   });
 
   it('follows doubao redirect_url to collect session cookie without leaking cookies off-domain', async () => {
@@ -420,7 +420,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
         );
       }
       if (url.startsWith('https://www.doubao.com/passport/sso/cb')) {
-        sawRedirectCookie = new Headers(init?.headers as HeadersInit).get('cookie') ?? '';
+        sawRedirectCookie = new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]).get('cookie') ?? '';
         return new Response(null, {
           status: 302,
           headers: {
