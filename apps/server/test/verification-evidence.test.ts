@@ -1,5 +1,5 @@
 import type { OarBufferedRecord } from '@cairn/oar-runtime';
-import { runVerificationSummarySchema } from '@cairn/shared';
+import { runVerificationSummarySchema, type TodoRecord } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import {
   extractVerificationEvidence,
@@ -282,22 +282,32 @@ describe('verification-evidence', () => {
   });
 
   test('directs transient runtime crashes in failedWakePrompt to auto-retry without interrupting the owner', () => {
-    const todo = {
+    const todo: TodoRecord = {
       id: 'todo-crash',
       teamId: 'team-1',
       projectId: 'proj-1',
       seqNum: 8,
+      orderIndex: 0,
       title: 'Add pagination to orders endpoint',
       phase: 'failed',
       hasChanges: false,
+      hasPlan: false,
+      buildHistory: [],
       latestBuildId: 'sess-crash',
+      lastRunAt: null,
+      sourceTodo: null,
+      createdBy: null,
+      ownerId: null,
+      sourceBuildId: null,
+      sourceKind: null,
+      sourceRef: null,
+      output: 'code',
+      owner: null,
       spec: 'Add pagination',
-      createdAt: 1,
-      updatedAt: 1,
       phaseAt: 1,
       archivedAt: null,
       v: 1,
-    } as unknown as Parameters<typeof failedWakePrompt>[0];
+    };
 
     const runtimeCrashPrompt = failedWakePrompt(
       todo,
