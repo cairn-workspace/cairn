@@ -46,6 +46,7 @@ export interface BootstrapPatchResult {
   handled: boolean;
   next: CairnBootstrap | null;
   changed: boolean;
+  refreshBootstrap?: boolean;
 }
 
 const STRUCTURAL_MACHINE_FACETS = new Set(["accounts", "desktop", "runtimes", "tools", "speech"]);
@@ -129,9 +130,20 @@ function patchMachinePresence(boot: CairnBootstrap, event: Record<string, unknow
   if (current.online === online && current.offlineReason === offlineReason) {
     return { handled: true, next: boot, changed: false };
   }
+  const onlineChanged = current.online !== online;
+  const needsBootstrapRefresh =
+    onlineChanged &&
+    (facets.includes("online") ||
+      Boolean(boot.modelSources?.sources?.some((source) => source.machineId === machineId)) ||
+      (boot.routingSettings?.ruleIssues?.length ?? 0) > 0);
   const nextMachines = boot.machines.slice();
   nextMachines[idx] = { ...current, online, offlineReason };
-  return { handled: true, next: { ...boot, machines: nextMachines }, changed: true };
+  return {
+    handled: true,
+    next: { ...boot, machines: nextMachines },
+    changed: true,
+    ...(needsBootstrapRefresh ? { refreshBootstrap: true } : {}),
+  };
 }
 
 function patchNotification(boot: CairnBootstrap, event: Record<string, unknown>): BootstrapPatchResult {

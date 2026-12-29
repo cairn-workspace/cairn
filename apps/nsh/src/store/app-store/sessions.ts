@@ -427,6 +427,9 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         if (patched.changed && patched.next) {
           runQuietWorkspaceUpdate(() => setWorkspaceData(patched.next, { syncConversation: false }));
         }
+        if (patched.refreshBootstrap) {
+          scheduleBootstrapRefresh();
+        }
         return;
       }
       scheduleBootstrapRefresh();
