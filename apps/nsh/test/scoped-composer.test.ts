@@ -4,10 +4,11 @@ import {
   clearAllPendingAttachments,
   MAIN_ATTACHMENT_SCOPE,
   pendingAttachmentsFor,
+  prepareScopedAttachmentsForSend,
   setPendingAttachmentsFor,
   taskAttachmentScope,
 } from "../src/store/app-store/state";
-import { prepareScopedAttachmentsForSend, removePendingAttachment } from "../src/store/app-store/session-attachments";
+import { removePendingAttachment } from "../src/store/app-store/session-attachments";
 
 test("scoped attachments isolate Coordinator and sibling Worker tabs and support attachment-only send", () => {
   clearAllPendingAttachments();

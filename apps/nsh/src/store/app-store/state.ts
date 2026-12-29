@@ -503,3 +503,31 @@ export const sessionBridge: {
 };
 
 export const widgetHeights = createWidgetHeights(Storage);
+
+export function prepareScopedAttachmentsForSend(
+  scope: string,
+  raw: string,
+): { ok: false } | { ok: true; content: string; restore: () => void } {
+  const current = pendingAttachmentsFor(scope);
+  const readyAtts = current.filter((a) => !a.uploading && !a.error && a.token);
+  const attTokens = readyAtts.map((a) => a.token!).join("\n");
+  const trimmed = raw.trim();
+  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
+  if (!content) return { ok: false };
+  if (current.some((a) => a.error)) {
+    showToast(t("storeSessions.uploadFailedBeforeSend"));
+    return { ok: false };
+  }
+  if (current.some((a) => a.uploading)) {
+    showToast(t("storeSessions.waitUpload"));
+    return { ok: false };
+  }
+  const taken = current;
+  const restore = () => {
+    if (taken.length > 0 && pendingAttachmentsFor(scope).length === 0) {
+      setPendingAttachmentsFor(scope, taken);
+    }
+  };
+  if (taken.length > 0) setPendingAttachmentsFor(scope, []);
+  return { ok: true, content, restore };
+}

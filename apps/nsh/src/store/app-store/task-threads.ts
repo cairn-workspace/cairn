@@ -1,5 +1,4 @@
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
-import { prepareScopedAttachmentsForSend } from "./session-attachments";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch, signal } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
 import {
@@ -31,7 +30,7 @@ import { phrase } from "../../lib/phrase";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
-import { activeTodos, errorText, hostConfig, taskAttachmentScope, sessionBridge } from "./state";
+import { activeTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge } from "./state";
 
 export interface TaskThreadHelperView {
   session: ChildSession;
