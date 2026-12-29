@@ -2277,9 +2277,10 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       const res = (await shipTool.invoke({
         sessionId: 'sess_coord_ship_offline',
         ownerQuote: 'merge when online',
-      })) as { ok: boolean; shipId: string; sessionId: string; queued: boolean };
+      })) as { ok: boolean; shipId: string; sessionId: string };
 
-      expect(res).toMatchObject({ ok: true, queued: false });
+      expect(res).toMatchObject({ ok: true });
+      expect('queued' in res).toBe(false);
       const shipTurn = () =>
         srv.db
           .select()
