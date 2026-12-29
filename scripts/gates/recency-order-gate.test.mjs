@@ -116,3 +116,31 @@ test('gate exits with code 2 when scanned file count falls below RECENCY_ORDER_M
   assert.equal(result.code, 2);
   assert.match(result.message, /scope self-check failed/);
 });
+
+test('gate fails when apps/nsh/src/store/app-store/projects.ts omits sortArchivedTodosDesc', () => {
+  const root = makeTempRepo();
+  try {
+    mkdirSync(join(root, 'apps/nsh/src/store/app-store'), { recursive: true });
+    writeFileSync(
+      join(root, 'apps/nsh/src/store/app-store/projects.ts'),
+      [
+        'import { sortTodosByRecencyDesc, sortTodosForQueue } from "../../lib/recency-order";',
+        'export const f = (a: any[]) => [sortTodosByRecencyDesc(a), sortTodosForQueue(a)];',
+      ].join('\n'),
+    );
+    const result = checkRecencyOrder(root);
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 1);
+    assert.equal(
+      result.violations.some(
+        (v) =>
+          v.kind === 'missing-ssot-helper' &&
+          v.file === 'apps/nsh/src/store/app-store/projects.ts' &&
+          v.snippet.includes('sortArchivedTodosDesc'),
+      ),
+      true,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
