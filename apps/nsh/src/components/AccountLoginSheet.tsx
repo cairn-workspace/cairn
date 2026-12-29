@@ -1,6 +1,6 @@
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { fieldWidth } from "../lib/phone";
-import { If, Image, openUrl, signal, Text, View } from "nsh";
+import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
 import { parseAccountLoginError } from "../lib/account-login-error";
