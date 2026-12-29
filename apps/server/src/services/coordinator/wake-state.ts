@@ -8,7 +8,7 @@ import {
   requestTextOfTodo,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../oar/worker-artifact-check.js';
-import { askQuestionContentOf, hasPendingTaskCard } from './coordinator-question-store.js';
+import { askQuestionContentOf } from './coordinator-question-store.js';
 import {
   baseBranchOf,
   type DeliveryFact,
@@ -263,38 +263,4 @@ export function wakeTodoIdsFromPrompt(prompt: string): string[] {
     if (todoId !== undefined && todoId !== '') ids.add(todoId);
   }
   return [...ids];
-}
-
-export function fallbackUnresolvedWakeTodosToConfirm(input: {
-  readonly db: Db;
-  readonly prompt: string;
-  readonly outcomeKind: 'reply' | 'no_action' | 'ask' | 'none' | null;
-  readonly resultStatus: string;
-  readonly now?: number;
-}): string[] {
-  const failClosed =
-    input.resultStatus !== 'completed' ||
-    input.outcomeKind === 'no_action' ||
-    input.outcomeKind === 'none' ||
-    input.outcomeKind === null;
-  if (!failClosed) return [];
-  const todoIds = wakeTodoIdsFromPrompt(input.prompt);
-  if (todoIds.length === 0) return [];
-  const at = input.now ?? Date.now();
-  const moved: string[] = [];
-  for (const todoId of todoIds) {
-    const row = input.db.select().from(todo).where(eq(todo.id, todoId)).get();
-    if (!row) continue;
-    if (row.archivedAt !== null || row.supersededBy !== null) continue;
-    if (row.phase !== 'building' && row.phase !== 'planning' && row.phase !== 'queued') continue;
-    if (row.hasChanges) continue;
-    if (row.latestBuildId !== null && hasPendingTaskCard(input.db, row.latestBuildId)) continue;
-    input.db
-      .update(todo)
-      .set({ phase: 'confirm', phaseAt: at, v: row.v + 1 })
-      .where(eq(todo.id, row.id))
-      .run();
-    moved.push(row.id);
-  }
-  return moved;
 }

@@ -14,13 +14,13 @@ import {
 } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
 import type { CoordinatorMcpDeps } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
 import { ensureChief } from '../src/services/coordinator/service.js';
-import {
-  fallbackUnresolvedWakeTodosToConfirm,
-  wakeStateToken,
-} from '../src/services/coordinator/wake-state.js';
+import { wakeStateToken } from '../src/services/coordinator/wake-state.js';
 import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
 import { canTransitionPhase, PHASE_TRANSITIONS } from '../src/services/tasks/phase.js';
-import { createAutonomousTodo } from '../src/services/tasks/todos.js';
+import {
+  createAutonomousTodo,
+  fallbackUnresolvedWakeTodosToConfirm,
+} from '../src/services/tasks/todos.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

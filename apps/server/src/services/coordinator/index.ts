@@ -26,6 +26,7 @@ import { ProviderCredentialStateMachine } from '../providers/provider-state-mach
 import { relayAutomationResultToTarget } from '../schedules/automation-conversation.js';
 import { readDeployLease } from '../system/deploy-lease.js';
 import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
+import { fallbackUnresolvedWakeTodosToConfirm } from '../tasks/todos.js';
 import {
   consumeCoordinatorInput,
   promoteOrphanedPendingSteers,
@@ -60,11 +61,7 @@ import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { restrictedTurnKind } from './report-turn.js';
 import { planOwnerTurnDelivery, readTurnOutcome, recordAbsentTurnOutcome } from './turn-outcome.js';
 import { renderUserTurnRoutingContext } from './user-turn-routing.js';
-import {
-  buildSettleFallbackNotice,
-  fallbackUnresolvedWakeTodosToConfirm,
-  renderWakeState,
-} from './wake-state.js';
+import { buildSettleFallbackNotice, renderWakeState } from './wake-state.js';
 
 const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
 

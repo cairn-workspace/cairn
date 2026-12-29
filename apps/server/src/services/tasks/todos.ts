@@ -46,9 +46,11 @@ import { insertGateAnnouncement } from '../conversations/transcript.js';
 import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
+  hasPendingTaskCard,
 } from '../coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
+import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { userTokenOrNull } from '../integrations/github-connection.js';
 import {
@@ -746,4 +748,38 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
   dropHeldUpdatesForTodos(db, [id]);
   deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;
+}
+
+export function fallbackUnresolvedWakeTodosToConfirm(input: {
+  readonly db: Db;
+  readonly prompt: string;
+  readonly outcomeKind: 'reply' | 'no_action' | 'ask' | 'none' | null;
+  readonly resultStatus: string;
+  readonly now?: number;
+}): string[] {
+  const failClosed =
+    input.resultStatus !== 'completed' ||
+    input.outcomeKind === 'no_action' ||
+    input.outcomeKind === 'none' ||
+    input.outcomeKind === null;
+  if (!failClosed) return [];
+  const todoIds = wakeTodoIdsFromPrompt(input.prompt);
+  if (todoIds.length === 0) return [];
+  const at = input.now ?? Date.now();
+  const moved: string[] = [];
+  for (const todoId of todoIds) {
+    const row = input.db.select().from(todo).where(eq(todo.id, todoId)).get();
+    if (!row) continue;
+    if (row.archivedAt !== null || row.supersededBy !== null) continue;
+    if (row.phase !== 'building' && row.phase !== 'planning' && row.phase !== 'queued') continue;
+    if (row.hasChanges) continue;
+    if (row.latestBuildId !== null && hasPendingTaskCard(input.db, row.latestBuildId)) continue;
+    input.db
+      .update(todo)
+      .set({ phase: 'confirm', phaseAt: at, v: row.v + 1 })
+      .where(eq(todo.id, row.id))
+      .run();
+    moved.push(row.id);
+  }
+  return moved;
 }
