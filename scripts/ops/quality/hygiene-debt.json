@@ -4,9 +4,6 @@
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
-    "apps/server/src/services/coordinator/agent-settings-control-plane.ts": [
-      "resolveCoordinatorRuntimeIdentity"
-    ],
     "apps/server/src/services/coordinator/coordinator-history.ts": [
       "channelMessages",
       "readHistory"
@@ -17,10 +14,6 @@
       "queueCoordinatorInput",
       "releaseCoordinatorInput",
       "stoppedCoordinatorTurns"
-    ],
-    "apps/server/src/services/coordinator/coordinator-turns.ts": [
-      "hasEarlierLiveChiefStep",
-      "waitingStepOf"
     ],
     "apps/server/src/services/coordinator/coordinator-workspace.ts": [
       "coordinatorWorkspaceOffered",
