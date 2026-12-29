@@ -10,7 +10,6 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
-import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { cancelQuotaWaitControlsForTodo } from '../providers/quota-classifier.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
 import { type ConversationStreamHub, TeamStreamHub } from '../system/events.js';
@@ -37,12 +36,6 @@ export function applyTodoArchiveCleanupInTx(
   );
   cancelQuotaWaitControlsForTodo(deps.db, row.id, [row.latestBuildId], at);
   if (row.latestBuildId !== null) {
-    cancelPendingWorkerQuestions(
-      deps,
-      row.latestBuildId,
-      'The thread moved on before an answer.',
-      'task_ended',
-    );
     closeTaskCardsForSession(deps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
       includeParked: true,
       cancelKind: 'task_ended',

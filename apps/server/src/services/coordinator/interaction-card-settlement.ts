@@ -1,0 +1,546 @@
+import {
+  type AskUserAnswer,
+  type AskUserCancelKind,
+  type AskUserQuestionContent,
+  type CodeCardContent,
+  type CodeRequestAnswer,
+  decisionOfAnswer,
+  type ProjectCreateAnswer,
+  type ProjectCreateCardContent,
+  type SecretRequestAnswer,
+  type SecretRequestAnswered,
+} from '@cairn/shared';
+import { and, eq, or } from 'drizzle-orm';
+import type { Logger } from 'pino';
+import { chiefMessage, session } from '../../db/schema.js';
+import { HttpError, notFound } from '../../lib/errors.js';
+import { t } from '../../lib/ui.js';
+import {
+  answerProposal,
+  type Decision,
+  dispatchActionWakes,
+  type ProposalStatus,
+  proposalCardId,
+} from '../actions/action-proposals.js';
+import {
+  QUESTION_ANSWER_FOLLOWUP_PREFIX,
+  QUESTION_CANCEL_FOLLOWUP_PREFIX,
+} from '../oar/oar-card-markers.js';
+import {
+  type OarApprovalSettlement,
+  oarApprovalRefOf,
+  oarQuestionAnswerText,
+  oarQuestionOwnerAnswerTexts,
+  oarQuestionRefOf,
+  settleOarApproval,
+} from '../oar/oar-control-plane-hooks.js';
+import {
+  deliverParkedQuestionOutcome,
+  grantWorkerAttachments,
+  type OarWorkerDispatchDeps,
+  reopenTodoForFollowup,
+} from '../oar/oar-worker-dispatch.js';
+import type { ProjectPatchDeps } from '../projects/project-validation.js';
+import { answerCodeCard } from './code-cards.js';
+import {
+  askQuestionContentOf,
+  cancelQuestion,
+  proposalIdOfCard,
+  publishQuestion,
+  questionAnswerSent,
+  readQuestion,
+  writeQuestion,
+} from './coordinator-question-store.js';
+import {
+  answerQuestion,
+  assertAnswerAttachmentTeam,
+  validateAnswers,
+} from './coordinator-questions.js';
+import { answerProjectCreateCard } from './project-create-cards.js';
+import { answerSecretCard } from './secret-cards.js';
+import {
+  answerChiefQuestion,
+  type ChiefDeps,
+  getChiefThread,
+  requireUnarchivedProject,
+  requireWritableQuestionTarget,
+} from './service.js';
+
+type SecretCardDeps = Parameters<typeof answerSecretCard>[0];
+type ProjectCreateCardDeps = Parameters<typeof answerProjectCreateCard>[0];
+
+export interface SettleInteractionCardDeps extends ChiefDeps {
+  reposDir: string;
+  dataDir?: string;
+  logger?: Logger;
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+  syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
+  markNotesSent?: ((teamId: string, texts: readonly string[]) => void) | undefined;
+}
+
+export interface SettleQuestionCardInput {
+  kind: 'question';
+  action: 'answer' | 'cancel';
+  teamId: string;
+  threadId: string;
+  requestId: string;
+  answers?: AskUserAnswer[];
+  cancelReason?: string;
+  cancelKind?: AskUserCancelKind;
+  decidedBy?: string;
+  interactive?: 'page' | 'im';
+  onProposalLog?: (info: { proposalId: string; decision: Decision }) => void;
+  onSettled?: (result: SettleInteractionCardResult) => void;
+}
+
+export interface SettleProposalCardInput {
+  kind: 'proposal';
+  teamId: string;
+  proposalId: string;
+  decision: Decision;
+  decidedBy: string;
+  viaCard: boolean;
+  interactive?: 'page' | 'im';
+  cardRow?: { id: string; threadId: string };
+}
+
+export interface SettleSecretCardInput {
+  kind: 'secret';
+  teamId: string;
+  answer: SecretRequestAnswer;
+  secretDeps: SecretCardDeps;
+}
+
+export interface SettleCodeCardInput {
+  kind: 'code';
+  teamId: string;
+  answer: CodeRequestAnswer;
+  pairedDeviceId: string | null;
+  projectPatchDeps: ProjectPatchDeps;
+}
+
+export interface SettleProjectCreateCardInput {
+  kind: 'project_create';
+  teamId: string;
+  answer: ProjectCreateAnswer;
+  pairedDeviceId: string | null;
+  projectCreateDeps: ProjectCreateCardDeps;
+}
+
+export type SettleInteractionCardInput =
+  | SettleQuestionCardInput
+  | SettleProposalCardInput
+  | SettleSecretCardInput
+  | SettleCodeCardInput
+  | SettleProjectCreateCardInput;
+
+export type SettleInteractionCardResult =
+  | { kind: 'oar_approval'; content: AskUserQuestionContent; settlement: OarApprovalSettlement }
+  | { kind: 'oar_question'; content: AskUserQuestionContent | null; cancelled?: true }
+  | {
+      kind: 'proposal';
+      content: AskUserQuestionContent | null;
+      proposalId: string;
+      status: ProposalStatus;
+    }
+  | { kind: 'chief_question'; content: AskUserQuestionContent | null; cancelled?: true }
+  | { kind: 'secret'; result: SecretRequestAnswered }
+  | { kind: 'code'; card: CodeCardContent }
+  | { kind: 'project_create'; card: ProjectCreateCardContent };
+
+const inFlightSettlements = new Map<string, Promise<unknown>>();
+
+export function refusalAnswersForApprovalCard(card: AskUserQuestionContent): AskUserAnswer[] {
+  return card.questions.map((question) => {
+    if (question.options.length === 0) {
+      return { header: question.header, text: 'Decline' };
+    }
+    const refuseOption =
+      question.options.find((option) => option.decision === 'refuse') ??
+      question.options[question.options.length - 1];
+    return {
+      header: question.header,
+      choices: [refuseOption?.label ?? 'Decline'],
+    };
+  });
+}
+
+function answerTexts(answers: readonly AskUserAnswer[]): string[] {
+  return answers.flatMap((answer) => answer.attachments ?? []);
+}
+
+function requireOarWorkers(deps: SettleInteractionCardDeps): OarWorkerDispatchDeps {
+  if (deps.oarWorkers === undefined) {
+    throw new HttpError(500, 'oar worker dispatch is unavailable');
+  }
+  return deps.oarWorkers();
+}
+
+export function settleOarApprovalCard(
+  deps: SettleInteractionCardDeps,
+  input: {
+    threadId: string;
+    requestId: string;
+    sessionId: string;
+    answers: AskUserAnswer[];
+  },
+): OarApprovalSettlement {
+  const { settled, resumed } = deps.db.transaction(() => {
+    const approvalSession = deps.db
+      .select({ projectId: session.projectId })
+      .from(session)
+      .where(eq(session.id, input.sessionId))
+      .get();
+    if (approvalSession?.projectId != null) {
+      requireUnarchivedProject(deps.db, approvalSession.projectId);
+    }
+    const outcome = settleOarApproval(deps, {
+      threadId: input.threadId,
+      requestId: input.requestId,
+      answers: input.answers,
+    });
+    const updated = deps.db
+      .update(session)
+      .set({ status: 'active', updatedAt: Date.now() })
+      .where(
+        and(
+          eq(session.id, input.sessionId),
+          or(eq(session.status, 'waiting_approval'), eq(session.status, 'waiting_question')),
+        ),
+      )
+      .run();
+    return { settled: outcome, resumed: updated.changes > 0 };
+  });
+  if (resumed && deps.oarWorkers !== undefined) {
+    reopenTodoForFollowup(deps.oarWorkers(), input.sessionId);
+  }
+  void deps.syncOarApproval?.(settled);
+  return settled;
+}
+
+async function runSerializedSettlement<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prior = inFlightSettlements.get(key);
+  if (prior !== undefined) {
+    await prior.catch(() => {});
+  }
+  const current = fn();
+  inFlightSettlements.set(key, current);
+  try {
+    return await current;
+  } finally {
+    if (inFlightSettlements.get(key) === current) {
+      inFlightSettlements.delete(key);
+    }
+  }
+}
+
+function settleProposalDirect(
+  deps: SettleInteractionCardDeps,
+  input: SettleProposalCardInput,
+): {
+  kind: 'proposal';
+  content: AskUserQuestionContent | null;
+  proposalId: string;
+  status: ProposalStatus;
+} {
+  try {
+    const outcome = answerProposal(deps, {
+      proposalId: input.proposalId,
+      teamId: input.teamId,
+      decision: input.decision,
+      decidedBy: input.decidedBy,
+      viaCard: input.viaCard,
+      interactive: input.interactive,
+    });
+    const settled =
+      input.cardRow === undefined
+        ? null
+        : askQuestionContentOf(
+            deps.db
+              .select({ content: chiefMessage.content })
+              .from(chiefMessage)
+              .where(eq(chiefMessage.id, input.cardRow.id))
+              .get()?.content,
+          );
+    return {
+      kind: 'proposal',
+      content: settled,
+      proposalId: input.proposalId,
+      status: outcome.status,
+    };
+  } finally {
+    if (input.cardRow !== undefined) {
+      publishQuestion(deps, input.cardRow.threadId, input.cardRow.id);
+    }
+    dispatchActionWakes(deps);
+  }
+}
+
+async function settleQuestionCard(
+  deps: SettleInteractionCardDeps,
+  input: SettleQuestionCardInput,
+): Promise<SettleInteractionCardResult> {
+  const thread = getChiefThread(deps, input.threadId);
+  if (!thread || thread.teamId !== input.teamId) {
+    throw notFound(`chief thread ${input.threadId}`);
+  }
+  const answers = input.answers ?? [];
+  if (input.action === 'answer') {
+    assertAnswerAttachmentTeam(input.teamId, answers);
+  }
+  const waiting = deps.db
+    .select()
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.id, input.requestId), eq(chiefMessage.threadId, input.threadId)))
+    .get();
+  const card = askQuestionContentOf(waiting?.content);
+  const proposalId = card === null ? null : proposalIdOfCard(card);
+  if (proposalId === null) {
+    requireWritableQuestionTarget(deps.db, thread, [waiting?.projectId]);
+  }
+
+  const approvalRef = card === null ? null : oarApprovalRefOf(card);
+  if (card !== null && approvalRef !== null) {
+    const settled = settleOarApprovalCard(deps, {
+      threadId: input.threadId,
+      requestId: input.requestId,
+      sessionId: approvalRef.sessionId,
+      answers: input.action === 'cancel' ? refusalAnswersForApprovalCard(card) : answers,
+    });
+    const result: SettleInteractionCardResult = {
+      kind: 'oar_approval',
+      content: settled.content,
+      settlement: settled,
+    };
+    input.onSettled?.(result);
+    return result;
+  }
+
+  const questionRef = card === null ? null : oarQuestionRefOf(card);
+  if (card !== null && questionRef !== null) {
+    const workerRow = deps.db
+      .select()
+      .from(session)
+      .where(eq(session.id, questionRef.sessionId))
+      .get();
+    if (input.action === 'cancel') {
+      if (workerRow?.projectId != null) {
+        requireUnarchivedProject(deps.db, workerRow.projectId);
+      }
+      const cancelled = deps.db.transaction(() => {
+        const content = readQuestion(deps.db, input.threadId, input.requestId);
+        if (
+          content === null ||
+          content.status !== 'pending' ||
+          questionAnswerSent(deps.db, questionRef.sessionId, input.requestId)
+        ) {
+          return null;
+        }
+        writeQuestion(
+          deps.db,
+          input.threadId,
+          input.requestId,
+          {
+            ...content,
+            status: 'cancelled',
+            cancelKind: input.cancelKind ?? 'skipped',
+            cancelReason: input.cancelReason ?? t('http.chief.cancel_reason'),
+          },
+          Date.now(),
+        );
+        return content;
+      });
+      if (cancelled !== null) {
+        publishQuestion(deps, input.threadId, input.requestId);
+        if (
+          workerRow &&
+          workerRow.teamId === input.teamId &&
+          (workerRow.status === 'completed' || cancelled.parkedAt !== undefined)
+        ) {
+          try {
+            await deliverParkedQuestionOutcome(requireOarWorkers(deps), {
+              sessionId: workerRow.id,
+              prompt: 'The owner cancelled this question.',
+              clientMessageId: `${QUESTION_CANCEL_FOLLOWUP_PREFIX}${input.requestId}`,
+              grantAttachmentTexts: [],
+            });
+          } catch (error) {
+            deps.logger?.warn(
+              { err: error, sessionId: workerRow.id, requestId: input.requestId },
+              'failed to resume worker after cancelling parked question',
+            );
+          }
+        }
+      }
+      return { kind: 'oar_question', content: null, cancelled: true };
+    }
+
+    if (!workerRow || workerRow.teamId !== input.teamId) {
+      throw notFound(`oar session ${questionRef.sessionId}`);
+    }
+    if (workerRow.projectId !== null) {
+      requireUnarchivedProject(deps.db, workerRow.projectId);
+    }
+    if (workerRow.status !== 'waiting_question' || card.parkedAt !== undefined) {
+      const current = readQuestion(deps.db, input.threadId, input.requestId);
+      if (current === null) throw notFound(`question ${input.requestId}`);
+      if (current.status !== 'pending') {
+        const reason = current.status === 'cancelled' ? current.cancelReason : undefined;
+        throw new HttpError(
+          409,
+          `question ${input.requestId} already ${current.status}${reason ? `: ${reason}` : ''}`,
+        );
+      }
+      const validated = validateAnswers(current, answers);
+      const answeredCard = { ...current, answers: validated };
+      const text = oarQuestionAnswerText(answeredCard);
+      const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answeredCard);
+      await deliverParkedQuestionOutcome(requireOarWorkers(deps), {
+        sessionId: workerRow.id,
+        prompt: text,
+        clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${input.requestId}`,
+        grantAttachmentTexts: ownerAnswerTexts,
+      });
+      const answered = answerQuestion(deps, {
+        threadId: input.threadId,
+        requestId: input.requestId,
+        answers: validated,
+      });
+      deps.markNotesSent?.(input.teamId, answerTexts(validated));
+      const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
+      input.onSettled?.(result);
+      return result;
+    }
+
+    const { answered, resumed } = deps.db.transaction(() => {
+      const settled = answerQuestion(deps, {
+        threadId: input.threadId,
+        requestId: input.requestId,
+        answers,
+      });
+      const updated = deps.db
+        .update(session)
+        .set({ status: 'active', updatedAt: Date.now() })
+        .where(and(eq(session.id, workerRow.id), eq(session.status, 'waiting_question')))
+        .run();
+      return { answered: settled, resumed: updated.changes > 0 };
+    });
+    const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
+    if (ownerAnswerTexts.length > 0 && deps.oarWorkers !== undefined) {
+      try {
+        grantWorkerAttachments(deps.oarWorkers(), workerRow.id, {
+          texts: ownerAnswerTexts,
+          verify: true,
+        });
+      } catch (err) {
+        deps.logger?.warn(
+          { workerSessionId: workerRow.id, threadId: input.threadId, err },
+          'failed to grant worker attachments from owner answer',
+        );
+      }
+    }
+    if (resumed && deps.oarWorkers !== undefined) {
+      reopenTodoForFollowup(deps.oarWorkers(), workerRow.id);
+    }
+    deps.markNotesSent?.(input.teamId, answerTexts(answers));
+    const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
+    input.onSettled?.(result);
+    return result;
+  }
+
+  if (card !== null && proposalId !== null) {
+    if (input.requestId !== proposalCardId(proposalId)) {
+      throw notFound(`question ${input.requestId}`);
+    }
+    if (input.action === 'answer' && answers.some((a) => (a.attachments?.length ?? 0) > 0)) {
+      throw new HttpError(400, 'approval answers do not accept attachments');
+    }
+    let decision: Decision = 'refuse';
+    if (input.action === 'answer') {
+      const choices = answers.length === 1 ? answers[0]?.choices : undefined;
+      const choice = choices?.length === 1 ? choices[0] : undefined;
+      decision =
+        choice === undefined
+          ? 'refuse'
+          : decisionOfAnswer(choice, card.questions[0]?.options ?? []);
+    }
+    input.onProposalLog?.({ proposalId, decision });
+    const result = settleProposalDirect(deps, {
+      kind: 'proposal',
+      teamId: input.teamId,
+      proposalId,
+      decision,
+      decidedBy: input.decidedBy ?? deps.user.id,
+      viaCard: true,
+      ...(input.interactive !== undefined ? { interactive: input.interactive } : {}),
+      cardRow: { id: input.requestId, threadId: input.threadId },
+    });
+    input.onSettled?.(result);
+    return result;
+  }
+
+  if (input.action === 'cancel') {
+    cancelQuestion(deps, {
+      threadId: input.threadId,
+      requestId: input.requestId,
+      reason: input.cancelReason ?? t('http.chief.cancel_reason'),
+      cancelKind: input.cancelKind ?? 'skipped',
+    });
+    const result: SettleInteractionCardResult = {
+      kind: 'chief_question',
+      content: null,
+      cancelled: true,
+    };
+    input.onSettled?.(result);
+    return result;
+  }
+
+  const answered = answerChiefQuestion(deps, input.teamId, {
+    threadId: input.threadId,
+    requestId: input.requestId,
+    answers,
+  });
+  deps.markNotesSent?.(input.teamId, answerTexts(answers));
+  const result: SettleInteractionCardResult = { kind: 'chief_question', content: answered };
+  input.onSettled?.(result);
+  return result;
+}
+
+export async function settleInteractionCard(
+  deps: SettleInteractionCardDeps,
+  input: SettleInteractionCardInput,
+): Promise<SettleInteractionCardResult> {
+  if (input.kind === 'secret') {
+    const result = await answerSecretCard(input.secretDeps, input.teamId, input.answer);
+    return { kind: 'secret', result };
+  }
+  if (input.kind === 'code') {
+    const card = await answerCodeCard(
+      { ...deps, ...input.projectPatchDeps },
+      input.teamId,
+      input.answer,
+      input.pairedDeviceId,
+    );
+    return { kind: 'code', card };
+  }
+  if (input.kind === 'project_create') {
+    const card = await answerProjectCreateCard(
+      input.projectCreateDeps,
+      input.teamId,
+      input.answer,
+      input.pairedDeviceId,
+    );
+    return { kind: 'project_create', card };
+  }
+  if (input.kind === 'proposal') {
+    return runSerializedSettlement(`proposal:${input.proposalId}`, async () =>
+      settleProposalDirect(deps, input),
+    );
+  }
+  if (input.action === 'cancel') {
+    return settleQuestionCard(deps, input);
+  }
+  return runSerializedSettlement(`question:${input.threadId}:${input.requestId}`, () =>
+    settleQuestionCard(deps, input),
+  );
+}

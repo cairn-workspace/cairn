@@ -431,6 +431,61 @@ function isOarQuestionCardForSession(content: AskUserQuestionContent, sessionId:
   return (content.askedFor ?? []).includes(expected);
 }
 
+export function pendingTaskCardIds(db: Db, sessionId: string): string[] {
+  const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.role, 'assistant'),
+        or(...patterns.map((pattern) => like(chiefMessage.content, pattern))),
+      ),
+    )
+    .all();
+  return rows
+    .flatMap((row) => {
+      const content = askQuestionContentOf(row.content);
+      return content !== null &&
+        content.status === 'pending' &&
+        oarCardSessionIdOf(content) === sessionId &&
+        !questionAnswerSent(db, sessionId, row.id)
+        ? [row.id]
+        : [];
+    })
+    .sort();
+}
+
+export function hasPendingTaskCard(db: Db, sessionId: string): boolean {
+  return pendingTaskCardIds(db, sessionId).length > 0;
+}
+
+export function pendingTaskCardIdsBySession(
+  db: Db,
+  sessionIds: readonly string[],
+): Map<string, string[]> {
+  const wanted = new Set(sessionIds);
+  const grouped = new Map<string, string[]>();
+  if (wanted.size === 0) return grouped;
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.role, 'assistant'), pendingChiefQuestionSql()))
+    .all();
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (content === null || content.status !== 'pending') continue;
+    const sessionId = oarCardSessionIdOf(content);
+    if (sessionId === null || !wanted.has(sessionId)) continue;
+    if (questionAnswerSent(db, sessionId, row.id)) continue;
+    const list = grouped.get(sessionId);
+    if (list === undefined) grouped.set(sessionId, [row.id]);
+    else list.push(row.id);
+  }
+  for (const list of grouped.values()) list.sort();
+  return grouped;
+}
+
 export function hasPendingParkedOarQuestion(db: Db, sessionId: string): boolean {
   const marker = `${OAR_QUESTION_SESSION_PREFIX}${sessionId}`;
   const rows = db

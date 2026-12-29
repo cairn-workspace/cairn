@@ -16,24 +16,18 @@ import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import { matchesAuthToken } from '../lib/token-auth.js';
-import {
-  answerProposal,
-  type Decision,
-  dispatchActionWakes,
-  proposalCardId,
-} from '../services/actions/action-proposals.js';
+import { type Decision, proposalCardId } from '../services/actions/action-proposals.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
-import { publishQuestion } from '../services/coordinator/coordinator-question-store.js';
-import { assertAnswerAttachmentTeam } from '../services/coordinator/coordinator-questions.js';
 import { existingCoordinatorThread } from '../services/coordinator/coordinator-rows.js';
+import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
 import {
-  answerChiefQuestion,
   ensureChief,
   existingProjectChannelThread,
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
 import type { MachineWakeHub } from '../services/machines/machine-wake-hub.js';
 import type { VapidKeys } from '../services/notifications/push.js';
+import type { OarApprovalSettlement } from '../services/oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../services/oar/oar-worker-dispatch.js';
 import { toProjectRecord } from '../services/projects/git.js';
 import { listedProjects } from '../services/projects/project-scope.js';
@@ -55,6 +49,7 @@ export interface LocalApiAppDeps {
   dataDir?: string;
   attachmentsDir: string;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+  syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
   logger?: Logger;
 }
 
@@ -212,7 +207,6 @@ export function createLocalApiApp(
 
   app.post('/v1/questions/:questionId/answer', async (c) => {
     const { answers } = parseWith(askUserAnswerBodySchema, await readLocalJson(c), 'body');
-    assertAnswerAttachmentTeam(deps.team.id, answers);
     const questionId = c.req.param('questionId');
     const row = deps.db
       .select({ id: chiefMessage.id, threadId: chiefMessage.threadId })
@@ -221,12 +215,26 @@ export function createLocalApiApp(
       .where(and(eq(chiefMessage.id, questionId), eq(chiefThread.teamId, deps.team.id)))
       .get();
     if (row === undefined) throw notFound(`question ${questionId}`);
-    const answered = answerChiefQuestion(svc, deps.team.id, {
-      threadId: row.threadId,
-      requestId: questionId,
-      answers,
-    });
-    return c.json({ ok: true, question: answered });
+    const settled = await settleInteractionCard(
+      {
+        ...svc,
+        reposDir: deps.reposDir,
+        ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+        ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+        ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
+        ...(deps.syncOarApproval !== undefined ? { syncOarApproval: deps.syncOarApproval } : {}),
+      },
+      {
+        kind: 'question',
+        action: 'answer',
+        teamId: deps.team.id,
+        threadId: row.threadId,
+        requestId: questionId,
+        answers,
+        decidedBy: 'local-api',
+      },
+    );
+    return c.json({ ok: true, question: 'content' in settled ? settled.content : null });
   });
 
   app.post('/v1/approvals/:requestId/respond', async (c) => {
@@ -246,32 +254,25 @@ export function createLocalApiApp(
       .get();
     const decision = APPROVAL_DECISION_MAP[body.decision];
 
-    try {
-      const outcome = answerProposal(
-        {
-          db: deps.db,
-          reposDir: deps.reposDir,
-          ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
-          hub: deps.hub,
-          user: deps.user,
-          ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
-        },
-        {
-          proposalId: requestId,
-          teamId: deps.team.id,
-          decision,
-          decidedBy: 'local-api',
-          viaCard: cardRow !== undefined,
-          interactive: undefined,
-        },
-      );
-      return c.json({ ok: true, status: outcome.status });
-    } finally {
-      if (cardRow !== undefined) {
-        publishQuestion(svc, cardRow.threadId, cardRow.id);
-      }
-      dispatchActionWakes(svc);
-    }
+    const outcome = await settleInteractionCard(
+      {
+        ...svc,
+        reposDir: deps.reposDir,
+        ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+        ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+        ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
+      },
+      {
+        kind: 'proposal',
+        teamId: deps.team.id,
+        proposalId: requestId,
+        decision,
+        decidedBy: 'local-api',
+        viaCard: cardRow !== undefined,
+        ...(cardRow !== undefined ? { cardRow } : {}),
+      },
+    );
+    return c.json({ ok: true, status: outcome.kind === 'proposal' ? outcome.status : 'executed' });
   });
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

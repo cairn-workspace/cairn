@@ -10,7 +10,6 @@ import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { VapidKeys } from '../notifications/push.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import type { QuestionAnswer } from '../oar/worker-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import type { Replacement } from './queued-send.js';
 
@@ -91,7 +90,6 @@ export interface BuildSteerOptions {
     next: number | null;
     triggered: boolean;
   };
-  answer?: QuestionAnswer & { grantText: string };
   beforeCommit?: () => void;
   replacing?: Replacement;
   sseClientMessageId?: string;

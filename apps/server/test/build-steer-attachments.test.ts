@@ -14,11 +14,10 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { settleInteractionCard } from '../src/services/coordinator/interaction-card-settlement.js';
+import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { forwardWorkerQuestions } from '../src/services/oar/worker-question-forward.js';
-import { forwardCardId, writeWorkerQuestion } from '../src/services/oar/worker-question-store.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
-import { answerForwardedCard } from '../src/services/tasks/thread-message.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
@@ -219,34 +218,38 @@ describe('sendBuildSteer attachment grants', () => {
     const runner = seedMachine(s, 'mac-cold-card');
     s.machineHub.subscribeMachine(s.team.id, runner.id, () => {});
     const projectId = seedProject(s, 'cairn-scratch', null);
-    const { buildId, todoId } = seedColdBuild(s, { projectId, spec: 'Review screenshot' });
+    const { sessionId } = seedLiveWorker(s, { machineId: runner.id, projectId });
     const label = `Use attachment:${seedImageAttachment(s, 'option-att')}`;
     const token = `![screen.png](attachment:${seedImageAttachment(s, 'uploaded-att')})`;
     const deps = buildDeps(s);
     const requestId = 'wq-forward-image';
-    writeWorkerQuestion(
-      deps,
-      buildId,
-      requestId,
-      {
-        kind: 'ask_user_question',
+    const forwarded = forwardOarQuestion(deps, {
+      teamId: s.team.id,
+      sessionId,
+      record: {
+        kind: 'question',
         requestId,
-        status: 'pending',
         questions: [{ header: 'Image', question: 'Which?', options: [{ label }] }],
-        answers: null,
       },
-      nowMs(),
-    );
-    const task = s.db.select().from(todo).where(eq(todo.id, todoId)).get()!;
-    forwardWorkerQuestions(deps, task);
-    const id = forwardCardId(requestId);
-    const card = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, id)).get()!;
-    await answerForwardedCard(deps, s.team.id, {
-      threadId: card.threadId,
-      requestId: id,
-      answers: [{ header: 'Image', choices: [label], attachments: [token] }],
     });
-    const grants = oarStreamStoreOf(s.ctx).readSessionMetadata(buildId)?.grantedAttachmentIds ?? [];
+    const card = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, forwarded.requestId))
+      .get()!;
+    await settleInteractionCard(
+      { ...deps, reposDir: s.reposDir, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+      {
+        kind: 'question',
+        action: 'answer',
+        teamId: s.team.id,
+        threadId: card.threadId,
+        requestId: card.id,
+        answers: [{ header: 'Image', choices: [label], attachments: [token] }],
+      },
+    );
+    const grants =
+      oarStreamStoreOf(s.ctx).readSessionMetadata(sessionId)?.grantedAttachmentIds ?? [];
     expect(grants).not.toContain('option-att');
     expect(grants).toContain('uploaded-att');
   });

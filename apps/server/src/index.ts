@@ -36,6 +36,7 @@ import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js'
 import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
+import { syncApprovalSettlementToSession } from './routes/oar-streams/approval-bridge.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes/oar-streams.js';
 import { sealRuntimeOtel, spansDroppedBySeal } from './runtime-otel.js';
 import { runAsyncServerCommand } from './server-command.js';
@@ -320,6 +321,7 @@ const im = createImService({
   convHub,
   box: secretBox,
   oarWorkers: () => oarWorkerDispatchOf(ctx),
+  syncOarApproval: (settled) => syncApprovalSettlementToSession(ctx, settled),
   user: seeded.user,
   env: liveImEnv,
   attachmentsDir,
