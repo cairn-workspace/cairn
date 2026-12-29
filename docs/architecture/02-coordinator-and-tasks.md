@@ -23,6 +23,17 @@ sequenceDiagram
   C-->>O: Concise report or ask_user decision card
 ```
 
+**Task reuse and handoff routing (`DEFAULT_COORDINATOR_REANCHOR_NOTE`, `dispatch_task` / `steer_task` tool descriptions, `apps/server/src/services/coordinator/oar-coordinator-mcp-dispatch.ts`):** Reuse an existing task before opening a new todo; bare `dispatch_task` (without `todoId` or `sourceTodoId`) is reserved for genuinely independent deliverables, never as the default for post-completion follow-ups or unrelated work steered into a busy Worker.
+
+| Target task state | Reuse / handoff call | Server semantics |
+|---|---|---|
+| Unarchived with a Worker session (`latestBuildId` set; running or finished `done`/`failed`/`stopped`/`needs_input`/`waiting_merge`) | `steer_task` | Running sessions steer live (`live_steer`); settled non-archived sessions reopen via `reopenSteeredTodo` (`followup_resume`, same `sessionId`, `runEpoch` incremented, no new Todo) |
+| Unarchived, never started (`phase = todo`, `latestBuildId = null`) | `dispatch_task({ todoId })` | Starts/updates that exact todo in place (rejects with 409 on `steer_task` because no session exists yet; no new Todo created) |
+| Archived (`archivedAt` set) | `list_tasks({ includeArchived: true })` then `dispatch_task({ sourceTodoId })` | Archived targets reject `steer_task` and `dispatch_task({ todoId })`; `sourceTodoId` accepts an archived source and creates a **new linked Todo** inheriting spec segments, briefing, decisions, and attachments (`todoId` and `sourceTodoId`/`supersedesTodoId` are mutually exclusive — passing both returns 400) |
+| Genuinely independent new deliverable | Bare `dispatch_task` (distinct `title` per parallel independent deliverable) | Creates a new isolated Todo/Worker; distinct titles avoid 2-minute active-dedup window collisions |
+
+**`list_tasks` visibility contract (`coordinator-task-list.ts`, `oar-coordinator-mcp-query.ts`):** By default `list_tasks` returns non-archived `working` / `needs_input` / `failed` / `up_next` items plus `resolved` items active within 24h (`RECENTLY_RESOLVED_MS`), with `archived: false` on every item. Two explicit caller signals widen history without changing default dashboard size: (1) a non-empty `query` searches non-archived `resolved` items of any age (the 24h cutoff is skipped when `tokens.length > 0`); (2) `includeArchived: true` removes the SQL `isNull(todo.archivedAt)` filter, includes archived rows with `archived: true`, and also lifts the 24h `resolved` cutoff (archived items are typically old completions). Explicit `status` filters still apply on top of these scopes.
+
 ## Task Lifecycle (`Todo.phase`)
 
 The canonical phase enum and semantic groups live in `packages/shared/src/phase.ts`. Board views, completion checks, and workspace reclamation share those exact helpers instead of duplicating phase arrays.

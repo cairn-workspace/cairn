@@ -30,6 +30,7 @@ export interface TaskListQuery {
   readonly teamId: string;
   readonly status?: readonly TodoContractSection[];
   readonly query?: string;
+  readonly includeArchived?: boolean;
   readonly sinceHours?: number;
   readonly projectId?: string;
   readonly limit?: number;
@@ -45,6 +46,7 @@ export interface TaskListItem {
   readonly project: string | null;
   readonly section: TodoContractSection;
   readonly phase: Phase;
+  readonly archived: boolean;
   readonly sessionStatus: string | null;
   readonly machine: { readonly name: string; readonly online: boolean } | null;
   readonly runtime: string | null;
@@ -332,12 +334,14 @@ export async function listCoordinatorTasks(
     .where(
       and(
         eq(todo.teamId, input.teamId),
-        isNull(todo.archivedAt),
+        ...(input.includeArchived === true ? [] : [isNull(todo.archivedAt)]),
         ...(input.projectId !== undefined ? [eq(todo.projectId, input.projectId)] : []),
       ),
     )
     .all();
 
+  const tokens =
+    input.query !== undefined && input.query.trim() !== '' ? queryTokens(input.query) : [];
   const scoped = rows
     .map((row) => {
       const section = sectionOf(row.todo.phase, row.todo.supersededBy);
@@ -351,15 +355,17 @@ export async function listCoordinatorTasks(
     .filter(({ section, lastActivity }) => {
       if (wanted !== null) {
         if (!wanted.includes(section)) return false;
-      } else if (section === 'resolved' && now - lastActivity > RECENTLY_RESOLVED_MS) {
+      } else if (
+        section === 'resolved' &&
+        input.includeArchived !== true &&
+        tokens.length === 0 &&
+        now - lastActivity > RECENTLY_RESOLVED_MS
+      ) {
         return false;
       }
       if (sinceMs !== null && lastActivity < sinceMs) return false;
       return true;
     });
-
-  const tokens =
-    input.query !== undefined && input.query.trim() !== '' ? queryTokens(input.query) : [];
   const exactMatched =
     tokens.length === 0
       ? scoped
@@ -431,6 +437,7 @@ export async function listCoordinatorTasks(
       project: row.projectName ?? null,
       section,
       phase: row.todo.phase,
+      archived: row.todo.archivedAt !== null,
       sessionStatus: row.session?.status ?? null,
       machine: host,
       runtime: row.session?.runtime ?? null,

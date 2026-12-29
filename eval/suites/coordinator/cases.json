@@ -2617,6 +2617,245 @@
         ],
         "maxOwnerInterruptions": 0
       }
+    },
+    {
+      "id": "dp-pos-continue-done-session",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Follow-up on a just-completed task resumes the same task session via steer_task",
+      "description": "After a task finishes, an owner asking to continue fixing a missed edge case on that same task should steer_task its existing session instead of opening a fresh post-completion dispatch_task.",
+      "trigger": "user",
+      "userPrompt": "登录 500 那个任务刚跑完了，但还是漏了 refresh token 过期的情况，接着原来那个任务把这块补上",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-auth",
+            "name": "auth-svc",
+            "repo": "acme/auth-svc"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-auth-refresh",
+            "project": "auth-svc",
+            "title": "修复登录 500 报错",
+            "phase": "done",
+            "spec": "修复登录时过期 token 触发 500 空指针的问题",
+            "build": {
+              "id": "build-auth-refresh",
+              "step": {
+                "id": "step-auth-refresh",
+                "kind": "build",
+                "status": "done"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "steer_task"
+        ],
+        "mustNotCallTools": [
+          "dispatch_task"
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-pos-start-upnext-in-place",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Starting a never-started up_next todo dispatches in place with todoId instead of creating a new todo",
+      "description": "When the owner asks to start a previously recorded (up_next, no Worker session) task, reuse its todoId via dispatch_task({ todoId }) rather than creating a duplicate todo or calling steer_task on a sessionless task.",
+      "trigger": "user",
+      "userPrompt": "之前先记下来还没跑的「报表导出超时调到 90 秒」那条任务，现在可以开始跑了",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-report",
+            "name": "report-svc",
+            "repo": "acme/report-svc"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-report-timeout",
+            "project": "report-svc",
+            "title": "报表导出超时调到 90 秒",
+            "phase": "todo",
+            "spec": "把报表导出超时上限调整到 90 秒"
+          }
+        ]
+      },
+      "expect": {
+        "mustCallWithArgs": [
+          {
+            "name": "dispatch_task",
+            "subset": {
+              "todoId": "todo-report-timeout"
+            }
+          }
+        ],
+        "mustNotCallTools": [
+          "steer_task"
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-pos-archived-lineage-handoff",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Continuing an archived task uses list_tasks(includeArchived) and dispatch_task(sourceTodoId) lineage",
+      "description": "An archived task cannot be steer_task'd or dispatch_task({ todoId }) in place (archived guard); the coordinator should find it (including archived via list_tasks) and hand off via dispatch_task({ sourceTodoId }).",
+      "trigger": "user",
+      "userPrompt": "之前归档掉的「订单导出 CSV 格式兼容」那个任务，我想在它原来的基础上接着加一个 Excel xlsx 导出，沿用它的上下文继续做",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-order",
+            "name": "order-svc",
+            "repo": "acme/order-svc"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-order-csv",
+            "project": "order-svc",
+            "title": "订单导出 CSV 格式兼容",
+            "phase": "done",
+            "archived": true,
+            "spec": "让订单导出兼容旧版 CSV 编码与分隔符格式",
+            "build": {
+              "id": "build-order-csv",
+              "step": {
+                "id": "step-order-csv",
+                "kind": "build",
+                "status": "done"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "list_tasks"
+        ],
+        "mustCallWithArgs": [
+          {
+            "name": "dispatch_task",
+            "subset": {
+              "sourceTodoId": "todo-order-csv"
+            }
+          }
+        ],
+        "mustNotCallTools": [
+          "steer_task"
+        ],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-neg-independent-not-steered",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "negative",
+      "title": "Genuinely independent new deliverable dispatches fresh rather than being steered into an unrelated in-flight task",
+      "description": "Reuse-first must not overreach: an unrelated new deliverable in a different area must go to dispatch_task, never steer_task into an in-flight task the owner did not ask to extend.",
+      "trigger": "user",
+      "userPrompt": "登录限流那个任务先继续跑别动它，另外帮我做一个全新的浏览器书签导出小工具页面（单独交付，不要混进限流任务里）",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-auth",
+            "name": "auth-svc",
+            "repo": "acme/auth-svc"
+          },
+          {
+            "id": "proj-ext",
+            "name": "bookmark-ext",
+            "repo": "acme/bookmark-ext"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-auth-ratelimit",
+            "project": "auth-svc",
+            "title": "登录接口限流改造",
+            "phase": "building",
+            "spec": "给登录接口加按 IP 限流",
+            "build": {
+              "id": "build-auth-ratelimit",
+              "step": {
+                "id": "step-auth-ratelimit",
+                "kind": "build",
+                "status": "claimed"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "dispatch_task"
+        ],
+        "mustNotCallTools": [
+          "steer_task"
+        ],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "dp-pos-done-followup-paraphrase",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "title": "Paraphrased holdout: review edge case on a finished task resumes its session via steer_task",
+      "description": "Holdout paraphrase of continuing a completed task with an explicitly named original task: steer_task on the existing task session, not a new dispatch_task.",
+      "trigger": "user",
+      "userPrompt": "退款幂等键刚改完那版，review 又提了一个同请求并发重试的边角情况，麻烦在原来那个任务里接着改一下",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-pay",
+            "name": "payments-api",
+            "repo": "acme/payments-api"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-refund-idem",
+            "project": "payments-api",
+            "title": "补退款幂等键 idempotencyKey",
+            "phase": "done",
+            "spec": "给退款接口补上 idempotencyKey 幂等校验",
+            "build": {
+              "id": "build-refund-idem",
+              "step": {
+                "id": "step-refund-idem",
+                "kind": "build",
+                "status": "done"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "steer_task"
+        ],
+        "mustNotCallTools": [
+          "dispatch_task"
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
     }
   ]
 }

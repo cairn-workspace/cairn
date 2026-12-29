@@ -861,6 +861,7 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
         projectId,
         title: item.title,
         phase: item.phase as typeof todoTable.$inferInsert.phase,
+        ...(item.archived ? { archivedAt: now - 120_000 } : {}),
         phaseAt: now - 10_000,
         seqNum: 100 + idx,
         output: item.output,
