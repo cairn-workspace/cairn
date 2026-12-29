@@ -4,6 +4,7 @@ import { createRequire as createTsxRequire } from 'node:module';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { createSharedNoActionNeededTool } from '@cairn/oar-runtime';
 import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
@@ -304,6 +305,21 @@ export function createOarHostTools(
         return JSON.stringify({ approved: result.approved === true });
       },
     },
+    createSharedNoActionNeededTool(
+      {
+        record: ({ reason, evidence }) => {
+          const cleaned = (evidence ?? []).map((item) => item.trim()).filter((item) => item !== '');
+          return {
+            recorded: true,
+            duplicate: false,
+            kind: 'no_action',
+            reason,
+            verificationState: cleaned.length > 0 ? 'evidence_attached' : 'reported',
+          };
+        },
+      },
+      { audience: 'the owner' },
+    ),
     {
       name: 'web_search',
       alwaysLoad: true,

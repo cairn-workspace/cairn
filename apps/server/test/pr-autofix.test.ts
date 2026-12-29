@@ -1,3 +1,4 @@
+import { gitReceiptStreamPayload } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -316,5 +317,171 @@ describe('server PR AutoFix watcher (#6068)', () => {
     await watcher.sweep(1_700_000_180_000);
     const updatedTodo = s.db.select().from(todo).where(eq(todo.id, todoId)).get();
     expect(updatedTodo?.phase).toBe('done');
+  });
+
+  test('settles OAR worker sessions (no legacy build row) when session.ship.prUrl merges, ignores closed-unmerged PRs, and guards newer commits', async () => {
+    const s = await bootServer();
+    const now = nowMs();
+    const machineId = insertMachine(s, { name: 'oar-pr-runner' });
+    const projectId = newRecordId();
+    s.db
+      .insert(project)
+      .values({
+        id: projectId,
+        teamId: s.team.id,
+        name: 'OAR PR Repo',
+        repoKind: 'github',
+        githubRepo: 'acme/cairn-demo',
+        baseBranch: 'main',
+      })
+      .run();
+
+    const makeOarTask = (
+      seqNum: number,
+      phase: 'waiting_merge' | 'needs_input',
+      prNumber: number,
+      headSha: string,
+    ) => {
+      const todoId = newRecordId();
+      const sessionId = `sess_pr_${prNumber}`;
+      s.db
+        .insert(todo)
+        .values({
+          id: todoId,
+          teamId: s.team.id,
+          projectId,
+          seqNum,
+          title: `OAR PR #${prNumber}`,
+          spec: 'PR auto-settle check',
+          phase,
+          phaseAt: now,
+          hasChanges: true,
+          latestBuildId: sessionId,
+          createdBy: s.user.id,
+          ownerId: s.user.id,
+          v: 1,
+        })
+        .run();
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: sessionId,
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          machineId,
+          projectId,
+          status: 'warm_idle',
+          ship: {
+            state: 'shipped',
+            target: `cairn/task-${sessionId}`,
+            headSha,
+            prUrl: `https://github.com/acme/cairn-demo/pull/${prNumber}`,
+            at: now,
+          },
+          runEpoch: 1,
+          nextGlobalSeq: 1,
+          epochCursors: {},
+          checkpointEveryRecords: 1000,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      return { todoId, sessionId };
+    };
+
+    const waitMerged = makeOarTask(
+      301,
+      'waiting_merge',
+      301,
+      '3011111111111111111111111111111111111111',
+    );
+    const needMerged = makeOarTask(
+      302,
+      'needs_input',
+      302,
+      '3021111111111111111111111111111111111111',
+    );
+    const closedUnmerged = makeOarTask(
+      303,
+      'waiting_merge',
+      303,
+      '3031111111111111111111111111111111111111',
+    );
+    const newerCommit = makeOarTask(
+      304,
+      'waiting_merge',
+      304,
+      '3041111111111111111111111111111111111111',
+    );
+
+    const store = oarWorkerDispatchOf(s.ctx).store;
+    await store.append({
+      sessionId: newerCommit.sessionId,
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: now + 5_000,
+          kind: 'tool',
+          payload: gitReceiptStreamPayload({
+            branch: `cairn/task-${newerCommit.sessionId}`,
+            headSha: '3042222222222222222222222222222222222222',
+            ahead: 1,
+            files: ['follow-up.ts'],
+            pushed: true,
+            reason: null,
+          }),
+        },
+      ],
+    });
+
+    const prResponses = new Map<number, { state: 'open' | 'closed'; merged: boolean }>([
+      [301, { state: 'closed', merged: true }],
+      [302, { state: 'closed', merged: true }],
+      [303, { state: 'closed', merged: false }],
+      [304, { state: 'closed', merged: true }],
+    ]);
+
+    const githubFetch: FetchLike = async (input) => {
+      const url = typeof input === 'string' ? input : String(input);
+      const match = /\/pulls\/(\d+)/.exec(url);
+      const prNum = match ? Number(match[1]) : 0;
+      const cfg = prResponses.get(prNum);
+      if (!cfg) return jsonResponse({ message: 'not found' }, 404);
+      return jsonResponse({
+        state: cfg.state,
+        merged: cfg.merged,
+        draft: false,
+        title: `PR #${prNum}`,
+        body: '',
+        html_url: `https://github.com/acme/cairn-demo/pull/${prNum}`,
+        mergeable_state: 'unknown',
+        additions: 1,
+        deletions: 0,
+        head: { sha: 'ffffffffffffffffffffffffffffffffffffffff', ref: `feat/pr-${prNum}` },
+        base: { sha: '0000000000000000000000000000000000000000', ref: 'main' },
+      });
+    };
+
+    const watcher = createPrAutoFixWatcher(buildDepsFor(s, githubFetch), { githubFetch });
+    await watcher.sweep(now + 60_000);
+
+    expect(s.db.select().from(todo).where(eq(todo.id, waitMerged.todoId)).get()?.phase).toBe(
+      'done',
+    );
+    expect(s.db.select().from(todo).where(eq(todo.id, needMerged.todoId)).get()?.phase).toBe(
+      'done',
+    );
+    expect(s.db.select().from(todo).where(eq(todo.id, closedUnmerged.todoId)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+    expect(s.db.select().from(todo).where(eq(todo.id, newerCommit.todoId)).get()?.phase).toBe(
+      'waiting_merge',
+    );
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, waitMerged.sessionId)).get()?.ship
+        ?.target,
+    ).toBe('main');
   });
 });

@@ -1,0 +1,137 @@
+import {
+  createSharedNoActionNeededTool,
+  type HostToolDefinition,
+  parseTurnEvidence,
+  TURN_EVIDENCE_SCHEMA,
+} from '@cairn/oar-runtime';
+import { withoutRepliesTail } from '@cairn/shared';
+import { HttpError } from '../../lib/errors.js';
+import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
+import { type NoActionReason, recordTurnOutcome } from './turn-outcome.js';
+
+export interface TurnCommunicationContext {
+  readonly turnId: string | null;
+  readonly threadId: string | null;
+}
+
+export interface RecordCommunicationInput {
+  readonly turnId: string;
+  readonly threadId: string;
+  readonly kind: 'reply' | 'no_action';
+  readonly text?: string | undefined;
+  readonly reason?: NoActionReason | undefined;
+  readonly evidence?: readonly string[] | undefined;
+  readonly dedupeKey?: string | undefined;
+}
+
+export interface CommunicationToolDeps {
+  readonly resolveTurn: () => TurnCommunicationContext;
+  readonly record: (input: RecordCommunicationInput) => unknown;
+}
+
+function badRequest(message: string): Error {
+  return new HttpError(400, message);
+}
+
+function parseDedupeKey(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw badRequest('dedupeKey must be a non-empty string');
+  }
+  return raw.trim();
+}
+
+export function createReplyToOwnerTool(
+  deps: CommunicationToolDeps,
+  options: { readonly audience?: string } = {},
+): HostToolDefinition {
+  const audience = options.audience ?? 'the owner';
+  return {
+    name: 'reply_to_owner',
+    alwaysLoad: true,
+    description:
+      `Deliver your message to ${audience} explicitly through a tool and close this turn's reply. ` +
+      'Use this for answers to questions, research summaries, and actionable alerts on wake turns, ' +
+      'including blocker reports and owner decisions (put the decision question in <mark>...</mark> and concrete options in text; do not use ask_user for a wake report). ' +
+      'Call at most one closing tool per turn; do not also call no_action_needed. ' +
+      'When sending a retryable alert, pass a stable dedupeKey so repeating the same event after a restart never delivers it twice.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['text'],
+      properties: {
+        text: {
+          type: 'string',
+          minLength: 1,
+          description: `The complete message to deliver to ${audience}, in ${audience}'s language.`,
+        },
+        dedupeKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 200,
+          description:
+            'Stable event identifier for this alert (for example taskId + revision). Replays with an already-delivered dedupeKey are ignored without a second delivery.',
+        },
+        evidence: TURN_EVIDENCE_SCHEMA,
+      },
+    },
+    invoke: (args) => {
+      const ctx = deps.resolveTurn();
+      if (!ctx.turnId || !ctx.threadId) {
+        throw badRequest('reply_to_owner requires an active turn context');
+      }
+      const text = withoutRepliesTail(typeof args.text === 'string' ? args.text : '').trim();
+      if (text === '') {
+        throw badRequest('reply_to_owner requires non-empty text');
+      }
+      const evidence = parseTurnEvidence(args.evidence, badRequest);
+      const dedupeKey = parseDedupeKey(args.dedupeKey);
+      return deps.record({
+        turnId: ctx.turnId,
+        threadId: ctx.threadId,
+        kind: 'reply',
+        text,
+        ...(evidence !== undefined ? { evidence } : {}),
+        ...(dedupeKey !== undefined ? { dedupeKey } : {}),
+      });
+    },
+  };
+}
+
+export function createNoActionNeededTool(
+  deps: CommunicationToolDeps,
+  options: { readonly audience?: string } = {},
+): HostToolDefinition {
+  return createSharedNoActionNeededTool(
+    {
+      badRequest,
+      record: ({ reason, evidence }) => {
+        const ctx = deps.resolveTurn();
+        if (!ctx.turnId || !ctx.threadId) {
+          throw badRequest('no_action_needed requires an active turn context');
+        }
+        return deps.record({
+          turnId: ctx.turnId,
+          threadId: ctx.threadId,
+          kind: 'no_action',
+          reason,
+          ...(evidence !== undefined ? { evidence } : {}),
+        });
+      },
+    },
+    options,
+  );
+}
+
+export function buildCoordinatorCommunicationTools(
+  mcpDeps: CoordinatorMcpDeps,
+): HostToolDefinition[] {
+  const commDeps: CommunicationToolDeps = {
+    resolveTurn: () => ({
+      turnId: mcpDeps.turnId?.() ?? null,
+      threadId: mcpDeps.threadId ?? null,
+    }),
+    record: (input) => recordTurnOutcome({ db: mcpDeps.db, ...input }),
+  };
+  return [createReplyToOwnerTool(commDeps), createNoActionNeededTool(commDeps)];
+}

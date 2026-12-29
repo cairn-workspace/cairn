@@ -50,7 +50,30 @@ export async function testMergeWorkspace(
     ['merge-tree', '--write-tree', '--name-only', '--no-messages', baseSha, 'HEAD'],
     { cwd: root, timeoutMs: READ_TIMEOUT_MS },
   );
-  if (merged.code === 0) return { status: 'clean', baseSha };
+  if (merged.code === 0) {
+    const mergedTree = merged.stdout.split('\n')[0]?.trim() ?? '';
+    const baseTree = await runGit(['rev-parse', '--verify', `${baseSha}^{tree}`], {
+      cwd: root,
+      timeoutMs: READ_TIMEOUT_MS,
+    });
+    if (
+      /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(mergedTree) &&
+      baseTree.code === 0 &&
+      mergedTree === baseTree.stdout.trim()
+    ) {
+      const mergeBase = (
+        await runGit(['merge-base', baseSha, 'HEAD'], { cwd: root, timeoutMs: READ_TIMEOUT_MS })
+      ).stdout.trim();
+      if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(mergeBase)) {
+        const diff = await runGit(['diff', '--quiet', mergeBase, 'HEAD'], {
+          cwd: root,
+          timeoutMs: READ_TIMEOUT_MS,
+        });
+        if (diff.code === 1) return { status: 'contained', baseSha };
+      }
+    }
+    return { status: 'clean', baseSha };
+  }
   if (merged.code !== 1) {
     return {
       status: 'unavailable',
