@@ -1,5 +1,5 @@
 {
-  "maxExceptions": 14,
+  "maxExceptions": 10,
   "exceptions": [
     {
       "rule": "role-bypass",
@@ -67,34 +67,6 @@
     {
       "rule": "role-bypass",
       "filePath": "apps/server/src/services/oar/worker-todo-sync-prompts.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/coordinator/oar-coordinator-mcp-task-control.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/coordinator/oar-coordinator-mcp-todo-link.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/oar/worker-dispatch-followup-relay.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts",
       "approvedRef": "baseline#8181",
       "expiresAt": "2027-06-30",
       "reason": "pre-existing legacy path frozen by monotonic ratchet"
