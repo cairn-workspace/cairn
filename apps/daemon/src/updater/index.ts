@@ -16,21 +16,21 @@ import {
   extractRunnerArchive,
   readSlotVerifiedMarker,
   smokeTestSlot,
-} from './self-update/archive.js';
-import { clearDeferredSwapRequest, readDeferredSwapRequest } from './self-update/escape-guard.js';
+} from './archive.js';
+import { clearDeferredSwapRequest, readDeferredSwapRequest } from './escape-guard.js';
 import {
   classifyRunnerInstall,
   pruneOldVersionSlots,
   readRunnerReleaseVersion,
   resolveSlotEntryPath,
   syncBaseBinaryOverride,
-} from './self-update/install.js';
+} from './install.js';
 import {
   type CreateRunnerSelfUpdaterOptions,
   idleRunnerAutoUpdateReport,
   type RunnerSelfUpdater,
   type RunnerUpdateNotifyOptions,
-} from './self-update/report.js';
+} from './report.js';
 import {
   clearHealthyRecord,
   clearSettledFailures,
@@ -46,7 +46,7 @@ import {
   updateSelfUpdateState,
   writeHealthyRecord,
   writeJson0600,
-} from './self-update/state.js';
+} from './state.js';
 
 export const RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
@@ -58,7 +58,7 @@ export {
   type EscapeCheckOptions,
   type ProcessParentLookup,
   type RunnerEscapeCheck,
-} from './self-update/escape-guard.js';
+} from './escape-guard.js';
 export {
   type CreateRunnerSelfUpdaterOptions,
   classifyRunnerInstall,

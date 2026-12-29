@@ -18,10 +18,10 @@ import type {
   OarWorkerMachineStreamHandle,
   OarWorkerMachineStreamOptions,
 } from '../runtime/oar/worker-stream.js';
-import type { RunnerSelfUpdater } from '../self-update.js';
 import type { StatePaths } from '../state.js';
 import type { CaffeinateSpawn } from '../task-sleep-prevention.js';
 import type { TranscribeEngine } from '../transcribe/transcribe-service.js';
+import type { RunnerSelfUpdater } from '../updater/index.js';
 import type { OutsideUsageReportsOptions } from '../usage/outside-usage-reports.js';
 import type { WorkspaceDiskReading } from '../workspace-disk.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';

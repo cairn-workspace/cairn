@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { writeSelfUpdateState } from '../src/self-update/state.js';
+import { writeSelfUpdateState } from '../src/updater/state.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -23,7 +23,7 @@ function createTarGz(sourceDir: string, outPath: string): { sha256: string; size
 
 describe('standalone runner self-update', () => {
   test('classifies desktop-bundled, homebrew, docker, development, read-only vs writable standalone installs', async () => {
-    const mod = await import('../src/self-update.js');
+    const mod = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-class-');
     tempDirs.push(home);
     const writableDir = join(home, 'managed-bin');
@@ -139,7 +139,7 @@ describe('standalone runner self-update', () => {
   });
 
   test('validates manifest, SHA-256, path traversal, smoke test, and drains active work while ignoring exhausted uploads', async () => {
-    const mod = await import('../src/self-update.js');
+    const mod = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-drain-');
     tempDirs.push(home);
     const pkgSrc = makeTestTempDir('cairn-su-pkg-');
@@ -266,8 +266,8 @@ describe('standalone runner self-update', () => {
   });
 
   test('thin launcher hot-swaps on exit 75, confirms probation, rolls back crash, and forwards SIGTERM cleanly', async () => {
-    const su = await import('../src/self-update.js');
-    const boot = await import('../src/self-update-bootstrap.js');
+    const su = await import('../src/updater/index.js');
+    const boot = await import('../src/updater/bootstrap.js');
     const home = makeTestTempDir('cairn-su-boot-');
     tempDirs.push(home);
     const paths = su.selfUpdatePaths(home);
@@ -445,8 +445,8 @@ describe('standalone runner self-update', () => {
   });
 
   test('cancels swap on drain timeout without killing active work, rejects traversal/non-semver/unverified slots, and survives post-booted delay past preBootTimeoutMs', async () => {
-    const su = await import('../src/self-update.js');
-    const boot = await import('../src/self-update-bootstrap.js');
+    const su = await import('../src/updater/index.js');
+    const boot = await import('../src/updater/bootstrap.js');
     const home = makeTestTempDir('cairn-su-hardening-');
     tempDirs.push(home);
     const paths = su.selfUpdatePaths(home);
@@ -597,7 +597,7 @@ describe('standalone runner self-update', () => {
   });
 
   test('stages the manifest version when the server target lags it', async () => {
-    const mod = await import('../src/self-update.js');
+    const mod = await import('../src/updater/index.js');
     expect(mod.RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS).toBeGreaterThanOrEqual(10 * 60_000);
     const home = makeTestTempDir('cairn-su-ahead-');
     tempDirs.push(home);
@@ -651,7 +651,7 @@ describe('standalone runner self-update', () => {
   });
 
   test('a feed that still lists the running release is asked again soon instead of reported as a failure', async () => {
-    const mod = await import('../src/self-update.js');
+    const mod = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-feed-behind-');
     tempDirs.push(home);
     const key = runnerPlatformKey(process.platform, process.arch);
@@ -697,7 +697,7 @@ describe('standalone runner self-update', () => {
   });
 
   test('stages a release after a package-manager upgrade deleted the node directory the process resolved to', async () => {
-    const mod = await import('../src/self-update.js');
+    const mod = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-node-upgrade-');
     tempDirs.push(home);
     const pkgSrc = makeTestTempDir('cairn-su-node-upgrade-pkg-');
@@ -756,7 +756,7 @@ describe('standalone runner self-update', () => {
   });
 
   test('a runner that self-updated an hour ago stages the next release as soon as it is offered', async () => {
-    const su = await import('../src/self-update.js');
+    const su = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-recent-update-');
     tempDirs.push(home);
     const pkgSrc = makeTestTempDir('cairn-su-recent-update-pkg-');
@@ -831,7 +831,7 @@ describe('standalone runner self-update', () => {
   });
 
   test('escapes 0.2.0-hot.* stamp toward 0.1.x release and preserves 0.1.x active slot in syncBaseBinaryOverride', async () => {
-    const su = await import('../src/self-update.js');
+    const su = await import('../src/updater/index.js');
     const home = makeTestTempDir('cairn-su-hot-escape-');
     tempDirs.push(home);
 
