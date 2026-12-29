@@ -66,6 +66,7 @@ test("SecretCard shows inline error with retry and dismiss on decline failure", 
   await app.waitFor("id:secret-error");
   await app.waitFor("id:secret-error-retry");
   await app.waitFor("id:secret-error-dismiss");
+  await app.window("main").screenshot("dist/nsh-screenshots/pr-7613-p6-01-secret-card-error.png").catch(() => undefined);
   expect(declineAttempts).toBe(1);
 
   await app.press("id:secret-error-retry");
