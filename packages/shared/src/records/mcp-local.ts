@@ -19,9 +19,6 @@ export const localMcpEntrySchema = z.object({
 });
 export type LocalMcpEntry = z.infer<typeof localMcpEntrySchema>;
 
-export const importLocalMcpBodySchema = z.object({ key: z.string().min(1).max(128) });
-export type ImportLocalMcpBody = z.infer<typeof importLocalMcpBodySchema>;
-
 export interface DetectedMcpEntry {
   readonly harness: string;
   readonly name: string;

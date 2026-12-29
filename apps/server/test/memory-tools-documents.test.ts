@@ -298,7 +298,7 @@ test.each(
 });
 
 test.each([false, true])(
-  'project deletion rewrites moved Markdown references atomically: fail=%s',
+  'project deletion removes project-scoped legacy agent_memory atomically without mutating team memory: fail=%s',
   async (fail) => {
     for (const scope of ['team', H.projectId]) {
       await relay('save_memory', { scope, file: 'lesson.md', content: scope });
@@ -307,7 +307,7 @@ test.each([false, true])(
     const snapshot = H.s.db.select().from(agentMemory).all();
     if (fail) {
       H.s.db.run(
-        sql`CREATE TRIGGER reject_memory_rename BEFORE UPDATE OF title ON agent_memory WHEN NEW.title != OLD.title BEGIN SELECT RAISE(ABORT, 'injected failure'); END`,
+        sql`CREATE TRIGGER reject_memory_delete BEFORE DELETE ON agent_memory BEGIN SELECT RAISE(ABORT, 'injected failure'); END`,
       );
       expect(() => deleteProject({ db: H.s.db, reposDir: H.s.reposDir }, H.projectId)).toThrow(
         'injected failure',
@@ -317,10 +317,16 @@ test.each([false, true])(
     }
     expect(deleteProject({ db: H.s.db, reposDir: H.s.reposDir }, H.projectId)).toBe(true);
     expect((await read('Coordinator', 'lesson.md')).content).toBe('team');
-    expect((await read('Coordinator', 'lesson (2).md')).content).toBe(H.projectId);
     const index = await read('Coordinator');
     expect(index.content).toContain('- [team](lesson.md)');
-    expect(index.content).toContain(`- [${H.projectId}](lesson%20(2).md)`);
+    expect(index.content).not.toContain(H.projectId);
+    expect(
+      H.s.db
+        .select()
+        .from(agentMemory)
+        .all()
+        .filter((row) => row.projectId === H.projectId),
+    ).toHaveLength(0);
   },
 );
 

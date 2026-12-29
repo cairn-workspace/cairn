@@ -178,7 +178,7 @@ const FEATURE_RULES = [
     id: 'mcp-servers',
     name: 'MCP Servers',
     category: 'tools',
-    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-servers?)?(?:\/|$)/i],
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-(?:servers?|connectors?))?(?:\/|$)/i],
     toolPatterns: [/mcp/i],
     fakeDeps: [],
   },

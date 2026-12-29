@@ -104,8 +104,8 @@ function NoteCrop(props: { image: MessageImage | null; n: number; side: number; 
       <If when={props.failed}>
         <Icon name="refresh" size={16} tone="muted" />
       </If>
-      <View class="items-center justify-center rounded-full bg-foreground px-1" style={{ position: "absolute", right: 2, bottom: 2, minWidth: 16, height: 16, boxShadow: `0 0 0 1.5px ${token("background")}` }}>
-        <Text class="text-[11px] font-semibold leading-[14px] text-background" style={{ fontVariant: ["tabular-nums"] }}>
+      <View class="items-center justify-center rounded-full bg-primary px-1" style={{ position: "absolute", right: 2, bottom: 2, minWidth: 16, height: 16, boxShadow: `0 0 0 1.5px ${token("background")}` }}>
+        <Text class="text-[11px] font-semibold leading-[14px] text-primary-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {String(props.n)}
         </Text>
       </View>

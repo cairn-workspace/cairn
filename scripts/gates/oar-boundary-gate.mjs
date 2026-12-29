@@ -224,6 +224,9 @@ if (
     for (const v of result.violations) {
       console.error(`  ${v.file}:${v.line} [${v.rule}] ${v.detail} -> ${v.match}`);
     }
+    console.error(
+      `[oar-boundary-gate] See apps/daemon/AGENTS.md; re-run \`node scripts/gates/oar-boundary-gate.mjs\``,
+    );
   }
   process.exit(result.ok ? 0 : 1);
 }

@@ -249,4 +249,43 @@ describe('saving a whiteboard edited in the artifact panel', () => {
       404,
     );
   });
+
+  test.each([
+    ['a task', (s: TestServer) => ({ todoId: seedTodo(s) })],
+    ['a Coordinator thread', (s: TestServer) => ({ threadId: seedThread(s) })],
+  ])(
+    'an older HTML page version in %s restores as newest while raw content saves stay refused',
+    async (_, seed) => {
+      const s = bootServer();
+      const scope = seed(s);
+      const fileName = 'report.html';
+      const v1Html = '<h1>v1</h1>';
+      const v2Html = '<h1>v2</h1>';
+      deliver(s, scope, fileName, v1Html);
+      deliver(s, scope, fileName, v2Html);
+      const versions = listDesignVersions(s.db, s.team.id, artifactScopeKey(scope), fileName);
+      const v1 = versions.find((v) => v.seq === 1)!;
+      const base =
+        'todoId' in scope
+          ? `/api/todos/${scope.todoId}/design`
+          : `/api/threads/${scope.threadId}/design`;
+
+      expect((await save(s, base, fileName, '<h1>overwrite</h1>')).status).toBe(400);
+      expect((await post(s, base, fileName, { restoredFromVersionId: 'missing' })).status).toBe(
+        404,
+      );
+
+      const restored = await saved(await post(s, base, fileName, { restoredFromVersionId: v1.id }));
+      expect(restored).toMatchObject({ fileName, seq: 3, source: 'restore', restoredFromSeq: 1 });
+
+      const pageRes = await s.app.request(`/api/attachments/${restored.attachmentId}`);
+      expect(pageRes.status).toBe(200);
+      expect(await pageRes.text()).toBe(v1Html);
+
+      if ('todoId' in scope) {
+        s.db.update(todo).set({ archivedAt: nowMs() }).where(eq(todo.id, scope.todoId)).run();
+        expect((await post(s, base, fileName, { restoredFromVersionId: v1.id })).status).toBe(409);
+      }
+    },
+  );
 });

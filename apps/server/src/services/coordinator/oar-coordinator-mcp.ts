@@ -56,6 +56,7 @@ import {
   handleMemorySearch,
   handleMemoryWrite,
   handleUpdateProject,
+  handleUpdateTopModelNote,
   readThreadTool,
   searchHistoryTool,
 } from './oar-coordinator-mcp-query.js';
@@ -111,6 +112,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.listTasks,
   TOOL_NAMES.archiveTodos,
   TOOL_NAMES.listModels,
+  TOOL_NAMES.updateTopModelNote,
   TOOL_NAMES.listMachines,
   TOOL_NAMES.getRuntimeInfo,
   TOOL_NAMES.createProject,
@@ -403,6 +405,35 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleListModels(deps, args),
+    },
+    {
+      name: TOOL_NAMES.updateTopModelNote,
+      description:
+        'Update ONLY the concise roleNote of an existing favorite model in Team Top Models. Cannot add, remove, or reorder favorites, and never overwrites a manually edited roleNote.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          model: {
+            type: 'string',
+            description: 'Existing favorite model reference as "provider/modelId".',
+          },
+          provider: {
+            type: 'string',
+            description: 'Optional provider ID when not passing model as "provider/modelId".',
+          },
+          modelId: {
+            type: 'string',
+            description: 'Optional model ID when not passing model as "provider/modelId".',
+          },
+          roleNote: {
+            type: 'string',
+            description: 'Concise note describing when to pick this favorite model.',
+          },
+        },
+        required: ['roleNote'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleUpdateTopModelNote(deps, args),
     },
     {
       name: TOOL_NAMES.listMachines,

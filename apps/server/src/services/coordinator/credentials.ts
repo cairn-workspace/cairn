@@ -17,7 +17,6 @@ export interface CoordinatorModelRoute {
 
 export interface CoordinatorProviders {
   router: CoordinatorModelRoute;
-  summary: CoordinatorModelRoute;
 }
 
 interface CredentialDeps {
@@ -111,7 +110,7 @@ export function coordinatorProviders(
         ? null
         : routeOf(deps, teamId, rule.provider, rule.modelId, rule.thinkingLevel ?? null);
   if (router === null) return null;
-  return { router, summary: { ...router, thinkingLevel: null } };
+  return { router };
 }
 
 export function coordinatorApiKey(

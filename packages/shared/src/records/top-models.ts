@@ -4,12 +4,16 @@ import { thinkingLevelSchema } from '../thinking-levels.js';
 import { nonBlankText, ROLE_NOTE_MAX, ROLE_TAGS_MAX, roleTagSchema } from './common.js';
 import { modelRefSchema } from './model-source.js';
 
+export const roleNoteSourceSchema = z.enum(['auto', 'manual']);
+export type RoleNoteSource = z.infer<typeof roleNoteSourceSchema>;
+
 export const topModelSchema = modelRefSchema.extend({
   provider: nonBlankText,
   modelId: nonBlankText,
   thinkingLevel: thinkingLevelSchema.nullable(),
   serviceTier: serviceTierSchema.nullable().optional(),
   roleNote: z.string().trim().max(ROLE_NOTE_MAX).nullable().optional(),
+  roleNoteSource: roleNoteSourceSchema.optional(),
   tags: z.array(roleTagSchema).max(ROLE_TAGS_MAX).optional(),
 });
 export type TopModel = z.infer<typeof topModelSchema>;

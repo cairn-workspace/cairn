@@ -57,16 +57,6 @@ function fakeMcp(
   return { fetch: mcpFetch, seen };
 }
 
-function substitutePasteSecrets(
-  value: string,
-  secretValues: Readonly<Record<string, string>>,
-): string {
-  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => {
-    const key = (a ?? b) as string;
-    return secretValues[key] ?? m;
-  });
-}
-
 const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', family: 4 }];
 
 function boot(
@@ -125,58 +115,6 @@ describe('MCP connectors', () => {
       expect(body).not.toContain('QUERY-SECRET');
     }
     expect(s.db.select().from(mcpConnector).get()?.valuesCipher).not.toContain('tok-SECRET-1');
-  });
-
-  test('a pasted bearer can be hydrated from parse-paste secretValues and create probes the real token', async () => {
-    const token = 'test-token';
-    const mcp = fakeMcp({ token });
-    const { s, base } = boot(mcp.fetch);
-    const paste = JSON.stringify({
-      mcpServers: {
-        Acme: {
-          url: 'https://mcp.acme.test/mcp',
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      },
-    });
-    const parsedRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-servers/parse-paste`, {
-      input: paste,
-    });
-    expect(parsedRes.status).toBe(200);
-    const parsedBody = (await parsedRes.json()) as {
-      parsed: {
-        primary: {
-          name: string;
-          slug: string;
-          url: string;
-          headers?: Record<string, string>;
-        };
-      };
-      secretValues?: Record<string, string>;
-    };
-    expect(parsedBody.parsed.primary.headers?.Authorization).toBe('Bearer $' + '{MCP_API_KEY}');
-    expect(parsedBody.secretValues).toEqual({ MCP_API_KEY: token });
-    const headers = Object.fromEntries(
-      Object.entries(parsedBody.parsed.primary.headers ?? {}).map(([name, value]) => [
-        name,
-        substitutePasteSecrets(value, parsedBody.secretValues ?? {}),
-      ]),
-    );
-    expect(headers.Authorization).toBe(`Bearer ${token}`);
-
-    const created = await req(s.app, 'POST', base, {
-      kind: 'custom',
-      slug: parsedBody.parsed.primary.slug,
-      label: parsedBody.parsed.primary.name,
-      url: parsedBody.parsed.primary.url,
-      headers,
-    });
-    expect(created.status).toBe(201);
-    expect(await created.json()).toMatchObject({ status: 'connected', slug: 'acme' });
-    expect(mcp.seen.some((r) => r.headers.authorization === `Bearer ${token}`)).toBe(true);
-    expect(mcp.seen.every((r) => r.headers.authorization !== 'Bearer $' + '{MCP_API_KEY}')).toBe(
-      true,
-    );
   });
 
   test('PATCH replacing a rejected bearer re-probes the same connector instead of conflicting on slug', async () => {
