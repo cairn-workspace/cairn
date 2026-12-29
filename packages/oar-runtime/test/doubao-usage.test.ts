@@ -178,8 +178,8 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
       sessionPath,
     );
 
-    const fetchMock = vi.fn(async (input: string | URL) => {
-      const url = String(input);
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
       if (url === DOUBAO_SUMMARY_URL) {
         return new Response(
           JSON.stringify({
@@ -219,7 +219,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const ok = await readDoubaoAccountUsage(
       FAKE_INST,
       { env: { CAIRN_HOME: dir } },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
     expect(ok.kind).toBe('available');
     if (ok.kind === 'available') {
@@ -234,7 +234,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const expired = await readDoubaoAccountUsage(
       FAKE_INST,
       { env: { CAIRN_HOME: dir } },
-      { fetchImpl: expiredFetch as unknown as typeof fetch },
+      { fetchImpl: expiredFetch },
     );
     expect(expired).toEqual({ kind: 'reauth_required', reason: 'credentials_rejected' });
   });
@@ -244,8 +244,8 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const scanned: string[] = [];
     let pollCount = 0;
 
-    const fetchMock = vi.fn(async (input: string | URL) => {
-      const url = String(input);
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         return new Response(
           JSON.stringify({
@@ -283,7 +283,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
         pollIntervalMs: 1,
         timeoutMs: 5_000,
       },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
 
     expect(result.kind).toBe('logged_in');
@@ -303,8 +303,8 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     let sawGetUrl = '';
     let sawGetHeaders: Headers | undefined;
     let sawCheckHeaders: Headers | undefined;
-    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = String(input);
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
       const headers = new Headers(
         input instanceof Request
           ? input.headers
@@ -342,7 +342,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
 
     const res = await startDoubaoWebQrLogin(
       { env: { CAIRN_HOME: dir }, pollIntervalMs: 1, timeoutMs: 5_000 },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
 
     expect(res.kind).toBe('logged_in');
@@ -360,8 +360,8 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
 
   it('refuses to persist csrf-only cookies as a confirmed session', async () => {
     const dir = makeTempDir();
-    const fetchMock = vi.fn(async (input: string | URL) => {
-      const url = String(input);
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         return new Response(
           JSON.stringify({
@@ -381,7 +381,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     });
     const res = await startDoubaoWebQrLogin(
       { env: { CAIRN_HOME: dir }, pollIntervalMs: 1, timeoutMs: 5_000 },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
     expect(res.kind).toBe('failed');
     if (res.kind === 'failed') {
@@ -395,8 +395,8 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const dir = makeTempDir();
     const seenUrls: string[] = [];
     let sawRedirectCookie = '';
-    const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const url = String(input);
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
       seenUrls.push(url);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         return new Response(
@@ -437,7 +437,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     });
     const res = await startDoubaoWebQrLogin(
       { env: { CAIRN_HOME: dir }, pollIntervalMs: 1, timeoutMs: 5_000 },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
     expect(res.kind).toBe('logged_in');
     expect(sawRedirectCookie).toContain('passport_csrf_token=csrf-redir');
@@ -460,7 +460,7 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     );
     const res = await startDoubaoWebQrLogin(
       { pollIntervalMs: 1, timeoutMs: 5_000 },
-      { fetchImpl: fetchMock as unknown as typeof fetch },
+      { fetchImpl: fetchMock },
     );
     expect(res.kind).toBe('failed');
     if (res.kind === 'failed') {
