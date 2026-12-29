@@ -377,6 +377,8 @@ test('efficiency invariant: pure docs and AGENTS.md fast path skips heavy suites
   const ci = read('.github/workflows/ci.yml');
   const changesBlock = ci.split('\n  changes:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(changesBlock, /docs-only:\s*\$\{\{\s*steps\.classify\.outputs\.docs-only\s*\}\}/);
+  assert.doesNotMatch(changesBlock, /needs\.changes/);
+  assert.equal(changesBlock.match(/filter:\s*blob:none/g)?.length, 1);
 
   for (const eventName of ['pull_request', 'merge_group']) {
     for (const files of [
