@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   attachment as attachmentTable,
   chiefMessage as chiefMessageTable,
@@ -22,15 +22,24 @@ afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
 
-function dispatchTool(s: TestServer, extra: { threadId?: string; turnId?: string } = {}) {
+function dispatchTool(
+  s: TestServer,
+  extra: {
+    threadId?: string;
+    turnId?: string;
+    refineTaskTitle?: (sourceText: string) => Promise<string | null>;
+  } = {},
+) {
   const tools = buildCoordinatorMcpTools({
     ...(extra.threadId ? { threadId: extra.threadId } : {}),
     ...(extra.turnId !== undefined ? { turnId: () => extra.turnId ?? null } : {}),
+    ...(extra.refineTaskTitle !== undefined ? { refineTaskTitle: extra.refineTaskTitle } : {}),
     db: s.db,
     store: oarStreamStoreOf(s.ctx),
     machineHub: s.machineHub,
     secretBox: s.secretBox,
     hub: s.hub,
+    convHub: s.convHub,
     user: s.user,
     teamId: s.team.id,
     sessionId: 'coord-session-dispatch-task',
@@ -484,5 +493,185 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     expect(second.todoId).toBe(first.todoId);
     expect(todoRows(s)).toHaveLength(1);
     expect(sessionRows(s)).toHaveLength(1);
+  });
+
+  test('distills long owner message into <=20-char title when title is omitted, generic, or raw-truncated, and refines asynchronously via Coordinator own model', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-auto-title' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-title-runner' });
+    machineEvents(s, machineId);
+    const threadId = 'chief-auto-title';
+    const now = Date.now();
+    const ownerText =
+      '还有一个问题：已完成并归档的 Thread 在首页里没法被点击进去，这也是一个 Bug。用 Sonnet 4.5 去修。';
+    s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: threadId,
+        chiefId: 'chief-1',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 't',
+        sessionId: 'sess-chief-auto-title',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(chiefMessageTable)
+      .values({
+        id: 'msg-owner-auto-title',
+        threadId,
+        role: 'user',
+        content: { kind: 'text', text: ownerText },
+        createdAt: now,
+      })
+      .run();
+    s.db
+      .insert(coordinatorInputTable)
+      .values({
+        id: 'input-auto-title',
+        threadId,
+        stepId: 'step-auto-title',
+        kind: 'initial',
+        state: 'pending',
+        content: ownerText,
+        ownerMessageIds: ['msg-owner-auto-title'],
+        createdAt: now,
+      })
+      .run();
+
+    const todoEvents: Array<{ id: string; title: string }> = [];
+    disposables.push(
+      s.hub.subscribe(s.team.id, {
+        send: async (payload) => {
+          const frame = payload as { type?: string; doc?: { id: string; title: string } };
+          if (frame.type === 'todo' && frame.doc !== undefined) {
+            todoEvents.push({ id: frame.doc.id, title: frame.doc.title });
+          }
+        },
+      }),
+    );
+
+    const refineCalls: string[] = [];
+    const refineBox: { resolve?: (value: string | null) => void } = {};
+    const refineTaskTitle = (source: string) => {
+      refineCalls.push(source);
+      return new Promise<string | null>((resolve) => {
+        refineBox.resolve = resolve;
+      });
+    };
+
+    const dispatch = dispatchTool(s, { threadId, refineTaskTitle });
+    const body = await dispatch({ machineId, clientMessageId: 'auto-title-1' });
+    const initialTitle = String(body.title ?? '');
+
+    // Immediately distilled to <=20 chars without raw lead-in or truncated model suffix
+    expect([...initialTitle].length).toBeGreaterThan(0);
+    expect([...initialTitle].length).toBeLessThanOrEqual(20);
+    expect(initialTitle).not.toContain('还有一个问题');
+    expect(initialTitle).not.toContain('Sonn');
+    expect(refineCalls).toHaveLength(1);
+
+    // Async Coordinator own-model refinement renames the todo and publishes live update
+    refineBox.resolve?.('「修复首页归档 Thread 无法点击」');
+    await vi.waitFor(() => {
+      const updated = todoRows(s).find((entry) => entry.id === body.todoId);
+      expect(updated?.title).toBe('修复首页归档 Thread 无法点击');
+    });
+
+    const updated = todoRows(s).find((entry) => entry.id === body.todoId);
+    expect([...(updated?.title ?? '')].length).toBeLessThanOrEqual(20);
+    expect(
+      todoEvents.some((ev) => ev.id === body.todoId && ev.title === '修复首页归档 Thread 无法点击'),
+    ).toBe(true);
+
+    // Generic or overlong explicit titles are also distilled to <=20 chars
+    const genericRes = await dispatchTool(s, { threadId })({
+      machineId,
+      title: '排查并修复',
+      clientMessageId: 'auto-title-generic',
+    });
+    expect(genericRes.title).not.toBe('排查并修复');
+    expect([...String(genericRes.title)].length).toBeLessThanOrEqual(20);
+
+    const truncatedRes = await dispatchTool(s, { threadId })({
+      machineId,
+      title: '还有一个问题：已完成并归档的 Thread 在首页里没法被点击进去，这也是一个 Bug。用 Sonn…',
+      clientMessageId: 'auto-title-truncated',
+    });
+    expect([...String(truncatedRes.title)].length).toBeLessThanOrEqual(20);
+    expect(String(truncatedRes.title)).not.toContain('还有一个问题');
+
+    // start: false also distills long prompts when title is omitted
+    const savedRes = await dispatchTool(s, { threadId })({
+      start: false,
+    });
+    expect([...String(savedRes.title)].length).toBeLessThanOrEqual(20);
+    expect(String(savedRes.title)).not.toContain('还有一个问题');
+  });
+
+  test('preserves explicit concise title, skips refinement on lineage continuation, and never clobbers manual owner rename', async () => {
+    const s = bootServer({ authToken: 'owner-token-dispatch-title-guards' });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'dispatch-title-guard-runner' });
+    machineEvents(s, machineId);
+
+    const refineCalls: string[] = [];
+    const dispatch = dispatchTool(s, {
+      refineTaskTitle: async (source) => {
+        refineCalls.push(source);
+        return '不该覆盖的标题';
+      },
+    });
+
+    // Explicit concise title -> preserved verbatim, refiner never called
+    const concise = await dispatch({
+      title: '修复首页归档任务点击',
+      prompt: '修复已完成并归档的任务在首页点不进去的问题。',
+      machineId,
+      clientMessageId: 'guard-concise',
+    });
+    expect(concise.title).toBe('修复首页归档任务点击');
+    expect(refineCalls).toHaveLength(0);
+
+    // Lineage continuation without title -> inherits original title, refiner never called
+    const continued = await dispatch({
+      sourceTodoId: concise.todoId,
+      machineId,
+      clientMessageId: 'guard-lineage',
+    });
+    expect(continued.title).toBe('修复首页归档任务点击');
+    expect(refineCalls).toHaveLength(0);
+
+    // Manual owner rename before async refinement resolves -> never overwritten
+    const lateBox: { resolve?: (value: string | null) => void; settled?: Promise<string | null> } =
+      {};
+    const lateDispatch = dispatchTool(s, {
+      refineTaskTitle: () => {
+        lateBox.settled = new Promise<string | null>((resolve) => {
+          lateBox.resolve = resolve;
+        });
+        return lateBox.settled;
+      },
+    });
+    const untitled = await lateDispatch({
+      prompt: '请帮我排查一下登录页在深色模式下按钮文字对比度过低导致看不清楚的问题',
+      machineId,
+      clientMessageId: 'guard-manual-rename',
+    });
+    s.db
+      .update(todoTable)
+      .set({ title: '主人手动改的标题' })
+      .where(eq(todoTable.id, String(untitled.todoId)))
+      .run();
+    lateBox.resolve?.('自动生成的标题');
+    await lateBox.settled;
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const after = todoRows(s).find((entry) => entry.id === untitled.todoId);
+    expect(after?.title).toBe('主人手动改的标题');
   });
 });

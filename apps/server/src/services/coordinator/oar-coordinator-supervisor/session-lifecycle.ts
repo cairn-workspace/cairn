@@ -65,6 +65,7 @@ import {
   toolSnapshotPath,
   writeToolSnapshot,
 } from './prompts.js';
+import { summarizeWithOwnModel } from './scratch-session.js';
 import type {
   CoordinatorSessionInput,
   CoordinatorTurnInput,
@@ -106,6 +107,8 @@ export function mountMcpServers(
     | 'turnAbortSignal'
   > & { readonly projectId: string | null; readonly socketDirectory: string },
 ): Promise<CoordinatorMcpMount> {
+  const threadIdForTitle =
+    typeof input.threadId === 'string' && input.threadId !== '' ? input.threadId : null;
   return mountCoordinatorMcpServers({
     db: state.deps.db,
     store: state.deps.store,
@@ -129,6 +132,15 @@ export function mountMcpServers(
       ? { connectorBroker: state.deps.connectorBroker }
       : {}),
     ...(state.deps.onMcpToolCall !== undefined ? { onMcpToolCall: state.deps.onMcpToolCall } : {}),
+    ...(threadIdForTitle !== null
+      ? {
+          refineTaskTitle: async (requestText: string) => {
+            const managed = state.threads.get(threadIdForTitle);
+            if (managed === undefined || state.disposingAll) return null;
+            return summarizeWithOwnModel(state, managed)(requestText);
+          },
+        }
+      : {}),
     ...input,
   });
 }

@@ -205,4 +205,67 @@ describe('memory contradiction remediation (#6143)', () => {
     expect(doc?.content).not.toContain('removedRouter');
     expect(doc?.content).not.toContain('Old switch');
   });
+
+  test('memory_write preserves unrelated same-day date-prefixed rules and supersedes only real nested subject conflicts', () => {
+    const f = fixture();
+    writeMemoryDocumentAtomic(f.deps, {
+      scope: f.scope,
+      relPath: 'MEMORY.md',
+      content: [
+        '# Memory',
+        '- 2026-12-29：规则 A（排查代码根因）',
+        '- 2026-12-29：规则 B（输入框收起行为）',
+        '- Runner: always use default runner',
+        '',
+      ].join('\n'),
+      createOnly: true,
+      actor: 'coordinator',
+    });
+
+    const appendIndexRes = executeMemoryWriteTool(
+      { db: f.db, dataDir: f.dataDir, teamId: f.teamId, projectId: null },
+      {
+        op: 'append_index',
+        text: '- 2026-12-29：规则 C（粘贴列表渲染）',
+        actor: 'coordinator',
+      },
+    ) as { superseded?: unknown[] };
+    expect(appendIndexRes.superseded).toBeUndefined();
+    const indexDoc = readMemoryDocument(f.dataDir, f.scope, 'MEMORY.md');
+    expect(indexDoc?.content).toContain('- 2026-12-29：规则 A（排查代码根因）');
+    expect(indexDoc?.content).toContain('- 2026-12-29：规则 B（输入框收起行为）');
+    expect(indexDoc?.content).toContain('- 2026-12-29：规则 C（粘贴列表渲染）');
+    expect(indexDoc?.content).toContain('- Runner: always use default runner');
+    expect(indexDoc?.content).not.toContain('[superseded]');
+
+    const topicDoc = writeMemoryDocumentAtomic(f.deps, {
+      scope: f.scope,
+      relPath: 'memory/rules.md',
+      content: [
+        '# Rules',
+        '- 2026-12-29：规则 A（保持不变）',
+        '- 2026-12-29：Concurrency: unlimited',
+        '',
+      ].join('\n'),
+      createOnly: true,
+      actor: 'coordinator',
+    }).document;
+
+    const appendTopicRes = executeMemoryWriteTool(
+      { db: f.db, dataDir: f.dataDir, teamId: f.teamId, projectId: null },
+      {
+        op: 'append',
+        path: 'memory/rules.md',
+        baseVersion: topicDoc.sha256,
+        text: '- 2026-12-30：Concurrency: capped at 4',
+        actor: 'coordinator',
+      },
+    ) as { superseded?: Array<{ subject: string }> };
+    expect(appendTopicRes.superseded).toHaveLength(1);
+    expect(appendTopicRes.superseded?.[0]?.subject).toBe('concurrency');
+    const afterTopic = readMemoryDocument(f.dataDir, f.scope, 'memory/rules.md');
+    expect(afterTopic?.content).toContain('~~2026-12-29：Concurrency: unlimited~~ [superseded]');
+    expect(afterTopic?.content).toContain('- 2026-12-30：Concurrency: capped at 4');
+    expect(afterTopic?.content).toContain('- 2026-12-29：规则 A（保持不变）');
+  });
 });

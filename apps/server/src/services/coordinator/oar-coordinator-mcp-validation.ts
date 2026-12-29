@@ -131,6 +131,7 @@ export interface CoordinatorMcpDeps {
   readonly turnId?: () => string | null;
   readonly turnProjectId?: () => string | null | undefined;
   readonly turnAbortSignal?: () => AbortSignal | undefined;
+  readonly refineTaskTitle?: (requestText: string) => Promise<string | null>;
   readonly askUserParkMs?: number;
   readonly vapidKeys?: VapidKeys | null;
   readonly onMcpToolCall?: (event: CoordinatorMcpToolEvent) => void;
