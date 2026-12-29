@@ -346,7 +346,7 @@ export function createPrAutoFixWatcher(
     for (const row of rows) {
       if (legacyBuildIds.has(row.sessionId)) continue;
       const ship = row.ship;
-      if (ship === null || ship.state === 'queued' || ship.state === 'shipping') continue;
+      if (ship === null || ship.state === 'shipping') continue;
       const baseBranch = resolveDefaultBranch(row.project.baseBranch);
       if (shipLandedOnBase(ship, baseBranch)) continue;
       const ref = githubRepoOfProject(row.project);
@@ -449,7 +449,6 @@ export function createPrAutoFixWatcher(
       freshTodo.latestBuildId !== target.sessionId ||
       (freshTodo.phase !== 'waiting_merge' && freshTodo.phase !== 'needs_input') ||
       freshSession?.ship == null ||
-      freshSession.ship.state === 'queued' ||
       freshSession.ship.state === 'shipping' ||
       parseGithubPrUrl(freshSession.ship.prUrl)?.url !== target.prUrl
     ) {

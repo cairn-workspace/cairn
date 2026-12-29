@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "7bbac869-f919-4bd5-a358-f7d578daf609",
+  "id": "5c606df3-1905-45af-a2bf-1bd363700794",
   "prevId": "d2551ba7-7a11-4f95-8561-737a36ec5cb3",
   "tables": {
     "step": {
@@ -4563,14 +4563,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "mode": {
-          "name": "mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'execute'"
         }
       },
       "indexes": {
@@ -10255,6 +10247,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "modelChoice": {
+          "name": "modelChoice",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reportThreadId": {
+          "name": "reportThreadId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },

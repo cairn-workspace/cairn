@@ -51,7 +51,7 @@ export const oarStructuredErrorSchema = z.object({
 });
 export type OarStructuredError = z.infer<typeof oarStructuredErrorSchema>;
 
-export const TASK_SHIP_STATES = ['queued', 'shipping', 'shipped', 'failed'] as const;
+export const TASK_SHIP_STATES = ['shipping', 'shipped', 'failed'] as const;
 export const taskShipStateSchema = z.enum(TASK_SHIP_STATES);
 export type TaskShipState = z.infer<typeof taskShipStateSchema>;
 
@@ -79,7 +79,6 @@ export const taskShipSchema = z.object({
   prUrl: z.string().min(1).max(2048).optional(),
   reason: z.string().min(1).max(2000).optional(),
   detail: z.string().min(1).max(2000).optional(),
-  ahead: z.number().int().min(0).max(1000).optional(),
   ownerMessageId: z.string().min(1).max(256).optional(),
   at: epochMs,
 });

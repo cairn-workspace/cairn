@@ -68,7 +68,6 @@ export type MergeTarget = {
   source: WorkspaceTestMergeSource;
   phase: 'waiting_merge' | 'needs_input';
   shipping: boolean;
-  queued: boolean;
   mergeConflict: SessionMergeConflict | null;
 };
 
@@ -141,7 +140,6 @@ export function mergeTargetOf(
     source,
     phase: row.phase === 'needs_input' ? 'needs_input' : 'waiting_merge',
     shipping: row.ship?.state === 'shipping',
-    queued: row.ship?.state === 'queued',
     mergeConflict: row.mergeConflict,
   };
 }
@@ -258,7 +256,6 @@ async function markIfConflicting(deps: TestMergeDeps, sessionId: string): Promis
   if (
     target === null ||
     target.shipping ||
-    target.queued ||
     target.mergeConflict?.state === 'handing_back' ||
     target.mergeConflict?.state === 'stuck' ||
     deps.testMergeHub?.isConnected(target.machineId) !== true
@@ -291,7 +288,7 @@ export function settleLandedWaitingMergeTodo(
     .where(eq(session.id, sessionId))
     .get();
   const shipState = sessionRow?.ship?.state;
-  if (shipState === 'queued' || shipState === 'shipping') return false;
+  if (shipState === 'shipping') return false;
   const allowedPhases: Array<'waiting_merge' | 'needs_input'> =
     options?.allowNeedsInput === true ? ['waiting_merge', 'needs_input'] : ['waiting_merge'];
   const linked = deps.db

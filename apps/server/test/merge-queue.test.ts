@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { session, todo } from '../src/db/schema.js';
+import { todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { advanceMergeQueues, startOarSessionShip } from '../src/services/tasks/task-ship.js';
@@ -39,27 +39,12 @@ describe('decoupled landing authorization without Cairn serial merge queue', () 
     expect(t.sessionRow('box')?.ship?.state).toBe('failed');
   });
 
-  test('legacy queued rows are cleared on owner message or advanceMergeQueues', async () => {
-    const t = await twoWaiting();
-    t.srv.db
-      .update(session)
-      .set({ ship: { state: 'queued', target: 'main', at: nowMs() } })
-      .where(eq(session.id, 'sess_note'))
-      .run();
-    const reply = await t.srv.app.request('/api/oar/sessions/sess_note/input', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: 'Also round the corners.', clientMessageId: 'cm-note' }),
-    });
-    expect(reply.status).toBe(200);
-    expect(t.sessionRow('note')?.ship).toBeNull();
-  });
-
-  test('Coordinator shipping a task returns queued: false and moves needs_input to waiting_merge', async () => {
+  test('Coordinator shipping a task returns shipId and moves needs_input to waiting_merge', async () => {
     const t = await twoWaiting();
     t.srv.db.update(todo).set({ phase: 'needs_input' }).where(eq(todo.id, 'todo_note')).run();
     const result = startOarSessionShip(oarWorkerDispatchOf(t.srv.ctx), 'sess_note');
-    expect(result).toMatchObject({ queued: false, ahead: 0 });
+    expect(result.shipId).toMatch(/^ship_/);
+    expect('queued' in result).toBe(false);
     expect(t.task('note').phase).toBe('waiting_merge');
   });
 });
