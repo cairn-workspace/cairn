@@ -134,6 +134,7 @@ export interface PendingSyncHealth extends SyncHealthSummary {
 export interface PresenceController {
   readonly sendPresence: (connectionId: string) => Promise<void>;
   readonly triggerPresenceIfConnected: () => void;
+  readonly invalidateCleanupCache: () => void;
   readonly flushPresence: () => Promise<void>;
   readonly stopPresenceTimer: () => void;
   readonly abortInFlightPresence: () => void;

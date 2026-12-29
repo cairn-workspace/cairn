@@ -1,6 +1,10 @@
 import { join } from 'node:path';
 import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@cairn/oar-runtime';
-import { ASK_USER_QUESTION_KIND, COMPACTION_ROW_KIND } from '@cairn/shared';
+import {
+  ASK_USER_QUESTION_KIND,
+  COMPACTION_ROW_KIND,
+  compactionThresholdsForRole,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, project, todo } from '../src/db/schema.js';
@@ -8,7 +12,6 @@ import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { shadowCompactionThreshold } from '../src/services/coordinator/shadow-compaction.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
@@ -288,11 +291,11 @@ function seedThread(server: ReturnType<typeof bootServer>, threadId: string, chi
 }
 
 describe('s5988 double-buffered shadow compaction', () => {
-  test('shadowCompactionThreshold triggers in the 65-70% window without exceeding backgroundAt', () => {
-    const threshold200k = shadowCompactionThreshold(200_000, 150_000);
+  test('coordinator role threshold triggers in the 65-70% window without exceeding backgroundAt', () => {
+    const threshold200k = compactionThresholdsForRole('coordinator', 200_000).shadowAt;
     expect(threshold200k).toBeGreaterThanOrEqual(130_000);
     expect(threshold200k).toBeLessThanOrEqual(140_000);
-    expect(shadowCompactionThreshold(1_000_000, 367_000)).toBe(367_000);
+    expect(compactionThresholdsForRole('coordinator', 1_000_000).shadowAt).toBe(367_000);
   });
 
   test('does not block main user messages during active shadow compaction, replays incremental turns, preserves pending AskUser/todos, and swaps atomically', async () => {

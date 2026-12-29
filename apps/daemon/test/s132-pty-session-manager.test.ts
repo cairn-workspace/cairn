@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { PtySessionManager, sanitizePtyInput } from '../src/pty/pty-session-manager.js';
+import {
+  createPendingTerminalQueries,
+  PtySessionManager,
+  recordPtyOutputQueries,
+  sanitizePtyInput,
+} from '../src/pty/pty-session-manager.js';
 
 describe('s132: PtySessionManager input hygiene & TLA+ lifecycle invariants', () => {
   const dirs: string[] = [];
@@ -21,6 +26,73 @@ describe('s132: PtySessionManager input hygiene & TLA+ lifecycle invariants', ()
     const noisy =
       '\x1bP>|xterm.js(5.5.0)\x1b\\\x1b[?62;22c\x1b[>0;276;0c\x1b[24;80Recho "你好"\x03\n';
     expect(sanitizePtyInput(noisy).toString('utf8')).toBe('echo "你好"\x03\n');
+  });
+
+  test('sanitizePtyInput passes solicited DA1/DA2/DSR/XTVERSION replies once and strips unsolicited extras', () => {
+    const pending = createPendingTerminalQueries();
+    recordPtyOutputQueries(pending, '\x1b[c\x1b[6n');
+    const mixed = '\x1b[?62;22c\x1b[?62;22c\x1b[>0;276;0c\x1b[24;80R\x1bP>|xterm.js(5.5.0)\x1b\\hi';
+    expect(sanitizePtyInput(mixed, pending).toString('utf8')).toBe('\x1b[?62;22c\x1b[24;80Rhi');
+    expect(sanitizePtyInput('\x1b[?62;22c\x1b[24;80R', pending).toString('utf8')).toBe('');
+  });
+
+  test('recordPtyOutputQueries detects DA1 query split across PTY output chunks', () => {
+    const pending = createPendingTerminalQueries();
+    recordPtyOutputQueries(pending, 'prompt \x1b[');
+    recordPtyOutputQueries(pending, '0c');
+    expect(sanitizePtyInput('\x1b[?62;22c', pending).toString('utf8')).toBe('\x1b[?62;22c');
+    expect(sanitizePtyInput('\x1b[?62;22c', pending).toString('utf8')).toBe('');
+  });
+
+  test('PtySessionManager forwards solicited DA1 reply to node-pty while stripping unsolicited replay noise', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-8052-da1-'));
+    dirs.push(dir);
+    manager = new PtySessionManager({
+      defaultWorkspacesDir: dir,
+      defaultWarmIdleMs: 30_000,
+      shellBin: '/bin/sh',
+      shellArgs: [],
+    });
+
+    const chunks: Buffer[] = [];
+    const attached = await manager.attach(
+      { sessionKey: 'fish-da1-solicited', cwd: dir, cols: 80, rows: 24 },
+      {
+        readyState: 1,
+        send(d) {
+          if (typeof d !== 'string') chunks.push(Buffer.from(d));
+        },
+        close() {},
+      },
+    );
+
+    const waitFor = async (needle: string) => {
+      const deadline = Date.now() + 5_000;
+      while (Date.now() < deadline) {
+        const out = Buffer.concat(chunks).toString('utf8');
+        if (out.includes(needle)) return out;
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      return Buffer.concat(chunks).toString('utf8');
+    };
+
+    attached.handleMessage('\x1b[?62;22cecho UNSOLICITED_OK\n', false);
+    const afterUnsolicited = await waitFor('UNSOLICITED_OK');
+    expect(afterUnsolicited).toContain('UNSOLICITED_OK');
+    expect(afterUnsolicited).not.toContain('?62;22c');
+
+    const probeCmd = [
+      'stty -echo raw',
+      'printf "READY_DA1\\033[c"',
+      'reply=$(dd bs=1 count=9 2>/dev/null)',
+      'stty sane',
+      'printf "GOT_DA1=%s\\n" "$(printf "%s" "$reply" | od -An -tx1 | tr -d " \\n")"',
+    ].join('; ');
+    attached.handleMessage(`${probeCmd}\n`, false);
+    await waitFor('READY_DA1\x1b[c');
+    attached.handleMessage('\x1b[?62;22c', false);
+    const afterSolicited = await waitFor('GOT_DA1=1b5b3f36323b323263');
+    expect(afterSolicited).toContain('GOT_DA1=1b5b3f36323b323263');
   });
 
   test('50-trajectory TLA+ model-based property check upholds ZeroOrphanProcesses, WarmIdleBoundedByTimer, ConnectedWsImpliesLivePty', () => {

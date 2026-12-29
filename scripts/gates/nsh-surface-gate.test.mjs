@@ -43,7 +43,7 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(
     tokens,
-    /const GLASS: ViewStyle = (?:isMac|hasGlass)\s*\? \{ glassEffect: "regular", backdropFilter: BEHIND_GLASS/,
+    /const GLASS: ViewStyle = (?:isMac|hasGlass)\s*\? \{ glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS/,
   );
   assert.match(shell, /<FloatingSurface[\s\S]*?preset="composer"/);
   assert.doesNotMatch(pane, /overPage/);
@@ -887,12 +887,15 @@ test('apps/nsh/src does not hijack standard editing keymaps with when:"always" w
   );
 });
 
-test('no glassEffect token in apps/nsh/src uses interactive wobble', () => {
+test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass (Refs #8016)', () => {
   const files = sources(join(APP, 'src'));
   const offenders = files
     .filter((path) =>
-      /glassEffect\s*:\s*["'][^"']*\binteractive\b/.test(readFileSync(path, 'utf8')),
+      /glassEffect\s*:\s*["'](?:regular|clear)["']/.test(readFileSync(path, 'utf8')),
     )
     .map((path) => relative(APP, path));
   assert.deepEqual(offenders, []);
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
+  assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
 });

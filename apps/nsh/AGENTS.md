@@ -100,12 +100,12 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - UI acceptance and its HTML report: `ui-acceptance-report` skill.
 
 ## Desktop Visual & Interaction Rules
-- **Non-wobble glass**: Never pass `interactive` in any `glassEffect` token in `apps/nsh/src/` (enforced statically by `scripts/gates/nsh-surface-gate.test.mjs`). Use `"regular"` or `"clear"` without `interactive`.
+- **Liquid Glass rim preservation (temporary until 2027-01-31, Refs #8016)**: While pinned to `nsh v0.10.0`, keep `"regular interactive"` / `"clear interactive"` in `src/ui/surface-tokens.ts` (enforced by `scripts/gates/nsh-surface-gate.test.mjs` and `scripts/gates/nsh-composer-lock.test.mjs`). Removing `interactive` triggers `NSGlassEffectView`'s host `masksToBounds = true` clip and strips the glass specular rim on macOS; remove `interactive` again and restore the non-wobble ban once `scripts/testing/install-nsh.mjs` upgrades past the upstream `longbridge/nsh` fix.
 - **Main composer model picker quota restraint**: `ModelPickerControl` must not render `5h / 7d` quota badges in the main composer picker or Settings model picker (`showQuota` defaults to `false`). Quota details stay in the Account menu, quota-exhausted switch modal (`TaskLimitNotice` with `showQuota`), and Settings → Accounts.
 - **FormSheet Enter matrix & separated footer**:
   - Pure display/ack sheets (`enterMode="ack"`, e.g. `ShortcutsSheet`, changelog ack): `↵` and `Esc` close; primary button shows `↵`.
   - Single-line form sheets (`enterMode="submit"`): `↵` submits; primary button shows `↵`.
   - Multiline form sheets (`enterMode="multiline"`, default): `↵` inserts a newline and `⌘↵` submits; primary button shows `⌘↵`.
-  - Scrollable `FormSheet` lists (`listHeight`) must separate `AppScroll` from a dedicated non-overlapping Footer (never `absolute` buttons over the native scrollbar) and frame the scroll area with symmetric `0.5px` top and bottom `border-hairline` dividers.
+  - Scrollable `FormSheet` lists (`listHeight`) float the header (`zIndex: 1`) and footer (`bottom: SHEET_INSET`, `zIndex: 1`), extend `AppScroll` under the header (`marginTop: -HEADER_HEIGHT` + top spacer) and sheet bottom (`marginBottom: -SHEET_INSET` + `paddingBottom: ACTIONS_HEIGHT + 12`), set `scrollbarInset={{ top: HEADER_HEIGHT, bottom: ACTIONS_HEIGHT }}`, and apply the 3-stop composite `maskImage: topFootMask(offset(), SHEET_TOP_MASK, below(), ACTIONS_HEIGHT, viewHeight())` with zero fade at rest (no `fadeEdges`, no flat `0.5px` top/bottom `border-hairline` dividers).
 - **Shortcuts & tooltips**: Interactive toolbar/status actions expose `NativeTooltip` + `KeyCaps` and register in `SHORTCUTS` (`⌘/`). Restart & Update binds `mod+r` (`⌘R`) with `when: "notEditing"` when `appUpdatePhase() === "ready"`.
 - **Before/after screenshot discipline**: Capture and inspect real Mac mini screenshots published on `:18931` before and after changing UI copy, badges, or layout.

@@ -682,7 +682,7 @@ export function ModelsSection() {
   return (
     <View class="gap-5">
       <DefaultModel onAddProvider={() => adding.set(true)} />
-      <FavoriteModelsGroup />
+      <FavoriteModelsGroup onInspectProvider={(provider) => picked.set(PROVIDER_SOLD_BY[provider] ?? provider)} />
       <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>

@@ -12,7 +12,7 @@ import type {
   StreamAppendRequest,
   StreamAppendResponse,
 } from '@cairn/shared';
-import { RESUMED_HANDOFF_CONTINUE_PROMPT } from '@cairn/shared';
+import { SYSTEM_QUOTA_CONTINUE_PROMPT } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
 import { SessionNotFoundError } from '../src/runtimes.js';
@@ -161,29 +161,41 @@ async function runScenario(opts: {
 describe('account-switch native resume continuation prompt', () => {
   test('direct native resume of a pure quota-switched brief sends only the light continue prompt', async () => {
     const r = await runScenario({ mode: 'direct', promptOrigin: SWITCH_ORIGIN });
-    expect(r.resumed.prompts).toEqual([RESUMED_HANDOFF_CONTINUE_PROMPT]);
+    expect(r.resumed.prompts).toEqual([SYSTEM_QUOTA_CONTINUE_PROMPT]);
     expect(r.cold.prompts).toHaveLength(0);
     expect(r.openCalls).toBe(0);
-    expect(RESUMED_HANDOFF_CONTINUE_PROMPT.length).toBeLessThan(260);
-    expect(RESUMED_HANDOFF_CONTINUE_PROMPT).not.toBe(FULL_BRIEF);
+    expect(SYSTEM_QUOTA_CONTINUE_PROMPT.length).toBeLessThan(260);
+    expect(SYSTEM_QUOTA_CONTINUE_PROMPT).not.toBe(FULL_BRIEF);
   });
 
-  test('direct native resume keeps a user-origin or plain follow-up prompt untouched', async () => {
+  test('native resume of quota-resumed and quota-switched share one continue prompt; plain prompts stay untouched', async () => {
+    const resumedQuota = await runScenario({
+      mode: 'direct',
+      promptOrigin: { kind: 'automation', source: 'quota-resumed' },
+      prompt: 'Quota is available on an online runner; proceed with the task.',
+    });
+    expect(resumedQuota.resumed.prompts).toEqual([SYSTEM_QUOTA_CONTINUE_PROMPT]);
+
     const plain = await runScenario({ mode: 'direct' });
     expect(plain.resumed.prompts).toEqual([FULL_BRIEF]);
 
     const userOrigin = await runScenario({
       mode: 'direct',
-      promptOrigin: { kind: 'automation', source: 'quota-resumed' },
+      promptOrigin: { kind: 'automation', source: 'manual' },
       prompt: 'Owner follow-up: also check billing',
     });
     expect(userOrigin.resumed.prompts).toEqual(['Owner follow-up: also check billing']);
   });
 
-  test('cold fallback after failed native resume still receives the full brief even with switch origin', async () => {
+  test('cold fallback after failed native resume still receives the full brief even with switch or resume origin', async () => {
     const r = await runScenario({ mode: 'cold-fallback', promptOrigin: SWITCH_ORIGIN });
     expect(r.cold.prompts).toEqual([FULL_BRIEF]);
     expect(r.openCalls).toBeGreaterThanOrEqual(1);
+    const rResume = await runScenario({
+      mode: 'cold-fallback',
+      promptOrigin: { kind: 'automation', source: 'quota-resumed' },
+    });
+    expect(rResume.cold.prompts).toEqual([FULL_BRIEF]);
   });
 
   test('fresh epoch session receives the full brief unchanged', async () => {

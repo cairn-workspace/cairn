@@ -4,6 +4,7 @@ import {
   renderForwardedWorkerPrompt,
   renderTaskText,
   type TaskDecision,
+  type TaskSegment,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -97,6 +98,19 @@ async function dispatchTask(
   const targetTodoId = str(args, 'todoId');
   const sourceTodoId = str(args, 'sourceTodoId');
   const supersedesTodoId = str(args, 'supersedesTodoId');
+  const rawScopeQuote = str(args, 'scopeQuote');
+  if (args.scopeQuote !== undefined && rawScopeQuote === undefined) {
+    throw new HttpError(
+      400,
+      'scopeQuote must be a non-empty verbatim substring of the owner message',
+    );
+  }
+  if (args.start === false && rawScopeQuote !== undefined) {
+    throw new HttpError(
+      400,
+      'scopeQuote scopes a Worker dispatch now; omit start: false (or use prompt/briefing to record a task)',
+    );
+  }
   if (
     targetTodoId !== undefined &&
     (sourceTodoId !== undefined || supersedesTodoId !== undefined)
@@ -306,11 +320,40 @@ async function dispatchTask(
   )
     ? turnRequest
     : undefined;
+
+  let scopedTurnSegment: TaskSegment | undefined;
+  if (rawScopeQuote !== undefined) {
+    const quote = rawScopeQuote.trim();
+    const ownerSegments = (turnRequest?.segments ?? []).filter(
+      (seg) => seg.author === 'owner' && seg.text.includes(quote),
+    );
+    const matched = substantiveTurnRequest !== undefined ? ownerSegments[0] : undefined;
+    if (matched === undefined) {
+      throw new HttpError(
+        400,
+        substantiveTurnRequest === undefined
+          ? 'scopeQuote requires a current owner chat message; on automation/wake turns pass prompt instead'
+          : 'scopeQuote must be copied verbatim (exact substring) from the current owner message',
+      );
+    }
+    scopedTurnSegment = {
+      ...matched,
+      text: quote,
+      source:
+        matched.source.kind === 'chat' ? { ...matched.source, span: 'quote' } : matched.source,
+    };
+  }
+
   if (originTodoRow !== null) {
     const resolved = inheritTodoRequestState(
       { db: deps.db, store: deps.store, teamId: deps.teamId },
       originTodoRow,
-      { rawPrompt, rawBriefing, turnOrigin },
+      {
+        rawPrompt,
+        rawBriefing,
+        turnOrigin,
+        ...(scopedTurnSegment !== undefined ? { scopedTurnSegment } : {}),
+      },
     );
     finalOrigin = resolved.origin;
     workerPrompt = resolved.workerPrompt;
@@ -320,10 +363,14 @@ async function dispatchTask(
     inheritedDecisions = resolved.inheritedDecisions;
     inheritedUserSpecAttachmentIds = resolved.inheritedUserSpecAttachmentIds;
   } else if (substantiveTurnRequest !== undefined) {
+    const baseTurnRequest =
+      scopedTurnSegment !== undefined
+        ? { ...substantiveTurnRequest, segments: [scopedTurnSegment] }
+        : substantiveTurnRequest;
     finalOrigin =
       rawBriefing !== undefined
-        ? { ...turnOrigin, request: { ...substantiveTurnRequest, briefing: rawBriefing } }
-        : turnOrigin;
+        ? { ...turnOrigin, request: { ...baseTurnRequest, briefing: rawBriefing } }
+        : { ...turnOrigin, request: baseTurnRequest };
     const request = finalOrigin.request ?? substantiveTurnRequest;
     workerPrompt = renderForwardedWorkerPrompt(request);
     storedPrompt = renderTaskText(request);

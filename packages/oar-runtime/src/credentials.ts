@@ -252,10 +252,10 @@ export async function probeAntigravityLocalPlan(
     }
   }
 
-  const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 4_000, 200), 5_000);
+  const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 12_000, 200), 15_000);
   const child = spawn(command, ['acp'], {
     stdio: ['pipe', 'pipe', 'ignore'],
-    env: probeSafeEnv('antigravity', probeEnv),
+    env: { ...probeSafeEnv('antigravity', probeEnv), AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
   });
 
   return await new Promise<string | undefined>((resolvePromise) => {
@@ -282,6 +282,12 @@ export async function probeAntigravityLocalPlan(
       return;
     }
 
+    // Stream write/read errors (e.g. EPIPE when child exits before reading stdin)
+    // arrive asynchronously as 'error' events, not thrown exceptions from write().
+    // Keep these listeners attached after settle so late EPIPE never crashes the host.
+    child.stdin.on('error', () => finish(undefined));
+    child.stdout.on('error', () => finish(undefined));
+
     const rl = createInterface({ input: child.stdout });
     rl.on('line', (line) => {
       if (settled || !line.trim()) return;
@@ -298,14 +304,16 @@ export async function probeAntigravityLocalPlan(
             finish(undefined);
             return;
           }
-          child.stdin?.write(
-            `${JSON.stringify({
-              jsonrpc: '2.0',
-              id: 2,
-              method: 'authenticate',
-              params: { methodId: authMethod },
-            })}\n`,
-          );
+          if (!settled && child.stdin?.writable) {
+            child.stdin.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: 2,
+                method: 'authenticate',
+                params: { methodId: authMethod },
+              })}\n`,
+            );
+          }
         } else if (msg.id === 2) {
           const rawName = msg.result?._meta?.antigravity?.tier?.name;
           const trimmed = typeof rawName === 'string' ? rawName.trim() : '';

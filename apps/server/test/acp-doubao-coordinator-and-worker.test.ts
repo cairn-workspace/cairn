@@ -419,7 +419,9 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
     disposables.push(() => rmSync(dir, { recursive: true, force: true }));
     const acpHome = join(dir, 'acp-home');
     mkdirSync(acpHome, { recursive: true });
-    const rpcLogPath = join(dir, 'rpc.jsonl');
+    const rpcLogDir = makeTestTempDir('acp-coord-rpc-log-');
+    disposables.push(() => rmSync(rpcLogDir, { recursive: true, force: true }));
+    const rpcLogPath = join(rpcLogDir, 'rpc.jsonl');
     const scriptPath = writeFakeAcpAgentScript(dir, rpcLogPath);
     writeFileSync(
       join(acpHome, 'acp.json'),

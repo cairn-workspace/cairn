@@ -59,6 +59,7 @@ export function createCoordinatorDispatchRuntime(
         'title',
         'prompt',
         'briefing',
+        'scopeQuote',
         'projectId',
         'todoId',
         'sourceTodoId',
@@ -129,6 +130,20 @@ export async function handleSteerTask(
   const text = str(args, 'text');
   if (!text) throw new HttpError(400, 'steer_task requires text');
   const target = sessionOrTodo(args);
+  if (target.sessionId !== undefined && target.todoId !== undefined) {
+    const explicitTodo = deps.db
+      .select({ latestBuildId: todo.latestBuildId })
+      .from(todo)
+      .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, target.todoId)))
+      .get();
+    if (!explicitTodo) throw notFound(`task ${target.todoId}`);
+    if (explicitTodo.latestBuildId !== target.sessionId) {
+      throw new HttpError(
+        400,
+        'todoId and sessionId do not refer to the same task; pass only one identifier or a matching pair',
+      );
+    }
+  }
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'steer_task');
   const row = deps.db
     .select()
@@ -136,6 +151,30 @@ export async function handleSteerTask(
     .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
     .get();
   if (!row) throw notFound(`OAR session ${targetSessionId}`);
+  const linkedTodos = deps.db
+    .select({ id: todo.id, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        target.todoId !== undefined
+          ? eq(todo.id, target.todoId)
+          : eq(todo.latestBuildId, targetSessionId),
+      ),
+    )
+    .all();
+  const linkedBySession = deps.db
+    .select({ id: todo.id, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, targetSessionId)))
+    .all();
+  const allLinked = [...linkedTodos, ...linkedBySession];
+  if (allLinked.some((item) => item.archivedAt !== null)) {
+    throw new HttpError(
+      409,
+      'Task is archived and steer_task never resumes archived tasks. To continue it, call list_tasks with includeArchived: true to find it and dispatch_task with sourceTodoId to hand it off (or unarchive first via archive_tasks with restore: true).',
+    );
+  }
   const clientMessageId = str(args, 'clientMessageId');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 

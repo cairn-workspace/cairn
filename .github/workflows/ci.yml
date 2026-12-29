@@ -444,7 +444,7 @@ jobs:
           pnpm --filter @xiechimon/cairn db:generate
           node scripts/gates/drizzle-drift-gate.mjs
       - name: Windows update smoke script and wiring tests
-        run: node --test scripts/release/verify-windows-update-smoke.test.mjs
+        run: node --test scripts/release/verify-windows-update-smoke.test.mjs scripts/release/verify-windows-installer-acceptance.test.mjs
 
   ops-tests:
     needs: changes
