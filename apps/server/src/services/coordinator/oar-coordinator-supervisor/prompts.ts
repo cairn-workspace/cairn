@@ -207,7 +207,7 @@ export function systemPreambleOf(
 export function formatTurnPrompt(input: CoordinatorTurnInput): string {
   switch (input.kind) {
     case 'user':
-      return `${input.prompt}\n\nClose this turn by calling reply_to_owner (put the complete reply to the user in text) unless you are presenting a blocking question card via ask_user—do not leave the user-facing answer only as plain assistant text. If reply_to_owner is not directly listed in your tools, load it with your tool-search tool first and then call it.`;
+      return input.prompt;
     case 'worker_completion': {
       const checkReminder = input.prompt.includes(WORKER_ARTIFACT_CHECK_HEADER)
         ? ''
@@ -429,11 +429,7 @@ export function defaultAppendSystemPromptLoader(
       return cached.prompt;
     }
 
-    const sections: string[] = [
-      COORDINATOR_PROTOCOL_PROMPT,
-      TURN_CLOSING_PROMPT,
-      COORDINATOR_HELPER_BOUNDARY_NOTE,
-    ];
+    const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
     if (dataDir) {
       const teamMem = readMemoryDocument(
         dataDir,
@@ -481,7 +477,7 @@ export function defaultAppendSystemPromptLoader(
       sections.push(machinesSection);
     }
     sections.push(REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
-    sections.push(MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
+    sections.push(TURN_CLOSING_PROMPT, MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
     if (voiceOverlay !== null) {
       sections.push(voiceOverlay);
     }

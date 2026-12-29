@@ -80,7 +80,7 @@ describe('cairn eval CLI', () => {
     expect(byName.get('coordinator')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
-      caseCount: 57,
+      caseCount: 69,
     });
     expect(byName.get('memory')).toMatchObject({
       mode: 'live',

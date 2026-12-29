@@ -101,7 +101,7 @@ function closingInstruction(
     if (artifactWarn) {
       return `${warnPrefix}The merge succeeded. After the note about the file, confirm it in one short sentence with the branch and commit, or the PR link.`;
     }
-    return 'The merge succeeded. Call reply_to_owner to confirm it in one short sentence with the branch and commit, or the PR link; the user has already read what changed. If the Worker reported a CI or go-live result, add it as reported, including a failure or a result it could not get.';
+    return 'The merge succeeded. Confirm it in one short sentence via reply_to_owner with the branch and commit, or the PR link; the user has already read what changed. If the Worker reported a CI or go-live result, add it as reported, including a failure or a result it could not get.';
   }
   if (phase === 'waiting_merge') {
     if (mergeRequest === null && existingMergeCardId !== null) {
