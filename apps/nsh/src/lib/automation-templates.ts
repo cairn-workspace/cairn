@@ -1,5 +1,5 @@
 import { t } from "../i18n";
-import { type Cadence, DEFAULT_CADENCE, EVERY_DAY, WEEKDAYS } from "../lib/automation-cadence";
+import { type Cadence, DEFAULT_CADENCE, EVERY_DAY, WEEKDAYS } from "./automation-cadence";
 
 export type AutomationGroup = "code" | "work" | "local";
 
