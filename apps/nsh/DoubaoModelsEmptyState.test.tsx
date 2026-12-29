@@ -59,6 +59,10 @@ async function openDoubaoModels(
 
 test("renders truthful CLI/ACP probe timeout error and retries probe when Doubao ACP initialize times out", async () => {
   let refreshCalls = 0;
+  let resolveRefresh!: () => void;
+  const refreshed = new Promise<void>((resolve) => {
+    resolveRefresh = resolve;
+  });
   const app = await openDoubaoModels(
     {
       accounts: {
@@ -85,6 +89,7 @@ test("renders truthful CLI/ACP probe timeout error and retries probe when Doubao
     {
       "POST *account-logins/refresh": () => {
         refreshCalls += 1;
+        resolveRefresh();
         return { status: 200, body: { asked: 1 } };
       },
     },
@@ -96,7 +101,7 @@ test("renders truthful CLI/ACP probe timeout error and retries probe when Doubao
   await app.screenshot("dist/nsh-screenshots/01-doubao-probe-timeout-error.png").catch(() => undefined);
 
   await app.press("models-doubao-retry-probe");
-  await app.waitFor(() => refreshCalls >= 1);
+  await refreshed;
   expect(refreshCalls).toBe(1);
 });
 
