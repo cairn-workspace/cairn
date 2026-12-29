@@ -22,7 +22,6 @@ const STATES = {
 };
 const FADE = 450;
 const SVG = 'http://www.w3.org/2000/svg';
-const STILL = [0, 2, 5, 7, 8, 10, 13, 15, 6];
 
 export function desks(office, say) {
   const tally = office.querySelector('.tally');
@@ -32,7 +31,7 @@ export function desks(office, say) {
   const boss = office.querySelector('.boss .monitor');
   const seats = [...office.querySelectorAll('#catalog > li')];
   const meters = seats.map((seat) => seat.querySelector('.work-line'));
-  const queue = dispatch(TASKS.length);
+  const queue = dispatch(TASKS.length, seats.length);
   const rows = new Map();
   const errands = new Map();
 
@@ -76,11 +75,9 @@ export function desks(office, say) {
     let gutter;
     if (cell.top > first.top + 1) {
       const previous = seats[job.desk - 1].getBoundingClientRect();
-      const side =
-        previous.top === cell.top
-          ? previous.right
-          : seats[job.desk + 1].getBoundingClientRect().left;
+      const next = seats[job.desk + 1]?.getBoundingClientRect();
       const edge = previous.top === cell.top ? cell.left : cell.right;
+      const side = previous.top === cell.top ? previous.right : next?.left ?? edge;
       gutter = { x: (side + edge) / 2 - room.left, top: first.top - room.top };
     }
     const { line, head } = errand(
@@ -290,7 +287,7 @@ export function desks(office, say) {
       render();
     },
     still() {
-      if (!queue.jobs().length) for (const desk of STILL) queue.send(desk, true);
+      queue.still();
       render();
     },
   };

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { AGENTS } from '../lib/agents.mjs';
 import { dispatch } from './dispatch.js';
 import { errand } from './errand.js';
 
 test('the first dispatch follows the drawing and keeps working through reverse scroll', () => {
-  const queue = dispatch(12);
+  const queue = dispatch(12, AGENTS.length);
   queue.step(16, 0.6);
   const job = queue.jobs()[0];
   assert.equal(queue.travel(job), 0.6);

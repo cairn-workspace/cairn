@@ -1,4 +1,5 @@
 ---
+import { renderDesk } from '../lib/workbench.mjs';
 import { CAIRN_SCREEN, renderAgents, renderCommunity } from '../lib/agents.mjs';
 import { renderPartials, renderProduct } from '../lib/product.mjs';
 import { inkCss } from '../lib/ink.mjs';
@@ -47,6 +48,7 @@ if (!packagesPattern.test(homeTemplate)) {
 }
 const partials = renderPartials();
 const slots = {
+  '<span class="desk-scene"></span>': renderDesk(),
   '<div class="product-window"></div>': renderProduct(zh),
   ...Object.fromEntries(
     Object.entries(partials).map(([name, html]) => [

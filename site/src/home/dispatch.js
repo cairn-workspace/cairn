@@ -1,6 +1,5 @@
 const SENT = 1300;
 const DONE = 1500;
-const ORDER = [1, 6, 11, 4, 9, 15, 2, 12, 7, 0, 13, 5, 10, 3, 8, 14];
 const EVERY = 340;
 const TIDE = 3600;
 export const CROWD = [4, 9, 6, 13, 8, 11, 5, 14, 10, 7];
@@ -8,7 +7,13 @@ export const KEPT = 3;
 
 const busyFor = (id) => 4200 + ((id * 7) % 11) * 600;
 
-export function dispatch(taskCount) {
+export function dispatch(taskCount, deskCount) {
+  // Spread successive deliveries across the grid instead of filling one row at a time.
+  const order = [];
+  const offsets = [1, 4, 2, 0, 3];
+  for (const start of offsets) {
+    for (let desk = start; desk < deskCount; desk += offsets.length) order.push(desk);
+  }
   let jobs = [];
   let news = [];
   let count = 0;
@@ -46,7 +51,7 @@ export function dispatch(taskCount) {
   }
 
   function send(desk, still = false) {
-    if (active(desk)) return false;
+    if (desk < 0 || desk >= deskCount || active(desk)) return false;
     const job = add(desk, still);
     news = [...news.filter((old) => old.desk !== desk), job].slice(-KEPT);
     return true;
@@ -72,10 +77,10 @@ export function dispatch(taskCount) {
     }
     jobs = jobs.filter(({ phase }) => phase !== 'idle');
     if (wait < EVERY || working().length >= wanted()) return refresh();
-    const line = [...ORDER.slice(turn), ...ORDER.slice(0, turn)];
+    const line = [...order.slice(turn), ...order.slice(0, turn)];
     const desk = line.find((free) => !jobs.some((job) => job.desk === free));
     if (desk === undefined) return refresh();
-    turn = (ORDER.indexOf(desk) + 1) % ORDER.length;
+    turn = (order.indexOf(desk) + 1) % order.length;
     advance(add(desk, false));
     wait = 0;
     refresh();
@@ -83,6 +88,10 @@ export function dispatch(taskCount) {
 
   return {
     send,
+    still() {
+      if (jobs.length) return;
+      for (const desk of order.slice(0, 9)) send(desk, true);
+    },
     step,
     jobs: () => jobs,
     news: () => news,

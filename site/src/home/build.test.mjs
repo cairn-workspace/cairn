@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import test from 'node:test';
+import { AGENTS, COMMUNITY_AGENTS, renderAgents, renderCommunity } from '../lib/agents.mjs';
 
 const SITE_ROOT = resolve(import.meta.dirname, '../..');
 const REPO_ROOT = resolve(SITE_ROOT, '..');
@@ -83,7 +84,6 @@ test('the features come before the agent list and each links to its guide', () =
 });
 
 test('every listed agent has its icon and no unused icon ships', async () => {
-  const { AGENTS, COMMUNITY_AGENTS, renderAgents, renderCommunity } = await import('../lib/agents.mjs');
   const { HARNESS_BRAND_URIS } = await import('../../../apps/nsh/src/ui/harness-icons.ts');
   const catalog = renderAgents();
   const seats = catalog.split('<li ').slice(1);
@@ -105,7 +105,7 @@ test('every listed agent has its icon and no unused icon ships', async () => {
 
 test('the number of working agents rises and falls while the message box stays readable', async () => {
   const { dispatch, KEPT, CROWD } = await import('./dispatch.js');
-  const queue = dispatch(12);
+  const queue = dispatch(12, AGENTS.length);
   let changes = 0;
   let last = '';
   const seen = new Set();
@@ -129,7 +129,7 @@ test('the number of working agents rises and falls while the message box stays r
 
 test('a clicked agent takes one task at once and its message shows immediately', async () => {
   const { dispatch } = await import('./dispatch.js');
-  const queue = dispatch(6);
+  const queue = dispatch(6, AGENTS.length);
   assert.ok(queue.send(3));
   assert.equal(queue.send(3), false);
   assert.equal(queue.news().at(-1).desk, 3);
@@ -140,7 +140,7 @@ test('a clicked agent takes one task at once and its message shows immediately',
 
 test('a finished agent can take the next task right away', async () => {
   const { dispatch } = await import('./dispatch.js');
-  const queue = dispatch(6);
+  const queue = dispatch(6, AGENTS.length);
   queue.send(3);
   queue.step(1350);
   queue.step(4300);
@@ -151,7 +151,7 @@ test('a finished agent can take the next task right away', async () => {
 
 test('with motion off a clicked agent takes the task without a flight', async () => {
   const { dispatch } = await import('./dispatch.js');
-  const queue = dispatch(6);
+  const queue = dispatch(6, AGENTS.length);
   queue.send(2, true);
   assert.deepEqual(
     queue.jobs().map(({ desk, phase }) => [desk, phase]),
@@ -473,7 +473,6 @@ test('every website control references a glyph from the native UI registry', asy
 });
 
 test('the demo has a jump link, each seat shows its own work and the plane can replay', async () => {
-  const { renderAgents, AGENTS } = await import('../lib/agents.mjs');
   assert.ok(homeTemplate().includes('href="#demo"'));
   assert.equal(renderAgents().split('class="work-line"').length - 1, AGENTS.length);
   assert.ok(homeTemplate().includes('<button type="button" class="replay"'));
@@ -530,5 +529,24 @@ test('both installation guides have a direct Windows destination and the bug tem
     const guide = readFileSync(join(SITE_ROOT, 'src/content/docs', lang, 'docs/install.mdx'), 'utf8');
     assert.match(guide, /^### Windows$/m);
     assert.match(guide, /issues\/new\?template=bug_report.md/);
+  }
+});
+
+test('the illustrated desk opens the real demo and shares agent artwork with the directory', async () => {
+  const hero = homeTemplate().split('<section id="demo"')[0];
+  assert.equal(hero.match(/href="#demo"/g)?.length, 1);
+  assert.match(hero, /class="see-demo"[\s\S]+class="desk-scene"/);
+  const { renderDesk } = await import('../lib/workbench.mjs');
+  const { brandImages } = await import('../lib/site-icons.mjs');
+  const desk = renderDesk();
+  for (const id of ['claude', 'codex', 'cursor']) assert.ok(desk.includes(brandImages(id)), id);
+  assert.doesNotMatch(desk, /<animate|<script|tabindex=/);
+});
+
+test('desktop downloads reuse the desk objects independently of the selected build', () => {
+  const template = homeTemplate();
+  for (const [device, object] of [['mac-arm64', 'coffee'], ['win-x64', 'fern']]) {
+    const drawing = template.split('id="device-' + device + '"')[1].split('</symbol>')[0];
+    assert.ok(drawing.includes('href="#desk-' + object + '"'), device);
   }
 });

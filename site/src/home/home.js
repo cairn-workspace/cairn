@@ -327,10 +327,25 @@ const replay = $('.replay');
 replay.onclick = () => {
   if (moving()) fly($('#start'), trace);
 };
+const face = $('.desk-face');
+const drawing = $('.workbench');
+function lookAhead() {
+  face.style.removeProperty('transform');
+}
+$('.hero').addEventListener('pointermove', (event) => {
+  if (!moving() || event.pointerType !== 'mouse') return;
+  const bounds = drawing.getBoundingClientRect();
+  const x = (event.clientX - bounds.left) / bounds.width - 0.42;
+  const y = (event.clientY - bounds.top) / bounds.height - 0.46;
+  const distance = Math.max(0.38, Math.hypot(x, y));
+  face.style.transform = `translate(${13 * x / distance}px, ${10 * y / distance}px)`;
+});
+$('.hero').addEventListener('pointerleave', lookAhead);
 function renderMotionControl() {
   replay.hidden = !moving();
   if (!moving()) {
     team.still();
+    lookAhead();
     art.paint(0, true);
     for (const animation of document.querySelector('main').getAnimations({ subtree: true }))
       animation.cancel();
@@ -410,7 +425,7 @@ renderVersions();
 wheelFollow(()=>moving() && !$('dialog[open]') && !document.hidden);
 foldTitle(moving);
 write();
-if (moving()) trace($('.see-demo path'), 670, 1240);
+if (moving()) trace($('.demo-cue path'), 670, 1240);
 detect();
 schedule();
 marker();
