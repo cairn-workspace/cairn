@@ -343,7 +343,8 @@ describe('OAR Coordinator Supervisor', () => {
     });
 
     expect(result.status).toBe('completed');
-    expect(result.assistantText).toBe('ack:Check status');
+    expect(result.assistantText?.startsWith('ack:Check status')).toBe(true);
+    expect(result.assistantText).toContain('reply_to_owner');
     expect(fake.openedOptions[0]?.appendSystemPrompt).toBe(
       'Team memory: always verify migrations.',
     );
@@ -2143,7 +2144,8 @@ describe('OAR Coordinator Supervisor', () => {
     coordinator.tick();
     await coordinator.idle();
     expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toBe(prompt);
+    expect(prompts[1]?.startsWith(prompt)).toBe(true);
+    expect(prompts[1]).toContain('reply_to_owner');
     expect(prompts[1]).not.toContain('[automation_wake]');
     expect(
       s.db
