@@ -12,7 +12,7 @@ afterEach(() => {
 
 function writeFakeAgyCli(dir: string, initializeDelayMs: number): string {
   const scriptPath = join(dir, 'fake-agy.mjs');
-  const body = `#!/usr/bin/env node
+  const body = `#!${process.execPath}
 let buf = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
@@ -61,7 +61,7 @@ describe('probeAntigravityLocalPlan timeout budget', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-plan-hang-'));
     tempDirs.push(dir);
     const scriptPath = join(dir, 'silent-agy.mjs');
-    writeFileSync(scriptPath, '#!/usr/bin/env node\nprocess.stdin.on("data", () => {});\n', {
+    writeFileSync(scriptPath, `#!${process.execPath}\nprocess.stdin.on("data", () => {});\n`, {
       mode: 0o755,
     });
     chmodSync(scriptPath, 0o755);
