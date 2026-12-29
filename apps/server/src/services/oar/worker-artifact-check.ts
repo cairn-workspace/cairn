@@ -6,7 +6,7 @@ import {
   type TodoRecord,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '@cairn/shared';
-import { and, asc, eq, or } from 'drizzle-orm';
+import { and, asc, eq, gte, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment } from '../../db/schema.js';
 
@@ -204,6 +204,7 @@ export function listSessionDeliverables(
     readonly teamId: string;
     readonly sessionId?: string | null;
     readonly todoId?: string | null;
+    readonly sinceMs?: number | null;
   },
 ): SessionDeliverableRow[] {
   const filters = [];
@@ -222,7 +223,13 @@ export function listSessionDeliverables(
       storageKey: attachment.storageKey,
     })
     .from(attachment)
-    .where(and(eq(attachment.teamId, args.teamId), or(...filters)))
+    .where(
+      and(
+        eq(attachment.teamId, args.teamId),
+        or(...filters),
+        ...(typeof args.sinceMs === 'number' ? [gte(attachment.createdAt, args.sinceMs)] : []),
+      ),
+    )
     .orderBy(asc(attachment.createdAt))
     .all();
   const seen = new Set<string>();

@@ -379,7 +379,14 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     .map((tool) => formatToolDescriptor(tool, false));
 
   if (tier === 'native_lazy_list') {
-    if (deferredTools.length > 0 && input.permittedTools.length > maxLazyListTools) {
+    const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
+    if (
+      deferredTools.length > 0 &&
+      (alwaysLoadTools.length > 0 ||
+        input.permittedTools.length > maxLazyListTools ||
+        input.permittedTools.length > maxDirectTools ||
+        serializedBytes >= maxDirectSchemaBytes)
+    ) {
       return [
         ...alwaysLoadTools,
         buildSearchToolsDescriptor(deferredTools),

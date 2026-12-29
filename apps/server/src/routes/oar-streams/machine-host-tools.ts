@@ -9,11 +9,11 @@ import {
   sleep,
   webProviderSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
-import { session, todo } from '../../db/schema.js';
+import { chiefMessage, session, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../services/actions/action-proposals.js';
@@ -22,6 +22,7 @@ import {
   resolveQuestionAttachments,
 } from '../../services/conversations/question-attachments.js';
 import {
+  askQuestionContentOf,
   chiefQuestionWakeups,
   publishQuestion,
   readQuestion,
@@ -172,6 +173,15 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
     const cardCreatedAt =
       surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
+    const priorQuestionRow = ctx.db
+      .select({ content: chiefMessage.content, createdAt: chiefMessage.createdAt })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, targetThread.id), ne(chiefMessage.id, body.requestId)))
+      .orderBy(desc(chiefMessage.createdAt))
+      .all()
+      .find((row) => askQuestionContentOf(row.content) !== null);
+    const deliverablesSinceMs =
+      priorQuestionRow !== undefined ? priorQuestionRow.createdAt + 1 : undefined;
     const resolvedAttachments = resolveQuestionAttachments({
       db: ctx.db,
       teamId: runner.teamId,
@@ -179,6 +189,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       ...(body.attachmentIds !== undefined ? { explicitAttachmentIds: body.attachmentIds } : {}),
       sessionId: bound.id,
       includeSessionDeliverables: true,
+      ...(deliverablesSinceMs !== undefined ? { deliverablesSinceMs } : {}),
     });
     const forwarded = forwardOarQuestion(controlDeps, {
       teamId: runner.teamId,
@@ -198,6 +209,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       requestId: forwarded.requestId,
       resolved: resolvedAttachments,
       createdAt: cardCreatedAt,
+      replaceAttachments: true,
     });
     await store.updateSessionStatus({
       sessionId: bound.id,

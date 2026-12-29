@@ -113,6 +113,12 @@ export function buildCredentialFreeMcpServers(
   });
 }
 
+export interface HostToolsReadinessSnapshot {
+  readonly initializedAt: number | null;
+  readonly toolsListedAt: number | null;
+  readonly toolsListCount: number;
+}
+
 export interface HostToolsBridge {
   readonly socketPath: string;
   readonly serverName: string;
@@ -122,6 +128,8 @@ export interface HostToolsBridge {
     | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>);
   setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
   close(): Promise<void>;
+  readonly readiness?: () => HostToolsReadinessSnapshot;
+  readonly resetReadiness?: () => void;
 }
 
 /**
@@ -236,6 +244,7 @@ function createSessionMcpServer(
   resultGate: McpResultGate,
   toolCallBudgetMs?: number | null,
   mcpLoadingTier?: HarnessMcpLoadingTier,
+  onToolsListed?: (at: number) => void,
 ): Server {
   const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
   const codeModeEnabled = codeMode?.enabled !== false;
@@ -295,8 +304,8 @@ function createSessionMcpServer(
     });
   }
 
-  server.setRequestHandler('tools/list', async () => ({
-    tools: buildEconomyToolsList({
+  server.setRequestHandler('tools/list', async () => {
+    const tools = buildEconomyToolsList({
       permittedTools: permittedOf(),
       clientName: server.getClientVersion()?.name,
       ...(mcpLoadingTier !== undefined ? { mcpLoadingTier } : {}),
@@ -304,8 +313,10 @@ function createSessionMcpServer(
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
       ...(codeModeEnabled ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
-    }),
-  }));
+    });
+    onToolsListed?.(Date.now());
+    return { tools };
+  });
 
   const executeHostTool = async (
     name: string,
@@ -553,6 +564,8 @@ export async function startHostToolsBridge(
   const activeServers = new Set<Server>();
   const connections = new Set<Socket>();
   const resultGate = new McpResultGate();
+  let toolsListedAt: number | null = null;
+  let toolsListCount = 0;
   const server: NetServer = createServer((socket) => {
     connections.add(socket);
     const transport = new UnixSocketServerTransport(socket);
@@ -567,6 +580,10 @@ export async function startHostToolsBridge(
       resultGate,
       options.toolCallBudgetMs,
       options.mcpLoadingTier,
+      (at) => {
+        if (toolsListedAt === null) toolsListedAt = at;
+        toolsListCount += 1;
+      },
     );
     activeServers.add(mcpServer);
     socket.on('close', () => {
@@ -653,6 +670,15 @@ export async function startHostToolsBridge(
       if (closed) return;
       closed = true;
       await cleanupMidOpen();
+    },
+    readiness: () => ({
+      initializedAt: toolsListedAt,
+      toolsListedAt,
+      toolsListCount,
+    }),
+    resetReadiness: () => {
+      toolsListedAt = null;
+      toolsListCount = 0;
     },
   };
 }

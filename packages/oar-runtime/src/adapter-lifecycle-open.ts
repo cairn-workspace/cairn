@@ -18,6 +18,7 @@ import {
   verifierDisallowedToolsForRuntime,
 } from './adapter-helpers.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
+import type { HostToolsBridge, HttpHostToolsBridge } from './mcp.js';
 import {
   ownedDisallowedToolsForRuntime,
   ownedPromptGuidanceForRuntime,
@@ -40,6 +41,8 @@ export async function openAndBindAdapterLifecycle(params: {
   readonly options: OarWorkerAdapterOptions;
   readonly mcpServers: readonly McpServer[];
   readonly hasDeferredMcpTools?: boolean;
+  readonly hostToolsBridge?: HostToolsBridge | HttpHostToolsBridge | undefined;
+  readonly enforceHostToolsReadiness?: boolean;
   readonly openDropParts: OarStreamRecordPart[];
   readonly onWarmDisposed: () => void;
   readonly onOpenedSession: (session: OarRuntimeSession) => void;
@@ -264,38 +267,101 @@ export async function openAndBindAdapterLifecycle(params: {
       { allowRefusedDisallowedTools, retry: openRetryOptions },
     );
 
-  let openedSession: OarRuntimeSession;
-  let directResumed = false;
-  let coldFallbackForNewEpoch = false;
-  if (canDirectResumeDisposed) {
-    try {
-      openedSession = await reopenWithOptionStrip(persistedState.nativeSessionId);
-      resumedSession = openedSession;
-      directResumed = true;
-    } catch (resumeError) {
-      const classified = classifyOarSessionError(resumeError);
-      if (!classified.recoverableByColdOpen) {
-        throw resumeError;
+  const hostToolsBridge = params.hostToolsBridge;
+  const shouldVerifyHostToolsReadiness =
+    params.enforceHostToolsReadiness ??
+    (useBuiltInRuntime && runtime === 'antigravity' && hostToolsBridge?.readiness !== undefined);
+  const acquireSessionOnce = async (): Promise<{
+    readonly session: OarRuntimeSession;
+    readonly directResumed: boolean;
+    readonly coldFallbackForNewEpoch: boolean;
+    readonly openedAt: number;
+  }> => {
+    hostToolsBridge?.resetReadiness?.();
+    let candidate: OarRuntimeSession;
+    let isDirect = false;
+    let isColdFallback = false;
+    if (canDirectResumeDisposed) {
+      try {
+        candidate = await reopenWithOptionStrip(persistedState.nativeSessionId);
+        resumedSession = candidate;
+        isDirect = true;
+      } catch (resumeError) {
+        const classified = classifyOarSessionError(resumeError);
+        if (!classified.recoverableByColdOpen) {
+          throw resumeError;
+        }
+        openDropParts.push({
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: {
+            event: 'resume_fallback',
+            code: classified.code,
+            ...(classified.reason !== undefined ? { reason: classified.reason } : {}),
+            message: classified.message,
+          },
+        });
+        candidate = await openWithFallback();
+        isColdFallback = true;
       }
+    } else {
+      candidate = await openWithFallback();
+      if (isNewEpochAfterDisposed && (reopenSession === undefined || !persistedContextMatches)) {
+        isColdFallback = true;
+      }
+    }
+    return {
+      session: candidate,
+      directResumed: isDirect,
+      coldFallbackForNewEpoch: isColdFallback,
+      openedAt: Date.now(),
+    };
+  };
+
+  let attemptResult = await acquireSessionOnce();
+  if (shouldVerifyHostToolsReadiness && hostToolsBridge?.readiness !== undefined) {
+    const firstSnap = hostToolsBridge.readiness();
+    const firstReady =
+      firstSnap.toolsListedAt !== null && firstSnap.toolsListedAt <= attemptResult.openedAt;
+    if (!firstReady) {
       openDropParts.push({
         at: Date.now(),
         kind: 'lifecycle',
         payload: {
-          event: 'resume_fallback',
-          code: classified.code,
-          ...(classified.reason !== undefined ? { reason: classified.reason } : {}),
-          message: classified.message,
+          event: 'host_tools_readiness_retry',
+          runtime,
+          attempt: 1,
+          toolsListedAt: firstSnap.toolsListedAt,
+          openedAt: attemptResult.openedAt,
         },
       });
-      openedSession = await openWithFallback();
-      coldFallbackForNewEpoch = true;
-    }
-  } else {
-    openedSession = await openWithFallback();
-    if (isNewEpochAfterDisposed && (reopenSession === undefined || !persistedContextMatches)) {
-      coldFallbackForNewEpoch = true;
+      await runBestEffort('dispose unready session', () => attemptResult.session.dispose());
+      attemptResult = await acquireSessionOnce();
+      const secondSnap = hostToolsBridge.readiness();
+      const secondReady =
+        secondSnap.toolsListedAt !== null && secondSnap.toolsListedAt <= attemptResult.openedAt;
+      if (!secondReady) {
+        await runBestEffort('dispose unready retry session', () => attemptResult.session.dispose());
+        openDropParts.push({
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: {
+            event: 'host_tools_unavailable',
+            runtime,
+            attempts: 2,
+            toolsListedAt: secondSnap.toolsListedAt,
+            openedAt: attemptResult.openedAt,
+          },
+        });
+        throw new Error(
+          'host_tools_unavailable: MCP tools/list did not complete before session open resolved after retry',
+        );
+      }
     }
   }
+  const openedSession = attemptResult.session;
+  const directResumed = attemptResult.directResumed;
+  const coldFallbackForNewEpoch = attemptResult.coldFallbackForNewEpoch;
   onOpenedSession(openedSession);
 
   const lifecycle = createOarWorkerLifecycle(openedSession, {

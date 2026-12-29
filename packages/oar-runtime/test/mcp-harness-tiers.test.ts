@@ -103,12 +103,25 @@ describe('Harness-aware 3-tier buildEconomyToolsList', () => {
     expect(listed.some((t) => t.name === MCP_SEARCH_TOOLS_NAME)).toBe(false);
   });
 
-  test('Type B (native_lazy_list) returns flat list up to safety ceiling then falls back', () => {
+  test('Type B (native_lazy_list) returns flat list for small all-direct sets and collapses deferred connectors to search/call', () => {
+    const smallDirect = [makeCandidate('builtin_a', true), makeCandidate('builtin_b', true)];
+    const flat = buildEconomyToolsList({
+      permittedTools: smallDirect,
+      clientName: ANTIGRAVITY_CLIENT_NAME,
+      mcpLoadingTier: 'native_lazy_list',
+      economy: undefined,
+      queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
+      hasStoredResults: false,
+    });
+    expect(flat.length).toBe(3);
+    expect(flat.some((t) => t.name === MCP_SEARCH_TOOLS_NAME)).toBe(false);
+    expect(flat.every((t) => t._meta === undefined)).toBe(true);
+
     const tools = [
       makeCandidate('builtin_a', true),
       ...Array.from({ length: 30 }, (_, i) => makeCandidate(`connector_linear__t_${i}`, false)),
     ];
-    const flat = buildEconomyToolsList({
+    const lazy = buildEconomyToolsList({
       permittedTools: tools,
       clientName: ANTIGRAVITY_CLIENT_NAME,
       mcpLoadingTier: 'native_lazy_list',
@@ -116,9 +129,12 @@ describe('Harness-aware 3-tier buildEconomyToolsList', () => {
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: false,
     });
-    expect(flat.length).toBe(32);
-    expect(flat.some((t) => t.name === MCP_SEARCH_TOOLS_NAME)).toBe(false);
-    expect(flat.every((t) => t._meta === undefined)).toBe(true);
+    expect(lazy.map((t) => t.name)).toEqual([
+      'builtin_a',
+      MCP_SEARCH_TOOLS_NAME,
+      MCP_CALL_TOOL_NAME,
+      QUERY_RESULT_TOOL_DESCRIPTOR.name,
+    ]);
 
     const overflow = [
       makeCandidate('builtin_a', true),

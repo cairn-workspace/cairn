@@ -28,6 +28,12 @@ import {
 } from './mcp-tool-economy.js';
 
 export interface HttpHostToolsBridge {
+  readonly readiness?: () => {
+    readonly initializedAt: number | null;
+    readonly toolsListedAt: number | null;
+    readonly toolsListCount: number;
+  };
+  readonly resetReadiness?: () => void;
   readonly server: McpServer;
   readonly serverName: string;
   readonly tools: readonly HostToolDefinition[];

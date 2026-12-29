@@ -372,6 +372,7 @@ export async function runOarWorkerSession(
       options,
       mcpServers: bridgeSetup.mcpServers,
       hasDeferredMcpTools: bridgeSetup.hasDeferredMcpTools,
+      hostToolsBridge: bridgeSetup.hostToolsBridge,
       openDropParts,
       onWarmDisposed: () => resolveWarmExpired(),
       onOpenedSession: (s) => {

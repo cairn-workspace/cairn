@@ -40,6 +40,7 @@ export interface ResolveQuestionAttachmentsInput {
   sessionId?: string | null;
   todoId?: string | null;
   includeSessionDeliverables?: boolean;
+  deliverablesSinceMs?: number | null;
   stripUnsafe?: boolean;
 }
 
@@ -200,6 +201,7 @@ export function resolveQuestionAttachments(
       teamId,
       sessionId: input.sessionId ?? null,
       todoId: input.todoId ?? null,
+      ...(input.deliverablesSinceMs !== undefined ? { sinceMs: input.deliverablesSinceMs } : {}),
     }).map((d) => d.id);
     if (deliverableIds.length > 0) {
       autoRows.push(
@@ -307,11 +309,15 @@ export function bindWorkerQuestionAttachments(
     requestId: string;
     resolved: ResolvedQuestionAttachments;
     createdAt: number;
+    replaceAttachments?: boolean;
   },
 ): AskUserQuestionContent | null {
   const current = readQuestion(deps.db, input.threadId, input.requestId);
   if (current === null) return null;
-  const merged = mergeQuestionAttachments(current.attachments, input.resolved.attachments);
+  const merged =
+    input.replaceAttachments === true
+      ? mergeQuestionAttachments(undefined, input.resolved.attachments)
+      : mergeQuestionAttachments(current.attachments, input.resolved.attachments);
   const nextContent: AskUserQuestionContent = {
     ...current,
     questions: input.resolved.questions,
