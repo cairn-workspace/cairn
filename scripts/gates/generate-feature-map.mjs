@@ -541,7 +541,7 @@ export function scanRuntimes(cwd) {
       }
     }
   }
-  const runtimesRel = 'packages/oar-runtime/src/runtimes.ts';
+  const runtimesRel = 'packages/oar-runtime/src/harnesses/runtimes.ts';
   const runtimesRaw = readTextIfExists(path.join(cwd, runtimesRel));
   if (runtimesRaw) {
     const source = stripComments(runtimesRaw);

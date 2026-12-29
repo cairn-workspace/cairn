@@ -22,7 +22,7 @@ const CANONICAL_REGISTRY_FILES = new Set<string>([
   'packages/shared/src/protocol/stream.ts',
   'packages/shared/src/models/model-source.ts',
   'packages/shared/src/models/runner-accounts.ts',
-  'packages/oar-runtime/src/harness-registry.ts',
+  'packages/oar-runtime/src/harnesses/harness-registry.ts',
 ]);
 
 const S292_AUDITED_FILES: readonly string[] = [
