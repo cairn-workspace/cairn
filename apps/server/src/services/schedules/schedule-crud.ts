@@ -61,6 +61,7 @@ function buildTodoScheduleRecord(
     machineId: row.machineId,
     modelChoice: row.modelChoice ?? null,
     reportThreadId: row.reportThreadId ?? null,
+    maxRunMs: row.maxRunMs ?? null,
     kind: row.kind,
     cron: row.cron,
     prompt: row.prompt,
@@ -112,6 +113,7 @@ function buildThreadScheduleRecord(
     machineId: row.machineId,
     modelChoice: row.modelChoice ?? null,
     reportThreadId: row.reportThreadId ?? null,
+    maxRunMs: row.maxRunMs ?? null,
     kind: row.kind,
     cron: row.cron,
     prompt: row.prompt,
@@ -396,6 +398,7 @@ export function createSchedule(
   const machineId = input.machineId ?? null;
   const modelChoice = input.modelChoice ?? null;
   const reportThreadId = input.reportThreadId ?? null;
+  const maxRunMs = input.maxRunMs ?? null;
   assertValidScheduleMachineId(deps.db, input.teamId, machineId);
   assertValidScheduleReportThreadId(deps.db, input.teamId, reportThreadId);
   assertScheduleTargetActive(deps.db, input.teamId, { todoId, chiefThreadId, projectId });
@@ -430,6 +433,7 @@ export function createSchedule(
     machineId,
     modelChoice,
     reportThreadId,
+    maxRunMs,
     kind: input.kind,
     at,
     cron,
@@ -518,6 +522,7 @@ export function updateSchedule(
   const modelChoice = input.modelChoice !== undefined ? input.modelChoice : existing.modelChoice;
   const reportThreadId =
     input.reportThreadId !== undefined ? input.reportThreadId : existing.reportThreadId;
+  const maxRunMs = input.maxRunMs !== undefined ? input.maxRunMs : existing.maxRunMs;
   assertValidScheduleMachineId(deps.db, input.teamId, machineId);
   assertValidScheduleReportThreadId(deps.db, input.teamId, reportThreadId);
   assertScheduleTargetActive(deps.db, input.teamId, existing);
@@ -599,6 +604,7 @@ export function updateSchedule(
         machineId,
         modelChoice,
         reportThreadId,
+        maxRunMs,
         kind: input.kind,
         at,
         cron,

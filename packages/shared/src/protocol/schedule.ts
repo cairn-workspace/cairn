@@ -113,6 +113,9 @@ export const scheduleThreadEmbedSchema = z.object({
   projectName: z.string(),
 });
 
+export const SCHEDULE_MIN_RUN_LIMIT_MS = 1_000;
+export const SCHEDULE_MAX_RUN_LIMIT_MS = 24 * 60 * 60_000;
+
 const scheduleInputSchema = z.object({
   todoId: nonBlankText.optional(),
   chiefThreadId: nonBlankText.optional(),
@@ -120,6 +123,13 @@ const scheduleInputSchema = z.object({
   machineId: nonBlankText.nullable().optional(),
   modelChoice: topModelSchema.nullable().optional(),
   reportThreadId: nonBlankText.nullable().optional(),
+  maxRunMs: z
+    .number()
+    .int()
+    .min(SCHEDULE_MIN_RUN_LIMIT_MS)
+    .max(SCHEDULE_MAX_RUN_LIMIT_MS)
+    .nullable()
+    .optional(),
   tz: nonBlankText.optional(),
   prompt: z.string().optional(),
   enabled: z.boolean().optional(),
@@ -262,6 +272,7 @@ export const scheduleRecordSchema = z.object({
   machineId: recordId.nullable().optional(),
   modelChoice: topModelSchema.nullable().optional(),
   reportThreadId: recordId.nullable().optional(),
+  maxRunMs: z.number().int().nullable().optional(),
   kind: scheduleKindSchema,
   cron: z.string().nullable(),
   prompt: z.string(),

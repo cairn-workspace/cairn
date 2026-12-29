@@ -143,6 +143,7 @@ const FINISHED_RUN_STATUSES: ReadonlySet<string> = new Set([
   'failed',
   'skipped',
   'stopped',
+  'stopped_limit',
   'no_update',
 ]);
 
