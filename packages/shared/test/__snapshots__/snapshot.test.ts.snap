@@ -5116,6 +5116,31 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "requestId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "scopeKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "browser.ensure",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "scopeKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "canceled": {
           "type": "boolean",
         },
@@ -9868,6 +9893,95 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "maximum": 9007199254740991,
           "type": "integer",
         },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "precheckCommand": {
           "anyOf": [
             {
@@ -9898,6 +10012,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -9957,6 +10082,95 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "maximum": 9007199254740991,
           "type": "integer",
         },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "precheckCommand": {
           "anyOf": [
             {
@@ -9987,6 +10201,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -10045,6 +10270,95 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "maximum": 9007199254740991,
           "type": "integer",
         },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "precheckCommand": {
           "anyOf": [
             {
@@ -10075,6 +10389,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -10372,6 +10697,95 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "maximum": 9007199254740991,
           "type": "integer",
         },
+        "modelChoice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "precheckCommand": {
           "anyOf": [
             {
@@ -10402,6 +10816,17 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "reportThreadId": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
         },
         "skipIfRunning": {
           "type": "boolean",
@@ -13509,11 +13934,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
-                    "ahead": {
-                      "maximum": 1000,
-                      "minimum": 0,
-                      "type": "integer",
-                    },
                     "at": {
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
@@ -13552,7 +13972,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     },
                     "state": {
                       "enum": [
-                        "queued",
                         "shipping",
                         "shipped",
                         "failed",
@@ -29687,6 +30106,95 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
         },
       ],
     },
+    "modelChoice": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "modelId": {
+              "minLength": 1,
+              "type": "string",
+            },
+            "provider": {
+              "minLength": 1,
+              "type": "string",
+            },
+            "roleNote": {
+              "anyOf": [
+                {
+                  "maxLength": 280,
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "roleNoteSource": {
+              "enum": [
+                "auto",
+                "manual",
+              ],
+              "type": "string",
+            },
+            "serviceTier": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "default",
+                    "fast",
+                    "priority",
+                    "flex",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "tags": {
+              "items": {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^\\P{C}+$",
+                "type": "string",
+              },
+              "maxItems": 16,
+              "type": "array",
+            },
+            "thinkingLevel": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "off",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+          },
+          "required": [
+            "provider",
+            "modelId",
+            "thinkingLevel",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
     "nextRunAt": {
       "anyOf": [
         {
@@ -29724,6 +30232,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
     },
     "prompt": {
       "type": "string",
+    },
+    "reportThreadId": {
+      "type": [
+        "string",
+        "null",
+      ],
     },
     "retryCount": {
       "maximum": 9007199254740991,
@@ -31540,11 +32054,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
-            "ahead": {
-              "maximum": 1000,
-              "minimum": 0,
-              "type": "integer",
-            },
             "at": {
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
@@ -31583,7 +32092,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             },
             "state": {
               "enum": [
-                "queued",
                 "shipping",
                 "shipped",
                 "failed",

@@ -850,6 +850,15 @@ function pickLeastBusyRunner(
   if (bestOverall === undefined || projectId == null || projectId === '') return bestOverall;
   const warmPool = eligible.filter((row) => runnerCachesProject(row, projectId));
   if (warmPool.length === 0) return bestOverall;
+  const defaultRunner =
+    defaultMachineId !== null ? eligible.find((row) => row.id === defaultMachineId) : undefined;
+  if (
+    defaultRunner !== undefined &&
+    healthBucket(defaultRunner) < RESERVE_ZONE_HEALTH_BUCKET &&
+    load(defaultRunner) < WARM_RUNNER_SPILL_LOAD
+  ) {
+    return defaultRunner;
+  }
   const bestWarm = pickLeastBusyInPool(warmPool, load, healthBucket, defaultMachineId);
   if (bestWarm === undefined) return bestOverall;
   const warmBucket = healthBucket(bestWarm);

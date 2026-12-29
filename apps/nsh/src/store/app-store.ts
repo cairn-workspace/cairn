@@ -125,6 +125,7 @@ export {
   trayPopoverOpen,
   trayPopoverAnchor,
   togglingMachineDispatch,
+  settingDefaultMachineId,
   backgroundNotifications,
   notificationPermission,
   appZoom,
@@ -282,6 +283,7 @@ export {
   openTrayPopover,
   closeTrayPopover,
   toggleTrayPopover,
+  setDefaultMachine,
   toggleMachineAcceptDispatch,
   activePendingEnrollment,
   refreshPendingMachineEnrollments,
@@ -602,3 +604,5 @@ export { ensureTodoDetail } from "./app-store/todo-details";
 
 export { offlineOutbox, outboxForConversation, outboxForWorker, retryOfflineMessage, withdrawOfflineMessage } from "./app-store/outbox";
 export { keepOpenTask } from "./app-store/open-task";
+
+export { browserLaunchingMachineIds, ensureBrowserForMachine, openMachineBrowser } from "./app-store/browser-ensure";

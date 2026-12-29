@@ -264,6 +264,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/browser/ensure/{requestId}',
+    reason:
+      '[design] #8060 correlated runner reply after ensuring default managed app browser session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/disk-cleanup/{requestId}',
     reason: '[design] #6437 correlated runner reply after running machine disk cleanup',
   },

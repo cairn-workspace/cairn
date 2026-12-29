@@ -87,6 +87,8 @@ export const zhCNApiStoreA = {
   "storeMachines.submitCodeFailed": "提交代码失败",
   "storeMachines.cancelLoginFailed": "取消登录失败",
   "storeMachines.toggleDispatchFailed": "切换接单状态失败",
+  "storeMachines.setDefaultDone": "已将 {name} 设为默认执行机",
+  "storeMachines.setDefaultFailed": "设置默认执行机失败",
   "storeMachines.enrollmentExpired": "这个加入请求已过期，请在那台电脑上重新发起",
   "storeMachines.enrollmentApproved": "已允许加入",
   "storeMachines.enrollmentDenied": "已拒绝加入",

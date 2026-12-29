@@ -1126,6 +1126,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onBrowserAction: () => {
         handled.push('browser.action');
       },
+      onBrowserEnsure: () => {
+        handled.push('browser.ensure');
+      },
       onBrowserFileChooserRespond: () => {
         handled.push('browser.filechooser.respond');
       },
@@ -1320,6 +1323,11 @@ describe('foreground OAR machine presence heartbeat', () => {
           MachineStreamEvent,
           { type: 'browser.action' }
         >['action'],
+      },
+      'browser.ensure': {
+        type: 'browser.ensure',
+        requestId: 'ensure-sample-1',
+        scopeKey: 'browser:machine-m1',
       },
       'browser.filechooser.respond': {
         type: 'browser.filechooser.respond',

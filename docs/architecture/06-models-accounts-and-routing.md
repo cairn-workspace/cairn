@@ -26,7 +26,7 @@ flowchart TD
   Start["Turn or Task Dispatch Request"] --> Stage1["1. Model & Runtime Resolution (routing-rules / model-routing / model-pick)"]
   Stage1 --> Stage2["2. Runner Eligibility Gate (isRunnerEligibleForDispatch)"]
   Stage2 -->|"Pinned machine"| Stage4["4. Account Selection on Chosen Runner"]
-  Stage2 -->|"Auto placement"| Stage3["3. Runner Ranking (Warm Affinity + Least Busy + defaultMachineId)"]
+  Stage2 -->|"Auto placement"| Stage3["3. Runner Ranking (Healthy defaultMachineId -> Warm Affinity -> Least Busy)"]
   Stage3 --> Stage4
   Stage4 -->|"Active or spare usable"| Execute["Start or Resume Session"]
   Stage4 -->|"All local accounts blocked"| Wait["Park in building via quota-wait.ts"]
@@ -36,9 +36,8 @@ flowchart TD
 2. **Stage 2 — Runner Eligibility Gate** (`isRunnerEligibleForDispatch` in `apps/server/src/services/oar/worker-dispatch-runner-selection.ts`): filters to runners that are online and WebSocket-connected, within the supported protocol window, healthy on disk and memory, equipped with the requested runtime/model and required capabilities, and cleared by `runnerDispatchAccountEligibility` (either the active account is usable for the model's quota group, or automatic switching is enabled with at least one non-paused usable spare).
 3. **Stage 3 — Runner Selection & Tie-Breaking** (`pickLeastBusyRunner` in `apps/server/src/services/oar/worker-dispatch-runner-selection.ts`):
    - If a request names a specific machine (or a session is already bound to a runner workspace), Cairn honors that machine strictly instead of silently jumping hosts.
-   - Otherwise, eligible runners are ranked by live active worker count.
-   - **Warm Project Affinity**: runners whose `capabilities.cachedProjectIds` includes the task's `projectId` are preferred while `warmLoad < WARM_RUNNER_SPILL_LOAD` (`4`) and `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA` (`2`). Beyond either threshold, new tasks spill to the globally least-busy eligible runner.
-   - Equal-load ties break in favor of `defaultMachineId`.
+   - **Default Runner Priority**: when `defaultMachineId` is eligible, online, healthy (`healthBucket < RESERVE_ZONE_HEALTH_BUCKET`), and below spill load (`load < WARM_RUNNER_SPILL_LOAD`, `4`), it is chosen ahead of non-default warm-cached runners. When the default runner is overloaded, in the reserve zone, paused (`acceptsAutoDispatch = false`), or offline, dispatch spills gracefully to the remaining eligible pool.
+   - **Warm Project Affinity**: for spillover or when no default runner is active, runners whose `capabilities.cachedProjectIds` includes the task's `projectId` are preferred while `warmLoad < WARM_RUNNER_SPILL_LOAD` (`4`) and `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA` (`2`). Beyond either threshold, new tasks spill to the globally least-busy eligible runner, breaking equal-load ties in favor of `defaultMachineId`.
 4. **Stage 4 — Account Selection on the Chosen Runner** (`apps/server/src/services/machines/runner-account-eligibility.ts`, `apps/server/src/services/coordinator/coordinator-account.ts`, governed by [`docs/ops/account-routing-playbook.md`](../ops/account-routing-playbook.md)):
    - **Strict non-subscription fence**: automatic rotation applies only to subscription accounts and never spills into metered/PAYG API keys.
    - **Stickiness (`StaysWhileUsable`) vs opening selection**: bound sessions keep their current account while usable to preserve Prompt Cache. Opening selection (`order` sequential drain or SWRR `weight` with live in-flight session penalty) runs at cold start and on cache-cleared Coordinator `handoff` compaction reopens unless manually pinned.

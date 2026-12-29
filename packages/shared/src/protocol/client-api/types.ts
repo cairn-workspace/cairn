@@ -202,6 +202,10 @@ export function oarRecordPath(sessionId: string, globalSeq: number): string {
   return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/records/${enc(String(globalSeq), 'globalSeq')}`;
 }
 
+export function machineBrowserEnsurePath(teamId: string, machineId: string): string {
+  return `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(machineId)}/browser/ensure`;
+}
+
 export function machineDesktopInstallPath(machineId: string): string {
   return `/api/machines/${enc(machineId, 'machineId')}/desktop/install`;
 }

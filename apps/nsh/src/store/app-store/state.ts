@@ -393,6 +393,7 @@ export const trayPopoverAnchor = signal<{
 } | null>(null);
 
 export const togglingMachineDispatch = signal(false);
+export const settingDefaultMachineId = signal<string | null>(null);
 
 export const backgroundNotifications = signal(true);
 

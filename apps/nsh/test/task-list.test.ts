@@ -97,7 +97,7 @@ test("retired queued ship state is ignored while shipping and failed remain acti
   const legacyQueued = todo({
     phase: "waiting_merge",
     section: "needs_input",
-    ship: { state: "queued", ahead: 2 } as CairnTodo["ship"],
+    ship: JSON.parse('{"state":"queued","ahead":2}'),
   });
   expect(mergeState(legacyQueued)).toBe(null);
   expect(taskTone(legacyQueued)).toBe("waiting");
