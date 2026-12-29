@@ -418,6 +418,9 @@ export function startOarSessionShip(
       .from(todo)
       .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, deps.teamId)))
       .get();
+    if (linked !== undefined) {
+      deps.db.update(todo).set({ mergeRequestMessageId: null }).where(eq(todo.id, linked.id)).run();
+    }
     if (linked?.phase === 'needs_input') {
       deps.db
         .update(todo)
