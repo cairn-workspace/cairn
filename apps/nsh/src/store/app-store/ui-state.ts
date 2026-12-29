@@ -8,7 +8,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, runInstallAndRestartWithRetry, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, runInstallAndRestartWithRetry, shouldReportAppUpdateFailure, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { detachThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -324,6 +324,7 @@ const appUpdateManualFailure = signal(false);
 let activeUpdateSource: UpdaterSourceSpec | null = null;
 let lastFailedDownloadSourceId: string | null = null;
 let preferredCheckSourceId: string | null = null;
+let activeUpdateCheckManual = false;
 const appUpdate = createAppUpdateController(
   {
     peekLatestVersion: async (signal) => {
@@ -414,15 +415,21 @@ const appUpdate = createAppUpdateController(
     }
     if (next.phase === "failed" && next.version !== null) appUpdateManualFailure.set(true);
     appUpdateState.set(next);
-    if (next.phase === "failed" && prevPhase !== "failed") {
+    if (
+      shouldReportAppUpdateFailure({
+        phase: next.phase,
+        prevPhase,
+        version: next.version,
+        error: next.error,
+        manual: activeUpdateCheckManual,
+      })
+    ) {
       const detail = next.error ?? "unknown update error";
-      if (!/abort|cancelled by user/i.test(detail)) {
-        void notifyClientTechnicalFailure({
-          source: "update",
-          errorSummary: next.version ? `Update to ${next.version} failed: ${detail}` : `App update failed: ${detail}`,
-          technicalDetail: detail,
-        });
-      }
+      void notifyClientTechnicalFailure({
+        source: "update",
+        errorSummary: next.version ? `Update to ${next.version} failed: ${detail}` : `App update failed: ${detail}`,
+        technicalDetail: detail,
+      });
     }
   },
   { relaunchWatchdogMs: DEFAULT_RELAUNCH_WATCHDOG_MS },
@@ -467,7 +474,12 @@ export async function checkAppUpdate(manual: boolean) {
     }
     return;
   }
-  await appUpdate.check();
+  activeUpdateCheckManual = manual;
+  try {
+    await appUpdate.check();
+  } finally {
+    activeUpdateCheckManual = false;
+  }
   if (!manual) return;
   const state = appUpdateState();
   if (state.phase === "failed") {
