@@ -15,7 +15,18 @@ import {
 } from './memory-file-layout.js';
 import { type MemoryFileDeps, writeMemoryDocumentAtomic } from './memory-files.js';
 
-const SUBJECT_BULLET_RE = /^\s*[-*]\s+(?:\*\*)?([^:=：*]{2,64}?)(?:\*\*)?\s*(?::|：|=|->)\s*(.+)$/;
+const LEADING_BULLET_RE = /^\s*[-*]\s+/;
+const TEMPORAL_ATOM =
+  '(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}(?:[T\\s]\\d{1,2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:?\\d{2}|\\s*(?:UTC|GMT|CST))?)?|\\d{4}年\\d{1,2}月(?:\\d{1,2}[日号])?|\\d{1,2}月\\d{1,2}[日号]|\\d{4}[-/.]\\d{1,2}|\\d{1,2}[-/]\\d{1,2}|\\d{4}[-\\s]?Q[1-4])';
+const LEADING_TEMPORAL_PREFIX_RE = new RegExp(
+  `^(?:(?:\\*\\*${TEMPORAL_ATOM}\\*\\*|\\[${TEMPORAL_ATOM}\\]|\\(${TEMPORAL_ATOM}\\)|【${TEMPORAL_ATOM}】|（${TEMPORAL_ATOM}）)(?:\\s*[:：—–\\-|]?\\s*)|${TEMPORAL_ATOM}(?:\\s*(?:[:：—–\\-|]|\\s)\\s*))`,
+  'i',
+);
+const TEMPORAL_OR_NUMERIC_KEY_RE = new RegExp(
+  `^(?:${TEMPORAL_ATOM}|\\d{8}|\\d{1,2}:\\d{2}(?::\\d{2})?|\\d+(?:[.,]\\d+)?)$`,
+  'i',
+);
+const SUBJECT_BODY_RE = /^(?:\*\*)?([^:=：*]{2,64}?)(?:\*\*)?\s*(?::(?!\/\/|\d)|：|=|->)\s*(.+)$/;
 const REPO_PATH_RE =
   /^(?:apps|packages|scripts|docs|memory|src)\/[A-Za-z0-9._/-]+(?:\.[A-Za-z0-9]{1,10})?(?::\d+(?::\d+)?)?$/;
 
@@ -87,12 +98,22 @@ function isStructuralOrSuperseded(line: string): boolean {
   return isStaleMemoryLine(line);
 }
 
+function stripLeadingTemporalPrefix(body: string): string {
+  return body.replace(LEADING_TEMPORAL_PREFIX_RE, '').trim();
+}
+
+function isTemporalOrNumericKey(key: string): boolean {
+  return TEMPORAL_OR_NUMERIC_KEY_RE.test(key);
+}
+
 export function extractMemorySubjectKey(line: string): string | null {
   if (isStructuralOrSuperseded(line)) return null;
-  const match = SUBJECT_BULLET_RE.exec(line);
+  if (!LEADING_BULLET_RE.test(line)) return null;
+  const body = stripLeadingTemporalPrefix(line.replace(LEADING_BULLET_RE, ''));
+  const match = SUBJECT_BODY_RE.exec(body);
   if (match === null) return null;
   const rawKey = (match[1] ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-  if (rawKey.length < 2) return null;
+  if (rawKey.length < 2 || isTemporalOrNumericKey(rawKey)) return null;
   return rawKey;
 }
 
