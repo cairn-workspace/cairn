@@ -160,6 +160,13 @@ export const oarSessionStreamMetadataSchema = z.object({
   pendingAccountSwitchToId: z.string().min(1).max(64).optional(),
   accountId: z.string().optional(),
   nativeSessionAccountId: z.string().optional(),
+  compaction: z
+    .object({
+      lastAt: z.number().int().nonnegative(),
+      trigger: z.enum(['context_threshold', 'idle_pre_ttl', 'account_switch']),
+      route: z.enum(['native', 'handoff']),
+    })
+    .optional(),
   appendSystemPrompt: z
     .object({
       present: z.boolean(),

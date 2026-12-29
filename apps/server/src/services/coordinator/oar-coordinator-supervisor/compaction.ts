@@ -14,7 +14,18 @@ import {
   scheduleCompactionSummary,
   summarizeUpToNow,
 } from '../../conversations/compaction-summary.js';
-import { evaluatePreTtlIdleCompaction } from '../../conversations/compaction-window.js';
+import { armRoleIdlePreTtlCompaction } from '../../conversations/compaction-window.js';
+import { decideRoleCompactionRoute } from '../../conversations/role-compaction.js';
+import type {
+  ShadowCompactionSlot,
+  WrittenSummary,
+} from '../../conversations/shadow-compaction.js';
+import {
+  abortShadowCompactionSlot,
+  DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
+  runWithShadowTimeout,
+  type ShadowCompactionInspection,
+} from '../../conversations/shadow-compaction.js';
 import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import {
   clearSessionMemoryPrefix,
@@ -25,13 +36,6 @@ import { localMachineRow } from '../coordinator-account.js';
 import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compaction-routing.js';
 import { carryHarnessSessions } from '../left-harness-sessions.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
-import type { ShadowCompactionSlot, WrittenSummary } from '../shadow-compaction.js';
-import {
-  abortShadowCompactionSlot,
-  DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
-  runWithShadowTimeout,
-  type ShadowCompactionInspection,
-} from '../shadow-compaction.js';
 import { recordNativeSessionAccount } from '../thread-account.js';
 import {
   buildColdStartHandoff,
@@ -100,37 +104,38 @@ export function schedulePreTtlIdleCompaction(
   managed: ManagedThreadSession,
 ): void {
   clearIdleCompactionTimer(state, managed);
-  const decision = evaluatePreTtlIdleCompaction({
+  const armed = armRoleIdlePreTtlCompaction({
+    role: 'coordinator',
     ttlMs: resolveModelCacheTtlMs(state, managed),
     contextTokens: managed.lastContextTokens,
     cacheRead: managed.lastTurnCacheRead,
     ...(state.deps.preTtlIdleLeadMs !== undefined ? { leadMs: state.deps.preTtlIdleLeadMs } : {}),
-  });
-  if (!decision.eligible || decision.delayMs === null) return;
-  const delayMs = state.deps.preTtlIdleDelayOverrideMs ?? decision.delayMs;
-  const timer = setTimeout(() => {
-    managed.idleCompactTimer = null;
-    if (
-      state.threads.get(managed.threadId) !== managed ||
-      managed.inFlight !== null ||
-      managed.processingQueue ||
-      managed.queue.length > 0
-    ) {
-      return;
-    }
-    void compactThread(state, managed.threadId, 'idle_pre_ttl').catch((error: unknown) => {
-      state.deps.logger?.warn(
-        {
-          event: 'oar_coordinator_idle_pre_ttl_compaction_failed',
-          threadId: managed.threadId,
-          error,
-        },
-        'Wave 3 pre-TTL idle compaction failed; continuing on the current session',
+    ...(state.deps.preTtlIdleDelayOverrideMs !== undefined
+      ? { delayOverrideMs: state.deps.preTtlIdleDelayOverrideMs }
+      : {}),
+    isStillIdle: () => {
+      managed.idleCompactTimer = null;
+      return (
+        state.threads.get(managed.threadId) === managed &&
+        managed.inFlight === null &&
+        !managed.processingQueue &&
+        managed.queue.length === 0
       );
-    });
-  }, delayMs);
-  timer.unref?.();
-  managed.idleCompactTimer = timer;
+    },
+    onFire: () => {
+      void compactThread(state, managed.threadId, 'idle_pre_ttl').catch((error: unknown) => {
+        state.deps.logger?.warn(
+          {
+            event: 'oar_coordinator_idle_pre_ttl_compaction_failed',
+            threadId: managed.threadId,
+            error,
+          },
+          'Wave 3 pre-TTL idle compaction failed; continuing on the current session',
+        );
+      });
+    },
+  });
+  managed.idleCompactTimer = armed.timer;
 }
 
 export function shadowCompactionState(
@@ -575,10 +580,14 @@ export async function compactIdleThread(
     return { route: 'handoff', trigger, flush };
   }
   if (
-    !reroute.forceHandoff &&
-    !reroute.currentExhausted &&
-    managed.live.harness.compaction.route === 'native' &&
-    managed.live.compact
+    decideRoleCompactionRoute({
+      role: 'coordinator',
+      trigger,
+      currentExhausted: reroute.currentExhausted,
+      nativeCompactAvailable:
+        !reroute.forceHandoff && managed.live.harness.compaction.route === 'native',
+      manualCompactionSupported: Boolean(managed.live.compact),
+    }) === 'native'
   ) {
     const outcome = await managed.live.compact();
     if (state.threads.get(managed.threadId) !== managed) {

@@ -1,89 +1,137 @@
 ---- MODULE AccountSwitchHandoffCompaction ----
-\* Formal decision model for unified Antigravity handoff Brief assembly and compaction tiers:
-\*   apps/server/src/services/oar/handoff-compaction-policy.ts
+\* Formal decision model for the single-source role compaction and handoff engine:
+\*   packages/shared/src/compaction-policy.ts (compactionThresholdsForRole)
+\*   apps/server/src/services/conversations/shadow-compaction.ts
+\*   apps/server/src/services/conversations/role-compaction.ts
+\*   apps/server/src/services/oar/worker-compaction.ts
 \*   apps/server/src/services/oar/oar-session-handoff.ts
-\*   apps/server/src/services/providers/automatic-account-switch.ts
+\*   packages/oar-runtime/src/adapter.ts
 \*
-\* Mut selects the implementation ("none") or a negative control:
-\*   "summarizeOnExhausted"      runs the handoff summary on the exhausted old worker account
-\*   "lightPromptOnCold"         sends the light continue prompt on a cold (non-native) open
-\*   "lightPromptWithFollowup"   sends the light continue prompt when owner follow-up is queued
-\*   "ignoreLargeContext"        uses direct Brief for an over-threshold large context instead of summary
-\*   "directOnUnknown"           treats unknown context tokens as direct instead of summary
+\* There are no `direct` / `resume_then_idle_compact` / `summary` tiers. Roles share
+\* one shadow slot lifecycle, one summary channel on healthy server-side model,
+\* incremental-turn capture, and one native-resume continue prompt. Mut selects
+\* negative controls:
+\*   "summarizeOnExhausted"      runs summary on the exhausted old worker account
+\*   "lightPromptOnCold"         sends light continue prompt on cold/fresh open
+\*   "lightPromptWithFollowup"   sends light continue prompt when owner follow-up queued
+\*   "dropIncrementalTurns"      swaps without appending incremental turns
+\*   "disableWorkerIdleTtl"      turns off idle_pre_ttl for Worker
+\*   "swapWhileBusy"             applies shadow swap while a turn is in flight
 
 EXTENDS Naturals
 
 CONSTANT Mut
 
-ContextBuckets == {"underHalf", "midBand", "overShadow", "unknown"}
-Tiers == {"direct", "idle_compact", "summary"}
+Roles == {"coordinator", "worker"}
+Phases == {"init", "preparing", "ready", "applied", "done"}
+Triggers == {"context_threshold", "idle_pre_ttl"}
 
 VARIABLES
   phase,
-  contextBucket,
+  role,
+  trigger,
+  turnBusy,
+  incrementalArrived,
+  incrementalIncluded,
+  workerIdleTtlEnabled,
   sameNative,
   hasFollowup,
-  tier,
   lightSent,
   summarizedOnOldWorker
 
-vars == <<phase, contextBucket, sameNative, hasFollowup, tier, lightSent, summarizedOnOldWorker>>
+vars == <<phase, role, trigger, turnBusy, incrementalArrived, incrementalIncluded,
+          workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 TypeOK ==
-  /\ phase \in {"init", "sent"}
-  /\ contextBucket \in ContextBuckets
+  /\ phase \in Phases
+  /\ role \in Roles
+  /\ trigger \in Triggers
+  /\ turnBusy \in BOOLEAN
+  /\ incrementalArrived \in BOOLEAN
+  /\ incrementalIncluded \in BOOLEAN
+  /\ workerIdleTtlEnabled \in BOOLEAN
   /\ sameNative \in BOOLEAN
   /\ hasFollowup \in BOOLEAN
-  /\ tier \in Tiers
   /\ lightSent \in BOOLEAN
   /\ summarizedOnOldWorker \in BOOLEAN
 
 Init ==
   /\ phase = "init"
-  /\ contextBucket = "underHalf"
+  /\ role \in Roles
+  /\ trigger \in Triggers
+  /\ turnBusy = TRUE
+  /\ incrementalArrived = FALSE
+  /\ incrementalIncluded = FALSE
+  /\ workerIdleTtlEnabled = TRUE
   /\ sameNative = FALSE
   /\ hasFollowup = FALSE
-  /\ tier = "direct"
   /\ lightSent = FALSE
   /\ summarizedOnOldWorker = FALSE
 
-ChooseAndSend ==
+\* Shadow preparation runs in the background while the session's turn may keep running.
+PrepareShadow ==
   /\ phase = "init"
-  /\ \E b \in ContextBuckets, sn \in BOOLEAN, f \in BOOLEAN :
-       LET effBucket == IF Mut = "ignoreLargeContext" THEN "overShadow" ELSE b
-           effSameNative ==
-             IF Mut = "lightPromptOnCold" THEN FALSE
-             ELSE IF Mut = "lightPromptWithFollowup" THEN TRUE
-             ELSE sn
-           effFollowup ==
-             IF Mut = "lightPromptWithFollowup" THEN TRUE
-             ELSE IF Mut = "lightPromptOnCold" THEN FALSE
-             ELSE f
+  /\ \E t \in Triggers :
+       LET effectiveTrigger == IF Mut = "disableWorkerIdleTtl" THEN "idle_pre_ttl" ELSE t
+           idleAllowed == IF Mut = "disableWorkerIdleTtl" /\ role = "worker" THEN FALSE ELSE TRUE
+       IN
+       /\ (effectiveTrigger = "context_threshold" \/ idleAllowed = TRUE)
+       /\ trigger' = effectiveTrigger
+       /\ workerIdleTtlEnabled' = (IF Mut = "disableWorkerIdleTtl" /\ role = "worker" THEN FALSE ELSE TRUE)
+       /\ phase' = "preparing"
+       /\ UNCHANGED <<turnBusy, incrementalArrived, incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+
+ConcurrentTurnFinishes ==
+  /\ phase \in {"preparing", "ready"}
+  /\ incrementalArrived = FALSE
+  /\ incrementalArrived' = TRUE
+  /\ turnBusy' = FALSE
+  /\ UNCHANGED <<phase, role, trigger, incrementalIncluded, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+
+NextTurnStarts ==
+  /\ phase \in {"preparing", "ready"}
+  /\ turnBusy' = TRUE
+  /\ UNCHANGED <<phase, role, trigger, incrementalArrived, incrementalIncluded, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+
+ShadowReady ==
+  /\ phase = "preparing"
+  /\ phase' = "ready"
+  /\ summarizedOnOldWorker' = (Mut = "summarizeOnExhausted")
+  /\ UNCHANGED <<role, trigger, turnBusy, incrementalArrived, incrementalIncluded, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent>>
+
+ApplyShadow ==
+  /\ phase = "ready"
+  /\ (turnBusy = FALSE \/ Mut = "swapWhileBusy")
+  /\ phase' = "applied"
+  /\ incrementalIncluded' = (Mut /= "dropIncrementalTurns")
+  /\ UNCHANGED <<role, trigger, turnBusy, incrementalArrived, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+
+\* Account switch path: summary never runs on the exhausted old worker account;
+\* native resume uses the one continue prompt only when no owner follow-up is queued.
+AccountSwitch ==
+  /\ phase = "init"
+  /\ \E sn \in BOOLEAN, f \in BOOLEAN :
+       LET effSameNative == IF Mut = "lightPromptOnCold" THEN FALSE ELSE sn
+           effFollowup == IF Mut = "lightPromptWithFollowup" THEN TRUE ELSE f
            effLight ==
              IF Mut = "lightPromptOnCold" \/ Mut = "lightPromptWithFollowup" THEN TRUE
              ELSE (effSameNative /\ ~effFollowup)
-           effTier ==
-             IF Mut = "ignoreLargeContext" THEN "direct"
-             ELSE IF effBucket = "overShadow" THEN "summary"
-             ELSE IF effBucket = "midBand" THEN "idle_compact"
-             ELSE IF effBucket = "unknown" THEN (IF Mut = "directOnUnknown" THEN "direct" ELSE "summary")
-             ELSE "direct"
        IN
-       /\ contextBucket' = effBucket
+       /\ phase' = "done"
        /\ sameNative' = effSameNative
        /\ hasFollowup' = effFollowup
-       /\ tier' = effTier
        /\ lightSent' = effLight
        /\ summarizedOnOldWorker' = (Mut = "summarizeOnExhausted")
-       /\ phase' = "sent"
+       /\ UNCHANGED <<role, trigger, turnBusy, incrementalArrived, incrementalIncluded, workerIdleTtlEnabled>>
 
-Next == ChooseAndSend \/ (phase = "sent" /\ UNCHANGED vars)
+Next == PrepareShadow \/ ConcurrentTurnFinishes \/ NextTurnStarts \/ ShadowReady \/ ApplyShadow \/ AccountSwitch
 Spec == Init /\ [][Next]_vars
 
-InvNoSummaryOnExhaustedWorker == (summarizedOnOldWorker = FALSE)
-InvLightPromptOnlyOnNativeResume == (lightSent => sameNative)
+InvNoSummaryOnExhaustedWorker == summarizedOnOldWorker = FALSE
+InvLightPromptOnlyOnNativeResume == (lightSent => (sameNative /\ phase = "done"))
 InvOwnerFollowupNeverDropped == (hasFollowup => ~lightSent)
-InvLargeContextUsesSummary == (contextBucket = "overShadow" => tier = "summary")
-InvUnknownContextNotAssumedSmall == (contextBucket = "unknown" => tier /= "direct")
+InvIncrementalTurnsPreserved == (phase = "applied" /\ incrementalArrived => incrementalIncluded)
+InvSwapOnlyWhenIdle == (phase = "applied" => ~turnBusy)
+InvWorkerIdlePreTtlEnabled == (role = "worker" => workerIdleTtlEnabled = TRUE)
 
 =============================================================================

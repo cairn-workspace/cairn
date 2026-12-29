@@ -2,6 +2,11 @@ import type { HarnessDegradation, RawEvent } from '@cairn/oar-runtime';
 import type { MessageTokenUsage, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../../../db/client.js';
+import type {
+  ShadowCompactionSlot,
+  ShadowIncrementalTurn,
+  WrittenSummary,
+} from '../../conversations/shadow-compaction.js';
 import type { createSubdirAgentsSessionTracker } from '../../memory/subdir-agents-lazyload.js';
 import type { OarStreamStore } from '../../oar/oar-stream-store.js';
 import type { ProviderCredentialStateMachine } from '../../providers/provider-state-machine.js';
@@ -15,11 +20,6 @@ import type {
   LiveCoordinatorSession,
 } from '../oar-coordinator-runtime.js';
 import type { PromptReanchorTracker } from '../prompt-split.js';
-import type {
-  ShadowCompactionSlot,
-  ShadowIncrementalTurn,
-  WrittenSummary,
-} from '../shadow-compaction.js';
 import type { createTtftMetricsTracker } from '../ttft-metrics.js';
 
 export interface ScratchSession {

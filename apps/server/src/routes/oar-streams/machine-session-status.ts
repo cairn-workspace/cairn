@@ -41,6 +41,7 @@ import {
   resumeRelayedFollowupsOnTerminalStatus,
 } from '../../services/oar/oar-worker-dispatch.js';
 import {
+  oarHandoffDepsOf,
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../../services/oar/oar-worker-dispatch-context.js';
@@ -51,6 +52,7 @@ import {
   todoPhaseForWorkerSessionStatus,
   workerTurnNeedsOwner,
 } from '../../services/oar/oar-worker-todo-sync.js';
+import { notifyWorkerRoleCompaction } from '../../services/oar/worker-compaction.js';
 import { testWaitingTasksOfProject } from '../../services/projects/main-catch-up.js';
 import {
   holdAccountUntilQuotaReset,
@@ -610,6 +612,20 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         ctx.logger?.warn(
           { err: error, sessionId, status: updated.status },
           'OAR follow-up drain failed',
+        );
+      }
+    }
+    if (updated.kind === 'worker' && ctx.user !== undefined && ctx.hub !== undefined) {
+      try {
+        notifyWorkerRoleCompaction(ctx, oarHandoffDepsOf(ctx), {
+          sessionId: updated.id,
+          status: updated.status,
+          runEpoch: updated.runEpoch,
+        });
+      } catch (error) {
+        ctx.logger?.warn(
+          { event: 'worker_compaction_schedule_failed', sessionId, err: error },
+          'worker role compaction scheduling failed',
         );
       }
     }

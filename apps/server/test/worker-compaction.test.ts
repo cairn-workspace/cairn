@@ -1,0 +1,315 @@
+import { compactionThresholdsForRole } from '@cairn/shared';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  armRoleIdlePreTtlCompaction,
+  compactionWindow,
+  evaluatePreTtlIdleCompaction,
+} from '../src/services/conversations/compaction-window.js';
+import {
+  composeRoleHandoffBrief,
+  decideRoleCompactionRoute,
+} from '../src/services/conversations/role-compaction.js';
+import { WorkerCompactionEngine } from '../src/services/oar/worker-compaction.js';
+
+const cleanups: Array<() => void> = [];
+afterEach(() => {
+  for (const fn of cleanups.splice(0)) fn();
+});
+
+describe('Single-source role compaction thresholds', () => {
+  test('public role interface keeps Coordinator exact thresholds and sets Worker shadow trigger to 70%', () => {
+    expect(compactionThresholdsForRole('coordinator', 500_000).shadowAt).toBe(300_000);
+    expect(compactionThresholdsForRole('coordinator', 1_000_000).shadowAt).toBe(367_000);
+    expect(compactionWindow(200_000).backgroundAt).toBe(
+      compactionThresholdsForRole('coordinator', 200_000).backgroundAt,
+    );
+
+    const worker = compactionThresholdsForRole('worker', 500_000);
+    expect(worker.shadowAt).toBe(350_000);
+    expect(worker.backgroundAt).toBe(400_000);
+    expect(worker.blockingAt).toBe(500_000 - 16_384);
+    expect(compactionThresholdsForRole('worker', 1_000_000).shadowAt).toBe(700_000);
+
+    // Public interface allows per-role overrides without touching the other role.
+    const workerOverride = compactionThresholdsForRole('worker', 500_000, {
+      overrides: { shadowRatio: 0.6 },
+    });
+    expect(workerOverride.shadowAt).toBe(300_000);
+    expect(compactionThresholdsForRole('coordinator', 500_000).shadowAt).toBe(300_000);
+  });
+
+  test('idle_pre_ttl is enabled by default for both roles through one eligibility function', () => {
+    const base = { ttlMs: 3_600_000, contextTokens: 80_000, cacheRead: 10_000 };
+    expect(evaluatePreTtlIdleCompaction({ ...base, role: 'coordinator' }).eligible).toBe(true);
+    expect(evaluatePreTtlIdleCompaction({ ...base, role: 'worker' }).eligible).toBe(true);
+    expect(compactionThresholdsForRole('worker', 500_000).idlePreTtl.enabled).toBe(true);
+    expect(compactionThresholdsForRole('coordinator', 500_000).idlePreTtl.enabled).toBe(true);
+    expect(
+      evaluatePreTtlIdleCompaction({
+        ...base,
+        role: 'worker',
+        overrides: { idlePreTtlEnabled: false },
+      }),
+    ).toMatchObject({ eligible: false, reason: 'disabled' });
+  });
+
+  test('armRoleIdlePreTtlCompaction is one shared timer function honoring isStillIdle for both roles', async () => {
+    for (const role of ['coordinator', 'worker'] as const) {
+      let fired = 0;
+      const armed = armRoleIdlePreTtlCompaction({
+        role,
+        ttlMs: 3_600_000,
+        contextTokens: 90_000,
+        cacheRead: 2_000,
+        delayOverrideMs: 20,
+        isStillIdle: () => role === 'coordinator',
+        onFire: () => {
+          fired += 1;
+        },
+      });
+      expect(armed.timer).not.toBeNull();
+      await new Promise((r) => setTimeout(r, 60));
+      if (role === 'coordinator') expect(fired).toBe(1);
+      else expect(fired).toBe(0);
+      if (armed.timer !== null) clearTimeout(armed.timer);
+    }
+  });
+
+  test('single route decision and single Brief composer (no resume_then_idle_compact middle state)', () => {
+    expect(
+      decideRoleCompactionRoute({
+        role: 'worker',
+        trigger: 'idle_pre_ttl',
+        currentExhausted: false,
+        nativeCompactAvailable: true,
+        manualCompactionSupported: true,
+      }),
+    ).toBe('native');
+    expect(
+      decideRoleCompactionRoute({
+        role: 'worker',
+        trigger: 'account_switch',
+        currentExhausted: false,
+        nativeCompactAvailable: true,
+        manualCompactionSupported: true,
+      }),
+    ).toBe('handoff');
+    expect(
+      decideRoleCompactionRoute({
+        role: 'worker',
+        trigger: 'context_threshold',
+        currentExhausted: true,
+        nativeCompactAvailable: true,
+        manualCompactionSupported: true,
+      }),
+    ).toBe('handoff');
+
+    const composed = composeRoleHandoffBrief({
+      goal: 'Ship the feature',
+      rawSummaryText: 'Completed auth wiring',
+      fallbackBrief: 'FALLBACK',
+      incrementalTurnsText:
+        '[Incremental turns during shadow compaction]\nUser: use port 9000\n[End incremental turns]',
+      maxChars: 20_000,
+    });
+    expect(composed.summaryKind).toBe('native');
+    expect(composed.brief).toContain('Original task request:');
+    expect(composed.brief).toContain('Ship the feature');
+    expect(composed.brief).toContain('Completed auth wiring');
+    expect(composed.brief).toContain('use port 9000');
+
+    const fallback = composeRoleHandoffBrief({
+      goal: 'Ship the feature',
+      rawSummaryText: null,
+      fallbackBrief: 'FALLBACK',
+      incrementalTurnsText: 'LATEST-TURN-DETAIL',
+      maxChars: 20_000,
+    });
+    expect(fallback.summaryKind).toBe('deterministic');
+    expect(fallback.brief).toContain('FALLBACK');
+    expect(fallback.brief).toContain('LATEST-TURN-DETAIL');
+  });
+});
+
+describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)', () => {
+  function makeEngine(
+    overrides: Partial<ConstructorParameters<typeof WorkerCompactionEngine>[0]> = {},
+  ) {
+    let contextTokens = 340_000;
+    let idle = true;
+    let applied = 0;
+    const appliedBriefs: string[] = [];
+    const appliedTriggers: string[] = [];
+    const summarizeSpy = vi.fn(async () => 'SUMMARY-OF-PRIOR-WORK');
+    const engine = new WorkerCompactionEngine({
+      readContext: () => ({
+        contextTokens,
+        contextWindow: 500_000,
+        cacheRead: 0,
+        ttlMs: null,
+        model: 'antigravity/gemini-3-pro',
+      }),
+      buildHandoffInput: async () => ({
+        goal: 'Original owner goal',
+        tail: 'recent progress',
+        diffStat: '(diff unavailable)',
+        rateLimitLine: 'context threshold',
+        fallbackBrief: 'DETERMINISTIC-BRIEF',
+        boundaryAtMs: Date.now(),
+      }),
+      summarize: summarizeSpy,
+      readIncrementalTurns: () => [
+        {
+          prompt: 'Remember NEW-PORT-7788',
+          assistantText: 'Will bind 7788',
+          completedAt: Date.now(),
+        },
+      ],
+      isIdleForEpoch: () => idle,
+      applyHandoff: async (input) => {
+        applied += 1;
+        appliedBriefs.push(input.brief);
+        appliedTriggers.push(input.trigger);
+        return true;
+      },
+      ...overrides,
+    });
+    cleanups.push(() => engine.dispose());
+    return {
+      engine,
+      summarizeSpy,
+      appliedBriefs,
+      appliedTriggers,
+      counts: () => applied,
+      setContext: (tokens: number) => {
+        contextTokens = tokens;
+      },
+      setIdle: (v: boolean) => {
+        idle = v;
+      },
+    };
+  }
+
+  test('triggers shadow preparation at 70% (350K of 500K) and not below; includes incremental turns and never applies while busy', async () => {
+    const h = makeEngine();
+    h.setContext(349_999);
+    h.engine.onStatus('s1', 'warm_idle', 1);
+    expect(h.engine.inspect('s1').state).toBe('idle');
+    expect(h.summarizeSpy).not.toHaveBeenCalled();
+
+    h.setContext(350_000);
+    h.engine.onStatus('s1', 'warm_idle', 1);
+    expect(h.engine.inspect('s1').state).toBe('preparing');
+
+    // While summary is running, session leaves idle (turn running): must NOT apply.
+    h.setIdle(false);
+    h.engine.onStatus('s1', 'active', 1);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(h.counts()).toBe(0);
+    expect(h.engine.inspect('s1').state).toBe('ready');
+
+    // Turn finishes back into warm_idle -> applies once with summary + incremental turns.
+    h.setIdle(true);
+    h.engine.onStatus('s1', 'warm_idle', 1);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(h.counts()).toBe(1);
+    expect(h.appliedTriggers[0]).toBe('context_threshold');
+    const brief = h.appliedBriefs[0] ?? '';
+    expect(brief).toContain('Original task request:');
+    expect(brief).toContain('SUMMARY-OF-PRIOR-WORK');
+    expect(brief).toContain('Remember NEW-PORT-7788');
+    expect(brief).toContain('Incremental turns');
+
+    // Loop guard: still-high context right after apply does not immediately re-compact.
+    h.engine.onStatus('s1', 'warm_idle', 2);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(h.counts()).toBe(1);
+  });
+
+  test('runs worker idle_pre_ttl via shared timer when idle and never on rate_limited sessions', async () => {
+    let contextTokens = 120_000;
+    let ttlMs: number | null = 3_600_000;
+    const appliedTriggers: string[] = [];
+    const engine = new WorkerCompactionEngine({
+      readContext: () => ({
+        contextTokens,
+        contextWindow: 500_000,
+        cacheRead: 5_000,
+        ttlMs,
+        model: 'claude/sonnet',
+      }),
+      buildHandoffInput: async () => ({
+        goal: 'Idle task',
+        tail: 'idle progress',
+        diffStat: 'clean',
+        rateLimitLine: 'idle pre-ttl',
+        fallbackBrief: 'IDLE-FALLBACK',
+        boundaryAtMs: Date.now(),
+      }),
+      readIncrementalTurns: () => [],
+      isIdleForEpoch: (_id, runEpoch) => runEpoch === 1,
+      applyHandoff: async (input) => {
+        appliedTriggers.push(input.trigger);
+        return true;
+      },
+      preTtlIdleDelayOverrideMs: 25,
+    });
+    cleanups.push(() => engine.dispose());
+
+    engine.onStatus('s-idle', 'warm_idle', 1);
+    expect(engine.inspect('s-idle').hasIdleTimer).toBe(true);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(appliedTriggers).toEqual(['idle_pre_ttl']);
+
+    // Short 5m TTL (below 1h floor) never arms idle timer.
+    ttlMs = 5 * 60_000;
+    contextTokens = 200_000;
+    engine.onStatus('s-short-ttl', 'warm_idle', 1);
+    expect(engine.inspect('s-short-ttl').hasIdleTimer).toBe(false);
+
+    // rate_limited status never prepares or applies.
+    engine.onStatus('s-limited', 'rate_limited', 1);
+    expect(engine.inspect('s-limited').state).toBe('idle');
+  });
+
+  test('aborts preparing slot if session becomes rate_limited before summary finishes', async () => {
+    let releaseSummary: (() => void) | undefined;
+    const summaryGate = new Promise<void>((resolve) => {
+      releaseSummary = resolve;
+    });
+    const applied = vi.fn(async () => true);
+    const engine = new WorkerCompactionEngine({
+      readContext: () => ({
+        contextTokens: 400_000,
+        contextWindow: 500_000,
+        cacheRead: 0,
+        ttlMs: null,
+        model: null,
+      }),
+      buildHandoffInput: async () => ({
+        goal: 'g',
+        tail: 't',
+        diffStat: 'd',
+        rateLimitLine: 'r',
+        fallbackBrief: 'F',
+        boundaryAtMs: Date.now(),
+      }),
+      summarize: async () => {
+        await summaryGate;
+        return 'LATE-SUMMARY';
+      },
+      readIncrementalTurns: () => [],
+      isIdleForEpoch: () => true,
+      applyHandoff: applied,
+    });
+    cleanups.push(() => engine.dispose());
+
+    engine.onStatus('s-abort', 'warm_idle', 1);
+    expect(engine.inspect('s-abort').state).toBe('preparing');
+    engine.onStatus('s-abort', 'rate_limited', 1);
+    releaseSummary?.();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(engine.inspect('s-abort').state).toBe('idle');
+    expect(applied).not.toHaveBeenCalled();
+  });
+});

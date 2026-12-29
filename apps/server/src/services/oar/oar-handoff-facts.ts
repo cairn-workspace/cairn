@@ -14,17 +14,20 @@ import {
 } from '../coordinator/handoff-text.js';
 import { appendTaskDecisionsOnce } from './dispatch-request-lineage.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { extractRecordUsage } from './run-timeline-shared.js';
 
 type TodoRow = typeof todo.$inferSelect;
 
-const TAIL_RECORD_WINDOW = 40;
 const TAIL_LINE_MAX_CHARS = 300;
-const TAIL_TOTAL_MAX_CHARS = 4_000;
+const SUMMARY_TAIL_LINE_MAX_CHARS = 1_200;
+const SUMMARY_TAIL_MAX_CHARS = 24_000;
 export const HANDOFF_BRIEF_MAX_CHARS = 20_000;
 
 export interface HandoffFacts {
   goal: string;
   stepLines: string[];
+  /** Rich newest-first (output chronological) context tail for the summary model. */
+  summaryTail?: string;
   diffStat: string;
   rateLimitLine: string;
 }
@@ -153,15 +156,27 @@ export async function collectHandoffFacts(
     rawGoal = appendTaskDecisionsOnce(rawGoal, linkedTodoRow.decisions);
   }
   const goal = historyExcerpt(rawGoal, 6_000, 'goal clipped');
-  const stepLines: string[] = [];
-  let budget = TAIL_TOTAL_MAX_CHARS;
-  for (const record of mergeAdjacentAssistantRecords(records).slice(-TAIL_RECORD_WINDOW)) {
-    const line = stepLineOf(record);
-    if (line === null || budget <= 0) continue;
-    const clipped = line.length > budget ? `${line.slice(0, budget - 1)}…` : line;
-    stepLines.push(clipped);
-    budget -= clipped.length + 1;
-  }
+  const newestFirst = [...mergeAdjacentAssistantRecords(records)].reverse();
+  const budgetedRecentLines = (maxChars: number, lineCap: number): string[] => {
+    const out: string[] = [];
+    let budget = maxChars;
+    for (const record of newestFirst) {
+      if (budget <= 0) break;
+      const raw = stepLineOf(record);
+      if (raw === null) continue;
+      const line = raw.length > lineCap ? `${raw.slice(0, lineCap - 1)}…` : raw;
+      if (out.length > 0 && line.length + 1 > budget) break;
+      const clipped = line.slice(0, Math.max(1, budget));
+      out.push(clipped);
+      budget -= clipped.length + 1;
+    }
+    return out.reverse();
+  };
+  const stepBudget = HANDOFF_SECTION_BUDGETS[1]?.max ?? 8_000;
+  const stepLines = budgetedRecentLines(stepBudget, TAIL_LINE_MAX_CHARS);
+  const summaryTail = budgetedRecentLines(SUMMARY_TAIL_MAX_CHARS, SUMMARY_TAIL_LINE_MAX_CHARS).join(
+    '\n',
+  );
   let diffStat = '(diff unavailable: the worktree lives on the runner)';
   const localPath =
     metadata?.workspace?.repoKind === 'local' ? metadata.workspace.localPath : undefined;
@@ -184,6 +199,7 @@ export async function collectHandoffFacts(
   return {
     goal,
     stepLines,
+    summaryTail,
     diffStat,
     rateLimitLine,
   };
@@ -217,4 +233,45 @@ export function deterministicHandoffBrief(facts: HandoffFacts): string {
   ]
     .join('\n')
     .slice(0, HANDOFF_BRIEF_MAX_CHARS);
+}
+
+export interface HandoffContextEstimate {
+  readonly contextTokens: number | null;
+  readonly contextWindow: number | null;
+}
+
+/**
+ * Latest observed context occupancy of the session (not historical peak, so a session that
+ * already compacted down is not mistaken for a full window).
+ */
+export function estimateSessionContextWithCache(
+  store: Pick<OarStreamStore, 'readAll'>,
+  sessionId: string,
+): HandoffContextEstimate & { readonly cacheRead: number | null; readonly model: string | null } {
+  const records = store.readAll(sessionId);
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const record = records[i];
+    if (record === undefined) continue;
+    const usage = extractRecordUsage(record);
+    const tokens = usage.contextTokens;
+    if (tokens !== null && Number.isFinite(tokens) && tokens >= 0) {
+      const w = usage.contextWindow;
+      const rawCache = usage.cumulative?.cacheRead ?? usage.perCall?.cacheRead ?? null;
+      return {
+        contextTokens: tokens,
+        contextWindow: w !== null && Number.isFinite(w) && w > 0 ? w : null,
+        cacheRead: rawCache !== null && Number.isFinite(rawCache) ? rawCache : null,
+        model: usage.model,
+      };
+    }
+  }
+  return { contextTokens: null, contextWindow: null, cacheRead: null, model: null };
+}
+
+export function estimateSessionContextForHandoff(
+  store: Pick<OarStreamStore, 'readAll'>,
+  sessionId: string,
+): HandoffContextEstimate {
+  const { contextTokens, contextWindow } = estimateSessionContextWithCache(store, sessionId);
+  return { contextTokens, contextWindow };
 }

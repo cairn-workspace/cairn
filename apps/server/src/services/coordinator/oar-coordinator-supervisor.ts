@@ -9,6 +9,7 @@ import type {
 import { and, eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { ShadowCompactionInspection } from '../conversations/shadow-compaction.js';
 import { createSubdirAgentsSessionTracker } from '../memory/subdir-agents-lazyload.js';
 import {
   type CoordinatorHarnessRuntime,
@@ -59,7 +60,6 @@ import type {
   SupervisorState,
 } from './oar-coordinator-supervisor/types.js';
 import { PromptReanchorTracker } from './prompt-split.js';
-import type { ShadowCompactionInspection } from './shadow-compaction.js';
 import {
   createTtftMetricsTracker,
   summarizeChiefTurnUsageTtft,
