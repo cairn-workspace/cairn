@@ -1423,21 +1423,6 @@ describe('GitHub connector device sign-in', () => {
     const renamed = await t.call('PATCH', `${t.base}/${id}`, { label: 'Work GitHub' });
     expect(renamed.body).toMatchObject({ label: 'Work GitHub', authKind: 'github-app' });
   });
-
-  test('done re-reads the installations with the connection token', async () => {
-    const t = bootGithub();
-    const id = (await t.connect()).body.connector.id as string;
-    const path = `${t.base}/${id}/github/installations`;
-    expect((await t.call('POST', path)).body).toEqual({ installed: false });
-    t.world.install();
-    expect((await t.call('POST', path)).body).toEqual({ installed: true });
-    const access = t.world.latestAccess();
-    expect(t.world.installationAuth).toEqual([`Bearer ${access}`, `Bearer ${access}`]);
-    expect((await t.call('DELETE', `/api/teams/${t.s.team.id}/github/connection`)).status).toBe(
-      204,
-    );
-    expect((await t.call('POST', path)).status).toBe(409);
-  });
 });
 
 describe('connector tool cache hydration and null-column invariants', () => {

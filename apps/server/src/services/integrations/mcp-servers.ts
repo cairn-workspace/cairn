@@ -32,7 +32,6 @@ export {
   type GithubAppRegistration,
   type GithubConnectorTarget,
   githubAppOfDeps,
-  guardedOAuthFetch,
   type McpConnectorDeps,
   type McpConnectorHostDeps,
   type McpOAuthState,

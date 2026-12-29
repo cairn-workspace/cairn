@@ -16557,11 +16557,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/mcp-connectors/composio/connect",
   },
   {
-    "method": "POST",
-    "note": "complete Composio OAuth and verify connector tools",
-    "path": "/api/teams/{id}/mcp-connectors/composio/{cid}/complete",
-  },
-  {
     "method": "GET",
     "path": "/api/teams/{id}/models",
   },

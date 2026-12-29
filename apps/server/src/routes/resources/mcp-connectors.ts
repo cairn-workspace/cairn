@@ -22,7 +22,6 @@ import {
   verifyComposioKey,
 } from '../../services/integrations/composio.js';
 import {
-  completeComposioApp,
   connectComposioApp,
   listComposioApps,
   removeComposioApp,
@@ -33,7 +32,6 @@ import {
   bindGithubConnector,
   cancelGithubConnectorDevice,
   githubConnectorAvailability,
-  githubConnectorInstalled,
   githubConnectorTarget,
   pollGithubConnectorDevice,
   startGithubConnectorDevice,
@@ -133,11 +131,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(composioConnectBodySchema, (await jsonBody(c)) ?? {}, 'body');
       return c.json(await connectComposioApp(composioDeps(), teamId, body));
-    })
-
-    .post('/api/teams/:id/mcp-connectors/composio/:cid/complete', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(await completeComposioApp(composioDeps(), teamId, c.req.param('cid')));
     })
 
     .get('/api/teams/:id/mcp-connectors', conditionalGet(), (c) => {
@@ -272,18 +265,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
         attemptId: c.req.param('attempt'),
       });
       return c.body(null, 204);
-    })
-
-    .post('/api/teams/:id/mcp-connectors/:cid/github/installations', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json({
-        installed: await githubConnectorInstalled(mcpDeps(), teamId, c.req.param('cid')),
-      });
-    })
-
-    .post('/api/teams/:id/mcp-connectors/:cid/check', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(await checkMcpConnector(mcpDeps(), teamId, c.req.param('cid')));
     });
 
   return new Hono().route('/', core).route('/', relayAndGithub);
