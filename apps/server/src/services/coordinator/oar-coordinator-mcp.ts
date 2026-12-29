@@ -160,6 +160,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Task goal (ONLY used outside a substantive user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker. When continuing, retrying, or splitting an existing task, pass sourceTodoId, supersedesTodoId, or todoId instead of rewriting the original requirement.',
           },
+          scopeQuote: {
+            type: 'string',
+            description:
+              'Optional exact substring copied verbatim from the current owner message to scope THIS dispatch to that part only, when one owner message asks for multiple independent deliverables. Server rejects non-verbatim text; not valid on wake/automation turns.',
+          },
           projectId: {
             type: 'string',
             description:

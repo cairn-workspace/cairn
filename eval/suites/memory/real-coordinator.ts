@@ -437,7 +437,10 @@ export async function runReadCaseViaRealCoordinator(options: {
     const relPathToEntryId = seedTeamMemoryHaystack(s, options.testCase);
 
     const acpRoute = useDirectAcp
-      ? seedDoubaoAcpCoordinatorRoute(s, primaryModel, { dataDir: driver.homeDir })
+      ? seedDoubaoAcpCoordinatorRoute(s, primaryModel, {
+          acpHomeDir: driver.homeDir,
+          serverDataDir: s.dataDir,
+        })
       : null;
     if (!useDirectAcp && lane !== null) {
       seedBrokeredRoute(s, s.team.id, {

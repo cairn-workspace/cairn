@@ -53,6 +53,7 @@ import {
 } from './oar-coordinator-runtime.js';
 import { DEFAULT_COORDINATOR_IDLE_CLOSE_MS } from './oar-coordinator-supervisor/idle-eviction.js';
 import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
+import { restrictedTurnKind } from './report-turn.js';
 import { renderWakeState } from './wake-state.js';
 
 const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
@@ -181,6 +182,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
   const draining = new Map<string, Promise<void>>();
   const runningSteps = new Map<string, string>();
+  const runningStepRestricted = new Map<string, boolean>();
   const dirty = new Set<string>();
 
   const stepHelpers = createCoordinatorStepHelpers({
@@ -465,10 +467,14 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         continue;
       }
       runningSteps.set(threadId, row.id);
+      runningStepRestricted.set(threadId, restrictedTurnKind(db, row.prompt) !== null);
       try {
         await runStep(row);
       } finally {
-        if (runningSteps.get(threadId) === row.id) runningSteps.delete(threadId);
+        if (runningSteps.get(threadId) === row.id) {
+          runningSteps.delete(threadId);
+          runningStepRestricted.delete(threadId);
+        }
         const promoted =
           promoteUndeliveredSteers(db, threadId, row.id) +
           (!runningSteps.has(threadId) ? promoteOrphanedPendingSteers(db, threadId) : 0);
@@ -496,7 +502,11 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     dirty.add(threadId);
     if (draining.has(threadId)) {
       const runningStepId = runningSteps.get(threadId);
-      if (runningStepId !== undefined && supervisor.hasActiveTurn(threadId)) {
+      if (
+        runningStepId !== undefined &&
+        supervisor.hasActiveTurn(threadId) &&
+        runningStepRestricted.get(threadId) !== true
+      ) {
         steerQueuedCoordinatorTurns(db, threadId, runningStepId);
         void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
       }
@@ -635,7 +645,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     wake,
     signalSteer: (threadId: string) => {
       const runningStepId = runningSteps.get(threadId);
-      if (runningStepId !== undefined) {
+      if (runningStepId !== undefined && runningStepRestricted.get(threadId) !== true) {
         void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
       }
     },

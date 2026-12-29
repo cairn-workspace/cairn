@@ -722,8 +722,9 @@ describe('proposal binding and approval cards', () => {
     const question = cardQuestions(s, threadId).join('\n');
     expect(question).toContain('To: alice@example.com');
     expect(question).not.toContain('"alice@example.com"');
-    expect(question).toContain(`> ${longSubject}`);
-    expect(question).toContain('> line 1 ok\n> line 2');
+    expect(question).toContain(`  ${longSubject}`);
+    expect(question).toContain('  line 1 ok\n  line 2');
+    expect(question).not.toContain('> ');
     expect(question).toContain('custom_count: 42');
     expect(question).not.toContain('empty_str');
     expect(question).not.toContain('null_val');

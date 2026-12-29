@@ -228,6 +228,8 @@ export {
   catalogLabel,
   toggleFavoriteModel,
   updateFavoriteModelRole,
+  reorderFavoriteModels,
+  favoriteModelRows,
   resetProjectModelOverride,
   saveCoordinator,
   modelCatalog,
