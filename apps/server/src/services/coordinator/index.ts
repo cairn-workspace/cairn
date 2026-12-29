@@ -5,8 +5,8 @@ import {
   type PromptCacheAuditSummary,
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, desc, eq, isNull, notLike } from 'drizzle-orm';
-import { chiefThread, coordinatorInput, project } from '../../db/schema.js';
+import { and, desc, eq, inArray, isNull, notLike } from 'drizzle-orm';
+import { chiefThread, coordinatorInput, project, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
@@ -365,8 +365,23 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             scopeProjectId,
             fileSource,
           });
+          const referencedTodoIds = [
+            ...new Set(
+              [...answerText.matchAll(/\(todo:([^)\s]+)\)/g)]
+                .map((m) => m[1] ?? '')
+                .filter(Boolean),
+            ),
+          ];
+          const relaysNeedsInputDecision =
+            referencedTodoIds.length > 0 &&
+            txDeps.db
+              .select({ id: todo.id })
+              .from(todo)
+              .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
+              .get() !== undefined;
           if (
             !explicitNotifyOnly &&
+            !relaysNeedsInputDecision &&
             pendingQuestionInThread(txDeps.db, row.buildId, { sinceCreatedAt: turnStartedAt }) ===
               null
           ) {

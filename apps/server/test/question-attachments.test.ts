@@ -377,7 +377,7 @@ describe('question attachments resolver and wiring (#7807)', () => {
         ],
       },
     });
-    expect(merged?.attachments?.map((a) => a.attachmentId)).toEqual([a2.id, a1.id]);
+    expect(merged?.attachments?.map((a) => a.attachmentId)).toEqual([a2.id]);
     expect(
       mergeQuestionAttachments(
         [{ attachmentId: a1.id, key: a1.storageKey, label: 'spec.html', ext: 'html' }],

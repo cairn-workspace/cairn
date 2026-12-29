@@ -9,11 +9,11 @@ import {
   sleep,
   webProviderSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, like, ne } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../../context.js';
-import { session, todo } from '../../db/schema.js';
+import { chiefMessage, oarSessionFollowup, session, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../services/actions/action-proposals.js';
@@ -172,13 +172,44 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
     const cardCreatedAt =
       surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
+    const latestFollowup = ctx.db
+      .select({ createdAt: oarSessionFollowup.createdAt })
+      .from(oarSessionFollowup)
+      .where(eq(oarSessionFollowup.sessionId, bound.id))
+      .orderBy(desc(oarSessionFollowup.createdAt))
+      .limit(1)
+      .get();
+    const latestPriorQuestion = ctx.db
+      .select({ createdAt: chiefMessage.createdAt })
+      .from(chiefMessage)
+      .where(
+        and(
+          eq(chiefMessage.threadId, targetThread.id),
+          eq(chiefMessage.role, 'system'),
+          ne(chiefMessage.id, body.requestId),
+          like(chiefMessage.content, '%"kind":"ask_user"%'),
+        ),
+      )
+      .orderBy(desc(chiefMessage.createdAt))
+      .limit(1)
+      .get();
+    const sessionMeta = ctx.db
+      .select({ createdAt: session.createdAt })
+      .from(session)
+      .where(eq(session.id, bound.id))
+      .get();
+    const roundSince = Math.max(
+      sessionMeta?.createdAt ?? 0,
+      latestFollowup?.createdAt ?? 0,
+      latestPriorQuestion?.createdAt ?? 0,
+    );
     const resolvedAttachments = resolveQuestionAttachments({
       db: ctx.db,
       teamId: runner.teamId,
       questions: body.questions,
       ...(body.attachmentIds !== undefined ? { explicitAttachmentIds: body.attachmentIds } : {}),
       sessionId: bound.id,
-      includeSessionDeliverables: true,
+      deliverablesSince: roundSince,
     });
     const forwarded = forwardOarQuestion(controlDeps, {
       teamId: runner.teamId,

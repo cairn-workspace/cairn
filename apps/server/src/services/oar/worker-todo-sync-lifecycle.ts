@@ -43,6 +43,7 @@ import {
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { extractVerificationEvidence } from './verification-evidence.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
+import { ingestNeedsOwnerWorkspaceAttachments } from './worker-needs-owner-attachments.js';
 import { clearPendingScopeWait, resumeScopeUnblockedWorkers } from './worker-scope-dispatch.js';
 import { releaseWorkerScopeLease } from './worker-scope-leases.js';
 import {
@@ -327,6 +328,38 @@ async function syncOarWorkerTodoStatusInner(
     }
     const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
       parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
+    let effectiveResult = result;
+    let effectiveSurfaced = surfaced;
+    if (
+      completedPhase === 'needs_input' &&
+      effectiveResult !== null &&
+      deps.attachmentsDir !== undefined
+    ) {
+      const workspaceMeta = deps.store.readSessionMetadata(sessionRow.id)?.workspace;
+      const workspaceDir = workspaceMeta?.repoKind === 'local' ? workspaceMeta.localPath : null;
+      const ingested = ingestNeedsOwnerWorkspaceAttachments(
+        {
+          db: deps.db,
+          attachmentsDir: deps.attachmentsDir,
+          ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+        },
+        {
+          sessionId: sessionRow.id,
+          todoId: currentRecord.id,
+          threadId,
+          workspaceDir,
+          text: effectiveResult,
+        },
+      );
+      effectiveResult = ingested.text;
+      if (ingested.attachedIds.length > 0 && deps.quietWakes !== true) {
+        effectiveSurfaced = surfaceWorkerDeliverables(deps, {
+          sessionId: sessionRow.id,
+          record: currentRecord,
+          threadId,
+        });
+      }
+    }
     if (currentRecord.phase !== completedPhase) {
       if (canTransitionPhase(currentRecord.phase, completedPhase)) {
         setTodoPhase(
@@ -361,9 +394,9 @@ async function syncOarWorkerTodoStatusInner(
       status: 'completed',
       body: completedWakePrompt(
         currentRecord,
-        result,
-        announce(),
-        surfaced,
+        effectiveResult,
+        announceDeliverables(deps.store, sessionRow.id, effectiveSurfaced),
+        effectiveSurfaced,
         sessionRow.id,
         gitReceipt,
         ownerFollowup,
