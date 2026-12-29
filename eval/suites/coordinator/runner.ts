@@ -473,11 +473,17 @@ export function unwrapObservedToolCall(
 ): { name: string; arguments: Record<string, unknown> } {
   const bare = bareToolName(rawName);
   if (bare === 'mcp_call_tool' && typeof rawArgs.name === 'string' && rawArgs.name.trim() !== '') {
+    let parsed: unknown = rawArgs.arguments;
+    if (typeof parsed === 'string') {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        parsed = undefined;
+      }
+    }
     const innerArgs =
-      rawArgs.arguments &&
-      typeof rawArgs.arguments === 'object' &&
-      !Array.isArray(rawArgs.arguments)
-        ? (rawArgs.arguments as Record<string, unknown>)
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
         : {};
     return { name: bareToolName(rawArgs.name.trim()), arguments: innerArgs };
   }
@@ -1327,11 +1333,20 @@ export async function runBehaviorCase(
         .some((row) => row.state === 'pending');
     const settle = async (running: Promise<void>, tid = threadId) => {
       await running;
-      for (let round = 0; round < 8; round += 1) {
-        if (!hasPendingTurn(tid)) return;
-        live.wake(tid);
-        await live.idle();
+      const deadline = Date.now() + 120_000;
+      let quietPolls = 0;
+      while (Date.now() < deadline) {
+        if (hasPendingTurn(tid)) {
+          quietPolls = 0;
+          live.wake(tid);
+          await live.idle();
+        } else {
+          quietPolls += 1;
+          if (quietPolls >= 2) return;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 200));
       }
+      throw new Error('coordinator_settle_deadline_exceeded');
     };
     setCoordinatorSignal((signalled, kind) => {
       const target = liveCoordinators.get(signalled);
