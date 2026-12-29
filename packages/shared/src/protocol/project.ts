@@ -314,6 +314,7 @@ export const projectRecordSchema = z.object({
   githubRepo: z.string().optional(),
   localPath: z.string().optional(),
   localMachineId: recordId.nullable().optional(),
+  preferredMachineId: recordId.nullable().optional(),
   baseBranch: z.string().nullable().optional(),
   repositories: z.array(projectRepositorySchema).optional(),
   shipInstruction: z.string().nullable().optional(),
@@ -373,6 +374,7 @@ export const createProjectBodySchema = z
     repoKind: projectRepoKindSchema.optional(),
     localPath: z.string().nullish(),
     localMachineId: recordId.nullish(),
+    preferredMachineId: recordId.nullish(),
     githubRepo: z.union([z.string(), githubRepoRefSchema]).optional(),
     landingMode: projectLandingModeSchema.optional(),
   })
@@ -407,6 +409,7 @@ export const patchProjectBodySchema = z
     githubRepo: z.string().optional(),
     localPath: z.string().optional(),
     localMachineId: recordId.nullable().optional(),
+    preferredMachineId: recordId.nullable().optional(),
     repositories: z.array(projectRepositorySchema).optional(),
     icon: projectIconSchema.nullable().optional(),
     color: projectColorSchema.nullable().optional(),

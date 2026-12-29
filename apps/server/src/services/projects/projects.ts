@@ -36,6 +36,7 @@ import {
 import { updateProject } from './project-update.js';
 import {
   assertGithubRepoReachable,
+  assertLocalMachineExists,
   assertProjectGithubBindingCurrent,
   normalizeLocalMachineId,
   type ProjectDeps,
@@ -87,6 +88,10 @@ export async function createProject(
     throw new HttpError(400, 'invalid body at githubRepo: not allowed for kind "local"');
   }
   const rawLocalMachineId = normalizeLocalMachineId(input.localMachineId);
+  const preferredMachineId = normalizeLocalMachineId(input.preferredMachineId);
+  if (preferredMachineId !== null) {
+    assertLocalMachineExists(ctx.db, input.teamId, preferredMachineId, 'preferredMachineId');
+  }
   if (kind !== 'local' && rawLocalMachineId !== null) {
     throw new HttpError(
       400,
@@ -134,6 +139,7 @@ export async function createProject(
           githubRepo,
           localPath,
           localMachineId,
+          preferredMachineId,
           repositories,
           ...(input.landingMode !== undefined
             ? { autonomy: { landingMode: input.landingMode } }

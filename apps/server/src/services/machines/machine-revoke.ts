@@ -41,6 +41,10 @@ export function deleteMachineRecord(
       .set({ localMachineId: null })
       .where(and(eq(project.teamId, teamId), eq(project.localMachineId, machineId)))
       .run();
+    tx.update(project)
+      .set({ preferredMachineId: null })
+      .where(and(eq(project.teamId, teamId), eq(project.preferredMachineId, machineId)))
+      .run();
 
     const overriddenTodos = tx
       .select({ id: todo.id, v: todo.v, routeOverride: todo.routeOverride })

@@ -77,6 +77,7 @@ export const project = sqliteTable('project', {
   githubRepo: text('githubRepo'),
   localPath: text('localPath'),
   localMachineId: text('localMachineId'),
+  preferredMachineId: text('preferredMachineId'),
   baseBranch: text('baseBranch'),
   repositories: json<ProjectRepository[] | null>('repositories'),
   shipInstruction: text('shipInstruction'),
