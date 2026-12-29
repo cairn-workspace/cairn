@@ -191,9 +191,14 @@ export function listTasks(
   }
   const todosById = new Map(todos.map((entry) => [entry.id, entry] as const));
   const askingTaskBySession = new Map<string, string>();
+  const taskBySession = new Map<string, string>();
   for (const entry of todos) {
-    if (entry.section === 'needs_input' && entry.latestBuildId !== null)
-      askingTaskBySession.set(entry.latestBuildId, entry.id);
+    if (entry.latestBuildId !== null) {
+      taskBySession.set(entry.latestBuildId, entry.id);
+      if (entry.section === 'needs_input') {
+        askingTaskBySession.set(entry.latestBuildId, entry.id);
+      }
+    }
   }
   const taskQuestions = new Map<string, TaskQuestion>();
   const pendingRows = deps.db
@@ -227,7 +232,13 @@ export function listTasks(
       return [];
     }
     const sessionId = oarCardSessionIdOf(content);
-    const askingTaskId = sessionId === null ? undefined : askingTaskBySession.get(sessionId);
+    const mergeSessionId = content.merge?.sessionId ?? null;
+    const askingTaskId =
+      (content.todoId !== undefined && todosById.has(content.todoId)
+        ? content.todoId
+        : undefined) ??
+      (mergeSessionId !== null ? taskBySession.get(mergeSessionId) : undefined) ??
+      (sessionId !== null ? askingTaskBySession.get(sessionId) : undefined);
     if (askingTaskId !== undefined) {
       if (!taskQuestions.has(askingTaskId)) {
         taskQuestions.set(askingTaskId, {
@@ -235,6 +246,7 @@ export function listTasks(
           threadId: message.threadId,
           projectId: message.projectId,
           text: content.questions[0]?.question ?? '',
+          content,
         });
       }
       return [];

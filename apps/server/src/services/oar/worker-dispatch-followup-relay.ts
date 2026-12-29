@@ -1099,8 +1099,10 @@ export async function relayOarWorkerInput(
       humanOrigin ? ASK_CLOSED_BY_MESSAGE_REASON : AGENT_TURN_END_REASON,
       {
         includeParked: true,
-        parkedOnly: true,
+        parkedOnly: !humanOrigin,
+        questionOnly: humanOrigin,
         cancelKind: humanOrigin ? 'superseded_by_message' : 'turn_ended',
+        ...(humanOrigin ? { supersededByMessage: body.text } : {}),
       },
     );
   }

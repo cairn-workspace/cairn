@@ -1,4 +1,4 @@
-import type { GitReceipt } from '@cairn/shared';
+import { type GitReceipt, OAR_QUESTION_SESSION_PREFIX } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, session, todo } from '../../db/schema.js';
@@ -8,7 +8,7 @@ import {
   requestTextOfTodo,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../oar/worker-artifact-check.js';
-import { askQuestionContentOf } from './coordinator-question-store.js';
+import { askQuestionContentOf, openWorkerCard } from './coordinator-question-store.js';
 import {
   baseBranchOf,
   type DeliveryFact,
@@ -32,6 +32,7 @@ export type WakeReceipt = Pick<GitReceipt, 'branch' | 'headSha' | 'ahead' | 'shi
 interface WakeStateData {
   readonly sessionId?: string;
   readonly receipt?: WakeReceipt;
+  readonly hasOpenWorkerCard?: boolean;
 }
 
 const TOKEN_RE = /⟦wake:(headline-chief|headline-worker|delivery|closing):([^:⟧]+)(?::([^⟧]*))?⟧/g;
@@ -101,6 +102,7 @@ function closingInstruction(
   noChange = false,
   hasDirectOwnerFollowup = false,
   hasDeliveredFiles = false,
+  existingWorkerCardId: string | null = null,
 ): string {
   const warnPrefix = artifactWarn
     ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file (or missing verification evidence). If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use steer_task if the right file is still missing. `
@@ -132,7 +134,10 @@ function closingInstruction(
     return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If the task should have produced a file or evidence (slides, a spreadsheet, a document, a UI change, code that ran) and it is missing, wrong or left temporary files, call steer_task to have this session fix it and call no_action_needed with reason "internal_only". Once the work holds up, call reply_to_owner with 1–3 plain sentences in text to tell the user the result and the choices that matter to them. ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so.`;
   }
   if (phase === 'needs_input') {
-    return `${warnPrefix}The Worker is waiting for the user's decision. Pass on its question and options as they are, in 1–2 plain sentences, and ask the user to answer here or in the task. ${TASK_LINK_FIRST}`;
+    if (existingWorkerCardId !== null) {
+      return `${warnPrefix}An open Worker question card (${existingWorkerCardId}) for this task (sessionId=${sessionId}) is already displayed to the user in both this conversation and the task view. Do NOT call ask_user again. Call no_action_needed with reason "already_reported" if you have nothing new to add beyond the card, or send at most 1 brief summary sentence via reply_to_owner. ${TASK_LINK_FIRST}`;
+    }
+    return `${warnPrefix}The Worker is waiting for the user's decision without an open question card. Call ask_user with targetSessionId=${sessionId} to present its question and options so the user's answer routes directly back to this task, or summarize briefly via reply_to_owner. ${TASK_LINK_FIRST}`;
   }
   return `${warnPrefix}The task is unfinished, in state ${phase}. From the merge result above, tell the user where it stopped and whether they need to decide something.`;
 }
@@ -203,6 +208,16 @@ export function renderWakeState(
                   data.receipt?.headSha ?? undefined,
                 )
               : null;
+          const openCard =
+            row.phase === 'needs_input' && meta?.threadId !== undefined && sessionId !== null
+              ? openWorkerCard(db, {
+                  threadId: meta.threadId,
+                  sessionId,
+                  markerPrefix: OAR_QUESTION_SESSION_PREFIX,
+                })
+              : null;
+          const existingWorkerCardId =
+            openCard?.id ?? (data.hasOpenWorkerCard === true ? 'open-worker-card' : null);
           return closingInstruction(
             row.phase,
             delivery.landed,
@@ -213,6 +228,7 @@ export function renderWakeState(
             delivery.noChange,
             content.includes(DIRECT_OWNER_FOLLOWUP_HEADER),
             content.includes(DELIVERED_FILES_HEADER),
+            existingWorkerCardId,
           );
         }
         return `${delivery.text}${delivery.suffix}`;
