@@ -98,6 +98,7 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "convMenu.refresh": "Refresh conversation",
   "convMenu.retryTurn": "Retry turn",
   "convMenu.archiveTask": "Archive task",
+  "convMenu.restoreTask": "Restore task",
   "convMenu.renameTask": "Rename task…",
   "convMenu.copyLink": "Copy link",
   "convMenu.copyConversation": "Copy conversation",

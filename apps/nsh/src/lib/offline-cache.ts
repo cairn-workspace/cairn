@@ -60,17 +60,22 @@ export function preserveBootstrapHydratedDetails(
   current: CairnBootstrap | null | undefined,
   incoming: CairnBootstrap,
 ): CairnBootstrap {
-  if (!current || current.todos.length === 0 || incoming.todos.length === 0) return incoming;
-  const currentById = new Map(current.todos.map((todo) => [todo.id, todo]));
+  if (!current) return incoming;
+  const currentList = [...current.todos, ...(current.archivedTodos ?? [])];
+  if (currentList.length === 0) return incoming;
+  const currentById = new Map(currentList.map((todo) => [todo.id, todo]));
   let changed = false;
-  const nextTodos = incoming.todos.map((todo) => {
+  const hydrate = (todo: CairnTodo): CairnTodo => {
     if (hasNonEmptySpec(todo)) return todo;
     const saved = currentById.get(todo.id);
     if (!saved || !hasNonEmptySpec(saved) || !specStillCurrent(saved, todo)) return todo;
     changed = true;
     return { ...todo, spec: saved.spec as string };
-  });
-  return changed ? { ...incoming, todos: nextTodos } : incoming;
+  };
+  const nextTodos = incoming.todos.map(hydrate);
+  const nextArchived = incoming.archivedTodos?.map(hydrate);
+  if (!changed) return incoming;
+  return nextArchived ? { ...incoming, todos: nextTodos, archivedTodos: nextArchived } : { ...incoming, todos: nextTodos };
 }
 
 async function readJson<T>(key: string, storage: CacheStorageAdapter = Storage): Promise<T | null> {
@@ -135,8 +140,9 @@ async function mergeBootstrapWithTodoCache(
   const index = await readJson<string[]>(todoIndexKeyOf(hostKey), storage);
   if (!index || index.length === 0) return bootstrap;
   const cachedIds = new Set(index);
-  const incomingById = new Map(bootstrap.todos.map((todo) => [todo.id, todo]));
-  const missingSpecIds = bootstrap.todos
+  const allIncoming = [...bootstrap.todos, ...(bootstrap.archivedTodos ?? [])];
+  const incomingById = new Map(allIncoming.map((todo) => [todo.id, todo]));
+  const missingSpecIds = allIncoming
     .filter((todo) => !hasNonEmptySpec(todo) && cachedIds.has(todo.id))
     .map((todo) => todo.id);
   if (missingSpecIds.length === 0) return bootstrap;
@@ -149,12 +155,14 @@ async function mergeBootstrapWithTodoCache(
     }
   }
   if (specById.size === 0) return bootstrap;
+  const attach = (todo: CairnTodo): CairnTodo => {
+    const savedSpec = specById.get(todo.id);
+    return savedSpec && !hasNonEmptySpec(todo) ? { ...todo, spec: savedSpec } : todo;
+  };
   return {
     ...bootstrap,
-    todos: bootstrap.todos.map((todo) => {
-      const savedSpec = specById.get(todo.id);
-      return savedSpec && !hasNonEmptySpec(todo) ? { ...todo, spec: savedSpec } : todo;
-    }),
+    todos: bootstrap.todos.map(attach),
+    ...(bootstrap.archivedTodos ? { archivedTodos: bootstrap.archivedTodos.map(attach) } : {}),
   };
 }
 
@@ -181,7 +189,7 @@ export async function writeCachedBootstrap(
   const prev = await readJson<{ data?: CairnBootstrap }>(bootstrapKeyOf(cacheKey), storage);
   const merged = preserveBootstrapHydratedDetails(prev?.data, data);
   await storage.setItem(bootstrapKeyOf(cacheKey), JSON.stringify({ cacheKey, data: merged })).catch(() => {});
-  for (const todo of merged.todos) {
+  for (const todo of [...merged.todos, ...(merged.archivedTodos ?? [])]) {
     if (hasNonEmptySpec(todo)) await writeCachedTodoDetail(cacheKey, todo, storage);
   }
 }
