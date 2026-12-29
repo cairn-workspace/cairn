@@ -73,14 +73,13 @@ Init ==
 PrepareShadow ==
   /\ phase = "init"
   /\ \E t \in Triggers :
-       LET effectiveTrigger == IF Mut = "disableWorkerIdleTtl" THEN "idle_pre_ttl" ELSE t
-           idleAllowed == IF Mut = "disableWorkerIdleTtl" /\ role = "worker" THEN FALSE ELSE TRUE
-       IN
-       /\ (effectiveTrigger = "context_threshold" \/ idleAllowed = TRUE)
-       /\ trigger' = effectiveTrigger
-       /\ workerIdleTtlEnabled' = (IF Mut = "disableWorkerIdleTtl" /\ role = "worker" THEN FALSE ELSE TRUE)
+       /\ trigger' = t
+       /\ workerIdleTtlEnabled' =
+            IF Mut = "disableWorkerIdleTtl" /\ role = "worker"
+            THEN FALSE
+            ELSE TRUE
        /\ phase' = "preparing"
-       /\ UNCHANGED <<turnBusy, incrementalArrived, incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+       /\ UNCHANGED <<role, turnBusy, incrementalArrived, incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 ConcurrentTurnFinishes ==
   /\ phase \in {"preparing", "ready"}
