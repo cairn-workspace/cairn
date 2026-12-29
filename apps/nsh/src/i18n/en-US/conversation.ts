@@ -214,6 +214,7 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "attachments.sending": "Sending…",
   "attachments.sendFailedOffline": "Failed to send",
   "attachments.retry": "Retry",
+  "attachments.coordinatorBriefing": "Coordinator note",
   "attachments.remove": "Remove",
   "attachments.cannotPlay": "Cannot play {label}",
   "attachments.previous": "Previous",

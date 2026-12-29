@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { describeMcpTool, describeTool } from "./src/lib/work-trace-tools";
+import { renderForwardedSteerText } from "../../packages/shared/src/records/task-request";
 import { calledTool, groupOarRecords } from "./src/lib/work-trace";
 import { groupTitle } from "./src/lib/trace-text";
 
@@ -133,6 +134,48 @@ test("groupOarRecords tags coordinator origin and steer-followup records as send
   expect(items.map((it) => it.sender)).toEqual(["coordinator", "coordinator", undefined]);
 });
 
+test("groupOarRecords extracts Coordinator briefing alongside owner verbatim words on steer_task records", () => {
+  const items = groupOarRecords(
+    [
+      {
+        sessionId: "s-steer",
+        runEpoch: 1,
+        oarSeq: 1,
+        globalSeq: 1,
+        at: 1000,
+        kind: "user",
+        payload: {
+          origin: "coordinator",
+          text: renderForwardedSteerText({
+            ownerMessages: ["Only owner words"],
+          }),
+        },
+      },
+      {
+        sessionId: "s-steer",
+        runEpoch: 1,
+        oarSeq: 2,
+        globalSeq: 2,
+        at: 2000,
+        kind: "user",
+        payload: {
+          origin: "coordinator",
+          clientMessageId: "steer-followup-s-steer-2",
+          text: renderForwardedSteerText({
+            ownerMessages: ["Owner words with note"],
+            coordinatorNote: "Check RightPanel.tsx before editing.",
+          }),
+        },
+      },
+    ],
+    false,
+  );
+  expect(items[0]?.text).toBe("Only owner words");
+  expect(items[0]?.briefing).toBeUndefined();
+  expect(items[1]?.text).toBe("Owner words with note");
+  expect(items[1]?.briefing).toBe("Check RightPanel.tsx before editing.");
+});
+
 test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", async () => {
   const app = await open("./test/worktrace-worker-ui-entry.tsx", {
     platform: "macos",
@@ -215,4 +258,16 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
   expect(app.count("task-origin-link")).toBe(1);
   expect(app.count("coordinator-message-origin")).toBe(1);
   await capture(app, "worker-coordinator-final");
+
+  await app.press("scene-steer-briefing");
+  await app.waitFor("coordinator-briefing-block");
+  await app.wait(350);
+  expect(app.count("user-bubble")).toBe(2);
+  expect(app.count("coordinator-briefing-block")).toBe(1);
+  const steerTexts = app.texts().join("\n");
+  expect(steerTexts).toContain("请先修复右侧任务列表的排序问题");
+  expect(steerTexts).toContain("顺便把已完成和已归档拆成两个折叠分组");
+  expect(steerTexts).toContain("总管附注");
+  expect(steerTexts).toContain("RightPanel.tsx");
+  await capture(app, "worker-steer-briefing");
 });
