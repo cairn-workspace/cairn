@@ -285,6 +285,7 @@ const INFERRED_ROUTES = [
   'POST /api/webhook/events/{source}',
   'POST /api/oar/sessions/{id}/handoff',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
+  'POST /api/teams/{teamId}/machines/{machineId}/browser/ensure',
   'POST /api/teams/{teamId}/computers/{computerId}/clipboard',
   'POST /api/teams/{teamId}/computers/{computerId}/filechooser',
   'GET /api/teams/{id}/harness-versions',

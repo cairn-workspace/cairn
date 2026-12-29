@@ -44,7 +44,10 @@ export interface EnsureMachineBrowserResponse {
 }
 
 const ENSURE_BROWSER_TIMEOUT_MS = 30_000;
-const inFlightEnsure = new Map<string, Promise<EnsureMachineBrowserResponse>>();
+const inFlightEnsureByHub = new WeakMap<
+  MachineWakeHub,
+  Map<string, Promise<EnsureMachineBrowserResponse>>
+>();
 
 function toComputerRecord(
   db: Pick<Db, 'select'>,
@@ -171,13 +174,19 @@ export function ensureMachineBrowser(
   teamId: string,
   machineId: string,
 ): Promise<EnsureMachineBrowserResponse> {
+  let inFlight = inFlightEnsureByHub.get(ctx.machineHub);
+  if (!inFlight) {
+    inFlight = new Map();
+    inFlightEnsureByHub.set(ctx.machineHub, inFlight);
+  }
+  const activeMap = inFlight;
   const key = `${teamId}:${machineId}`;
-  const active = inFlightEnsure.get(key);
+  const active = activeMap.get(key);
   if (active) return active;
   const pending = runEnsureMachineBrowser(ctx, teamId, machineId).finally(() => {
-    if (inFlightEnsure.get(key) === pending) inFlightEnsure.delete(key);
+    if (activeMap.get(key) === pending) activeMap.delete(key);
   });
-  inFlightEnsure.set(key, pending);
+  activeMap.set(key, pending);
   return pending;
 }
 

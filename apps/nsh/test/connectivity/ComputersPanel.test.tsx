@@ -173,7 +173,7 @@ async function openPanel(opts: {
     },
   });
   await app.waitFor("project-open-p1");
-  return { app, stats: () => ({ acquired, released, ensureCalls }) };
+  return { app, stats: () => ({ acquired, released }), ensureCalls: () => ensureCalls };
 }
 
 test("ComputersTab shows one clean row per machine with self and headless desktop gated", async () => {
@@ -228,12 +228,12 @@ test("browser is a first-class right tab that auto-launches with retry and reuse
   await auto.app.press("browser-tab-retry");
   await auto.app.waitFor("computer-live-switch");
   await maybeShoot(auto.app, "browser-tab-live");
-  expect(auto.stats().ensureCalls).toBe(2);
+  expect(auto.ensureCalls()).toBe(2);
 
   const live = await openPanel({ withBrowser: true });
   await live.app.keyboard.press("alt+shift+mod+b");
   await live.app.waitFor("computer-live-switch");
-  expect(live.stats().ensureCalls).toBe(0);
+  expect(live.ensureCalls()).toBe(0);
   expect(live.app.texts().join(" ")).toContain("要自己操作，点「你」或直接点画面");
 });
 
