@@ -25,7 +25,7 @@ import {
   sortTodosByRecencyDesc,
   sortTodosForQueue,
 } from '@cairn/shared/recency-order';
-import { and, asc, eq, inArray, isNotNull, isNull, max, min, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
 import {
@@ -73,6 +73,15 @@ import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';
+import {
+  deleteTodosByIds,
+  type WriteTodoPhaseParams,
+  type WriteTodoPhaseTarget,
+  writeTodoPhase,
+} from './todo-writers.js';
+
+export { deleteTodosByIds, type WriteTodoPhaseParams, type WriteTodoPhaseTarget, writeTodoPhase };
+
 import {
   abandonsQuestions,
   childrenOfTodo,
@@ -655,17 +664,13 @@ export function setTodoPhase(
       });
       closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
     }
-    txDeps.db
-      .update(todo)
-      .set({
-        ...extra,
-        phase: to,
-        phaseAt: at,
-        v: row.v + 1,
-        ...archiveWithPhase(row, to, at),
-      })
-      .where(eq(todo.id, id))
-      .run();
+    writeTodoPhase(txDeps.db, {
+      target: { todoId: id },
+      phase: to,
+      phaseAt: at,
+      nextVersion: row.v + 1,
+      extra: { ...extra, ...archiveWithPhase(row, to, at) },
+    });
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
     if (to === 'closed') {
       pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
@@ -737,64 +742,10 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
-    db.delete(todo).where(eq(todo.id, id)).run();
+    deleteTodosByIds(db, [id]);
     removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });
   dropHeldUpdatesForTodos(db, [id]);
   deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;
-}
-
-export type WriteTodoPhaseTarget =
-  | { readonly todoId: string; readonly allowedFromPhases?: readonly Phase[] }
-  | { readonly latestBuildId: string; readonly allowedFromPhases?: readonly Phase[] };
-
-export interface WriteTodoPhaseParams {
-  readonly target: WriteTodoPhaseTarget;
-  readonly phase: Phase;
-  readonly phaseAt?: number;
-  readonly lastRunAt?: number;
-  readonly latestBuildId?: string | null;
-  readonly hasChanges?: boolean;
-  readonly nextVersion?: number;
-  readonly incrementVersion?: boolean;
-}
-
-export function writeTodoPhase(db: Db, params: WriteTodoPhaseParams): number {
-  const at = params.phaseAt ?? nowMs();
-  const whereParts = [
-    'todoId' in params.target
-      ? eq(todo.id, params.target.todoId)
-      : eq(todo.latestBuildId, params.target.latestBuildId),
-  ];
-  if (params.target.allowedFromPhases !== undefined) {
-    if (params.target.allowedFromPhases.length === 0) return 0;
-    whereParts.push(inArray(todo.phase, [...params.target.allowedFromPhases]));
-  }
-  const versionPatch =
-    params.nextVersion !== undefined
-      ? { v: params.nextVersion }
-      : params.incrementVersion === false
-        ? {}
-        : { v: sql`${todo.v} + 1` };
-  return db
-    .update(todo)
-    .set({
-      phase: params.phase,
-      phaseAt: at,
-      ...(params.lastRunAt !== undefined ? { lastRunAt: params.lastRunAt } : {}),
-      ...(params.latestBuildId !== undefined ? { latestBuildId: params.latestBuildId } : {}),
-      ...(params.hasChanges !== undefined ? { hasChanges: params.hasChanges } : {}),
-      ...versionPatch,
-    })
-    .where(whereParts.length === 1 ? whereParts[0] : and(...whereParts))
-    .run().changes;
-}
-
-export function deleteTodosByIds(db: Db, ids: readonly string[]): number {
-  if (ids.length === 0) return 0;
-  return db
-    .delete(todo)
-    .where(inArray(todo.id, [...ids]))
-    .run().changes;
 }

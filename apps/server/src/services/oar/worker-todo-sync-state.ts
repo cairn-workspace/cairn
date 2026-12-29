@@ -25,7 +25,7 @@ import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { advanceMergeQueueOfSession, endMerge } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { writeTodoPhase } from '../tasks/todos.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';

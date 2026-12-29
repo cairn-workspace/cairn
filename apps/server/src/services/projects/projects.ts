@@ -25,7 +25,7 @@ import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/githu
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
-import { deleteTodosByIds } from '../tasks/todos.js';
+import { deleteTodosByIds } from '../tasks/todo-writers.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
 import {

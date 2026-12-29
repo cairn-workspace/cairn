@@ -33,7 +33,7 @@ import {
   testMerge,
 } from '../projects/main-catch-up.js';
 import type { TeamStreamHub } from '../system/events.js';
-import { writeTodoPhase } from './todos.js';
+import { writeTodoPhase } from './todo-writers.js';
 
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
 

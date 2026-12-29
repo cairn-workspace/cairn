@@ -27,7 +27,8 @@ import {
 } from './queued-send.js';
 import { stopTaskAppIfLive } from './task-apps.js';
 import { endMergeOfStoppedSession } from './task-ship.js';
-import { setTodoPhase, writeTodoPhase } from './todos.js';
+import { writeTodoPhase } from './todo-writers.js';
+import { setTodoPhase } from './todos.js';
 
 export { settleAfterStopPhase };
 

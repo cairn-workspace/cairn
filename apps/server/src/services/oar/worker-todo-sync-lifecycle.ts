@@ -35,7 +35,8 @@ import type { TeamStreamHub } from '../system/events.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { setTodoPhase, writeTodoPhase } from '../tasks/todos.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
+import { setTodoPhase } from '../tasks/todos.js';
 import { reconcileHelperSessions } from './hierarchical-workers.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import {
