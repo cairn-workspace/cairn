@@ -146,7 +146,49 @@ export const activeRightTabId = signal<string>("tab-tasks");
 
 export const visitedRightTabIds = signal<ReadonlySet<string>>(new Set());
 
-export const pendingAttachments = signal<PendingAttachment[]>([]);
+export const MAIN_ATTACHMENT_SCOPE = "main";
+
+export function taskAttachmentScope(todoId: string): string {
+  return `todo:${todoId}`;
+}
+
+export const pendingAttachmentsByScope = signal<Record<string, PendingAttachment[]>>({});
+
+export function pendingAttachmentsFor(scope = MAIN_ATTACHMENT_SCOPE): PendingAttachment[] {
+  return pendingAttachmentsByScope()[scope] ?? [];
+}
+
+export function setPendingAttachmentsFor(scope: string, next: PendingAttachment[]): void {
+  pendingAttachmentsByScope.update((prev) => {
+    if (next.length === 0) {
+      if (!(scope in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[scope];
+      return copy;
+    }
+    return { ...prev, [scope]: next };
+  });
+}
+
+export function updatePendingAttachmentsFor(
+  scope: string,
+  updater: (prev: PendingAttachment[]) => PendingAttachment[],
+): void {
+  setPendingAttachmentsFor(scope, updater(pendingAttachmentsFor(scope)));
+}
+
+export function clearAllPendingAttachments(): void {
+  pendingAttachmentsByScope.set({});
+}
+
+export const pendingAttachments = Object.assign(
+  () => pendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE),
+  {
+    set: (next: PendingAttachment[]) => setPendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, next),
+    update: (updater: (prev: PendingAttachment[]) => PendingAttachment[]) =>
+      updatePendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, updater),
+  },
+);
 
 export const computerScreenSessions = signal<
   Record<
@@ -461,3 +503,31 @@ export const sessionBridge: {
 };
 
 export const widgetHeights = createWidgetHeights(Storage);
+
+export function prepareScopedAttachmentsForSend(
+  scope: string,
+  raw: string,
+): { ok: false } | { ok: true; content: string; restore: () => void } {
+  const current = pendingAttachmentsFor(scope);
+  const readyAtts = current.filter((a) => !a.uploading && !a.error && a.token);
+  const attTokens = readyAtts.map((a) => a.token!).join("\n");
+  const trimmed = raw.trim();
+  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
+  if (!content) return { ok: false };
+  if (current.some((a) => a.error)) {
+    showToast(t("storeSessions.uploadFailedBeforeSend"));
+    return { ok: false };
+  }
+  if (current.some((a) => a.uploading)) {
+    showToast(t("storeSessions.waitUpload"));
+    return { ok: false };
+  }
+  const taken = current;
+  const restore = () => {
+    if (taken.length > 0 && pendingAttachmentsFor(scope).length === 0) {
+      setPendingAttachmentsFor(scope, taken);
+    }
+  };
+  if (taken.length > 0) setPendingAttachmentsFor(scope, []);
+  return { ok: true, content, restore };
+}

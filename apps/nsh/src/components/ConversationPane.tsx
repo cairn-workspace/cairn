@@ -125,7 +125,6 @@ import {
   onboardingOpen,
   outboxForConversation,
   outboxForWorker,
-  pendingAttachments,
   pendingInputs,
   quotedSnippet,
   searchOpen,
@@ -141,7 +140,6 @@ import {
   stopActiveRun,
   submitMessage,
   traceLocale,
-  uploadDroppedUris,
   viewKeyOf,
   openSideChatTab, appZoom, sidebarLaidWidth, sidebarOpen, uploadPastedFiles} from "../store/app-store";
 import { LoadingLine } from "../ui/loading";
@@ -169,6 +167,7 @@ import { createQuestionSession, QuestionPanel, type QuestionSession, QuestionAct
 import { handKeyToCard } from "./SecretCard";
 import { StartPage, startLift } from "./StartPage";
 import { MEASURE } from "../ui/typography-tokens";
+import { createScopedComposer } from "../lib/use-scoped-composer";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
 import { ConversationChiefTranscript } from "./ConversationChiefTranscript";
@@ -290,6 +289,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     pickModel: () => modelPickerOpen.set(true),
   });
   const composerWidth = signal(720);
+  const scopedComposer = createScopedComposer({ fileDropSignal: fileDropActive });
   followArtifactNotes();
   followTaskApps();
 
@@ -362,7 +362,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         hasModelChoice: Boolean(selectedModelChoice()),
         thinkingLevel: selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null,
       }),
-      attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
+      attachments: scopedComposer.attachmentsCount() + (quotedSnippet() ? 1 : 0),
       voiceActive: voice.active() || talk.active(),
     });
 
@@ -851,9 +851,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       records: oarRecords(),
     }),
   );
-  const canSend = () =>
-    draft().trim().length > 0 ||
-    pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
+  const canSend = () => scopedComposer.canSend(draft());
 
   const pendingQueue = computed(() => {
     if (isOarView()) {
@@ -1067,12 +1065,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       testID="conversation-pane"
       focusable
       onFocus={() => markActiveShortcutTarget("conversation")}
-      onFileDragEnter={() => fileDropActive.set(true)}
-      onFileDragLeave={() => fileDropActive.set(false)}
-      onFileDrop={(e) => {
-        fileDropActive.set(false);
-        void uploadDroppedUris(e.uris);
-      }}
+      onFileDragEnter={scopedComposer.onFileDragEnter}
+      onFileDragLeave={scopedComposer.onFileDragLeave}
+      onFileDrop={scopedComposer.onFileDrop}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {
         if (untracked(paneWidth) !== e.bounds.size.width) paneWidth.set(e.bounds.size.width);
@@ -1304,14 +1299,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     surfaceRef={(r) => { composerBarRef = r; }}
                     session={composer}
                     placeholder={composerPlaceholder()}
-                    onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+                    onPasteFiles={scopedComposer.onPasteFiles}
                     voice={voice}
                     talk={talk}
                     canTalk={canTalk()}
                     canSend={canSend()}
                     busy={sendingMessage()}
                     running={isRunningNow()}
-                    attachmentsCount={pendingAttachments().length}
+                    attachmentsCount={scopedComposer.attachmentsCount()}
                     hasQuote={Boolean(quotedSnippet())}
                     hasQuestion={activeQuestion() !== null}
                     commandActive={suggestions.activeKey() === "command"}
@@ -1319,7 +1314,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
                     onStop={() => void stopActiveRun()}
-                    header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
+                    header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
                     leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
                     collapsedControls={<If when={!activeQuestion()}><ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /></If>}
                     expandedControls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
@@ -1336,7 +1331,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     surfaceRef={(r) => { composerBarRef = r; }}
                     session={composer}
                     placeholder={composerPlaceholder()}
-                    onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+                    onPasteFiles={scopedComposer.onPasteFiles}
                     voice={voice}
                     talk={talk}
                     canTalk={canTalk()}
@@ -1348,7 +1343,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
                     onStop={() => void stopActiveRun()}
-                    header={<><ComposerQuoteChip /><If when={pendingAttachments().length > 0}><PendingAttachments files={pendingAttachments()} /></If></>}
+                    header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
                     leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
                     controls={<If when={!activeQuestion()}><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></If>}
                     trailing={<If when={activeQuestion()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>}
@@ -1361,7 +1356,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           </View>
         </View>
       </If>
-      <FileDropOverlay active={fileDropActive()} />
+      <FileDropOverlay active={scopedComposer.fileDropActive()} />
     </View>
     </TranscriptQuoteContext.Provider>
   );
