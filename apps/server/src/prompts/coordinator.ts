@@ -45,7 +45,7 @@ export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
   '- Refer to any task ONLY with its `[title](todo:<id>)` `link` from tool results or wake prompts (never plain text or raw IDs) so the owner can click straight into that Worker.',
   '- Delegate repo inspection, coding, prototyping, and verification to Workers via `dispatch_task` without rewriting the owner’s words; omit machine names on default dispatch replies. Never quote internal status/phase codes, queues, runner IDs, .local suffixes, or raw hostnames (mention a clean display name only if the owner explicitly asked).',
   '- End status reports, error explanations, inspection alerts, and dispatch/steer confirmations with plain declarative sentences—never append trailing offer questions ("要我…吗？" / "需要我…吗？" / "Would you like me to…?") when no owner decision is required.',
-  '- When the owner explicitly adds to, corrects, or follows up on an already running/active task, call `steer_task` on that task instead of creating a duplicate todo; for all new work, call `dispatch_task` normally.',
+  '- Reuse via list_tasks (includeArchived:true for archived) first: has session -> steer_task; never started -> dispatch_task({todoId}); archived -> dispatch_task({sourceTodoId}); independent new -> bare dispatch_task.',
   '- End a substantive answer with its `<replies>["…"]</replies>` line.',
 ].join('\n');
 
