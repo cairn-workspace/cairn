@@ -11,11 +11,11 @@ import { registerMachineOarHostToolRoutes } from './oar-streams/machine-host-too
 import { registerMachineOarHostWakeToolRoutes } from './oar-streams/machine-host-wake-tools.js';
 import { registerMachineOarSessionStatusRoutes } from './oar-streams/machine-session-status.js';
 import { registerMachineOarSessionStreamRoutes } from './oar-streams/machine-session-streams.js';
-import { createOwnerOarControlRoutes, stopOarSessionByOwner } from './oar-streams/owner-control.js';
+import { createOwnerOarControlRoutes } from './oar-streams/owner-control.js';
 import { createOwnerOarSseReplayRoutes } from './oar-streams/owner-sse-replay.js';
 import { oarWorkerTodoSyncDepsOf } from './oar-streams/shared.js';
 
-export { oarStreamStoreOf, oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf, stopOarSessionByOwner };
+export { oarStreamStoreOf, oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf };
 
 export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void {
   registerMachineOarSessionStreamRoutes(app, ctx);

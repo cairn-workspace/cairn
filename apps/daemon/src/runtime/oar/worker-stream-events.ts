@@ -42,9 +42,6 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onWorkspaceFileRead?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
   ) => void | Promise<void>;
-  readonly onWorkspaceFileRaw?: (
-    event: Extract<MachineStreamEvent, { type: 'workspace.file.raw' }>,
-  ) => void | Promise<void>;
   readonly onWorkspaceTestMerge?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.test_merge' }>,
   ) => void | Promise<void>;
@@ -206,9 +203,6 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'workspace.file.read':
         runAsync(() => options.onWorkspaceFileRead?.(event));
-        return;
-      case 'workspace.file.raw':
-        runAsync(() => options.onWorkspaceFileRaw?.(event));
         return;
       case 'workspace.test_merge':
         runAsync(() => options.onWorkspaceTestMerge?.(event));
