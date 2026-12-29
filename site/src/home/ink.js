@@ -114,6 +114,8 @@ export function foldTitle(enabled) {
   // Keep the actual curves, including the initial handwriting animation, on the page.
   // Only split into strokes when the crossbar starts withdrawing.
   const layout = word.parentElement;
+  const heading = word.closest('h1');
+  const inline = matchMedia('(min-width: 741px)');
   const action = document.querySelector('.hero .cta');
   const weight = parseFloat(getComputedStyle(word).strokeWidth);
   let raf = 0;
@@ -129,6 +131,9 @@ export function foldTitle(enabled) {
       action.getBoundingClientRect().bottom < header.offsetHeight + 12,
     );
     const animate = enabled();
+    // Let the type clear the path before the signature crosses the same line.
+    const travel = inline.matches ? smooth(clamp((p - 0.28) / 0.72)) : smooth(p);
+    heading.style.setProperty('--title-exit', animate && inline.matches ? smooth(clamp(p / 0.31)) : 0);
     const active = animate && p > 0 && p < 1;
     const split = active && p >= 0.33;
     original.style.display = split ? 'none' : '';
@@ -151,7 +156,7 @@ export function foldTitle(enabled) {
       (rect.width * (1 - t) + dest.width * t) * (1 - morph) +
       (dest.width + rect.height * 0.56 * (1 - t)) * morph;
     const h = (rect.height * (1 - t) + dest.height * t) * (1 - morph) + w * morph;
-    const left = rect.left + (dest.left - rect.left) * t;
+    const left = rect.left + (dest.left - rect.left) * travel;
     const above = dest.top + dest.height + 16;
     const top =
       y +
