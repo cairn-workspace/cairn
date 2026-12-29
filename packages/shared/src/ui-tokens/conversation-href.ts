@@ -16,7 +16,10 @@ export function conversationAppHref(entityId: string, projectId?: string | null)
  * (whitespace and trailing slashes trimmed), or `''` when `baseUrl` or `entityId` is blank.
  */
 export function conversationPublicUrl(baseUrl: string | undefined, entityId: string): string {
-  const normalized = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  const trimmed = (baseUrl ?? '').trim();
+  let end = trimmed.length;
+  while (end > 0 && trimmed.charCodeAt(end - 1) === 47) end -= 1;
+  const normalized = trimmed.slice(0, end);
   if (normalized === '' || entityId.trim() === '') return '';
   return `${normalized}${conversationAppHref(entityId)}`;
 }

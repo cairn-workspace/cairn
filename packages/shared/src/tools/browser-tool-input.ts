@@ -6,8 +6,17 @@ const AGENT_BROWSER_REF_TAG = /\[ref=(e\d+)\]/u;
 const AGENT_BROWSER_REF = /^@?(e\d+)$/u;
 const AGENT_BROWSER_REF_LINE = /^@?(e\d+)\s/u;
 const ROLE_LINE = /^([a-z]+) "(.+)"$/u;
-const CSS_PREFIX = /^css:?\s+(.+)$/su;
 const SNAKE_CASE = /_([a-z])/gu;
+
+function extractCssPrefix(text: string): string | undefined {
+  if (!text.startsWith('css')) return undefined;
+  let i = 3;
+  if (text.charCodeAt(i) === 58) i += 1;
+  const wsStart = i;
+  while (i < text.length && /\s/u.test(text[i] ?? '')) i += 1;
+  if (i === wsStart || i >= text.length) return undefined;
+  return text.slice(i);
+}
 
 const WAIT_STATES: Readonly<Record<string, string>> = {
   networkidle: 'dom-quiet',
@@ -114,7 +123,7 @@ function targetForm(value: unknown): RecordValue | undefined {
     if (bracketTag !== undefined) return { kind: 'ref', ref: `@${bracketTag}` };
     const ab = AGENT_BROWSER_REF.exec(text)?.[1] ?? AGENT_BROWSER_REF_LINE.exec(text)?.[1];
     if (ab !== undefined) return { kind: 'ref', ref: `@${ab}` };
-    const css = CSS_PREFIX.exec(text)?.[1];
+    const css = extractCssPrefix(text);
     if (css !== undefined) return { kind: 'css', selector: css };
     const role = ROLE_LINE.exec(text);
     if (role) return { kind: 'role', role: role[1], name: role[2] };

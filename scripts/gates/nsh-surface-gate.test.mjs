@@ -371,7 +371,7 @@ const RAW_HEX_ALLOWLIST = new Set([
 ]);
 
 const RAW_HEX_PATTERN =
-  /(?<!url\()(?<!\w)#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F\w])|(?<=["'[:,\s])#[0-9a-fA-F]{4}(?=["'\],;)])/g;
+  /(?<!url\()(?<!\w)#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?!\w)|(?<=["'[:,\s])#[0-9a-fA-F]{4}(?=["'\],;)])/g;
 
 function rawHexLines(source) {
   const found = [];
