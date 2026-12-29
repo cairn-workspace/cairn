@@ -23,7 +23,7 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
-import { leaveMergeQueue } from '../tasks/merge-queue.js';
+import { endMerge } from '../tasks/task-ship.js';
 import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {
@@ -1083,7 +1083,7 @@ export async function relayOarWorkerInput(
   if (origin === 'user' && row.mergeConflict?.state === 'stuck') {
     deps.db.update(session).set({ mergeConflict: null }).where(eq(session.id, sessionId)).run();
   }
-  if (row.ship?.state === 'queued') leaveMergeQueue(deps, sessionId);
+  if (row.ship?.state === 'queued') endMerge(deps, sessionId);
   if (row.status === 'failed' && origin === 'user') {
     for (const stopped of listPendingFollowupsForSession(deps.db, sessionId)) {
       updateFollowup(deps.db, stopped.id, { failureStreak: 0, failureCause: null });
