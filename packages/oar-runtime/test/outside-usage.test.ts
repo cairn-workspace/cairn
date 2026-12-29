@@ -970,3 +970,188 @@ test('outside usage skips zero-byte and tableless Antigravity DB shells without 
   await scanOutsideUsage(opts, (tool) => errs.push(tool));
   expect(errs).toEqual([]);
 });
+
+test('outside usage also scans env-overridden roots (XDG, CODEX_HOME, CLAUDE_CONFIG_DIR, PI_CODING_AGENT_DIR) without double counting', async () => {
+  const envKeys = [
+    'XDG_DATA_HOME',
+    'CODEX_HOME',
+    'CLAUDE_CONFIG_DIR',
+    'PI_CODING_AGENT_DIR',
+  ] as const;
+  const saved = new Map<string, string | undefined>(envKeys.map((k) => [k, process.env[k]]));
+  try {
+    const xdg = join(home, 'env-stores', 'xdg');
+    const codexHome = join(home, 'env-stores', 'codex');
+    const claudeDir = join(home, 'env-stores', 'claude');
+    const piAgentDir = join(home, 'env-stores', 'pi-agent');
+    process.env.XDG_DATA_HOME = xdg;
+    process.env.CODEX_HOME = codexHome;
+    process.env.CLAUDE_CONFIG_DIR = claudeDir;
+    process.env.PI_CODING_AGENT_DIR = piAgentDir;
+
+    // Default Claude dir still read; shared message id across roots counted once.
+    put('.claude/projects/p/default.jsonl', [
+      {
+        cwd: join(home, 'proj'),
+        sessionId: 'cs-def',
+        type: 'assistant',
+        timestamp: ISO,
+        message: {
+          model: 'claude-opus-5-5',
+          id: 'msg-shared',
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      },
+      {
+        cwd: join(home, 'proj'),
+        sessionId: 'cs-def',
+        type: 'assistant',
+        timestamp: ISO,
+        message: {
+          model: 'claude-opus-5-5',
+          id: 'msg-default-only',
+          usage: { input_tokens: 3, output_tokens: 2 },
+        },
+      },
+    ]);
+    const envClaudeFile = join(claudeDir, 'projects', 'p', 'env.jsonl');
+    mkdirSync(dirname(envClaudeFile), { recursive: true });
+    writeFileSync(
+      envClaudeFile,
+      JSON.stringify({
+        cwd: join(home, 'proj'),
+        sessionId: 'cs-env',
+        type: 'assistant',
+        timestamp: ISO,
+        message: {
+          model: 'claude-opus-5-5',
+          id: 'msg-shared',
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      }) + '\n',
+    );
+
+    // Codex rollout in CODEX_HOME.
+    const codexFile = join(codexHome, 'sessions', '2026', '12', 'rollout-env.jsonl');
+    mkdirSync(dirname(codexFile), { recursive: true });
+    writeFileSync(
+      codexFile,
+      [
+        JSON.stringify({
+          type: 'session_meta',
+          timestamp: ISO,
+          payload: { id: 'csess-env', cwd: join(home, 'proj') },
+        }),
+        JSON.stringify({
+          timestamp: ISO,
+          type: 'token_usage_record',
+          payload: {
+            response_id: 'resp-env-1',
+            model: 'gpt-6',
+            usage: { input_tokens: 40, cached_input_tokens: 0, output_tokens: 7 },
+          },
+        }),
+      ].join('\n'),
+    );
+
+    // Pi sessions under PI_CODING_AGENT_DIR/sessions.
+    const piFile = join(piAgentDir, 'sessions', 'p', 's1.jsonl');
+    mkdirSync(dirname(piFile), { recursive: true });
+    writeFileSync(
+      piFile,
+      [
+        JSON.stringify({
+          type: 'session',
+          version: 3,
+          id: 'pi-env-sess',
+          timestamp: ISO,
+          cwd: join(home, 'proj'),
+        }),
+        JSON.stringify({
+          type: 'message',
+          id: 'pe1',
+          timestamp: ISO,
+          message: {
+            role: 'assistant',
+            provider: 'anthropic',
+            model: 'claude-sonnet-5-5',
+            timestamp: AT,
+            usage: { input: 20, output: 5, cacheRead: 3, cacheWrite: 1, totalTokens: 29 },
+          },
+        }),
+      ].join('\n'),
+    );
+
+    // OpenCode DB in both default share dir and XDG_DATA_HOME; one shared message id.
+    for (const [dir, id, input] of [
+      [join(home, '.local', 'share', 'opencode'), 'om-dup', 5],
+      [join(xdg, 'opencode'), 'om-dup', 5],
+    ] as const) {
+      mkdirSync(dir, { recursive: true });
+      const db = new DatabaseSync(join(dir, 'opencode.db'));
+      db.exec(
+        'CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT); CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);',
+      );
+      db.prepare('INSERT INTO session_v2 (id, directory) VALUES (?, ?)').run(
+        'os1',
+        join(home, 'proj'),
+      );
+      db.prepare(
+        'INSERT INTO session_message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      ).run(
+        id,
+        'os1',
+        AT,
+        JSON.stringify({
+          model: { providerID: 'opencode', id: 'm1' },
+          tokens: { input, output: 1, cache: {} },
+        }),
+      );
+      db.close();
+    }
+    const xdgOcDb = new DatabaseSync(join(xdg, 'opencode', 'opencode.db'));
+    xdgOcDb
+      .prepare(
+        'INSERT INTO session_message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      )
+      .run(
+        'om-xdg-only',
+        'os1',
+        AT,
+        JSON.stringify({
+          model: { providerID: 'opencode', id: 'm1' },
+          tokens: { input: 70, output: 9, cache: {} },
+        }),
+      );
+    xdgOcDb.close();
+
+    const cachePath = join(home, 'env-roots-cache.db');
+    const run = async () => {
+      const errs: string[] = [];
+      const rows = await scanOutsideUsage(
+        { userHome: home, since: AT - 1000, cairnDirs: [], cachePath },
+        (tool) => errs.push(tool),
+      );
+      expect(errs).toEqual([]);
+      return rows;
+    };
+    for (let pass = 0; pass < 2; pass++) {
+      const rows = await run();
+      const sum = (tool: string) => {
+        const r = rows.filter((x) => x.tool === tool);
+        return summed(r);
+      };
+      expect(sum('claude')).toEqual({ input: 13, output: 7, cacheRead: 0, cacheWrite: 0 });
+      expect(sum('pi')).toEqual({ input: 20, output: 5, cacheRead: 3, cacheWrite: 1 });
+      const oc = sum('opencode');
+      expect(oc.input).toBe(75); // 5 shared (once) + 70 XDG-only
+      const cx = sum('codex');
+      expect(cx.input + cx.output).toBe(47);
+    }
+  } finally {
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

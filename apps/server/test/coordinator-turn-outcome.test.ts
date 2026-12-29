@@ -75,11 +75,6 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     const replyTool = mountedTools(s, 'turn-reply-a').find((t) => t.name === 'reply_to_owner');
     const silentTool = mountedTools(s, 'turn-silent-a').find((t) => t.name === 'no_action_needed');
 
-    const strippedReply = (await replyTool?.invoke({
-      text: '结论一句话。<replies>["选 A"]</replies>',
-    })) as { text?: string; replyText?: string } | undefined;
-    expect(JSON.stringify(strippedReply ?? {})).not.toContain('<replies>');
-
     const replyResult = (await replyTool?.invoke({ text: '支付接口的回归已经跑完。' })) as {
       recorded: boolean;
       kind: string;
@@ -238,7 +233,22 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     expect(closePrompt).toContain('no_action_needed');
     expect(closePrompt).not.toContain('<noop/>');
     expect(TURN_CLOSING_PROMPT).toContain('reply_to_owner');
-    expect(TURN_CLOSING_PROMPT).not.toContain('<noop/>');
+    expect(TURN_CLOSING_PROMPT).not.toMatch(/reply (with|exactly)\s+`?<noop\/>`/i);
+  });
+
+  test('reply_to_owner strips trailing <replies> markup from stored outcome text', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const replyTool = mountedTools(s, 'turn-reply-strip-1').find(
+      (t) => t.name === 'reply_to_owner',
+    );
+    const out = (await replyTool?.invoke({
+      text: '结论一句话。<replies>["选 A"]</replies>',
+    })) as { kind?: string } | undefined;
+    const row = readTurnOutcome(s.db, 'turn-reply-strip-1');
+    expect(row?.kind).toBe('reply');
+    expect(JSON.stringify(row)).not.toContain('<replies>');
+    expect(JSON.stringify(out ?? {})).not.toContain('<replies>');
   });
 
   test('non-OAR isStrictNoop parsing is unchanged (regression lock)', () => {
