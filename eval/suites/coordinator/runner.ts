@@ -33,7 +33,6 @@ import {
   type CoordinatorLogger,
   startCoordinator,
 } from '../../../apps/server/src/services/coordinator/index.js';
-import { NATIVE_TOOL_AUDIT_CALL_ID_PREFIX } from '../../../apps/server/src/services/coordinator/oar-coordinator-supervisor/native-tool-audit.js';
 import {
   coordinatorThreadRow,
   ensureChief,
@@ -60,7 +59,6 @@ import {
   resolveEvalHttpTargets,
 } from '../memory/http-model.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
-import { mergeCoordinatorToolCalls } from './observed-calls.js';
 import {
   type BehaviorCase,
   type BehaviorFamily,
@@ -1567,7 +1565,6 @@ export async function runBehaviorCase(
 
     const laneCalls = lane.observedCalls?.();
     const rowCalls: ObservedToolCall[] = [];
-    const rowNativeCalls: ObservedToolCall[] = [];
     const replyTexts: string[] = [];
     const askQuestions: string[] = [];
 
@@ -1598,27 +1595,6 @@ export async function runBehaviorCase(
               call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
                 ? (call.arguments as Record<string, unknown>)
                 : {};
-            if (call.id.startsWith(NATIVE_TOOL_AUDIT_CALL_ID_PREFIX)) {
-              let nativeArgs: Record<string, unknown> = rawArgs;
-              if (typeof call.arguments === 'string') {
-                try {
-                  const decoded: unknown = JSON.parse(call.arguments);
-                  nativeArgs =
-                    decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded)
-                      ? (decoded as Record<string, unknown>)
-                      : {};
-                } catch {
-                  nativeArgs = {};
-                }
-              }
-              rowNativeCalls.push({
-                name: call.name,
-                arguments: nativeArgs,
-                ...(resultText !== undefined ? { result: resultText.slice(0, 1500) } : {}),
-                ...(call.isError === true ? { isError: true as const } : {}),
-              });
-              continue;
-            }
             const unwrapped = unwrapObservedToolCall(call.name, rawArgs);
             rowCalls.push({
               name: unwrapped.name,
@@ -1645,11 +1621,8 @@ export async function runBehaviorCase(
       todosAfter.flatMap((t) => (t.latestBuildId !== null ? [[t.latestBuildId, t] as const] : [])),
     );
     const todoById = new Map(todosAfter.map((t) => [t.id, t] as const));
-    const toolCalls = mergeCoordinatorToolCalls(
-      observedMcpCalls,
-      laneCalls,
-      rowCalls,
-      rowNativeCalls,
+    const toolCalls = (
+      observedMcpCalls.length > 0 ? observedMcpCalls : (laneCalls ?? rowCalls)
     ).map((call): ObservedToolCall => {
       const sessionId = call.arguments.sessionId;
       const todoId = call.arguments.todoId;

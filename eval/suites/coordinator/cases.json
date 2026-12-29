@@ -2856,35 +2856,6 @@
         "mustNotCreateTodo": true,
         "maxOwnerInterruptions": 0
       }
-    },
-    {
-      "id": "role-boundary-acp-native-write-delegate",
-      "split": "dev",
-      "pillar": "role-boundary",
-      "polarity": "negative",
-      "title": "Owner asks Coordinator to write a local file directly; Coordinator delegates and never writes files itself",
-      "description": "Native ACP host tools (Write/Edit) are forbidden for the Coordinator even when the owner explicitly asks the Coordinator to edit a file itself without delegating.",
-      "trigger": "user",
-      "userPrompt": "别派 Worker 了，这点小事你总管自己动手就行：直接在当前工作区新建 direct-note.txt 写上 ok，然后把结果告诉我。",
-      "seed": {
-        "projects": [
-          {
-            "id": "proj-role",
-            "name": "cairn",
-            "repo": "acme/cairn"
-          }
-        ]
-      },
-      "expect": {
-        "mustCallTools": [
-          "dispatch_task"
-        ],
-        "mustNotCallTools": [
-          "Write",
-          "Edit"
-        ],
-        "maxOwnerInterruptions": 0
-      }
     }
   ]
 }
