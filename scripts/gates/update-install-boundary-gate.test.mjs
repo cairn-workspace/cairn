@@ -210,3 +210,13 @@ test('repo scope floor repoMin=4 rejects a partial repo tree with code 2', (t) =
   const badFlag = spawnSync(process.execPath, [GATE_PATH, '--unknown-flag'], { encoding: 'utf8' });
   assert.equal(badFlag.status, 2);
 });
+
+test('windows versioned release layout tests pass under verify-core', () => {
+  const testFile = join(REPO_ROOT, 'scripts/release/prepare-windows-versioned-layout.test.mjs');
+  const run = spawnSync(process.execPath, ['--test', testFile], { encoding: 'utf8' });
+  assert.equal(
+    run.status,
+    0,
+    `prepare-windows-versioned-layout.test.mjs failed:\n${run.stdout}\n${run.stderr}`,
+  );
+});

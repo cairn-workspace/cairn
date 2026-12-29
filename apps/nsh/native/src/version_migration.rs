@@ -383,4 +383,37 @@ mod tests {
         .unwrap();
         assert!(detect_layout(root).is_err());
     }
+    #[cfg(windows)]
+    #[test]
+    fn compile_outer_launcher_succeeds_without_include_env_on_windows() {
+        let tmp = TempRoot::new("outer-launcher-rc");
+        let out_exe = tmp.path().join("Cairn.exe");
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("..");
+        let script_path = repo_root.join("scripts/release/prepare-windows-versioned-layout.mjs");
+        let eval_code = concat!(
+            "import { pathToFileURL } from 'node:url';",
+            "const m = await import(pathToFileURL(process.env.CAIRN_PREP_SCRIPT).href);",
+            "m.compileOuterLauncher({ version: '0.1.9999', outExe: process.env.CAIRN_OUT_EXE });"
+        );
+        let output = std::process::Command::new("node")
+            .args(["--input-type=module", "-e", eval_code])
+            .env("CAIRN_PREP_SCRIPT", &script_path)
+            .env("CAIRN_OUT_EXE", &out_exe)
+            .env_remove("INCLUDE")
+            .env_remove("Include")
+            .output()
+            .expect("run node compileOuterLauncher");
+        assert!(
+            output.status.success(),
+            "compileOuterLauncher failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let bytes = fs::read(&out_exe).expect("read compiled launcher");
+        assert!(bytes.len() > 1024, "launcher unexpectedly small: {}", bytes.len());
+        assert_eq!(&bytes[..2], b"MZ", "compiled launcher must be a Windows PE");
+    }
 }

@@ -155,6 +155,73 @@ export function findResourceCompiler(env = process.env, io = {}) {
   throw new Error(`Windows SDK rc.exe not found under ${roots.join(', ')}`);
 }
 
+export function resolveWindowsSdkIncludeDirs(rcExe, env = process.env, io = {}) {
+  const exists = io.existsSync ?? fs.existsSync;
+  const readdir = io.readdirSync ?? fs.readdirSync;
+  const rcStr = String(rcExe ?? '').trim();
+  const isWinStyle = rcStr.includes('\\') && !rcStr.includes('/');
+  const pathImpl = isWinStyle ? path.win32 : path;
+  const caseInsensitive = isWinStyle || process.platform === 'win32';
+  const candidates = [];
+
+  const pushSdkSubdirs = (kitRoot, version) => {
+    for (const sub of ['um', 'shared', 'ucrt']) {
+      candidates.push(pathImpl.join(kitRoot, 'Include', version, sub));
+    }
+  };
+
+  const pushLatestIncludeSubdirs = (kitRoot) => {
+    const includeRoot = pathImpl.join(kitRoot, 'Include');
+    if (!exists(includeRoot)) return;
+    const versions = [];
+    for (const entry of readdir(includeRoot)) {
+      const name = typeof entry === 'string' ? entry : entry.name;
+      if (/^\d+\.\d+/.test(name)) versions.push(name);
+    }
+    versions.sort((a, b) => compareSdkVersions(b, a));
+    for (const ver of versions) {
+      const before = candidates.length;
+      for (const sub of ['um', 'shared', 'ucrt']) {
+        const dir = pathImpl.join(includeRoot, ver, sub);
+        if (exists(dir)) candidates.push(dir);
+      }
+      if (candidates.length > before) break;
+    }
+  };
+
+  const versionedMatch = /^(.+)[\\/]bin[\\/](\d+\.\d+(?:\.\d+)*)[\\/][^\\/]+[\\/]rc\.exe$/i.exec(
+    rcStr,
+  );
+  if (versionedMatch) {
+    pushSdkSubdirs(versionedMatch[1], versionedMatch[2]);
+  } else {
+    const unversionedMatch = /^(.+)[\\/]bin(?:[\\/][^\\/]+)?[\\/]rc\.exe$/i.exec(rcStr);
+    if (unversionedMatch) {
+      pushLatestIncludeSubdirs(unversionedMatch[1]);
+    }
+  }
+
+  if (candidates.length === 0 && env?.WindowsSdkDir) {
+    pushLatestIncludeSubdirs(String(env.WindowsSdkDir).replace(/[\\/]$/, ''));
+  }
+
+  const rawInclude = [env?.INCLUDE, env?.Include].filter(Boolean).join(';');
+  for (const part of rawInclude.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed) candidates.push(trimmed);
+  }
+
+  const seen = new Set();
+  const resolved = [];
+  for (const dir of candidates) {
+    const key = caseInsensitive ? dir.toLowerCase() : dir;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (exists(dir)) resolved.push(dir);
+  }
+  return resolved;
+}
+
 function normalizeCompare(p, caseInsensitive) {
   const norm = path.resolve(p);
   return caseInsensitive ? norm.toLowerCase() : norm;
@@ -204,7 +271,18 @@ export function compileOuterLauncher({ version, outExe, deps = {} } = {}) {
     const run = deps.execFileSync ?? execFileSync;
     const rcExe = deps.rcExe ?? findResourceCompiler();
     const rustc = deps.rustc ?? 'rustc';
-    runTool(run, rcExe, ['/nologo', '/fo', resPath, rcPath]);
+    const includeDirs = resolveWindowsSdkIncludeDirs(rcExe, deps.env ?? process.env, {
+      existsSync: deps.existsSync ?? fs.existsSync,
+      readdirSync: deps.readdirSync ?? fs.readdirSync,
+    });
+    const rcArgs = [
+      '/nologo',
+      ...includeDirs.flatMap((dir) => ['/i', dir]),
+      '/fo',
+      resPath,
+      rcPath,
+    ];
+    runTool(run, rcExe, rcArgs);
     fs.mkdirSync(path.dirname(outExe), { recursive: true });
     runTool(run, rustc, [
       '--edition',

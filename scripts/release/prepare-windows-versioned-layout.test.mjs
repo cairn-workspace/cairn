@@ -8,10 +8,12 @@ import {
   assertSafeVersion,
   buildVersionRc,
   compareSdkVersions,
+  compileOuterLauncher,
   computeContentHashHex,
   findResourceCompiler,
   formatGenerationId,
   parseStageArgs,
+  resolveWindowsSdkIncludeDirs,
   stageVersionedLayout,
 } from './prepare-windows-versioned-layout.mjs';
 
@@ -119,4 +121,94 @@ test('SDK rc.exe search uses numeric version sort and stage safety checks hold',
     version: '0.1.2',
   });
   assert.throws(() => parseStageArgs(['--app-dir', '/a']));
+});
+
+test('resolveWindowsSdkIncludeDirs derives um, shared, and ucrt from versioned rc.exe and merges INCLUDE', (t) => {
+  const tmp = makeTempDir(t);
+  const kitRoot = path.join(tmp, 'Windows Kits', '10');
+  const rcExe = path.join(kitRoot, 'bin', '10.0.26100.0', 'x64', 'rc.exe');
+  fs.mkdirSync(path.dirname(rcExe), { recursive: true });
+  fs.writeFileSync(rcExe, '');
+  const umDir = path.join(kitRoot, 'Include', '10.0.26100.0', 'um');
+  const sharedDir = path.join(kitRoot, 'Include', '10.0.26100.0', 'shared');
+  const extraDir = path.join(tmp, 'extra-inc');
+  fs.mkdirSync(umDir, { recursive: true });
+  fs.mkdirSync(sharedDir, { recursive: true });
+  fs.mkdirSync(extraDir, { recursive: true });
+
+  const dirs = resolveWindowsSdkIncludeDirs(
+    rcExe,
+    { INCLUDE: [extraDir, umDir, path.join(tmp, 'missing-dir'), ''].join(';') },
+    { existsSync: fs.existsSync, readdirSync: fs.readdirSync },
+  );
+  assert.deepEqual(dirs, [umDir, sharedDir, extraDir]);
+});
+
+test('resolveWindowsSdkIncludeDirs falls back to highest Include version when rc.exe is unversioned', (t) => {
+  const tmp = makeTempDir(t);
+  const kitRoot = path.join(tmp, 'Windows Kits', '10');
+  const rcExe = path.join(kitRoot, 'bin', 'rc.exe');
+  fs.mkdirSync(path.dirname(rcExe), { recursive: true });
+  fs.writeFileSync(rcExe, '');
+  const oldUm = path.join(kitRoot, 'Include', '10.0.19041.0', 'um');
+  const newUm = path.join(kitRoot, 'Include', '10.0.26100.0', 'um');
+  const newShared = path.join(kitRoot, 'Include', '10.0.26100.0', 'shared');
+  fs.mkdirSync(oldUm, { recursive: true });
+  fs.mkdirSync(newUm, { recursive: true });
+  fs.mkdirSync(newShared, { recursive: true });
+
+  const dirs = resolveWindowsSdkIncludeDirs(
+    rcExe,
+    {},
+    { existsSync: fs.existsSync, readdirSync: fs.readdirSync },
+  );
+  assert.deepEqual(dirs, [newUm, newShared]);
+});
+
+test('compileOuterLauncher forwards derived SDK include dirs to rc.exe before /fo', (t) => {
+  const tmp = makeTempDir(t);
+  const kitRoot = path.join(tmp, 'Windows Kits', '10');
+  const rcExe = path.join(kitRoot, 'bin', '10.0.26100.0', 'x64', 'rc.exe');
+  const umDir = path.join(kitRoot, 'Include', '10.0.26100.0', 'um');
+  const sharedDir = path.join(kitRoot, 'Include', '10.0.26100.0', 'shared');
+  const ucrtDir = path.join(kitRoot, 'Include', '10.0.26100.0', 'ucrt');
+  for (const d of [path.dirname(rcExe), umDir, sharedDir, ucrtDir]) {
+    fs.mkdirSync(d, { recursive: true });
+  }
+  fs.writeFileSync(rcExe, '');
+
+  const calls = [];
+  const outExe = path.join(tmp, 'out', 'Cairn.exe');
+  const res = compileOuterLauncher({
+    version: '0.1.9803',
+    outExe,
+    deps: {
+      rcExe,
+      rustc: 'fake-rustc',
+      env: {},
+      execFileSync(cmd, args) {
+        calls.push({ cmd, args });
+        if (cmd === 'fake-rustc') {
+          fs.writeFileSync(outExe, 'MZfake-launcher-binary');
+        }
+        return '';
+      },
+    },
+  });
+
+  assert.equal(res.outExe, outExe);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].cmd, rcExe);
+  assert.deepEqual(calls[0].args.slice(0, 7), [
+    '/nologo',
+    '/i',
+    umDir,
+    '/i',
+    sharedDir,
+    '/i',
+    ucrtDir,
+  ]);
+  assert.equal(calls[0].args[7], '/fo');
+  assert.ok(calls[0].args[8].endsWith('version.res'));
+  assert.ok(calls[0].args[9].endsWith('version.rc'));
 });
