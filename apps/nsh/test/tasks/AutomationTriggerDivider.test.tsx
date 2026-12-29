@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
@@ -87,6 +87,7 @@ test("renders horizontal automation trigger divider instead of user bubble and o
   await app.screenshot(`${SHOT_DIR}/01-automation-trigger-line.png`).catch(() => undefined);
 
   await app.press("automation-trigger-open-sched-daily");
-  await app.waitFor("automation-where", { timeout: 4000 });
+  await app.waitFor("automation-sheet", { timeout: 4000 });
+  await app.waitFor("automation-prompt", { timeout: 4000 });
   await app.screenshot(`${SHOT_DIR}/02-automation-trigger-opens-sheet.png`).catch(() => undefined);
 });
