@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { extname } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import type { McpServer } from '@botiverse/oar';
 import {
   type AcpAgentSource,
@@ -77,6 +77,7 @@ const RESERVED_MCP_NAMES = new Set([
 export interface AcpToolPermissionPolicy {
   readonly kind: 'mcp-server-allowlist';
   readonly allowedServerNames: readonly string[];
+  readonly protectedWritePaths?: readonly string[];
 }
 
 const ACP_TOOL_PERMISSION_POLICY_KEY = '__cairnAcpToolPermissionPolicy';
@@ -99,7 +100,61 @@ export function readAcpToolPermissionPolicy(value: unknown): AcpToolPermissionPo
   const names = rec.allowedServerNames
     .filter((name): name is string => typeof name === 'string' && name.trim() !== '')
     .map((name) => name.trim());
-  return { kind: 'mcp-server-allowlist', allowedServerNames: names };
+  const rawProtected = Array.isArray(rec.protectedWritePaths) ? rec.protectedWritePaths : [];
+  const protectedWritePaths = rawProtected
+    .filter((p): p is string => typeof p === 'string' && p.trim() !== '')
+    .map((p) => p.trim());
+  return {
+    kind: 'mcp-server-allowlist',
+    allowedServerNames: names,
+    ...(protectedWritePaths.length > 0 ? { protectedWritePaths } : {}),
+  };
+}
+
+/**
+ * Builds a macOS Seatbelt profile that denies file writes to the session cwd and
+ * any configured protectedWritePaths while leaving Doubao's own state dirs,
+ * network, keychain and Unix-socket MCP traffic untouched. Seatbelt `deny` rules
+ * override any inner sandbox rules and inherit across fork/exec so Bash or python
+ * subprocesses spawned by an auto-approved shell tool also get EPERM.
+ */
+export function buildAcpWriteDenySandboxProfile(
+  cwd: string,
+  policy: AcpToolPermissionPolicy,
+  opts: {
+    readonly platform?: string;
+    readonly sandboxExecPath?: string;
+    readonly exists?: (path: string) => boolean;
+    readonly realpath?: (path: string) => string;
+  } = {},
+): string | null {
+  const platform = opts.platform ?? process.platform;
+  const sandboxExecPath = opts.sandboxExecPath ?? '/usr/bin/sandbox-exec';
+  const exists = opts.exists ?? existsSync;
+  if (platform !== 'darwin' || !exists(sandboxExecPath)) return null;
+  const real = opts.realpath ?? realpathSync;
+  const safeRealpath = (target: string): string => {
+    try {
+      return real(target);
+    } catch {
+      try {
+        return join(real(dirname(target)), basename(target));
+      } catch {
+        return resolve(target);
+      }
+    }
+  };
+  const escapeSeatbelt = (value: string): string =>
+    value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const targets = [
+    ...new Set([cwd, ...(policy.protectedWritePaths ?? [])].map(safeRealpath)),
+  ].filter((p) => p.length > 1);
+  if (targets.length === 0) return null;
+  return [
+    '(version 1)',
+    '(allow default)',
+    ...targets.map((p) => `(deny file-write* (subpath "${escapeSeatbelt(p)}"))`),
+  ].join('\n');
 }
 
 /**

@@ -50,6 +50,7 @@ import {
   type AcpPromptImageInput,
   type AcpToolPermissionPolicy,
   acpClientRequestHandler,
+  buildAcpWriteDenySandboxProfile,
   isSessionMissingRpcError,
   mergeAgentEnv,
   messageOf,
@@ -155,10 +156,18 @@ function connectAcpAgent(args: {
 }): AcpProcess {
   const runtimeSessionId = () => args.shared.sessionId;
   const mergedEnv = mergeAgentEnv(args.agent.env, args.env);
+  const writeSandboxProfile =
+    args.toolPermissionPolicy !== undefined
+      ? buildAcpWriteDenySandboxProfile(args.cwd, args.toolPermissionPolicy)
+      : null;
   return new AcpProcess(
     {
-      command: args.agent.command,
-      ...(args.agent.args !== undefined ? { args: args.agent.args } : {}),
+      command: writeSandboxProfile !== null ? '/usr/bin/sandbox-exec' : args.agent.command,
+      ...(writeSandboxProfile !== null
+        ? { args: ['-p', writeSandboxProfile, args.agent.command, ...(args.agent.args ?? [])] }
+        : args.agent.args !== undefined
+          ? { args: args.agent.args }
+          : {}),
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
       cwd: args.cwd,
     },

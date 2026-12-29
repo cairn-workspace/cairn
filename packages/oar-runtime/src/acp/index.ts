@@ -114,6 +114,7 @@ export {
 } from './translate.js';
 export {
   type AcpToolPermissionPolicy,
+  buildAcpWriteDenySandboxProfile,
   isAllowedAcpMcpToolTitle,
   readAcpToolPermissionPolicy,
   withAcpToolPermissionPolicy,

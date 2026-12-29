@@ -6,6 +6,7 @@ import { AcpOpenError, AcpSessionRuntime } from '../src/acp/adapter.js';
 import { sendAcpSessionOpenWithDoubaoFallback } from '../src/acp/doubao-mcp-diagnostics.js';
 import {
   type AcpToolPermissionPolicy,
+  buildAcpWriteDenySandboxProfile,
   isAllowedAcpMcpToolTitle,
   readAcpToolPermissionPolicy,
   withAcpToolPermissionPolicy,
@@ -244,5 +245,45 @@ describe('AcpSessionRuntime strict Coordinator policy over real stdio JSON-RPC',
     } finally {
       await session.dispose();
     }
+  });
+});
+
+describe('buildAcpWriteDenySandboxProfile (macOS Seatbelt write wall)', () => {
+  it('emits realpath-resolved deny subpaths for cwd and protectedWritePaths on darwin when sandbox-exec exists', () => {
+    const profile = buildAcpWriteDenySandboxProfile(
+      '/tmp/coord-work',
+      {
+        kind: 'mcp-server-allowlist',
+        allowedServerNames: ['cairn-coordinator'],
+        protectedWritePaths: ['/tmp/coord-work', '/private/var/code "a"'],
+      },
+      {
+        platform: 'darwin',
+        exists: (p) => p === '/usr/bin/sandbox-exec',
+        realpath: (p) => p.replace(/^\/tmp\//, '/private/tmp/'),
+      },
+    );
+    expect(profile).not.toBeNull();
+    expect(profile).toContain('(allow default)');
+    expect(profile).toContain('(deny file-write* (subpath "/private/tmp/coord-work"))');
+    expect(profile).toContain(String.raw`(deny file-write* (subpath "/private/var/code \"a\""))`);
+    const matches = profile?.match(/\/private\/tmp\/coord-work/g) ?? [];
+    expect(matches).toHaveLength(1);
+  });
+
+  it('returns null on non-darwin platforms or when sandbox-exec is missing (graceful fallback)', () => {
+    const policy: AcpToolPermissionPolicy = {
+      kind: 'mcp-server-allowlist',
+      allowedServerNames: ['cairn-coordinator'],
+    };
+    expect(
+      buildAcpWriteDenySandboxProfile('/tmp/x', policy, { platform: 'linux', exists: () => true }),
+    ).toBeNull();
+    expect(
+      buildAcpWriteDenySandboxProfile('/tmp/x', policy, {
+        platform: 'darwin',
+        exists: () => false,
+      }),
+    ).toBeNull();
   });
 });
