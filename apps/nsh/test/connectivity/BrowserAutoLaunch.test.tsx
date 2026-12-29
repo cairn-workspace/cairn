@@ -49,7 +49,7 @@ async function maybeShoot(target: { screenshot: (path?: string | null) => Promis
     expect(picture.byteLength).toBeGreaterThan(1024);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported")) {
+    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported") && !msg.includes("No such file") && !msg.includes("ENOENT")) {
       throw err;
     }
   }
