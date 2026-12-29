@@ -58,7 +58,7 @@
     "./posix-fs": "./src/node/posix-fs.ts",
     "./git": "./src/node/git.ts",
     "./client-host": "./src/node/client-host/index.ts",
-    "./client-host/host-switch-schema": "./src/client-host/host-switch-schema.ts",
+    "./client-host/host-switch-schema": "./src/protocol/host-switch-schema.ts",
     "./client-host/host-switch": "./src/node/client-host/host-switch.ts",
     "./brand-mark": "./src/ui-tokens/brand-mark.ts",
     "./styles/tokens.css": "./src/ui-tokens/tokens.css",
@@ -74,7 +74,7 @@
     "./task-cli": "./src/node/task-cli/index.ts",
     "./e2ee-relay": "./src/e2ee-relay/index.ts",
     "./e2ee-relay/noise": "./src/node/e2ee-relay/noise-nk.ts",
-    "./client-host/runner-capabilities": "./src/client-host/runner-capabilities.ts",
+    "./client-host/runner-capabilities": "./src/protocol/runner-capabilities.ts",
     "./client-api": "./src/client-api/index.ts"
   },
   "scripts": {

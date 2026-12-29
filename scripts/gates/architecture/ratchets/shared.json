@@ -23,7 +23,6 @@
     "automations.ts",
     "background-task.ts",
     "blocker-handoff-record.ts",
-    "brand-mark.ts",
     "brand.ts",
     "brief-file.ts",
     "brief-markers.ts",
@@ -133,15 +132,5 @@
     "web-search.ts",
     "workspace-markers.ts"
   ],
-  "legacyDirs": [
-    "client-api",
-    "client-host",
-    "data",
-    "e2ee-relay",
-    "icons",
-    "records",
-    "search",
-    "styles",
-    "vendor-open-design"
-  ]
+  "legacyDirs": ["client-api", "data", "e2ee-relay", "records"]
 }
