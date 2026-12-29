@@ -155,14 +155,22 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
   });
 }
 
+export interface SubmitMessageOptions {
+  deferQuestions?: boolean;
+  includeComposerAttachments?: boolean;
+}
+
 export async function submitMessageToTarget(
   targetView: ActiveView,
   raw: string,
   arrival?: MessageArrival,
   replyUiContext?: string | null,
-  opts?: { deferQuestions?: boolean },
+  opts?: SubmitMessageOptions,
 ): Promise<boolean> {
-  const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
+  const includeComposerAttachments = opts?.includeComposerAttachments ?? true;
+  const notes = includeComposerAttachments
+    ? pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []))
+    : [];
   const sent = await deliverMessage(raw, arrival, notes, replyUiContext, targetView, opts);
   if (sent && notes.length > 0) notesLeft(notes);
   return sent;
@@ -172,7 +180,7 @@ export async function submitMessage(
   raw: string,
   arrival?: MessageArrival,
   replyUiContext?: string | null,
-  opts?: { deferQuestions?: boolean },
+  opts?: SubmitMessageOptions,
 ): Promise<boolean> {
   return submitMessageToTarget(activeView(), raw, arrival, replyUiContext, opts);
 }
@@ -183,27 +191,29 @@ async function deliverMessage(
   noteIds: readonly string[] = [],
   replyUiContext?: string | null,
   targetView: ActiveView = activeView(),
-  opts?: { deferQuestions?: boolean },
+  opts?: SubmitMessageOptions,
 ): Promise<boolean> {
   const cleanReplyUiContext = replyUiContext?.trim() || undefined;
   const deferQuestions = opts?.deferQuestions === true;
-  const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
+  const includeComposerAttachments = opts?.includeComposerAttachments ?? true;
+  const composerAtts = includeComposerAttachments ? pendingAttachments() : [];
+  const readyAtts = composerAtts.filter((a) => !a.uploading && !a.error && a.token);
   const attTokens = readyAtts.map((a) => a.token!).join("\n");
   const trimmed = raw.trim();
   const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
   if (!content) return false;
-  if (pendingAttachments().some((a) => a.error)) {
+  if (composerAtts.some((a) => a.error)) {
     showToast(t("storeSessions.uploadFailedBeforeSend"));
     return false;
   }
-  if (pendingAttachments().some((a) => a.uploading)) {
+  if (composerAtts.some((a) => a.uploading)) {
     showToast(t("storeSessions.waitUpload"));
     return false;
   }
   const host = hostConfig();
   if (!host) return false;
 
-  const takenAttachments = pendingAttachments();
+  const takenAttachments = composerAtts;
   const restoreAttachments = () => {
     if (takenAttachments.length > 0 && pendingAttachments().length === 0) {
       pendingAttachments.set(takenAttachments);

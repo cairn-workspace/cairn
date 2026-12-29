@@ -545,7 +545,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const text = suggestedReplies()[index];
     if (!text || sendingReply()) return;
     sendingReply.set(true);
-    await submitMessage(text);
+    await submitMessage(text, undefined, undefined, { includeComposerAttachments: false });
     sendingReply.set(false);
   };
   const onTranscriptScroll = (e: ScrollEvent) => {
