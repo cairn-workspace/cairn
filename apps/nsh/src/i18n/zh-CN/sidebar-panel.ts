@@ -150,8 +150,12 @@ export const zhCNSidebarPanel = {
   "taskThread.loadingMessages": "正在加载对话记录",
   "taskThread.messagesError": "消息加载失败",
   "taskThread.actionsLabel": "任务操作",
-  "taskThread.placeholder": "继续交代这个任务…",
+  "taskThread.placeholder": "直接与任务讨论细节（/btw 可临时解释）…",
   "taskThread.stopLabel": "停止任务",
+  "rightPanel.emptyMarkdownTitle": "文档为空",
+  "rightPanel.emptyMarkdownDetail": "这个 Markdown 文件目前没有内容。",
+  "rightPanel.copyMarkdown": "复制 Markdown",
+  "rightPanel.copiedMarkdown": "已复制 Markdown",
 
   "tray.disconnected": "未连接",
   "tray.connecting": "连接中…",
