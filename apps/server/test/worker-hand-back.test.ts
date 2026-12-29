@@ -79,6 +79,12 @@ describe('worker hand-back', () => {
       expect(prompt).toContain('attach_file');
       expect(prompt).toContain('ask_user');
       expect(prompt).toContain('NEEDS_OWNER:');
+      expect(prompt).not.toContain('and say what you could not check');
+      expect(prompt).toContain('real embedded screenshots or recordings');
+      expect(prompt).toContain('unresolvable external blocker');
+      expect(prompt).toContain(
+        'never skip a check the repository provides a command or test host for',
+      );
     } finally {
       s.dispose();
     }
