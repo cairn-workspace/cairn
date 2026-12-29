@@ -151,9 +151,6 @@ async function runReconnectingStream(options: {
           options.onConnected?.();
         },
       );
-      if (receivedEvent || (connectedAt !== null && Date.now() - connectedAt >= 5_000)) {
-        backoff = options.initialBackoffMs;
-      }
     } catch (error) {
       if (!reportedDown && !options.signal.aborted) {
         reportedDown = true;
@@ -162,6 +159,9 @@ async function runReconnectingStream(options: {
         );
       }
     } finally {
+      if (receivedEvent || (connectedAt !== null && Date.now() - connectedAt >= 5_000)) {
+        backoff = options.initialBackoffMs;
+      }
       options.onDisconnected?.();
     }
     if (options.signal.aborted) return;
