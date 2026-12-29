@@ -1,3 +1,4 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   classifyRetryFailure,
   fencedTitle,
@@ -273,7 +274,7 @@ export function settleOarWorkerTodoStopped(
     kind: 'coordinator' | 'worker';
   },
 ): TodoRecord | null {
-  if (sessionRow.kind !== 'worker') return null;
+  if (!isWorkspaceTaskRole(sessionRow.kind)) return null;
   const row = linkedTodo(deps.db, sessionRow.id);
   if (row === undefined || row.teamId !== sessionRow.teamId) return null;
   const sess = deps.db

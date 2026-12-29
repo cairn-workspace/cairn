@@ -165,3 +165,16 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
     expect(kernel.isOpenReady()).toBe(false);
   });
 });
+
+describe('RoleProfile capability predicates (#8184)', () => {
+  test('derives subagent support, workspace task ownership, and trace owner kind from RoleProfile', async () => {
+    const { AGENT_ROLES, isWorkspaceTaskRole, supportsSubagentsForRole, traceOwnerKindForRole } =
+      await import('../src/role-profile.js');
+    for (const role of AGENT_ROLES) {
+      const isWorker = role === 'worker';
+      expect(supportsSubagentsForRole(role)).toBe(isWorker);
+      expect(isWorkspaceTaskRole(role)).toBe(isWorker);
+      expect(traceOwnerKindForRole(role)).toBe(isWorker ? 'task' : 'coordinator');
+    }
+  });
+});
