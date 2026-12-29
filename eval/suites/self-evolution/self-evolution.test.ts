@@ -11,8 +11,8 @@ import {
   gradeSelfEvolutionCase,
   summarizeSelfEvolutionSuite,
 } from './grader.js';
-import { createSelfEvolutionRealCliSession } from './real-cli-driver.js';
 import { parseSelfEvolutionMode, selectSelfEvolutionCases } from './runner.js';
+import { createSelfEvolutionRealCliSession } from './sandbox-session.js';
 import {
   SELF_EVOLUTION_DIMENSIONS,
   type SelfEvolutionObservation,

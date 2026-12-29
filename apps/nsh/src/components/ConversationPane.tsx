@@ -1265,6 +1265,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     hideSend={activeQuestion() !== null}
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
+                    onQueueSend={() => void sendDraft("queue")}
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
                     leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}

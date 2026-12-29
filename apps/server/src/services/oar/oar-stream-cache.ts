@@ -1,5 +1,6 @@
 import { closeSync, fsyncSync, openSync, truncateSync } from 'node:fs';
 import { stat as statFile } from 'node:fs/promises';
+import { foldsStreamTokenUsageForRole } from '@cairn/oar-runtime';
 import {
   createStreamViewCheckpointAccumulator,
   foldStreamViewCheckpointRecord,
@@ -132,7 +133,8 @@ export class OarStreamCache {
         fingerprintFrame({ at: record.at, kind: record.kind, payload: record.payload }),
       );
       position.maxGlobalSeq = record.globalSeq;
-      if (row.kind === 'worker') consumeWorkerUsageRecord(position.workerUsage, record);
+      if (foldsStreamTokenUsageForRole(row.kind))
+        consumeWorkerUsageRecord(position.workerUsage, record);
       foldStreamViewCheckpointRecord(position.viewFold, record);
     }
     this.positions.set(row.id, position);

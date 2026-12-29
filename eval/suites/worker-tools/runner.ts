@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 import { loadWorkerToolSuite } from './cases.js';
 import { gradeWorkerToolCase, summarizeWorkerToolSuite } from './grader.js';
-import { createRealCliDriverSession, DEFAULT_REAL_CLI_MODEL } from './real-cli-driver.js';
 import {
   cleanupTempSandbox,
   createSandboxExecutor,
@@ -11,6 +10,7 @@ import {
   materializeWorkspace,
   snapshotWorkspace,
 } from './sandbox.js';
+import { createRealCliDriverSession, DEFAULT_REAL_CLI_MODEL } from './sandbox-session.js';
 import {
   WORKER_TOOL_MODES,
   type WorkerToolCallRecord,

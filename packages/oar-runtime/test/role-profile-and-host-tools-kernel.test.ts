@@ -2,9 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { createHostToolsKernel } from '../src/host-tools-kernel.js';
 import {
   AGENT_ROLES,
+  foldsStreamTokenUsageForRole,
   getRoleProfile,
+  isNonSubagentWorkspaceRole,
   ROLE_PROFILES,
   resolveRuntimeToolPolicy,
+  streamViewKindForRole,
 } from '../src/role-profile.js';
 
 describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
@@ -56,6 +59,18 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
     expect(agyReadOnly.disallowedTools).toEqual([]);
     expect(agyReadOnly.preDroppedReason).toBeDefined();
     expect(agyReadOnly.allowRefusedDisallowedTools).toBe(true);
+
+    expect(foldsStreamTokenUsageForRole('coordinator')).toBe(false);
+    expect(foldsStreamTokenUsageForRole('worker')).toBe(true);
+    expect(foldsStreamTokenUsageForRole('helper')).toBe(true);
+    expect(foldsStreamTokenUsageForRole('side_chat')).toBe(true);
+    expect(foldsStreamTokenUsageForRole('oneshot')).toBe(true);
+    expect(streamViewKindForRole('coordinator')).toBe('coordinator');
+    expect(streamViewKindForRole('worker')).toBe('worker');
+    expect(streamViewKindForRole('helper')).toBe('worker');
+    expect(isNonSubagentWorkspaceRole('helper')).toBe(true);
+    expect(isNonSubagentWorkspaceRole('worker')).toBe(false);
+    expect(isNonSubagentWorkspaceRole('coordinator')).toBe(false);
   });
 
   test('HostToolsKernel provides uniform tools, resources, allowlist filtering, and resetOpenReadiness across Unix and HTTP', async () => {
