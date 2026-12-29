@@ -3,6 +3,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  buildEvalEvidenceArtifact,
+  DEFAULT_MIN_EVIDENCE_REPEATS,
+  type EvalEvidenceArtifact,
+  type EvalEvidenceRunSample,
+  validateEvalEvidenceArtifact,
+} from '../harness/evidence-schema.js';
 import type { EvalChainTraceSummary } from '../harness/trace-invariants.js';
 import { loadMemoryCases } from '../suites/memory/datasets/index.js';
 import { DRAWING_CASES } from '../suites/reply-drawing/cases.js';
@@ -724,6 +731,66 @@ export function normalizeSuiteResults(
 function readMetaNum(meta: Record<string, unknown> | undefined, key: string): number | undefined {
   const value = meta?.[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+export function extractEvidenceSamples(report: EvalRunReport): EvalEvidenceRunSample[] {
+  const byRepeat = new Map<number, { passed: boolean; infraError: boolean }>();
+  for (const outcome of report.cases) {
+    if (Array.isArray(outcome.trials) && outcome.trials.length > 0) {
+      for (let i = 0; i < outcome.trials.length; i += 1) {
+        const trial = outcome.trials[i];
+        if (!trial) continue;
+        const idx = Number.isInteger(trial.repeatIndex) ? trial.repeatIndex : i;
+        const prev = byRepeat.get(idx) ?? { passed: true, infraError: false };
+        const isInfra = trial.incomplete === true;
+        byRepeat.set(idx, {
+          passed: prev.passed && trial.passed && !isInfra,
+          infraError: prev.infraError || isInfra,
+        });
+      }
+      continue;
+    }
+    const total = outcome.repeats?.total ?? 1;
+    const passedCount = outcome.repeats?.passed ?? (outcome.verdict === 'PASS' ? total : 0);
+    const infraCount =
+      outcome.repeats?.infraError ?? (outcome.verdict === 'INFRA_ERROR' ? total : 0);
+    for (let idx = 0; idx < total; idx += 1) {
+      const prev = byRepeat.get(idx) ?? { passed: true, infraError: false };
+      const isInfra = idx < infraCount;
+      const isPass = !isInfra && idx - infraCount < passedCount;
+      byRepeat.set(idx, {
+        passed: prev.passed && isPass,
+        infraError: prev.infraError || isInfra,
+      });
+    }
+  }
+  return [...byRepeat.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([repeatIndex, state]) => ({
+      repeatIndex,
+      passed: state.passed,
+      ...(state.infraError ? { infraError: true } : {}),
+    }));
+}
+
+export function buildEvidenceFromReports(
+  before: EvalRunReport,
+  after: EvalRunReport,
+  opts?: { generatedAt?: string },
+): EvalEvidenceArtifact {
+  return buildEvalEvidenceArtifact({
+    suite: after.suite || before.suite,
+    model: after.model ?? before.model ?? DEFAULT_MODEL,
+    before: {
+      gitSha: before.gitSha,
+      runs: extractEvidenceSamples(before),
+    },
+    after: {
+      gitSha: after.gitSha,
+      runs: extractEvidenceSamples(after),
+    },
+    ...(opts?.generatedAt !== undefined ? { generatedAt: opts.generatedAt } : {}),
+  });
 }
 
 export function compareReports(baseline: EvalRunReport, current: EvalRunReport) {
@@ -1511,7 +1578,8 @@ export function helpUsage(): string {
     '  pnpm cairn eval run --suite core --model <M> [--fallback-model <F>] [--split S] [--mode M] [--concurrency N] [--ids id1,id2] [--out <file>] [--html <out.html>]',
     '  pnpm cairn eval baseline capture --run <file> [--name <id>]',
     '  pnpm cairn eval baseline list',
-    '  pnpm cairn eval compare --baseline <base.json> --run <curr.json>',
+    '  pnpm cairn eval compare --baseline <base.json> --run <curr.json> [--evidence-out <file>]',
+    '  pnpm cairn eval evidence --before <base.json> --after <curr.json> [--expected-head <sha>] [--min-repeats N] [--out <file>]',
     '  pnpm cairn eval intake --run <curr.json> [--queue <bad-cases.json>]  提取 FAIL 坏案例',
     '  pnpm cairn eval report --runs <f1,f2> --html <out.html>',
   ].join('\n');
@@ -1711,6 +1779,10 @@ export function main(argv = process.argv.slice(2)): number {
     const base = JSON.parse(readFileSync(resolve(baseFile), 'utf8')) as EvalRunReport;
     const curr = JSON.parse(readFileSync(resolve(runFile), 'utf8')) as EvalRunReport;
     const cmp = compareReports(base, curr);
+    if (typeof flags['evidence-out'] === 'string' && flags['evidence-out'].trim().length > 0) {
+      const artifact = buildEvidenceFromReports(base, curr);
+      writeOut(artifact, flags['evidence-out']);
+    }
     writeOut(cmp, flags.out);
     return cmp.hasRegression ? 1 : 0;
   }
@@ -1800,8 +1872,43 @@ export function main(argv = process.argv.slice(2)): number {
     return 0;
   }
 
+  if (cmd === 'evidence') {
+    const beforeFile = String(flags.before || flags.baseline || '');
+    const afterFile = String(flags.after || flags.run || '');
+    if (
+      !beforeFile ||
+      !afterFile ||
+      !existsSync(resolve(beforeFile)) ||
+      !existsSync(resolve(afterFile))
+    ) {
+      console.error('--before <file> and --after <file> are required');
+      return 2;
+    }
+    const before = JSON.parse(readFileSync(resolve(beforeFile), 'utf8')) as EvalRunReport;
+    const after = JSON.parse(readFileSync(resolve(afterFile), 'utf8')) as EvalRunReport;
+    const artifact = buildEvidenceFromReports(before, after);
+    const expectedHeadSha =
+      typeof flags['expected-head'] === 'string' && flags['expected-head'].trim().length > 0
+        ? flags['expected-head'].trim()
+        : undefined;
+    const minRepeats =
+      typeof flags['min-repeats'] === 'string' && flags['min-repeats'].trim().length > 0
+        ? Number(flags['min-repeats'])
+        : DEFAULT_MIN_EVIDENCE_REPEATS;
+    const verdict = validateEvalEvidenceArtifact(artifact, {
+      ...(expectedHeadSha !== undefined ? { expectedHeadSha } : {}),
+      minRepeats,
+    });
+    writeOut(artifact, flags.out);
+    if (!verdict.ok) {
+      console.error(`Invalid eval evidence artifact: ${verdict.errors.join('; ')}`);
+      return 1;
+    }
+    return 0;
+  }
+
   console.error(
-    'Usage: cairn eval <audit|list|cases|run|baseline capture|baseline list|compare|intake|report|verify|--help> [flags]',
+    'Usage: cairn eval <audit|list|cases|run|baseline capture|baseline list|compare|evidence|intake|report|verify|--help> [flags]',
   );
   return 2;
 }
