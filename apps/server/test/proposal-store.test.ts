@@ -21,7 +21,7 @@ import {
   proposalCardId,
   proposeAction,
   settlePendingProposal,
-} from '../src/services/actions/proposal-store.js';
+} from '../src/runtime/actions/proposal-store.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { bootServer } from './helpers.js';
 

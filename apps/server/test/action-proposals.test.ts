@@ -23,9 +23,9 @@ import {
   proposalById,
   requiresPersonInAppAction,
   sweepExpiredActionProposals,
-} from '../src/services/actions/action-proposals.js';
-import { executeAction } from '../src/services/actions/action-registry.js';
-import { endingText, proposeAction } from '../src/services/actions/proposal-store.js';
+} from '../src/runtime/actions/action-proposals.js';
+import { executeAction } from '../src/runtime/actions/action-registry.js';
+import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
 import {
   askQuestionContentOf,
   cancelQuestion,

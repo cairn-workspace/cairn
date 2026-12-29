@@ -8,6 +8,8 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
+import { createImCardHandler } from '../src/integrations/im/cards.js';
+import type { ImInboundAction, ImLiveSession } from '../src/integrations/im/types.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createLocalApiApp } from '../src/routes/local-api.js';
@@ -18,8 +20,6 @@ import {
   pendingTaskCardIds,
 } from '../src/services/coordinator/coordinator-question-store.js';
 import { settleInteractionCard } from '../src/services/coordinator/interaction-card-settlement.js';
-import { createImCardHandler } from '../src/services/im/cards.js';
-import type { ImInboundAction, ImLiveSession } from '../src/services/im/types.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,

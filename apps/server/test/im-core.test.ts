@@ -14,26 +14,9 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { executeAction } from '../src/services/actions/action-registry.js';
-import {
-  effectDedupeKey,
-  effectRegistry,
-  recordEffect,
-  runEffectRow,
-} from '../src/services/actions/external-effects.js';
-import { endingText, proposeAction } from '../src/services/actions/proposal-store.js';
-import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import {
-  announceQuestion,
-  answerQuestion,
-  createOrGetQuestion,
-} from '../src/services/coordinator/coordinator-questions.js';
-import { createImService, type ImService } from '../src/services/im/core.js';
-import { ImSendError } from '../src/services/im/errors.js';
-import { setImRuntime } from '../src/services/im/runtime.js';
+import { createImService, type ImService } from '../src/integrations/im/core.js';
+import { ImSendError } from '../src/integrations/im/errors.js';
+import { setImRuntime } from '../src/integrations/im/runtime.js';
 import type {
   ImAdapter,
   ImCardMessageRef,
@@ -41,9 +24,26 @@ import type {
   ImEnv,
   ImInboundMessage,
   ImOutboundMessage,
-} from '../src/services/im/types.js';
+} from '../src/integrations/im/types.js';
+import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
+import { nowMs } from '../src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { executeAction } from '../src/runtime/actions/action-registry.js';
+import {
+  effectDedupeKey,
+  effectRegistry,
+  recordEffect,
+  runEffectRow,
+} from '../src/runtime/actions/external-effects.js';
+import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
+import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import {
+  announceQuestion,
+  answerQuestion,
+  createOrGetQuestion,
+} from '../src/services/coordinator/coordinator-questions.js';
 import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
-import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;

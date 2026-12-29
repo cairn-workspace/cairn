@@ -26,12 +26,12 @@ import {
   pushSubscription,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import {
   buildPushPayload,
   loadOrCreateVapidKeys,
   sendPushToUser,
-} from '../src/services/notifications/push.js';
+} from '../src/integrations/notifications/push.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { loadConfig } from '../src/system/config.js';
 import { bootServer, postProject, req } from './helpers.js';

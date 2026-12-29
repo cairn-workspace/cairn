@@ -14,10 +14,13 @@ import {
   pushSubscription,
   todo,
 } from '../src/db/schema.js';
+import { processNotificationAwayDue } from '../src/integrations/notifications/notification-router.js';
+import {
+  listUnreadEntityIds,
+  notifyTodo,
+} from '../src/integrations/notifications/notifications.js';
+import { pushToUserSafely } from '../src/integrations/notifications/push.js';
 import { upsertMessage } from '../src/services/machines/machine-deps.js';
-import { processNotificationAwayDue } from '../src/services/notifications/notification-router.js';
-import { listUnreadEntityIds, notifyTodo } from '../src/services/notifications/notifications.js';
-import { pushToUserSafely } from '../src/services/notifications/push.js';
 import { reconcileOwners } from '../src/services/system/owner.js';
 import { createTodo, setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';

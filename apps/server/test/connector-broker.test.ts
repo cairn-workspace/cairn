@@ -8,7 +8,7 @@ import {
   coordinatorInput,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { answerProposal, dispatchActionWakes } from '../src/services/actions/action-proposals.js';
+import { answerProposal, dispatchActionWakes } from '../src/runtime/actions/action-proposals.js';
 import * as broker from '../src/services/integrations/connector-broker.js';
 import {
   type ConnectorBrokerDeps,

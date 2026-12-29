@@ -25,13 +25,13 @@ import {
   coordinatorInput,
   imTurnOrigin,
 } from '../../db/schema.js';
+import { bindTaskWakeToChat } from '../../integrations/im/task-origin.js';
+import { notifyChiefMessage } from '../../integrations/notifications/notifications.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
-import { bindTaskWakeToChat } from '../im/task-origin.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from '../memory/memory-edit-turns.js';
-import { notifyChiefMessage } from '../notifications/notifications.js';
 import { isHandBackPrompt, turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import type { ConversationStreamHub } from '../system/events.js';

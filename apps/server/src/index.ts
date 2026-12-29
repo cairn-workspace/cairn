@@ -11,6 +11,13 @@ import { and, eq } from 'drizzle-orm';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
+import { createImService } from './integrations/im/core.js';
+import { liveImEnv } from './integrations/im/env.js';
+import { setImRuntime } from './integrations/im/runtime.js';
+import { createSlackAdapter } from './integrations/im/slack.js';
+import { createWechatAdapter } from './integrations/im/wechat.js';
+import { registerNotificationDelivery } from './integrations/notifications/notification-router.js';
+import { loadOrCreateVapidKeys } from './integrations/notifications/push.js';
 import { createClerkVerifier } from './lib/clerk-auth.js';
 import { createAccessVerifier } from './lib/cloudflare-access.js';
 import { installEnvProxy } from './lib/env-proxy.js';
@@ -27,7 +34,7 @@ import {
   drainEffects,
   effectRegistry,
   reconcileEffects,
-} from './services/actions/external-effects.js';
+} from './runtime/actions/external-effects.js';
 import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
 import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
@@ -44,11 +51,6 @@ import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
-import { createImService } from './services/im/core.js';
-import { liveImEnv } from './services/im/env.js';
-import { setImRuntime } from './services/im/runtime.js';
-import { createSlackAdapter } from './services/im/slack.js';
-import { createWechatAdapter } from './services/im/wechat.js';
 import { refreshingGithubFetch } from './services/integrations/github-connection.js';
 import { adoptGithubConnectorGrants } from './services/integrations/mcp-github-connector.js';
 import {
@@ -98,8 +100,6 @@ import {
   resolveHoldoutCasesPath,
   runHoldoutGatedPrune,
 } from './services/memory/reflexion-holdout-prune.js';
-import { registerNotificationDelivery } from './services/notifications/notification-router.js';
-import { loadOrCreateVapidKeys } from './services/notifications/push.js';
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';

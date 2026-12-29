@@ -7,8 +7,8 @@ import {
   loadApnsConfigFromEnv,
   parseApnsEndpoint,
   sendApnsNotification,
-} from '../src/services/notifications/apns.js';
-import { sendPushToUser } from '../src/services/notifications/push.js';
+} from '../src/integrations/notifications/apns.js';
+import { sendPushToUser } from '../src/integrations/notifications/push.js';
 import { bootServer, req } from './helpers.js';
 
 function makeTestApnsKey(): string {

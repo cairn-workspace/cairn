@@ -17,8 +17,8 @@ import {
   schedule,
   todo,
 } from '../../db/schema.js';
+import { notifyScheduleRun } from '../../integrations/notifications/notifications.js';
 import { nowMs } from '../../lib/ids.js';
-import { notifyScheduleRun } from '../notifications/notifications.js';
 import { settleAutomationRun } from './automation-pipeline.js';
 
 import {
