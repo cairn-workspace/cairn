@@ -14,8 +14,6 @@ import {
   hostConfig,
   loadArtifactsForActiveView,
   localCopyOf,
-  openReplyFile,
-  openTaskApp,
   outputs,
   selectView,
   tasksBySection,
@@ -53,12 +51,6 @@ function shareUrlForOutput(output: Output): string {
   return output.name;
 }
 
-function openOutputItem(output: Output) {
-  if (output.todoId) return openTaskApp(output.todoId);
-  if (output.item?.kind === "file" && !output.artifact) return void openReplyFile(output.item);
-  openOutput(output);
-}
-
 const sharingOutput = signal(false);
 const shareError = signal<string | null>(null);
 
@@ -88,7 +80,7 @@ async function shareOutputItem(output: Output) {
 
 function openMoreMenu(item: MakeArtifactItem) {
   phoneMenu.set([
-    { label: t("phoneMake.action.preview"), onSelect: () => openOutputItem(item.output) },
+    { label: t("phoneMake.action.preview"), onSelect: () => openOutput(item.output) },
     {
       label: t("phoneMake.action.copyLink"),
       onSelect: () => {
@@ -215,7 +207,7 @@ export function PhoneMake(props: { bottomInset?: number } = {}) {
         <View testID="phone-make-list" class="gap-3">
           <If when={featured()}>
             {(first) => (
-              <View testID={`phone-make-featured-${first().key}`} role="button" accessibilityLabel={first().title} onPress={() => openOutputItem(first().output)} class="flex-row items-center gap-3 rounded-[18px] p-3" style={{ backgroundColor: cardBg(), borderWidth: 0.5, borderColor: hairline(), borderCurve: "continuous" }}>
+              <View testID={`phone-make-featured-${first().key}`} role="button" accessibilityLabel={first().title} onPress={() => openOutput(first().output)} class="flex-row items-center gap-3 rounded-[18px] p-3" style={{ backgroundColor: cardBg(), borderWidth: 0.5, borderColor: hairline(), borderCurve: "continuous" }}>
                 <View class="h-[56px] w-[56px] shrink-0 items-center justify-center rounded-[12px]" style={{ backgroundColor: dark() ? "#2C2C2E" : "rgba(0,0,0,0.05)", borderCurve: "continuous" }}>
                   <Icon name={iconForItem(first())} size={24} color={dark() ? "#F57C54" : "#C24A24"} />
                 </View>
@@ -238,7 +230,7 @@ export function PhoneMake(props: { bottomInset?: number } = {}) {
                     <If when={index() > 0}>
                       <View class="ml-[64px]" style={{ height: 0.5, backgroundColor: hairline() }} />
                     </If>
-                    <View testID={`phone-make-row-${item().key}`} role="button" accessibilityLabel={item().title} onPress={() => openOutputItem(item().output)} class="min-h-[60px] flex-row items-center gap-3 px-3 py-2">
+                    <View testID={`phone-make-row-${item().key}`} role="button" accessibilityLabel={item().title} onPress={() => openOutput(item().output)} class="min-h-[60px] flex-row items-center gap-3 px-3 py-2">
                       <View class="h-[40px] w-[40px] shrink-0 items-center justify-center rounded-[10px]" style={{ backgroundColor: dark() ? "#2C2C2E" : "rgba(0,0,0,0.05)", borderCurve: "continuous" }}>
                         <Icon name={iconForItem(item())} size={18} color={primaryInk()} tone={primaryInk() ? undefined : "fg"} />
                       </View>

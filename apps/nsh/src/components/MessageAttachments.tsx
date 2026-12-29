@@ -9,9 +9,9 @@ import { fitImage } from "../lib/image-layout";
 import { notifyTranscriptMediaLoaded } from "../lib/transcript-follow";
 import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
 import { mentionsAsText } from "../lib/mentions";
-import { type Output } from "../lib/outputs";
+import { dispatchOpenOutput, type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
-import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
+import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openReplyFile, openTaskApp, pageHtml, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { CopyButton, MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
@@ -153,11 +153,7 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
 }
 
 export function openOutput(output: Output) {
-  if (output.artifact) {
-    void openArtifact(output.artifact);
-    return;
-  }
-  if (output.item) void openAttachment(output.item);
+  dispatchOpenOutput(output, { openTaskApp, openArtifact, openReplyFile, openAttachment });
 }
 
 export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
