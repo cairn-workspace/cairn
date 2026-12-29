@@ -11,7 +11,6 @@
     "DELETE /api/teams/:id/push/subscriptions",
     "GET /api/actions/journal",
     "GET /api/actions/proposals",
-    "GET /api/oar/runtimes/antigravity",
     "GET /api/teams/:id/github/connection",
     "GET /api/teams/:id/mcp-connectors/oauth/relay/:flowId",
     "GET /api/teams/:id/memories/autodream/snapshots",

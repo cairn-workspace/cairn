@@ -43,11 +43,13 @@ flowchart TD
 | `scripts/gates/site-config-gate.test.mjs` | Keeps `site-config.json` consistent across site outputs, READMEs, and workflows |
 | `scripts/geo/quality-gate.mjs` | Validates guide frontmatter, internal links, CLI subcommands, and JSON-LD |
 | `scripts/ops/quality/run-s175-gates.mjs` | Runs feature inventory, simulation, and mutation coverage checks |
+| `scripts/gates/nsh-visual-evidence-gate.mjs` | Enforces real native visual evidence on `apps/nsh` UI pull requests |
 
 ## Operations, Backups & Deployment
 
 - **Landing queue (`docs/ops/landing.md`, `scripts/ops/landing/land.mjs`)**: Direct pushes to `main` are forbidden; every commit lands through the merge queue with green CI.
 - **Checks on a running product (`docs/ops/production-checks.md`, `scripts/ops/verify/agent-passage.mjs`)**: Walk the main journeys on an isolated stack after a change lands, and one real model run every night.
+- **Native UI verification & worker artifact enforcement (`scripts/ops/verify/macmini-nsh-verify.mjs`, `apps/server/src/services/oar/worker-artifact-check.ts`, `apps/server/src/services/oar/verification-evidence.ts`)**: `apps/nsh` visual verification runs exclusively on the dedicated Mac mini test host inside a `/tmp` detached worktree guarded by `/tmp/cairn-qa-macmini-nsh.lock` without touching user data dirs, bundle IDs, or ports `8785`/`8790`. On worker completion, `worker-artifact-check.ts` inspects `gitReceipt.files` and HTML deliverable media content, flags `apps/nsh` UI diffs missing real screenshots/video or citing skipped native verification, and `wake-state.ts` preserves `status=warn` into the Coordinator closing instruction. Cairn Worker tasks deliver one self-contained HTML report via `attach_file` (`AnnotatedPage` under `PAGE_PREVIEW_CSP`); external fleets without `attach_file` publish to `:18931`.
 - **Host systemd units (`infra/systemd/AGENTS.md`, `scripts/ops/deploy/install-host-units.sh`)**: Single source of truth for `deploy-build` and `eval` user units.
 - **Backups (`docs/ops/database-backup.md`, `scripts/ops/deploy/backup-server-db.sh`)**: Consistent `sqlite3 .backup`, integrity check, attachment sync, bare repo bundles, and optional continuous Litestream replication (`infra/docker/litestream-config.mjs`).
 - **Docs site deploy (`.github/workflows/site-deploy.yml`)**: Builds `@cairn/site` (including `pele` Mermaid SVGs) and publishes to Cloudflare Pages.

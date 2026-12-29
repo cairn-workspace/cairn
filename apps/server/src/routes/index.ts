@@ -14,7 +14,6 @@ import { createFeedbackRoutes } from './feedback.js';
 import { createImRoutes } from './im.js';
 import { createMemoryRoutes } from './memories.js';
 import { createMessageFileRoutes } from './message-files.js';
-import { createOarRuntimeRoutes } from './oar-runtimes.js';
 import { createOarStreamRoutes } from './oar-streams.js';
 import { createProjectRoutes } from './projects.js';
 import { createPushRoutes } from './push.js';
@@ -48,7 +47,6 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createPushRoutes(ctx))
     .route('/', createImRoutes(ctx))
     .route('/', createOarStreamRoutes(ctx))
-    .route('/', createOarRuntimeRoutes(ctx))
     .route('/', createScheduleWebhookRoutes(ctx))
     .route('/', createTranscriptionRoutes(ctx))
     .route('/', createVoiceRoutes(ctx));

@@ -331,6 +331,7 @@ export interface SurfacedDeliverable {
   readonly fileName: string;
   readonly mimeType?: string | null;
   readonly storageKey: string;
+  readonly hasEmbeddedVisualMedia?: boolean | null;
 }
 
 export interface SurfacedSessionAttachments {
