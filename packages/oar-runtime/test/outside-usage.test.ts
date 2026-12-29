@@ -14,6 +14,7 @@ import { zstdCompressSync } from 'node:zlib';
 import type { OutsideUsageRow } from '@cairn/shared';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanOutsideUsage, usageProjectName } from '../src/usage/outside-usage.js';
+import { OutsideUsageCache } from '../src/usage/parse-cache.js';
 
 const AT = new Date(2026, 11, 19, 12).getTime();
 
@@ -846,4 +847,37 @@ test('OpenCode WAL-only commits are seen even when main DB size and mtime do not
   } finally {
     writer.close();
   }
+});
+
+test('outside usage cache adds usage_records(tool, file) index to an existing cache without wiping records', () => {
+  const cachePath = join(home, 'index-upgrade-cache.db');
+  const first = new OutsideUsageCache(cachePath);
+  first.putRecord({
+    tool: 'pi',
+    dedupeKey: 's1:a',
+    file: '/tmp/a.jsonl',
+    at: AT,
+    model: 'm',
+    folder: '/w',
+    provider: 'p',
+    input: 5,
+    output: 3,
+    cacheRead: 0,
+    cacheWrite: 0,
+  });
+  first.close();
+  // Simulate a pre-index cache file: drop the new index directly, then reopen via cache class.
+  const setup = new DatabaseSync(cachePath);
+  setup.exec('DROP INDEX IF EXISTS usage_records_tool_file');
+  setup.close();
+  const reopened = new OutsideUsageCache(cachePath);
+  expect(reopened.rowsSince(0).length).toBe(1);
+  reopened.close();
+  const verify = new DatabaseSync(cachePath, { readOnly: true });
+  const names = verify
+    .prepare("PRAGMA index_list('usage_records')")
+    .all()
+    .map((r) => String((r as { name?: unknown }).name));
+  verify.close();
+  expect(names).toContain('usage_records_tool_file');
 });

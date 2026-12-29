@@ -76,6 +76,7 @@ CREATE TABLE usage_records (
   PRIMARY KEY (tool, dedupe_key)
 );
 CREATE INDEX usage_records_tool_at ON usage_records (tool, at);
+CREATE INDEX usage_records_tool_file ON usage_records (tool, file);
 `;
 
 const recordTotal = (row: UsageCounts): number =>
@@ -111,6 +112,9 @@ export class OutsideUsageCache {
         `DROP TABLE IF EXISTS file_state; DROP TABLE IF EXISTS usage_records; ${SCHEMA} PRAGMA user_version = ${OUTSIDE_USAGE_CACHE_VERSION};`,
       );
     }
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS usage_records_tool_file ON usage_records (tool, file)',
+    );
     this.stateStmt = this.db.prepare(
       'SELECT tool, path, ino, size, mtime, offset, guard_hash AS guardHash, mode, last_total AS lastTotal FROM file_state WHERE tool = ? AND path = ?',
     );
