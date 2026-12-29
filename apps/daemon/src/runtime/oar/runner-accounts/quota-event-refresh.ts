@@ -1,5 +1,9 @@
 import { singleFlightRuntimeProbe } from '@cairn/oar-runtime';
-import { type AccountState, everyQuotaGroupHeld } from '@cairn/shared';
+import {
+  type AccountState,
+  everyQuotaGroupHeld,
+  type MachineAccountQuotaSync,
+} from '@cairn/shared';
 import { isAvailableInstallationSnapshot, withTimeout } from './probe.js';
 import type { ProgressiveVendorCache } from './progressive-cache.js';
 import {
@@ -21,14 +25,24 @@ import {
 } from './usage-record.js';
 
 const EVENT_QUOTA_COOLDOWN_MS = 10 * 60_000;
-const EVENT_QUOTA_FAILURE_COOLDOWN_MS = 30 * 60_000;
+const EVENT_QUOTA_FAILURE_BASE_COOLDOWN_MS = 60_000;
+const EVENT_QUOTA_FAILURE_MAX_COOLDOWN_MS = 5 * 60_000;
 const EVENT_QUOTA_EXHAUSTED_MIN_INTERVAL_MS = 60_000;
 const EVENT_QUOTA_POST_EXHAUSTION_DELAY_MS = 30_000;
-const EVENT_QUOTA_MAX_CONCURRENCY = 2;
+const EVENT_QUOTA_MAX_CONCURRENCY = 4;
 const EVENT_QUOTA_MAX_QUEUED = 16;
 const EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS = 30 * 60_000;
 const USAGE_RESET_SETTLE_MS = 30_000;
-const FAILURE_COOLDOWN_STRIKES = 2;
+
+function failureCooldownMs(consecutiveFailures: number): number {
+  const exponent = Math.max(0, Math.min(10, consecutiveFailures - 1));
+  return Math.min(
+    EVENT_QUOTA_FAILURE_MAX_COOLDOWN_MS,
+    EVENT_QUOTA_FAILURE_BASE_COOLDOWN_MS * 2 ** exponent,
+  );
+}
+
+type QuotaSyncErrorKind = NonNullable<MachineAccountQuotaSync['lastError']>;
 
 export type EventQuotaTrigger =
   'panel_open' | 'workbench_visible' | 'tray_open' | 'manual_refresh' | 'exhausted';
@@ -116,12 +130,11 @@ function decideEventQuotaGate(input: EventQuotaGateInput): EventQuotaGateDecisio
     return { action: 'skip', reason: 'cooldown' };
   }
 
-  if (
-    elapsedMs >=
-    (input.consecutiveFailures >= FAILURE_COOLDOWN_STRIKES
-      ? EVENT_QUOTA_FAILURE_COOLDOWN_MS
-      : EVENT_QUOTA_COOLDOWN_MS)
-  ) {
+  const cooldownMs =
+    input.consecutiveFailures > 0
+      ? failureCooldownMs(input.consecutiveFailures)
+      : EVENT_QUOTA_COOLDOWN_MS;
+  if (elapsedMs >= cooldownMs) {
     return { action: 'probe' };
   }
   if (hasSettledExhaustedWindowReset(input.windows, input.nowMs, input.lastAttemptAt)) {
@@ -151,12 +164,19 @@ interface EventQuotaRefresherDeps {
   ) => AccountState | undefined;
   readonly notifyObserved: () => void;
   readonly maxConcurrency?: number;
+  readonly resolveFreshPlan?: (
+    accountId: string,
+    usagePlan: string | undefined,
+  ) => Promise<string | undefined>;
+  readonly confirmPlan?: (vendor: RunnerAccountVendor, accountId: string, plan: string) => void;
 }
 
 interface AttemptRecord {
   lastAttemptAt?: number;
   consecutiveFailures: number;
   unsupportedUntilMs?: number;
+  lastError?: QuotaSyncErrorKind;
+  lastPartial?: boolean;
 }
 
 interface PendingWork {
@@ -249,6 +269,7 @@ export class EventQuotaRefresher {
       if (this.enqueue(vendor, accountId)) scheduled.push(accountId);
       else skipped[key] = 'queue-full';
     }
+    if (candidateIds.length > 0) this.deps.notifyObserved();
     return { scheduled, deferred, skipped };
   }
 
@@ -424,12 +445,46 @@ export class EventQuotaRefresher {
             this.deferExhaustedProbe(item.vendor, item.accountId);
           }
           this.flushIdleWaiters();
+          this.deps.notifyObserved();
         });
     }
   }
 
-  private markNonRateFailure(key: string): void {
-    this.recordOf(key).consecutiveFailures += 1;
+  getQuotaSync(vendor: RunnerAccountVendor, accountId: string): MachineAccountQuotaSync {
+    const key = `${vendor}:${accountId}`;
+    const nowMs = this.nowMs();
+    const rec = this.attempts.get(key);
+    const pending = this.pending.get(key);
+    const lastAttemptAt = rec?.lastAttemptAt;
+    let lastError: QuotaSyncErrorKind | undefined = rec?.lastError;
+    let nextRetryAt: number | undefined;
+    const blockedUntil = this.deps.rateLimitTracker.blockedUntil(key);
+    if (blockedUntil !== undefined && blockedUntil > nowMs) {
+      nextRetryAt = blockedUntil;
+      lastError ??= 'rate_limited';
+    } else if (rec?.unsupportedUntilMs !== undefined && rec.unsupportedUntilMs > nowMs) {
+      nextRetryAt = rec.unsupportedUntilMs;
+      lastError = 'unsupported';
+    } else if (lastAttemptAt !== undefined) {
+      const failures = rec?.consecutiveFailures ?? 0;
+      const cdMs = failures > 0 ? failureCooldownMs(failures) : EVENT_QUOTA_COOLDOWN_MS;
+      const until = lastAttemptAt + cdMs;
+      if (until > nowMs) nextRetryAt = until;
+    }
+    return {
+      refreshing: pending !== undefined,
+      ...(lastAttemptAt !== undefined ? { lastAttemptAt } : {}),
+      ...(nextRetryAt !== undefined ? { nextRetryAt } : {}),
+      ...(lastError !== undefined ? { lastError } : {}),
+      ...(rec?.lastPartial ? { partial: true } : {}),
+    };
+  }
+
+  private markNonRateFailure(key: string, errorKind: QuotaSyncErrorKind = 'failed'): void {
+    const rec = this.recordOf(key);
+    rec.consecutiveFailures += 1;
+    rec.lastError = errorKind;
+    rec.lastPartial = false;
   }
 
   private async probeOne(item: PendingWork): Promise<void> {
@@ -496,7 +551,7 @@ export class EventQuotaRefresher {
     ).catch((error: unknown): UsageOutcome => ({ ok: false, error }));
 
     if (outcome === TIMEOUT_SENTINEL) {
-      this.markNonRateFailure(key);
+      this.markNonRateFailure(key, 'timeout');
       return;
     }
     if (!outcome.ok) {
@@ -506,11 +561,12 @@ export class EventQuotaRefresher {
           this.nowMs(),
           extractRetryAfterMs(outcome.error, this.nowMs()),
         );
+        attemptRecord.lastError = 'rate_limited';
         this.deps.log?.(
           `antigravity /usage probe rate_limited for ${accountId} (strike ${backoff.strikes}); backoff ${Math.round(backoff.delayMs / 1000)}s`,
         );
       } else {
-        this.markNonRateFailure(key);
+        this.markNonRateFailure(key, 'failed');
       }
       return;
     }
@@ -524,6 +580,7 @@ export class EventQuotaRefresher {
     if (result.kind === 'unsupported') {
       attemptRecord.unsupportedUntilMs = this.nowMs() + EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS;
       attemptRecord.consecutiveFailures = 0;
+      attemptRecord.lastError = 'unsupported';
       this.deps.log?.(
         `antigravity /usage unsupported (${result.reason ?? 'unknown'}); backing off`,
       );
@@ -531,13 +588,14 @@ export class EventQuotaRefresher {
     }
 
     if (result.kind === 'reauth_required') {
-      this.markNonRateFailure(key);
+      this.markNonRateFailure(key, 'auth');
       return;
     }
 
     if (result.kind !== 'available') {
       if (isUsageRateLimitError(result)) {
         this.deps.rateLimitTracker.recordRateLimit(key, this.nowMs(), undefined);
+        attemptRecord.lastError = 'rate_limited';
       } else {
         this.markNonRateFailure(key);
       }
@@ -551,8 +609,18 @@ export class EventQuotaRefresher {
     if (liveState === 'signed-out' || liveState === 'expired' || liveState === 'suspended') return;
 
     attemptRecord.consecutiveFailures = 0;
+    attemptRecord.lastError = undefined;
     attemptRecord.unsupportedUntilMs = undefined;
     this.deps.rateLimitTracker.recordSuccess(key);
+
+    const freshPlanResolved = this.deps.resolveFreshPlan
+      ? await this.deps.resolveFreshPlan(
+          accountId,
+          typeof result.plan === 'string' ? result.plan : undefined,
+        )
+      : undefined;
+    if (this.disposed || attemptRecord.lastAttemptAt !== attemptStartMs) return;
+    if (this.deps.vendors()[vendor]?.accounts[accountId] === undefined) return;
 
     const probedWindows = normalizeUsageWindows(result.windows ?? []);
     const prevRecord = this.deps.lastProbedUsage.get(key);
@@ -560,11 +628,50 @@ export class EventQuotaRefresher {
       prevRecord?.lastObservedAt !== undefined &&
       prevRecord.lastObservedAt > attemptStartMs &&
       prevRecord.observedWindows !== undefined;
-    const effectiveWindows = hasNewerObservation
-      ? mergeObservedUsageWindows(probedWindows, prevRecord.observedWindows)
-      : probedWindows.length > 0
-        ? probedWindows
-        : (prevRecord?.usage.windows ?? []);
+    const planForWindows =
+      (typeof freshPlanResolved === 'string' && freshPlanResolved.trim() !== ''
+        ? freshPlanResolved.trim().slice(0, 64)
+        : undefined) ??
+      (typeof result.plan === 'string' && result.plan.trim() !== ''
+        ? result.plan.trim().slice(0, 64)
+        : latestMeta.lastPlan);
+    const tierChanged =
+      planForWindows !== undefined &&
+      latestMeta.lastPlan !== undefined &&
+      planForWindows !== latestMeta.lastPlan;
+
+    let effectiveWindows: typeof probedWindows;
+    let partial = false;
+    if (hasNewerObservation) {
+      effectiveWindows = mergeObservedUsageWindows(probedWindows, prevRecord.observedWindows);
+    } else if (probedWindows.length === 0) {
+      effectiveWindows = prevRecord?.usage.windows ?? [];
+      partial = probedWindows.length === 0 && (prevRecord?.usage.windows.length ?? 0) > 0;
+    } else if (
+      !tierChanged &&
+      prevRecord !== undefined &&
+      probedWindows.length < prevRecord.usage.windows.length
+    ) {
+      const nowMs = this.nowMs();
+      const presentIds = new Set(probedWindows.map((w) => w.id).filter(Boolean));
+      const presentPeriods = new Set(
+        probedWindows.map((w) => `${w.scope?.name ?? ''}:${w.durationMs ?? ''}`),
+      );
+      const keptMissing = prevRecord.usage.windows.filter((w) => {
+        if (w.id && presentIds.has(w.id)) return false;
+        if (presentPeriods.has(`${w.scope?.name ?? ''}:${w.durationMs ?? ''}`)) return false;
+        if (w.resetsAt !== undefined) {
+          const resetMs = Date.parse(w.resetsAt);
+          if (Number.isFinite(resetMs) && resetMs <= nowMs) return false;
+        }
+        return true;
+      });
+      effectiveWindows = [...probedWindows, ...keptMissing];
+      partial = keptMissing.length > 0;
+    } else {
+      effectiveWindows = probedWindows;
+    }
+    attemptRecord.lastPartial = partial;
 
     const prevState =
       this.deps.lastProbedStates.get(key) ??
@@ -602,10 +709,10 @@ export class EventQuotaRefresher {
     }
 
     const updatedAtMs = this.nowMs();
-    const plan =
-      typeof result.plan === 'string' && result.plan.trim() !== ''
-        ? result.plan.trim().slice(0, 64)
-        : latestMeta.lastPlan;
+    const plan = planForWindows;
+    if (plan !== undefined && plan !== latestMeta.lastPlan) {
+      this.deps.confirmPlan?.(vendor, accountId, plan);
+    }
     const identity = latestMeta.lastIdentity;
     const fingerprintStr = canonicalUsageFingerprint({
       windows: effectiveWindows,
@@ -657,8 +764,6 @@ export class EventQuotaRefresher {
         typeof runtime.login === 'function',
       );
     }
-
-    this.deps.notifyObserved();
 
     if (hasNewerObservation) {
       item.needsTailExhaust = true;

@@ -288,12 +288,35 @@ export type AccountQuotaSlot =
 export type AccountQuotaBodyModel =
   | { kind: "unsupported"; slotCount: number }
   | { kind: "syncing"; slotCount: number }
+  | {
+      kind: "notice";
+      noticeKind: "cooldown" | "failed" | "idle";
+      retryAfterSec?: number;
+      slotCount: number;
+    }
   | { kind: "auth"; slotCount: number }
   | {
       kind: "rows";
       slots: readonly AccountQuotaSlot[];
       allLines: readonly QuotaLine[];
     };
+
+/**
+ * Starter-tier Antigravity quota only exposes a single Gemini weekly window
+ * (no 5h or Claude/GPT buckets). Only infer weekly-only schema from a known
+ * Starter plan badge or an already-populated weekly-only window set so an
+ * unprobed Pro account keeps the standard 4-slot schema while it loads.
+ */
+function isAntigravityWeeklyOnlySchema(account: MachineAccountEntry): boolean {
+  const plan = account.plan?.toLowerCase() ?? "";
+  if (plan.includes("pro") || plan.includes("ultra")) return false;
+  if (plan.includes("starter")) return true;
+  const windows = account.usage?.windows ?? [];
+  if (windows.length === 0) return false;
+  return windows.every(
+    (w) => antigravityPoolOfWindow(w) === "gemini" && quotaWindowPeriod(w) === "weekly",
+  );
+}
 
 function isDualPoolQuotaAccount(account: MachineAccountEntry, vendor?: string): boolean {
   if (vendor === "antigravity") return true;
@@ -303,6 +326,9 @@ function isDualPoolQuotaAccount(account: MachineAccountEntry, vendor?: string): 
 function quotaSlotSpecs(account: MachineAccountEntry, vendor?: string): readonly QuotaSlotSpec[] {
   const fiveH = t("libAccounts.period.fiveHours");
   const weekly = t("libAccounts.period.weekly");
+  if (vendor === "antigravity" && isAntigravityWeeklyOnlySchema(account)) {
+    return [{ key: "gemini:week", pool: "gemini", period: "weekly", label: `Gemini · ${weekly}` }];
+  }
   if (isDualPoolQuotaAccount(account, vendor)) {
     return [
       { key: "gemini:5h", pool: "gemini", period: "fiveHour", label: `Gemini · ${fiveH}` },
@@ -336,17 +362,17 @@ function placeholderSlot(spec: QuotaSlotSpec): AccountQuotaSlot {
 /**
  * Pure, mutually exclusive view-model for the fixed-height quota slot shared by
  * Models settings and the sidebar drill-down. Invariants:
- * - Slot count and positions are a pure function of provider quota schema
- *   (`quotaSlotSpecs`): Antigravity ALWAYS has 4 semantic slots in canonical order
- *   (Gemini 5h, Gemini weekly, Claude/GPT 5h, Claude/GPT weekly); single-pool
- *   providers ALWAYS have 2 slots (short window, weekly window).
- * - A slot's mapping never depends on server array order or sibling expiry. Expired
- *   or missing windows render a placeholder row in their own slot with the exact
- *   same label and geometry, never dropping live Claude/GPT or weekly windows into
- *   tooltip-only and never moving sibling rows.
- * - `allLines` carries every live window for the hover detail tooltip only.
- * - `auth` / `syncing` / `unsupported` also report `slotCount` so callers render the
- *   exact same number of rows inside the schema-sized outer box (zero CLS).
+ * - Slot count and positions come from the provider's quota schema
+ *   (`quotaSlotSpecs`): full Antigravity has 4 semantic slots in canonical order
+ *   (Gemini 5h, Gemini weekly, Claude/GPT 5h, Claude/GPT weekly), weekly-only
+ *   Starter Antigravity has 1 slot, and single-pool providers have 2 slots.
+ * - A slot's mapping never depends on server array order or sibling expiry.
+ * - `auth` / `syncing` / `notice` / `unsupported` also report `slotCount` so
+ *   callers render inside the schema-sized outer box (zero CLS).
+ * - `syncing` (spinner) is only used while `quotaSync.refreshing` is true or for
+ *   callers without `quotaSync`; with runner `quotaSync`, idle/cooldown/failure
+ *   states render `notice` text instead of an endless spinner. Live windows
+ *   always render `rows` regardless of in-flight refresh.
  */
 export function accountQuotaBodyModel(
   account: MachineAccountEntry,
@@ -360,6 +386,22 @@ export function accountQuotaBodyModel(
   if (entries.length === 0) {
     if (account.state && QUOTA_AUTH_TROUBLE_STATES.has(account.state)) {
       return { kind: "auth", slotCount: specs.length };
+    }
+    const sync = account.quotaSync;
+    if (sync !== undefined && sync !== null && sync.refreshing !== true) {
+      const retryMs = (sync.nextRetryAt ?? 0) - now;
+      if (retryMs > 0) {
+        return {
+          kind: "notice",
+          noticeKind: "cooldown",
+          retryAfterSec: Math.max(1, Math.ceil(retryMs / 1000)),
+          slotCount: specs.length,
+        };
+      }
+      if (sync.lastError) {
+        return { kind: "notice", noticeKind: "failed", slotCount: specs.length };
+      }
+      return { kind: "notice", noticeKind: "idle", slotCount: specs.length };
     }
     return { kind: "syncing", slotCount: specs.length };
   }
@@ -429,9 +471,7 @@ export function showQuotaSyncingPlaceholder(
   now: number = Date.now(),
 ): boolean {
   if (!supportsQuota) return false;
-  if (quotaLines(account, now).length > 0) return false;
-  if (account.state && QUOTA_AUTH_TROUBLE_STATES.has(account.state)) return false;
-  return cachedQuotaWindowsAllExpired(account, now) || account.state === "signed-in";
+  return accountQuotaBodyModel(account, supportsQuota, now).kind === "syncing";
 }
 
 export function pruneAccountFromMap<T extends Record<string, MachineVendorAccounts | undefined>>(

@@ -252,7 +252,7 @@ export async function probeAntigravityLocalPlan(
     }
   }
 
-  const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 4_000, 200), 5_000);
+  const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 12_000, 200), 15_000);
   const child = spawn(command, ['acp'], {
     stdio: ['pipe', 'pipe', 'ignore'],
     env: probeSafeEnv('antigravity', probeEnv),

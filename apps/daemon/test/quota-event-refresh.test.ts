@@ -212,11 +212,11 @@ describe('EventQuotaRefresher narrow event gate', () => {
     h.refresher.dispose();
   });
 
-  test('never calls listModels or login, and default maxConcurrency is bounded at 2', async () => {
+  test('never calls listModels or login, and default maxConcurrency is bounded at 4', async () => {
     let active = 0;
     let peak = 0;
     const releases: Array<() => void> = [];
-    const ids = ['a1', 'a2', 'a3', 'a4', 'a5'];
+    const ids = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
     const h = createHarness({
       accountIds: ids,
       accountUsage: async () => {
@@ -233,20 +233,20 @@ describe('EventQuotaRefresher narrow event gate', () => {
     });
 
     h.refresher.ensureFresh({ trigger: 'panel_open' });
-    await vi.waitFor(() => expect(releases.length).toBe(2));
-    expect(peak).toBe(2);
+    await vi.waitFor(() => expect(releases.length).toBe(4));
+    expect(peak).toBe(4);
 
     const drainBatch = () => {
       for (const releaseOne of releases.splice(0)) {
         releaseOne();
       }
     };
-    for (let wave = 0; wave < 5; wave += 1) {
+    for (let wave = 0; wave < 6; wave += 1) {
       drainBatch();
       await h.advance(50);
     }
     await h.refresher.whenIdle();
-    expect(peak).toBe(2);
+    expect(peak).toBe(4);
     expect(h.listModels).not.toHaveBeenCalled();
     expect(h.login).not.toHaveBeenCalled();
     h.refresher.dispose();
@@ -289,8 +289,8 @@ describe('EventQuotaRefresher narrow event gate', () => {
     h.refresher.dispose();
   });
 
-  test('10m normal cooldown vs 30m consecutive-failure cooldown with attempt stamped before failure', async () => {
-    let mode: 'ok' | 'fail' = 'ok';
+  test('10m success cooldown vs short bounded failure backoff (60s -> 120s -> 240s -> 300s cap)', async () => {
+    let mode: 'ok' | 'fail' = 'fail';
     const usageFn = vi.fn(async () => {
       if (mode === 'fail') throw new Error('cli crashed');
       return {
@@ -301,44 +301,60 @@ describe('EventQuotaRefresher narrow event gate', () => {
     });
     const h = createHarness({ accountIds: ['a1'], accountUsage: usageFn });
 
-    // One failure -> still 10m cooldown (not 30m yet), then success at 11m.
-    mode = 'fail';
+    // Failure #1 at t=0 -> 60s failure backoff (not 10m/30m lockout).
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
     await h.refresher.whenIdle();
     expect(usageFn).toHaveBeenCalledTimes(1);
-
-    await h.advance(60_000);
-    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
-      'antigravity:a1': 'cooldown',
+    expect(h.refresher.getQuotaSync('antigravity', 'a1')).toMatchObject({
+      refreshing: false,
+      lastError: 'failed',
+      nextRetryAt: T0 + 60_000,
     });
-    await h.advance(10 * 60_000);
-    mode = 'ok';
+    await h.advance(59_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual([]);
+    await h.advance(1_001);
+
+    // Failure #2 -> 120s backoff.
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
     await h.refresher.whenIdle();
     expect(usageFn).toHaveBeenCalledTimes(2);
-
-    // Two consecutive non-rate failures -> 30m cooldown.
-    mode = 'fail';
-    await h.advance(10 * 60_000);
-    h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
+    await h.advance(121_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual(['a1']);
     await h.refresher.whenIdle();
-    await h.advance(10 * 60_000);
+    expect(usageFn).toHaveBeenCalledTimes(3);
+
+    // Failure #3 -> 240s backoff.
+    await h.advance(241_000);
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
     await h.refresher.whenIdle();
     expect(usageFn).toHaveBeenCalledTimes(4);
-
-    // Attempt #4 started at t=31m and set failCount=2; 28m later (t=59m) still inside 30m window.
-    await h.advance(28 * 60_000);
+    await h.advance(239_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual([]);
+    await h.advance(1_001);
     mode = 'ok';
-    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
-      'antigravity:a1': 'cooldown',
-    });
-    await h.advance(3 * 60_000); // t=62m -> 31m elapsed since t=31m
     expect(
       h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
     ).toEqual(['a1']);
     await h.refresher.whenIdle();
     expect(usageFn).toHaveBeenCalledTimes(5);
+    // Success resets failure backoff to the 10m success cooldown.
+    const afterSuccess = h.refresher.getQuotaSync('antigravity', 'a1');
+    expect(afterSuccess.lastError).toBeUndefined();
+    await h.advance(60_001);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual([]);
+    await h.advance(10 * 60_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual(['a1']);
+    await h.refresher.whenIdle();
     h.refresher.dispose();
   });
 
@@ -460,18 +476,26 @@ describe('EventQuotaRefresher narrow event gate', () => {
     expect(h.lastProbedStates.get('antigravity:a1')).toBe('signed-in');
     expect(cachedPercents(h, 'a1')['gemini-5h']).toBe(40);
 
-    // reauth_required bumped consecutiveFailures to 1 -> still 10m cooldown.
-    await h.advance(10 * 60_000 + 1_000);
-    kind = 'reauth_required';
+    // reauth_required bumped consecutiveFailures to 1 -> 60s short failure backoff.
+    await h.advance(59_000);
+    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
+      'antigravity:a1': 'cooldown',
+    });
+    await h.advance(2_000);
     expect(
       h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
     ).toEqual(['a1']);
     await h.refresher.whenIdle();
-    // Now 2 consecutive failures -> 30m cooldown (checked at 11m mark).
-    await h.advance(11 * 60_000);
+    // Now 2 consecutive failures -> 120s failure backoff.
+    await h.advance(119_000);
     expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
       'antigravity:a1': 'cooldown',
     });
+    await h.advance(2_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual(['a1']);
+    await h.refresher.whenIdle();
     h.refresher.dispose();
   });
 
@@ -500,7 +524,7 @@ describe('EventQuotaRefresher narrow event gate', () => {
     await h.advance(200);
     await h.refresher.whenIdle();
     expect(cachedPercents(h, 'a1')['w']).toBe(61);
-    await h.advance(60_000);
+    await h.advance(30_000);
     expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
       'antigravity:a1': 'cooldown',
     });
