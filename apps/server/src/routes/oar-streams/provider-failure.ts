@@ -1,3 +1,4 @@
+import { normalizeQuotaSignal } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   isRecord,
@@ -41,11 +42,28 @@ export function providerFailureEvidenceOf(
       : typeof payload.code === 'string'
         ? payload.code
         : 'provider';
+  const normalizedQuota = normalizeQuotaSignal({
+    vendor: typeof payload.vendor === 'string' ? payload.vendor : undefined,
+    model: typeof payload.model === 'string' ? payload.model : undefined,
+    text: reason,
+    code:
+      typeof payload.code === 'string' || typeof payload.code === 'number'
+        ? payload.code
+        : undefined,
+    status,
+    resetsAt:
+      typeof payload.resetsAt === 'string' || typeof payload.resetsAt === 'number'
+        ? payload.resetsAt
+        : undefined,
+    retryAfterMs: typeof payload.retryAfterMs === 'number' ? payload.retryAfterMs : undefined,
+    quotaGroup: typeof payload.quotaGroup === 'string' ? payload.quotaGroup : undefined,
+    now,
+  });
   const failure =
     rawFailure !== 'auth' &&
     rawFailure !== 'quota' &&
     rawFailure !== 'rate_limited' &&
-    isQuotaOrRateLimitError(payload)
+    (isQuotaOrRateLimitError(payload) || normalizedQuota !== null)
       ? 'quota'
       : rawFailure;
   const explicitResetsAt =
@@ -55,6 +73,7 @@ export function providerFailureEvidenceOf(
   const parsedResetsAt =
     explicitResetsAt ??
     quotaResetsAtOf(payload, now) ??
+    normalizedQuota?.resetsAtMs ??
     (typeof payload.retryAfterMs === 'number' &&
     Number.isFinite(payload.retryAfterMs) &&
     payload.retryAfterMs > 0
