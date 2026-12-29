@@ -1,7 +1,7 @@
 import type { StdioMcpProbeResult, StdioMcpServerSpec } from '@cairn/oar-runtime/stdio-mcp-proxy';
 import type { MachineSyncDesiredMcp } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { createStdioMcpChecker } from '../src/mcp-checks.js';
+import { createStdioMcpChecker } from '../src/sync/mcp-checks.js';
 
 const ECHO_TOOL = { name: 'echo', description: 'Echo text', inputSchema: { type: 'object' } };
 

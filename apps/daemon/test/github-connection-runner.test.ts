@@ -2,9 +2,9 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
-import { gitPrim, runGit, withGitCredentialFallback } from '../src/git.js';
-import { probeGithubPr } from '../src/github-probe.js';
-import { WorkspaceManager } from '../src/workspace.js';
+import { gitPrim, runGit, withGitCredentialFallback } from '../src/workspace/git/index.js';
+import { probeGithubPr } from '../src/workspace/github-probe.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
 

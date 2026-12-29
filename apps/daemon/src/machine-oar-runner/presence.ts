@@ -14,25 +14,25 @@ import { type LanDirectServer, startLanDirectServer } from '../desktop/lan-direc
 import type { DaemonLogger } from '../log.js';
 import type { MachineClient } from '../machine-client.js';
 import type { MachineToolService } from '../machine-tools/service.js';
-import { createStdioMcpChecker, type StdioMcpChecker } from '../mcp-checks.js';
-import { withRunnerProgram } from '../mcp-programs.js';
 import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
 import { isRunnerAccountVendor, type RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
 import { createRunnerInventoryProbe } from '../runtime/oar/runner-inventory-probe.js';
+import type { StatePaths } from '../state.js';
 import {
   computeLocalSkillsMcpFingerprint,
   convergeSkillsAndMcp,
   discoverLocalSkillsAndMcp,
-} from '../skills-mcp-sync.js';
-import type { StatePaths } from '../state.js';
+} from '../sync/index.js';
+import { createStdioMcpChecker, type StdioMcpChecker } from '../sync/mcp-checks.js';
+import { withRunnerProgram } from '../sync/mcp-programs.js';
 import { DAEMON_VERSION } from '../version.js';
+import type { WorkspaceDiskGuard } from '../workspace/disk.js';
 import { measureDiskCleanupGroups } from '../workspace/disk-cleanup.js';
+import type { WorkspaceManager } from '../workspace/index.js';
 import { WorktreeSizeCache } from '../workspace/worktree-catalog.js';
-import type { WorkspaceManager } from '../workspace.js';
-import type { WorkspaceDiskGuard } from '../workspace-disk.js';
 import {
   buildOarRunnerPresenceCapabilities,
   probeComputerName,

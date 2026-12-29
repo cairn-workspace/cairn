@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { commitEnv, runGitOk } from '../src/git.js';
-import { testMergeWorkspace } from '../src/workspace-test-merge.js';
+import { commitEnv, runGitOk } from '../src/workspace/git/index.js';
+import { testMergeWorkspace } from '../src/workspace/test-merge.js';
 
 const identity = { name: 'test-merge', email: 'test-merge@cairn.local' };
 const roots: string[] = [];

@@ -71,7 +71,7 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
   },
   {
     rel: 'git.ts',
-    load: () => import('../src/git.js'),
+    load: () => import('../src/workspace/git/index.js'),
     symbols: ['runGit', 'runGitOk', 'landGitSquash'],
   },
   {

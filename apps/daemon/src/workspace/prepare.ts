@@ -11,6 +11,8 @@ import {
   RemoteBranchDivergedError,
   type WorktreePrepareInput,
 } from '@cairn/shared';
+import type { DaemonLogger } from '../log.js';
+import { syncProjectDepsTemplate } from './deps-template.js';
 import {
   GIT_NET_RETRY_DELAYS_MS,
   type GitRunResult,
@@ -20,9 +22,7 @@ import {
   runGit,
   withGitCredentialFallback,
   withGitNetRetries,
-} from '../git.js';
-import type { DaemonLogger } from '../log.js';
-import { syncProjectDepsTemplate } from '../workspace-deps-template.js';
+} from './git/index.js';
 import {
   assertLocalRepoAccessible,
   hasGitRepoOrBare,

@@ -19,7 +19,7 @@ import {
   isTaskOwnedBranch,
   runGit,
   withGitNetRetries,
-} from '../git.js';
+} from '../git/index.js';
 
 export const META_TIMEOUT_MS = 30_000;
 

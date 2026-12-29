@@ -8,10 +8,10 @@ import {
   ProtocolErrorCode,
 } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { loadDaemonConfig } from './config.js';
-import { RunnerAccess } from './machine-credential.js';
-import { followTerminalProxy } from './proxy.js';
-import { loadMachineJson, statePaths } from './state.js';
+import { loadDaemonConfig } from '../config.js';
+import { RunnerAccess } from '../machine-credential.js';
+import { followTerminalProxy } from '../proxy.js';
+import { loadMachineJson, statePaths } from '../state.js';
 
 export interface StdioMcpProxyCliOptions {
   readonly slug: string;

@@ -24,7 +24,6 @@ import { prepareFileAttachment } from './attach-file.js';
 import type { DaemonConfig } from './config.js';
 import { RunnerAccess } from './machine-credential.js';
 import type { MachineToolService } from './machine-tools/service.js';
-import { withRunnerProgram } from './mcp-programs.js';
 import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { buildHelperHostTools, type HelperCrewManager } from './runtime/oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
@@ -37,6 +36,7 @@ import {
   runOarWorkerSession,
 } from './runtime/oar/worker-adapter.js';
 import { loadMachineJson, type StatePaths } from './state.js';
+import { withRunnerProgram } from './sync/mcp-programs.js';
 
 export interface OarWorkerRuntimeOptions {
   readonly home: string;

@@ -1,4 +1,4 @@
-import { resolveCuaDriverBinary } from './desktop/desktop-stream.js';
+import { resolveCuaDriverBinary } from '../desktop/desktop-stream.js';
 
 type ProgramResolver = (runnerHome: string | undefined) => string | null;
 

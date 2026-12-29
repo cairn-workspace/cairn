@@ -4,8 +4,8 @@ import {
   gitFailureMessage as sharedGitFailureMessage,
   runGit as sharedRunGit,
 } from '@cairn/shared/git';
-import { childEnv } from '../child-env.js';
-import { loopbackNoProxy } from '../proxy.js';
+import { childEnv } from '../../child-env.js';
+import { loopbackNoProxy } from '../../proxy.js';
 
 export interface GitRunResult {
   code: number | null;

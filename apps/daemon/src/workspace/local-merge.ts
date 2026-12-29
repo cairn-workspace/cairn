@@ -7,7 +7,7 @@ import {
   type LocalMergeResult,
   localMergeRef,
 } from '@cairn/shared';
-import { commitEnv, gitPrim, landGitSquash, runGit, runGitOk } from './git.js';
+import { commitEnv, gitPrim, landGitSquash, runGit, runGitOk } from './git/index.js';
 import { decideLocalMerge } from './merge-decision.js';
 
 async function worktreeClean(dir: string): Promise<boolean> {

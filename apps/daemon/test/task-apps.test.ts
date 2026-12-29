@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { MachineAppStartEvent, TaskAppReport } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { TaskApps, type TaskAppsOptions } from '../src/task-apps.js';
-import { WorkspacePortAllocator } from '../src/workspace-port-allocator.js';
+import { WorkspacePortAllocator } from '../src/workspace/port-allocator.js';
 
 const SERVER = `
 const http = require('node:http');

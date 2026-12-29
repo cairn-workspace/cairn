@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { type OarWorkerShipSpec, redactSecrets } from '@cairn/shared';
-import { gitPrim } from '../git.js';
+import { gitPrim } from '../git/index.js';
 
 export interface ActiveWorkspaceShipContext {
   readonly spec: OarWorkerShipSpec;

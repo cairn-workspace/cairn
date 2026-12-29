@@ -7,9 +7,9 @@ import {
   type ProjectLandingMode,
   shipObjectsRef,
 } from '@cairn/shared';
-import { gitFailureMessage, gitPrim, landGitSquash, runGit, runGitOk } from '../git.js';
+import { gitFailureMessage, gitPrim, landGitSquash, runGit, runGitOk } from '../git/index.js';
+import type { WorkspaceManager } from '../index.js';
 import { landLocalMerge } from '../local-merge.js';
-import type { WorkspaceManager } from '../workspace.js';
 
 import {
   type ActiveWorkspaceShipContext,

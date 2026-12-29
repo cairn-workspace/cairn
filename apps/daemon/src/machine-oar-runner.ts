@@ -17,16 +17,7 @@ import {
   workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
 import { MemoryHold } from './backend/memory-hold.js';
-import {
-  baseBranchGuardEnv,
-  baseGuardGitProblem,
-  grantShipTurn,
-  installBaseBranchGuardHooks,
-  protectBaseBranch,
-  revokeShipTurn,
-} from './base-branch-guard.js';
 import { loadOptionalRunnerCapabilities } from './capabilities/runner-loader.js';
-import { commitEnv, runGit } from './git.js';
 import { createAccountProber } from './machine-oar-runner/capabilities.js';
 import { createRunnerDrainReporter } from './machine-oar-runner/drain-reporter.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
@@ -52,19 +43,6 @@ import {
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
 import { createMobileBridge } from './mobile/mobile-bridge.js';
 import { mobileRuntime } from './mobile/mobile-runtime-adapters.js';
-import {
-  formatOarGithubPrepareError,
-  type OarSessionGitCredential,
-  openOarSessionGitCredential,
-} from './oar-git-credential.js';
-import {
-  type ActiveWorkspaceShipContext,
-  appendAtNextOarSeq,
-  isWorktreeClean,
-  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
-  listRemoteHeadRefs,
-  repoMissingGitReceipt,
-} from './oar-git-receipt.js';
 import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
@@ -80,9 +58,31 @@ import { startLocalSessionAutoIndex } from './sessions/local-session-auto-index.
 import { TaskApps } from './task-apps.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
+import {
+  baseBranchGuardEnv,
+  baseGuardGitProblem,
+  grantShipTurn,
+  installBaseBranchGuardHooks,
+  protectBaseBranch,
+  revokeShipTurn,
+} from './workspace/base-branch-guard.js';
+import { commitEnv, runGit } from './workspace/git/index.js';
+import {
+  formatOarGithubPrepareError,
+  type OarSessionGitCredential,
+  openOarSessionGitCredential,
+} from './workspace/git-credential.js';
+import {
+  type ActiveWorkspaceShipContext,
+  appendAtNextOarSeq,
+  isWorktreeClean,
+  LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
+  listRemoteHeadRefs,
+  repoMissingGitReceipt,
+} from './workspace/git-receipt/index.js';
+import { WorkspaceManager } from './workspace/index.js';
 import { isScratchDir } from './workspace/paths.js';
-import { WorkspaceManager } from './workspace.js';
-import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
+import { WorkspacePortAllocator, worktreePortEnv } from './workspace/port-allocator.js';
 
 export type {
   CachedAccountProber,

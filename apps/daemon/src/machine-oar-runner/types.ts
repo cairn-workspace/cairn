@@ -8,7 +8,6 @@ import type { DesktopController } from '../desktop/desktop-stream.js';
 import type { LanDirectServer } from '../desktop/lan-direct-server.js';
 import type { DaemonLogger } from '../log.js';
 import type { MachineToolService } from '../machine-tools/service.js';
-import type { StdioMcpChecker } from '../mcp-checks.js';
 import type { MobileBridge } from '../mobile/mobile-bridge.js';
 import type { FetchOarWorkerCredential } from '../oar-runtime-env.js';
 import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
@@ -19,12 +18,13 @@ import type {
   OarWorkerMachineStreamOptions,
 } from '../runtime/oar/worker-stream.js';
 import type { StatePaths } from '../state.js';
+import type { StdioMcpChecker } from '../sync/mcp-checks.js';
 import type { CaffeinateSpawn } from '../task-sleep-prevention.js';
 import type { TranscribeEngine } from '../transcribe/transcribe-service.js';
 import type { RunnerSelfUpdater } from '../updater/index.js';
 import type { OutsideUsageReportsOptions } from '../usage/outside-usage-reports.js';
-import type { WorkspaceDiskReading } from '../workspace-disk.js';
-import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
+import type { WorkspaceDiskReading } from '../workspace/disk.js';
+import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
 
 export const MERGE_STEP_NOTE =
   'Merging into the base branch happens only in the merge step the owner starts (合并/交付). In this turn, commit and push only your task branch; Cairn refuses any update to the base branch. When your work is done, say the change is ready to merge.';
