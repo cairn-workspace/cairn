@@ -7,6 +7,7 @@ import {
   machineAccountLoginEventBodySchema,
   machineAccountSyncEventBodySchema,
   machineAppOutputReplySchema,
+  machineBrowserEnsureReplySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -204,6 +205,21 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           const body = parseWith(machineModelCheckReplySchema, decoded, 'body');
           if (!acceptRunnerReply(ctx.machineHub, row.id, 'model-check', requestId, body)) {
             throw new HttpError(404, 'Model check request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/browser/ensure/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineBrowserEnsureReplySchema, decoded, 'body');
+          if (!acceptRunnerReply(ctx.machineHub, row.id, 'browser-ensure', requestId, body)) {
+            throw new HttpError(404, 'Browser ensure request not found');
           }
           return c.json({ ok: true as const });
         },

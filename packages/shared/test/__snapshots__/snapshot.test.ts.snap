@@ -5116,6 +5116,31 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "requestId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "scopeKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "browser.ensure",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "scopeKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "canceled": {
           "type": "boolean",
         },

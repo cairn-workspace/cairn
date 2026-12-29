@@ -1,6 +1,7 @@
 import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../lib/right-tab-keepalive";
 import { outputsGridColumns } from "../lib/window-layout";
 import { MenuButton } from "../ui/menu-button";
+import { BrowserTab } from "./BrowserTab";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
@@ -15,7 +16,6 @@ import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types"
 import { THUMBNAIL_LIMIT } from "../lib/message-attachments";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import {
-  browserToShow,
   isHeadlessDesktop,
   isSelfMachine,
   machineOsSummary,
@@ -61,7 +61,9 @@ import {
   computersFailed,
   computersLoading,
   hostConfig,
+  browserLaunchingMachineIds,
   launchComputerScreen,
+  openMachineBrowser,
   loadArtifactsForActiveView,
   loadComputers,
   moveRightTab,
@@ -348,33 +350,6 @@ function ComputerLiveTab(props: { tab: RightPanelTab; active?: boolean }) {
   return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} active={props.active} />;
 }
 
-function BrowserTab(props: { active?: boolean }) {
-  const viewedSession = () => {
-    const view = activeView();
-    return view.kind === "worker" ? activeTodos().find((t) => t.id === view.todoId)?.oarSessionId : null;
-  };
-  const browser = () => browserToShow(computers(), viewedSession());
-  const loadingFirst = () => computersLoading() && computers().length === 0;
-
-  return (
-    <View class="flex-1">
-      <If when={loadingFirst()}>
-        <View class="px-4 pt-4">
-          <SkeletonRows label={t("rightPanel.findingBrowsers")} count={2} />
-        </View>
-      </If>
-      <If when={!loadingFirst() && !browser()}>
-        <View testID="browser-tab-empty" class="flex-1">
-          <EmptyState title={t("rightPanel.emptyBrowsersTitle")} detail={t("rightPanel.emptyBrowsersDetail")} />
-        </View>
-      </If>
-      <Each of={browser() ? [browser()!.id] : []} key={(id) => id}>
-        {(id) => <ComputerLive computerId={id()} active={props.active} />}
-      </Each>
-    </View>
-  );
-}
-
 function ComputersTab() {
   const offlineExpanded = signal(false);
   const allMachines = () => orderMachines(bootstrapData()?.machines ?? []);
@@ -426,11 +401,11 @@ function ComputersTab() {
     const self = () => isSelfMachine(m, selfMachineId());
     const headless = () => isHeadlessDesktop(m);
     const mobile = () => deviceEntryIconName(m) === "smartphone";
+    const surfaces = () => machineSurfaces(m, computers(), { selfMachineId: selfMachineId() });
+    const browserSurface = () => (mobile() ? undefined : surfaces().find((s) => s.id === "browser"));
     const desktopSurface = () => {
       if (loadingFirst() || self() || headless() || mobile()) return undefined;
-      return machineSurfaces(m, computers(), { selfMachineId: selfMachineId() }).find(
-        (s) => s.id === "desktop",
-      );
+      return surfaces().find((s) => s.id === "desktop");
     };
     const parts = () => machineSubtitleParts(m, self(), headless(), desktopSurface());
     return (
@@ -468,6 +443,12 @@ function ComputersTab() {
         </View>
         <If when={Boolean(m.online) && !mobile()}>
           <View class="flex-row items-center gap-1.5">
+            <MacButton
+              testID={`machine-browser-${m.id}`}
+              label={t("rightPanel.browser")}
+              disabled={browserLaunchingMachineIds().has(m.id)}
+              onPress={() => void openMachineBrowser({ id: m.id, name: deviceName(m) }, browserSurface()?.computerId)}
+            />
             <If when={Boolean(desktopSurface())}>
               <MacButton
                 testID={desktopSurface()?.computerId ? `screen-${desktopSurface()!.computerId}` : undefined}
