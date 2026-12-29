@@ -150,10 +150,20 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(coordinatorDisallowedToolsForRuntime({ refusedSessionOptions: {} })).toEqual(
       COORDINATOR_DISALLOWED_HOST_TOOLS,
     );
-    expect(
+    expect(() =>
       coordinatorDisallowedToolsForRuntime({
+        id: 'codex',
         refusedSessionOptions: { disallowedTools: 'not supported' },
       }),
+    ).toThrow(/refuses disallowedTools/i);
+    expect(
+      coordinatorDisallowedToolsForRuntime(
+        {
+          id: 'acp',
+          refusedSessionOptions: { disallowedTools: 'not supported' },
+        },
+        'acp',
+      ),
     ).toBeUndefined();
     const opts = oarSessionOptions(
       { cwd: '/tmp/repo', disallowedTools: COORDINATOR_DISALLOWED_HOST_TOOLS },

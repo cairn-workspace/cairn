@@ -1345,6 +1345,23 @@ describe('OAR Coordinator Supervisor', () => {
     await supervisor2.disposeAll();
 
     insertConnector(s, {
+      slug: 'notion',
+      toolsJson: [
+        {
+          name: 'search_pages',
+          description: 'Search workspace docs',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+        {
+          name: 'update_page',
+          description: 'Update workspace doc',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: false },
+        },
+      ],
+    });
+    insertConnector(s, {
       slug: 'github',
       toolsJson: [
         {
@@ -1381,8 +1398,10 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(epoch3Turn1.status).toBe('completed');
     expect(epoch3Turn1.runEpoch).toBe(3);
-    expect(prompts[2]).toContain('[Tools updated]');
-    expect(prompts[2]).toContain('connector_github__get_issue');
+    expect(prompts[2]).not.toContain('[Tools updated]');
+    expect(prompts[2]).not.toContain('connector_notion__search_pages');
+    expect(prompts[2]).not.toContain('connector_notion__update_page');
+    expect(prompts[2]).not.toContain('connector_github__get_issue');
     expect(prompts[2]).not.toContain('connector_github__push_files');
 
     const epoch3Turn2 = await supervisor3.runTurn({

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import type { ConnectorBrokerDeps } from '../src/integrations/connector-broker.js';
+import {
+  type ConnectorBrokerDeps,
+  connectorToolDefsForTeam,
+} from '../src/integrations/connector-broker.js';
 import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
@@ -7,6 +10,7 @@ import {
   COORDINATOR_CORE_TOOL_NAMES,
   coordinatorToolNames,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { formatConnectedAppsPromptSection } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -44,6 +48,18 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
           },
         ],
       },
+    });
+
+    insertConnector(s, {
+      slug: 'notion',
+      toolsJson: [
+        {
+          name: 'search_pages',
+          description: 'Search workspace docs',
+          inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+          annotations: { readOnlyHint: true },
+        },
+      ],
     });
 
     insertConnector(s, {
@@ -112,7 +128,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       attachmentsDir: s.dataDir,
       connectorBroker: {
         deps: connectorBrokerDeps,
-        mcpGrant: ['github'],
+        mcpGrant: ['github', 'notion'],
       },
     });
 
@@ -121,18 +137,24 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
     expect(names).not.toContain('create_skill');
     expect(names.some((name) => name.startsWith('machine_'))).toBe(false);
 
-    expect(names).toContain('connector_github__get_issue');
-    expect(names).toContain('connector_github__list_pull_requests');
+    expect(names.some((name) => name.startsWith('connector_'))).toBe(false);
+    expect(names).not.toContain('connector_github__get_issue');
+    expect(names).not.toContain('connector_github__list_pull_requests');
     expect(names).not.toContain('connector_github__push_files');
     expect(names).not.toContain('connector_github__create_or_update_file');
     expect(names).not.toContain('connector_github__merge_pull_request');
-
-    for (const connectorName of [
-      'connector_github__get_issue',
-      'connector_github__list_pull_requests',
-    ]) {
-      expect(tools.find((t) => t.name === connectorName)?.alwaysLoad).toBe(false);
-    }
+    expect(names).not.toContain('connector_notion__search_pages');
+    const workerConnectorNames = connectorToolDefsForTeam(s.db, s.team.id).map((t) => t.name);
+    expect(workerConnectorNames).toContain('connector_github__get_issue');
+    expect(workerConnectorNames).toContain('connector_notion__search_pages');
+    const appsSection = formatConnectedAppsPromptSection(s.db, s.team.id);
+    expect(appsSection).toContain('github');
+    expect(appsSection).toContain('notion');
+    expect(appsSection).toContain('dispatch_task');
+    const dispatchDescription = tools.find((t) => t.name === 'dispatch_task')?.description ?? '';
+    expect(dispatchDescription).not.toContain('use its connector_<slug>__* tools yourself');
+    expect(dispatchDescription).toContain('0 direct connector calls');
+    expect(dispatchDescription).toContain('read-only Worker');
 
     expect([...COORDINATOR_CORE_TOOL_NAMES].sort()).toEqual([
       'archive_tasks',
@@ -160,7 +182,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'watch_url',
     ]);
     const deferred = tools.filter((tool) => tool.alwaysLoad !== true).map((tool) => tool.name);
-    expect(deferred.every((name) => name.startsWith('connector_'))).toBe(true);
+    expect(deferred).toEqual([]);
     expect(coordinatorToolNames(s.db, s.team.id)).toEqual([...COORDINATOR_CORE_TOOL_NAMES]);
   });
 });

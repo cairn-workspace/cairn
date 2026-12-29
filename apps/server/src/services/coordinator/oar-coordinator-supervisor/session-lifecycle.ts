@@ -268,12 +268,6 @@ export function sessionFingerprints(
       ? `${baseCredentialFingerprint}##account:${account.vendor}:${account.account.id}`
       : baseCredentialFingerprint;
   const toolsFingerprint = [
-    state.deps.connectorBroker !== undefined
-      ? connectorToolDefsForTeam(state.deps.db, teamId, { readOnlyOnly: true })
-          .map((d) => d.name)
-          .sort()
-          .join(',')
-      : '',
     coordinatorToolNames(state.deps.db, teamId)
       .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
       .sort()

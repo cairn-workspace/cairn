@@ -772,6 +772,23 @@ describe('coordinator latency optimizations', () => {
     expect(openedOptions).toHaveLength(1);
 
     insertConnector(s, {
+      slug: 'notion',
+      toolsJson: [
+        {
+          name: 'search_pages',
+          description: 'Search workspace docs',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+        {
+          name: 'update_page',
+          description: 'Update workspace doc',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: false },
+        },
+      ],
+    });
+    insertConnector(s, {
       slug: 'github',
       toolsJson: [
         {
@@ -797,8 +814,11 @@ describe('coordinator latency optimizations', () => {
       messageId: 'step-tools-2',
     });
     expect(openedOptions).toHaveLength(1);
-    expect(prompts[1]).toContain('connector_github__get_issue');
+    expect(prompts[1]).not.toContain('connector_notion__search_pages');
+    expect(prompts[1]).not.toContain('connector_notion__update_page');
+    expect(prompts[1]).not.toContain('connector_github__get_issue');
     expect(prompts[1]).not.toContain('connector_github__push_files');
+    expect(prompts[1]).not.toContain('[Tools updated]');
   });
 
   test('deduplicates concurrent prewarm and turn open and honors prewarmMainThreads on startup', async () => {

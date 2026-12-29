@@ -8,9 +8,9 @@ import {
   STEP_DESCRIPTION_PROMPT,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
-import { and, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import type { Db } from '../../../db/client.js';
-import { chiefMessage, project } from '../../../db/schema.js';
+import { chiefMessage, mcpConnector, project } from '../../../db/schema.js';
 import { scanLocalSkills } from '../../../integrations/skills.js';
 import { getTeamGlobalInstructions } from '../../../integrations/skills-sync.js';
 import { nowMs } from '../../../lib/ids.js';
@@ -391,6 +391,18 @@ export function projectRowFingerprint(db: Db, projectId: string | null): string 
   return JSON.stringify(row);
 }
 
+export function formatConnectedAppsPromptSection(db: Db, teamId: string): string {
+  const rows = db
+    .select({ slug: mcpConnector.slug })
+    .from(mcpConnector)
+    .where(and(eq(mcpConnector.teamId, teamId), eq(mcpConnector.status, 'connected')))
+    .orderBy(asc(mcpConnector.slug))
+    .all();
+  const slugs = [...new Set(rows.map((r) => r.slug.trim()).filter(Boolean))];
+  if (slugs.length === 0) return '';
+  return `## Connected Apps (Workers only)\n${slugs.join(', ')}\nDelegate all reads/writes for these apps via dispatch_task; report unlisted apps as not connected.`;
+}
+
 export function defaultAppendSystemPromptLoader(
   db: Db,
   dataDir?: string,
@@ -423,6 +435,7 @@ export function defaultAppendSystemPromptLoader(
       includeRoleMetadata: true,
     });
     const machinesSection = formatMachinesRoutingPromptSection(db, teamId);
+    const connectedAppsSection = formatConnectedAppsPromptSection(db, teamId);
     const fingerprint = [
       teamMemFp,
       projMemFp,
@@ -432,6 +445,7 @@ export function defaultAppendSystemPromptLoader(
       shipRules,
       topModelsSection,
       machinesSection,
+      connectedAppsSection,
       globalInstructionsBackfill.contentHash ?? 'none',
     ].join('\0');
     const cached = promptCache.get(cacheKey);
@@ -492,6 +506,9 @@ export function defaultAppendSystemPromptLoader(
     }
     if (machinesSection !== '') {
       sections.push(machinesSection);
+    }
+    if (connectedAppsSection !== '') {
+      sections.push(connectedAppsSection);
     }
     sections.push(REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
     sections.push(TURN_CLOSING_PROMPT, MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);

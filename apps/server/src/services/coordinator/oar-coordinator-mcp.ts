@@ -16,11 +16,6 @@ import {
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import type { Db } from '../../db/client.js';
-import {
-  connectorToolDefsForTeam,
-  executeConnectorToolCall,
-} from '../../integrations/connector-broker.js';
-import { connectorSlugs } from '../../integrations/mcp-servers.js';
 import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import {
   buildAgentSettingsControlPlaneTools,
@@ -74,7 +69,7 @@ import {
   TODO_ID_PARAM_DESCRIPTION,
 } from './oar-coordinator-mcp-validation.js';
 import { coordinatorWakeTools } from './oar-coordinator-mcp-wake-tools.js';
-import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import { refuseRestrictedTurnTool } from './report-turn.js';
 
 export type {
   AutomationsHandler,
@@ -145,7 +140,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner; returns at once, so end your turn for Cairn to wake you on completion. Route each task (find prior ones via list_tasks, includeArchived: true for archived): unarchived with a Worker session (running or finished) -> steer_task; never started -> dispatch_task with todoId; archived -> dispatch_task with sourceTodoId (inherits its requirement and decisions into a linked new task); bare dispatch_task is only for genuinely independent new deliverables (distinct title per parallel task). If a multi-project thread and the owner name no project, ask via ask_user rather than guessing. An @-named app (`[name](app:<slug>)`) reaches the Worker; for read-only questions use its connector_<slug>__* tools yourself.',
+        'Delegate a repo, coding, prototyping, or verification deliverable async to a fresh isolated Worker on an online Runner; end turn to wake on completion. Route (list_tasks, includeArchived: true for archived): unarchived with a Worker session (running/finished) -> steer_task; never started -> dispatch_task with todoId; archived -> dispatch_task with sourceTodoId (inherits context); bare dispatch_task is only for genuinely independent new deliverables (distinct title per parallel task). Multi-project thread with no named project: ask_user. An @-named app (`[name](app:<slug>)`) reaches the Worker; delegate ALL repo, GitHub, PR, CI, and external app lookups (Linear, Notion, etc.) to a read-only Worker (0 direct connector calls).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -576,48 +571,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...coordinatorCardTools(deps),
   ];
 
-  const connectorTools: HostToolDefinition[] = [];
-  if (deps.connectorBroker !== undefined) {
-    const broker = deps.connectorBroker;
-    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId, { readOnlyOnly: true });
-    for (const def of connectorDefs) {
-      const rawParams = def.parameters;
-      const inputSchema = (
-        rawParams !== null &&
-        rawParams !== undefined &&
-        typeof rawParams === 'object' &&
-        !Array.isArray(rawParams)
-          ? rawParams
-          : { type: 'object', properties: {} }
-      ) as HostToolDefinition['inputSchema'];
-      connectorTools.push({
-        name: def.name,
-        description: def.description,
-        inputSchema,
-        alwaysLoad: false,
-        invoke: (args) => {
-          const prompt = deps.turnPrompt?.() ?? null;
-          const untrustedTurn = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
-          return executeConnectorToolCall(
-            broker.deps,
-            {
-              teamId: deps.teamId,
-              threadId: deps.threadId ?? deps.sessionId,
-              scopeProjectId: deps.projectId ?? null,
-              untrustedTurn,
-              mcpGrant: broker.mcpGrant ?? connectorSlugs(deps.db, deps.teamId),
-              ...(broker.assertTurnClaim !== undefined
-                ? { assertTurnClaim: broker.assertTurnClaim }
-                : {}),
-            },
-            def.name,
-            args,
-          );
-        },
-      });
-    }
-  }
-
   const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
     ...tool,
     invoke: async (args) => {
@@ -666,7 +619,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       alwaysLoad: true,
     };
   });
-  return [...builtInTools, ...connectorTools]
+  return builtInTools
     .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
     .map((tool) =>
       tool.name === 'dispatch_task'

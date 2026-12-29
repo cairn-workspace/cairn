@@ -21,6 +21,7 @@ import {
   ensureHostToolsReadyAfterOpen,
   ensureStandardCliPathsInEnv,
   forkOarRuntimeSession,
+  getRoleProfile,
   type HarnessDegradation,
   type HomeAcpRuntime,
   type HostToolsReadinessProbe,
@@ -46,6 +47,7 @@ import {
   type RawEvent,
   type Runtime,
   resolveDefaultPiRuntime,
+  resolveRuntimeToolPolicy,
   type SessionOptions,
   UnsupportedOptionError,
   type UserQuestionAnswer,
@@ -621,10 +623,22 @@ export const COORDINATOR_DISALLOWED_HOST_TOOLS = [
 ] as const;
 
 export function coordinatorDisallowedToolsForRuntime(
-  runtime: { readonly refusedSessionOptions?: { readonly disallowedTools?: unknown } } | undefined,
+  runtime:
+    | {
+        readonly id?: string;
+        readonly refusedSessionOptions?: { readonly disallowedTools?: unknown };
+      }
+    | undefined,
+  runtimeName?: HarnessRuntime,
+  candidateDisallowedTools: readonly string[] = COORDINATOR_DISALLOWED_HOST_TOOLS,
 ): readonly string[] | undefined {
-  if (runtime?.refusedSessionOptions?.disallowedTools !== undefined) return undefined;
-  return COORDINATOR_DISALLOWED_HOST_TOOLS;
+  if (runtime?.refusedSessionOptions?.disallowedTools !== undefined) {
+    if (runtimeName === 'acp' || runtime.id === 'acp') return undefined;
+    throw new Error(
+      `Coordinator runtime ${runtimeName ?? runtime.id ?? 'unknown'} refuses disallowedTools without ACP mcp-server-allowlist enforcement`,
+    );
+  }
+  return candidateDisallowedTools;
 }
 
 type CoordinatorNativeOpenOptions = Pick<
@@ -655,7 +669,17 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
       `Coordinator runtime ${opts.runtime} is unavailable: ${installationSnapshot.kind}`,
     );
   }
-  const disallowedTools = coordinatorDisallowedToolsForRuntime(runtimeImpl);
+  const toolPolicy = resolveRuntimeToolPolicy(
+    opts.runtime,
+    getRoleProfile('coordinator'),
+    COORDINATOR_DISALLOWED_HOST_TOOLS,
+    false,
+  );
+  const disallowedTools = coordinatorDisallowedToolsForRuntime(
+    runtimeImpl,
+    opts.runtime,
+    toolPolicy.sessionDisallowedTools ?? COORDINATOR_DISALLOWED_HOST_TOOLS,
+  );
   const sanitized = oarSessionOptions(
     {
       cwd: opts.cwd,
