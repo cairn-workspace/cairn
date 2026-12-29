@@ -61,7 +61,6 @@ import {
   formatToolsChangedNotice,
   freezeMemoryPrefix,
   readToolSnapshot,
-  systemPreambleOf,
   toolSnapshotPath,
   writeToolSnapshot,
 } from './prompts.js';
@@ -665,7 +664,6 @@ export async function openManagedSession(
       backgroundCompactTimer: null,
       live,
       pendingHandoff: owedHandoff(state.deps.store, sessionId),
-      pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
       pendingToolsChangedNotice,
       currentToolSnapshot,
       compactDue: false,
@@ -846,7 +844,6 @@ export async function reopenFreshSession(
     throw error;
   }
   recordNativeSessionAccount(state.deps.store, managed.sessionId, managed.accountId);
-  managed.pendingSystemPreamble = systemPreambleOf(managed.live, appendSystemPrompt);
   managed.compactDue = false;
   oweHandoff(state, managed);
 }

@@ -187,7 +187,6 @@ export interface ManagedThreadSession {
   backgroundCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
   pendingHandoff: { readonly since: number | null } | null;
-  pendingSystemPreamble: string | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
   compactDue: boolean;

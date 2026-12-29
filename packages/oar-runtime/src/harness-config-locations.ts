@@ -193,7 +193,7 @@ export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
     mcpConfigPaths: Object.freeze([
       Object.freeze({ path: '~/.cairn/acp/mcp.json', format: 'json-mcpServers', scope: 'global' }),
     ]),
-    globalInstructionPaths: Object.freeze(['~/.cairn/acp/AGENTS.md']),
+    globalInstructionPaths: Object.freeze([]),
   }),
 });
 
@@ -240,4 +240,8 @@ export function localSessionSqliteLocations(userHome: string): LocalSessionSqlit
       join(userHome, '.gemini', 'antigravity-acp', 'conversations'),
     ],
   };
+}
+
+export function harnessLoadsNativeGlobalInstructions(runtime: HarnessRuntime): boolean {
+  return (OAR_HARNESS_CONFIG_LOCATIONS[runtime]?.globalInstructionPaths.length ?? 0) > 0;
 }

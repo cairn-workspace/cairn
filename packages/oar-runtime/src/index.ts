@@ -2,6 +2,10 @@ export * from './account-env.js';
 export * from './acp/index.js';
 export * from './adapter.js';
 export {
+  formatSystemPromptPreamble,
+  resetSystemPromptPreambleStateForTests,
+} from './adapter-helpers.js';
+export {
   ensureHostToolsReadyAfterOpen,
   type HostToolsReadinessProbe,
   HostToolsUnavailableError,
@@ -18,6 +22,7 @@ export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
+  harnessLoadsNativeGlobalInstructions,
   type LocalSessionSourceRoot,
   type LocalSessionSqliteLocations,
   localSessionSourceRoots,
