@@ -332,13 +332,13 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     );
     expect(snap.kind).toBe('available');
     if (snap.kind !== 'available') return;
-    expect(snap.windows.map((w) => ({ id: w.id, name: w.name, durationMs: w.durationMs }))).toEqual(
-      [
-        { id: 'k1', name: '5小时额度', durationMs: 18_000_000 },
-        { id: 'k2', name: '每周额度', durationMs: 604_800_000 },
-        { id: 'k3', name: '月度额度包', durationMs: 2_592_000_000 },
-        { id: 'k4', name: '赠礼额度', durationMs: undefined },
-      ],
-    );
+    expect(
+      snap.windows.map((w) => ({ id: w.id, label: w.label, durationMs: w.durationMs })),
+    ).toEqual([
+      { id: 'k1', label: '5小时额度', durationMs: 18_000_000 },
+      { id: 'k2', label: '每周额度', durationMs: 604_800_000 },
+      { id: 'k3', label: '月度额度包', durationMs: 2_592_000_000 },
+      { id: 'k4', label: '赠礼额度', durationMs: undefined },
+    ]);
   });
 });

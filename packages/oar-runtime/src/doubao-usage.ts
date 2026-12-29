@@ -166,7 +166,6 @@ export function clearDoubaoWebSession(sessionPath = resolveDoubaoWebSessionPath(
 
 interface ParsedPoolWindow {
   readonly id: string;
-  readonly name: string;
   readonly label: string;
   readonly durationMs?: number;
   readonly usedRatio: number;
@@ -243,7 +242,6 @@ function extractPoolsFromList(
       const durationMs = inferDoubaoDurationMs(rawId, label);
       out.push({
         id: rawId,
-        name: label,
         label,
         ...(durationMs !== undefined ? { durationMs } : {}),
         usedRatio,

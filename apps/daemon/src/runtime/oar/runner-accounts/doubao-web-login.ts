@@ -1,8 +1,10 @@
 import { join } from 'node:path';
-import { accountDirFor, startDoubaoWebQrLogin } from '@cairn/oar-runtime';
+import { accountDirFor, type DoubaoUsageDeps, startDoubaoWebQrLogin } from '@cairn/oar-runtime';
 import { ACCOUNT_VENDOR_NAMES, type MachineAccountLoginEventBody } from '@cairn/shared';
-import type { LoginFlowContext } from './login.js';
-import type { ActiveLoginEntry } from './types.js';
+import type { ActiveLoginEntry, RunnerAccountVendor, StoredAccountMeta } from './types.js';
+
+// Narrow local context interface keeps this module free of type-only import cycles
+// with login.ts (dependency-cruiser tracks import type edges).
 
 const DOUBAO_WEB_QR_LOGIN_TIMEOUT_MS = 285_000;
 const DOUBAO_WEB_QR_DEFAULT_POLL_INTERVAL_MS = 2_000;
@@ -21,8 +23,28 @@ interface DoubaoWebQuotaLoginRequest {
  * Doubao accounts never overwrite each other's cookies. Session is persisted atomically by
  * `startDoubaoWebQrLogin` before `completed` is emitted; cancel/fail leaves any prior session intact.
  */
+interface DoubaoWebLoginContext {
+  readonly home: string;
+  readonly activeLogins: Map<string, ActiveLoginEntry>;
+  readonly doubaoUsageDeps?: DoubaoUsageDeps;
+  readonly doubaoWebPollIntervalMs?: number;
+  accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
+  ensureAccount(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    label?: string,
+    known?: { readonly identity?: string; readonly plan?: string },
+  ): StoredAccountMeta;
+  clearSuspension(vendor: RunnerAccountVendor, accountId: string): void;
+  resetAccountProbeCache(vendor: RunnerAccountVendor, accountId: string): void;
+  saveState(): void;
+  notifyChange(): void;
+  onAccountSignedIn?(vendor: RunnerAccountVendor, accountId: string): void;
+  cancelLogin(loginId: string): boolean;
+}
+
 export async function runDoubaoWebQuotaLogin(
-  ctx: LoginFlowContext,
+  ctx: DoubaoWebLoginContext,
   req: DoubaoWebQuotaLoginRequest,
 ): Promise<void> {
   const vendor = 'doubao' as const;

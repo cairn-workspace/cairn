@@ -97,7 +97,7 @@ function makeMockNet(pollScript?: readonly string[]): MockNet {
           headers,
         });
       }
-      const headers = new Headers(init?.headers as HeadersInit | undefined);
+      const headers = new Headers(init?.headers as NonNullable<RequestInit['headers']>);
       const cookie = headers.get('cookie') ?? '';
       if (url.startsWith(DOUBAO_SUMMARY_URL)) {
         summaryCookies.push(cookie);
@@ -183,10 +183,11 @@ function makeAntigravityRuntime(net: MockNet, home: string): RunnerAccountRuntim
   } as unknown as RunnerAccountRuntime;
 }
 
-function makeManager(opts?: { pollScript?: readonly string[] }) {
+function makeManager(opts?: { pollScript?: readonly string[]; fetchImpl?: typeof fetch }) {
   const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-web-q-'));
   tempDirs.push(home);
   const net = makeMockNet(opts?.pollScript);
+  if (opts?.fetchImpl) net.fetchImpl = opts.fetchImpl;
   const manager = new RunnerAccountsManager({
     home,
     probeTimeoutMs: 3_000,
@@ -277,10 +278,10 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     const targetEntry = manager.cachedSnapshot().doubao?.accounts.find((a) => a.id === a1.id);
     const w5h = targetEntry?.usage?.windows.find((w) => w.id === 'win_5h');
     const wWeek = targetEntry?.usage?.windows.find((w) => w.id === 'win_week');
-    expect(w5h?.name).toBe('5小时额度');
     expect(w5h?.durationMs).toBe(5 * 3_600_000);
-    expect(wWeek?.name).toBe('每周额度');
+    expect(w5h?.usedPercent).toBe(12.5);
     expect(wWeek?.durationMs).toBe(7 * 86_400_000);
+    expect(wWeek?.usedPercent).toBe(30);
 
     expect(readFileSync(siblingPath, 'utf8')).toBe(siblingBefore);
     expect(net.summaryCookies.length).toBeGreaterThan(0);
@@ -299,7 +300,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       keepPath,
     );
 
-    const countBefore = manager.vendors.doubao.order.length;
+    const countBefore = manager.listVendorAccounts('doubao').length;
     const events1: MachineAccountLoginEventBody[] = [];
     const p1 = manager.startLogin({
       loginId: 'lg-cancel-1',
@@ -331,7 +332,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     manager.cancelLogin('lg-cancel-fresh');
     await p2;
     expect(events2.at(-1)?.state).toBe('cancelled');
-    expect(manager.vendors.doubao.order.length).toBe(countBefore);
+    expect(manager.listVendorAccounts('doubao').length).toBe(countBefore);
 
     net.checkBehavior = undefined;
     const events3: MachineAccountLoginEventBody[] = [];
@@ -488,6 +489,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       home,
       probeTimeoutMs: 3_000,
       doubaoWebPollIntervalMs: 1,
+      doubaoUsageDeps: { fetchImpl: customFetch },
       runtimes: { doubao: makeDoubaoRuntime(net) },
     });
     managers.push(manager);
@@ -526,6 +528,8 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       if (action <= 1) {
         const accountId = randInt(2) === 0 ? s1Id : s2Id;
         const loginId = `lg-iso-${step}`;
+        const outcome =
+          (['confirmed', 'expired', 'refused', 'cancel'] as const)[randInt(4)] ?? 'cancel';
         const promise = manager.startLogin({
           loginId,
           vendor: 'doubao',
@@ -535,10 +539,14 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
             if (ev.state === 'scan' && ev.qr) {
               const decoded = Buffer.from(ev.qr, 'base64').toString('utf8');
               const tok = decoded.startsWith(QR_PREFIX) ? decoded.slice(QR_PREFIX.length) : '';
-              if (tok) tokenTarget.set(tok, accountId);
+              if (tok) {
+                tokenTarget.set(tok, accountId);
+                if (outcome !== 'cancel') statusByToken.set(tok, outcome);
+              }
             }
           },
         });
+        if (outcome === 'cancel') setTimeout(() => manager.cancelLogin(loginId), 12);
         inFlight.push({ loginId, promise });
       } else if (action === 2 && inFlight.length > 0) {
         const victim = inFlight[randInt(inFlight.length)];
@@ -554,9 +562,9 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       } else {
         manager.ensureFreshQuota({ vendor: 'doubao', trigger: 'panel_open' });
       }
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      await new Promise((resolve) => setTimeout(resolve, 6));
       assertDiskInvariants();
-      if (inFlight.length >= 5 || randInt(4) === 0) {
+      if (inFlight.length >= 5 || randInt(3) === 0) {
         const settled = await Promise.allSettled(inFlight.splice(0).map((i) => i.promise));
         expect(settled.every((s) => s.status === 'fulfilled')).toBe(true);
       }

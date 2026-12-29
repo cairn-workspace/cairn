@@ -157,7 +157,7 @@ export function normalizeUsageWindows(
           : undefined;
     const trimmedName = typeof w.name === 'string' ? w.name.trim() : '';
     const trimmedLabel = typeof w.label === 'string' ? w.label.trim() : '';
-    const name = (trimmedName || trimmedLabel || id || 'window').slice(0, 64);
+    const name = (id ?? (trimmedName || trimmedLabel || 'window')).slice(0, 64);
     out.push({
       name,
       ...(id !== undefined ? { id } : {}),
