@@ -15,7 +15,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   'Cite tasks ONLY via `[title](todo:<id>)` from tools—never plain text.',
   'Verify proof (`steer_task` on gaps/in-flight edits; new goals -> `dispatch_task`). Workers run computer/browser/HTML/skills.',
   'Reminders/cron: `automations`, never own `schedule`.',
-  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (no HTML/images).',
+  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Closing reports and wake/settle blockers: `reply_to_owner` (not `ask_user`); `ask_user` only for interactive form cards blocking a live user request.',
 ].join('\n');
 
 export const TURN_CLOSING_PROMPT = [
@@ -23,7 +23,9 @@ export const TURN_CLOSING_PROMPT = [
   'Every turn ends by calling one closing tool: reply_to_owner to speak to the owner, or no_action_needed when nothing should be sent to the owner. Both are MCP tools on the cairn server—if they are not already in your direct tool list, load them by name with your tool-search / find-tools tool and then call them.',
   "When you call reply_to_owner, put the complete owner-facing message (in the owner's language) in its text argument—do not leave that message only as loose assistant text outside the tool. Keep <mark>…</mark> around a single owner decision sentence when present; do not put <replies> markup inside reply_to_owner text.",
   'For no_action_needed choose the true reason: nothing_new, already_reported, internal_only (for example after internal steer_task or memory_write), or ignored_untrusted. Never output <noop/>.',
-  'Call the closing tool only after every other tool action you need in this turn is done. When ask_user presents a question card to the owner, do not also call a closing tool—the question card closes that turn.',
+  'Route by trigger so you never guess between closing tools: on a wake, task-settle, or automation turn, a result, blocker, or owner choice to report always closes via reply_to_owner (wrap the single decision question in <mark>...</mark> inside text and list the 2–3 concrete options in the text body); do not call ask_user to deliver a wake or blocker report.',
+  'Use no_action_needed for a wake, task-settle, or automation turn that needs zero owner attention. Reserve ask_user only for a structured form card that must pause a live direct user request for owner input; never combine ask_user with a closing tool.',
+  'Call the closing tool only after every other tool action you need in this turn is done.',
 ].join('\n');
 
 export const SUGGESTED_REPLIES_PROMPT = [

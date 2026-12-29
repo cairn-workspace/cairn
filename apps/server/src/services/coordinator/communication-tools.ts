@@ -57,7 +57,8 @@ export function createReplyToOwnerTool(
     alwaysLoad: true,
     description:
       `Deliver your message to ${audience} explicitly through a tool and close this turn's reply. ` +
-      'Use this for answers to questions, research summaries, and actionable alerts on wake turns. ' +
+      'Use this for answers to questions, research summaries, and actionable alerts on wake turns, ' +
+      'including blocker reports and owner decisions (put the decision question in <mark>...</mark> and concrete options in text; do not use ask_user for a wake report). ' +
       'Call at most one closing tool per turn; do not also call no_action_needed. ' +
       'When sending a retryable alert, pass a stable dedupeKey so repeating the same event after a restart never delivers it twice.',
     inputSchema: {
