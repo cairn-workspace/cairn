@@ -36,6 +36,7 @@ export const ACP_METHOD = {
   initialize: 'initialize',
   sessionNew: 'session/new',
   sessionLoad: 'session/load',
+  sessionClose: 'session/close',
   sessionPrompt: 'session/prompt',
   sessionCancel: 'session/cancel',
   sessionSetModel: 'session/set_model',

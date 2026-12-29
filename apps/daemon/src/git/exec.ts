@@ -49,13 +49,20 @@ export function daemonBaseEnv(): Record<string, string> {
 
 export async function runGit(
   args: string[],
-  opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; input?: string } = {},
+  opts: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    timeoutMs?: number;
+    input?: string;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<GitRunResult> {
   const r = await sharedRunGit(args, {
     cwd: opts.cwd,
     env: opts.env,
     baseEnv: daemonBaseEnv(),
     ...(opts.input !== undefined ? { stdin: Buffer.from(opts.input) } : {}),
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
     ...(opts.timeoutMs !== undefined
       ? { timeoutMs: opts.timeoutMs, processGroupTimeout: true }
       : {}),
@@ -84,7 +91,13 @@ export function gitFailureMessage(
 
 export async function runGitOk(
   args: string[],
-  opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; input?: string } = {},
+  opts: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    timeoutMs?: number;
+    input?: string;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<string> {
   const r = await runGit(args, opts);
   if (r.code === 0) return r.stdout.trim();

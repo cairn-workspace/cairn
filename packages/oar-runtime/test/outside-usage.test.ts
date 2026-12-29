@@ -1155,3 +1155,74 @@ test('outside usage also scans env-overridden roots (XDG, CODEX_HOME, CLAUDE_CON
     }
   }
 });
+
+test('outside usage isolates partial-schema and corrupt Antigravity DBs without interrupting sibling DB scans', async () => {
+  const dir = join(home, '.gemini/antigravity-cli/conversations');
+  mkdirSync(dir, { recursive: true });
+
+  // 1. Partial DB with trajectory_metadata_blob only (missing steps & gen_metadata).
+  const partialOnlyMeta = new DatabaseSync(join(dir, 'a-partial-meta.db'));
+  partialOnlyMeta.exec('CREATE TABLE trajectory_metadata_blob (id text, data blob)');
+  partialOnlyMeta.close();
+
+  // 2. Partial DB with gen_metadata + steps but missing trajectory_metadata_blob -> replies still read with empty folder.
+  const noMetaTable = new DatabaseSync(join(dir, 'b-no-meta.db'));
+  noMetaTable.exec(`CREATE TABLE gen_metadata (idx integer, data blob);
+    CREATE TABLE steps (idx integer, metadata blob)`);
+  const usageNoMeta = [...num(2, 120), ...num(3, 30), ...num(5, 0)];
+  const replyNoMeta = [
+    ...bytes(1, [...bytes(4, usageNoMeta), ...bytes(19, 'gemini-4-helium')]),
+    ...bytes(2, [1]),
+  ];
+  noMetaTable.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from(replyNoMeta));
+  noMetaTable
+    .prepare('INSERT INTO steps VALUES (1, ?)')
+    .run(Uint8Array.from(bytes(1, num(1, Math.floor(AT / 1000)))));
+  noMetaTable.close();
+
+  // 3. Corrupt DB file -> isolated error, must not abort sibling valid DB.
+  writeFileSync(join(dir, 'c-corrupt.db'), 'definitely-not-a-sqlite-header');
+
+  // 4. Healthy DB after the broken ones -> must still be scanned cleanly.
+  const goodDb = new DatabaseSync(join(dir, 'd-healthy.db'));
+  goodDb.exec(`CREATE TABLE gen_metadata (idx integer, data blob);
+    CREATE TABLE steps (idx integer, metadata blob);
+    CREATE TABLE trajectory_metadata_blob (id text, data blob)`);
+  const usageGood = [...num(2, 200), ...num(3, 50), ...num(5, 400)];
+  const replyGood = [
+    ...bytes(1, [...bytes(4, usageGood), ...bytes(19, 'gemini-4-neon')]),
+    ...bytes(2, [2]),
+  ];
+  goodDb.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from(replyGood));
+  goodDb
+    .prepare('INSERT INTO steps VALUES (2, ?)')
+    .run(Uint8Array.from(bytes(1, num(1, Math.floor(AT / 1000)))));
+  goodDb
+    .prepare("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)")
+    .run(Uint8Array.from(bytes(1, bytes(1, `file://${join(home, 'code/app')}`))));
+  goodDb.close();
+
+  // 5. Empty/tableless OpenCode and Devin DB shells -> skip cleanly with zero errors.
+  const ocDir = join(home, '.local/share/opencode');
+  mkdirSync(ocDir, { recursive: true });
+  const ocShell = new DatabaseSync(join(ocDir, 'opencode.db'));
+  ocShell.exec('CREATE TABLE placeholder (id INTEGER)');
+  ocShell.close();
+
+  const devinDir = join(home, '.local/share/devin/cli');
+  mkdirSync(devinDir, { recursive: true });
+  const devinShell = new DatabaseSync(join(devinDir, 'sessions.db'));
+  devinShell.exec('CREATE TABLE placeholder (id INTEGER)');
+  devinShell.close();
+
+  const { rows, failed } = await scan();
+  // Only the corrupt DB should report an error — partial-schema shells must skip cleanly.
+  expect(failed).toEqual(['antigravity']);
+  const agyRows = stripSessionMeta(rows.filter((r) => r.tool === 'antigravity'));
+  expect(agyRows).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ model: 'gemini-4-helium', input: 120, output: 30 }),
+      expect.objectContaining({ model: 'gemini-4-neon', project: 'app', input: 200, output: 50 }),
+    ]),
+  );
+});
