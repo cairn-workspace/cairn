@@ -433,7 +433,8 @@ export function createClientErrorReporter(deps: ClientErrorReporterDeps) {
       return runExclusive(async () => {
         const state = await readState();
         if (!state.lastFailed) return;
-        if (errorReportStatus().kind === "pending" && errorReportStatus().mode === "sending") return;
+        const st = errorReportStatus();
+        if (st.kind === "pending" && st.mode === "sending") return;
         latestTrackedId = state.lastFailed.reportId;
         await deliverEntryInLock(state.lastFailed, true);
       });
