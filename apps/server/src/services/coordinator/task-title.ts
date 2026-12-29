@@ -60,6 +60,14 @@ function charCount(text: string): number {
   return [...text].length;
 }
 
+function titleWidthUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) {
+    units += CJK_CHAR_RE.test(ch) ? 1 : 0.5;
+  }
+  return units;
+}
+
 function isGenericTaskTitle(title: string): boolean {
   const normalized = title.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
   return normalized === '' || GENERIC_TASK_TITLES.includes(normalized);
@@ -68,6 +76,12 @@ function isGenericTaskTitle(title: string): boolean {
 function exceedsConciseTitleLimit(title: string): boolean {
   const limit = CJK_CHAR_RE.test(title) ? MAX_CJK_TASK_TITLE_CHARS : MAX_ASCII_TASK_TITLE_CHARS;
   return charCount(title) > limit;
+}
+
+function exceedsExplicitTitleLimit(title: string): boolean {
+  if (charCount(title) > MAX_ASCII_TASK_TITLE_CHARS) return true;
+  if (CJK_CHAR_RE.test(title)) return titleWidthUnits(title) > MAX_CJK_TASK_TITLE_CHARS;
+  return false;
 }
 
 function hasConversationalLeadIn(text: string): boolean {
@@ -89,7 +103,7 @@ function clipToConciseBudget(text: string): string {
     while (wordStart > 0 && WORD_CONTINUATION_RE.test(chars[wordStart - 1] ?? '')) {
       wordStart -= 1;
     }
-    if (wordStart >= Math.floor(limit * 0.4)) {
+    if (wordStart >= 3) {
       cut = wordStart;
     }
   }
@@ -143,7 +157,7 @@ function needsTaskTitleRefinement(title: string | undefined, sourceText?: string
   if (title === undefined) return true;
   const trimmed = title.trim();
   if (trimmed === '' || isGenericTaskTitle(trimmed)) return true;
-  if (exceedsConciseTitleLimit(trimmed)) return true;
+  if (exceedsExplicitTitleLimit(trimmed)) return true;
   if (TRUNCATED_SUFFIX_RE.test(trimmed) && charCount(trimmed) >= 12) return true;
   if (sourceText !== undefined && hasConversationalLeadIn(trimmed) && charCount(trimmed) > 14) {
     return true;

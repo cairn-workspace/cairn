@@ -626,7 +626,7 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
       },
     });
 
-    // Explicit concise title -> preserved verbatim, refiner never called
+    // Explicit concise title (including mixed CJK + ASCII code identifier) -> preserved verbatim
     const concise = await dispatch({
       title: '修复首页归档任务点击',
       prompt: '修复已完成并归档的任务在首页点不进去的问题。',
@@ -634,6 +634,13 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
       clientMessageId: 'guard-concise',
     });
     expect(concise.title).toBe('修复首页归档任务点击');
+    const mixedIdent = await dispatch({
+      title: '补退款幂等键 idempotencyKey',
+      prompt: '为退款接口补幂等键校验。',
+      machineId,
+      clientMessageId: 'guard-mixed-ident',
+    });
+    expect(mixedIdent.title).toBe('补退款幂等键 idempotencyKey');
     expect(refineCalls).toHaveLength(0);
 
     // Lineage continuation without title -> inherits original title, refiner never called
