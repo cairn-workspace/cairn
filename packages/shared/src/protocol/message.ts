@@ -403,6 +403,7 @@ export const askUserQuestionSchema = z.object({
         description: z.string().optional(),
         recommended: z.boolean().optional(),
         decision: approvalDecisionSchema.optional(),
+        action: z.enum(['revise']).optional(),
       }),
     )
     .max(8),
@@ -580,6 +581,7 @@ export type AnswerDeliveryVia = z.infer<typeof answerDeliveryViaSchema>;
 export const ASK_USER_CANCEL_KINDS = [
   'skipped',
   'superseded_by_message',
+  'superseded_by_discussion',
   'task_ended',
   'turn_ended',
   'replaced',
@@ -612,6 +614,7 @@ export const mergeConfirmationSchema = z.object({
   sessionId: z.string().min(1),
   headSha: z.string().min(1),
   option: z.string().min(1),
+  reviseOption: z.string().min(1).optional(),
   shipId: z.string().min(1).optional(),
 });
 export type MergeConfirmation = z.infer<typeof mergeConfirmationSchema>;
@@ -624,6 +627,7 @@ export const askUserQuestionContentSchema = z.object({
   answers: z.array(askUserAnswerSchema).nullable(),
   cancelKind: askUserCancelKindSchema.optional(),
   cancelReason: z.string().optional(),
+  supersededByMessage: z.string().optional(),
   parkedAt: z.number().int().optional(),
   deferredAt: z.number().int().optional(),
   provenance: provenanceSchema.optional(),

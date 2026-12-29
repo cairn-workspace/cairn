@@ -10,6 +10,7 @@ import {
   CREATE_PROJECT_TOOL,
   isChiefConversationId,
   latestGitReceipt,
+  OAR_QUESTION_SESSION_PREFIX,
   PROJECT_CREATE_POSTED,
   projectArchiveAction,
   projectUnarchiveAction,
@@ -44,7 +45,7 @@ import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
 import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
-import { ASK_PARKED_REASON } from './coordinator-question-store.js';
+import { ASK_PARKED_REASON, openWorkerCard } from './coordinator-question-store.js';
 import {
   ASK_PARK_MS,
   announceQuestion,
@@ -821,6 +822,34 @@ export async function handleAskUser(
       ? undefined
       : parseWith(askUserAttachmentIdsSchema, args.attachmentIds, 'attachmentIds');
   const mergeSessionId = str(args, 'mergeSessionId');
+  const targetSessionId = str(args, 'targetSessionId');
+  if (mergeSessionId !== undefined && targetSessionId !== undefined) {
+    throw new HttpError(400, 'mergeSessionId and targetSessionId cannot both be set');
+  }
+  let targetTodoId: string | undefined;
+  if (targetSessionId !== undefined) {
+    const targetSession = deps.db
+      .select({ id: session.id, teamId: session.teamId })
+      .from(session)
+      .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+      .get();
+    if (targetSession === undefined) {
+      throw notFound(`OAR session ${targetSessionId}`);
+    }
+    const existingOpen = openWorkerCard(deps.db, {
+      threadId,
+      sessionId: targetSessionId,
+      markerPrefix: OAR_QUESTION_SESSION_PREFIX,
+    });
+    if (existingOpen !== null) {
+      return { requestId: existingOpen.id, parked: true, alreadyOpen: true };
+    }
+    targetTodoId = deps.db
+      .select({ id: todo.id })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, targetSessionId), eq(todo.teamId, deps.teamId)))
+      .get()?.id;
+  }
   const [asked] = questions;
   if (mergeSessionId !== undefined && (asked === undefined || questions.length !== 1)) {
     throw new HttpError(400, 'a merge confirmation asks exactly one question');
@@ -849,11 +878,16 @@ export async function handleAskUser(
     ...(deps.user !== undefined ? { user: deps.user } : {}),
     ...(deps.vapidKeys !== undefined ? { vapidKeys: deps.vapidKeys } : {}),
   };
+  const boundAskedFor =
+    targetSessionId !== undefined
+      ? [...askedFor, `${OAR_QUESTION_SESSION_PREFIX}${targetSessionId}`]
+      : askedFor;
   createOrGetQuestion(questionDeps, {
     threadId,
     requestId,
     ...card,
-    askedFor,
+    ...(targetTodoId !== undefined ? { todoId: targetTodoId } : {}),
+    askedFor: boundAskedFor,
     projectId,
   });
   const parkMs = deps.askUserParkMs ?? ASK_PARK_MS;

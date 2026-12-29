@@ -193,6 +193,7 @@ export interface ManagedThreadSession {
   shadowCompactDue: boolean;
   shadowCompaction: ShadowCompactionSlot<LiveCoordinatorSession> | null;
   pendingShadowIncrementalTurns: readonly ShadowIncrementalTurn[];
+  lastSettledDecisionAt?: number;
   readonly compactions: CoordinatorCompactionRecord[];
   mcpMount: CoordinatorMcpMount;
   readonly rawEventListeners: Set<(record: RawEvent) => void>;

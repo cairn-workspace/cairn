@@ -15,6 +15,7 @@ export const tasksQuerySchema = z.object({
             threadId: recordId,
             projectId: recordId.nullable(),
             text: z.string(),
+            content: askUserQuestionContentSchema.optional(),
           })
           .optional(),
       }),

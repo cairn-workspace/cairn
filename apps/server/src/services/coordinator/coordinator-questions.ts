@@ -61,6 +61,7 @@ export function createOrGetQuestion(
     provenance?: string;
     askedFor: string[];
     projectId?: string | null;
+    todoId?: string;
     merge?: MergeConfirmation;
     attachments?: AskUserAttachment[];
     skipSanitize?: boolean;
@@ -90,7 +91,7 @@ export function createOrGetQuestion(
     status: 'pending',
     questions,
     answers: null,
-    ...(mergeTodoId !== undefined ? { todoId: mergeTodoId } : {}),
+    ...((input.todoId ?? mergeTodoId) !== undefined ? { todoId: input.todoId ?? mergeTodoId } : {}),
     ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     askedFor: input.askedFor,
     ...(input.merge !== undefined ? { merge: input.merge } : {}),
@@ -247,6 +248,19 @@ export function validateAnswers(
         ...(attachments.length > 0 ? { attachments } : {}),
       };
     }
+    if (
+      i === 0 &&
+      content.merge !== undefined &&
+      answer.text !== undefined &&
+      answer.choices === undefined &&
+      extractMergeRevise(content, [answer]) !== null
+    ) {
+      return {
+        header: question.header,
+        text: answer.text.trim(),
+        ...(attachments.length > 0 ? { attachments } : {}),
+      };
+    }
     const choices = answer.choices ?? [];
     if (answer.text !== undefined || (choices.length === 0 && attachments.length === 0)) {
       throw new HttpError(400, `question ${i} expects choices`);
@@ -348,4 +362,35 @@ export function persistWaitingCoordinatorCard<T extends { readonly requestId: st
   });
   publishQuestion(deps, input.threadId, input.card.requestId);
   return input.card;
+}
+
+export function extractMergeRevise(
+  content: AskUserQuestionContent,
+  answers: readonly AskUserAnswer[],
+): { sessionId: string; feedback: string | null } | null {
+  const { merge } = content;
+  if (merge === undefined) return null;
+  const firstQuestion = content.questions[0];
+  const reviseLabel =
+    firstQuestion?.options.find((opt) => opt.action === 'revise')?.label ??
+    merge.reviseOption ??
+    null;
+  if (reviseLabel === null || reviseLabel === '') return null;
+  const firstAnswer = answers[0];
+  if (firstAnswer === undefined) return null;
+  if (firstAnswer.choices?.includes(reviseLabel) === true) {
+    return { sessionId: merge.sessionId, feedback: null };
+  }
+  const text = firstAnswer.text?.trim() ?? '';
+  if (text === reviseLabel) {
+    return { sessionId: merge.sessionId, feedback: null };
+  }
+  for (const sep of ['：', ':']) {
+    const prefix = `${reviseLabel}${sep}`;
+    if (text.startsWith(prefix)) {
+      const remainder = text.slice(prefix.length).trim();
+      return { sessionId: merge.sessionId, feedback: remainder === '' ? null : remainder };
+    }
+  }
+  return null;
 }

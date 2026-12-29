@@ -590,8 +590,16 @@ export function closeTaskCardsForSession(
   {
     includeParked = true,
     parkedOnly = false,
+    questionOnly = false,
     cancelKind,
-  }: { includeParked?: boolean; parkedOnly?: boolean; cancelKind?: AskUserCancelKind } = {},
+    supersededByMessage,
+  }: {
+    includeParked?: boolean;
+    parkedOnly?: boolean;
+    questionOnly?: boolean;
+    cancelKind?: AskUserCancelKind;
+    supersededByMessage?: string;
+  } = {},
 ): number {
   const resolvedCancelKind = cancelKind ?? resolveAskUserCancelKind({ cancelReason: reason });
   const patterns = oarSessionMarkers(sessionId).map((marker) => `%${marker}%`);
@@ -611,15 +619,25 @@ export function closeTaskCardsForSession(
     if (content === null || content.status !== 'pending') continue;
     if (oarCardSessionIdOf(content) !== sessionId) continue;
     if (questionAnswerSent(deps.db, sessionId, row.id)) continue;
-    const isParkedQuestion =
-      content.parkedAt !== undefined && isOarQuestionCardForSession(content, sessionId);
+    const isQuestionCard = isOarQuestionCardForSession(content, sessionId);
+    if (questionOnly && !isQuestionCard) continue;
+    const isParkedQuestion = content.parkedAt !== undefined && isQuestionCard;
     if (parkedOnly && !isParkedQuestion) continue;
     if (!includeParked && isParkedQuestion) continue;
+    const trimmedMessage = supersededByMessage?.trim();
     writeQuestion(
       deps.db,
       row.threadId,
       row.id,
-      { ...content, status: 'cancelled', cancelKind: resolvedCancelKind, cancelReason: reason },
+      {
+        ...content,
+        status: 'cancelled',
+        cancelKind: resolvedCancelKind,
+        cancelReason: reason,
+        ...(trimmedMessage !== undefined && trimmedMessage !== ''
+          ? { supersededByMessage: trimmedMessage.slice(0, 600) }
+          : {}),
+      },
       nowMs(),
     );
     publishQuestion(deps, row.threadId, row.id);

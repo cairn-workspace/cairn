@@ -556,8 +556,23 @@ export async function startHostToolsBridge(
   const serverName = options.serverName ?? HOST_TOOLS_BRIDGE_NAME;
   const resourcesOpt = options.resources ?? CAIRN_BUILTIN_SKILL_RESOURCES;
   const hasResCap = typeof resourcesOpt === 'function' ? true : resourcesOpt.length > 0;
-  const instructions =
+  const baseInstructions =
     options.instructions ?? (hasResCap ? CAIRN_BUILTIN_SKILL_INSTRUCTIONS : undefined);
+  const inlineToolLines: string[] = [];
+  if (options.tools.some((tool) => tool.name === 'ask_user')) {
+    inlineToolLines.push(
+      'ask_user({ questions: [{ header, question, options: [{ label, description?, recommended? }], multiSelect? }], attachmentIds? })',
+    );
+  }
+  if (options.tools.some((tool) => tool.name === 'attach_file')) {
+    inlineToolLines.push('attach_file({ path, label? })');
+  }
+  const instructions =
+    inlineToolLines.length > 0
+      ? [baseInstructions, `Core host tools: ${inlineToolLines.join('; ')}`]
+          .filter((part): part is string => part !== undefined && part.trim() !== '')
+          .join('\n')
+      : baseInstructions;
   const { socketDir, socketPath } = resolveHostToolsSocketLocation(
     options.directory,
     options.sessionId,

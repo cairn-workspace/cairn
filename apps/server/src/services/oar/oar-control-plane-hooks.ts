@@ -699,6 +699,7 @@ export interface OarAppendSystemPromptInput {
   agentId: string | null;
   projectId: string | null;
   threadId?: string;
+  dataDir?: string;
   existingAppendSystemPrompt?: string | null;
   systemPromptReplacement?: string | null;
   helperPolicy?: HelperPolicy | undefined;
@@ -727,6 +728,7 @@ export function buildOarAppendSystemPrompt(
     agentId: input.agentId,
     projectId: input.projectId,
     ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
+    ...(input.dataDir !== undefined ? { dataDir: input.dataDir } : {}),
   });
   const existing = input.existingAppendSystemPrompt?.trim() ?? '';
   const { helperPolicy } = input;

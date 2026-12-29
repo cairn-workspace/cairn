@@ -41,7 +41,12 @@ import {
 } from '../../oar/worker-artifact-check.js';
 import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
+import { askQuestionContentOf } from '../coordinator-question-store.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
+import {
+  formatSettledWorkerDecision,
+  settledWorkerDecisionsBlock,
+} from '../settled-worker-decisions.js';
 import type {
   AppendSystemPromptLoader,
   CoordinatorTurnInput,
@@ -100,6 +105,8 @@ function extractMessageText(rawContent: unknown): string | null {
       .trim();
     return text === '' ? null : text;
   }
+  const card = askQuestionContentOf(rawContent);
+  if (card !== null) return formatSettledWorkerDecision(card);
   return null;
 }
 
@@ -571,6 +578,17 @@ export function composeTurnPrompt(
   if (memoryTail !== null) parts.push(memoryTail.text);
   const subdirDeltas = state.subdirAgentsTracker.drainTailDeltas(managed.threadId);
   if (subdirDeltas.length > 0) parts.push(...subdirDeltas);
+  if (opts.handoff !== null) {
+    managed.lastSettledDecisionAt = nowMs();
+  } else {
+    const settled = settledWorkerDecisionsBlock(state.deps.db, managed.threadId, {
+      sinceMs: managed.lastSettledDecisionAt ?? 0,
+    });
+    if (settled !== null) {
+      parts.push(settled.text);
+      managed.lastSettledDecisionAt = settled.latestAt;
+    }
+  }
   parts.push(body);
   return { text: parts.join('\n\n'), memoryCurrent: memoryTail?.current ?? null };
 }
