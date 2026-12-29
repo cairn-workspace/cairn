@@ -10,7 +10,7 @@ import {
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
-import { chief, chiefMessage, session, todo } from '../../db/schema.js';
+import { chief, chiefMessage, project, session, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { ConversationStreamHub } from '../system/events.js';
 import { upsertChiefMessage } from './coordinator-store.js';
@@ -182,11 +182,25 @@ export function classifyBatchItemsFromDb(
         title: todo.title,
         phase: todo.phase,
         latestBuildId: todo.latestBuildId,
+        archivedAt: todo.archivedAt,
+        projectId: todo.projectId,
+        projectRowId: project.id,
+        projectArchivedAt: project.archivedAt,
       })
       .from(todo)
+      .leftJoin(project, eq(project.id, todo.projectId))
       .where(inArray(todo.id, allTodoIds))
       .all()) {
-      todosById.set(row.id, row);
+      if (row.archivedAt !== null || row.phase === 'closed') continue;
+      if (row.projectId !== null && (row.projectRowId === null || row.projectArchivedAt !== null)) {
+        continue;
+      }
+      todosById.set(row.id, {
+        id: row.id,
+        title: row.title,
+        phase: row.phase,
+        latestBuildId: row.latestBuildId,
+      });
     }
   }
   const sessionIds = [...todosById.values()]
@@ -209,8 +223,9 @@ export function classifyBatchItemsFromDb(
   for (const entry of entries) {
     seen.add(entry.todoId);
     const row = todosById.get(entry.todoId);
-    const title = row?.title ?? entry.title ?? entry.todoId;
-    const phase = row?.phase;
+    if (row === undefined) continue;
+    const title = row.title ?? entry.title ?? entry.todoId;
+    const phase = row.phase;
     let group: BatchSummaryItem['group'];
     if (phase === 'needs_input' || phase === 'waiting_merge') {
       group = 'needs_you';

@@ -20,6 +20,7 @@ import {
   promoteOrphanedPendingSteers,
 } from '../coordinator-inputs.js';
 import { settleChiefActiveRun } from '../coordinator-turns.js';
+import { restrictedTurnKind } from '../report-turn.js';
 import {
   applyReadyShadowSwap,
   scheduleBackgroundCompaction,
@@ -221,11 +222,15 @@ export async function deliverPendingSteers(
 ): Promise<{ steered: boolean }> {
   const managed = state.threads.get(threadId);
   if (!managed || managed.inFlight === null) return { steered: false };
+  if (restrictedTurnKind(state.deps.db, managed.turnPromptRef.current) !== null) {
+    return { steered: false };
+  }
   const delivery = managed.steerDeliveries.then(async () => {
     const stillRunning = () =>
       state.threads.get(threadId) === managed &&
       managed.inFlight !== null &&
-      managed.inFlight.messageId === stepId;
+      managed.inFlight.messageId === stepId &&
+      restrictedTurnKind(state.deps.db, managed.turnPromptRef.current) === null;
     if (!stillRunning()) return { steered: false };
     let steered = false;
     while (stillRunning()) {

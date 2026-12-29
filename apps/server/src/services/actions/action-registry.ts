@@ -27,7 +27,9 @@ import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
 import { type MachineWakePort, stopProjectChiefTurns } from '../coordinator/coordinator-turns.js';
+import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { isPersonDecider } from '../coordinator/person-decider.js';
+import { removeChiefWatchesForProject } from '../coordinator/watch-store.js';
 import {
   type MeteredDispatchPlan,
   meteredDispatchPlanSchema,
@@ -60,6 +62,7 @@ export interface ExecuteActionRequest {
   threadId?: string;
   scopeProjectId?: string | null;
   untrustedTurn?: boolean;
+  subscribe?: boolean;
   registry?: readonly ActionEntry[];
 }
 
@@ -241,26 +244,25 @@ function callKeyText(key: string): string {
   return text;
 }
 
-function quoted(text: string): string {
+function indented(text: string): string {
   return text
     .split('\n')
-    .map((line) => `> ${line}`)
+    .map((line) => `  ${line}`)
     .join('\n');
+}
+
+function formatLabeledField(label: string, text: string, locale: Locale): string {
+  return text.includes('\n') || text.length > 80
+    ? `${uiText(locale, 'card.call.fieldBlock', { label })}\n${indented(text)}`
+    : uiText(locale, 'card.call.fieldInline', { label, value: text });
 }
 
 function callFieldLines(key: string, value: unknown, locale: Locale): string {
   const text = callValueText(value);
   if (text.length > CALL_VALUE_MAX_CHARS) throw tooLongToReview(`argument "${callKeyText(key)}"`);
   const fieldKey = CALL_FIELD_KEYS[key];
-  if (fieldKey === undefined) {
-    return `${uiText(locale, 'card.call.parameters')}\n${quoted(
-      uiText(locale, 'card.call.parameterEntry', { key: callKeyText(key), value: text }),
-    )}`;
-  }
-  const label = uiText(locale, fieldKey);
-  return text.includes('\n') || text.length > 80
-    ? `${uiText(locale, 'card.call.fieldBlock', { label })}\n${quoted(text)}`
-    : uiText(locale, 'card.call.fieldInline', { label, value: text });
+  const label = fieldKey === undefined ? callKeyText(key) : uiText(locale, fieldKey);
+  return formatLabeledField(label, text, locale);
 }
 
 function describeCall(input: unknown, locale: Locale): string {
@@ -271,12 +273,32 @@ function describeCall(input: unknown, locale: Locale): string {
     if (CALL_RECIPIENT_KEY.test(key)) return at < 0 ? 0 : at;
     return at < 0 ? 100 : at + 10;
   };
-  const text = Object.entries(input as Record<string, unknown>)
+  const sorted = Object.entries(input as Record<string, unknown>)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([key, value], index) => ({ key, value, index }))
-    .sort((a, b) => rank(a.key) - rank(b.key) || a.index - b.index)
-    .map((field) => callFieldLines(field.key, field.value, locale))
-    .join('\n');
+    .sort((a, b) => rank(a.key) - rank(b.key) || a.index - b.index);
+  const sections: string[] = [];
+  const extraParams: string[] = [];
+  for (const field of sorted) {
+    const fieldKey = CALL_FIELD_KEYS[field.key];
+    if (fieldKey === undefined && !CALL_RECIPIENT_KEY.test(field.key)) {
+      const text = callValueText(field.value);
+      if (text.length > CALL_VALUE_MAX_CHARS) {
+        throw tooLongToReview(`argument "${callKeyText(field.key)}"`);
+      }
+      extraParams.push(
+        indented(
+          uiText(locale, 'card.call.parameterEntry', { key: callKeyText(field.key), value: text }),
+        ),
+      );
+      continue;
+    }
+    sections.push(callFieldLines(field.key, field.value, locale));
+  }
+  if (extraParams.length > 0) {
+    sections.push(`${uiText(locale, 'card.call.parameters')}\n${extraParams.join('\n')}`);
+  }
+  const text = sections.join('\n');
   if (text.length > CALL_TOTAL_MAX_CHARS) throw tooLongToReview('the call');
   return text;
 }
@@ -477,14 +499,18 @@ function archiveOn(
       .where(eq(session.projectId, row.id))
       .all())
       sids.add(s.id);
+    const projectTodoIds: string[] = [];
     for (const t of tx
-      .select({ latestBuildId: todo.latestBuildId })
+      .select({ id: todo.id, latestBuildId: todo.latestBuildId })
       .from(todo)
       .where(eq(todo.projectId, row.id))
       .all()) {
+      projectTodoIds.push(t.id);
       if (t.latestBuildId !== null) sids.add(t.latestBuildId);
     }
     for (const sid of sids) cancelQuotaWaitControl(tx, sid, archivedAt);
+    removeChiefWatchesForProject(tx, teamId, row.id);
+    if (projectTodoIds.length > 0) dropHeldUpdatesForTodos(tx as unknown as Db, projectTodoIds);
   }
   return { projectId: row.id, archivedAt };
 }
@@ -522,6 +548,7 @@ export function executeAction(
         scopeProjectId: request.scopeProjectId ?? null,
         locale,
         ...(request.untrustedTurn === true ? { untrusted: true } : {}),
+        ...(request.subscribe !== undefined ? { subscribe: request.subscribe } : {}),
         ...(bound.card === undefined ? {} : { card: bound.card }),
       });
       return { status: 'pending', ...proposed };

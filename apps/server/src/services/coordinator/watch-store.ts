@@ -1,6 +1,6 @@
 import type { ChiefWatch, Phase } from '@cairn/shared';
 import { CHIEF_WATCH_REASON_DISPATCH } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefThread, project, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
@@ -12,6 +12,106 @@ export type ChiefWatchTodoSummary = {
   title: string;
   phase: Phase;
 };
+
+type SelectDb = Pick<Db, 'select'>;
+type SelectUpdateDb = Pick<Db, 'select' | 'update'>;
+
+export function activeWatchTodoIds(db: SelectDb, todoIds: readonly string[]): Set<string> {
+  const uniqueIds = [...new Set(todoIds.filter((id) => id !== ''))];
+  if (uniqueIds.length === 0) return new Set();
+  const rows = db
+    .select({
+      id: todo.id,
+      phase: todo.phase,
+      archivedAt: todo.archivedAt,
+      projectId: todo.projectId,
+      projectRowId: project.id,
+      projectArchivedAt: project.archivedAt,
+    })
+    .from(todo)
+    .leftJoin(project, eq(project.id, todo.projectId))
+    .where(inArray(todo.id, uniqueIds))
+    .all();
+  const active = new Set<string>();
+  for (const row of rows) {
+    if (row.archivedAt !== null || row.phase === 'closed') continue;
+    if (row.projectId !== null && (row.projectRowId === null || row.projectArchivedAt !== null)) {
+      continue;
+    }
+    active.add(row.id);
+  }
+  return active;
+}
+
+export function filterActiveWatches(db: SelectDb, watches: readonly ChiefWatch[]): ChiefWatch[] {
+  if (watches.length === 0) return [];
+  const active = activeWatchTodoIds(
+    db,
+    watches.map((w) => w.todoId),
+  );
+  return watches.filter((w) => active.has(w.todoId));
+}
+
+export function removeChiefWatchesForTodos(
+  db: SelectUpdateDb,
+  teamId: string,
+  todoIds: readonly string[],
+): number {
+  const drop = new Set(todoIds.filter((id) => id !== ''));
+  if (drop.size === 0) return 0;
+  let removed = 0;
+  for (const chiefRow of db.select().from(chief).where(eq(chief.teamId, teamId)).all()) {
+    const next = chiefRow.watches.filter((w) => !drop.has(w.todoId));
+    if (next.length !== chiefRow.watches.length) {
+      removed += chiefRow.watches.length - next.length;
+      db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+    }
+  }
+  return removed;
+}
+
+export function removeChiefWatchesForProject(
+  db: SelectUpdateDb,
+  teamId: string,
+  projectId: string,
+): number {
+  const projectTodoIds = new Set(
+    db
+      .select({ id: todo.id })
+      .from(todo)
+      .where(and(eq(todo.teamId, teamId), eq(todo.projectId, projectId)))
+      .all()
+      .map((row) => row.id),
+  );
+  let removed = 0;
+  for (const chiefRow of db.select().from(chief).where(eq(chief.teamId, teamId)).all()) {
+    const next = chiefRow.watches.filter(
+      (w) => w.projectId !== projectId && !projectTodoIds.has(w.todoId),
+    );
+    if (next.length !== chiefRow.watches.length) {
+      removed += chiefRow.watches.length - next.length;
+      db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+    }
+  }
+  return removed;
+}
+
+export function pruneStaleChiefWatches(db: SelectUpdateDb, teamId?: string): number {
+  const rows =
+    teamId === undefined
+      ? db.select().from(chief).all()
+      : db.select().from(chief).where(eq(chief.teamId, teamId)).all();
+  let removed = 0;
+  for (const chiefRow of rows) {
+    if (chiefRow.watches.length === 0) continue;
+    const next = filterActiveWatches(db, chiefRow.watches);
+    if (next.length !== chiefRow.watches.length) {
+      removed += chiefRow.watches.length - next.length;
+      db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+    }
+  }
+  return removed;
+}
 
 export function appendChiefWatch(
   deps: { db: Db },
@@ -54,11 +154,32 @@ export function restoreChiefWatchForWorkerSession(
       seqNum: todo.seqNum,
       title: todo.title,
       phase: todo.phase,
+      archivedAt: todo.archivedAt,
     })
     .from(todo)
     .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, input.teamId)))
     .get();
-  if (linkedTodoRow === undefined) return;
+  if (
+    linkedTodoRow === undefined ||
+    linkedTodoRow.archivedAt !== null ||
+    linkedTodoRow.phase === 'closed'
+  ) {
+    return;
+  }
+  const projectRow =
+    linkedTodoRow.projectId !== null
+      ? deps.db
+          .select({ name: project.name, archivedAt: project.archivedAt })
+          .from(project)
+          .where(eq(project.id, linkedTodoRow.projectId))
+          .get()
+      : undefined;
+  if (
+    linkedTodoRow.projectId !== null &&
+    (projectRow === undefined || projectRow.archivedAt !== null)
+  ) {
+    return;
+  }
   const sessionRow = deps.db
     .select({ parentChiefThreadId: session.parentChiefThreadId })
     .from(session)
@@ -84,14 +205,7 @@ export function restoreChiefWatchForWorkerSession(
   }
   const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
   if (chiefRow === undefined) return;
-  const projectName =
-    (linkedTodoRow.projectId !== null
-      ? deps.db
-          .select({ name: project.name })
-          .from(project)
-          .where(eq(project.id, linkedTodoRow.projectId))
-          .get()?.name
-      : undefined) ?? '';
+  const projectName = projectRow?.name ?? '';
   appendChiefWatch(deps, chiefRow, {
     todo: {
       id: linkedTodoRow.id,

@@ -38,9 +38,10 @@ import {
 } from './helpers.js';
 import { getThreadHoldingUpdates } from './holding-updates.js';
 import { coordinatorRuntimeBlock } from './host-runtime-block.js';
+import { filterActiveWatches } from './watch-store.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
-  return watches.map((w) => {
+  return filterActiveWatches(deps.db, watches).map((w) => {
     const todoRow = deps.db
       .select({ phase: todo.phase })
       .from(todo)
