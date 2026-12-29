@@ -18,6 +18,13 @@ import {
   memoryDocKey,
 } from './memory-file-layout.js';
 import { isFullySupersededMemoryDoc, isNonAuthoritativeMemoryDoc } from './memory-stale-rules.js';
+import {
+  extractTemporalPeriodTokens,
+  fetchTemporalNeighbors,
+  isTemporalRelationQuery,
+  matchesTemporalPeriod,
+  TEMPORAL_PERIOD_BOOST_SCORE,
+} from './memory-temporal.js';
 
 const DIGIT_TOKEN_RE = /\d/;
 const LONG_ASCII_TOKEN_RE = /^[a-z0-9_-]{5,}$/;
@@ -428,47 +435,65 @@ export function searchMemoryFts(
     w: queryTokenWeight(tok, entityTokens),
   }));
   const totalQueryWeight = queryTokenWeights.reduce((sum, entry) => sum + entry.w, 0);
+  const temporalRelation = isTemporalRelationQuery(input.query);
+  const temporalPeriodTokens = temporalRelation
+    ? extractTemporalPeriodTokens(input.query)
+    : new Set<string>();
   const maxUpdatedAt = candidates.reduce((max, row) => Math.max(max, row.updatedAt), 0);
   const maxAbsRank = candidates.reduce((max, row) => Math.max(max, Math.abs(row.rank)), 1);
-  const scored = candidates
-    .map((row) => {
-      const projectBoost =
-        typeof input.projectId === 'string' && row.projectId === input.projectId
-          ? PROJECT_BOOST_SCORE
-          : 0;
-      const docTokens = new Set(tokenizeSearchIndexTerms(`${row.title}\n${row.content}`));
-      const titleTokens = new Set(tokenizeSearchIndexTerms(row.title));
-      let matchedWeight = 0;
-      let matchedTitleWeight = 0;
-      for (const { tok, stem, w } of queryTokenWeights) {
-        if (docTokens.has(tok) || docTokens.has(stem)) matchedWeight += w;
-        if (titleTokens.has(tok) || titleTokens.has(stem)) matchedTitleWeight += w;
-      }
-      const coverage = totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
-      const titleCoverage = totalQueryWeight > 0 ? matchedTitleWeight / totalQueryWeight : 0;
-      const normRank = (row.rank / maxAbsRank) * LEXICAL_SCALE;
-      const coverageBoost = coverage * COVERAGE_BOOST_WEIGHT;
-      const titleBoost = titleCoverage * TITLE_COVERAGE_BOOST_WEIGHT;
-      const superseded = isFullySupersededMemoryDoc(row.content);
-      const supersededPenalty = superseded ? SUPERSEDED_DOC_PENALTY : 0;
-      const nonAuth = !superseded && isNonAuthoritativeMemoryDoc(row.content, input.query);
-      const nonAuthPenalty = nonAuth ? NON_AUTHORITATIVE_DOC_PENALTY : 0;
-      const ageDays = Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
+  const preScored = candidates.map((row) => {
+    const projectBoost =
+      typeof input.projectId === 'string' && row.projectId === input.projectId
+        ? PROJECT_BOOST_SCORE
+        : 0;
+    const docTokens = new Set(tokenizeSearchIndexTerms(`${row.title}\n${row.content}`));
+    const titleTokens = new Set(tokenizeSearchIndexTerms(row.title));
+    let matchedWeight = 0;
+    let matchedTitleWeight = 0;
+    for (const { tok, stem, w } of queryTokenWeights) {
+      if (docTokens.has(tok) || docTokens.has(stem)) matchedWeight += w;
+      if (titleTokens.has(tok) || titleTokens.has(stem)) matchedTitleWeight += w;
+    }
+    const coverage = totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
+    const titleCoverage = totalQueryWeight > 0 ? matchedTitleWeight / totalQueryWeight : 0;
+    const normRank = (row.rank / maxAbsRank) * LEXICAL_SCALE;
+    const coverageBoost = coverage * COVERAGE_BOOST_WEIGHT;
+    const titleBoost = titleCoverage * TITLE_COVERAGE_BOOST_WEIGHT;
+    const superseded = isFullySupersededMemoryDoc(row.content);
+    const supersededPenalty = superseded ? SUPERSEDED_DOC_PENALTY : 0;
+    const nonAuth = !superseded && isNonAuthoritativeMemoryDoc(row.content, input.query);
+    const nonAuthPenalty = nonAuth ? NON_AUTHORITATIVE_DOC_PENALTY : 0;
+    const temporalPeriodBoost =
+      temporalRelation && matchesTemporalPeriod(docTokens, temporalPeriodTokens, row.content)
+        ? TEMPORAL_PERIOD_BOOST_SCORE
+        : 0;
+    const baseScore =
+      normRank -
+      projectBoost -
+      coverageBoost -
+      titleBoost -
+      temporalPeriodBoost +
+      supersededPenalty +
+      nonAuthPenalty;
+    return { row, coverage, superseded, nonAuth, baseScore };
+  });
+  let anchorUpdatedAt = maxUpdatedAt;
+  if (temporalRelation && preScored.length > 0) {
+    let bestAnchor = preScored[0];
+    for (const item of preScored) {
+      if (bestAnchor === undefined || item.baseScore < bestAnchor.baseScore) bestAnchor = item;
+    }
+    if (bestAnchor !== undefined) anchorUpdatedAt = bestAnchor.row.updatedAt;
+  }
+  const scored = preScored
+    .map(({ row, coverage, superseded, nonAuth, baseScore }) => {
+      const ageDays = temporalRelation
+        ? Math.abs(anchorUpdatedAt - row.updatedAt) / 86_400_000
+        : Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
       const recencyBoost =
         (coverage > 0 ? MAX_RECENCY_BOOST_SCORE : 0.45) * Math.exp(-ageDays / 30);
       return {
-        row: {
-          ...row,
-          superseded,
-          score:
-            normRank -
-            projectBoost -
-            coverageBoost -
-            titleBoost -
-            recencyBoost +
-            supersededPenalty +
-            nonAuthPenalty,
-        },
+        row: { ...row, superseded, score: baseScore - recencyBoost },
         coverage,
         superseded,
         nonAuth,
@@ -482,6 +507,7 @@ export function searchMemoryFts(
     );
   const first = scored[0];
   const shouldPruneTail =
+    !temporalRelation &&
     scored.length > 1 &&
     queryTokens.length >= 2 &&
     first !== undefined &&
@@ -497,6 +523,18 @@ export function searchMemoryFts(
       )
     : scored;
   const ranked: MemoryFtsHit[] = pruned.map((entry) => entry.row);
+  if (temporalRelation && first !== undefined && !first.superseded && !first.nonAuth) {
+    ranked.push(
+      ...fetchTemporalNeighbors(sqlite, {
+        teamId: input.teamId,
+        query: input.query,
+        anchorUpdatedAt: first.row.updatedAt,
+        existingDocKeys: new Set(byDocKey.keys()),
+        scopeSql,
+        scopeParams,
+      }),
+    );
+  }
   const rawOffset = input.offset ?? 0;
   const rawLimit = input.limit ?? 20;
   const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
