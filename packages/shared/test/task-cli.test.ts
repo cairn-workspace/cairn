@@ -325,4 +325,47 @@ describe('runTaskCliCommand unit flows', () => {
     expect(requestedUrls).toHaveLength(1);
     expect(requestedUrls[0]).not.toContain('archived=1');
   });
+
+  test('emits structured JSON error envelope when --json is passed with a parse-time CLI error', async () => {
+    let out = '';
+    let err = '';
+    const code = await runTaskCliCommand(['ls', '--bogus-flag', '--json'], {
+      command: 'cairn',
+      env: {},
+      writeOut: (s) => {
+        out += s;
+      },
+      writeErr: (s) => {
+        err += s;
+      },
+    });
+    expect(code).toBe(2);
+    expect(err).toBe('');
+    const parsed = JSON.parse(out) as {
+      ok: boolean;
+      exitCode: number;
+      code: string;
+      error: string;
+    };
+    expect(parsed.ok).toBe(false);
+    expect(parsed.exitCode).toBe(2);
+    expect(parsed.code).toBe('UNKNOWN_OPTION');
+    expect(parsed.error).toContain('--bogus-flag');
+
+    let plainOut = '';
+    let plainErr = '';
+    const plainCode = await runTaskCliCommand(['ls', '--bogus-flag', '--', '--json'], {
+      command: 'cairn',
+      env: {},
+      writeOut: (s) => {
+        plainOut += s;
+      },
+      writeErr: (s) => {
+        plainErr += s;
+      },
+    });
+    expect(plainCode).toBe(2);
+    expect(plainOut).toBe('');
+    expect(plainErr).toContain('--bogus-flag');
+  });
 });
