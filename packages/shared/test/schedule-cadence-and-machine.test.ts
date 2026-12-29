@@ -96,7 +96,7 @@ describe('automation trigger helpers', () => {
       scheduleId: 'sched-1',
       name: 'Daily digest',
       rule: '0 9 * * 1-5',
-      triggerKind: 'cron',
+      triggerKind: 'schedule',
       prompt: 'Run report',
     });
     expect(withKind[0]).toEqual({
@@ -104,7 +104,7 @@ describe('automation trigger helpers', () => {
       scheduleId: 'sched-1',
       name: 'Daily digest',
       rule: '0 9 * * 1-5',
-      triggerKind: 'cron',
+      triggerKind: 'schedule',
     });
     expect(withKind[1]).toEqual({ type: 'text', text: 'Run report' });
 
