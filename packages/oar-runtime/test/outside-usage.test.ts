@@ -881,3 +881,64 @@ test('outside usage cache adds usage_records(tool, file) index to an existing ca
   verify.close();
   expect(names).toContain('usage_records_tool_file');
 });
+
+test('outside usage also scans secondary opencode-* data directories under ~/.local/share', async () => {
+  const dir = join(home, '.local', 'share', 'opencode-extra', 'opencode');
+  mkdirSync(dir, { recursive: true });
+  const dbPath = join(dir, 'opencode.db');
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT);
+    CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
+  `);
+  db.prepare('INSERT INTO session_v2 (id, directory) VALUES (?, ?)').run('sx1', '/Users/dev/proj');
+  db.prepare(
+    'INSERT INTO session_message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+  ).run(
+    'm-extra-1',
+    'sx1',
+    AT,
+    JSON.stringify({
+      model: { providerID: 'opencode', id: 'mimo-v2.5-free' },
+      tokens: { input: 100, output: 20, reasoning: 5, cache: { read: 300, write: 10 } },
+    }),
+  );
+  db.close();
+
+  const { rows } = await scanCached(':memory:', AT - 1000);
+  const oc = rows.filter((r) => r.tool === 'opencode');
+  expect(summed(oc).input).toBe(100);
+  expect(summed(oc).output + summed(oc).thinking).toBeGreaterThanOrEqual(20);
+  expect(summed(oc).cacheRead).toBe(300);
+});
+
+test('outside usage reads WorkBuddy project transcripts once per entry id without double counting rawUsage', async () => {
+  const dir = join(home, '.workbuddy', 'projects', '-Users-dev');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'wb1.jsonl'),
+    `${JSON.stringify({
+      id: 'wb-entry-1',
+      timestamp: AT,
+      cwd: '/Users/dev',
+      sessionId: 'wbs1',
+      type: 'assistant',
+      providerData: {
+        model: 'hy4',
+        usage: {
+          inputTokens: 32105,
+          outputTokens: 886,
+          inputTokensDetails: [{ cached_tokens: 22016 }],
+          outputTokensDetails: [{ reasoning_tokens: 843 }],
+        },
+        rawUsage: { prompt_tokens: 32105, completion_tokens: 886 },
+      },
+      message: { usage: { input_tokens: 32105, output_tokens: 886 } },
+    })}\n`,
+  );
+  const { rows } = await scanCached(':memory:', AT - 1000);
+  const cb = rows.filter((r) => r.tool === 'codebuddy');
+  expect(summed(cb).input).toBe(32105 - 22016);
+  expect(summed(cb).cacheRead).toBe(22016);
+  expect(summed(cb).output).toBe(886);
+});
