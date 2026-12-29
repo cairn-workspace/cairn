@@ -13,6 +13,7 @@ export {
 export * from './credentials.js';
 export * from './cut-in.js';
 export * from './engine/role-profile.js';
+export * from './engine/session-lifecycle-spool.js';
 export * from './engine/sessionless.js';
 export * from './fake-login-matrix.js';
 export * from './harnesses/doubao-binary.js';

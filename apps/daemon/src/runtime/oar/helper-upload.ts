@@ -1,7 +1,6 @@
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Session, TurnOutcome } from '@cairn/oar-runtime';
-import { mapOarRawEvent } from '@cairn/oar-runtime';
+import { createSessionLifecycleSpool, mapOarRawEvent } from '@cairn/oar-runtime';
 import {
   isTerminalOarAppendError,
   OarStreamRecordPump,
@@ -22,7 +21,6 @@ import {
   type StreamRecordInput,
 } from '@cairn/shared';
 import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
-import { COMPACT_SLACK_LINES, ORPHAN_SPOOL_MAX_AGE_MS } from './lifecycle-store.js';
 
 const RETRY_BASE_MS = 200;
 const RETRY_CAP_MS = 5_000;
@@ -53,8 +51,18 @@ export interface HelperSpoolEntry {
   readonly records: readonly StreamRecordInput[];
 }
 
+export interface HelperPersistedState {
+  readonly sessionId: string;
+  readonly parentSessionId: string;
+  readonly runEpoch: number;
+  readonly nativeSessionId?: string | undefined;
+}
+
 export interface HelperSpoolStore {
   readonly directory: string;
+  loadState(sessionId: string): HelperPersistedState | undefined;
+  saveState(state: HelperPersistedState): void;
+  clearState(sessionId: string): void;
   append(sessionId: string, runEpoch: number, records: readonly StreamRecordInput[]): void;
   trim(sessionId: string, runEpoch: number, remaining: readonly StreamRecordInput[]): void;
   discard(sessionId: string): void;
@@ -86,18 +94,16 @@ export interface HelperUpload {
   settled(): Promise<void>;
 }
 
-function spoolPath(directory: string, sessionId: string): string {
-  return join(directory, `${SPOOL_PREFIX}${encodeURIComponent(sessionId)}${SPOOL_SUFFIX}`);
-}
-
-function encodeSpoolLines(
-  sessionId: string,
-  runEpoch: number,
-  records: readonly StreamRecordInput[],
-): string {
-  return records
-    .map((record) => `${JSON.stringify({ ...record, sessionId, runEpoch })}\n`)
-    .join('');
+function isHelperPersistedState(value: unknown): value is HelperPersistedState {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.sessionId === 'string' &&
+    v.sessionId.length > 0 &&
+    typeof v.parentSessionId === 'string' &&
+    Number.isInteger(v.runEpoch) &&
+    (v.nativeSessionId === undefined || typeof v.nativeSessionId === 'string')
+  );
 }
 
 function isSpoolRecord(value: unknown): value is HelperSpoolRecord {
@@ -113,133 +119,54 @@ function isSpoolRecord(value: unknown): value is HelperSpoolRecord {
   );
 }
 
-function sweepOrphanHelperSpools(directory: string, now: number): void {
-  let names: string[];
-  try {
-    names = readdirSync(directory);
-  } catch {
-    return;
-  }
-  for (const name of names) {
-    if (!name.startsWith(SPOOL_PREFIX) || !name.endsWith(SPOOL_SUFFIX)) continue;
-    const path = join(directory, name);
-    try {
-      if (now - statSync(path).mtimeMs > ORPHAN_SPOOL_MAX_AGE_MS) rmSync(path, { force: true });
-    } catch (err) {
-      console.warn('[helper-upload] failed to clean orphan spool file', {
-        path,
-        err: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-}
-
-function readSpoolFile(path: string): {
-  records: HelperSpoolRecord[];
-  complete: boolean;
-  lines: number;
-} {
-  if (!existsSync(path)) return { records: [], complete: true, lines: 0 };
-  try {
-    const raw = readFileSync(path, 'utf8');
-    const records: HelperSpoolRecord[] = [];
-    let lines = 0;
-    let corruptedLines = 0;
-    for (const line of raw.split('\n')) {
-      if (line === '') continue;
-      lines += 1;
-      try {
-        const parsed: unknown = JSON.parse(line);
-        if (isSpoolRecord(parsed)) records.push(parsed);
-      } catch {
-        corruptedLines += 1;
-      }
-    }
-    if (corruptedLines > 0) {
-      console.warn(
-        `[cairn-daemon] helper-upload: skipped ${corruptedLines} corrupted spool line(s) in ${path}`,
-      );
-    }
-    return { records, complete: raw.length === 0 || raw.endsWith('\n'), lines };
-  } catch (error) {
-    console.warn(
-      `[cairn-daemon] helper-upload: failed to read spool ${path}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return { records: [], complete: false, lines: 0 };
-  }
+function tagSpoolRecords(
+  sessionId: string,
+  runEpoch: number,
+  records: readonly StreamRecordInput[],
+): HelperSpoolRecord[] {
+  return records.map((record) => ({ ...record, sessionId, runEpoch }));
 }
 
 export function createHelperSpoolStore(homeDir: string): HelperSpoolStore {
-  const directory = join(homeDir, 'oar', 'helper-spool');
-  sweepOrphanHelperSpools(directory, Date.now());
-  const spoolLines = new Map<string, number>();
-  let directoryReady = false;
-  const ensureDirOnce = (): void => {
-    if (directoryReady) return;
-    ensurePrivateDir(directory);
-    directoryReady = true;
-  };
-  const rewrite = (
-    sessionId: string,
-    runEpoch: number,
-    records: readonly StreamRecordInput[],
-  ): void => {
-    ensureDirOnce();
-    writePrivateFile(
-      spoolPath(directory, sessionId),
-      encodeSpoolLines(sessionId, runEpoch, records),
-    );
-    spoolLines.set(sessionId, records.length);
-  };
+  const spool = createSessionLifecycleSpool<HelperPersistedState, HelperSpoolRecord>({
+    directory: join(homeDir, 'oar', 'helper-spool'),
+    filePrefix: SPOOL_PREFIX,
+    spoolSuffix: SPOOL_SUFFIX,
+    orphanPrefix: SPOOL_PREFIX,
+    logTag: 'helper-upload',
+    isState: isHelperPersistedState,
+    isRecord: isSpoolRecord,
+    ensurePrivateDir,
+    writePrivateFile,
+  });
+
   return {
-    directory,
+    directory: spool.directory,
+    loadState(sessionId) {
+      const state = spool.loadState(sessionId);
+      return state?.sessionId === sessionId ? state : undefined;
+    },
+    saveState(state) {
+      spool.saveState(state.sessionId, state);
+    },
+    clearState(sessionId) {
+      spool.clearState(sessionId);
+    },
     append(sessionId, runEpoch, records) {
       if (records.length === 0) return;
-      ensureDirOnce();
-      const path = spoolPath(directory, sessionId);
-      if (!spoolLines.has(sessionId)) {
-        const existing = readSpoolFile(path);
-        if (!existing.complete) {
-          const prior = existing.records.map(({ sessionId: _s, runEpoch: _e, ...rest }) => rest);
-          return rewrite(sessionId, runEpoch, [...prior, ...records]);
-        }
-        spoolLines.set(sessionId, existing.lines);
-      }
-      appendFileSync(path, encodeSpoolLines(sessionId, runEpoch, records), { mode: 0o600 });
-      spoolLines.set(sessionId, (spoolLines.get(sessionId) ?? 0) + records.length);
+      spool.appendSpool(sessionId, tagSpoolRecords(sessionId, runEpoch, records));
     },
     trim(sessionId, runEpoch, remaining) {
-      if (remaining.length === 0) {
-        rmSync(spoolPath(directory, sessionId), { force: true });
-        spoolLines.set(sessionId, 0);
-        return;
-      }
-      const lines = spoolLines.get(sessionId);
-      if (lines === undefined || lines > remaining.length * 2 + COMPACT_SLACK_LINES) {
-        rewrite(sessionId, runEpoch, remaining);
-      }
+      spool.trimSpool(sessionId, tagSpoolRecords(sessionId, runEpoch, remaining));
     },
     discard(sessionId) {
-      rmSync(spoolPath(directory, sessionId), { force: true });
-      spoolLines.delete(sessionId);
+      spool.discardSpool(sessionId);
     },
     listPending() {
-      let names: string[];
-      try {
-        names = readdirSync(directory);
-      } catch {
-        return [];
-      }
       const entries: HelperSpoolEntry[] = [];
-      for (const name of names) {
-        if (!name.startsWith(SPOOL_PREFIX) || !name.endsWith(SPOOL_SUFFIX)) continue;
-        const { records } = readSpoolFile(join(directory, name));
-        if (records.length === 0) {
-          rmSync(join(directory, name), { force: true });
-          continue;
-        }
+      for (const pending of spool.listPendingSpools()) {
         const byEpoch = new Map<string, Map<number, StreamRecordInput>>();
-        for (const item of records) {
+        for (const item of pending.records) {
           const key = `${item.sessionId}\0${item.runEpoch}`;
           let seqMap = byEpoch.get(key);
           if (!seqMap) {
