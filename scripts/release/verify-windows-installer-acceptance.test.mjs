@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -447,4 +448,17 @@ test('workflow and CI wiring gates Stable on Inno installer acceptance and block
 
   const doc = read('docs/architecture/09-clients-realtime-and-local-first.md');
   assert.ok(doc.includes('verify-windows-installer-acceptance.mjs'));
+});
+
+test('prepare-windows-versioned-layout.test.mjs runs in verify-core through this suite', () => {
+  const r = spawnSync(
+    process.execPath,
+    ['--test', path.join(REPO_ROOT, 'scripts/release/prepare-windows-versioned-layout.test.mjs')],
+    { encoding: 'utf8', timeout: 60_000 },
+  );
+  assert.equal(
+    r.status,
+    0,
+    `prepare-windows-versioned-layout.test.mjs failed (status=${r.status}):\n${String(r.stderr).slice(-4000)}\n${String(r.stdout).slice(-4000)}`,
+  );
 });
