@@ -794,6 +794,8 @@ jobs:
         run: pnpm --filter @cairn/shared exec vitest run test/shell-env.test.ts
       - name: Cross-OS server env-proxy test
         run: pnpm --filter @xiechimon/cairn exec vitest run test/env-proxy.test.ts
+      - name: Cross-OS golden journey parity test
+        run: node --test scripts/ops/verify/cross-os-golden-journey.test.mjs
       - name: Cache native client Rust build artifacts for cross-OS checks
         if: needs.changes.outputs.nsh-native == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
