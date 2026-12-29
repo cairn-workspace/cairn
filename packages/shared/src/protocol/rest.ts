@@ -415,20 +415,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'clears readAt; creates the row for an existing todo',
   },
   { method: 'POST', path: '/api/teams/{id}/providers' },
-  {
-    method: 'GET',
-    path: '/api/teams/{id}/push/key',
-    note: '#1686: VAPID public-key endpoint for pushManager.subscribe applicationServerKey',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/push/subscriptions',
-    note: '#1686: Web Push subscription upload with shared validation and endpoint upsert',
-  },
-  {
-    method: 'DELETE',
-    path: '/api/teams/{id}/push/subscriptions',
-  },
   { method: 'POST', path: '/api/teams/{id}/push/receipts' },
   { method: 'POST', path: '/api/teams/{id}/push/test' },
   { method: 'GET', path: '/api/teams/{id}/push/test/{deliveryId}' },
