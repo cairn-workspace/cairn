@@ -625,6 +625,7 @@ export const askUserQuestionContentSchema = z.object({
   cancelKind: askUserCancelKindSchema.optional(),
   cancelReason: z.string().optional(),
   parkedAt: z.number().int().optional(),
+  deferredAt: z.number().int().optional(),
   provenance: provenanceSchema.optional(),
   answeredAt: z.number().int().optional(),
   answeredBy: z.enum(['person', 'coordinator']).optional(),

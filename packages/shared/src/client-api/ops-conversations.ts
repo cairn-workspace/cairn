@@ -84,6 +84,12 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
         description:
           'Optional single-turn ReplyUi dirty state context injected into the Coordinator prompt only.',
       },
+      deferQuestions: {
+        in: 'body',
+        type: 'boolean',
+        description:
+          'When true, keep pending Coordinator questions parked instead of answering or closing them with this message.',
+      },
     },
     buildPath: (input) =>
       `/api/conversations/${enc(input.conversationId, 'conversationId')}/messages`,
@@ -100,6 +106,7 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
           ...(typeof input.replyUiContext === 'string'
             ? { replyUiContext: input.replyUiContext }
             : {}),
+          ...(input.deferQuestions === true ? { deferQuestions: true } : {}),
         },
         ctx,
       ),
@@ -182,6 +189,12 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
         description:
           'Optional single-turn ReplyUi dirty state context injected into the Coordinator prompt only.',
       },
+      deferQuestions: {
+        in: 'body',
+        type: 'boolean',
+        description:
+          'When true, keep pending Coordinator questions parked instead of answering or closing them with this message.',
+      },
     },
     buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/chief/threads`,
     buildBody: (input, ctx) =>
@@ -197,6 +210,7 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
           ...(typeof input.replyUiContext === 'string'
             ? { replyUiContext: input.replyUiContext }
             : {}),
+          ...(input.deferQuestions === true ? { deferQuestions: true } : {}),
         },
         ctx,
       ),

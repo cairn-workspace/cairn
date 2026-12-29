@@ -7,6 +7,20 @@ const ONE_PIXEL_PNG_BASE64 =
 
 const settleFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 900));
 
+function expectVerticallyInside(
+  inner: { x: number; y: number; width: number; height: number } | null | undefined,
+  outer: { x: number; y: number; width: number; height: number } | null | undefined,
+  label: string,
+) {
+  if (!inner) throw new Error(`${label} inner layout missing`);
+  if (!outer) throw new Error(`${label} outer layout missing`);
+  if (inner.y < outer.y - 2) throw new Error(`${label} y=${inner.y} above outer y=${outer.y}`);
+  if (inner.y + inner.height > outer.y + outer.height + 2) {
+    throw new Error(`${label} bottom=${inner.y + inner.height} below outer bottom=${outer.y + outer.height}`);
+  }
+  expect(true).toBe(true);
+}
+
 function makeQuestionApp(
   card: Record<string, unknown>,
   extraNetwork: Record<string, { status: number; body?: unknown; headers?: Record<string, string> } | ((request: { url: string; method: string; body?: unknown }) => { status: number; body?: unknown; headers?: Record<string, string> })> = {},
@@ -25,6 +39,7 @@ function makeQuestionApp(
         coordinatorChief: { threadId: "chief-1" },
       },
     },
+    "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
     "GET *conversations/chief-1/messages*": () => ({
       status: 200,
       body: { messages: [{ id: "ask-1", role: "assistant", content: JSON.stringify(currentCard), createdAt: 1 }] },
@@ -41,6 +56,7 @@ function makeQuestionApp(
   };
   return open("./App.tsx", {
     platform: "macos",
+    colorScheme: "light",
     width: 1280,
     height: 820,
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
@@ -80,9 +96,14 @@ test("inline HTML chip opens RightPanel while keeping QuestionPanel open, and fo
   );
 
   await app.waitFor("question-panel");
-  await app.waitFor("open-mention-att-html");
-  await app.waitFor("question-attachment-att-notes");
-  expect(app.shows("question-attachment-att-html")).toBe(false);
+  await app.waitFor("id:question-panel >> open-mention-att-html");
+  await app.waitFor("id:question-panel >> question-attachment-att-notes");
+  expect(app.shows("question-attachments")).toBe(false);
+  expect(app.count("id:question-panel >> open-mention-att-html")).toBe(1);
+  expect(app.count("id:question-panel >> question-attachment-att-notes")).toBe(1);
+  const panelText = app.layout("id:question-panel >> question-text");
+  expectVerticallyInside(app.layout("id:question-panel >> open-mention-att-html"), panelText, "panel html chip");
+  expectVerticallyInside(app.layout("id:question-panel >> question-attachment-att-notes"), panelText, "panel notes chip");
 
   await app.press("id:question-panel >> open-mention-att-html");
   await app.waitFor("right-panel");
@@ -131,11 +152,25 @@ test("multi-attachment strip expands +N overflow and Esc in MediaViewer never di
   );
 
   await app.waitFor("question-panel");
-  await app.waitFor("question-attachments-more");
-  expect(app.shows("question-attachment-att-4")).toBe(false);
+  await app.waitFor("id:question-panel >> question-attachments-more");
+  expect(app.shows("question-attachments")).toBe(false);
+  expect(app.shows("id:question-panel >> question-attachment-att-4")).toBe(false);
+  const panelTextBefore = app.layout("id:question-panel >> question-text");
+  expectVerticallyInside(
+    app.layout("id:question-panel >> question-attachments-more"),
+    panelTextBefore,
+    "panel +1 inline chip",
+  );
 
   await app.press("id:question-panel >> question-attachments-more");
-  await app.waitFor("question-attachment-att-4");
+  await app.waitFor("id:question-panel >> question-attachment-att-4");
+  expect(app.shows("id:question-panel >> question-attachments-more")).toBe(false);
+  const panelTextAfter = app.layout("id:question-panel >> question-text");
+  expectVerticallyInside(
+    app.layout("id:question-panel >> question-attachment-att-4"),
+    panelTextAfter,
+    "panel expanded att-4 chip",
+  );
   await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-03-multi-expanded.png").catch(() => undefined);
 
@@ -182,6 +217,13 @@ test("settled receipt retains clickable attachment chips and 404 preview error d
   await app.waitFor("question-receipt-ask-1");
   await app.waitFor("id:question-receipt-ask-1 >> open-mention-att-404");
   await app.waitFor("id:question-receipt-ask-1 >> question-attachment-att-log");
+  expect(app.shows("question-attachments")).toBe(false);
+  const receiptText = app.layout("id:question-receipt-ask-1 >> suggested-question");
+  expectVerticallyInside(
+    app.layout("id:question-receipt-ask-1 >> question-attachment-att-log"),
+    receiptText,
+    "receipt log chip",
+  );
   await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-04-settled-receipt.png").catch(() => undefined);
 });
@@ -231,6 +273,17 @@ test("collapsing QuestionPanel releases composer to send normal messages without
 
   await app.waitFor("question-panel");
   await app.waitFor("id:question-panel >> question-attachment-att-proto");
+  expect(app.shows("question-attachments")).toBe(false);
+  expect(app.count("question-attachment-att-proto")).toBe(2);
+  const panelTextBox = app.layout("id:question-panel >> question-text");
+  const panelProtoChip = app.layout("id:question-panel >> question-attachment-att-proto");
+  expectVerticallyInside(panelProtoChip, panelTextBox, "panel proto chip");
+  if (!(panelProtoChip!.x > panelTextBox!.x + 20 && panelProtoChip!.y <= panelTextBox!.y + 16)) {
+    throw new Error(
+      `expected proto chip inline on first line: chip=(${panelProtoChip!.x},${panelProtoChip!.y}) text=(${panelTextBox!.x},${panelTextBox!.y})`,
+    );
+  }
+  expect(panelProtoChip!.x > panelTextBox!.x + 20 && panelProtoChip!.y <= panelTextBox!.y + 16).toBe(true);
   expect(app.shows("question-answer")).toBe(true);
   expect(app.shows("composer-send-btn")).toBe(false);
   await settleFrame();

@@ -160,15 +160,21 @@ export async function submitMessageToTarget(
   raw: string,
   arrival?: MessageArrival,
   replyUiContext?: string | null,
+  opts?: { deferQuestions?: boolean },
 ): Promise<boolean> {
   const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
-  const sent = await deliverMessage(raw, arrival, notes, replyUiContext, targetView);
+  const sent = await deliverMessage(raw, arrival, notes, replyUiContext, targetView, opts);
   if (sent && notes.length > 0) notesLeft(notes);
   return sent;
 }
 
-export async function submitMessage(raw: string, arrival?: MessageArrival, replyUiContext?: string | null): Promise<boolean> {
-  return submitMessageToTarget(activeView(), raw, arrival, replyUiContext);
+export async function submitMessage(
+  raw: string,
+  arrival?: MessageArrival,
+  replyUiContext?: string | null,
+  opts?: { deferQuestions?: boolean },
+): Promise<boolean> {
+  return submitMessageToTarget(activeView(), raw, arrival, replyUiContext, opts);
 }
 
 async function deliverMessage(
@@ -177,8 +183,10 @@ async function deliverMessage(
   noteIds: readonly string[] = [],
   replyUiContext?: string | null,
   targetView: ActiveView = activeView(),
+  opts?: { deferQuestions?: boolean },
 ): Promise<boolean> {
   const cleanReplyUiContext = replyUiContext?.trim() || undefined;
+  const deferQuestions = opts?.deferQuestions === true;
   const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
   const attTokens = readyAtts.map((a) => a.token!).join("\n");
   const trimmed = raw.trim();
@@ -283,6 +291,7 @@ async function deliverMessage(
         content,
         arrival,
         replyUiContext: cleanReplyUiContext,
+        ...(deferQuestions ? { deferQuestions: true } : {}),
         noteIds,
       });
       void flushOfflineOutboxForHost(host);
@@ -323,6 +332,7 @@ async function deliverMessage(
         projectId: v.kind === "project" ? v.projectId : null,
         ...(arrival ? { arrival } : {}),
         ...(cleanReplyUiContext ? { replyUiContext: cleanReplyUiContext } : {}),
+        ...(deferQuestions ? { deferQuestions: true } : {}),
       };
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
@@ -342,6 +352,7 @@ async function deliverMessage(
           content,
           arrival,
           replyUiContext: cleanReplyUiContext,
+          ...(deferQuestions ? { deferQuestions: true } : {}),
           noteIds,
           error: errorText(err),
         });
