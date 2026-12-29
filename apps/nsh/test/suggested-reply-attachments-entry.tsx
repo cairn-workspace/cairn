@@ -1,4 +1,4 @@
-import { mount, Text, View, Window } from "nsh";
+import { mount, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { ConversationPane } from "../src/components/ConversationPane";
 import { connectAndBootstrap, pendingAttachments, submitMessage } from "../src/store/app-store";
@@ -7,7 +7,6 @@ void connectAndBootstrap({ url: "https://cairn.test", token: "t", name: "test" }
 
 function Entry() {
   return (
-    <Window title="Suggested Reply Attachments" defaultSize={{ width: 960, height: 760 }}>
       <View class="flex-1 bg-background">
         <View class="flex-row items-center justify-end gap-2 px-3 py-1">
           <Button
@@ -58,7 +57,6 @@ function Entry() {
           <ConversationPane />
         </View>
       </View>
-    </Window>
   );
 }
 
