@@ -127,6 +127,9 @@ if (isMain) {
     console.error(
       'Use Unicode-aware patterns (e.g. /[\\p{L}\\p{N}]/u) or add audited identifier-only files to ALLOWLISTED_IDENTIFIER_FILES.',
     );
+    console.error(
+      `[unicode-text-matching-gate] See AGENTS.md; re-run \`node scripts/gates/unicode-text-matching-gate.mjs\``,
+    );
     process.exit(1);
   }
   console.log(`unicode-text-matching-gate passed (${scannedCount} files scanned).`);
