@@ -946,7 +946,6 @@ describe('F-C1 paired devices have the same credential and grant access as the o
     ['DELETE', '/api/teams/{team}/github/connection', undefined],
     ['PATCH', '/api/machines/any', { name: 'm' }],
     ['DELETE', '/api/machines/any', undefined],
-    ['POST', '/api/machines/any/revoke', {}],
     ['POST', '/api/remote/pairing', {}],
     ['DELETE', '/api/remote/devices/any', undefined],
   ];

@@ -15,7 +15,6 @@ import { nowMs } from '../../lib/ids.js';
 import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import { includingArchived } from '../tasks/active-records.js';
 import type { MachineDeps } from './machine-deps.js';
-import { markOffline } from './machines.js';
 
 export function deleteMachineRecord(
   db: MachineDeps['db'],
@@ -128,26 +127,4 @@ export function deleteMachineRecord(
     tx.delete(machine).where(eq(machine.id, machineId)).run();
     return { isCurrentDefault, nextDefaultId };
   });
-}
-
-export function revokeMachineToken(
-  deps: Pick<MachineDeps, 'db' | 'hub' | 'machineHub'>,
-  machineId: string,
-): void {
-  deps.db
-    .update(machine)
-    .set({
-      tokenHash: null,
-      devicePublicKey: null,
-      retiredAt: nowMs(),
-    })
-    .where(eq(machine.id, machineId))
-    .run();
-  deps.db
-    .update(team)
-    .set({ defaultMachineId: null })
-    .where(eq(team.defaultMachineId, machineId))
-    .run();
-  markOffline(deps, machineId, 'closed');
-  deps.machineHub.revokeMachine(machineId);
 }
