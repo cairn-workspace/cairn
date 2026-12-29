@@ -70,11 +70,11 @@ test('the retired desktop-host updater chain is gone', () => {
   assert.doesNotMatch(read('apps/daemon/src/desktop-host/paths.ts'), /updaterStateFile|updatesDir/);
 });
 
-test('the nsh canary workflow coalesces main pushes without cancelling in-flight builds for arm64 macOS and Windows', () => {
+test('nsh-canary batches hourly without cancelling in-flight macOS arm64 / Windows builds', () => {
   const workflow = read('.github/workflows/nsh-canary.yml');
   assert.match(workflow, /group:\s*nsh-canary\b/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
-  assert.match(workflow, /push:\s*\n\s*branches:\s*\n\s*-\s*main\b/);
+  assert.match(workflow, /schedule:\s*\n\s*-\s*cron:\s*'0 \* \* \* \*'/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /NSH_CHANNEL:\s*canary/);
   assert.match(workflow, /nsh_arch:\s*arm64/);
