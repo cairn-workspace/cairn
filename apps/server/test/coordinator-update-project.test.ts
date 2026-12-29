@@ -102,9 +102,8 @@ describe('Coordinator list_machines, update_project, and structured role metadat
         updatedAt: now,
       })
       .run();
-    expect(COORDINATOR_CORE_TOOL_NAMES).toEqual(
-      expect.arrayContaining(['list_machines', 'update_project']),
-    );
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('list_machines');
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('update_project');
     const tools = buildCoordinatorMcpTools({
       db: s.db,
       teamId: s.team.id,
@@ -119,6 +118,8 @@ describe('Coordinator list_machines, update_project, and structured role metadat
     });
     const listMachinesTool = tools.find((t) => t.name === 'list_machines');
     expect(listMachinesTool).toBeDefined();
+    expect(listMachinesTool?.alwaysLoad).toBe(false);
+    expect(tools.find((t) => t.name === 'update_project')?.alwaysLoad).toBe(false);
     const res = (await listMachinesTool?.invoke({})) as {
       machines: Array<Record<string, unknown>>;
     };

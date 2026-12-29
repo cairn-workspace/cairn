@@ -319,8 +319,8 @@ describe('thread-search-index find_thread and read_thread', () => {
 
     const findTool = tools.find((entry) => entry.name === 'find_thread');
     const readTool = tools.find((entry) => entry.name === 'read_thread');
-    expect(findTool?.alwaysLoad).toBe(true);
-    expect(readTool?.alwaysLoad).toBe(true);
+    expect(findTool?.alwaysLoad).toBe(false);
+    expect(readTool?.alwaysLoad).toBe(false);
 
     const found = (await findTool?.invoke({ query: 'retry backoff' })) as {
       hits: Array<{ threadId: string }>;

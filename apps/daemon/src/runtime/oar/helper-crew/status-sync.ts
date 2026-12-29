@@ -3,6 +3,7 @@ import {
   type AnswerHelperResult,
   DEFAULT_WAIT_HELPERS_TIMEOUT_MS,
   type HelperCrewContext,
+  type HelperNextAction,
   type HelperReportPayload,
   type HelperSendMode,
   type HelperSubagentInfo,
@@ -13,6 +14,48 @@ import {
   type WaitHelperEntry,
   type WaitHelpersResult,
 } from './types.js';
+
+function waitHelpersNextActions(
+  reports: readonly WaitHelperEntry[],
+  pendingHelperIds: readonly string[],
+): readonly HelperNextAction[] {
+  const pendingSet = new Set(pendingHelperIds);
+  const actions: HelperNextAction[] = [];
+  for (const report of reports) {
+    if (report.pendingQuestion !== undefined) {
+      actions.push({
+        tool: 'answer_helper',
+        helperId: report.helperId,
+        reason: 'Answer the pending helper question so this helper can continue.',
+        discovery: 'mcp_search_tools',
+      });
+    }
+    if (report.state === 'stopped' || report.state === 'closed') continue;
+    if (report.workspaceMode === 'worktree' && report.branch !== undefined) {
+      actions.push({
+        tool: 'merge_helper',
+        helperId: report.helperId,
+        reason:
+          'Merge this worktree helper branch into the parent Worker local worktree (never into main).',
+      });
+    }
+    actions.push({
+      tool: 'send_helper',
+      helperId: report.helperId,
+      reason: 'Send a follow-up or steer instruction to iterate with this helper.',
+      discovery: 'mcp_search_tools',
+    });
+    if (pendingSet.has(report.helperId)) {
+      actions.push({
+        tool: 'stop_helper',
+        helperId: report.helperId,
+        reason: 'Interrupt and close this still-running helper if it is stuck or no longer needed.',
+        discovery: 'mcp_search_tools',
+      });
+    }
+  }
+  return actions;
+}
 
 export async function sendHelperImpl(
   ctx: HelperCrewContext,
@@ -208,7 +251,12 @@ export async function waitHelpersImpl(
   const pendingHelperIds = targets.filter(isPending).map((t) => t.id);
   const reports: WaitHelperEntry[] = targets.map((t) => {
     if (t.latestReport !== undefined) {
-      return { ...t.latestReport, state: t.state, sharedWrite: t.sharedWrite };
+      return {
+        ...t.latestReport,
+        state: t.state,
+        sharedWrite: t.sharedWrite,
+        ...(t.pendingQuestion !== undefined ? { pendingQuestion: t.pendingQuestion } : {}),
+      };
     }
     return {
       helperId: t.id,
@@ -220,6 +268,7 @@ export async function waitHelpersImpl(
       sharedWrite: t.sharedWrite,
       ...(t.name !== undefined ? { name: t.name } : {}),
       ...(t.branch !== undefined ? { branch: t.branch } : {}),
+      ...(t.pendingQuestion !== undefined ? { pendingQuestion: t.pendingQuestion } : {}),
     };
   });
 
@@ -228,6 +277,7 @@ export async function waitHelpersImpl(
     timedOut: pendingHelperIds.length > 0,
     pendingHelperIds,
     reports,
+    nextActions: waitHelpersNextActions(reports, pendingHelperIds),
   };
 }
 

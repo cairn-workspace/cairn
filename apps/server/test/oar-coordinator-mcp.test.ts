@@ -146,7 +146,13 @@ describe('Coordinator archive_tasks tool', () => {
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
     });
-    expect(tools.filter((t) => t.alwaysLoad !== true).map((t) => t.name)).toEqual([]);
+    expect(
+      tools
+        .filter((t) => t.alwaysLoad === true)
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual([...COORDINATOR_CORE_TOOL_NAMES].sort());
+    expect(tools.filter((t) => t.alwaysLoad !== true).map((t) => t.name)).toContain('list_models');
     expect(tools.some((t) => t.name === 'attach_file' || t.name === 'create_skill')).toBe(false);
     expect(tools.some((t) => t.name.startsWith('machine_'))).toBe(false);
   });

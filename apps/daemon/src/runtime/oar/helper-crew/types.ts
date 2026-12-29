@@ -151,6 +151,13 @@ export type AdmitHelperFn = (
   request: CallHelperInput,
 ) => Promise<AdmitHelperResult> | AdmitHelperResult;
 
+export interface HelperNextAction {
+  readonly tool: 'wait_helpers' | 'merge_helper' | 'send_helper' | 'answer_helper' | 'stop_helper';
+  readonly helperId: string;
+  readonly reason: string;
+  readonly discovery?: 'mcp_search_tools';
+}
+
 export type CallHelperResult =
   | {
       readonly ok: true;
@@ -159,6 +166,7 @@ export type CallHelperResult =
       readonly state: string;
       readonly workspaceMode: HelperWorkspaceMode;
       readonly branch?: string;
+      readonly nextActions: readonly HelperNextAction[];
     }
   | {
       readonly ok: false;
@@ -217,6 +225,7 @@ export interface WaitHelperEntry {
   readonly branch?: string;
   readonly headSha?: string;
   readonly diffstat?: string;
+  readonly pendingQuestion?: string;
 }
 
 export interface WaitHelpersResult {
@@ -224,6 +233,7 @@ export interface WaitHelpersResult {
   readonly timedOut: boolean;
   readonly pendingHelperIds: readonly string[];
   readonly reports: readonly WaitHelperEntry[];
+  readonly nextActions: readonly HelperNextAction[];
 }
 
 export interface HelperSummary {

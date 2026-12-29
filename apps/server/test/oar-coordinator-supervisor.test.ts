@@ -496,7 +496,8 @@ describe('OAR Coordinator Supervisor', () => {
     const listed = (await client.request('tools/list')) as { tools: Array<{ name: string }> };
     const names = listed.tools.map((t) => t.name);
     for (const name of COORDINATOR_CORE_TOOL_NAMES) expect(names).toContain(name);
-    expect(names).not.toContain('mcp_search_tools');
+    expect(names).toContain('mcp_search_tools');
+    expect(names).toContain('mcp_call_tool');
     expect(names).not.toContain('machine_browser_navigate');
     expect(names).not.toContain('attach_file');
     expect(names).not.toContain('create_skill');

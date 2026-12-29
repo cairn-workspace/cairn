@@ -9,7 +9,9 @@ import {
 } from '@cairn/oar-runtime';
 import {
   CAIRN_COORDINATOR_MCP_SERVER_NAME,
+  COORDINATOR_L1_TOOL_NAMES,
   CREATE_PROJECT_TOOL_DEF,
+  coordinatorToolAlwaysLoad,
   MEMORY_TOOL_CATALOG,
   TOOL_NAMES,
 } from '@cairn/shared';
@@ -98,30 +100,7 @@ export function resolveCairnOarMcpBridgeScript(): string {
   );
 }
 
-export const COORDINATOR_CORE_TOOL_NAMES = [
-  TOOL_NAMES.askUser,
-  TOOL_NAMES.requestSecret,
-  TOOL_NAMES.requestCode,
-  TOOL_NAMES.dispatchTask,
-  TOOL_NAMES.steerTask,
-  TOOL_NAMES.shipTask,
-  TOOL_NAMES.stopTask,
-  TOOL_NAMES.inspectTask,
-  TOOL_NAMES.listTasks,
-  TOOL_NAMES.archiveTodos,
-  TOOL_NAMES.listModels,
-  TOOL_NAMES.listMachines,
-  TOOL_NAMES.getRuntimeInfo,
-  TOOL_NAMES.createProject,
-  TOOL_NAMES.updateProject,
-  TOOL_NAMES.memorySearch,
-  TOOL_NAMES.memoryWrite,
-  TOOL_NAMES.automations,
-  TOOL_NAMES.sendLater,
-  TOOL_NAMES.subscribePr,
-  TOOL_NAMES.watchUrl,
-  TOOL_NAMES.attachment,
-] as const;
+export const COORDINATOR_CORE_TOOL_NAMES = COORDINATOR_L1_TOOL_NAMES;
 
 export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
   return [...COORDINATOR_CORE_TOOL_NAMES];
@@ -597,7 +576,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     return {
       ...tool,
       ...(cleanDesc !== undefined ? { description: cleanDesc } : {}),
-      alwaysLoad: true,
+      alwaysLoad: coordinatorToolAlwaysLoad(tool.name),
     };
   });
   return [...builtInTools, ...connectorTools]
@@ -641,7 +620,7 @@ export async function mountCoordinatorMcpServers(
     sessionId: deps.sessionId,
     tools,
     serverName,
-    toolEconomy: { maxDirectTools: 24 },
+    toolEconomy: { maxDirectTools: 16 },
     resources: () => buildCoordinatorSkillResources(deps.skillsDir),
   });
 

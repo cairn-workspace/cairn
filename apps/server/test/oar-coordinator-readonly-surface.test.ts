@@ -137,29 +137,32 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
     expect([...COORDINATOR_CORE_TOOL_NAMES].sort()).toEqual([
       'archive_tasks',
       'ask_user',
-      'automations',
-      'create_project',
       'dispatch_task',
-      'get_runtime_info',
       'inspect_task',
-      'list_machines',
-      'list_models',
       'list_tasks',
       'memory_search',
       'memory_write',
-      'read_attachment',
+      'no_action_needed',
+      'reply_to_owner',
       'request_project_code',
       'request_secret',
-      'send_later',
       'ship_task',
       'steer_task',
       'stop_task',
-      'subscribe_pr',
-      'update_project',
-      'watch_url',
     ]);
+    const pinned = tools.filter((tool) => tool.alwaysLoad === true).map((tool) => tool.name);
+    expect(pinned.sort()).toEqual([...COORDINATOR_CORE_TOOL_NAMES].sort());
     const deferred = tools.filter((tool) => tool.alwaysLoad !== true).map((tool) => tool.name);
-    expect(deferred.every((name) => name.startsWith('connector_'))).toBe(true);
+    expect(deferred).toEqual(
+      expect.arrayContaining([
+        'connector_github__get_issue',
+        'connector_github__list_pull_requests',
+        'list_models',
+        'list_machines',
+        'get_runtime_info',
+        'search_history',
+      ]),
+    );
     expect(coordinatorToolNames(s.db, s.team.id)).toEqual([...COORDINATOR_CORE_TOOL_NAMES]);
   });
 });

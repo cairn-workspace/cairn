@@ -15,6 +15,7 @@ import {
   CAIRN_HELPER_MCP_SERVER_NAME,
   CAIRN_HELPER_RO_MCP_SERVER_NAME,
   type HarnessRuntime,
+  HELPER_FAMILY_TOOL_NAMES,
   harnessMcpLoadingTier,
   TOOL_NAMES,
 } from '@cairn/shared';
@@ -30,14 +31,7 @@ export const HELPER_EXCLUDED_TOOL_NAMES: ReadonlySet<string> = new Set([
   'reply_to_owner',
   'no_action_needed',
   TOOL_NAMES.offerApp,
-  'list_helper_options',
-  'call_helper',
-  'wait_helpers',
-  'send_helper',
-  'answer_helper',
-  'merge_helper',
-  'stop_helper',
-  'list_helpers',
+  ...HELPER_FAMILY_TOOL_NAMES,
 ]);
 
 export interface MountedHelperMcp {

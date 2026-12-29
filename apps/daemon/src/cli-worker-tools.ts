@@ -593,7 +593,7 @@ export function createOarHostTools(
       name: TOOL_NAMES.watchUrl,
       alwaysLoad: true,
       description:
-        'Create a one-shot webhook inbox URL backed by Cairn webhook schedules. Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this task wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
+        'Create a one-shot inbound webhook inbox URL backed by Cairn webhook schedules (NOT a web-page monitor, scraper, or URL poller—do not use it to watch a website or check page changes). Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this task wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
       inputSchema: {
         type: 'object',
         properties: {

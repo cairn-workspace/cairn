@@ -31,6 +31,7 @@ export * from './compaction-policy.js';
 export * from './composer-draft.js';
 export * from './composer-history.js';
 export * from './conversation-href.js';
+export * from './coordination/tool-registry.js';
 export * from './coordinator-identity.js';
 export * from './coordinator-responsiveness.js';
 export * from './default-branch.js';

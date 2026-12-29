@@ -1,4 +1,5 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
+import { helperToolAlwaysLoad } from '@cairn/shared';
 import {
   DEFAULT_HELPER_WORKSPACE_MODE,
   type HelperCrewHostTarget,
@@ -21,10 +22,9 @@ function readRequiredString(args: Readonly<Record<string, unknown>>, key: string
 }
 
 export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly HostToolDefinition[] {
-  return [
+  const tools: HostToolDefinition[] = [
     {
       name: 'list_helper_options',
-      alwaysLoad: true,
       description:
         'List available runtimes and models from 常用模型 that can be spawned as helpers.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -32,7 +32,6 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
     },
     {
       name: 'call_helper',
-      alwaysLoad: true,
       description: 'Spawn a depth-1 helper agent on this runner to handle a focused subtask.',
       inputSchema: {
         type: 'object',
@@ -74,7 +73,6 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
     },
     {
       name: 'wait_helpers',
-      alwaysLoad: true,
       description:
         'Wait synchronously for spawned helper(s) to finish and collect their text, outcome, sharedWrite, branch, headSha, and diffstat.',
       inputSchema: {
@@ -103,7 +101,6 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
     },
     {
       name: 'send_helper',
-      alwaysLoad: true,
       description: 'Send a follow-up, steer, or queued message to an existing helper.',
       inputSchema: {
         type: 'object',
@@ -128,7 +125,6 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
     },
     {
       name: 'answer_helper',
-      alwaysLoad: true,
       description: 'Answer a pending question from a helper so it can continue.',
       inputSchema: {
         type: 'object',
@@ -147,8 +143,8 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
     },
     {
       name: 'merge_helper',
-      alwaysLoad: true,
-      description: 'Merge a worktree helper branch cleanly into the parent Worker worktree.',
+      description:
+        'Merge a worktree helper branch cleanly into the parent Worker local worktree only (never merges into main or pushes to a remote).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -163,7 +159,6 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
     },
     {
       name: 'stop_helper',
-      alwaysLoad: true,
       description: 'Interrupt and close a running helper, optionally removing its worktree.',
       inputSchema: {
         type: 'object',
@@ -182,10 +177,13 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
     },
     {
       name: 'list_helpers',
-      alwaysLoad: true,
       description: 'List all helpers spawned by this Worker session and their current state.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       invoke: () => ({ helpers: manager.listHelpers() }),
     },
   ];
+  return tools.map((tool) => ({
+    ...tool,
+    alwaysLoad: helperToolAlwaysLoad(tool.name),
+  }));
 }

@@ -326,7 +326,7 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
     });
 
     expect(TOOL_NAMES.getRuntimeInfo).toBe('get_runtime_info');
-    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('get_runtime_info');
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('get_runtime_info');
 
     const toolResult = await handleGetRuntimeInfo({
       db: s.db,

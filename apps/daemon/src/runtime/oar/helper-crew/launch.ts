@@ -7,10 +7,33 @@ import {
   DEFAULT_HELPER_WORKSPACE_MODE,
   type GitSnapshot,
   type HelperCrewContext,
+  type HelperNextAction,
   type HelperSpawnResult,
   type HelperWorkspaceMode,
   type TrackedHelper,
 } from './types.js';
+
+function callHelperNextActions(helperId: string): readonly HelperNextAction[] {
+  return [
+    {
+      tool: 'wait_helpers',
+      helperId,
+      reason: 'Collect helper output, branch, headSha, and diffstat when finished.',
+    },
+    {
+      tool: 'send_helper',
+      helperId,
+      reason: 'Send a follow-up, steer, or queued message to this helper.',
+      discovery: 'mcp_search_tools',
+    },
+    {
+      tool: 'stop_helper',
+      helperId,
+      reason: 'Interrupt and close this helper if it is no longer needed.',
+      discovery: 'mcp_search_tools',
+    },
+  ];
+}
 
 export function reportPreUploadTermination(
   ctx: HelperCrewContext,
@@ -265,6 +288,7 @@ export async function callHelperImpl(
       sessionId: registration.sessionId,
       state: 'queued',
       workspaceMode,
+      nextActions: callHelperNextActions(helperId),
     };
   }
   const serverSessionId = registration?.sessionId;
@@ -388,5 +412,6 @@ export async function callHelperImpl(
     state,
     workspaceMode,
     ...(branch !== undefined ? { branch } : {}),
+    nextActions: callHelperNextActions(agent.id),
   };
 }

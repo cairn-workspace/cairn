@@ -169,12 +169,13 @@ describe('s275: Coordinator live model catalog, pre-dispatch validation & circui
     });
   });
 
-  test('(1) list_models is exposed as a core read-only Coordinator MCP tool returning live models', async () => {
-    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('list_models');
+  test('(1) list_models is exposed as an L2 read-only Coordinator MCP tool returning live models', async () => {
+    expect(COORDINATOR_CORE_TOOL_NAMES).not.toContain('list_models');
     const { s } = setupServerWithLiveModels();
     const tools = makeCoordinatorTools(s);
     const listModels = tools.find((t) => t.name === 'list_models');
     expect(listModels).toBeDefined();
+    expect(listModels?.alwaysLoad).toBe(false);
 
     const devinResult = (await listModels!.invoke({ provider: 'devin' })) as {
       models: string[];

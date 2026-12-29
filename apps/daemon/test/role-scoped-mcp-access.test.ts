@@ -86,7 +86,7 @@ async function callHttpMcp(
 }
 
 describe('Role-scoped MCP access and two-tier loading (#7775)', () => {
-  it('sets cairn-worker server name and marks 100% of built-in Worker, machine, and helper tools as L1 (alwaysLoad: true) and Connectors as L2 (alwaysLoad: false)', () => {
+  it('sets cairn-worker server name, marks curated Worker/machine/5-core-helper built-ins as L1 (alwaysLoad: true), and marks 3 intervention helpers + Connectors as L2 (alwaysLoad: false)', () => {
     const home = makeTempDir('cairn-mcp-worker-');
     const runtime = buildOarWorkerRuntime({
       home,
@@ -161,14 +161,16 @@ describe('Role-scoped MCP access and two-tier loading (#7775)', () => {
       'list_helper_options',
       'call_helper',
       'wait_helpers',
-      'send_helper',
-      'answer_helper',
       'merge_helper',
-      'stop_helper',
       'list_helpers',
     ];
     for (const name of requiredL1Builtins) {
       expect(byName.get(name)?.alwaysLoad, `${name} must be L1 alwaysLoad: true`).toBe(true);
+    }
+    for (const l2Helper of ['send_helper', 'answer_helper', 'stop_helper']) {
+      expect(byName.get(l2Helper)?.alwaysLoad, `${l2Helper} must be L2 alwaysLoad: false`).toBe(
+        false,
+      );
     }
     expect(byName.get('reply_to_owner')).toBeUndefined();
 
