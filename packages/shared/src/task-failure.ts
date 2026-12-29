@@ -821,7 +821,7 @@ function rateLimitTiming(
 }
 
 const ACP_HISTORY_ONLY_SESSION_RE =
-  /history[- ]only|stop_unconfirmed|execution could not be confirmed stopped/i;
+  /history[- ]only|stop_unconfirmed|execution could not be confirmed stopped|descendant cleanup could not be verified/i;
 
 export function isAcpHistoryOnlySessionError(message: string | undefined | null): boolean {
   if (typeof message !== 'string' || message.trim() === '') return false;
