@@ -237,13 +237,14 @@ fn find_downloaded_archive(updates_dir: &Path) -> io::Result<PathBuf> {
         if !ft.is_file() {
             continue;
         }
-        if entry.metadata().map(|m| m.len()).unwrap_or(0) == 0 {
+        let meta = match fs::metadata(entry.path()) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.len() == 0 {
             continue;
         }
-        let modified = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(UNIX_EPOCH);
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
         candidates.push((modified, name, entry.path()));
     }
     candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
@@ -1088,7 +1089,9 @@ mod tests {
         hdr2.set_mode(0o644);
         hdr2.set_cksum();
         tb.append(&hdr2, &b"DELTA_JS_V2"[..]).unwrap();
-        tb.finish().unwrap();
+        let mut inner_file = tb.into_inner().unwrap();
+        inner_file.flush().unwrap();
+        drop(inner_file);
 
         let (ptr, picked) =
             stage_and_activate_core(&root, "0.1.10168", "", Some(&updates), 20_000).unwrap();
