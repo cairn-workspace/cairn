@@ -306,7 +306,9 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
       const headers = new Headers(
-        input instanceof Request ? input.headers : new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]),
+        input instanceof Request
+          ? input.headers
+          : new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]),
       );
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         sawGetUrl = url;
@@ -420,7 +422,9 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
         );
       }
       if (url.startsWith('https://www.doubao.com/passport/sso/cb')) {
-        sawRedirectCookie = new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]).get('cookie') ?? '';
+        sawRedirectCookie =
+          new Headers(init?.headers as ConstructorParameters<typeof Headers>[0]).get('cookie') ??
+          '';
         return new Response(null, {
           status: 302,
           headers: {
