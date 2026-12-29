@@ -36,7 +36,7 @@ test("archived todos use done tone, closed standing, omit redundant standing, an
     section: "working",
     archivedAt: twoHoursAgo,
     lastRunAt: twoDaysAgo,
-    waitingOn: { on: "machine" },
+    waitingOn: { on: "machine", retryAt: null },
   });
   expect(taskTone(archivedFromWorking)).toBe("done");
   expect(taskTone(todo({ phase: "failed", section: "failed", archivedAt: twoHoursAgo }))).toBe("done");
