@@ -510,6 +510,69 @@ describe('coordinator list_tasks', () => {
     const exact = (await h.invoke('list_tasks', { query: '修复登录 500' })) as Listed;
     expect(exact.tasks.map((t) => t.todoId)).toEqual(['t-login-500']);
   });
+
+  test('list_tasks exposes archived flag, lifts 24h resolved cutoff on query, and includes archived only when includeArchived is true', async () => {
+    const h = await harness();
+    const oldMs = Date.now() - 48 * 60 * 60 * 1000;
+    await h.addTask({
+      id: 't-active',
+      title: '活跃任务',
+      phase: 'building',
+      machineId: h.laptop,
+    });
+    await h.addTask({
+      id: 't-old-done',
+      title: '历史退款幂等键',
+      phase: 'done',
+      ageHours: 48,
+      machineId: h.laptop,
+      status: 'completed',
+    });
+    await h.addTask({
+      id: 't-archived-csv',
+      title: '订单导出 CSV 格式兼容',
+      phase: 'done',
+      ageHours: 48,
+      machineId: h.laptop,
+      status: 'completed',
+    });
+    h.s.db.update(todo).set({ archivedAt: oldMs }).where(eq(todo.id, 't-archived-csv')).run();
+
+    const defaultList = (await h.invoke('list_tasks', {})) as {
+      tasks: Array<{ todoId: string; archived: boolean }>;
+    };
+    expect(defaultList.tasks.map((t) => t.todoId)).toEqual(['t-active']);
+    expect(defaultList.tasks[0]?.archived).toBe(false);
+
+    const queriedOldDone = (await h.invoke('list_tasks', { query: '退款' })) as {
+      tasks: Array<{ todoId: string; archived: boolean }>;
+    };
+    expect(queriedOldDone.tasks.map((t) => t.todoId)).toEqual(['t-old-done']);
+    expect(queriedOldDone.tasks[0]?.archived).toBe(false);
+
+    const queriedArchivedDefault = (await h.invoke('list_tasks', { query: '订单导出' })) as {
+      tasks: Array<{ todoId: string; archived: boolean }>;
+    };
+    expect(queriedArchivedDefault.tasks).toEqual([]);
+
+    const withArchived = (await h.invoke('list_tasks', { includeArchived: true })) as {
+      tasks: Array<{ todoId: string; archived: boolean }>;
+    };
+    expect(withArchived.tasks.map((t) => t.todoId).sort()).toEqual([
+      't-active',
+      't-archived-csv',
+      't-old-done',
+    ]);
+    expect(withArchived.tasks.find((t) => t.todoId === 't-archived-csv')?.archived).toBe(true);
+    expect(withArchived.tasks.find((t) => t.todoId === 't-old-done')?.archived).toBe(false);
+
+    const queriedWithArchived = (await h.invoke('list_tasks', {
+      query: '订单导出',
+      includeArchived: true,
+    })) as { tasks: Array<{ todoId: string; archived: boolean }> };
+    expect(queriedWithArchived.tasks.map((t) => t.todoId)).toEqual(['t-archived-csv']);
+    expect(queriedWithArchived.tasks[0]?.archived).toBe(true);
+  });
 });
 
 describe('taskMatchesQuery', () => {

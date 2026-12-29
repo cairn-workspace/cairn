@@ -32,6 +32,7 @@ export interface TaskListQuery {
   readonly query?: string;
   readonly sinceHours?: number;
   readonly projectId?: string;
+  readonly includeArchived?: boolean;
   readonly limit?: number;
   readonly cursor?: string;
   readonly now?: number;
@@ -45,6 +46,7 @@ export interface TaskListItem {
   readonly project: string | null;
   readonly section: TodoContractSection;
   readonly phase: Phase;
+  readonly archived: boolean;
   readonly sessionStatus: string | null;
   readonly machine: { readonly name: string; readonly online: boolean } | null;
   readonly runtime: string | null;
@@ -306,6 +308,8 @@ export async function listCoordinatorTasks(
       ? now - input.sinceHours * 60 * 60 * 1000
       : null;
   const wanted = input.status !== undefined && input.status.length > 0 ? input.status : null;
+  const includeArchived = input.includeArchived === true;
+  const hasQuery = input.query !== undefined && input.query.trim() !== '';
 
   const rows = deps.db
     .select({
@@ -332,7 +336,7 @@ export async function listCoordinatorTasks(
     .where(
       and(
         eq(todo.teamId, input.teamId),
-        isNull(todo.archivedAt),
+        ...(includeArchived ? [] : [isNull(todo.archivedAt)]),
         ...(input.projectId !== undefined ? [eq(todo.projectId, input.projectId)] : []),
       ),
     )
@@ -351,7 +355,12 @@ export async function listCoordinatorTasks(
     .filter(({ section, lastActivity }) => {
       if (wanted !== null) {
         if (!wanted.includes(section)) return false;
-      } else if (section === 'resolved' && now - lastActivity > RECENTLY_RESOLVED_MS) {
+      } else if (
+        !includeArchived &&
+        !hasQuery &&
+        section === 'resolved' &&
+        now - lastActivity > RECENTLY_RESOLVED_MS
+      ) {
         return false;
       }
       if (sinceMs !== null && lastActivity < sinceMs) return false;
@@ -431,6 +440,7 @@ export async function listCoordinatorTasks(
       project: row.projectName ?? null,
       section,
       phase: row.todo.phase,
+      archived: row.todo.archivedAt !== null,
       sessionStatus: row.session?.status ?? null,
       machine: host,
       runtime: row.session?.runtime ?? null,

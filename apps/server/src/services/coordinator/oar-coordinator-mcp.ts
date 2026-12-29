@@ -141,7 +141,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). In a multi-project team when this thread has no project scope and the owner did not name a specific project/repo, ask which project to target via ask_user instead of guessing. Before dispatching work that may duplicate an active or queued task, check list_tasks and use steer_task if an active task already covers it. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner after checking list_tasks and routing by task state: (1) unarchived task with an existing Worker session (running or finished: done/failed/stopped/needs_input/waiting_merge) -> use steer_task instead to resume the same session without creating a new todo; (2) unarchived unstarted todo (sessionId is null / up_next) -> pass todoId to start it in place; (3) archived task (find via list_tasks({ includeArchived: true })) -> pass sourceTodoId to create a new task inheriting its requirement, briefing, decisions, and attachments (never pass an archived todoId); (4) truly independent new deliverable -> call dispatch_task without todoId/sourceTodoId and give each parallel deliverable a distinct title. In a multi-project team when this thread has no project scope and the owner did not name a specific project/repo, ask which project to target via ask_user instead of guessing. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -218,7 +218,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.steerTask,
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over dispatch_task whenever the owner adds requirements, corrects direction, or follows up on that already active/in-flight task). Open separate or post-landing deliverables via `dispatch_task` instead.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints) or continue an unarchived task that already has a Worker session (done/failed/stopped/needs_input/waiting_merge) via followup resume in the same sessionId without creating a new todo. Preferred over dispatch_task whenever the owner adds requirements, requests rework, corrects direction, or follows up on that unarchived task. Do not use steer_task for unstarted todos without a session (use dispatch_task({ todoId })), archived tasks (find via list_tasks({ includeArchived: true }) then dispatch_task({ sourceTodoId })), or truly independent new deliverables (use dispatch_task with a distinct title; never steer unrelated work into another running task).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -296,7 +296,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
+        'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, archived flag, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns unarchived open tasks plus tasks resolved in the last 24 hours; a non-empty query searches unarchived resolved tasks beyond 24 hours; pass includeArchived: true to include archived tasks and lift the 24-hour resolved cutoff. It returns no logs: call inspect_task with the todoId or sessionId for details.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -315,6 +315,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description: 'Only tasks with activity in the last N hours.',
           },
           projectId: { type: 'string' },
+          includeArchived: {
+            type: 'boolean',
+            description:
+              'Default false. Pass true to include archived tasks and remove the 24-hour resolved cutoff.',
+          },
           limit: {
             type: 'number',
             description: `Maximum tasks to return (default 10, at most ${TASK_LIST_MAX_LIMIT}).`,

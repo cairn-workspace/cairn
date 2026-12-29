@@ -23,6 +23,15 @@ sequenceDiagram
   C-->>O: Concise report or ask_user decision card
 ```
 
+### Task Reuse & Handoff Routing
+
+When the owner adds requirements, starts queued work, or follows up on a prior task, the Coordinator checks `list_tasks` and routes by four states:
+
+1. **Unarchived task with an existing Worker session** (running or finished: `done`, `failed`, `stopped`, `needs_input`, `waiting_merge`) -> `steer_task` (`live_steer` while active, or `followup_resume` incrementing `runEpoch` on the same `sessionId` without creating a new todo).
+2. **Unarchived unstarted todo** (`latestBuildId === null`, `todo`/`up_next`) -> `dispatch_task({ todoId })` in place (`steer_task` rejects unstarted todos with `409`).
+3. **Archived task** -> discover via `list_tasks({ includeArchived: true })` (each item exposes `archived: boolean`; explicit non-empty `query` also lifts the 24h `resolved` cutoff for unarchived tasks) and start a fresh todo via `dispatch_task({ sourceTodoId })` so requirements, briefing, decisions, and attachments carry forward without mutating the archived record.
+4. **Independent new deliverable** -> bare `dispatch_task` without `todoId`/`sourceTodoId` and with a distinct `title` per parallel deliverable (never steer unrelated work into another running task).
+
 ## Task Lifecycle (`Todo.phase`)
 
 The canonical phase enum and semantic groups live in `packages/shared/src/phase.ts`. Board views, completion checks, and workspace reclamation share those exact helpers instead of duplicating phase arrays.

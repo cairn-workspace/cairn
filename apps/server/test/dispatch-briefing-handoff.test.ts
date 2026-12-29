@@ -33,10 +33,13 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       expect(steerTool).toBeDefined();
 
       expect(dispatchTool?.description).toContain('fresh isolated Worker');
-      expect(dispatchTool?.description).toContain(
+      expect(dispatchTool?.description).not.toContain(
         'default for every new or post-completion deliverable',
       );
-      expect(dispatchTool?.description).toContain('even in an area a recent task touched');
+      expect(dispatchTool?.description).toContain('use steer_task instead');
+      expect(dispatchTool?.description).toContain('pass todoId to start it in place');
+      expect(dispatchTool?.description).toContain('list_tasks({ includeArchived: true })');
+      expect(dispatchTool?.description).toContain('pass sourceTodoId');
 
       const props = (
         dispatchTool?.inputSchema as {
@@ -53,11 +56,12 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
 
       expect(steerTool?.description).toContain('in-flight OAR Worker');
       expect(steerTool?.description).toContain('mid-run adjustments or added constraints');
-      expect(steerTool?.description).toContain('pre-landing verification rework');
-      expect(steerTool?.description).toContain('continue a task the owner explicitly named');
-      expect(steerTool?.description).toContain(
+      expect(steerTool?.description).toContain('followup resume in the same sessionId');
+      expect(steerTool?.description).not.toContain(
         'Open separate or post-landing deliverables via `dispatch_task` instead.',
       );
+      expect(steerTool?.description).toContain('dispatch_task({ todoId })');
+      expect(steerTool?.description).toContain('dispatch_task({ sourceTodoId })');
     } finally {
       s.dispose();
     }

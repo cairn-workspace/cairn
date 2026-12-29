@@ -539,6 +539,7 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
   const sinceHours = num(args, 'sinceHours');
   const limit = num(args, 'limit');
   const cursor = str(args, 'cursor');
+  const includeArchived = bool(args, 'includeArchived');
   const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
   return listCoordinatorTasks(
     { db: deps.db, store: deps.store },
@@ -548,6 +549,7 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
       ...(query !== undefined ? { query } : {}),
       ...(sinceHours !== undefined ? { sinceHours } : {}),
       ...(projectId !== undefined ? { projectId } : {}),
+      ...(includeArchived !== undefined ? { includeArchived } : {}),
       ...(limit !== undefined ? { limit } : {}),
       ...(cursor !== undefined ? { cursor } : {}),
     },
