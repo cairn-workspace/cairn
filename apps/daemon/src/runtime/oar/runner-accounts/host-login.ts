@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AvailableInstallation } from '@botiverse/oar';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import {
   accountDirFor,
   antigravityOwnStoreDir,

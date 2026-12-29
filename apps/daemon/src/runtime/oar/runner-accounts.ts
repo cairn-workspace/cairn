@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import type { AvailableInstallation } from '@botiverse/oar';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import {
   type AccountEnvOptions,
   accountDirFor,
@@ -86,10 +86,8 @@ import {
   type EventQuotaEnsureResult,
   EventQuotaRefresher,
 } from './runner-accounts/quota-event-refresh.js';
-import {
-  type AccountQuotaRefreshResult,
-  refreshRunnerAccountQuota,
-} from './runner-accounts/quota-refresh.js';
+import type { AccountQuotaRefreshResult } from './runner-accounts/quota-refresh.js';
+import { QuotaRefreshCoordinator } from './runner-accounts/quota-refresh-coordinator.js';
 import { QuotaRateLimitTracker } from './runner-accounts/quota-refresh-policy.js';
 import {
   ACCOUNT_ID_PATTERN,
@@ -182,6 +180,7 @@ export class RunnerAccountsManager {
   private readonly lastProbedModels = new Map<string, OarRuntimeModel[]>();
   private readonly rateLimitTracker = new QuotaRateLimitTracker();
   private eventQuotaRefresher: EventQuotaRefresher | undefined;
+  private quotaCoordinator: QuotaRefreshCoordinator | undefined;
   private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, AntigravityPlanCacheEntry>();
   private readonly antigravityModelProbeCache: AntigravityModelProbeCache = new Map();
@@ -1174,26 +1173,22 @@ export class RunnerAccountsManager {
     vendor: RunnerAccountVendor,
     accountId: string,
   ): Promise<AccountQuotaRefreshResult> {
-    return refreshRunnerAccountQuota(
-      {
-        owner: this,
-        getAccount: (v, id) => this.vendors[v].accounts[id],
-        probeAccount: (v, m, i, a, o) => this.probeAccount(v, m, i, a, o),
-        patchAccount: (v, _id, updater) => {
-          const cur = this.progressive.snapshot()[v]?.accounts.find((a) => a.id === _id);
-          const next = updater(cur as never);
-          this.progressive.upsertAccount(
-            v,
-            next,
-            this.vendors[v].activeAccountId,
-            typeof this.runtimes[v].login === 'function',
-          );
-        },
-        notifyObserved: () => this.notifyObserved(),
+    this.quotaCoordinator ??= new QuotaRefreshCoordinator({
+      owner: this,
+      getAccount: (v, id) => this.vendors[v].accounts[id],
+      probeAccount: (v, m, i, a, o) => this.probeAccount(v, m, i, a, o),
+      patchAccount: (v, id, updater) => {
+        const cur = this.progressive.snapshot()[v]?.accounts.find((a) => a.id === id);
+        this.progressive.upsertAccount(
+          v,
+          updater(cur as never),
+          this.vendors[v].activeAccountId,
+          typeof this.runtimes[v].login === 'function',
+        );
       },
-      vendor,
-      accountId,
-    );
+      notifyObserved: () => this.notifyObserved(),
+    });
+    return this.quotaCoordinator.refreshAccountQuota(vendor, accountId);
   }
 
   async snapshot(options?: AccountSnapshotOptions): Promise<MachineAccountsCapabilities> {

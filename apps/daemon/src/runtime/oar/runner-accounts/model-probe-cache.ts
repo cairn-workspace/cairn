@@ -1,4 +1,4 @@
-import type { AvailableInstallation } from '@botiverse/oar';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import { mapRuntimeModels, singleFlightRuntimeProbe } from '@cairn/oar-runtime';
 import type { AccountState, OarRuntimeModel } from '@cairn/shared';
 import { computeBinaryFingerprint, type ProviderCatalogCache } from '../provider-catalog-cache.js';

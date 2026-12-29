@@ -1,4 +1,4 @@
-import type { AvailableInstallation, LimitResetResult } from '@botiverse/oar';
+import type { AvailableInstallation, LimitResetResult } from '@cairn/oar-runtime';
 import {
   ACCOUNT_LIMIT_RESET_STATUSES,
   type AccountLimitResetStatus,

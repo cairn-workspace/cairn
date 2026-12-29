@@ -1,9 +1,6 @@
 import type { InstallationSnapshot } from '@botiverse/oar';
+import { checkInstallationSuggestedVersion, summarizeInstallation } from '@cairn/oar-runtime';
 import { describe, expect, it } from 'vitest';
-import {
-  checkInstallationSuggestedVersion,
-  summarizeInstallation,
-} from '../src/runtime/oar/sessionless.js';
 
 describe('s156: suggested-versions advisory on installation summaries', () => {
   it('flags outdated runtime versions via @botiverse/oar/suggested-versions', () => {

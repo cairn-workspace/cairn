@@ -119,6 +119,7 @@ export * from './role-profile.js';
 export * from './runtime-probe-singleflight.js';
 export * from './runtimes.js';
 export * from './session-options.js';
+export * from './sessionless.js';
 export type {
   BuiltinSkillDefinition,
   BuiltinSkillResource,
