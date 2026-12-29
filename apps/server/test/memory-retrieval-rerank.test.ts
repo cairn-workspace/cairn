@@ -166,4 +166,67 @@ describe('memory retrieval rerank and bi-temporal search metadata', () => {
       false,
     );
   });
+
+  test('does not demote active transitive switch or migration notes that mention retired values', () => {
+    expect(
+      isNonAuthoritativeMemoryDoc(
+        'Switched Coordinator default model to claude-sonnet-5-5 and retired gpt-5-mini.',
+      ),
+    ).toBe(false);
+    expect(
+      isNonAuthoritativeMemoryDoc(
+        'Migrated primary relay worker to sin-edge-2; legacy us-west-1 is retired.',
+      ),
+    ).toBe(false);
+    expect(
+      isNonAuthoritativeMemoryDoc(
+        'Moved billing cluster off legacy-east and deprecated old cluster.',
+      ),
+    ).toBe(false);
+    expect(isNonAuthoritativeMemoryDoc('Legacy billing cluster was retired last quarter.')).toBe(
+      true,
+    );
+    expect(isNonAuthoritativeMemoryDoc('Switched on debug mode. Legacy cluster is retired.')).toBe(
+      true,
+    );
+
+    const dataDir = makeTempDir();
+    const db = openMemoryDb();
+    const scope = { teamId: 'team-1' };
+
+    const older = writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope,
+        relPath: 'memory/model-old.md',
+        content: '# e1\n\n[2026-10-15T10:00:00Z] Coordinator default model is set to gpt-5-mini.\n',
+        createOnly: true,
+        actor: 'coordinator',
+      },
+    );
+    const oldDate = new Date('2026-10-15T10:00:00Z');
+    utimesSync(older.document.absPath, oldDate, oldDate);
+
+    const newer = writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope,
+        relPath: 'memory/model-new.md',
+        content:
+          '# e2\n\n[2026-11-28T10:00:00Z] Switched Coordinator default model to claude-sonnet-5-5 and retired gpt-5-mini.\n',
+        createOnly: true,
+        actor: 'coordinator',
+      },
+    );
+    const newDate = new Date('2026-11-28T10:00:00Z');
+    utimesSync(newer.document.absPath, newDate, newDate);
+
+    reconcileMemoryFts(db, dataDir, { teamId: 'team-1' });
+    const { hits } = searchMemoryFts(db, {
+      teamId: 'team-1',
+      query: 'What is the current Coordinator default model?',
+    });
+
+    expect(hits[0]?.relPath).toBe('memory/model-new.md');
+  });
 });
