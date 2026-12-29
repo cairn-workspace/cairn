@@ -118,7 +118,7 @@ export function AutomationTargetCard(props: {
           class="h-7 rounded-[7px] bg-foreground/[0.05] px-2.5 text-[12px] text-foreground"
         />
         <If when={whereQuery().trim().length > 0}>
-          <View testID="automation-where-results" class="max-h-[120px] gap-0.5 overflow-y-auto rounded-[7px] bg-foreground/[0.04] p-1">
+          <View testID="automation-where-results" class="max-h-[120px] gap-0.5 rounded-[7px] bg-foreground/[0.04] p-1">
             <If when={filtered().length === 0}>
               <Text class="px-2 py-1 text-[12px] text-muted-foreground">{t("automations.whereNoMatches")}</Text>
             </If>
