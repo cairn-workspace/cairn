@@ -23,6 +23,10 @@ import {
   sameFileIdentity,
   statFingerprint,
 } from './oar-stream-file-io.js';
+import {
+  createProviderFailureFoldState,
+  foldProviderFailureRecord,
+} from './oar-stream-provider-failure.js';
 import type {
   CachedStreamEntry,
   SessionRow,
@@ -105,6 +109,7 @@ export class OarStreamCache {
         fileFingerprint: statFingerprint(path),
         workerUsage: { scopes: {} },
         viewFold: createStreamViewCheckpointAccumulator(),
+        providerFailure: createProviderFailureFoldState(),
       };
       this.positions.set(row.id, emptyPosition);
       return emptyPosition;
@@ -118,6 +123,7 @@ export class OarStreamCache {
       fileFingerprint: statFingerprint(path),
       workerUsage: { scopes: {} },
       viewFold: createStreamViewCheckpointAccumulator(),
+      providerFailure: createProviderFailureFoldState(),
     };
     for (const record of records) {
       const key = String(record.runEpoch);
@@ -136,6 +142,7 @@ export class OarStreamCache {
       if (foldsStreamTokenUsageForRole(row.kind))
         consumeWorkerUsageRecord(position.workerUsage, record);
       foldStreamViewCheckpointRecord(position.viewFold, record);
+      foldProviderFailureRecord(position.providerFailure, record);
     }
     this.positions.set(row.id, position);
     return position;
