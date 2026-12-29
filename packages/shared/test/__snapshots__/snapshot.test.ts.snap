@@ -16940,11 +16940,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/server/drain-status",
   },
   {
-    "method": "POST",
-    "note": "asks the host updater to update the server when safe",
-    "path": "/api/server/update",
-  },
-  {
     "method": "GET",
     "note": "whether target host is empty enough to receive a migration",
     "path": "/api/server/host-migration/status",

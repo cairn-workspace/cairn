@@ -64,7 +64,7 @@ function writeStatus(homeDir: string, status: HostUpdateStatus): void {
   });
 }
 
-describe('GET /api/server/version and POST /api/server/update', () => {
+describe('GET /api/server/version and requestHostUpdate', () => {
   test('requires auth when token auth is enabled and allows owner and paired device', async () => {
     vi.stubEnv('CAIRN_SERVER_VERSION', '0.1.720');
     vi.stubEnv('CAIRN_SERVER_COMMIT', 'abc1234');
@@ -72,7 +72,6 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     servers.push(s);
 
     expect((await req(s.app, 'GET', '/api/server/version')).status).toBe(401);
-    expect((await req(s.app, 'POST', '/api/server/update', {})).status).toBe(401);
 
     const ownerRes = await reqWith(s, 'GET', '/api/server/version', authHeaders);
     expect(ownerRes.status).toBe(200);
@@ -189,7 +188,13 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     expect(staleRes.updater.percent).toBeNull();
   });
 
-  test('POST /api/server/update returns unsupported when no updater exists and writes 0600 request + triggers once when supported', async () => {
+  test('POST /api/server/update is retired and returns 404', async () => {
+    const s = bootServer({ authToken: null });
+    servers.push(s);
+    expect((await req(s.app, 'POST', '/api/server/update', {})).status).toBe(404);
+  });
+
+  test('requestHostUpdate returns unsupported when no updater exists and writes 0600 request + triggers once when supported', async () => {
     const homeDir = makeTestTempDir('cairn-ver-trigger-');
     cleanupDirs.push(homeDir);
     const triggers: Array<{ id: string; requestedVersion: string | null }> = [];
@@ -204,11 +209,14 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     });
     servers.push(s);
 
-    const unsupportedRes = await req(s.app, 'POST', '/api/server/update', {
-      targetVersion: '0.1.721',
-    });
-    expect(unsupportedRes.status).toBe(200);
-    const unsupported = serverUpdateResponseSchema.parse(await unsupportedRes.json());
+    const hostUpdate = {
+      trigger: async (request: { id: string; requestedVersion: string | null }) => {
+        triggers.push({ id: request.id, requestedVersion: request.requestedVersion });
+      },
+    };
+    const unsupported = serverUpdateResponseSchema.parse(
+      await requestHostUpdate({ homeDir, targetVersion: '0.1.721', origin: 'manual', hostUpdate }),
+    );
     expect(unsupported.accepted).toBe(false);
     expect(unsupported.updater.state).toBe('unsupported');
     expect(triggers).toHaveLength(0);
@@ -226,11 +234,9 @@ describe('GET /api/server/version and POST /api/server/update', () => {
       updatedAt: Date.now(),
     });
 
-    const acceptedRes = await req(s.app, 'POST', '/api/server/update', {
-      targetVersion: '0.1.721',
-    });
-    expect(acceptedRes.status).toBe(202);
-    const accepted = serverUpdateResponseSchema.parse(await acceptedRes.json());
+    const accepted = serverUpdateResponseSchema.parse(
+      await requestHostUpdate({ homeDir, targetVersion: '0.1.721', origin: 'manual', hostUpdate }),
+    );
     expect(accepted.accepted).toBe(true);
     expect(triggers).toHaveLength(1);
     expect(triggers[0]?.requestedVersion).toBe('0.1.721');
@@ -245,10 +251,13 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     expect(written.id).toBe(triggers[0]?.id);
     expect(written.requestedVersion).toBe('0.1.721');
 
-    const duplicateRes = await req(s.app, 'POST', '/api/server/update', {
+    const duplicate = await requestHostUpdate({
+      homeDir,
       targetVersion: '0.1.721',
+      origin: 'manual',
+      hostUpdate,
     });
-    expect(duplicateRes.status).toBe(202);
+    expect(duplicate.accepted).toBe(true);
     expect(triggers).toHaveLength(1);
   });
 
@@ -280,8 +289,17 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     expect(version.updater.supported).toBe(true);
     expect(version.updater.state).toBe('idle');
 
-    const res = await req(s.app, 'POST', '/api/server/update', { targetVersion: '0.1.722' });
-    expect(res.status).toBe(202);
+    const res = await requestHostUpdate({
+      homeDir,
+      targetVersion: '0.1.722',
+      origin: 'manual',
+      hostUpdate: {
+        trigger: async (request) => {
+          triggers.push(request.id);
+        },
+      },
+    });
+    expect(res.accepted).toBe(true);
     expect(triggers).toHaveLength(1);
   });
 
@@ -328,8 +346,17 @@ describe('GET /api/server/version and POST /api/server/update', () => {
       })
       .run();
 
-    const first = await req(s.app, 'POST', '/api/server/update', { targetVersion: '0.1.722' });
-    expect(first.status).toBe(202);
+    const first = await requestHostUpdate({
+      homeDir,
+      targetVersion: '0.1.722',
+      origin: 'manual',
+      hostUpdate: {
+        trigger: async (request) => {
+          triggers.push(request.id);
+        },
+      },
+    });
+    expect(first.accepted).toBe(true);
     expect(triggers).toHaveLength(1);
     const reqJson = JSON.parse(readFileSync(join(homeDir, HOST_UPDATE_REQUEST_FILE), 'utf8')) as {
       id: string;
@@ -383,7 +410,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     expect(triggers).toHaveLength(2);
   });
 
-  test('rejects invalid targetVersion and reads version from app bundle Info.plist fallback', async () => {
+  test('reads version from app bundle Info.plist fallback', async () => {
     const appDir = makeTestTempDir('cairn-ver-plist-');
     cleanupDirs.push(appDir);
     const plistDir = join(appDir, 'Cairn.app', 'Contents');
@@ -398,11 +425,6 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         execPath: join(plistDir, 'MacOS', 'Cairn'),
       }).version,
     ).toBe('0.1.719');
-
-    const s = bootServer({ authToken: null });
-    servers.push(s);
-    const bad = await req(s.app, 'POST', '/api/server/update', { targetVersion: 'not-semver' });
-    expect(bad.status).toBe(400);
   });
 
   test('resolveBuildVersion uses env first, then exact desktop-v tag, and never falls back to stale tags', async () => {
@@ -487,7 +509,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     });
   });
 
-  test('POST /api/server/update requires force=true to retry a rolled-back version', async () => {
+  test('requestHostUpdate requires force=true to retry a rolled-back version', async () => {
     const homeDir = makeTestTempDir('cairn-ver-force-');
     cleanupDirs.push(homeDir);
     const plistPath = join(homeDir, 'app.cairn.updater.plist');
@@ -529,19 +551,27 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     });
     servers.push(s);
 
-    const blockedRes = await req(s.app, 'POST', '/api/server/update', {
-      targetVersion: '0.1.721',
-    });
-    expect(blockedRes.status).toBe(200);
-    expect(serverUpdateResponseSchema.parse(await blockedRes.json()).accepted).toBe(false);
+    const hostUpdate = {
+      trigger: async (request: { id: string; force?: boolean }) => {
+        triggers.push({ id: request.id, force: request.force });
+      },
+    };
+    const blocked = serverUpdateResponseSchema.parse(
+      await requestHostUpdate({ homeDir, targetVersion: '0.1.721', origin: 'manual', hostUpdate }),
+    );
+    expect(blocked.accepted).toBe(false);
     expect(triggers).toHaveLength(0);
 
-    const forcedRes = await req(s.app, 'POST', '/api/server/update', {
-      targetVersion: '0.1.721',
-      force: true,
-    });
-    expect(forcedRes.status).toBe(202);
-    expect(serverUpdateResponseSchema.parse(await forcedRes.json()).accepted).toBe(true);
+    const forced = serverUpdateResponseSchema.parse(
+      await requestHostUpdate({
+        homeDir,
+        targetVersion: '0.1.721',
+        force: true,
+        origin: 'manual',
+        hostUpdate,
+      }),
+    );
+    expect(forced.accepted).toBe(true);
     expect(triggers).toHaveLength(1);
     expect(triggers[0]?.force).toBe(true);
   });
