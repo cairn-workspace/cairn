@@ -603,6 +603,7 @@ export const oarWorkerDispatchResponseSchema = z.object({
   workerSessionId: recordId,
   machineId: recordId.nullable(),
   status: oarSessionStatusSchema,
+  deduplicated: z.boolean().optional(),
   session: oarSessionSchema,
   modelFallback: z
     .object({
