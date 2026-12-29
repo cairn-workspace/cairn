@@ -208,8 +208,11 @@ async function execute(
 ): Promise<{ data: unknown; text: string }> {
   const usage = localApiUsage(io.command);
   const [sub, ...rest] = positional;
-  if (!sub || flags.has('--help') || flags.has('-h')) {
-    throw new CliError(usage, sub ? EXIT.done : EXIT.usage);
+  if (flags.has('--help') || flags.has('-h') || sub === 'help') {
+    throw new CliError(usage, EXIT.done);
+  }
+  if (!sub) {
+    throw new CliError(usage, EXIT.usage);
   }
   const target = await readConnection(localApiStateDir(io.env));
 
