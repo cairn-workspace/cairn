@@ -1,8 +1,9 @@
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import {
   count,
   type OutsideUsageScan,
   parsed,
+  piSessionDirs,
   recentFiles,
   record,
   scanAppendableFile,
@@ -28,11 +29,11 @@ export async function scanPiOutsideUsage(
   cache: OutsideUsageCache,
   fail: (error: unknown) => void,
 ): Promise<void> {
-  const files = await recentFiles(
-    join(scan.userHome, '.pi', 'agent', 'sessions'),
-    '.jsonl',
-    scan.since,
-  );
+  const files = (
+    await Promise.all(
+      piSessionDirs(scan.userHome).map((dir) => recentFiles(dir, '.jsonl', scan.since)),
+    )
+  ).flat();
   for (const file of files) {
     try {
       const fallbackSession = basename(file).replace(/\.jsonl$/, '');
