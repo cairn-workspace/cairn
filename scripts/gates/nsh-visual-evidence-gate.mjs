@@ -24,9 +24,9 @@ const NO_VISUAL_CHANGE_RE = /\[no-visual-change:\s*([^\]]*?)\s*\]/i;
 const STATIC_UI_ONLY_RE = /\[static-ui-only:\s*([^\]]*?)\s*\]/i;
 const DOC_POINTERS = 'docs/ops/verification-3-layer.md, apps/nsh/AGENTS.md';
 const VIDEO_REMEDIATION =
-  'Remediation: record macOS desktop video via `$HOME/cairn-qa/macmini-nsh-record.sh <PR> <test-relpath>` or iOS Simulator video via `$HOME/cairn-qa/ios-nsh-record.sh <PR> <test-relpath>`, attach the `.mp4`/`.webm`/`.mov` (or `<video src=...>`) URL plus `[video-self-verified]`, or add `[static-ui-only: <reason>]` (with screenshot + `[nsh-screenshot-verified]`) / `[no-visual-change: <reason>]`.';
+  'Remediation: record macOS desktop video via `node scripts/ops/verify/macmini-nsh-verify.mjs record <test-relpath>` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-record.sh <PR> <test-relpath>` / `$HOME/cairn-qa/ios-nsh-record.sh <PR> <test-relpath>`, attach the `.mp4`/`.webm`/`.mov` (or `<video src=...>`) URL plus `[video-self-verified]`, or add `[static-ui-only: <reason>]` (with screenshot + `[nsh-screenshot-verified]`) / `[no-visual-change: <reason>]`.';
 const VISUAL_REMEDIATION =
-  'Remediation: capture screenshots via `$HOME/cairn-qa/macmini-nsh-screenshot.sh <PR> <test-relpath>` or `$HOME/cairn-qa/ios-nsh-screenshot.sh <PR> <test-relpath>`, attach the evidence URL plus `[nsh-screenshot-verified]` (or `[video-self-verified]`), or document `[no-visual-change: <reason>]`.';
+  'Remediation: capture screenshots via `node scripts/ops/verify/macmini-nsh-verify.mjs screenshot <test-relpath>` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-screenshot.sh <PR> <test-relpath>` / `$HOME/cairn-qa/ios-nsh-screenshot.sh <PR> <test-relpath>`, attach the evidence URL plus `[nsh-screenshot-verified]` (or `[video-self-verified]`), or document `[no-visual-change: <reason>]`.';
 
 function runGit(rootDir, args) {
   return execFileSync('git', args, {

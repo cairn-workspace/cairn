@@ -42,6 +42,7 @@ import {
 } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { extractVerificationEvidence } from './verification-evidence.js';
+import { enrichDeliverablesWithVisualInspection } from './worker-artifact-check.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
 import { clearPendingScopeWait, resumeScopeUnblockedWorkers } from './worker-scope-dispatch.js';
 import { releaseWorkerScopeLease } from './worker-scope-leases.js';
@@ -261,6 +262,10 @@ async function syncOarWorkerTodoStatusInner(
           record: currentRecord,
           threadId,
         });
+  const inspectedDeliverables = enrichDeliverablesWithVisualInspection(
+    deps.attachmentsDir,
+    surfaced,
+  );
   const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
   const epochRecords = recordsForEpoch(records, targetEpoch);
   const verification = extractVerificationEvidence(epochRecords) ?? null;
@@ -320,7 +325,7 @@ async function syncOarWorkerTodoStatusInner(
         gitReceipt,
         ownerFollowup,
         deliverables: announce(),
-        allDeliverables: surfaced,
+        allDeliverables: inspectedDeliverables,
         verification,
         phase: 'failed',
       });
@@ -363,7 +368,7 @@ async function syncOarWorkerTodoStatusInner(
         currentRecord,
         result,
         announce(),
-        surfaced,
+        inspectedDeliverables,
         sessionRow.id,
         gitReceipt,
         ownerFollowup,
@@ -420,7 +425,7 @@ async function syncOarWorkerTodoStatusInner(
     gitReceipt,
     ownerFollowup,
     deliverables: announce(),
-    allDeliverables: surfaced,
+    allDeliverables: inspectedDeliverables,
     verification,
     phase: settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed',
   });

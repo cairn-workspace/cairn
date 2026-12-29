@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   attachmentExtOf,
   neutralizeIssueAttachmentTokens,
@@ -9,6 +10,7 @@ import {
 import { and, asc, eq, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment } from '../../db/schema.js';
+import { containedAttachmentPath } from '../conversations/attachments.js';
 
 export { WORKER_ARTIFACT_CHECK_HEADER };
 
@@ -16,6 +18,7 @@ export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_
 
 export type ArtifactCategory =
   | 'screenshot'
+  | 'video'
   | 'diagram'
   | 'image'
   | 'html'
@@ -29,6 +32,7 @@ export interface ArtifactCheckDeliverable {
   readonly id?: string;
   readonly fileName: string;
   readonly mimeType?: string | null;
+  readonly hasEmbeddedVisualMedia?: boolean | null;
 }
 
 export interface SessionDeliverableRow {
@@ -66,6 +70,7 @@ export interface ArtifactCheckResult {
 
 const CATEGORY_LABEL: Record<ArtifactCategory, string> = {
   screenshot: 'UI screenshot',
+  video: 'video recording',
   diagram: 'diagram',
   image: 'image',
   html: 'HTML page',
@@ -124,6 +129,20 @@ const EXPLICIT_SCREENSHOT_TASK_RE = /(?:截图|截屏|screenshot|screenshots)/i;
 const UI_GIT_FILE_RE =
   /\.(?:tsx|jsx|css|scss|less|html|htm|vue|svelte|astro)$|(?:^|\/)(?:web|ui|components|styles|pages|views)\//i;
 
+const VIDEO_EXT_RE = /^(?:mp4|webm|mov|m4v)$/;
+const NSH_UI_GIT_FILE_RE =
+  /^apps\/nsh\/(?:src\/(?:components|ui|mobile|store|hooks)\/.+|src\/App\.tsx|App\.tsx)$/;
+const TEST_FILE_RE = /\.(?:test|spec)\.[^/]+$/i;
+const NO_VISUAL_CHANGE_MARKER_RE = /\[no-visual-change:\s*[^\]]+\]/i;
+const EMBEDDED_DATA_MEDIA_RE =
+  /data:(?:image\/(?:png|jpeg|jpg|webp|gif|avif)|video\/(?:mp4|webm|quicktime));base64,[A-Za-z0-9+/=\s]{64,}/i;
+const EVIDENCE_MEDIA_URL_RE =
+  /https?:\/\/[^\s"'<>)]*(?:cairn-evidence|user-attachments\/assets)[^\s"'<>)]*\.(?:png|jpe?g|webp|gif|avif|mp4|webm|mov)(?:[?#][^\s"'<>)]*)?/i;
+const SKIPPED_VISUAL_VERIFY_RE =
+  /(?:未在开发机拉起|未在本地拉起|按仓库隔离要求[^。\n;；]{0,24}(?:未|跳过)|跳过\s*(?:mac\s*mini|真机|原生|实机)?\s*(?:ui\s*)?验收|仅跑了?无头单测[^。\n;；]{0,16}(?:替代|跳过)|skipped\s+(?:the\s+)?(?:mac\s*mini|native|visual|device)\s+verification|unable\s+to\s+launch\s+(?:the\s+app|nsh|ui)\s+on\s+(?:the\s+)?developer\s+workstation)/i;
+const UI_VISUAL_VERIFY_REMEDIATION =
+  'Run the repository’s native UI verification workflow to capture real screenshots/video and attach a self-contained HTML report embedding them via `attach_file` (or document `[no-visual-change: <reason>]` for genuinely non-visual internals).';
+
 const EXPLICIT_WRONG_ATTACHMENT_RE =
   /(?:附错|误附|错附|发错|放错|误传|传错|错传|多附了|多余的截图|不相关的截图|不需要的截图|不是要的截图|错把.{0,12}截图|wrong\s+(?:attachment|deliverable|screenshot|image|file)s?|mistakenly\s+attached|accidentally\s+attached|unintended\s+(?:attachment|screenshot|image)s?|irrelevant\s+(?:attachment|screenshot|image)s?|should\s+not\s+have\s+attached)/i;
 
@@ -156,12 +175,69 @@ function sanitizeInline(text: string, maxLen = 80): string {
   return chars.length > maxLen ? `${chars.slice(0, maxLen).join('')}…` : safe;
 }
 
+export function isNshUiGitFile(filePath: string): boolean {
+  const normalized = filePath.replaceAll('\\', '/').replace(/^\.\//, '');
+  if (TEST_FILE_RE.test(normalized)) return false;
+  return NSH_UI_GIT_FILE_RE.test(normalized);
+}
+
+export function inspectHtmlDeliverableMedia(html: string): boolean {
+  if (typeof html !== 'string' || html.length === 0) return false;
+  return EMBEDDED_DATA_MEDIA_RE.test(html) || EVIDENCE_MEDIA_URL_RE.test(html);
+}
+
+export function detectSkippedVisualVerification(workerReply: string | null | undefined): string[] {
+  if (!workerReply || workerReply.trim() === '') return [];
+  const clauses = workerReply.split(/[。！？!?\n;；]+/);
+  const matches: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of clauses) {
+    const clause = raw.trim();
+    if (clause === '') continue;
+    if (SKIPPED_VISUAL_VERIFY_RE.test(clause)) {
+      const snippet = sanitizeInline(clause, 64);
+      if (snippet !== '' && !seen.has(snippet)) {
+        seen.add(snippet);
+        matches.push(snippet);
+        if (matches.length >= 3) break;
+      }
+    }
+  }
+  return matches;
+}
+
+export function enrichDeliverablesWithVisualInspection<
+  T extends {
+    readonly fileName: string;
+    readonly mimeType?: string | null;
+    readonly storageKey: string;
+  },
+>(
+  attachmentsDir: string | undefined,
+  deliverables: readonly T[],
+): Array<T & { readonly hasEmbeddedVisualMedia?: boolean | null }> {
+  if (!attachmentsDir || deliverables.length === 0) return [...deliverables];
+  return deliverables.map((item) => {
+    if (classifyDeliverableCategory(item.fileName, item.mimeType) !== 'html') {
+      return item;
+    }
+    try {
+      const fullPath = containedAttachmentPath(attachmentsDir, item.storageKey);
+      const html = readFileSync(fullPath, 'utf8');
+      return { ...item, hasEmbeddedVisualMedia: inspectHtmlDeliverableMedia(html) };
+    } catch {
+      return { ...item, hasEmbeddedVisualMedia: null };
+    }
+  });
+}
+
 export function classifyDeliverableCategory(
   fileName: string,
   mimeType?: string | null,
 ): ArtifactCategory {
   const ext = attachmentExtOf(fileName);
   const mime = (mimeType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  if (VIDEO_EXT_RE.test(ext) || mime.startsWith('video/')) return 'video';
   if (DIAGRAM_EXTS.has(ext) || mime === 'image/svg+xml') return 'diagram';
   if (HTML_EXTS.has(ext) || mime === 'text/html') return 'html';
   if (SLIDES_EXTS.has(ext) || mime === 'application/pdf') return 'slides';
@@ -296,6 +372,9 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
       category,
       label: CATEGORY_LABEL[category],
       prior,
+      ...(item.hasEmbeddedVisualMedia !== undefined
+        ? { hasEmbeddedVisualMedia: item.hasEmbeddedVisualMedia }
+        : {}),
     };
   });
 
@@ -323,17 +402,20 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
 
   const screenshots = classified.filter((item) => item.category === 'screenshot');
   const plainImages = classified.filter((item) => item.category === 'image');
+  const videos = classified.filter((item) => item.category === 'video');
+  const htmlItems = classified.filter((item) => item.category === 'html');
   const hasDiagramOrDoc = classified.some(
     (item) =>
       item.category === 'diagram' || item.category === 'document' || item.category === 'data',
   );
   const hasSlides = classified.some((item) => item.category === 'slides');
   const hasSpreadsheet = classified.some((item) => item.category === 'spreadsheet');
-  const hasHtml = classified.some((item) => item.category === 'html');
+  const hasHtml = htmlItems.length > 0;
   const hasAnyImageOrHtml = classified.some(
     (item) =>
       item.category === 'screenshot' ||
       item.category === 'image' ||
+      item.category === 'video' ||
       item.category === 'diagram' ||
       item.category === 'html',
   );
@@ -392,6 +474,32 @@ export function evaluateWorkerArtifactCheck(input: ArtifactCheckInput): Artifact
 
   if (expectsExplicitScreenshots && !hasAnyImageOrHtml) {
     findings.push('The task asks for a screenshot, but no image or HTML file is attached.');
+  }
+
+  const nshUiFiles = hasGitFiles ? input.gitFiles.filter(isNshUiGitFile) : [];
+  const hasNoVisualChangeOptOut = NO_VISUAL_CHANGE_MARKER_RE.test(input.workerReply ?? '');
+  if (nshUiFiles.length > 0 && !hasNoVisualChangeOptOut) {
+    const skipSnippets = detectSkippedVisualVerification(input.workerReply);
+    if (skipSnippets.length > 0) {
+      findings.push(
+        `The Worker skipped required native visual verification (${skipSnippets.map((s) => JSON.stringify(s)).join(', ')}) for UI changes (${nshUiFiles.slice(0, 3).join(', ')}). ${UI_VISUAL_VERIFY_REMEDIATION}`,
+      );
+    }
+    const hasDirectMedia = screenshots.length > 0 || plainImages.length > 0 || videos.length > 0;
+    const hasHtmlWithEmbeddedMedia = htmlItems.some((item) => item.hasEmbeddedVisualMedia === true);
+    const allHtmlExplicitlyEmpty =
+      htmlItems.length > 0 && htmlItems.every((item) => item.hasEmbeddedVisualMedia === false);
+    if (!hasDirectMedia && !hasHtmlWithEmbeddedMedia) {
+      if (htmlItems.length === 0) {
+        findings.push(
+          `apps/nsh UI files changed (${nshUiFiles.slice(0, 3).join(', ')}), but no screenshot, video, or self-contained HTML visual report is attached. ${UI_VISUAL_VERIFY_REMEDIATION}`,
+        );
+      } else if (allHtmlExplicitlyEmpty) {
+        findings.push(
+          `apps/nsh UI files changed (${nshUiFiles.slice(0, 3).join(', ')}), but the attached HTML report (${joinNames(htmlItems)}) contains no embedded real screenshots or video. ${UI_VISUAL_VERIFY_REMEDIATION}`,
+        );
+      }
+    }
   }
 
   const apologySnippets = detectWorkerDeliverableApology(input.workerReply);

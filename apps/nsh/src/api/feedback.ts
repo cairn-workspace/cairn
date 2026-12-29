@@ -1,4 +1,5 @@
-import { hostConfig } from "../store/app-store";
+import type { FeedbackClientContext } from "../../../../packages/shared/src/remote-access";
+import { hostConfig } from "../store/app-store/state";
 import { RequestError, unreachableError } from "../lib/request-error";
 import type { I18nKey } from "../i18n";
 import { nshApiClient } from "./http";
@@ -29,6 +30,8 @@ export async function submitFeedbackToServer(input: {
   reportId: string;
   route?: string;
   errorSummary?: string;
+  clientContext?: FeedbackClientContext;
+  clientLogs?: string;
 }): Promise<FeedbackSubmitOutcome> {
   const host = hostConfig();
   if (!host) throw unreachableError("");
@@ -39,6 +42,8 @@ export async function submitFeedbackToServer(input: {
     reportId: input.reportId,
     ...(input.route !== undefined ? { route: input.route } : {}),
     ...(input.errorSummary !== undefined ? { errorSummary: input.errorSummary } : {}),
+    ...(input.clientContext !== undefined ? { clientContext: input.clientContext } : {}),
+    ...(input.clientLogs !== undefined ? { clientLogs: input.clientLogs } : {}),
   });
   return {
     reportId: res.reportId ?? input.reportId,
