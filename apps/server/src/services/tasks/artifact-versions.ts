@@ -206,6 +206,18 @@ function requireWritableScope(db: Db, current: VersionRow): void {
 type UserVersionRequest =
   { content: string; sessionVersionId?: string | undefined } | { restoredFromVersionId: string };
 
+function requireVersionedScope(
+  db: Db,
+  input: { teamId: string; scopeKey: string; fileName: string },
+): VersionRow {
+  const current = currentVersion(db, input.scopeKey, input.fileName);
+  if (current === undefined || current.teamId !== input.teamId) {
+    throw new HttpError(404, `artifact ${input.fileName}`);
+  }
+  requireWritableScope(db, current);
+  return current;
+}
+
 function requirePanelEditable(
   db: Db,
   input: { teamId: string; scopeKey: string; fileName: string },
@@ -214,11 +226,7 @@ function requirePanelEditable(
   if (valid === undefined) {
     throw new HttpError(400, 'only a whiteboard or a diagram can be saved from the panel');
   }
-  const current = currentVersion(db, input.scopeKey, input.fileName);
-  if (current === undefined || current.teamId !== input.teamId) {
-    throw new HttpError(404, `artifact ${input.fileName}`);
-  }
-  requireWritableScope(db, current);
+  const current = requireVersionedScope(db, input);
   return { current, valid };
 }
 
@@ -281,13 +289,21 @@ export function saveUserVersion(
   } & UserVersionRequest,
 ): DesignVersionRecord {
   const { db } = deps;
-  const { current, valid } = requirePanelEditable(db, input);
   if ('restoredFromVersionId' in input) {
+    const kind = artifactKindOf(input.fileName);
+    if (PANEL_EDITABLE[kind] === undefined && kind !== 'page') {
+      throw new HttpError(
+        400,
+        'only a page, whiteboard, or diagram version can be restored from the panel',
+      );
+    }
+    const current = requireVersionedScope(db, input);
     return versionRecord(
       db,
       restoreVersion(db, current, input.restoredFromVersionId, input.userId),
     );
   }
+  const { current, valid } = requirePanelEditable(db, input);
   if (!valid(input.content))
     throw new HttpError(400, `not a valid ${artifactKindOf(input.fileName)}`);
   const bytes = Buffer.from(input.content, 'utf8');

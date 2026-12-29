@@ -36,7 +36,8 @@ import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { effectiveZoomedSize, MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
 import { panelResizing } from "./src/lib/panel-resize";
-import { handleWindowKeyDown, pasteToActiveShortcutTarget } from "./src/lib/window-shortcuts";
+import { resetModifierKeys, syncModifierKey } from "./src/lib/modifier-keys";
+import { handleWindowKeyDown, pasteToActiveShortcutTarget, registerWindowModShortcutFallbacks } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
@@ -127,8 +128,8 @@ import {
 } from "./src/store/app-store";
 import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
-import { PhoneMenu } from "./src/mobile/PhoneMenu";
-import { PhoneShell } from "./src/mobile/PhoneShell";
+import { PhoneMenu } from "./src/features/shell/PhoneMenu.mobile";
+import { PhoneShell } from "./src/features/shell/PhoneShell.mobile";
 import { isPhone, usePhoneTextSize } from "./src/lib/phone";
 
 const isMac = platform.os === "macos";
@@ -168,6 +169,7 @@ function Workspace() {
   void connectAndBootstrap();
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
+    else resetModifierKeys();
   });
   void loadProjectOrder();
   void loadZoom();
@@ -261,6 +263,9 @@ function Workspace() {
       for (let n = 1; n <= 9; n++) bindings[`mod+${n}`] = () => selectRightTabNumber(n);
     }
     cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
+    if (rightOpen()) {
+      cleanup(registerWindowModShortcutFallbacks({ [SHORTCUTS.toggleRightExpand.binding]: () => toggleRightExpanded() }));
+    }
   });
 
   const unbindKeys = keymap.bind({
@@ -295,6 +300,14 @@ function Workspace() {
     [SHORTCUTS.tabMemory.binding]: () => setRightTab("memory"),
   }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
+  cleanup(registerWindowModShortcutFallbacks({
+    [SHORTCUTS.openSettings.binding]: () => openSettings(),
+    [SHORTCUTS.shortcutsHelp.binding]: () => shortcutsOpen.update((v) => !v),
+    [SHORTCUTS.goBack.binding]: goBack,
+    [SHORTCUTS.goForward.binding]: goForward,
+    [SHORTCUTS.toggleSidebar.binding]: () => toggleSidebar(),
+    [SHORTCUTS.toggleRightPanel.binding]: () => toggleRightPanel(),
+  }));
   cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
   cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
   cleanup(keymap.bind({ [SHORTCUTS.restartUpdate.binding]: () => { if (appUpdatePhase() === "ready") void relaunchIntoUpdate(); } }, { when: "notEditing" }));
@@ -310,7 +323,11 @@ function Workspace() {
       testID="workspace-root"
       class="flex-1"
       focusable
-      onKeyDown={handleWindowKeyDown}
+      onKeyDown={(e) => {
+        syncModifierKey(e, true);
+        handleWindowKeyDown(e);
+      }}
+      onKeyUp={(e) => syncModifierKey(e, false)}
       onLayout={(e) => measuredRootSize.set(e.bounds.size)}
       style={zoomSurfaceStyle(appZoom())}
     >

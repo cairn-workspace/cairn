@@ -17,7 +17,11 @@ import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
 import { TABULAR_STYLE } from "../ui/typography-tokens";
-import { appUpdateOutcomeStatusText, appUpdateSettingsSummary } from "../lib/app-update";
+import {
+  appUpdateOutcomeStatusText,
+  appUpdateSettingsSummary,
+  shouldShowAppUpdateOutcomeProblem,
+} from "../lib/app-update";
 import {
   appReleaseChannel,
   appUpdateLastOutcome,
@@ -560,7 +564,8 @@ function GeneralUpdateRow() {
   };
   const currentVersion = () => getAppVersionInfo().version ?? t("settings.update.devVersion");
 
-  const outcomeProblem = () => appUpdateOutcomeStatusText(appUpdateLastOutcome());
+  const outcomeProblem = () =>
+    shouldShowAppUpdateOutcomeProblem(phase()) ? appUpdateOutcomeStatusText(appUpdateLastOutcome()) : null;
 
   return (
     <SettingsRow label={t("settings.update.currentVersion")} problem={outcomeProblem()}>

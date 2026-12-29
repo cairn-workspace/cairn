@@ -3,7 +3,7 @@ import {
   formatAccountSwitchSummaryMarkdown,
   formatCompactionSummaryMarkdown,
   resolveMultiAccountPolicyState,
-} from '../src/records/account-policy.js';
+} from '../src/models/account-policy.js';
 
 describe('resolveMultiAccountPolicyState', () => {
   it('enables policy selection for multi-account vendors with 2+ accounts and defaults to balanced', () => {

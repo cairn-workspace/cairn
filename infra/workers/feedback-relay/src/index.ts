@@ -3,7 +3,7 @@ import {
   FEEDBACK_RELAY_CAPABILITIES,
   FEEDBACK_RELAY_VERSION,
   sha256HexText,
-} from '../../../../packages/shared/src/feedback.ts';
+} from '../../../../packages/shared/src/protocol/feedback.ts';
 import type { DoNamespaceLike, FeedbackEnvLike } from './state.ts';
 import { FeedbackState } from './state.ts';
 

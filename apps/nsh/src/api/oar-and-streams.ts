@@ -1,5 +1,5 @@
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
-import { oarApprovalPath, oarRecordPath } from "../../../../packages/shared/src/client-api/index";
+import { oarApprovalPath, oarRecordPath } from "../../../../packages/shared/src/protocol/client-api/index";
 import type {
   CairnContextUsage,
   CairnConversationModel,

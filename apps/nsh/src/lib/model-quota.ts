@@ -1,5 +1,5 @@
-import { quotaWindowMetersModel } from "../../../../packages/shared/src/account-quota-scope";
-import { isAccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
+import { quotaWindowMetersModel } from "../../../../packages/shared/src/models/account-quota-scope";
+import { isAccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow } from "../api/types";
 
 const FIVE_HOUR_MS = 18_000_000;

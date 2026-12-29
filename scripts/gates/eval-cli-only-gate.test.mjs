@@ -49,6 +49,10 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     );
     writeFileSync(
       join(tmp, 'eval/suites/worker-tools/real-cli-driver.ts'),
+      'export const duplicate = true;',
+    );
+    writeFileSync(
+      join(tmp, 'eval/harness/worker-sandbox-driver.ts'),
       's.machineHub.subscribeMachine(t, m, () => {});',
     );
     writeFileSync(
@@ -96,6 +100,9 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     assert.ok(res.violations.some((v) => v.includes('eval/suites/memory/real-coordinator.ts')));
     assert.ok(res.violations.some((v) => v.includes('connectOarMachineRunner')));
     assert.ok(res.violations.some((v) => v.includes('subscribeMachine')));
+    assert.ok(
+      res.violations.some((v) => v.includes('eval/suites/worker-tools/real-cli-driver.ts')),
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

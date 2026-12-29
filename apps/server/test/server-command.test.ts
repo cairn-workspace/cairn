@@ -155,3 +155,94 @@ test('subcommands token, password, pair, and docs-search print usage to stdout a
 
   expect(existsSync(join(home, 'server', 'server.db'))).toBe(false);
 });
+
+test('cairn password and token reject unknown flags and extra arguments without side effects', () => {
+  const token = 'd'.repeat(64);
+  const home = homeWithToken(token);
+  const env: NodeJS.ProcessEnv = { CAIRN_HOME: home };
+
+  for (const args of [
+    ['password', '--show'],
+    ['password', '--bogus'],
+    ['password', 'extra'],
+  ]) {
+    let out = '';
+    let err = '';
+    const code = runServerCommand(args, {
+      env,
+      writeOut: (text) => {
+        out += text;
+      },
+      writeErr: (text) => {
+        err += text;
+      },
+    });
+    expect(code, `args=${args.join(' ')}`).toBe(1);
+    expect(out, `args=${args.join(' ')}`).toBe('');
+    expect(err, `args=${args.join(' ')}`).toContain('Unknown option');
+    expect(err, `args=${args.join(' ')}`).toContain('Usage: cairn password');
+  }
+  expect(existsSync(join(home, 'owner-password.json'))).toBe(false);
+
+  for (const args of [
+    ['token', '--roate'],
+    ['token', '--bogus'],
+    ['token', 'extra'],
+    ['token', '--rotate', '--bogus'],
+  ]) {
+    let out = '';
+    let err = '';
+    const code = runServerCommand(args, {
+      env,
+      writeOut: (text) => {
+        out += text;
+      },
+      writeErr: (text) => {
+        err += text;
+      },
+    });
+    expect(code, `args=${args.join(' ')}`).toBe(1);
+    expect(out, `args=${args.join(' ')}`).toBe('');
+    expect(err, `args=${args.join(' ')}`).toContain('Unknown option');
+    expect(err, `args=${args.join(' ')}`).toContain('Usage: cairn token');
+  }
+});
+
+test('cairn docs-search rejects unknown options and invalid --lang or --limit values', () => {
+  for (const args of [
+    ['docs-search', '--bogus', 'cairn'],
+    ['docs-search', 'cairn', '--bogus'],
+    ['docs-search', 'cairn', '--lang'],
+    ['docs-search', 'cairn', '--lang', 'fr'],
+    ['docs-search', 'cairn', '--limit'],
+    ['docs-search', 'cairn', '--limit', 'abc'],
+    ['docs-search', 'cairn', '--limit', '0'],
+    ['docs-search', 'cairn', '--limit', '-5'],
+    ['docs-search', 'cairn', '--limit', '1.5'],
+  ]) {
+    const res = captureCommand(args);
+    expect(res.code, `args=${args.join(' ')}`).toBe(1);
+    expect(res.out, `args=${args.join(' ')}`).toBe('');
+    expect(res.err, `args=${args.join(' ')}`).toContain('Usage: cairn docs-search');
+  }
+
+  const valid = captureCommand(['docs-search', '--lang', 'en', '--limit', '2', '--json', 'cairn']);
+  expect(valid.code, valid.err).toBe(0);
+  expect(valid.err).toBe('');
+  const parsed = JSON.parse(valid.out) as unknown[];
+  expect(Array.isArray(parsed)).toBe(true);
+  expect(parsed.length).toBeLessThanOrEqual(2);
+
+  const literalFlag = captureCommand(['docs-search', '--', '--rotate']);
+  expect(literalFlag.code, literalFlag.err).toBe(0);
+  expect(Array.isArray(JSON.parse(literalFlag.out))).toBe(true);
+});
+
+test('cairn password --show via server binary exits 1 without creating password state', async () => {
+  const home = homeWithToken('e'.repeat(64));
+  const result = await runServerBin(['password', '--show'], home);
+  expect(result.code).toBe(1);
+  expect(result.stdout).toBe('');
+  expect(result.stderr).toContain('Unknown option');
+  expect(existsSync(join(home, 'owner-password.json'))).toBe(false);
+});

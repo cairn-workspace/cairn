@@ -4,7 +4,7 @@ import {
   buildOrchestratePrompt,
   buildRestartPrompt,
   buildTaskPromptText,
-} from '../src/records/prompts.js';
+} from '../src/protocol/prompts.js';
 
 type TaskSource = { sourceKind: string | null; sourceRef: string | null };
 

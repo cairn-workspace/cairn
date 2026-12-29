@@ -1,7 +1,8 @@
 import { LayoutAnimation } from "nsh";
 import { describe, expect, test } from "nsh/test";
-import { addRightTab, toggleRightExpanded, toggleRightPanel } from "../src/store/app-store/panels";
-import { activeRightTabId, rightExpanded, rightOpen, rightTabs, sidebarOpen } from "../src/store/app-store/state";
+import { isPhone } from "../src/lib/phone";
+import { addRightTab, openDiagram, toggleRightExpanded, toggleRightPanel } from "../src/store/app-store/panels";
+import { activeRightTabId, rightExpanded, rightOpen, rightTabs, rightWidth, sidebarOpen } from "../src/store/app-store/state";
 import { PANEL_SLIDE_MS, rightSlide } from "../src/ui/panel-slide";
 
 describe("RightPanel collapse sync and expand/restore transitions (#7796)", () => {
@@ -50,5 +51,29 @@ describe("RightPanel collapse sync and expand/restore transitions (#7796)", () =
     expect(typeof rightOpen()).toBe("boolean");
     expect(typeof rightExpanded()).toBe("boolean");
     expect(typeof rightSlide.mounted()).toBe("boolean");
+  });
+
+  test("openOutputPreview animates widening when right panel is already open below 480px", () => {
+    const calls: unknown[] = [];
+    const orig = LayoutAnimation.configureNext;
+    LayoutAnimation.configureNext = ((cfg: unknown) => {
+      calls.push(cfg);
+    }) as typeof LayoutAnimation.configureNext;
+    try {
+      rightTabs.set([{ id: "tab-tasks", kind: "tasks", title: "Tasks" }]);
+      activeRightTabId.set("tab-tasks");
+      rightOpen.set(true);
+      rightWidth.set(336);
+      openDiagram("diagram-src", "<html><body>chart</body></html>");
+      expect(calls.length).toBeGreaterThanOrEqual(1);
+      if (isPhone) {
+        expect(rightWidth()).toBe(336);
+      } else {
+        expect(rightWidth()).toBe(480);
+        expect((calls[0] as { duration?: number }).duration).toBe(180);
+      }
+    } finally {
+      LayoutAnimation.configureNext = orig;
+    }
   });
 });

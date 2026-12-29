@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename, resolve } from 'node:path';
-import { conversationStreamPath, createCairnApiClient } from '../../client-api/index.js';
-import { THINKING_LEVELS } from '../../thinking-levels.js';
+import { THINKING_LEVELS } from '../../models/thinking-levels.js';
+import { conversationStreamPath, createCairnApiClient } from '../../protocol/client-api/index.js';
 import { executeApiSubcommand } from './api-command.js';
 import {
   flagBool,

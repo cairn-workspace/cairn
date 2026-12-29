@@ -3,7 +3,7 @@ import {
   assertSkillInjection,
   type SkillInjectionInput,
   skillFactsFromContents,
-} from '../src/skill-injection-check.js';
+} from '../src/contracts/skill-injection-check.js';
 
 const emptyNames = {
   injected: [] as string[],

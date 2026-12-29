@@ -2,11 +2,12 @@ import {
   AGENT_TOOL_PUSH,
   AGENT_TOOL_SKILL_CREATE,
   AGENT_TOOL_SKILL_UPDATE,
+  canonicalModelId,
   filterAgentTools,
+  modelVendor,
 } from '@cairn/shared';
 import type Database from 'better-sqlite3';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { canonicalModelId, modelVendor } from '../services/merge-gate/model-identity.js';
 
 export const AGENT_LAYER_UPGRADE_ID = 'drop-agents';
 

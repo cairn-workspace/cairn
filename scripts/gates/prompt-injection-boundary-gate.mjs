@@ -31,7 +31,7 @@ const RULE_B_TYPE_OR_SCHEMA_RHS_RE =
 
 export const RULE_B_ALLOWLIST = new Set([
   'apps/server/src/services/btw/btw-side-question.ts',
-  'apps/server/src/services/providers/lightweight-model.ts',
+  'apps/server/src/services/coordinator/coordinator-oneshot.ts',
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   'apps/server/src/services/oar/run-trace.ts',
   'apps/server/src/services/oar/worker-dispatch-event-plan.ts',
@@ -154,7 +154,7 @@ export function runPromptInjectionBoundaryGate({
     );
   }
   error(
-    `[prompt-injection-boundary-gate] FAIL (${violations.length} violation(s) across ${scannedFiles} files)`,
+    `[prompt-injection-boundary-gate] FAIL (${violations.length} violation(s) across ${scannedFiles} files; see docs/ops/prompts.md; re-run \`node scripts/gates/prompt-injection-boundary-gate.mjs\`)`,
   );
   return { code: 1, ok: false, scannedFiles, violations };
 }

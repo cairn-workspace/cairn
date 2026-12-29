@@ -9,9 +9,10 @@ import type {
   AutoDreamRunnerOutput,
 } from '../memory/memory-autodream.js';
 import type { MemoryScope } from '../memory/memory-file-layout.js';
-import { createBoundSummarizer, type Summarize } from '../providers/lightweight-model.js';
-import { type CoordinatorModelRoute, coordinatorProviders } from './credentials.js';
-import { providerBinding } from './provider-binding.js';
+import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { type OarOneShotExecutor, runCoordinatorOneShot } from './coordinator-oneshot.js';
+import { coordinatorRoute } from './coordinator-route.js';
+import type { CoordinatorModelRoute } from './credentials.js';
 
 const AUTODREAM_MODEL_TIMEOUT_MS = 45_000;
 const FENCED_JSON_RE = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i;
@@ -39,12 +40,16 @@ export interface AutoDreamRouteTarget {
 export interface CoordinatorAutoDreamResolverDeps {
   readonly db: Db;
   readonly box?: SecretBox | undefined;
+  readonly oarOneShot?: OarOneShotExecutor | undefined;
   readonly timeoutMs?: number | undefined;
   readonly resolveProviders?:
     | ((scope: MemoryScope) => { readonly router: AutoDreamRouteTarget } | null)
     | undefined;
   readonly summarizeFactory?:
-    | ((route: AutoDreamRouteTarget, scope: MemoryScope) => Summarize | null)
+    | ((
+        route: AutoDreamRouteTarget,
+        scope: MemoryScope,
+      ) => ((prompt: string) => Promise<string>) | null)
     | undefined;
 }
 
@@ -91,55 +96,63 @@ export function parseAutoDreamRunnerResponse(
   };
 }
 
-function defaultSummarizeForRoute(
-  deps: CoordinatorAutoDreamResolverDeps,
-  route: AutoDreamRouteTarget,
-  scope: MemoryScope,
-): Summarize | null {
-  if (deps.summarizeFactory !== undefined) {
-    return deps.summarizeFactory(route, scope);
-  }
-  if (deps.box === undefined || route.config === undefined) return null;
-  const binding = providerBinding({ db: deps.db, box: deps.box }, scope.teamId, {
-    provider: route.provider,
-    modelId: route.modelId,
-    thinkingLevel: route.thinkingLevel,
-    config: route.config,
-  });
-  return createBoundSummarizer(binding, route, {
-    stage: 'memory-autodream',
-    timeoutMs: deps.timeoutMs ?? AUTODREAM_MODEL_TIMEOUT_MS,
-  });
-}
-
 export function createCoordinatorAutoDreamResolver(
   deps: CoordinatorAutoDreamResolverDeps,
 ): (scope: MemoryScope) => AutoDreamResolvedRunner | null {
   return (scope) => {
-    const providers =
-      deps.resolveProviders !== undefined
-        ? deps.resolveProviders(scope)
-        : deps.box !== undefined
-          ? coordinatorProviders(
-              { db: deps.db, box: deps.box },
-              scope.teamId,
-              scope.projectId ?? null,
-              null,
-              null,
-            )
-          : null;
-    if (providers === null) return null;
-    const route = providers.router;
-    const summarize = defaultSummarizeForRoute(deps, route, scope);
-    if (summarize === null) return null;
-    const modelLabel = `${route.provider}/${route.modelId}`;
-    const model: AutoDreamModelHint = {
-      model: modelLabel,
-      runtime: route.provider,
-    };
+    if (deps.resolveProviders !== undefined) {
+      const providers = deps.resolveProviders(scope);
+      if (providers === null) return null;
+      const route = providers.router;
+      const summarize = deps.summarizeFactory ? deps.summarizeFactory(route, scope) : null;
+      if (summarize === null) return null;
+      const modelLabel = `${route.provider}/${route.modelId}`;
+      const model: AutoDreamModelHint = { model: modelLabel, runtime: route.provider };
+      const consolidationRunner: AutoDreamConsolidationRunner = async (ctx) => {
+        const raw = await summarize(buildAutoDreamConsolidationPrompt(ctx));
+        return parseAutoDreamRunnerResponse(raw, modelLabel);
+      };
+      return { model, consolidationRunner };
+    }
+    const rule = coordinatorRoute(deps.db, scope.teamId, scope.projectId ?? null, null);
+    if (rule === null) return null;
+    const runtime = harnessRuntimeForTeamProvider(deps.db, scope.teamId, rule.provider);
+    if (runtime !== 'pi' && deps.oarOneShot === undefined && deps.summarizeFactory === undefined) {
+      return null;
+    }
+    if (runtime === 'pi' && deps.box === undefined && deps.summarizeFactory === undefined) {
+      return null;
+    }
+    const modelLabel = `${rule.provider}/${rule.modelId}`;
+    const model: AutoDreamModelHint = { model: modelLabel, runtime: rule.provider };
     const consolidationRunner: AutoDreamConsolidationRunner = async (ctx) => {
-      const raw = await summarize(buildAutoDreamConsolidationPrompt(ctx));
-      return parseAutoDreamRunnerResponse(raw, modelLabel);
+      if (deps.summarizeFactory !== undefined) {
+        const summarize = deps.summarizeFactory(
+          {
+            provider: rule.provider,
+            modelId: rule.modelId,
+            thinkingLevel: rule.thinkingLevel ?? null,
+          },
+          scope,
+        );
+        if (summarize === null) throw new Error('autodream summarizer unavailable');
+        return parseAutoDreamRunnerResponse(
+          await summarize(buildAutoDreamConsolidationPrompt(ctx)),
+          modelLabel,
+        );
+      }
+      const res = await runCoordinatorOneShot(
+        { db: deps.db, box: deps.box, oarOneShot: deps.oarOneShot },
+        {
+          teamId: scope.teamId,
+          projectId: scope.projectId ?? null,
+          purpose: 'autodream',
+          prompt: buildAutoDreamConsolidationPrompt(ctx),
+          timeoutMs: deps.timeoutMs ?? AUTODREAM_MODEL_TIMEOUT_MS,
+        },
+      );
+      if (!res.ok) throw new Error(res.error);
+      return parseAutoDreamRunnerResponse(res.text, modelLabel);
     };
     return { model, consolidationRunner };
   };

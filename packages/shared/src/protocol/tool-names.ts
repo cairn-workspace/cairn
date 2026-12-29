@@ -6,6 +6,7 @@ export const TOOL_NAMES = Object.freeze({
   inspectTask: 'inspect_task',
   listTasks: 'list_tasks',
   listModels: 'list_models',
+  updateTopModelNote: 'update_top_model_note',
   listMachines: 'list_machines',
   getRuntimeInfo: 'get_runtime_info',
   memorySearch: 'memory_search',

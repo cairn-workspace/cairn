@@ -59,7 +59,6 @@ import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { assertCorrectionDone } from '../memory/correction.js';
 import { notifyTodo, retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
-import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { projectOfTodo } from '../projects/git.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
@@ -74,6 +73,15 @@ import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import { applyTodoArchiveCleanupInTx } from './todo-archive-cleanup.js';
+import {
+  deleteTodosByIds,
+  type WriteTodoPhaseParams,
+  type WriteTodoPhaseTarget,
+  writeTodoPhase,
+} from './todo-writers.js';
+
+export { deleteTodosByIds, type WriteTodoPhaseParams, type WriteTodoPhaseTarget, writeTodoPhase };
+
 import {
   abandonsQuestions,
   childrenOfTodo,
@@ -650,29 +658,19 @@ export function setTodoPhase(
       cancelQuotaWaitControlsForTodo(txDeps.db, id, [row.latestBuildId, extra.latestBuildId], at);
     }
     if (abandonsQuestions(to) && row.latestBuildId !== null) {
-      cancelPendingWorkerQuestions(
-        txDeps,
-        row.latestBuildId,
-        'The thread moved on before an answer.',
-        'task_ended',
-      );
       closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
         includeParked: true,
         cancelKind: 'task_ended',
       });
       closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
     }
-    txDeps.db
-      .update(todo)
-      .set({
-        ...extra,
-        phase: to,
-        phaseAt: at,
-        v: row.v + 1,
-        ...archiveWithPhase(row, to, at),
-      })
-      .where(eq(todo.id, id))
-      .run();
+    writeTodoPhase(txDeps.db, {
+      target: { todoId: id },
+      phase: to,
+      phaseAt: at,
+      nextVersion: row.v + 1,
+      extra: { ...extra, ...archiveWithPhase(row, to, at) },
+    });
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
     if (to === 'closed') {
       pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
@@ -744,7 +742,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
-    db.delete(todo).where(eq(todo.id, id)).run();
+    deleteTodosByIds(db, [id]);
     removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });
   dropHeldUpdatesForTodos(db, [id]);

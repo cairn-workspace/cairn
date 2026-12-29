@@ -2,14 +2,14 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
-import { BRAND, ENV_VARS } from '../brand.js';
 import {
   LOCAL_API_DIR_NAME,
   LOCAL_API_TOKEN_FILE,
   LOCAL_API_URL_FILE,
   type LocalApiPendingResponse,
-} from '../records/local-api.js';
-import type { AskUserAnswer } from '../records/message.js';
+} from '../protocol/local-api.js';
+import type { AskUserAnswer } from '../protocol/message.js';
+import { BRAND, ENV_VARS } from '../ui-tokens/brand.js';
 
 export interface LocalApiCommandIo {
   command: string;

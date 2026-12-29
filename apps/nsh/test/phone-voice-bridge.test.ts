@@ -5,7 +5,7 @@ import {
   IOS_KEYBOARD_SPRING_CONFIG,
   IOS_KEYBOARD_SPRING_MS,
   probeMicCapability,
-} from "../src/mobile/phone-voice-bridge";
+} from "../src/lib/phone-voice-bridge";
 
 test("N-3 probes granted, denied, simulator, and unavailable microphone capabilities cleanly", () => {
   expect(

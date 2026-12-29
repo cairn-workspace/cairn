@@ -158,4 +158,11 @@ function main() {
   return 0;
 }
 
-if (import.meta.main) process.exitCode = main();
+if (import.meta.main) {
+  const code = main();
+  if (code !== 0)
+    console.error(
+      `[${NAME}] See docs/ops/verification-3-layer.md; re-run \`node scripts/gates/test-habits-ratchet.mjs\``,
+    );
+  process.exitCode = code;
+}

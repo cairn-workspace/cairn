@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ACCESS_TOKEN_FILE_NAME, parseAccessTokenFile } from '../../access-token-file.js';
-import { BRAND, ENV_VARS } from '../../brand.js';
-import { LOCAL_API_DIR_NAME, LOCAL_API_URL_FILE } from '../../records/local-api.js';
+import { LOCAL_API_DIR_NAME, LOCAL_API_URL_FILE } from '../../protocol/local-api.js';
+import { ACCESS_TOKEN_FILE_NAME, parseAccessTokenFile } from '../../tools/access-token-file.js';
+import { BRAND, ENV_VARS } from '../../ui-tokens/brand.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 
 export interface SshTargetSpec {

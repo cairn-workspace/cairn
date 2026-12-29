@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { classifyClaudeCodeLogin } from '../src/records/claude-login.js';
+import { classifyClaudeCodeLogin } from '../src/models/claude-login.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_700_000_000_000;

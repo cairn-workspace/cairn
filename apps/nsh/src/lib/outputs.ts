@@ -89,7 +89,14 @@ function classifyMakeCategory(output: Output): Exclude<MakeCategory, "all"> {
   return "docs";
 }
 
+const EXTERNAL_LINK_ARTIFACT_RE = /^external-link-[a-f0-9]+\.html$/i;
+
+export function isExternalLinkArtifact(name: string): boolean {
+  return EXTERNAL_LINK_ARTIFACT_RE.test(name);
+}
+
 function formatOutputBadge(output: Output): string {
+  if (isExternalLinkArtifact(output.name)) return t("outputs.badge.publicLink");
   if (output.type === "app") return t("phoneMake.badge.app");
   if (output.type === "image") return t("phoneMake.badge.image");
   if (output.type === "video") return t("phoneMake.badge.video");
@@ -105,9 +112,11 @@ function formatOutputBadge(output: Output): string {
 export function buildMakeItems(items: readonly Output[]): MakeArtifactItem[] {
   return items.map((output) => {
     const badge = formatOutputBadge(output);
-    const meta = output.artifact && output.artifact.seq > 0
-      ? t("phoneMake.meta.version", { seq: output.artifact.seq })
-      : t("phoneMake.meta.recent");
+    const meta = isExternalLinkArtifact(output.name)
+      ? t("outputs.meta.publicLink")
+      : output.artifact && output.artifact.seq > 0
+        ? t("phoneMake.meta.version", { seq: output.artifact.seq })
+        : t("phoneMake.meta.recent");
     return {
       key: output.key,
       title: output.name,

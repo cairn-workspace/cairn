@@ -178,7 +178,7 @@ const FEATURE_RULES = [
     id: 'mcp-servers',
     name: 'MCP Servers',
     category: 'tools',
-    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-servers?)?(?:\/|$)/i],
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-(?:servers?|connectors?))?(?:\/|$)/i],
     toolPatterns: [/mcp/i],
     fakeDeps: [],
   },
@@ -499,7 +499,7 @@ export function scanHostTools(cwd) {
 
 export function scanRuntimes(cwd) {
   const found = new Map();
-  const streamRel = 'packages/shared/src/records/stream.ts';
+  const streamRel = 'packages/shared/src/protocol/stream.ts';
   const streamRaw = readTextIfExists(path.join(cwd, streamRel));
   if (streamRaw) {
     const source = stripComments(streamRaw);
@@ -632,7 +632,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   routing: ['apps/server/src/services/providers/routing-rules.ts'],
   search: [
-    'apps/server/src/services/memory/memory.ts',
+    'apps/server/src/services/memory/memory-index.ts',
     'packages/oar-runtime/src/mcp-tool-economy.ts',
   ],
   'server-status': ['apps/server/src/app.ts'],

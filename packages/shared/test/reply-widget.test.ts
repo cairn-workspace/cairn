@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitReplyWidgets, widgetsAsTitles } from '../src/records/reply-widget.js';
+import { splitReplyWidgets, widgetsAsTitles } from '../src/protocol/reply-widget.js';
 
 const WIDGET = '```widget 一天的行程\n<style>p{margin:0}</style>\n<p>09:00</p>\n```';
 

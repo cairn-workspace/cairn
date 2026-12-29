@@ -4,7 +4,7 @@ import { MenuButton } from "../ui/menu-button";
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
-import { cleanup, colorScheme, computed, effect, lifecycle, platform, signal, Text, View } from "nsh";
+import { cleanup, colorScheme, computed, effect, type LayoutAnimationAnimation, lifecycle, platform, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { createTerminalDa1Fallback, resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
@@ -86,8 +86,7 @@ import {
 import { ComputerLive } from "./ComputerLive";
 import { MobileLiveTab } from "./MobileLiveTab";
 import { OutputCard, OutputFile } from "./MessageAttachments";
-import { AnnotatedPage } from "./AnnotatedPage";
-import { MarkdownPreviewPane } from "./MarkdownPreviewPane";
+import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab, tabViewportOf, toggleTabViewport } from "./OutputPreview";
 import { appMenu, TaskAppCard, TaskAppTab } from "./TaskApp";
 import { SideChatTab } from "./SideChatTab";
 import { TaskThreadTab } from "./TaskThreadTab";
@@ -109,7 +108,8 @@ import {
   NativePressButton,
   StatusDot,
 } from "../ui/primitives";
-import { rightSlide } from "../ui/panel-slide";
+import { panelResizing } from "../lib/panel-resize";
+import { PANEL_SLIDE_MS, rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
 import { copyThreadLink, openTask, openTaskMenu, quotaResumeMenuItems, renamingTask } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
@@ -341,31 +341,6 @@ function OutputsTab() {
         </Each>
       </View>
     </TopBarScroll>
-  );
-}
-
-function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }) {
-  const loaded = signal(false);
-  return (
-    <If when={props.tab.outputItem}>
-      {(art) => (
-        <If
-          when={art().markdown !== undefined}
-          else={
-            <View testID="outputs-webview-container" class="flex-1">
-              <AnnotatedPage testID="sandbox-webview" attachmentId={art().artifact.attachmentId} html={art().html} active={props.active} onLoad={() => loaded.set(true)} />
-              <If when={!loaded()}>
-                <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-                  <Spinner size={18} />
-                </View>
-              </If>
-            </View>
-          }
-        >
-          <MarkdownPreviewPane title={art().title} markdown={art().markdown ?? ""} />
-        </If>
-      )}
-    </If>
   );
 }
 
@@ -836,7 +811,11 @@ const annotatable = (): string | null => {
   return id && noteTargetOf(id) ? id : null;
 };
 
-const toolbarWidth = () => TOOLBAR_ACTIONS_PX + (annotatable() ? TOOLBAR_ACTION_PX : 0) + (runningApp() ? TOOLBAR_ACTION_PX : 0);
+const toolbarWidth = () =>
+  TOOLBAR_ACTIONS_PX +
+  (annotatable() ? TOOLBAR_ACTION_PX : 0) +
+  (runningApp() ? TOOLBAR_ACTION_PX : 0) +
+  (activeHtmlPreviewTab() ? TOOLBAR_ACTION_PX * 2 : 0);
 const TRACK_CHROME_PX = 40;
 
 type TabDrag = { kind: "right-tab"; id: string };
@@ -964,11 +943,28 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   );
 }
 
+const CHROME_SLIDE: LayoutAnimationAnimation = {
+  type: "bezier",
+  duration: PANEL_SLIDE_MS,
+  bezier: [0.16, 1, 0.3, 1],
+};
+
 export function RightToolbar() {
   const windowRightInset = () => hostWindow().titleBar().right;
+  let toolbarEl: ViewRef | undefined;
+  let pillEl: ViewRef | undefined;
+  let prevChromeKey: string | null = null;
+  effect(() => {
+    const key = `${rightOpen() ? 1 : 0}:${toolbarWidth()}`;
+    if (prevChromeKey !== null && prevChromeKey !== key && !reduceMotion() && !untracked(panelResizing)) {
+      toolbarEl?.animateLayout(CHROME_SLIDE);
+      pillEl?.animateLayout(CHROME_SLIDE);
+    }
+    prevChromeKey = key;
+  });
   return (
-    <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset(), zIndex: 2 }}>
-      <GlassPillGroup>
+    <View ref={(el) => { toolbarEl = el; }} testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset(), zIndex: 2 }}>
+      <GlassPillGroup surfaceRef={(el) => { pillEl = el; }}>
         <If when={annotatable()}>
           {(id) => (
             <GlassIconButton
@@ -981,6 +977,33 @@ export function RightToolbar() {
               tooltipPlacement="bottom"
               tooltipTestID="tooltip-right-annotate"
               onPress={() => annotating.set(annotating() === id() ? null : id())}
+            />
+          )}
+        </If>
+        <If when={activeHtmlPreviewTab()}>
+          {(tab) => (
+            <GlassIconButton
+              testID="right-viewport-btn"
+              icon={tabViewportOf(tab().id) === "mobile" ? "monitor" : "smartphone"}
+              active={tabViewportOf(tab().id) === "mobile"}
+              accessibilityLabel={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
+              tooltip={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
+              tooltipPlacement="bottom"
+              tooltipTestID="tooltip-right-viewport"
+              onPress={() => toggleTabViewport(tab().id)}
+            />
+          )}
+        </If>
+        <If when={activeHtmlPreviewTab()}>
+          {(tab) => (
+            <GlassIconButton
+              testID="right-output-menu"
+              icon="ellipsis-vertical"
+              accessibilityLabel={t("outputPreview.more")}
+              tooltip={t("outputPreview.more")}
+              tooltipPlacement="bottom"
+              tooltipTestID="tooltip-right-output-menu"
+              menu={() => outputPreviewMenu(tab())}
             />
           )}
         </If>
@@ -1044,9 +1067,19 @@ function RightTabTrack(props: { collapsedLeftReserve?: number }) {
     const tabs = rightTabs();
     return tabs[tabs.findIndex((t) => t.id === id) + 1]?.id ?? null;
   };
+  let trackEl: ViewRef | undefined;
+  let prevInsetKey: string | null = null;
+  effect(() => {
+    const key = `${leftInset()}:${rightInset()}`;
+    if (prevInsetKey !== null && prevInsetKey !== key && !reduceMotion() && !untracked(panelResizing)) {
+      trackEl?.animateLayout(CHROME_SLIDE);
+    }
+    prevInsetKey = key;
+  });
 
   return (
     <View
+      ref={(el) => { trackEl = el; }}
       testID="right-tab-track"
       onLayout={(e) => {
         const next = Math.round(e.bounds.size.width);

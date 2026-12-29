@@ -87,6 +87,9 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "question.pending": "Waiting for your answer",
   "question.replaced": "Replaced by a newer prompt",
   "question.unanswered": "Unanswered",
+  "question.receiptOpenTask": "Open task",
+  "question.receiptMerging": "Merging",
+  "question.receiptResumed": "Resumed",
 
   "quotaRecap.windowUsed": "Used {tokens} tokens in this {hours}h window ({count} tasks & chats)",
   "quotaRecap.quotaLabel": "Quota",

@@ -4,7 +4,7 @@ import {
   BRIEF_CANDIDATES,
   BRIEF_MARKER_BEGIN,
   BRIEF_MARKER_END,
-} from '../src/brief-file.js';
+} from '../src/protocol/brief-file.js';
 
 describe("the vocabulary's own shape constraints", () => {
   test('every backend has a candidate order', () => {

@@ -40,7 +40,7 @@ function defaultNetwork(bootstrap?: Record<string, unknown>): NetworkMap {
 }
 
 export function openAsFreshUser(options: JourneyOptions = {}) {
-  const { entry = "./App.tsx", storage, network, bootstrap: _bootstrap, ...rest } = options;
+  const { entry = "../../App.tsx", storage, network, bootstrap: _bootstrap, ...rest } = options;
   return openEntry(entry, {
     platform: "macos",
     width: 1280,
@@ -52,7 +52,7 @@ export function openAsFreshUser(options: JourneyOptions = {}) {
 }
 
 export function openAsSignedInUser(options: JourneyOptions = {}) {
-  const { entry = "./App.tsx", storage, network, bootstrap, ...rest } = options;
+  const { entry = "../../App.tsx", storage, network, bootstrap, ...rest } = options;
   return openEntry(entry, {
     platform: "macos",
     width: 1280,

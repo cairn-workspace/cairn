@@ -86,8 +86,6 @@ export const zhCNLibSearchVoice = {
   "standing.elapsedMin": "{min}\u00a0分钟",
   "standing.elapsedMinSec": "{min}\u00a0分 {sec}\u00a0秒",
   "standing.mergeConflict": "接不上最新主干",
-  "standing.mergeQueuedAhead": "排队合并，前面还有 {ahead} 个",
-  "standing.mergeQueued": "排队合并",
   "standing.mergeShipping": "正在合并",
   "standing.mergeFailed": "合并没成功",
   "standing.waitingMachine": "等待执行机上线",

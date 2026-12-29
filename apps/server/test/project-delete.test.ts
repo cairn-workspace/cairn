@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MEMORY_INDEX_TITLE, todoRecordSchema } from '@cairn/shared';
+import { todoRecordSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -54,7 +54,7 @@ describe('DELETE /api/projects/{id} (#189)', () => {
     s.dispose();
   });
 
-  test('cascade: todo/build/plan/schedule rows cleared; watch detached; memories kept with project set to null', async () => {
+  test('cascade: todo/build/plan/schedule/memory rows cleared; watch detached', async () => {
     const s = bootServer();
     insertMachine(s);
     const projectId = await postProject(s.app);
@@ -157,9 +157,7 @@ describe('DELETE /api/projects/{id} (#189)', () => {
       .from(agentMemory)
       .all()
       .filter((row) => row.invalidAt === null);
-    expect(mem).toHaveLength(1);
-    expect(mem[0]?.projectId).toBeNull();
-    expect(mem[0]?.title).toBe(MEMORY_INDEX_TITLE);
+    expect(mem).toHaveLength(0);
     s.dispose();
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isLoopbackHost, isLoopbackUrl } from '../src/loopback.js';
+import { isLoopbackHost, isLoopbackUrl } from '../src/tools/loopback.js';
 
 describe('isLoopbackHost', () => {
   test.each([

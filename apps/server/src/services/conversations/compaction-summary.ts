@@ -11,7 +11,6 @@ import {
   type Phase,
   redactSecrets,
   type SecretBox,
-  thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, lt, max, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
@@ -25,9 +24,10 @@ import {
   previousMarkerAt,
   requireOwnThread,
 } from '../coordinator/coordinator-history.js';
-import { coordinatorProviders } from '../coordinator/credentials.js';
-import { providerBinding } from '../coordinator/provider-binding.js';
-import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
+import {
+  type OarOneShotExecutor,
+  runCoordinatorOneShot,
+} from '../coordinator/coordinator-oneshot.js';
 import { clipSummaryText, selectDeterministicSummaryLines } from './compaction-constraints.js';
 import { cardAskOf, compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
 
@@ -36,6 +36,7 @@ export type CompactionSummarize = (prompt: string) => Promise<string | null>;
 export interface CompactionSummaryDeps {
   db: Db;
   box?: SecretBox | undefined;
+  oarOneShot?: OarOneShotExecutor | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
   summarize?: CompactionSummarize | undefined;
 }
@@ -469,56 +470,34 @@ function defaultSummarizerFor(
   projectId: string | null,
 ): CompactionSummarize | null {
   if (deps.summarize !== undefined) return deps.summarize;
-  if (deps.box === undefined) return null;
-  try {
-    const providers = coordinatorProviders(
-      { db: deps.db, box: deps.box },
-      scope.teamId,
-      projectId,
-      null,
-      scope.threadId,
-    );
-    if (providers === null) return null;
-    const route = providers.summary;
-    const binding = providerBinding({ db: deps.db, box: deps.box }, scope.teamId, route);
-    const models = createLightweightModels();
-    const keys = new Set<string>();
-    models.useProvider(
-      binding.config,
-      async () => {
-        const key = await binding.resolveKey();
-        if (key) keys.add(key);
-        return key;
-      },
-      binding.observe,
-    );
-    const thinkingLevel = thinkingLevelSchema.safeParse(route.thinkingLevel);
-    return summarizerFor(
-      models.models,
+  if (deps.box === undefined && deps.oarOneShot === undefined) return null;
+  return async (prompt) => {
+    const res = await runCoordinatorOneShot(
+      { db: deps.db, box: deps.box, oarOneShot: deps.oarOneShot, logger: deps.logger },
       {
-        provider: route.provider,
-        modelId: route.modelId,
-        ...(thinkingLevel.success
-          ? { thinkingLevel: thinkingLevel.data }
-          : { thinkingLevel: null }),
-      },
-      {
-        stage: 'compaction-summary',
+        teamId: scope.teamId,
+        projectId,
+        threadId: scope.threadId,
+        purpose: 'compaction-summary',
+        prompt,
         timeoutMs: SUMMARIZE_TIMEOUT_MS,
-        scrub: (message) => {
-          let result = message;
-          for (const key of keys) result = result.split(key).join('[redacted]');
-          return result;
-        },
+        reasoning: 'low',
+        validateCompactionSummary: true,
       },
     );
-  } catch (error) {
-    deps.logger?.warn(
-      { event: 'compaction_summary_model_unavailable', threadId: scope.threadId, err: error },
-      'compaction summary model unavailable; falling back to deterministic brief',
-    );
-    return null;
-  }
+    if (!res.ok) {
+      deps.logger?.warn(
+        {
+          event: 'compaction_summary_model_unavailable',
+          threadId: scope.threadId,
+          reason: res.reason,
+        },
+        'compaction summary model unavailable; falling back to deterministic brief',
+      );
+      return null;
+    }
+    return res.text;
+  };
 }
 
 function enrichSummaryTasks(

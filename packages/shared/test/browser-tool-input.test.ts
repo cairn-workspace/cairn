@@ -3,7 +3,7 @@ import {
   extractBrowserRef,
   repairBrowserToolInput,
   repairOwnBrowserCommands,
-} from '../src/browser-tool-input.js';
+} from '../src/tools/browser-tool-input.js';
 
 describe('browser-tool-input shared repair layer', () => {
   test('extracts target refs from full snapshot lines and object wrappers', () => {

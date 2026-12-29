@@ -17,7 +17,6 @@ import { forwardedHostFor, isTrustedProxyPeer } from '../lib/request-origin.js';
 import { findMachineByBearer } from '../services/machines/machine-credential.js';
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import { readRunnerPackages } from '../services/machines/runner-packages.js';
-import { runnerUpdateOrchestratorOf } from '../services/machines/runner-update-orchestrator.js';
 import { resumeParkedOarWorkersForMachine } from '../services/oar/oar-worker-dispatch.js';
 import { readServerVersionInfo } from '../services/system/server-version.js';
 import { githubAppOf } from './helpers.js';
@@ -95,11 +94,9 @@ export function presenceUpdateFor(
   }
   if (effectiveCaps.runnerReleaseVersion === targetVersion) return undefined;
   if (!runnerNeedsVersionUpdate(effectiveCaps, targetVersion)) return undefined;
-  const updatePolicy = runnerUpdateOrchestratorOf(ctx).getPendingUpdatePolicy(row.id);
   return {
     targetVersion,
     ...(runnerNeedsUpdate(effectiveCaps) ? { required: true } : {}),
-    ...(updatePolicy !== undefined ? { updatePolicy } : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 import { detectType, render } from "pele";
-import { DRAWN_DIAGRAM_TYPES } from "../../../../packages/shared/src/records/reply-diagram";
+import { DRAWN_DIAGRAM_TYPES } from "../../../../packages/shared/src/protocol/reply-diagram";
 
 
 export interface DiagramColors {

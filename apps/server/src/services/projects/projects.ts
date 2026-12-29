@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import type { CreateProjectBody, ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import {
+  agentMemory,
   build,
   chief,
   chiefThread,
@@ -22,9 +23,9 @@ import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForProject } from '../coordinator/watch-store.js';
 import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/github-connection.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import { moveProjectMemoriesToTeam } from '../memory/memory.js';
 import { retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
+import { deleteTodosByIds } from '../tasks/todo-writers.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
 import {
@@ -198,14 +199,14 @@ export function deleteProjectInTx(
   tx.delete(schedule).where(eq(schedule.projectId, id)).run();
   tx.delete(secret).where(eq(secret.projectId, id)).run();
   removeChiefWatchesForProject(tx, row.teamId, id);
-  if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();
+  deleteTodosByIds(tx, todoIds);
   for (const chiefRow of tx.select().from(chief).where(eq(chief.teamId, row.teamId)).all()) {
     const next = chiefRow.watches.filter((w) => !todoIds.includes(w.todoId));
     if (next.length !== chiefRow.watches.length) {
       tx.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
     }
   }
-  moveProjectMemoriesToTeam(tx, id);
+  tx.delete(agentMemory).where(eq(agentMemory.projectId, id)).run();
   const ftsTable = tx.get<{ name: string }>(
     sql`select name from sqlite_master where type = 'table' and name = 'memory_fts'`,
   );

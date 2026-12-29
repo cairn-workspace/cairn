@@ -6,7 +6,7 @@ import {
   type AccountSwitchRecord,
   accountSwitchRecordSchema,
   isQuotaOrRateLimitError,
-} from "../../../../packages/shared/src/records/runner-accounts";
+} from "../../../../packages/shared/src/models/runner-accounts";
 import type {
   CairnMachine,
   CairnOarSession,

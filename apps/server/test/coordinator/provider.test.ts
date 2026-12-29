@@ -1,6 +1,6 @@
 import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLightweightModels } from '../../src/services/providers/lightweight-model.js';
+import { createDirectOneShotModels } from '../../src/services/coordinator/coordinator-oneshot.js';
 import { inServerThinking, piThinking } from '../../src/services/providers/provider-catalog.js';
 
 const config = {
@@ -22,7 +22,7 @@ afterEach(() => {
 
 describe('the provider of a claimed Coordinator step', () => {
   it('registers the team provider id with its models and window', () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     expect(models.models.getModel('anthropic-byok', 'claude-haiku-5-5')).toBeUndefined();
     models.useProvider(config, () => null);
     expect(models.models.getModel('anthropic-byok', 'claude-haiku-5-5')).toMatchObject({
@@ -45,7 +45,7 @@ describe('the provider of a claimed Coordinator step', () => {
   ])(
     'resolves image input from the saved model, else the preset catalog, else text-only: $id $input',
     ({ id, input, expected }) => {
-      const models = createLightweightModels();
+      const models = createDirectOneShotModels();
       models.useProvider({ ...config, models: [{ id, name: id, input }] }, () => null);
       expect(models.models.getModel(config.providerId, id)?.input).toEqual(expected);
     },
@@ -53,7 +53,7 @@ describe('the provider of a claimed Coordinator step', () => {
 
   it('authenticates only with the key handed over for the step, never the process environment', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-from-env';
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     models.useProvider(config, () => null);
     expect(JSON.stringify(await models.models.getAuth('anthropic-byok'))).not.toContain(
       'sk-from-env',
@@ -66,13 +66,13 @@ describe('the provider of a claimed Coordinator step', () => {
   });
 
   it('skips a provider whose API it cannot speak', () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     models.useProvider({ kind: 'api_key', providerId: 'claude-code' }, () => null);
     expect(models.models.getProviders()).toHaveLength(0);
   });
 
   it('registers catalog reasoning, level map and compat on a non-Codex builtin provider', () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     models.useProvider(
       {
         ...config,
@@ -92,7 +92,7 @@ describe('the provider of a claimed Coordinator step', () => {
   });
 
   it('does not borrow catalog flags when the row speaks another api', () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     models.useProvider(
       {
         ...config,
@@ -140,7 +140,7 @@ describe('the provider of a claimed Coordinator step', () => {
   ])(
     'sends the chosen thinking level on the wire for $provider.providerId/$modelId',
     async ({ provider, modelId, expectBody }) => {
-      const models = createLightweightModels();
+      const models = createDirectOneShotModels();
       models.useProvider(provider, () => null);
       let requestBody: Record<string, unknown> | undefined;
       await models.models
@@ -174,7 +174,7 @@ describe('the provider of a claimed Coordinator step', () => {
   );
 
   it('merges catalog compat under the server-declared compat', () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     models.useProvider(
       {
         kind: 'http',
@@ -320,7 +320,7 @@ describe('thinking levels offered on Coordinator rows', () => {
   });
 
   it('registers catalog reasoning, compat, contextWindow and cost on a custom anthropic-messages endpoint and sends effort on the wire', async () => {
-    const models = createLightweightModels();
+    const models = createDirectOneShotModels();
     const anthropicUltra = {
       kind: 'http' as const,
       providerId: 'anthropic-ultra',

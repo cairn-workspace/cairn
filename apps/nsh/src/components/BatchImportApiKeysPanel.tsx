@@ -4,7 +4,7 @@ import type {
   BatchImportApiKeyItem,
   BatchImportApiKeysRequest,
   BatchImportApiKeysResponse,
-} from "../../../../packages/shared/src/api-key-batch";
+} from "../../../../packages/shared/src/models/api-key-batch";
 import { t } from "../i18n";
 import {
   batchInvalidReasonKey,

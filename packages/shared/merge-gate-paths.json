@@ -105,7 +105,7 @@
   },
   "mergeGateSource": [
     "apps/server/src/services/merge-gate/**",
-    "packages/shared/src/records/merge-gate.ts",
+    "packages/shared/src/contracts/merge-gate.ts",
     "packages/shared/merge-gate-paths.json",
     "apps/daemon/src/merge-decision.ts"
   ],

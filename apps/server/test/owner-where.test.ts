@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { teamUserWhere } from '../src/db/owner-where.js';
 import { agentMemory, artifactNote, composerDraft, team, user } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { listMemoryEntries } from '../src/services/memory/memory.js';
 import { bootServer, type TestServer } from './helpers.js';
+import { listStoredMemoryEntries } from './memory-corrections-harness.js';
 
 let server: TestServer | null = null;
 afterEach(() => {
@@ -155,14 +155,14 @@ describe('ownerWhere consolidation and distinct contracts (#6112)', () => {
       ])
       .run();
 
-    const teamRows = listMemoryEntries(server.db, {
+    const teamRows = listStoredMemoryEntries(server.db, {
       teamId: server.team.id,
       agentId: 'agent-b',
       teamScoped: true,
     });
     expect(teamRows.map((r) => r.id)).toEqual([teamSharedId]);
 
-    const agentRows = listMemoryEntries(server.db, {
+    const agentRows = listStoredMemoryEntries(server.db, {
       teamId: server.team.id,
       agentId: 'agent-b',
       teamScoped: false,

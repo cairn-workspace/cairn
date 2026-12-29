@@ -6,7 +6,7 @@ import {
   buildRestartPrompt,
   RESTART_FEEDBACK_MAX_CHARS,
   withRetryLessons,
-} from '../src/records/prompts.js';
+} from '../src/protocol/prompts.js';
 
 describe('restart prompt', () => {
   test('short-feedback base shape unchanged (HEAD + original + TAIL)', () => {
@@ -55,7 +55,7 @@ test('a start request says whether the last run failed and which model the user 
 describe('task decisions reach the agent through one renderer', () => {
   const ROOT = join(import.meta.dirname, '..', '..', '..');
   const SOURCE_DIRS = ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'];
-  const RENDERER_HOME = 'packages/shared/src/records/prompts.ts';
+  const RENDERER_HOME = 'packages/shared/src/protocol/prompts.ts';
   const RENDERER_CALLERS: string[] = ['apps/server/src/services/oar/dispatch-request-lineage.ts'];
 
   function sourceFiles(dir: string): string[] {

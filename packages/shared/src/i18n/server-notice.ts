@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { StallNoticeReason } from '../records/message.js';
+import type { StallNoticeReason } from '../protocol/message.js';
 import { LOCALES, type Locale, localeSchema } from './locale.js';
 
 export { LOCALES, type Locale, localeSchema };

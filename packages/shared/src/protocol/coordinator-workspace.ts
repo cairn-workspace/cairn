@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { RemoteToolDef } from '../agent-backend.js';
-import { PROJECT_REPO_KINDS } from '../records/project.js';
+import type { RemoteToolDef } from '../models/agent-backend.js';
+import { PROJECT_REPO_KINDS } from './project.js';
 import { TOOL_NAMES } from './tool-names.js';
 import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';
 

@@ -1,21 +1,21 @@
-import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
+import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-} from "../../../../packages/shared/src/records/stream";
+} from "../../../../packages/shared/src/protocol/stream";
 import {
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
-} from "../../../../packages/shared/src/records/stream-workspace-checkout";
-import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+} from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { type ToolIcon, type ToolId, undoes } from "../i18n/tools";
@@ -621,10 +621,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (
       rec.kind === "lifecycle" &&
-      underway &&
       ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
-    )
-      underway.state = "stopped";
+    ) {
+      if (underway) underway.state = "stopped";
+      if (prev?.kind === "assistant") prev.state = "stopped";
+    }
     if (rec.kind === "usage") {
       const u = obj(p.usage ?? p.tokenUsage ?? p);
       const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
@@ -993,4 +994,37 @@ export type ChildSession = {
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
+}
+
+export type WorkTraceSource =
+  | { kind: "placed"; work: PlacedWork }
+  | { kind: "oar"; item: TraceItem }
+  | { kind: "message"; msg: CairnMessage; state?: TraceItem["state"] };
+
+export interface WorkTraceProjection {
+  steps: WorkStep[];
+  durationMs?: number;
+  state?: TraceItem["state"];
+}
+
+export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
+  if (source.kind === "placed") {
+    return {
+      steps: source.work.steps,
+      durationMs: source.work.durationMs,
+      state: source.work.state,
+    };
+  }
+  if (source.kind === "oar") {
+    return {
+      steps: source.item.steps ?? [],
+      durationMs: source.item.durationMs,
+      state: source.item.state,
+    };
+  }
+  return {
+    steps: extractMessageWorkSteps(source.msg),
+    durationMs: messageDuration(source.msg.content),
+    state: source.state,
+  };
 }

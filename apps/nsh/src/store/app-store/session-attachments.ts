@@ -5,7 +5,7 @@ import type { PendingAttachment } from "../../api/types";
 import { getLocale, t } from "../../i18n";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
-import { pickAttachmentViaNativeBridge } from "../../mobile/phone-bridge";
+import { pickAttachmentViaNativeBridge } from "../../lib/phone-bridge";
 import { removeNote, retryNote } from "./artifact-notes";
 import {
   errorText,

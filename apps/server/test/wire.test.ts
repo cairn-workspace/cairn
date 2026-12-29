@@ -284,7 +284,6 @@ const INFERRED_ROUTES = [
   'POST /api/projects/{id}/triggers/sync',
   'POST /api/webhook/events/{source}',
   'POST /api/oar/sessions/{id}/handoff',
-  'POST /api/teams/{id}/mcp-servers/parse-paste',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
   'POST /api/teams/{teamId}/computers/{computerId}/clipboard',
   'POST /api/teams/{teamId}/computers/{computerId}/filechooser',

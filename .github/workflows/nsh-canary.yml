@@ -2,7 +2,7 @@ name: nsh-canary
 
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       publish_release:
@@ -613,6 +613,17 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Checkout workflow release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .ci-release-tools
+          sparse-checkout: |
+            apps/nsh/nsh.json
+            scripts/release/verify-windows-update-smoke.mjs
+          sparse-checkout-cone-mode: false
+
       - name: Install nsh (sha256-verified)
         shell: bash
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
@@ -698,7 +709,7 @@ jobs:
             WORK_DIR="$RUNNER_TEMP/win-upgrade-smoke-busy-host"
           fi
           if [ -n "$PREVIOUS_ZIP" ]; then
-            node scripts/release/verify-windows-update-smoke.mjs \
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
               --candidate-zip "$CANDIDATE_ZIP" \
               --previous-zip "$PREVIOUS_ZIP" \
               --previous-version "$PREVIOUS_VERSION" \
@@ -709,7 +720,7 @@ jobs:
               --mode "$SMOKE_MODE"
           else
             test -n "$SKIP_REASON"
-            node scripts/release/verify-windows-update-smoke.mjs \
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
               --candidate-zip "$CANDIDATE_ZIP" \
               --key-file "$KEY_FILE" \
               --entry apps/nsh \

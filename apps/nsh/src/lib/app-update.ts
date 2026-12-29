@@ -444,6 +444,10 @@ export function parseAppUpdateOutcome(raw: string): AppUpdateOutcomeSnapshot | n
   };
 }
 
+export function shouldShowAppUpdateOutcomeProblem(phase: AppUpdatePhase): boolean {
+  return phase === "idle";
+}
+
 export function appUpdateOutcomeStatusText(outcome: AppUpdateOutcomeSnapshot | null): string | null {
   if (!outcome) return null;
   if (outcome.outcome !== "rolled-back" && outcome.outcome !== "failed") return null;
@@ -653,6 +657,7 @@ export function createAppUpdateController(
         }, relaunchWatchdogMs);
       }
     } catch (err) {
+      staged = null;
       lastFailure = { version: state.version ?? "", atMs: nowMs() };
       busy = false;
       set({ phase: "failed", error: errorText(err) });

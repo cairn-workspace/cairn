@@ -33,8 +33,8 @@ import {
 } from "../lib/local-capabilities";
 import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
-import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
-import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/records/model-source";
+import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/ui-tokens/brand";
+import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/models/model-source";
 import {
   bootstrapData,
   checkMachineRuntimeUpdates,

@@ -1,4 +1,5 @@
 import { clearHighlightedMessage, clearMessageJump, highlightedMessageId, pendingMessageJump } from "../lib/message-jump";
+import { resolveRunningArrival } from "../lib/running-arrival";
 import { isPhone, dockFoot} from "../lib/phone";
 import {
   cleanup,
@@ -9,7 +10,6 @@ import {
   effect,
   keyboardFrame,
   reduceMotion,
-  type ScrollEvent,
   type ScrollRef,
   signal,
   Text,
@@ -18,7 +18,7 @@ import {
   untracked,
 } from "nsh";
 import { t } from "../i18n";
-import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
+import { type FindBlock } from "../lib/conversation-find";
 import {
   accountSwitchedHeadline,
   compactionHeadline,
@@ -75,7 +75,7 @@ import {
   latestTurnReplyKey,
   registerTranscriptMediaLoad,
 } from "../lib/transcript-follow";
-import { createTranscriptUserScrollHandlers, scrollReplyTopIntoView } from "../lib/transcript-pane";
+import { createTranscriptScroller } from "../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../lib/transcript-quote";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
@@ -146,7 +146,7 @@ import { LoadingLine } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
 import { REVEAL_MS, Reveal} from "../ui/reveal";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
-import { TopBarScroll } from "../ui/top-bar";
+import { TranscriptList } from "./TranscriptList";
 import {
   appendToComposer,
   createManagedComposer,
@@ -169,7 +169,7 @@ import { StartPage, startLift } from "./StartPage";
 import { MEASURE } from "../ui/typography-tokens";
 import { createScopedComposer } from "../lib/use-scoped-composer";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
-import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
+import { liveQuickReplies } from "../../../../packages/shared/src/protocol/quick-replies";
 import { ConversationChiefTranscript } from "./ConversationChiefTranscript";
 import { ConversationOarTranscript } from "./ConversationOarTranscript";
 import { Button } from "nsh/base";
@@ -180,7 +180,7 @@ import { openTask } from "../ui/task-menu";
 import { Icon } from "../ui/icons";
 import { PendingAttachments } from "./MessageAttachments";
 import { limitSignIn } from "./TaskLimitNotice";
-import { PhoneComposer } from "../mobile/PhoneComposer";
+import { PhoneComposer } from "../features/conversation/PhoneComposer.mobile";
 import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";
@@ -376,34 +376,35 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const scrollCtrl = createTranscriptScrollState("bottom");
   const assistantViews = new Map<string, ViewRef>();
   let mediaResized = false;
-  let settleTimer: ReturnType<typeof setTimeout> | undefined;
-  let followTimer: ReturnType<typeof setTimeout> | undefined;
   let mediaTimer: ReturnType<typeof setTimeout> | undefined;
-  let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
   const endFollower = createEndFollower(
-    () => followBottom(false),
+    () => scroller.followBottom(false),
     () => {
       const snap = scrollCtrl.snapshot();
       return snap.mode === "bottom" && snap.pinned && !snap.held && !snap.userDragging;
     },
   );
-  const cancelFollowTimers = () => {
-    clearTimeout(settleTimer);
-    clearTimeout(followTimer);
-    endFollower.cancel();
-  };
-  const followBottom = (animated = false) => {
-    scrollCtrl.noteProgrammaticScrollToEnd();
-    scrollRef?.scrollToEnd({ animated });
-  };
-  const userScrollHandlers = createTranscriptUserScrollHandlers({
+  const scroller = createTranscriptScroller({
     ctrl: scrollCtrl,
-    onCancelFollow: cancelFollowTimers,
+    farFromLatest,
+    getScrollRef: () => scrollRef,
+    getReplyView: (key) => assistantViews.get(key),
+    getViewportHeight: () => paneHeight(),
+    scrollMeta: () => ({
+      hasEarlier: isOarView() && !helperView() && hasEarlierRecords(),
+      earlierLoading: earlierLoading(),
+      earlierError: Boolean(earlierError()),
+      running: isRunningNow(),
+    }),
+    onBeforeScrollEvent: () => {
+      if (secretWanted()) void placeSecret();
+    },
+    onAutoLoad: () => triggerEarlierLoad(false),
+    onCancelFollow: () => endFollower.cancel(),
   });
   cleanup(() => {
-    cancelFollowTimers();
+    scroller.dispose();
     clearTimeout(mediaTimer);
-    clearTimeout(replyAnchorTimer);
   });
   let lastComposerHeight = 68;
   let lastSpacerWidth = -1;
@@ -411,25 +412,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let answerSettling = false;
 
   const isTopOfReplyMode = () => activeView().kind === "worker" || Boolean(helperView());
-
-  const anchorReplyTop = async (replyKey: string) => {
-    const snap = scrollCtrl.snapshot();
-    const reachedTop = await scrollReplyTopIntoView({
-      replyView: assistantViews.get(replyKey),
-      scrollRef,
-      lastOffsetY: snap.lastOffsetY,
-      lastContentHeight: Math.max(snap.lastContentHeight, snap.measuredContentHeight),
-      viewportHeight: snap.viewportHeight || paneHeight(),
-      stillActive: () => {
-        const cur = scrollCtrl.snapshot();
-        return cur.pinned && !cur.held && cur.anchoredReplyKey === replyKey;
-      },
-      onBeforeScroll: (targetY) => scrollCtrl.noteProgrammaticScrollTo(targetY),
-    });
-    if (reachedTop && scrollCtrl.snapshot().anchoredReplyKey === replyKey) {
-      scrollCtrl.markReplyAnchorSettled(true);
-    }
-  };
 
   const triggerEarlierLoad = (retry = false) => {
     if (!isOarView() || helperView()) return;
@@ -489,9 +471,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     prevTailCount = 0;
     lastSpacerTop = 0;
     assistantViews.clear();
-    cancelFollowTimers();
+    scroller.cancelFollow();
     clearTimeout(mediaTimer);
-    clearTimeout(replyAnchorTimer);
     mediaResized = false;
     const jumpingHere = untracked(pendingMessageJump)?.viewKey === viewKeyOf(v);
     if (!jumpingHere) clearHighlightedMessage();
@@ -548,32 +529,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     await submitMessage(text, undefined, undefined, { includeComposerAttachments: false });
     sendingReply.set(false);
   };
-  const onTranscriptScroll = (e: ScrollEvent) => {
-    const y = e.offset.y;
-    if (secretWanted()) void placeSecret();
-    const far = screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1;
-    farFromLatest.set(far);
-    const res = scrollCtrl.onScroll({
-      offsetY: y,
-      viewportHeight: e.size.height,
-      contentHeight: e.contentSize.height,
-      farFromLatest: far,
-      hasEarlier: isOarView() && !helperView() && hasEarlierRecords(),
-      earlierLoading: earlierLoading(),
-      earlierError: Boolean(earlierError()),
-      running: isRunningNow(),
-    });
-    if (res.cancelEndFollow) cancelFollowTimers();
-    if (res.grewWhilePinnedBottom) followBottom(false);
-    if (res.triggerAutoLoad) triggerEarlierLoad(false);
-  };
-
   const holdStill = () => {
     scrollCtrl.onTraceHold();
     mediaResized = false;
-    cancelFollowTimers();
+    scroller.cancelFollow();
     clearTimeout(mediaTimer);
-    clearTimeout(replyAnchorTimer);
   };
   cleanup(registerTraceScrollHold(holdStill));
   cleanup(
@@ -605,25 +565,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (nextMode === "top-of-reply") {
       const items = view ? groupedHelperOar() : groupedOar();
       const latestKey = latestTurnReplyKey(items, !view && unechoedInputs().length > 0);
-      const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(latestKey);
-      if (shouldAnchorReplyTop && latestKey) {
-        clearTimeout(replyAnchorTimer);
-        replyAnchorTimer = setTimeout(() => void anchorReplyTop(latestKey), 60);
-      } else if (
-        !latestKey &&
-        items.length > 0 &&
-        scrollCtrl.snapshot().pinned &&
-        !scrollCtrl.snapshot().held &&
-        !scrollCtrl.snapshot().userDragging
-      ) {
-        clearTimeout(followTimer);
-        followTimer = setTimeout(() => {
-          const snap = scrollCtrl.snapshot();
-          if (snap.pinned && !snap.held && !snap.userDragging && scrollCtrl.mode() === "top-of-reply") {
-            followBottom(false);
-          }
-        }, 60);
-      }
+      scroller.syncReplyFollow({ latestReplyKey: latestKey, hasItems: items.length > 0, onlyMode: "top-of-reply" });
       return;
     }
     const count =
@@ -633,19 +575,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const isInitial = prevTailCount === 0;
     if (streaming > 0 || count > prevTailCount) answerSettling = false;
     prevTailCount = count + streaming;
-    const snap = scrollCtrl.snapshot();
-    if (!snap.pinned || snap.held || snap.userDragging) return;
-    scrollCtrl.beginSettling();
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => {
-      scrollCtrl.clearSettling();
-    }, 700);
-    clearTimeout(followTimer);
-    followTimer = setTimeout(() => {
-      const cur = scrollCtrl.snapshot();
-      if (!cur.pinned || cur.held || cur.userDragging || cur.mode !== "bottom") return;
-      followBottom(!isInitial && streaming === 0);
-    }, 60);
+    scroller.scheduleBottomFollow({ animated: !isInitial && streaming === 0, settleMs: 700, onlyMode: "bottom" });
   });
 
   effect(() => {
@@ -1014,8 +944,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (lastVoice) learnCorrections(lastVoice, words);
     const replyState = consumeDirtyReplyContext(currentDraftScope());
     const body = withOptionalQuote(quote?.text, words);
-    const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
-    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
+    const arrival: MessageArrival | undefined = isRunningNow()
+      ? resolveRunningArrival({ streamingProse: liveStreamText().length > 0, explicitMode: mode })
+      : undefined;
     scrollCtrl.onSend();
     if (quote) quotedSnippet.set(null);
     if (starting()) animateLayout("dock");
@@ -1077,21 +1008,67 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     >
       <ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />
 
-      <TopBarScroll
+      <TranscriptList
         testID="conversation-scroll"
         surface="background"
         foot={starting() || helperView() ? undefined : composerHeight()}
-        ref={(ref) => {
+        scrollRef={(ref) => {
           scrollRef = ref;
         }}
-        onScroll={onTranscriptScroll}
-        onWheel={userScrollHandlers.onWheel}
-        onScrollBarDrag={userScrollHandlers.onScrollBarDrag}
-        onScrollDragStart={userScrollHandlers.onScrollDragStart}
-        onScrollDragEnd={userScrollHandlers.onScrollDragEnd}
+        scroller={scroller}
         contentClass={`w-full ${MEASURE.conversation} self-center ${isPhone ? "px-4" : "px-10"} pb-5 gap-7`}
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
+        spacerHeight={footUnderDock(composerHeight())}
+        onSpacerPress={() => {
+          if (!overlayOpen() && !selectionQuote()) focusComposer();
+        }}
+        onSpacerLayout={(e) => {
+          const ch = composerHeight();
+          const sw = e.bounds.size.width;
+          const composerResized = ch !== lastComposerHeight;
+          const widthResized = lastSpacerWidth >= 0 && sw !== lastSpacerWidth;
+          lastComposerHeight = ch;
+          lastSpacerWidth = sw;
+          const moved = e.bounds.origin.y - lastSpacerTop;
+          const scrolled = endAt(e.bounds.origin.y) - endAt(lastSpacerTop);
+          const approxContentHeight = e.bounds.origin.y + e.bounds.size.height;
+          lastSpacerTop = e.bounds.origin.y;
+          const compensated = scrollCtrl.consumeEarlierPrepend(approxContentHeight);
+          if (compensated !== null) {
+            scrollRef?.scrollTo({ y: compensated, animated: false });
+            return;
+          }
+          const { pendingReplyKey } = scrollCtrl.noteContentHeight(approxContentHeight);
+          if (pendingReplyKey) void scroller.anchorReplyTop(pendingReplyKey);
+          const snap = scrollCtrl.snapshot();
+          const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
+          if (
+            snap.mode === "bottom" &&
+            snap.pinned &&
+            !snap.held &&
+            !snap.userDragging &&
+            inSight &&
+            !composerResized &&
+            !widthResized &&
+            (answerSettling || isRunningNow())
+          ) {
+            scroller.followBottom(false);
+            if (liveStreamText().length === 0) easePage(scrolled);
+            return;
+          }
+          if (
+            scrollCtrl.shouldFollowBottomLayout({
+              running: isRunningNow(),
+              composerResized,
+              widthResized,
+              mediaResized,
+              moved,
+            })
+          ) {
+            endFollower.schedule();
+          }
+        }}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
           <LoadingLine testID="connecting" label={t("convPane.connecting")} />
@@ -1150,59 +1127,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           onPickSuggested={(index) => void sendSuggested(index)}
         />
 
-        <View
-          onLayout={(e) => {
-            const ch = composerHeight();
-            const sw = e.bounds.size.width;
-            const composerResized = ch !== lastComposerHeight;
-            const widthResized = lastSpacerWidth >= 0 && sw !== lastSpacerWidth;
-            lastComposerHeight = ch;
-            lastSpacerWidth = sw;
-            const moved = e.bounds.origin.y - lastSpacerTop;
-            const scrolled = endAt(e.bounds.origin.y) - endAt(lastSpacerTop);
-            const approxContentHeight = e.bounds.origin.y + e.bounds.size.height;
-            lastSpacerTop = e.bounds.origin.y;
-            const compensated = scrollCtrl.consumeEarlierPrepend(approxContentHeight);
-            if (compensated !== null) {
-              scrollRef?.scrollTo({ y: compensated, animated: false });
-              return;
-            }
-            const { pendingReplyKey } = scrollCtrl.noteContentHeight(approxContentHeight);
-            if (pendingReplyKey) void anchorReplyTop(pendingReplyKey);
-            const snap = scrollCtrl.snapshot();
-            const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
-            if (
-              snap.mode === "bottom" &&
-              snap.pinned &&
-              !snap.held &&
-              !snap.userDragging &&
-              inSight &&
-              !composerResized &&
-              !widthResized &&
-              (answerSettling || isRunningNow())
-            ) {
-              followBottom(false);
-              if (liveStreamText().length === 0) easePage(scrolled);
-              return;
-            }
-            if (
-              scrollCtrl.shouldFollowBottomLayout({
-                running: isRunningNow(),
-                composerResized,
-                widthResized,
-                mediaResized,
-                moved,
-              })
-            ) {
-              endFollower.schedule();
-            }
-          }}
-          onPress={() => {
-            if (!overlayOpen() && !selectionQuote()) focusComposer();
-          }}
-          style={{ height: footUnderDock(composerHeight()) }}
-        />
-      </TopBarScroll>
+      </TranscriptList>
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
       <If when={!helperView()}>
@@ -1231,9 +1156,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           shown={farFromLatest()}
           bottom={composerHeight() + 8}
           onPress={() => {
-            scrollCtrl.onJumpToLatest();
-            farFromLatest.set(false);
-            followBottom(true);
+            scroller.jumpToLatest();
           }}
         >
           <If when={secretAbove() ? secretWanted() : null}>
@@ -1342,6 +1265,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     hideSend={activeQuestion() !== null}
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
+                    onQueueSend={() => void sendDraft("queue")}
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
                     leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}

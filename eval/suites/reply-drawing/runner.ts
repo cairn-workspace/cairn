@@ -1,17 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { REPLY_UI_VS_HTML_PROMPT } from '@cairn/shared';
 import { setCoordinatorWake } from '../../../apps/server/src/services/coordinator/coordinator-context.js';
 import { withHtmlGateBrowser } from '../../checks/html-gate/verify-html.js';
-import { isDoubaoModelSpec } from '../../harness/cli-model.js';
 import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
-import { runBehaviorCase, startShimBridge } from '../coordinator/runner.js';
+import { runBehaviorCase } from '../coordinator/runner.js';
 import { type BehaviorCase, behaviorCaseSchema } from '../coordinator/schema.js';
 import { DRAWING_CASES, type DrawingCase } from './cases.js';
 import { type DrawingGrade, gradeReply } from './grade.js';
-import { modelTurn } from './model.js';
 
 export interface DrawingTrial extends Partial<DrawingGrade> {
   readonly id: string;
@@ -84,15 +81,11 @@ export async function runDrawingSuite(options: {
   readonly ids?: readonly string[];
   readonly promptFile?: string;
 }): Promise<DrawingReport> {
-  const candidate =
-    options.promptFile === undefined
-      ? REPLY_UI_VS_HTML_PROMPT
-      : readFileSync(options.promptFile, 'utf8').trim();
-  const rewrite = (system: string) => {
-    if (!system.includes(REPLY_UI_VS_HTML_PROMPT))
-      throw new Error('the server did not send the drawing prompt');
-    return system.replace(REPLY_UI_VS_HTML_PROMPT, () => candidate);
-  };
+  if (options.promptFile !== undefined) {
+    throw new Error(
+      'reply-drawing text shim bridge is retired (#8187); edit packages/shared/src/prompts/ directly instead of --prompt-file',
+    );
+  }
   const split = options.split ?? 'all';
   const cases = DRAWING_CASES.filter(
     (c) => (split === 'all' || c.split === split) && (options.ids?.includes(c.id) ?? true),
@@ -100,11 +93,6 @@ export async function runDrawingSuite(options: {
   const jobs = Array.from({ length: options.repeats ?? 3 }, (_, repeat) =>
     cases.map((testCase) => ({ testCase, repeat })),
   ).flat();
-  const useDirectAcp = isDoubaoModelSpec(options.model) && options.promptFile === undefined;
-  const dir = useDirectAcp ? '' : mkdtempSync(join(tmpdir(), 'reply-drawing-'));
-  const bridge = useDirectAcp
-    ? null
-    : await startShimBridge(dir, [options.model], modelTurn(options.model, rewrite));
   mkdirSync(options.out, { recursive: true });
   setCoordinatorWake(() => {});
   try {
@@ -114,12 +102,7 @@ export async function runDrawingSuite(options: {
         const job = jobs.shift();
         if (job === undefined) return;
         const { testCase, repeat } = job;
-        const seen = await runBehaviorCase(
-          asBehavior(testCase),
-          bridge ? bridge.openCase() : null,
-          options.model,
-          false,
-        );
+        const seen = await runBehaviorCase(asBehavior(testCase), null, options.model, false);
         const reply = seen.replyTexts.join('\n\n');
         const name = `${testCase.id}.${repeat + 1}`;
         const problem = seen.incompleteReason ?? (reply === '' ? 'no reply' : undefined);
@@ -152,8 +135,6 @@ export async function runDrawingSuite(options: {
     writeFileSync(join(options.out, 'report.json'), JSON.stringify(report, null, 2));
     return report;
   } finally {
-    await bridge?.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
   }
 }
 

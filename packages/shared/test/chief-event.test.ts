@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CHIEF_EVENT_SHORT_MAX_CHARS, shortEvent, withHistoryMarker } from '../src/chief-event.js';
-import { ISSUE_FENCE_OPEN } from '../src/records/prompts.js';
+import {
+  CHIEF_EVENT_SHORT_MAX_CHARS,
+  shortEvent,
+  withHistoryMarker,
+} from '../src/protocol/chief-event.js';
+import { ISSUE_FENCE_OPEN } from '../src/protocol/prompts.js';
 
 const report = (body: string) => `[wake:settle] provenance=watch:todo-1\n${body}`;
 

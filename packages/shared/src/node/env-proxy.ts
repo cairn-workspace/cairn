@@ -1,4 +1,4 @@
-import { isPrivateOrLocalHost } from '../records/mcp-connector.js';
+import { isPrivateOrLocalHost } from '../tools/mcp-connector.js';
 
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '::1'];
 

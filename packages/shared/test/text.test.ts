@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { stripTrailingSlashes as stripFromIndex } from '../src/index.js';
-import { stripTrailingSlashes } from '../src/text.js';
+import { stripTrailingSlashes } from '../src/tools/text.js';
 
 describe('stripTrailingSlashes', () => {
   test('returns empty string for empty input', () => {

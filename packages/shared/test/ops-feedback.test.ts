@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { FEEDBACK_API_OPS } from '../src/client-api/ops-feedback.js';
-import { feedbackSubmitBodySchema } from '../src/remote-access.js';
+import { FEEDBACK_API_OPS } from '../src/protocol/client-api/ops-feedback.js';
+import { feedbackSubmitBodySchema } from '../src/tools/remote-access.js';
 
 function submitParams() {
   return FEEDBACK_API_OPS.find((entry) => entry.id === 'feedback.submit')?.params;

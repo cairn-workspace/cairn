@@ -1,6 +1,6 @@
 import type { QuestionAnswer } from "../../lib/pending-question";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
-import { hostConfig, settledQuestions } from "./state";
+import { hostConfig, sessionBridge, settledQuestions } from "./state";
 
 export async function answerTaskApproval(
   sessionId: string,
@@ -12,4 +12,5 @@ export async function answerTaskApproval(
   if (!host) return;
   settledQuestions.set(new Map(settledQuestions()).set(requestId, { answers }));
   enqueueOptimisticMutation(host, { kind: "answer-approval", sessionId, requestId, optionId });
+  void sessionBridge.refreshBootstrapQuiet();
 }

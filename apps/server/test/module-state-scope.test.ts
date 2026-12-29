@@ -57,12 +57,12 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-shell.ts:CAIRN_MANAGED_MCP_PROGRAMS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-formats.ts:CURL_VALUE_FLAGS':
-    'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
     'constant lookup table',
   'apps/server/src/services/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/services/memory/memory-index.ts:GENERIC_QUERY_WORDS': 'constant lookup table',
+  'apps/server/src/services/memory/memory-multihop.ts:GENERIC_BRIDGE_WORDS':
+    'constant lookup table',
   'apps/server/src/services/providers/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/providers/model-liveness.ts:minProbeCache':
@@ -112,10 +112,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_EXECUTABLES':
     'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_FLAGS':
-    'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_HEADER_KEYS':
-    'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_QUERY_KEYS':
     'constant lookup table',
   'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',

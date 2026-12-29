@@ -1,4 +1,4 @@
-import { CAIRN_API_CLI_DOMAINS, listCliApiDomains } from '../../client-api/index.js';
+import { CAIRN_API_CLI_DOMAINS, listCliApiDomains } from '../../protocol/client-api/index.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 
 export const TASK_CLI_COMMANDS = new Set([
@@ -210,7 +210,7 @@ export function parsePositiveInt(raw: string | undefined, name: string): number 
     );
   }
   const value = Number.parseInt(raw.trim(), 10);
-  if (!Number.isFinite(value) || value <= 0) {
+  if (!Number.isSafeInteger(value) || value <= 0) {
     throw new TaskCliError(
       `${name} must be a positive integer.`,
       TASK_CLI_EXIT.usage,
