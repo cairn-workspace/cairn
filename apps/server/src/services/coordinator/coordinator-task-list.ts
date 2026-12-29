@@ -463,6 +463,21 @@ export function resolveTaskSessionId(
   args: { readonly sessionId?: string; readonly todoId?: string },
   toolName: string,
 ): string {
+  if (args.sessionId !== undefined && args.todoId !== undefined) {
+    const row = db
+      .select({ latestBuildId: todo.latestBuildId })
+      .from(todo)
+      .where(and(eq(todo.id, args.todoId), eq(todo.teamId, teamId)))
+      .get();
+    if (row === undefined) throw notFound(`task ${args.todoId}`);
+    if (row.latestBuildId !== args.sessionId) {
+      throw new HttpError(
+        400,
+        `${toolName}: sessionId (${args.sessionId}) and todoId (${args.todoId}) do not refer to the same task`,
+      );
+    }
+    return args.sessionId;
+  }
   if (args.sessionId !== undefined) return args.sessionId;
   if (args.todoId === undefined) {
     throw new HttpError(400, `${toolName} requires sessionId or todoId`);

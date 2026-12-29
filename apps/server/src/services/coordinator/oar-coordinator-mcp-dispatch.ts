@@ -4,6 +4,7 @@ import {
   renderForwardedWorkerPrompt,
   renderTaskText,
   type TaskDecision,
+  type TaskSegment,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -79,6 +80,63 @@ export async function handleDispatchTask(
   return dispatched;
 }
 
+const MIN_SCOPE_QUOTE_CHARS = 4;
+
+function resolveScopedTurnOrigin(
+  deps: CoordinatorMcpDeps,
+  turnOrigin: DispatchOrigin,
+  rawScopeQuote: string | undefined,
+): DispatchOrigin {
+  if (rawScopeQuote === undefined) return turnOrigin;
+  const turnRequest = turnOrigin.request;
+  const ownerSegments = (turnRequest?.segments ?? []).filter(
+    (seg): seg is TaskSegment & { source: Extract<TaskSegment['source'], { kind: 'chat' }> } =>
+      seg.author === 'owner' && seg.source.kind === 'chat',
+  );
+  const hasSubstantiveOwner = ownerSegments.some((seg) =>
+    hasSubstantiveSegmentContent(seg, deps.teamId),
+  );
+  if (turnRequest === undefined || !hasSubstantiveOwner) {
+    throw new HttpError(
+      400,
+      'scopeQuote is only valid during a substantive owner chat turn; use prompt on automation or wake turns.',
+    );
+  }
+  const quote = rawScopeQuote.normalize('NFC').replace(/\r\n?/g, '\n').trim();
+  if (quote.length < MIN_SCOPE_QUOTE_CHARS) {
+    throw new HttpError(
+      400,
+      `scopeQuote must be a non-empty verbatim excerpt (at least ${MIN_SCOPE_QUOTE_CHARS} characters) from the current owner message.`,
+    );
+  }
+  const directMatch = ownerSegments.find((seg) =>
+    seg.text.normalize('NFC').replace(/\r\n?/g, '\n').includes(quote),
+  );
+  const combinedText = ownerSegments
+    .map((seg) => seg.text.normalize('NFC').replace(/\r\n?/g, '\n'))
+    .join('\n\n');
+  const matchedSeg = directMatch ?? (combinedText.includes(quote) ? ownerSegments[0] : undefined);
+  if (matchedSeg === undefined) {
+    throw new HttpError(
+      400,
+      'scopeQuote must be copied verbatim as an exact substring from the current owner message.',
+    );
+  }
+  return {
+    ...turnOrigin,
+    request: {
+      ...turnRequest,
+      segments: [
+        {
+          ...matchedSeg,
+          source: { ...matchedSeg.source, span: 'quote' as const },
+          text: quote,
+        },
+      ],
+    },
+  };
+}
+
 async function dispatchTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
@@ -87,6 +145,7 @@ async function dispatchTask(
   const { dispatchDeps, machineNameOf } = runtime;
   const rawPrompt = str(args, 'prompt');
   const rawBriefing = str(args, 'briefing');
+  const rawScopeQuote = str(args, 'scopeQuote');
   const title = str(args, 'title');
   const issueId = str(args, 'issueId');
   const plannedScopes = Array.isArray(args.plannedScopes)
@@ -147,9 +206,13 @@ async function dispatchTask(
       );
     }
     if (lineageTodoRow !== null) {
-      const turnOrigin = resolveDispatchTodoOrigin(
+      const turnOrigin = resolveScopedTurnOrigin(
         deps,
-        rawPrompt ?? rawBriefing ?? lineageTodoRow.spec ?? lineageTodoRow.title ?? '',
+        resolveDispatchTodoOrigin(
+          deps,
+          rawPrompt ?? rawBriefing ?? lineageTodoRow.spec ?? lineageTodoRow.title ?? '',
+        ),
+        rawScopeQuote,
       );
       const resolved = inheritTodoRequestState(
         { db: deps.db, store: deps.store, teamId: deps.teamId },
@@ -167,7 +230,11 @@ async function dispatchTask(
         userSpecAttachmentIds: resolved.inheritedUserSpecAttachmentIds,
       });
     }
-    const turnOrigin = resolveDispatchTodoOrigin(deps, rawPrompt ?? rawBriefing ?? title ?? '');
+    const turnOrigin = resolveScopedTurnOrigin(
+      deps,
+      resolveDispatchTodoOrigin(deps, rawPrompt ?? rawBriefing ?? title ?? ''),
+      rawScopeQuote,
+    );
     const turnRequest = turnOrigin.request;
     const substantiveTurnRequest = turnRequest?.segments.some((seg) =>
       hasSubstantiveSegmentContent(seg, deps.teamId),
@@ -290,7 +357,11 @@ async function dispatchTask(
   const startedAt = nowMs();
   const originTodoRow = targetTodoRow ?? lineageTodoRow;
   const originFallback = rawPrompt ?? rawBriefing ?? originTodoRow?.spec ?? effectiveTitle ?? '';
-  const turnOrigin = resolveDispatchTodoOrigin(deps, originFallback);
+  const turnOrigin = resolveScopedTurnOrigin(
+    deps,
+    resolveDispatchTodoOrigin(deps, originFallback),
+    rawScopeQuote,
+  );
 
   let finalOrigin: DispatchOrigin;
   let workerPrompt: string;

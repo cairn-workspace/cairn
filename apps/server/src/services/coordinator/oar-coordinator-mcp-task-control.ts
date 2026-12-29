@@ -1,4 +1,4 @@
-import { serverText } from '@cairn/shared';
+import { serverText, TASK_ARCHIVED } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -59,6 +59,7 @@ export function createCoordinatorDispatchRuntime(
         'title',
         'prompt',
         'briefing',
+        'scopeQuote',
         'projectId',
         'todoId',
         'sourceTodoId',
@@ -136,6 +137,25 @@ export async function handleSteerTask(
     .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
     .get();
   if (!row) throw notFound(`OAR session ${targetSessionId}`);
+  const linkedTodo = deps.db
+    .select({ id: todo.id, archivedAt: todo.archivedAt })
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        target.todoId !== undefined
+          ? eq(todo.id, target.todoId)
+          : eq(todo.latestBuildId, targetSessionId),
+      ),
+    )
+    .get();
+  if (linkedTodo?.archivedAt != null) {
+    throw new HttpError(
+      409,
+      'Task is archived; steer_task cannot resume archived tasks. Call list_tasks with includeArchived: true and dispatch_task with sourceTodoId to continue it as a new linked task, or unarchive it with archive_tasks (restore: true) first.',
+      TASK_ARCHIVED,
+    );
+  }
   const clientMessageId = str(args, 'clientMessageId');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 

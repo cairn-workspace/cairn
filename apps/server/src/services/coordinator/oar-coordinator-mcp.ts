@@ -150,6 +150,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
           },
+          scopeQuote: {
+            type: 'string',
+            description:
+              'Optional verbatim substring copied from the current owner message to scope this dispatch to one deliverable when a single message requests multiple tasks. Validated as an exact substring of the current owner message; omit when the full message applies.',
+          },
           briefing: {
             type: 'string',
             description:
@@ -199,7 +204,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           supersedesTodoId: {
             type: 'string',
             description:
-              'Optional prior failed or stopped todo ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
+              'Explicit retry/supersede alias for failed or stopped todos (normally sourceTodoId suffices). Prior todo ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
           },
           start: {
             type: 'boolean',
