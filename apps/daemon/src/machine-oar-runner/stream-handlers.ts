@@ -729,6 +729,7 @@ export function createRunnerStreamHandlers(options: {
           if (outcome.removedWorktreeIds.length > 0) {
             worktreeReporter.refresh();
           }
+          options.presence.invalidateCleanupCache();
           options.presence.triggerPresenceIfConnected();
           result = { status: 'cleaned', freedMb: outcome.freedMb };
         }
