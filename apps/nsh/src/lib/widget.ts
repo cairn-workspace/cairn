@@ -67,26 +67,120 @@ document.querySelectorAll('input[type=range]').forEach(function(i){fill(i);i.add
 const LETTERING = `<script>(function(){function fit(svg){var width=svg.viewBox.baseVal&&svg.viewBox.baseVal.width,largest=0;if(!width)return;svg.querySelectorAll('text').forEach(function(text){largest=Math.max(largest,parseFloat(getComputedStyle(text).fontSize))});if(!largest)return;svg.style.maxWidth='min(100%,'+Math.round(width*Math.max(1,16/largest))+'px)';svg.style.marginInline='auto'}
 function all(){document.querySelectorAll('svg[viewBox]').forEach(fit)}all();new MutationObserver(all).observe(document.body,{childList:true,subtree:true})})()</script>`;
 
-const STREAM_SCRIPT = /<script\b[\s\S]*?(?:<\/script\b[^>]*>|$)/gi;
-const STREAM_UNCLOSED_STYLE = /<style\b(?![\s\S]*<\/style\b)[\s\S]*$/i;
-const STREAM_CLOSED_STYLE = /<style\b[\s\S]*?<\/style\b[^>]*>/gi;
-const STREAM_UNCLOSED_COMMENT = /<!--(?![\s\S]*-->)[\s\S]*$/;
-const STREAM_TRAILING_TAG = /<[^>]*$/;
 const STREAM_VISIBLE_ELEMENT = /<(?:svg|img|canvas|hr|input|table|div|p|span|h[1-6]|ul|ol|li|button)\b/i;
 
+function isTagNameBoundary(ch: string | undefined): boolean {
+  return ch === undefined || ch === ">" || ch === "/" || /\s/.test(ch);
+}
+
+function findTagOpen(lower: string, tag: string, fromIndex: number): number {
+  const prefix = `<${tag}`;
+  let idx = lower.indexOf(prefix, fromIndex);
+  while (idx !== -1) {
+    if (isTagNameBoundary(lower[idx + prefix.length])) return idx;
+    idx = lower.indexOf(prefix, idx + prefix.length);
+  }
+  return -1;
+}
+
+function findTagCloseEnd(lower: string, tag: string, fromIndex: number): number {
+  const prefix = `</${tag}`;
+  let idx = lower.indexOf(prefix, fromIndex);
+  while (idx !== -1) {
+    if (isTagNameBoundary(lower[idx + prefix.length])) {
+      const gt = lower.indexOf(">", idx + prefix.length);
+      return gt === -1 ? lower.length : gt + 1;
+    }
+    idx = lower.indexOf(prefix, idx + prefix.length);
+  }
+  return -1;
+}
+
+function stripTagBlocks(input: string, tag: string, dropUnclosed: boolean): string {
+  let current = input;
+  for (;;) {
+    const lower = current.toLowerCase();
+    let out = "";
+    let cursor = 0;
+    let changed = false;
+    while (cursor < current.length) {
+      const open = findTagOpen(lower, tag, cursor);
+      if (open === -1) break;
+      const closeEnd = findTagCloseEnd(lower, tag, open + tag.length + 1);
+      if (closeEnd === -1) {
+        if (!dropUnclosed) break;
+        out += current.slice(cursor, open);
+        cursor = current.length;
+        changed = true;
+        break;
+      }
+      out += current.slice(cursor, open);
+      cursor = closeEnd;
+      changed = true;
+    }
+    if (!changed) return current;
+    out += current.slice(cursor);
+    current = out;
+  }
+}
+
+function stripUnclosedTag(input: string, tag: string): string {
+  const lower = input.toLowerCase();
+  let cursor = 0;
+  while (cursor < input.length) {
+    const open = findTagOpen(lower, tag, cursor);
+    if (open === -1) return input;
+    const closeEnd = findTagCloseEnd(lower, tag, open + tag.length + 1);
+    if (closeEnd === -1) return input.slice(0, open);
+    cursor = closeEnd;
+  }
+  return input;
+}
+
+function stripUnclosedComment(input: string): string {
+  let cursor = 0;
+  while (cursor < input.length) {
+    const open = input.indexOf("<!--", cursor);
+    if (open === -1) return input;
+    const close = input.indexOf("-->", open + 4);
+    if (close === -1) return input.slice(0, open);
+    cursor = close + 3;
+  }
+  return input;
+}
+
+function stripTrailingPartialTag(input: string): string {
+  const lastOpen = input.lastIndexOf("<");
+  if (lastOpen !== -1 && input.indexOf(">", lastOpen) === -1) {
+    return input.slice(0, lastOpen);
+  }
+  return input;
+}
+
+function hasVisibleText(input: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (ch === "<") {
+      depth += 1;
+    } else if (ch === ">") {
+      if (depth > 0) depth -= 1;
+    } else if (depth === 0 && !/\s/.test(ch)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function streamingWidgetHtml(rawHtml: string): string | null {
-  const cleaned = rawHtml
-    .replace(STREAM_SCRIPT, "")
-    .replace(STREAM_UNCLOSED_COMMENT, "")
-    .replace(STREAM_UNCLOSED_STYLE, "")
-    .replace(STREAM_TRAILING_TAG, "")
-    .trim();
+  const cleaned = stripTrailingPartialTag(
+    stripUnclosedTag(stripUnclosedComment(stripTagBlocks(rawHtml, "script", true)), "style"),
+  ).trim();
   if (!cleaned) return null;
-  const visible = cleaned.replace(STREAM_CLOSED_STYLE, "").trim();
+  const visible = stripTagBlocks(cleaned, "style", false).trim();
   if (!visible) return null;
   if (STREAM_VISIBLE_ELEMENT.test(visible)) return cleaned;
-  const textOnly = visible.replace(/<[^>]*>/g, "").trim();
-  return textOnly.length > 0 ? cleaned : null;
+  return hasVisibleText(visible) ? cleaned : null;
 }
 
 export function widgetDocument(source: string, colors: WidgetColors, dark: boolean, opened = false): string {

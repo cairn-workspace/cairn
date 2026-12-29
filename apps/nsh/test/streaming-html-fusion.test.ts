@@ -120,4 +120,11 @@ test("streaming widget fences stay mounted inline and sanitize incomplete script
     "<style>.a{opacity:1}</style><p>已完成</p>",
   );
   expect(streamingWidgetHtml("<div>463 px</div><span cl")).toBe("<div>463 px</div>");
+  expect(streamingWidgetHtml("<scr<script></script>ipt>alert(1)</script>")).toBeNull();
+  expect(streamingWidgetHtml("<style>.a{color:red}</style><style>.b{")).toBeNull();
+  expect(streamingWidgetHtml("<style>.a{color:red}</style><p>ok</p><style>.b{")).toBe(
+    "<style>.a{color:red}</style><p>ok</p>",
+  );
+  expect(streamingWidgetHtml("<sty<style></style>le>.a{color:red}</style>")).toBeNull();
+  expect(streamingWidgetHtml("<!-- ok --><p>ok</p><!-- half")).toBe("<!-- ok --><p>ok</p>");
 });
