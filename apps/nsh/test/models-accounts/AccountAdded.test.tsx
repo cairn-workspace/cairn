@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { open } from "./test/open-app";
+import { open } from "../open-app";
 
 const HELD = {
   id: "acct_first",
@@ -23,7 +23,7 @@ async function signIn(stage: { now: "signed-in" | "listed" | "quota" }, colorSch
     HELD,
     ...(stage.now === "signed-in" ? [] : [stage.now === "quota" ? { ...ADDED, usage: QUOTA } : ADDED]),
   ];
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1200,
     height: 820,

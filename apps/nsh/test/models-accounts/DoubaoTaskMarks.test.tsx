@@ -1,6 +1,6 @@
 import { expect, test, type StubResponse } from "nsh/test";
-import { createFakeTeamWs } from "./test/fake-team-ws";
-import { open } from "./test/open-app";
+import { createFakeTeamWs } from "../fake-team-ws";
+import { open } from "../open-app";
 
 const sse: StubResponse = {
   status: 200,
@@ -33,7 +33,7 @@ test("Doubao ACP task renders Doubao mark on task card, right tab, and before-lo
     { id: "t3", title: "Audit Doubao ACP marks", projectId: "p1", section: "working", phase: "building", seqNum: 3, oarSessionId: "oar-t3", execution: { runtime: "acp", provider: "acp:doubao", modelId: "doubao-seed-code" } },
   ];
   const ws = createFakeTeamWs({});
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,

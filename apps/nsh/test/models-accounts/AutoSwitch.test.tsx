@@ -1,6 +1,6 @@
 import { expect, type OpenOptions, test } from "nsh/test";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { open } from "../open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -13,7 +13,7 @@ async function openModels(
     network?: Network;
   } = {},
 ) {
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1200,
     height: 900,
