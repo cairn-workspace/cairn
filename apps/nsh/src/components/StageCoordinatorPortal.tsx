@@ -54,6 +54,8 @@ import {
   setStagePortalTarget,
   settledQuestions,
   showToast,
+  sidebarLaidWidth,
+  sidebarOpen,
   stagePortalActive,
   stagePortalContextDismissedKey,
   stagePortalFocusTick,
@@ -411,11 +413,13 @@ export function StageCoordinatorPortal() {
     void stopActiveRun();
   };
 
+  const stageLeftInset = () => (!mediaViewer() && rightExpanded() && sidebarOpen() ? sidebarLaidWidth() : 0);
+
   return (
     <If when={active()}>
       <View
         testID="stage-portal-root"
-        style={{ position: "absolute", left: 0, right: 0, bottom: 14, pointerEvents: "box-none" }}
+        style={{ position: "absolute", left: stageLeftInset(), right: 0, bottom: 14, pointerEvents: "box-none" }}
         class="items-center gap-2 px-4"
       >
         <If when={mode() === "peek"}>
