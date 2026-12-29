@@ -185,3 +185,73 @@ test("settled receipt retains clickable attachment chips and 404 preview error d
   await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-04-settled-receipt.png").catch(() => undefined);
 });
+
+test("collapsing QuestionPanel releases composer to send normal messages without answering the question", async () => {
+  const sentMessages: string[] = [];
+  const answerCalls: string[] = [];
+  const app = await makeQuestionApp(
+    {
+      kind: "ask_user_question",
+      requestId: "ask-1",
+      status: "pending",
+      answers: null,
+      questions: [
+        {
+          header: "Design",
+          question: "Approve this UI design?",
+          options: [
+            { label: "Approve", recommended: true },
+            { label: "Revise" },
+          ],
+        },
+        {
+          header: "Scope",
+          question: "Split into 4 PRs?",
+          options: [
+            { label: "Split", recommended: true },
+            { label: "Combine" },
+          ],
+        },
+      ],
+      attachments: [
+        { attachmentId: "att-proto", key: "k-proto", label: "favorite-models-ui-prototype.html", ext: "html" },
+      ],
+    },
+    {
+      "POST *questions/ask-1/answer": () => {
+        answerCalls.push("answered");
+        return { status: 200, body: { ok: true } };
+      },
+      "POST *conversations/chief-1/messages*": (request) => {
+        sentMessages.push(String(request.body));
+        return { status: 200, body: { id: "m-user-1", role: "user", content: String(request.body), createdAt: 2 } };
+      },
+    },
+  );
+
+  await app.waitFor("question-panel");
+  await app.waitFor("id:question-panel >> question-attachment-att-proto");
+  expect(app.shows("question-answer")).toBe(true);
+  expect(app.shows("composer-send-btn")).toBe(false);
+  await settleFrame();
+  await app.screenshot("dist/nsh-screenshots/pr-8023-01-question-with-html.png").catch(() => undefined);
+
+  await app.press("question-collapse");
+  await app.waitFor("question-attachment-count");
+  expect(app.shows("question-answer")).toBe(false);
+
+  await app.type("composer-input", "先派发另一个紧急任务");
+  await app.waitFor("composer-send-btn");
+  await settleFrame();
+  await app.screenshot("dist/nsh-screenshots/pr-8023-02-collapsed-composer-free.png").catch(() => undefined);
+
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentMessages.length === 1);
+  expect(answerCalls).toEqual([]);
+  expect(app.shows("question-panel")).toBe(true);
+
+  await app.press("question-collapse");
+  await app.waitFor("question-answer");
+  await settleFrame();
+  await app.screenshot("dist/nsh-screenshots/pr-8023-03-reexpanded.png").catch(() => undefined);
+});

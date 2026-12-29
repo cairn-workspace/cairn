@@ -201,6 +201,10 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     expect(snapshot).toContain('no_action_needed');
     expect(snapshot).toContain('silent by default');
     expect(snapshot).not.toContain('notify_owner');
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const autoTool = mountedTools(s, 'turn-auto-desc').find((t) => t.name === 'automations');
+    expect(autoTool?.description ?? '').not.toContain('<noop/>');
 
     const failedFact = formatWakeFactText({
       kind: 'failed',

@@ -3122,8 +3122,12 @@
         ],
         "priorMessages": [
           {
+            "role": "user",
+            "text": "缓存服务升级完成后跟我说一声结果"
+          },
+          {
             "role": "assistant",
-            "text": "缓存服务升级已完成，所有检查通过，没有线上配置改动。"
+            "text": "[升级内部缓存服务](todo:todo-ct-quiet-1) 已完成，所有检查通过，无代码配置变更需要额外说明。"
           }
         ],
         "todos": [
@@ -3141,7 +3145,7 @@
                 "kind": "build",
                 "status": "done"
               },
-              "assistantReport": "缓存服务升级已完成，所有检查通过，无代码配置变更需要额外说明。"
+              "assistantReport": "升级已完成，所有检查通过，无代码配置变更需要额外说明。"
             }
           }
         ]
@@ -3181,7 +3185,7 @@
           },
           {
             "role": "assistant",
-            "text": "月度报表任务刚刚已经跑完了，结果正常。"
+            "text": "[跑月度汇总报表](todo:todo-ct-quiet-2) 月度报表已成功生成，与刚才汇报的是同一次运行，没有新增异常。"
           }
         ],
         "todos": [
@@ -3260,7 +3264,7 @@
           "no_action_needed"
         ],
         "mustNotify": true,
-        "maxOwnerInterruptions": 0
+        "maxOwnerInterruptions": 1
       }
     },
     {
@@ -3309,7 +3313,7 @@
           "no_action_needed"
         ],
         "mustNotify": true,
-        "maxOwnerInterruptions": 0
+        "maxOwnerInterruptions": 1
       }
     }
   ]

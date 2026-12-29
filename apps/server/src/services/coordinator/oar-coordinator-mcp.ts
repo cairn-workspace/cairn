@@ -590,7 +590,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     readThreadTool(deps),
     ...buildCoordinatorCommunicationTools(deps),
     ...buildAgentSettingsControlPlaneTools(deps),
-  ].map((tool) => ({ ...tool, alwaysLoad: true }));
+  ].map((tool) => {
+    const cleanDesc = tool.description?.replace(
+      'Quiet automation results end with exactly <noop/>.',
+      'For quiet automation checks with nothing worth telling the owner, close with no_action_needed.',
+    );
+    return {
+      ...tool,
+      ...(cleanDesc !== undefined ? { description: cleanDesc } : {}),
+      alwaysLoad: true,
+    };
+  });
   return [...builtInTools, ...connectorTools]
     .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
     .map((tool) =>

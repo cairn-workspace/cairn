@@ -48,7 +48,9 @@ import {
   ACP_METHOD,
   AcpOpenError,
   type AcpPromptImageInput,
+  type AcpToolPermissionPolicy,
   acpClientRequestHandler,
+  buildAcpWriteDenySandboxProfile,
   isSessionMissingRpcError,
   mergeAgentEnv,
   messageOf,
@@ -86,6 +88,7 @@ export interface AcpSessionOpenOptions {
   readonly resume?: string;
   readonly env?: Readonly<Record<string, string | null>>;
   readonly permissionPolicy?: AcpPermissionPolicy;
+  readonly toolPermissionPolicy?: AcpToolPermissionPolicy;
   readonly events: AcpSessionEvents;
 }
 
@@ -136,6 +139,7 @@ export class AcpAgentUnknownError extends Error {
 
 interface SharedSessionState {
   sessionId: string | undefined;
+  currentModeId: string | undefined;
   turnInFlight: boolean;
   disposed: boolean;
   sawTurnUsageTokens: boolean;
@@ -148,13 +152,22 @@ function connectAcpAgent(args: {
   readonly policy: AcpPermissionPolicy;
   readonly shared: SharedSessionState;
   readonly onRecord: (part: AcpStreamRecordPart) => void;
+  readonly toolPermissionPolicy?: AcpToolPermissionPolicy;
 }): AcpProcess {
   const runtimeSessionId = () => args.shared.sessionId;
   const mergedEnv = mergeAgentEnv(args.agent.env, args.env);
+  const writeSandboxProfile =
+    args.toolPermissionPolicy !== undefined
+      ? buildAcpWriteDenySandboxProfile(args.cwd, args.toolPermissionPolicy)
+      : null;
   return new AcpProcess(
     {
-      command: args.agent.command,
-      ...(args.agent.args !== undefined ? { args: args.agent.args } : {}),
+      command: writeSandboxProfile !== null ? '/usr/bin/sandbox-exec' : args.agent.command,
+      ...(writeSandboxProfile !== null
+        ? { args: ['-p', writeSandboxProfile, args.agent.command, ...(args.agent.args ?? [])] }
+        : args.agent.args !== undefined
+          ? { args: args.agent.args }
+          : {}),
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
       cwd: args.cwd,
     },
@@ -165,8 +178,22 @@ function connectAcpAgent(args: {
         cwd: args.cwd,
         runtimeSessionId,
         onRecord: args.onRecord,
+        ...(args.toolPermissionPolicy !== undefined
+          ? { toolPermissionPolicy: args.toolPermissionPolicy }
+          : {}),
       }),
       onNotification: (notification) => {
+        if (notification.method === 'session/update' && isLooseRecord(notification.params)) {
+          const update = isLooseRecord(notification.params.update)
+            ? notification.params.update
+            : {};
+          if (
+            update.sessionUpdate === 'current_mode_update' &&
+            typeof update.currentModeId === 'string'
+          ) {
+            args.shared.currentModeId = update.currentModeId;
+          }
+        }
         const record = mapAcpAgentNotification({
           method: notification.method,
           params: notification.params,
@@ -262,6 +289,7 @@ export async function probeAcpAgent(
       policy: 'allow_once',
       shared: {
         sessionId: undefined,
+        currentModeId: undefined,
         turnInFlight: false,
         disposed: false,
         sawTurnUsageTokens: false,
@@ -387,6 +415,82 @@ async function applyAcpEffortChange(args: {
   const rec = isLooseRecord(res) ? res : {};
   const next = normalizeConfigOptions(rec.configOptions);
   return next.length > 0 ? next : [...args.configOptions];
+}
+
+const ACP_POLICY_MODE_RPC_TIMEOUT_MS = 5_000;
+
+async function sendPolicyModeRequest(
+  proc: AcpProcess,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      proc.sendRequest(method, params),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`timed out after ${ACP_POLICY_MODE_RPC_TIMEOUT_MS}ms`));
+        }, ACP_POLICY_MODE_RPC_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+async function ensureAcpDefaultPermissionMode(args: {
+  readonly proc: AcpProcess;
+  readonly sessionId: string;
+  readonly shared: SharedSessionState;
+  readonly configOptions: AcpCatalogConfigOption[];
+}): Promise<AcpCatalogConfigOption[]> {
+  if (args.shared.currentModeId === 'default') return args.configOptions;
+
+  let configOptions = args.configOptions;
+  const permissionOpt = args.configOptions.find((option) => option.id === '_permissions');
+  if (permissionOpt !== undefined && permissionOpt.currentValue !== 'ask_always') {
+    try {
+      const res = await sendPolicyModeRequest(args.proc, ACP_METHOD.sessionSetConfigOption, {
+        sessionId: args.sessionId,
+        configId: '_permissions',
+        value: 'ask_always',
+      });
+      const rec = isLooseRecord(res) ? res : {};
+      const next = normalizeConfigOptions(rec.configOptions);
+      if (next.length > 0) configOptions = next;
+    } catch {
+      // Handled by the fail-closed mode check below.
+    }
+    const updatedPerm = configOptions.find((option) => option.id === '_permissions');
+    if (updatedPerm?.currentValue === 'ask_always') {
+      args.shared.currentModeId = 'default';
+    }
+  }
+
+  // ACP `modes` is optional: agents that never report a currentModeId do not implement
+  // session/set_mode, so never send it to them (permission safety comes from request_permission).
+  if (args.shared.currentModeId !== undefined && args.shared.currentModeId !== 'default') {
+    try {
+      await sendPolicyModeRequest(args.proc, ACP_METHOD.sessionSetMode, {
+        sessionId: args.sessionId,
+        modeId: 'default',
+      });
+    } catch {
+      // Handled by the fail-closed mode check below.
+    }
+    for (let attempt = 0; attempt < 20 && args.shared.currentModeId !== 'default'; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  if (args.shared.currentModeId !== undefined && args.shared.currentModeId !== 'default') {
+    throw new AcpOpenError(
+      `Coordinator ACP policy requires permission mode "default" (never bypass_permissions or plan); agent mode is ${JSON.stringify(args.shared.currentModeId ?? null)}`,
+      args.proc.stderrTailForDiagnostics(),
+    );
+  }
+  return configOptions;
 }
 
 class AcpLiveSession implements AcpRuntimeSession {
@@ -550,9 +654,11 @@ async function openAcpLiveSession(args: {
   readonly env?: Readonly<Record<string, string | null>>;
   readonly policy: AcpPermissionPolicy;
   readonly onRecord: (part: AcpStreamRecordPart) => void;
+  readonly toolPermissionPolicy?: AcpToolPermissionPolicy;
 }): Promise<AcpLiveSession> {
   const shared: SharedSessionState = {
     sessionId: undefined,
+    currentModeId: undefined,
     turnInFlight: false,
     disposed: false,
     sawTurnUsageTokens: false,
@@ -564,6 +670,9 @@ async function openAcpLiveSession(args: {
     policy: args.policy,
     shared,
     onRecord: args.onRecord,
+    ...(args.toolPermissionPolicy !== undefined
+      ? { toolPermissionPolicy: args.toolPermissionPolicy }
+      : {}),
   });
   try {
     const init = await initializeAcpProcess(proc);
@@ -586,6 +695,7 @@ async function openAcpLiveSession(args: {
         params,
         acpMcpServers,
         formatFailure: openFailureOf,
+        forbidMcpFallback: args.toolPermissionPolicy !== undefined,
       });
 
     if (args.resume !== undefined && args.resume.trim() !== '') {
@@ -607,6 +717,11 @@ async function openAcpLiveSession(args: {
         mcpFallback = opened.mcpFallback;
         const loadedRecord = isLooseRecord(opened.response) ? opened.response : {};
         sessionId = stringAt(loadedRecord, 'sessionId') ?? args.resume;
+        const loadedModes = isLooseRecord(loadedRecord.modes) ? loadedRecord.modes : undefined;
+        shared.currentModeId =
+          loadedModes !== undefined
+            ? (stringAt(loadedModes, 'currentModeId') ?? undefined)
+            : undefined;
         configOptions = normalizeConfigOptions(loadedRecord.configOptions);
       } catch (error) {
         if (error instanceof SessionNotFoundError) throw error;
@@ -633,6 +748,20 @@ async function openAcpLiveSession(args: {
         );
       }
       configOptions = normalizeConfigOptions(createdRecord.configOptions);
+      const createdModes = isLooseRecord(createdRecord.modes) ? createdRecord.modes : undefined;
+      shared.currentModeId =
+        createdModes !== undefined
+          ? (stringAt(createdModes, 'currentModeId') ?? undefined)
+          : undefined;
+    }
+
+    if (args.toolPermissionPolicy !== undefined) {
+      configOptions = await ensureAcpDefaultPermissionMode({
+        proc,
+        sessionId,
+        shared,
+        configOptions,
+      });
     }
 
     if (args.model !== undefined && args.model.trim() !== '' && args.model !== 'default') {
@@ -768,6 +897,9 @@ export class AcpSessionRuntime
       ...(options.resume !== undefined ? { resume: options.resume } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
       policy: options.permissionPolicy ?? this.policy,
+      ...(options.toolPermissionPolicy !== undefined
+        ? { toolPermissionPolicy: options.toolPermissionPolicy }
+        : {}),
       onRecord: options.events.onRecord,
     });
   }
