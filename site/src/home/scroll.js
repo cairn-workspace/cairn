@@ -54,9 +54,6 @@ export function scrollArt() {
     () => progress(signature.getBoundingClientRect().top, innerHeight * 1.06),
     sketch(signature),
   );
-  for (const trail of document.querySelectorAll('#start .flight-line')) {
-    track(() => progress(trail.getBoundingClientRect().top, innerHeight * 1.12), sketch(trail));
-  }
   let dispatch = 0;
   track(
     () => clamp((innerHeight - catalog.getBoundingClientRect().top + 80) / 230),

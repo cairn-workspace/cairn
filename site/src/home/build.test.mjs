@@ -60,13 +60,6 @@ test('the website pairs one handwritten agents mark with a bilingual signed invi
   }
 });
 
-test('the example request is plain text, labelled as an example, with nothing to press', () => {
-  const template = readFileSync(join(SITE_ROOT, 'src/components/home-template.html'), 'utf8');
-  const example = template.split('<p class="example">')[1].split('</p>')[0];
-  assert.match(example, /<small><span lang="en">For example<\/span><span lang="zh-CN">比如<\/span><\/small>/);
-  assert.doesNotMatch(example, /<(?:button|input|textarea|a) |tabindex|role=/);
-});
-
 const homeTemplate = () =>
   readFileSync(join(SITE_ROOT, 'src/components/home-template.html'), 'utf8');
 
@@ -304,7 +297,8 @@ test('download split button avoids mouse-click focus ring and dialog header lays
   assert.ok(template.includes('class="linux" href="/guides/'));
   assert.ok(template.includes('id="gatekeeper-tip"'));
   assert.ok(template.includes('id="arrival-device"'));
-  assert.ok(template.includes('id="paper-plane"'));
+  const arrival = template.split('id="arrival-plane"')[1].split('</svg>')[0];
+  assert.match(arrival, /<path /);
 });
 
 test('homepage footer includes architecture links without duplicating sidebar groups', async () => {
@@ -472,10 +466,9 @@ test('every website control references a glyph from the native UI registry', asy
   }
 });
 
-test('the demo has a jump link, each seat shows its own work and the plane can replay', async () => {
+test('the demo has a jump link and each seat shows its own work', async () => {
   assert.ok(homeTemplate().includes('href="#demo"'));
   assert.equal(renderAgents().split('class="work-line"').length - 1, AGENTS.length);
-  assert.ok(homeTemplate().includes('<button type="button" class="replay"'));
 });
 
 test('Both channels offer Windows and Apple silicon with Intel Mac on Stable', async () => {
@@ -532,16 +525,19 @@ test('both installation guides have a direct Windows destination and the bug tem
   }
 });
 
-test('the demo follows the download actions and the pen flourishes stay with the closing line', () => {
+test('the demo follows the download actions without a second desk scene', () => {
   const page = homeTemplate();
   const [hero, rest] = page.split('<section id="demo"');
+  assert.ok(rest);
   assert.match(hero, /class="cta"/);
   assert.doesNotMatch(page, /desk-scene|see-demo|demo-cue/);
-  const [content, closing] = rest.split('<section id="start"');
-  assert.doesNotMatch(hero + content, /class="flourish/);
-  assert.match(closing, /class="flourish/);
+});
+
+test('the closing sentence has one drawing and no competing actions or captions', () => {
+  const closing = homeTemplate().split('<section id="start"')[1].split('</section>')[0];
+  assert.equal(closing.match(/<svg\b/g)?.length, 1);
   assert.match(closing, /class="letters signature"/);
-  assert.match(closing, /class="replay"/);
+  assert.doesNotMatch(closing, /<(?:button|input|textarea|a|p)\b|tabindex|role=/);
 });
 
 test('desktop downloads reuse the desk objects independently of the selected build', () => {

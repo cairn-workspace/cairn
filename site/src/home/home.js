@@ -1,5 +1,4 @@
 import { windowsFeedbackUrl } from '../lib/desktop-releases.mjs';
-import { fly, inkOffset } from './flight.js';
 import { foldTitle, wheelFollow } from './ink.js';
 import { desks } from './desks.js';
 import { scrollArt } from './scroll.js';
@@ -315,45 +314,15 @@ function write() {
   if (!moving()) return;
   for (const el of document.querySelectorAll('h1 .letters g:first-child path')) trace(el, 1900);
 }
-// Copy only the drawing, before the closing scene binds its strokes to scroll progress.
-$('#arrival-plane').replaceChildren(...Array.from($('#paper-plane').children, path => path.cloneNode(true)));
 const art = scrollArt();
 const office = $('.office');
 const app = $('.product-window');
 app.inert = true;
 const demo = productWindow(app, { saveData: navigator.connection?.saveData });
 const team = desks(office, say);
-const closing = $('#start');
-const replay = $('.replay');
-const flourishes = [...closing.querySelectorAll('.flourish')];
-function settleInk() {
-  closing.style.removeProperty('--glow-x');
-  closing.style.removeProperty('--glow-y');
-  for (const mark of flourishes) mark.style.removeProperty('transform');
-}
-replay.onclick = () => {
-  if (moving()) fly(closing, trace);
-};
-closing.addEventListener('pointermove', (event) => {
-  if (!moving() || event.pointerType !== 'mouse') return;
-  const bounds = closing.getBoundingClientRect();
-  const x = event.clientX - bounds.left;
-  const y = event.clientY - bounds.top;
-  closing.style.setProperty('--glow-x', `${(x / bounds.width - 0.75) * 68}%`);
-  closing.style.setProperty('--glow-y', `${(y / bounds.height - 0.57) * 50}%`);
-  for (const mark of flourishes) {
-    mark.style.transform = inkOffset(
-      x - mark.offsetLeft - mark.offsetWidth / 2,
-      y - mark.offsetTop - mark.offsetHeight / 2,
-    );
-  }
-});
-closing.addEventListener('pointerleave', settleInk);
 function renderMotionControl() {
-  replay.hidden = !moving();
   if (!moving()) {
     team.still();
-    settleInk();
     art.paint(0, true);
     for (const animation of document.querySelector('main').getAnimations({ subtree: true }))
       animation.cancel();

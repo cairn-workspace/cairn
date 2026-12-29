@@ -44,14 +44,9 @@ test('sketch timing is staggered across columns, reversible and frame rate indep
   assert.ok(Math.abs(follow(follow(0, 1, 16), 1, 16) - follow(0, 1, 32)) < 1e-6);
 });
 
-test('the sketches sit on the page and the example has no send affordance', () => {
-  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
-  const example = read('../components/home-template.html')
-    .split('<p class="example">')[1]
-    .split('</p>')[0];
-  assert.doesNotMatch(example, /<svg|button|input/);
-  assert.match(example, /<u>/);
-  assert.doesNotMatch(read('../styles/home.css'), /\.story\{[^}]*border:/);
+test('the sketches sit directly on the page', () => {
+  const css = readFileSync(new URL('../styles/home.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.story\{[^}]*border:/);
 });
 
 test('footer art leaves the agent task progress lines in flow', () => {
@@ -60,21 +55,9 @@ test('footer art leaves the agent task progress lines in flow', () => {
   assert.doesNotMatch(read('./scroll.js'), /querySelectorAll\('\.trail'\)/);
 });
 
-test('the plane leaves its own drawing and lands on the receipt in narrow and wide layouts', async () => {
-  const { itinerary } = await import('./flight.js');
-  for (const [x, y, endX, endY, narrow] of [[72, 44, 315, 370, true], [173, 202, 1170, 341, false]]) {
-    const path = itinerary(x, y, endX, endY, narrow);
-    assert.ok(path.startsWith(`M${x} ${y} `));
-    assert.ok(path.endsWith(` ${endX} ${endY}`));
-    assert.doesNotMatch(path, /NaN|undefined/);
-  }
-});
-
-test('the closing flourishes respond locally and settle when the pointer moves away', async () => {
-  const { inkOffset } = await import('./flight.js');
-  assert.equal(inkOffset(500, 0), '');
-  assert.equal(inkOffset(0, -500), '');
-  assert.match(inkOffset(60, 40), /translate\([1-9]/);
-  assert.match(inkOffset(-60, 40), /translate\(-/);
-  assert.doesNotMatch(inkOffset(0, 0), /NaN|Infinity/);
+test('only the signature underline responds to hover with motion enabled', () => {
+  const css = readFileSync(new URL('../styles/home.css', import.meta.url), 'utf8');
+  assert.match(css, /@media[^{}]*hover:hover[^{}]*prefers-reduced-motion:no-preference[^{}]*\{[^@]*html:not\(\.paused\) \.signature:hover>path\{transform:scaleX/);
+  const script = readFileSync(new URL('./home.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(script, /closing\.addEventListener\('pointermove'/);
 });
