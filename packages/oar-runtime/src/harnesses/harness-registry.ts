@@ -8,8 +8,8 @@ import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
   cleanupNewEmptyAntigravityBrainDirs,
   snapshotAntigravityBrainDirs,
-} from './acp/antigravity-brain-cleanup.js';
-import { readCodebuddyAccountUsage } from './codebuddy-usage.js';
+} from '../acp/antigravity-brain-cleanup.js';
+import { readCodebuddyAccountUsage } from '../usage/codebuddy-usage.js';
 import {
   antigravityRuntime,
   bubRuntime,

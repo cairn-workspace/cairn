@@ -1,11 +1,12 @@
 import { isPhone } from "../lib/phone";
+import { hasDesktopWindowMaterial, isApplePlatform, usesMacWindowChrome } from "../lib/platform/index";
 import type { ToastTone } from "../lib/toast";
-import { colorScheme, platform, token, type ViewStyle } from "nsh";
+import { colorScheme, token, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
-const isMac = platform.os === "macos";
-const hasGlass = isMac || platform.os === "ios";
+const isMac = usesMacWindowChrome();
+const hasGlass = isApplePlatform();
 
 export const OPTION_ROW = {
   heightPx: isPhone ? 44 : 36,
@@ -122,7 +123,7 @@ export const TALK_GLOW: ViewStyle = {
 
 export const noticeInk = (tone: NoticeTone): string => NOTICE_INK[tone][colorScheme() === "dark" ? "dark" : "light"];
 
-const hasWindowMaterial = platform.os === "macos" || platform.os === "windows";
+const hasWindowMaterial = hasDesktopWindowMaterial();
 export const WINDOW_BACKDROP: Backdrop = hasWindowMaterial ? "sidebar" : "none";
 export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sidebar";
 

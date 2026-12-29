@@ -28,6 +28,7 @@ export const schedule = sqliteTable(
     machineId: text('machineId'),
     modelChoice: json<TopModel>('modelChoice'),
     reportThreadId: text('reportThreadId'),
+    maxRunMs: integer('maxRunMs'),
     kind: text('kind').$type<ScheduleKind>().notNull(),
     cron: text('cron'),
     prompt: text('prompt').notNull().default(''),

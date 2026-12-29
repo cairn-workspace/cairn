@@ -170,6 +170,12 @@ export const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
       minLength: 1,
       description: 'workerSessionId of the finished task this question asks to merge.',
     },
+    targetSessionId: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'workerSessionId of a needs_input task that has no open Worker card yet; binds the card to that task so the answer routes directly to the Worker.',
+    },
   },
 } as const;
 

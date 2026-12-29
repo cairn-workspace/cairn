@@ -6,7 +6,7 @@ import {
   INLINE_IMAGE_MIME_BY_EXT,
   isAcpHistoryOnlySessionError,
 } from '@cairn/shared';
-import { UnsupportedOptionError } from '../runtimes.js';
+import { UnsupportedOptionError } from '../harnesses/runtimes.js';
 import { evaluateWorkerActionSafety } from '../worker-safety.js';
 import type { AcpAgentConfig, ResolvedAcpAgentConfig } from './config.js';
 import { ACP_RPC_ERROR_CODE, type AcpIncomingRequest, AcpRequestRejectError } from './process.js';

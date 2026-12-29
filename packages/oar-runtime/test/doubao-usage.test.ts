@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { doubaoRuntime } from '../src/doubao-runtime.js';
+import { doubaoRuntime } from '../src/harnesses/doubao-runtime.js';
 import {
   DOUBAO_OVERVIEW_URL,
   DOUBAO_QR_CHECK_URL,
@@ -15,7 +15,7 @@ import {
   resolveDoubaoWebSessionPath,
   startDoubaoWebQrLogin,
   writeDoubaoWebSession,
-} from '../src/doubao-usage.js';
+} from '../src/usage/doubao-usage.js';
 
 const FAKE_INST: AvailableInstallation = {
   kind: 'available',

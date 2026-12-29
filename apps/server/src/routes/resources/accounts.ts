@@ -1,12 +1,9 @@
 import {
   accountRoutingModeSchema,
   machineAccountLimitResetRequestSchema,
-  patchAccountSyncBodySchema,
-  retryAccountSyncBodySchema,
   startAccountLoginBodySchema,
   startAccountSyncBodySchema,
   submitAccountLoginCodeBodySchema,
-  submitAccountSyncCodeBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -20,7 +17,6 @@ import {
   submitMachineAccountLoginCode,
 } from '../../services/machines/machine-account-login.js';
 import { ensureFreshAntigravityQuota } from '../../services/machines/machine-account-quota-ensure-fresh.js';
-import { refreshMachineVendorAccountQuota } from '../../services/machines/machine-account-quota-refresh.js';
 import {
   deleteMachineVendorAccount,
   getMachineAccountsSnapshot,
@@ -31,14 +27,7 @@ import {
   setMachineVendorActiveAccount,
   setMachineVendorRoutingMode,
 } from '../../services/machines/machine-accounts.js';
-import {
-  cancelAccountSyncAuthorization,
-  listAccountSyncs,
-  patchAccountSync,
-  retryAccountSync,
-  startAccountSync,
-  submitAccountSyncCode,
-} from '../../services/providers/account-sync.js';
+import { listAccountSyncs, startAccountSync } from '../../services/providers/account-sync.js';
 import { getSubscriptionQuota } from '../../services/providers/subscription-quota.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, requireTeam } from '../helpers.js';
@@ -90,29 +79,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = parseWith(startAccountSyncBodySchema, await jsonBody(c), 'body');
       return c.json(startAccountSync(ctx, teamId, body), 202);
-    })
-
-    .patch('/api/teams/:id/account-syncs/:syncId', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(patchAccountSyncBodySchema, await jsonBody(c), 'body');
-      return c.json(patchAccountSync(ctx, teamId, c.req.param('syncId'), body));
-    })
-
-    .post('/api/teams/:id/account-syncs/:syncId/retry', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(retryAccountSyncBodySchema, await jsonBody(c), 'body');
-      return c.json(retryAccountSync(ctx, teamId, c.req.param('syncId'), body.machineIds), 202);
-    })
-
-    .post('/api/teams/:id/account-syncs/:syncId/code', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(submitAccountSyncCodeBodySchema, await jsonBody(c), 'body');
-      return c.json(submitAccountSyncCode(ctx, teamId, c.req.param('syncId'), body.code));
-    })
-
-    .post('/api/teams/:id/account-syncs/:syncId/cancel', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(cancelAccountSyncAuthorization(ctx, teamId, c.req.param('syncId')));
     })
 
     .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
@@ -288,19 +254,6 @@ export function createAccountResourceRoutes(ctx: AppContext) {
           accountId: c.req.param('accountId'),
           idempotencyKey: parsed.data.idempotencyKey,
           ...(parsed.data.resetId !== undefined ? { resetId: parsed.data.resetId } : {}),
-        }),
-      );
-    })
-
-    .post('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId/quota/refresh', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const vendor = parseAccountVendor(c.req.param('vendor'));
-      return c.json(
-        await refreshMachineVendorAccountQuota(ctx, {
-          teamId,
-          machineId: c.req.param('mid'),
-          vendor,
-          accountId: c.req.param('accountId'),
         }),
       );
     })

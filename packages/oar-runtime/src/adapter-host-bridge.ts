@@ -6,6 +6,7 @@ import {
   type OarWorkerHostToolsLive,
   type OarWorkerRunInput,
 } from './adapter-helpers.js';
+import type { McpServer, McpStartupStatus } from './harnesses/runtimes.js';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
@@ -17,7 +18,6 @@ import {
   supportsHttpMcpHostTools,
 } from './mcp.js';
 import { CLAUDE_CODE_CLIENT_NAME } from './mcp-tool-economy.js';
-import type { McpServer, McpStartupStatus } from './runtimes.js';
 import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/index.js';
 import { type LazyStdioMcp, lazyStdioMcp } from './stdio-mcp-proxy.js';
 

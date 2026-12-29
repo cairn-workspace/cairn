@@ -22,7 +22,7 @@ const CANONICAL_REGISTRY_FILES = new Set<string>([
   'packages/shared/src/protocol/stream.ts',
   'packages/shared/src/models/model-source.ts',
   'packages/shared/src/models/runner-accounts.ts',
-  'packages/oar-runtime/src/harness-registry.ts',
+  'packages/oar-runtime/src/harnesses/harness-registry.ts',
 ]);
 
 const S292_AUDITED_FILES: readonly string[] = [
@@ -31,7 +31,6 @@ const S292_AUDITED_FILES: readonly string[] = [
   'apps/server/src/services/machines/runtime-availability.ts',
   'apps/server/src/services/tasks/dispatch-eligibility.ts',
   'apps/server/src/services/coordinator/coordinator-steps.ts',
-  'apps/server/src/services/machines/machine-routing.ts',
   'packages/shared/src/protocol/brief-file.ts',
   'apps/daemon/src/runtime/oar/presence-capabilities.ts',
   'apps/server/src/services/oar/oar-worker-dispatch.ts',

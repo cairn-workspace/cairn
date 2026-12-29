@@ -230,4 +230,26 @@ describe('decoupled landing authorization and retired Cairn merge-queue (#8100)'
       ownerMessageId: 'msg-approve-1',
     });
   });
+
+  test('ship_task MCP inputSchema exposes optional todoId and headSha without requiring sessionId', async () => {
+    const t = await board();
+    const chiefDeps = { db: t.srv.db, hub: t.srv.hub, user: t.srv.user };
+    const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, t.srv.team.id)).id;
+    const shipTool = testCoordinatorMcpTool(t.srv, 'ship_task', {
+      threadId,
+      projectId: 'proj_board',
+      sessionId: 'coord-sess-8100-schema',
+    });
+    const schema = shipTool.inputSchema as {
+      properties?: Record<string, { type?: string }>;
+      required?: string[];
+      additionalProperties?: boolean;
+    };
+    expect(schema.properties?.sessionId?.type).toBe('string');
+    expect(schema.properties?.todoId?.type).toBe('string');
+    expect(schema.properties?.headSha?.type).toBe('string');
+    expect(schema.properties?.ownerQuote?.type).toBe('string');
+    expect(schema.required ?? []).not.toContain('sessionId');
+    expect(schema.additionalProperties).toBe(false);
+  });
 });

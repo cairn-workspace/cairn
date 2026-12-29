@@ -131,7 +131,7 @@
     },
     "runtime:createRuntimeRegistry": {
       "status": "exempt",
-      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harness-registry.ts"
+      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harnesses/harness-registry.ts"
     },
     "runtime:createVibeRuntime": {
       "status": "used"
@@ -169,7 +169,7 @@
     },
     "runtime:RuntimeRegistry": {
       "status": "exempt",
-      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harness-registry.ts"
+      "reason": "Cairn maintains unified 24-harness registry in packages/oar-runtime/src/harnesses/harness-registry.ts"
     },
     "session-method:abort": {
       "status": "used"

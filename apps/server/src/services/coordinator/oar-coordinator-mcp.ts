@@ -272,13 +272,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          headSha: {
+            type: 'string',
+            description:
+              'Optional 40-char commit SHA to bind landing authorization to; rejects with head-moved and issues a fresh confirmation card if the task branch moved.',
+          },
           ownerQuote: {
             type: 'string',
             description:
               'The owner\'s own words from this turn that ask for this merge, copied exactly (e.g. "合并 #12"). Leave it out when the owner did not ask in this turn.',
           },
         },
-        required: ['sessionId'],
         additionalProperties: false,
       },
       invoke: (args) => handleShipTask(deps, dispatchRuntime, args),

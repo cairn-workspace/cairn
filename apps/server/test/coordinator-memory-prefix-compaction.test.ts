@@ -781,7 +781,6 @@ describe('coordinator memory-prefix-cache consistency across compaction', () => 
         promise: Promise.resolve(),
         prepared: {
           live: { id: 'shadow-live' },
-          pendingSystemPreamble: null,
           credentialFingerprint: 'fp',
           flush: 'done',
           route: 'handoff',

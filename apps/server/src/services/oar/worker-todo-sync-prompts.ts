@@ -110,6 +110,7 @@ export function completedWakePrompt(
   ownerFollowup?: string | null,
   staleMemoryOutcome: ReconcileStaleMemoryHintsResult | null = null,
   verification: RunVerificationSummary | null = null,
+  hasOpenWorkerCard = false,
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
   const statusSuffix = `${sid} status=completed. ${wakeStateToken('headline-worker', record.id)}`;
@@ -140,7 +141,10 @@ export function completedWakePrompt(
     ...formatVerificationEvidenceLines(verification),
     ...staleMemoryLines(staleMemoryOutcome),
     ...handBackLines(record, result),
-    wakeStateToken('closing', record.id, { sessionId: sessionId ?? '' }),
+    wakeStateToken('closing', record.id, {
+      sessionId: sessionId ?? '',
+      ...(hasOpenWorkerCard ? { hasOpenWorkerCard: true } : {}),
+    }),
   ].join('\n');
 }
 

@@ -1,3 +1,4 @@
+import { foldsStreamTokenUsageForRole } from '@cairn/oar-runtime';
 import {
   type AccountSwitchReason,
   type AccountSwitchRecord,
@@ -101,7 +102,7 @@ export function holdAccountUntilQuotaReset(
   input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
 ): void {
   const { row, store, payload } = input;
-  if (row.kind !== 'worker' || row.machineId === null) return;
+  if (!foldsStreamTokenUsageForRole(row.kind) || row.machineId === null) return;
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) return;
   const now = nowMs();
@@ -132,7 +133,7 @@ export function suspendAccountOnProviderVerdict(
   input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
 ): boolean {
   const { row, store, payload } = input;
-  if (row.kind !== 'worker' || row.machineId === null) return false;
+  if (!foldsStreamTokenUsageForRole(row.kind) || row.machineId === null) return false;
   const vendor = accountVendorOfHarnessRuntime(row.runtime);
   if (vendor === null) return false;
   const suspension = accountSuspensionOf(vendor, JSON.stringify(payload));

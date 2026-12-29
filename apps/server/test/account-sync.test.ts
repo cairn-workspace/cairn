@@ -233,45 +233,6 @@ describe('account sync to other runners', () => {
     expect(target.events.some((ev) => ev.type === 'machine.account.sync.import')).toBe(true);
   });
 
-  test('a partial failure retries only the runner that failed', async () => {
-    const s = boot();
-    const source = runner(s, 'src', caps('devin', [signedIn('dev_a', 'me@example.com')]));
-    const good = runner(s, 'good', caps('devin', []));
-    const bad = runner(s, 'bad', caps('devin', []));
-    bad.reply.asTarget = 'fail';
-
-    await startSync(s, {
-      sourceMachineId: source.id,
-      accountId: 'dev_a',
-      targetMachineIds: [good.id, bad.id],
-    });
-    await settle();
-    const [sync] = await syncs(s);
-    expect(sync?.targets).toEqual(
-      expect.arrayContaining([
-        { hostId: good.id, state: 'completed' },
-        { hostId: bad.id, state: 'failed', failure: 'check-failed' },
-      ]),
-    );
-
-    bad.reply.asTarget = 'ok';
-    const retry = await s.app.request(`/api/teams/${s.team.id}/account-syncs/${sync?.id}/retry`, {
-      method: 'POST',
-      headers: owner,
-      body: JSON.stringify({ machineIds: [good.id, bad.id] }),
-    });
-    expect(retry.status).toBe(202);
-    await settle();
-    expect(prepares(good)).toBe(1);
-    expect(prepares(bad)).toBe(2);
-    expect((await syncs(s))[0]?.targets).toEqual(
-      expect.arrayContaining([
-        { hostId: good.id, state: 'completed' },
-        { hostId: bad.id, state: 'completed' },
-      ]),
-    );
-  });
-
   test('removing the account from one runner leaves the others and auto does not add it back', async () => {
     const s = boot();
     const who = 'me@example.com';
@@ -389,16 +350,6 @@ describe('account sync to other runners', () => {
     await source.post({ kind: 'authorize-url', authorizeId, url });
     expect((await syncs(s))[0]?.authorize).toEqual({ url });
 
-    const code = await s.app.request(
-      `/api/teams/${s.team.id}/account-syncs/${(await syncs(s))[0]?.id}/code`,
-      { method: 'POST', headers: owner, body: JSON.stringify({ code: 'PASTED-CODE-1' }) },
-    );
-    expect(code.status).toBe(200);
-    expect(source.events.at(-1)).toMatchObject({
-      type: 'machine.account.sync.authorize.code',
-      code: 'PASTED-CODE-1',
-    });
-
     await source.post({ kind: 'authorized', authorizeId });
     await settle();
     expect(prepares(target)).toBe(1);
@@ -413,74 +364,5 @@ describe('account sync to other runners', () => {
     expect(
       source.events.filter((ev) => ev.type === 'machine.account.sync.authorize.start'),
     ).toHaveLength(1);
-  });
-
-  test('cancelling the Claude authorization stops it on the source and the runners ask for it again', async () => {
-    const s = boot();
-    const source = runner(s, 'src', caps('claude', [signedIn('cl_a', 'me@example.com')]));
-    const target = runner(s, 'tgt', caps('claude', []));
-    await startSync(s, {
-      vendor: 'claude',
-      sourceMachineId: source.id,
-      accountId: 'cl_a',
-      targetMachineIds: [target.id],
-      auto: true,
-    });
-    await settle();
-    const start = source.events.find((ev) => ev.type === 'machine.account.sync.authorize.start');
-    const authorizeId =
-      start?.type === 'machine.account.sync.authorize.start' ? start.authorizeId : '';
-    await source.post({
-      kind: 'authorize-url',
-      authorizeId,
-      url: 'https://claude.ai/oauth/authorize?code=true&state=abc',
-    });
-
-    const syncId = (await syncs(s))[0]?.id;
-    const cancel = await s.app.request(`/api/teams/${s.team.id}/account-syncs/${syncId}/cancel`, {
-      method: 'POST',
-      headers: owner,
-    });
-    expect(cancel.status).toBe(200);
-    expect(source.events.at(-1)).toEqual({
-      type: 'machine.account.sync.authorize.cancel',
-      authorizeId,
-    });
-    const [after] = await syncs(s);
-    expect(after?.authorize).toBeUndefined();
-    expect(after?.targets).toEqual([
-      { hostId: target.id, state: 'failed', failure: 'needs-authorize' },
-    ]);
-    expect((await source.post({ kind: 'authorized', authorizeId })).status).toBe(404);
-    expect(prepares(target)).toBe(0);
-  });
-
-  test('a Claude runner that joins before anyone authorized needs authorization', async () => {
-    const s = boot();
-    const source = runner(s, 'src', caps('claude', [signedIn('cl_a', 'me@example.com')]));
-    await startSync(s, {
-      vendor: 'claude',
-      sourceMachineId: source.id,
-      accountId: 'cl_a',
-      targetMachineIds: [],
-      auto: true,
-    });
-    const late = runner(s, 'late', caps('claude', []));
-    await late.presence(caps('claude', []));
-    await settle();
-
-    const [sync] = await syncs(s);
-    expect(sync?.targets).toEqual([
-      { hostId: late.id, state: 'failed', failure: 'needs-authorize' },
-    ]);
-    const retry = await s.app.request(`/api/teams/${s.team.id}/account-syncs/${sync?.id}/retry`, {
-      method: 'POST',
-      headers: owner,
-      body: JSON.stringify({ machineIds: [late.id] }),
-    });
-    expect(await retry.json()).toEqual({ ok: true, authorizing: true });
-    expect(source.events.some((ev) => ev.type === 'machine.account.sync.authorize.start')).toBe(
-      true,
-    );
   });
 });

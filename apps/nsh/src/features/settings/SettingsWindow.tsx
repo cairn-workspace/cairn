@@ -1,7 +1,7 @@
 import { AdvancedSection } from "./AdvancedSection";
+import { currentPlatformOs } from "../../lib/platform/index";
 import {
   type ScrollRef,
-  platform,
   signal,
   Text,
   View,
@@ -308,7 +308,7 @@ export function SettingsWindow() {
       defaultSize={SETTINGS_WINDOW_DEFAULT_SIZE}
       minSize={SETTINGS_WINDOW_MIN_SIZE}
       backdrop={WINDOW_BACKDROP}
-      titleBar={desktopWindowTitleBar(platform.os)}
+      titleBar={desktopWindowTitleBar(currentPlatformOs())}
     >
       <TooltipZoom.Provider value={appZoom}>
         <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => measuredSettingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>

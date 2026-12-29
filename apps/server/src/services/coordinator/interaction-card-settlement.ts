@@ -38,6 +38,7 @@ import {
   deliverParkedQuestionOutcome,
   grantWorkerAttachments,
   type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
   reopenTodoForFollowup,
 } from '../oar/oar-worker-dispatch.js';
 import type { ProjectPatchDeps } from '../projects/project-validation.js';
@@ -54,7 +55,7 @@ import {
 import {
   answerQuestion,
   assertAnswerAttachmentTeam,
-  validateAnswers,
+  extractMergeRevise,
 } from './coordinator-questions.js';
 import { answerProjectCreateCard } from './project-create-cards.js';
 import { answerSecretCard } from './secret-cards.js';
@@ -405,22 +406,22 @@ async function settleQuestionCard(
           `question ${input.requestId} already ${current.status}${reason ? `: ${reason}` : ''}`,
         );
       }
-      const validated = validateAnswers(current, answers);
-      const answeredCard = { ...current, answers: validated };
-      const text = oarQuestionAnswerText(answeredCard);
-      const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answeredCard);
+      const answered = deps.db.transaction(() =>
+        answerQuestion(deps, {
+          threadId: input.threadId,
+          requestId: input.requestId,
+          answers,
+        }),
+      );
+      const text = oarQuestionAnswerText(answered);
+      const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
       await deliverParkedQuestionOutcome(requireOarWorkers(deps), {
         sessionId: workerRow.id,
         prompt: text,
         clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${input.requestId}`,
         grantAttachmentTexts: ownerAnswerTexts,
       });
-      const answered = answerQuestion(deps, {
-        threadId: input.threadId,
-        requestId: input.requestId,
-        answers: validated,
-      });
-      deps.markNotesSent?.(input.teamId, answerTexts(validated));
+      deps.markNotesSent?.(input.teamId, answerTexts(answered.answers ?? []));
       const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
       input.onSettled?.(result);
       return result;
@@ -509,6 +510,29 @@ async function settleQuestionCard(
     return result;
   }
 
+  const mergeRevise = card !== null ? extractMergeRevise(card, answers) : null;
+  if (mergeRevise !== null && mergeRevise.feedback !== null && deps.oarWorkers !== undefined) {
+    const answered = deps.db.transaction(() =>
+      answerQuestion(deps, {
+        threadId: input.threadId,
+        requestId: input.requestId,
+        answers,
+      }),
+    );
+    await relayOarWorkerInput(
+      deps.oarWorkers(),
+      mergeRevise.sessionId,
+      {
+        text: mergeRevise.feedback ?? 'Owner requested revisions before merging.',
+        clientMessageId: `merge-revise:${input.requestId}`,
+      },
+      { origin: 'user' },
+    );
+    deps.markNotesSent?.(input.teamId, answerTexts(answers));
+    const result: SettleInteractionCardResult = { kind: 'chief_question', content: answered };
+    input.onSettled?.(result);
+    return result;
+  }
   const answered = answerChiefQuestion(deps, input.teamId, {
     threadId: input.threadId,
     requestId: input.requestId,

@@ -4,6 +4,7 @@ import {
   isEndedPhase,
   isSettledTodoPhase as isSharedSettledTodoPhase,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
+  OAR_QUESTION_SESSION_PREFIX,
   parseWorkerHandBack,
   parseWorkerStaleMemoryHints,
   type RunVerificationSummary,
@@ -19,6 +20,7 @@ import { nowMs } from '../../lib/ids.js';
 import {
   closeTaskCardsForSession,
   hasPendingParkedOarQuestion,
+  openWorkerCard,
 } from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
 import {
@@ -483,6 +485,12 @@ async function syncOarWorkerTodoStatusInner(
         ownerFollowup,
         staleMemoryOutcome,
         verification,
+        completedPhase === 'needs_input' &&
+          openWorkerCard(deps.db, {
+            threadId,
+            sessionId: sessionRow.id,
+            markerPrefix: OAR_QUESTION_SESSION_PREFIX,
+          }) !== null,
       ),
       scopeProjectId: record.projectId,
     });

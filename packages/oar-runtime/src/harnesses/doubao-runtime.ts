@@ -18,8 +18,9 @@ import type {
   ProviderLoginInteraction,
 } from '@botiverse/oar';
 import { ACCOUNT_LOGIN_QR_PNG_BASE64_MAX } from '@cairn/shared';
-import { parseDoubaoModelListJson } from './acp/catalog-normalize.js';
-import { resolveAcpSpawnCommand, terminateChildProcessTree } from './acp/platform.js';
+import { parseDoubaoModelListJson } from '../acp/catalog-normalize.js';
+import { resolveAcpSpawnCommand, terminateChildProcessTree } from '../acp/platform.js';
+import { readDoubaoAccountUsage } from '../usage/doubao-usage.js';
 import {
   DOUBAO_INSTALL_SOURCE,
   DOUBAO_NPM_PACKAGE,
@@ -27,7 +28,6 @@ import {
   doubaoInstallPrefix,
   resolveDoubaoBinary,
 } from './doubao-binary.js';
-import { readDoubaoAccountUsage } from './doubao-usage.js';
 
 export interface ScanLoginInteraction extends ProviderLoginInteraction {
   onScan?(qrPngBase64: string): void;

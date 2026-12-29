@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import type { AcpStreamRecordPart } from '../src/acp/translate.js';
 import { acpClientRequestHandler } from '../src/acp/wire-helpers.js';
-import { OAR_HARNESS_RUNTIME_IDS, resolveOarHarnessRuntime } from '../src/harness-registry.js';
+import {
+  OAR_HARNESS_RUNTIME_IDS,
+  resolveOarHarnessRuntime,
+} from '../src/harnesses/harness-registry.js';
 import {
   CAIRN_OWNED_CAPABILITIES,
   declareAdapterCapabilities,

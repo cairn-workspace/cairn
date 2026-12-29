@@ -59,7 +59,6 @@ import {
   todoGithubLabelIds,
 } from '../integrations/github-labels.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import { assertCorrectionDone } from '../memory/correction.js';
 import { notifyTodo, retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
 import { projectOfTodo } from '../projects/git.js';
@@ -788,4 +787,18 @@ export function fallbackUnresolvedWakeTodosToConfirm(input: {
     moved.push(row.id);
   }
   return moved;
+}
+
+export function isCorrectionTask(db: Db, todoId: string): boolean {
+  return (
+    db.select({ required: todo.correctionRequired }).from(todo).where(eq(todo.id, todoId)).get()
+      ?.required === true
+  );
+}
+
+const CORRECTION_GUARD_MISSING =
+  'Correction tasks cannot be marked done until a correction guard pass is recorded.';
+
+function assertCorrectionDone(db: Db, row: Pick<typeof todo.$inferSelect, 'id'>): void {
+  if (isCorrectionTask(db, row.id)) throw new HttpError(409, CORRECTION_GUARD_MISSING);
 }

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
-import { resolveAcpSpawnCommand } from './acp/platform.js';
+import { resolveAcpSpawnCommand } from '../acp/platform.js';
 
 export const DOUBAO_BIN_ENV = 'OAR_DOUBAO_BIN';
 export const DOUBAO_NPM_PACKAGE = '@bytedance/doubao-cli';

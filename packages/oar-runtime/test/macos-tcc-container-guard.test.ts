@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   localSessionSourceRoots,
   OAR_HARNESS_CONFIG_LOCATIONS,
-} from '../src/harness-config-locations.js';
+} from '../src/harnesses/harness-config-locations.js';
 
 const FORBIDDEN_CONTAINER_RE = /Library\/(?:Group )?Containers(?:\/|$)/i;
 

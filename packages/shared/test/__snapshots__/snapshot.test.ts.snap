@@ -9888,6 +9888,18 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             },
           ],
         },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
@@ -10077,6 +10089,18 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             },
           ],
         },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
@@ -10259,6 +10283,18 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             {
               "minLength": 1,
               "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
             },
             {
               "type": "null",
@@ -10686,6 +10722,18 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
             {
               "minLength": 1,
               "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "maxRunMs": {
+          "anyOf": [
+            {
+              "maximum": 86400000,
+              "minimum": 1000,
+              "type": "integer",
             },
             {
               "type": "null",
@@ -14539,6 +14587,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "route_switch_provider_unavailable",
                               "schedule_failed_retry",
                               "schedule_failed_paused",
+                              "schedule_run_limit_reached",
                               "local_merge_failed",
                               "stall_permission_wait_chief",
                               "stall_permission_wait_worker",
@@ -16816,11 +16865,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
   },
   {
-    "method": "POST",
-    "note": "owner-only per-account manual quota refresh on a specific runner",
-    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh",
-  },
-  {
     "method": "GET",
     "note": "owner-only unified runner account login relay state snapshot",
     "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}",
@@ -16854,26 +16898,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "owner-only start syncing an account from one runner to others (returns 202 { syncId })",
     "path": "/api/teams/{id}/account-syncs",
-  },
-  {
-    "method": "PATCH",
-    "note": "owner-only turn adding later runners automatically on or off",
-    "path": "/api/teams/{id}/account-syncs/{syncId}",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only retry the named runners that failed",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/retry",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only relay the pasted authorization code to the authorizing runner",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/code",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only end a pending authorization; its waiting runners need authorizing again",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/cancel",
   },
   {
     "method": "GET",
@@ -29349,6 +29373,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > not
                       "route_switch_provider_unavailable",
                       "schedule_failed_retry",
                       "schedule_failed_paused",
+                      "schedule_run_limit_reached",
                       "local_merge_failed",
                       "stall_permission_wait_chief",
                       "stall_permission_wait_worker",
@@ -30110,6 +30135,18 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
       "type": [
         "string",
         "null",
+      ],
+    },
+    "maxRunMs": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
       ],
     },
     "missedRunWindowMs": {

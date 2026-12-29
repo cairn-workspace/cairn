@@ -106,10 +106,7 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'ConversationComposer.tsx',
   'ConversationPane.tsx',
   'CreateProjectCard.tsx',
-  'FavoriteModelsGroup.tsx',
-  'FavoriteStar.tsx',
   'GithubRepoField.tsx',
-  'LimitResetRow.tsx',
   'MessageAttachments.tsx',
   'MobileLiveTab.tsx',
   'OnboardingFlow.tsx',
@@ -125,8 +122,6 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'TaskApp.tsx',
   'TaskThreadTab.tsx',
   'UpdatedNotice.tsx',
-  'UsageSection.tsx',
-  'VoiceSection.tsx',
   'WorkTrace.tsx',
 ]);
 

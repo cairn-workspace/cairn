@@ -17,7 +17,7 @@ import {
   cleanupNewEmptyAntigravityBrainDirs,
   snapshotAntigravityBrainDirs,
 } from '../src/acp/antigravity-brain-cleanup.js';
-import { resolveOarHarnessRuntime } from '../src/harness-registry.js';
+import { resolveOarHarnessRuntime } from '../src/harnesses/harness-registry.js';
 
 const tempDirs: string[] = [];
 

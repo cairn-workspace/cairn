@@ -400,6 +400,7 @@ export function buildOarWorkerEventPlan(
     teamId: row.teamId,
     agentId: null,
     projectId,
+    ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
     helperPolicy: effectiveHelperPolicy,
   });
   const skillsDir = deps.dataDir ? join(deps.dataDir, 'skills') : null;

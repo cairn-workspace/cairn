@@ -187,13 +187,13 @@ export interface ManagedThreadSession {
   backgroundCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
   pendingHandoff: { readonly since: number | null } | null;
-  pendingSystemPreamble: string | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
   compactDue: boolean;
   shadowCompactDue: boolean;
   shadowCompaction: ShadowCompactionSlot<LiveCoordinatorSession> | null;
   pendingShadowIncrementalTurns: readonly ShadowIncrementalTurn[];
+  lastSettledDecisionAt?: number;
   readonly compactions: CoordinatorCompactionRecord[];
   mcpMount: CoordinatorMcpMount;
   readonly rawEventListeners: Set<(record: RawEvent) => void>;

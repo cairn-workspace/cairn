@@ -22,7 +22,9 @@ import {
   setAutoLearnVocab,
   voiceVocabState,
 } from "../../lib/voice-vocab";
-import { activeProjects, bootstrapData, hostConfig, showToast } from "../../store/app-store";
+import { activeProjects, bootstrapData, hostConfig } from "../../store/app-store";
+import { useFallibleAction } from "../../ui/fallible-action";
+import { InlineError } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { Icon } from "../../ui/icons";
 import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
@@ -85,15 +87,19 @@ function EngineRow(props: {
 }
 
 function ModelRow(props: { machineId: string; model: SpeechModelState; recommended: boolean; inUse: boolean }) {
-  const asking = signal(false);
+  const action = useFallibleAction<"POST" | "DELETE">({ resetOn: () => `${props.machineId}:${props.model.id}` });
+  const lastMethod = signal<"POST" | "DELETE" | null>(null);
   const change = async (method: "POST" | "DELETE") => {
     const host = hostConfig();
-    if (!host || asking()) return;
-    asking.set(true);
-    if (method === "POST") updateVoicePrefs({ engine: props.model.id });
-    await changeSpeechModel(host, props.machineId, props.model.id, method)
-      .catch((err: unknown) => showToast(err instanceof Error ? err.message : t("voiceSection.failedRetry"), { tone: "warn" }))
-      .finally(() => asking.set(false));
+    if (!host) return;
+    lastMethod.set(method);
+    const ok = await action.run(
+      async () => {
+        await changeSpeechModel(host, props.machineId, props.model.id, method);
+      },
+      { key: method, fallbackError: t("voiceSection.failedRetry") },
+    );
+    if (ok && method === "POST") updateVoicePrefs({ engine: props.model.id });
   };
   const state = () => props.model.state;
   const facts = () =>
@@ -103,37 +109,54 @@ function ModelRow(props: { machineId: string; model: SpeechModelState; recommend
       formatBytes(props.model.sizeBytes),
     ].join(" · ");
   return (
-    <EngineRow
-      id={props.model.id}
-      label={props.recommended ? t("voiceSection.recommended", { label: props.model.label }) : props.model.label}
-      description={facts()}
-      problem={state() === "failed" ? t("voiceSection.downloadFailed") : undefined}
-      inUse={props.inUse}
-      usable={state() === "ready"}
-    >
-      <If when={state() === "absent" || state() === "failed"}>
-        <MacButton
-          testID={`voice-model-install-${props.model.id}`}
-          label={state() === "failed" ? t("voiceSection.retry") : t("voiceSection.download")}
-          busy={asking()}
-          onPress={() => void change("POST")}
-        />
+    <View>
+      <EngineRow
+        id={props.model.id}
+        label={props.recommended ? t("voiceSection.recommended", { label: props.model.label }) : props.model.label}
+        description={facts()}
+        problem={state() === "failed" ? t("voiceSection.downloadFailed") : undefined}
+        inUse={props.inUse}
+        usable={state() === "ready"}
+      >
+        <If when={state() === "absent" || state() === "failed"}>
+          <MacButton
+            testID={`voice-model-install-${props.model.id}`}
+            label={state() === "failed" ? t("voiceSection.retry") : t("voiceSection.download")}
+            busy={action.pending()}
+            onPress={() => void change("POST")}
+          />
+        </If>
+        <If when={state() === "downloading"}>
+          <Text testID={`voice-model-progress-${props.model.id}`} class="text-[13px] tabular-nums text-muted-foreground">
+            {`${Math.round((props.model.progress ?? 0) * 100)}%`}
+          </Text>
+          <MacButton label={t("voiceSection.cancel")} busy={action.pending()} onPress={() => void change("DELETE")} />
+        </If>
+        <If when={state() === "ready"}>
+          <MacButton
+            testID={`voice-model-remove-${props.model.id}`}
+            label={t("voiceSection.delete")}
+            busy={action.pending()}
+            onPress={() => void change("DELETE")}
+          />
+        </If>
+      </EngineRow>
+      <If when={action.error()}>
+        {(err) => (
+          <InlineError
+            testID={`voice-model-error-${props.model.id}`}
+            message={err()}
+            onRetry={() => {
+              const method = lastMethod();
+              if (method) void change(method);
+            }}
+            onDismiss={action.clearError}
+            compact
+            class="mb-1.5"
+          />
+        )}
       </If>
-      <If when={state() === "downloading"}>
-        <Text testID={`voice-model-progress-${props.model.id}`} class="text-[13px] tabular-nums text-muted-foreground">
-          {`${Math.round((props.model.progress ?? 0) * 100)}%`}
-        </Text>
-        <MacButton label={t("voiceSection.cancel")} busy={asking()} onPress={() => void change("DELETE")} />
-      </If>
-      <If when={state() === "ready"}>
-        <MacButton
-          testID={`voice-model-remove-${props.model.id}`}
-          label={t("voiceSection.delete")}
-          busy={asking()}
-          onPress={() => void change("DELETE")}
-        />
-      </If>
-    </EngineRow>
+    </View>
   );
 }
 

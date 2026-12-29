@@ -1,5 +1,4 @@
 import { NotFoundError } from '../../lib/errors.js';
-import { nowMs } from '../../lib/ids.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
@@ -22,11 +21,6 @@ export {
   type BuildSteerOptions,
   type BuildSteerResult,
   type MergeRequestOutcome,
+  NotFoundError,
   sendBuildSteer,
 };
-
-export function sweepZombieQueuedTodos(_deps: BuildDeps, _now: number = nowMs()): number {
-  return 0;
-}
-
-export { NotFoundError };

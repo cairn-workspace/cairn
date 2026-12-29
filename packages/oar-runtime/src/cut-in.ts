@@ -5,7 +5,7 @@ import type {
   DeliverOptions,
   InputImage,
   RawEvent,
-} from './runtimes.js';
+} from './harnesses/runtimes.js';
 
 export const DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS = 5_000;
 

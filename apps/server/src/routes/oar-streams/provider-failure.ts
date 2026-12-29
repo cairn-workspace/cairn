@@ -1,7 +1,6 @@
 import { normalizeQuotaSignal } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
-  isRecord,
   parseStoredCapabilities,
   quotaGroupOfModel,
   type StreamRecord,
@@ -14,13 +13,16 @@ import {
   markAccountModelIneligible,
 } from '../../services/machines/account-model-ineligibility.js';
 import { resolveNextRunnerVendorAccount } from '../../services/machines/runner-account-eligibility.js';
+import {
+  createProviderFailureFoldState,
+  foldProviderFailureRecord,
+  resolveProviderFailurePayload,
+} from '../../services/oar/oar-stream-provider-failure.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
 import { noteModelFailure } from '../../services/providers/model-liveness.js';
 import type { ProviderFailureEvidence } from '../../services/providers/provider-state-machine.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../services/providers/quota-wait.js';
 import type { AppContext } from '../../system/context.js';
-
-const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
 
 export function providerFailureEvidenceOf(
   payload: Record<string, unknown>,
@@ -91,52 +93,15 @@ export function providerFailureEvidenceOf(
   };
 }
 
-function isSubagentRecord(payload: Record<string, unknown>): boolean {
-  return Array.isArray(payload.agentPath) && payload.agentPath.length > 0;
-}
-
-function isStructuredProviderRecord(record: StreamRecord): boolean {
-  if (!isRecord(record.payload) || isSubagentRecord(record.payload)) return false;
-  const payload = record.payload;
-  const event = typeof payload.event === 'string' ? payload.event : undefined;
-  if (event !== undefined && TEARDOWN_ERROR_EVENTS.has(event)) return false;
-  if (record.kind === 'lifecycle') return event === 'turn_ended';
-  if (record.kind !== 'error') return false;
-  if (event === 'turn_ended' || event === 'control_rejected') return true;
-  return typeof payload.failure === 'string' || typeof payload.code === 'string';
-}
-
-function isFallbackErrorRecord(record: StreamRecord): boolean {
-  if (record.kind !== 'error' || !isRecord(record.payload)) return false;
-  if (isSubagentRecord(record.payload)) return false;
-  const event = record.payload.event;
-  if (event === 'runner_refused') return false;
-  return typeof event !== 'string' || !TEARDOWN_ERROR_EVENTS.has(event);
-}
-
 export function workerProviderFailureOf(
   records: readonly StreamRecord[],
 ): Omit<ProviderFailureEvidence, 'provider' | 'credentialFingerprint'> | null {
-  let fallback: StreamRecord | undefined;
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    const record = records[index];
-    if (record === undefined) continue;
-    if (!isStructuredProviderRecord(record)) {
-      if (fallback === undefined && isFallbackErrorRecord(record)) fallback = record;
-      continue;
-    }
-    const payload = record.payload as Record<string, unknown>;
-    const outcome = typeof payload.outcome === 'string' ? payload.outcome : payload.state;
-    if (record.kind === 'lifecycle' && outcome !== 'failed') {
-      return fallback !== undefined && isRecord(fallback.payload)
-        ? providerFailureEvidenceOf(fallback.payload)
-        : null;
-    }
-    return providerFailureEvidenceOf(payload);
+  const state = createProviderFailureFoldState();
+  for (const record of records) {
+    foldProviderFailureRecord(state, record);
   }
-  return fallback !== undefined && isRecord(fallback.payload)
-    ? providerFailureEvidenceOf(fallback.payload)
-    : null;
+  const payload = resolveProviderFailurePayload(state);
+  return payload !== null ? providerFailureEvidenceOf(payload) : null;
 }
 
 function workerProviderKey(ctx: AppContext, row: typeof session.$inferSelect): string {
@@ -218,23 +183,14 @@ export function recordWorkerFailure(
   }
 }
 
-export function latestErrorPayloadOf(records: readonly StreamRecord[]): Record<string, unknown> {
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    const record = records[index];
-    if (record?.kind === 'error' && isRecord(record.payload)) {
-      return record.payload;
-    }
-  }
-  return {};
-}
-
 export function recordWorkerProviderFailure(
   ctx: AppContext,
   row: typeof session.$inferSelect,
 ): void {
   let evidence: ReturnType<typeof workerProviderFailureOf>;
   try {
-    evidence = workerProviderFailureOf(oarStreamStoreOf(ctx).readAll(row.id));
+    const payload = oarStreamStoreOf(ctx).readProviderFailurePayload(row.id);
+    evidence = payload !== null ? providerFailureEvidenceOf(payload) : null;
   } catch (error) {
     ctx.logger?.warn(
       {
