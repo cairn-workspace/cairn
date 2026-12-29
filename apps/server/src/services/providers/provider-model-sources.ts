@@ -65,7 +65,7 @@ export function getModelSources(
   return { sources: listVendorModelSources(deps, teamId, snapshot).map(({ source }) => source) };
 }
 
-export function listVendorModelSources(
+function listVendorModelSources(
   deps: CatalogDeps,
   teamId: string,
   snapshot?: ModelSourcesSnapshot,
@@ -345,7 +345,7 @@ export function listVendorModelSources(
   });
 }
 
-export function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
+function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
   const stored = db
     .select({ chosen: team.subscriptionModels })
     .from(team)

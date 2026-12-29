@@ -5,8 +5,6 @@ export {
 } from './provider-harness-sources.js';
 export {
   getModelSources,
-  listVendorModelSources,
-  readSubscriptionModels,
   taskRunnableSources,
 } from './provider-model-sources.js';
 export {
