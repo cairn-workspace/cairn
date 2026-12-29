@@ -126,7 +126,7 @@ export function brandFiles() {
   const files = [
     ['site/public/logo.svg', favicon],
     ['site/public/home-mark.svg', mark],
-    ['packages/shared/src/brand-mark.ts', brandMarkModule()],
+    ['packages/shared/src/ui-tokens/brand-mark.ts', brandMarkModule()],
   ];
   files.push([`${APP_ICON}/icon.json`, appIconJson()]);
   files.push([`${APP_ICON}/Assets/cairn.svg`, appIconLayer()]);
