@@ -60,8 +60,8 @@ function seedGithubProject(s: TestServer): {
       baseBranch: 'main',
     })
     .run();
-  const chiefRow = ensureChief({ db: s.db, user: s.user }, s.team.id);
-  const threadId = coordinatorThreadRow({ db: s.db, user: s.user }, chiefRow).id;
+  const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+  const threadId = coordinatorThreadRow({ db: s.db, hub: s.hub, user: s.user }, chiefRow).id;
   return { projectId, machineId, threadId };
 }
 

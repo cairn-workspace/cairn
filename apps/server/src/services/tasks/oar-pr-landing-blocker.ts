@@ -8,6 +8,7 @@ import { nowMs } from '../../lib/ids.js';
 import { closeMergeCardsForSession } from '../coordinator/coordinator-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { type CheckTally, latestCheckRunsByName, mergeStateOf } from './thread-pr.js';
+import { getTodo } from './todo-read.js';
 import { writeTodoPhase } from './todo-writers.js';
 
 const FAILING_CONCLUSIONS: readonly string[] = ['failure', 'timed_out'];
@@ -121,6 +122,9 @@ export function returnWaitingMergeTodoToNeedsInput(
     input.reason,
     'task_ended',
   );
-  deps.hub?.publishTodoDoc?.(freshTodo.id);
+  if (deps.hub !== undefined) {
+    const updated = getTodo({ db: deps.db }, freshTodo.id);
+    if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
+  }
   return true;
 }
