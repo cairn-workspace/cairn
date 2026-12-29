@@ -1,4 +1,5 @@
-import { computed, platform, signal } from "nsh";
+import { computed, signal } from "nsh";
+import { currentPlatformOs, isPlatformCapabilityNative } from "./platform/index";
 import { spawn, type ChildProcess } from "process";
 import type { LocalAwakeMode } from "../api/this-computer";
 
@@ -45,7 +46,7 @@ function setLocalChild(mode: LocalAwakeMode) {
   }
   stopChild();
   let active = true;
-  if (platform.os === "macos") {
+  if (isPlatformCapabilityNative("keep_awake", currentPlatformOs())) {
     try {
       const child = spawn("/usr/bin/caffeinate", ["-di"]);
       awakeChild = child;
