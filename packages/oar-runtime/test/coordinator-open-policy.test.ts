@@ -125,10 +125,15 @@ rl.on('line', async (line) => {
     return;
   }
   if (m.method === 'session/new') {
+    if (process.env.MOCK_MODELESS === '1') {
+      send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
+      return;
+    }
     send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', modes: { currentModeId: currentMode, availableModes: [{id:'default'},{id:'auto'},{id:'bypass_permissions'}] }, configOptions: [{ id: '_permissions', currentValue: permLevel, options: [{value:'ask_always'},{value:'ask_risky'},{value:'always_allow'}] }] } });
     return;
   }
   if (m.method === 'session/set_config_option') {
+    if (process.env.MOCK_MODELESS === '1') return;
     if (process.env.MOCK_STUBBORN !== '1') {
       permLevel = m.params.value;
       currentMode = permLevel === 'ask_always' ? 'default' : permLevel === 'ask_risky' ? 'auto' : 'bypass_permissions';
@@ -138,6 +143,7 @@ rl.on('line', async (line) => {
     return;
   }
   if (m.method === 'session/set_mode') {
+    if (process.env.MOCK_MODELESS === '1') return;
     if (process.env.MOCK_STUBBORN !== '1') {
       currentMode = m.params.modeId;
       permLevel = currentMode === 'default' ? 'ask_always' : 'ask_risky';
@@ -191,6 +197,23 @@ async function runMockOpen(env: Record<string, string>, policy?: AcpToolPermissi
 }
 
 describe('AcpSessionRuntime strict Coordinator policy over real stdio JSON-RPC', () => {
+  it('does not send set_mode or set_config_option to modeless agents and still gates Write vs MCP', async () => {
+    const { session, records } = await runMockOpen({ MOCK_MODELESS: '1' }, POLICY);
+    try {
+      const res = await session.prompt('run');
+      expect((res as { stopReason?: string }).stopReason).toBe('end_turn');
+      const approvals = records
+        .filter((r) => r.kind === 'approval')
+        .map((r) => r.payload as { title?: string; outcome?: { optionId?: string } });
+      expect(
+        approvals.find((a) => a.title === 'cairn-coordinator / list_tasks')?.outcome?.optionId,
+      ).toBe('allow_once');
+      expect(approvals.find((a) => a.title === 'Write')?.outcome?.optionId).toBe('reject_once');
+    } finally {
+      await session.dispose();
+    }
+  }, 10000);
+
   it('forces default mode from bypass_permissions and gates Write vs mounted MCP permissions on prompt', async () => {
     const { session, records } = await runMockOpen({ MOCK_MODE: 'bypass_permissions' }, POLICY);
     try {

@@ -417,6 +417,28 @@ async function applyAcpEffortChange(args: {
   return next.length > 0 ? next : [...args.configOptions];
 }
 
+const ACP_POLICY_MODE_RPC_TIMEOUT_MS = 5_000;
+
+async function sendPolicyModeRequest(
+  proc: AcpProcess,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      proc.sendRequest(method, params),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`timed out after ${ACP_POLICY_MODE_RPC_TIMEOUT_MS}ms`));
+        }, ACP_POLICY_MODE_RPC_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function ensureAcpDefaultPermissionMode(args: {
   readonly proc: AcpProcess;
   readonly sessionId: string;
@@ -428,31 +450,41 @@ async function ensureAcpDefaultPermissionMode(args: {
   let configOptions = args.configOptions;
   const permissionOpt = args.configOptions.find((option) => option.id === '_permissions');
   if (permissionOpt !== undefined && permissionOpt.currentValue !== 'ask_always') {
-    const res = await args.proc.sendRequest(ACP_METHOD.sessionSetConfigOption, {
-      sessionId: args.sessionId,
-      configId: '_permissions',
-      value: 'ask_always',
-    });
-    const rec = isLooseRecord(res) ? res : {};
-    const next = normalizeConfigOptions(rec.configOptions);
-    if (next.length > 0) configOptions = next;
+    try {
+      const res = await sendPolicyModeRequest(args.proc, ACP_METHOD.sessionSetConfigOption, {
+        sessionId: args.sessionId,
+        configId: '_permissions',
+        value: 'ask_always',
+      });
+      const rec = isLooseRecord(res) ? res : {};
+      const next = normalizeConfigOptions(rec.configOptions);
+      if (next.length > 0) configOptions = next;
+    } catch {
+      // Handled by the fail-closed mode check below.
+    }
     const updatedPerm = configOptions.find((option) => option.id === '_permissions');
     if (updatedPerm?.currentValue === 'ask_always') {
       args.shared.currentModeId = 'default';
     }
   }
 
-  if (args.shared.currentModeId !== 'default') {
-    await args.proc.sendRequest(ACP_METHOD.sessionSetMode, {
-      sessionId: args.sessionId,
-      modeId: 'default',
-    });
+  // ACP `modes` is optional: agents that never report a currentModeId do not implement
+  // session/set_mode, so never send it to them (permission safety comes from request_permission).
+  if (args.shared.currentModeId !== undefined && args.shared.currentModeId !== 'default') {
+    try {
+      await sendPolicyModeRequest(args.proc, ACP_METHOD.sessionSetMode, {
+        sessionId: args.sessionId,
+        modeId: 'default',
+      });
+    } catch {
+      // Handled by the fail-closed mode check below.
+    }
     for (let attempt = 0; attempt < 20 && args.shared.currentModeId !== 'default'; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }
 
-  if (args.shared.currentModeId !== 'default') {
+  if (args.shared.currentModeId !== undefined && args.shared.currentModeId !== 'default') {
     throw new AcpOpenError(
       `Coordinator ACP policy requires permission mode "default" (never bypass_permissions or plan); agent mode is ${JSON.stringify(args.shared.currentModeId ?? null)}`,
       args.proc.stderrTailForDiagnostics(),

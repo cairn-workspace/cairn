@@ -3,7 +3,7 @@ import { TOOL_NAMES } from '@cairn/shared';
 export const NATIVE_TOOL_AUDIT_CALL_ID_PREFIX = 'native-acp-';
 export const NATIVE_TOOL_AUDIT_MESSAGE_ID_PREFIX = 'chief-native-tool-';
 
-const CAIRN_TOOL_NAME_SET = new Set<string>(Object.values(TOOL_NAMES));
+const CAIRN_TOOL_NAMES: readonly string[] = Object.values(TOOL_NAMES);
 
 export interface NativeToolAuditEntry {
   readonly id: string;
@@ -30,7 +30,7 @@ export function isNativeNonMcpToolCall(input: {
   if (callId === '' || callId.includes(':')) return false;
   if (toolName.trim() === '' || toolName.includes(' / ')) return false;
   if (toolName.startsWith('mcp__')) return false;
-  if (CAIRN_TOOL_NAME_SET.has(toolName)) return false;
+  if (CAIRN_TOOL_NAMES.includes(toolName)) return false;
   if (input.isInlineQuestionTool(toolName)) return false;
   return true;
 }

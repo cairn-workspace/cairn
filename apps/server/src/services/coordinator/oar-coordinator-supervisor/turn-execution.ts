@@ -164,6 +164,7 @@ export async function executeTurn(
     startAt: number;
     endAt: number;
   }): void => {
+    if (managed.runtime !== 'acp') return;
     if (
       !isNativeNonMcpToolCall({
         callId: entry.id,
