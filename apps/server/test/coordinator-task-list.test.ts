@@ -1,5 +1,5 @@
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { build, session, todo } from '../src/db/schema.js';
+import { build, project, session, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   linkedTaskRefForSession,
@@ -306,5 +306,31 @@ describe('listCoordinatorTasks and handleListTasks visibility scope', () => {
       { includeArchived: true },
     );
     expect(archViaHandler.tasks.map((t) => t.todoId)).toContain('vis-arch');
+  });
+
+  test('handleListTasks resolves projectId passed as project name', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const now = Date.now();
+    s.db.insert(project).values({ id: 'proj-web', teamId: s.team.id, name: 'web-app' }).run();
+    s.db
+      .insert(todo)
+      .values({
+        id: 'todo-web-1',
+        teamId: s.team.id,
+        projectId: 'proj-web',
+        title: 'Add dark mode toggle',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 99,
+        ownerId: s.user.id,
+      })
+      .run();
+
+    const res = await handleListTasks(
+      { db: s.db, store: oarStreamStoreOf(s.ctx), teamId: s.team.id } as never,
+      { projectId: 'web-app', limit: 15 },
+    );
+    expect(res.tasks.map((t) => t.todoId)).toContain('todo-web-1');
   });
 });
