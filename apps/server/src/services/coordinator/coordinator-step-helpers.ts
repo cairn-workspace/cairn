@@ -35,6 +35,7 @@ import { installMissingCoordinatorRuntime, runtimeBlockMessage } from './host-ru
 import { createCoordinatorLifecycleStore } from './oar-coordinator-runtime.js';
 import type { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { requeueParkedTurnsAhead } from './retry.js';
+import { pruneStaleChiefWatches } from './watch-store.js';
 
 export interface CoordinatorLoggerLike {
   info(obj: object, message: string): void;
@@ -290,6 +291,7 @@ export function createCoordinatorStepHelpers(h: CoordinatorStepHelpersDeps) {
   };
 
   const recoverOrphanedThreadsOnStartup = (): void => {
+    pruneStaleChiefWatches(db);
     const lifecycleStore = createCoordinatorLifecycleStore({ db, streamsDir: storageDir });
     const now = (h.now ?? nowMs)();
     const orphanedSessions = db

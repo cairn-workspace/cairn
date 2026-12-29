@@ -7,6 +7,7 @@ import {
   chiefThread,
   coordinatorInput,
   imTurnOrigin,
+  project,
   schedule,
   session,
   todo,
@@ -28,6 +29,7 @@ import {
   getThreadHoldingUpdates,
   registerHeldWorkerWake,
 } from '../coordinator/holding-updates.js';
+import { isTodoActiveForWatch } from '../coordinator/watch-store.js';
 import { type ChatOrigin, imChatOfTodo } from '../im/task-origin.js';
 import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 
@@ -208,11 +210,15 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
     .select({
       id: todo.id,
       phase: todo.phase,
+      archivedAt: todo.archivedAt,
       latestBuildId: todo.latestBuildId,
+      projectArchivedAt: project.archivedAt,
     })
     .from(todo)
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(inArray(todo.id, watchedTodoIds))
-    .all();
+    .all()
+    .filter((t) => isTodoActiveForWatch(t));
   const sessionIds = todos
     .map((t) => t.latestBuildId)
     .filter((id): id is string => id !== null && id !== '');

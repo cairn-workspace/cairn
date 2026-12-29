@@ -3,7 +3,10 @@ import { describe, expect, test } from 'vitest';
 import {
   actionJournal,
   actionProposal,
+  actionSubscriber,
+  actionWakeOutbox,
   chief,
+  chiefMessage,
   chiefThread,
   coordinatorInput,
 } from '../src/db/schema.js';
@@ -783,6 +786,92 @@ describe('executeConnectorToolCall dispatch', () => {
     });
     expect(stale.status).toBe(409);
 
+    s.dispose();
+  });
+
+  test('worker-polled non-readOnly connector call creates approval card without subscribing or waking coordinator', async () => {
+    const { s, mcp } = world();
+    insertConnector(s);
+    const machineId = insertMachine(s, { name: 'runner-poll' });
+    const token = 'machine-token-poll';
+    const { machine: machineTable, session: sessionTable } = await import('../src/db/schema.js');
+    const { sha256Hex } = await import('../src/lib/crypto.js');
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(token) })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const sessionId = 'worker-poll-1';
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        machineId,
+        parentChiefThreadId: 'thread-a',
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
+
+    const workerPromise = s.app.request('/api/machine/oar/connectors/call', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-del-1',
+        toolName: 'connector_gmail__GMAIL_DELETE',
+        arguments: { id: 'msg-1' },
+      }),
+    });
+
+    let proposalId: string | undefined;
+    for (let i = 0; i < 40; i += 1) {
+      const row = s.db.select().from(actionProposal).get();
+      if (row !== undefined) {
+        proposalId = row.id;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(proposalId).toBeDefined();
+    expect(s.db.select().from(actionSubscriber).all()).toEqual([]);
+
+    const card = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `approval-${proposalId}`))
+      .get();
+    expect(card).toBeDefined();
+
+    const declineRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/thread-a/questions/approval-${proposalId}/answer`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://localhost' },
+        body: JSON.stringify({ answers: [{ header: '审批', choices: ['不发'] }] }),
+      },
+    );
+    expect(declineRes.status).toBe(200);
+
+    const workerRes = await workerPromise;
+    expect(workerRes.status).toBe(200);
+    expect(JSON.parse(((await workerRes.json()) as { output: string }).output)).toEqual({
+      status: 'declined',
+      proposalId,
+    });
+    expect(mcp.calls).toHaveLength(0);
+    expect(s.db.select().from(actionWakeOutbox).all()).toEqual([]);
+    expect(s.db.select().from(coordinatorInput).all()).toEqual([]);
     s.dispose();
   });
 });

@@ -30,7 +30,6 @@ import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
 import {
   build,
-  chief,
   machine,
   memoryCorrection,
   message,
@@ -48,6 +47,7 @@ import {
   closeTaskCardsForSession,
 } from '../coordinator/coordinator-question-store.js';
 import { triggerChiefWakes } from '../coordinator/service.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { userTokenOrNull } from '../integrations/github-connection.js';
 import {
   assertGithubLabelsInProject,
@@ -140,6 +140,7 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
   if (archived) {
     pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
     cancelQuotaWaitControlsForTodo(deps.db, id, [row.latestBuildId]);
+    removeChiefWatchesForTodos(deps.db, row.teamId, [id]);
   }
   reconcileOwners(deps, [id]);
   const record = getTodo(deps, id);
@@ -629,7 +630,10 @@ export function setTodoPhase(
       .where(eq(todo.id, id))
       .run();
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
-    if (to === 'closed') pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+    if (to === 'closed') {
+      pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+      removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
+    }
     const record = getTodo(txDeps, id);
     if (!record) return null;
     txDeps.hub.publishTodoDoc(record.teamId, record);
@@ -694,12 +698,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
-    for (const chiefRow of db.select().from(chief).where(eq(chief.teamId, existing.teamId)).all()) {
-      const next = chiefRow.watches.filter((w) => w.todoId !== id);
-      if (next.length !== chiefRow.watches.length) {
-        db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
-      }
-    }
+    removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });
   deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;

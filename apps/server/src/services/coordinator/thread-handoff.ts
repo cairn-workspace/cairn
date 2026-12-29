@@ -33,6 +33,7 @@ import {
 } from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
+import { filterActiveChiefWatches } from './watch-store.js';
 
 export interface ChiefHandoffInput {
   readonly threadId: string;
@@ -351,8 +352,9 @@ export function handoffChiefThread(
       .where(eq(chief.id, sourceThread.chiefId))
       .get();
     if (currentChief !== undefined && currentChief.watches.length > 0) {
-      let changed = false;
-      const updatedWatches = currentChief.watches.map((watch) => {
+      const activeWatches = filterActiveChiefWatches(deps.db, currentChief.watches);
+      let changed = activeWatches.length !== currentChief.watches.length;
+      const updatedWatches = activeWatches.map((watch) => {
         if (watch.threadId !== sourceThread.id) return watch;
         changed = true;
         return { ...watch, threadId: newThreadId, threadTitle: sourceThread.title };

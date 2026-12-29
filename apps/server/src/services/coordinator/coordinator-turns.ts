@@ -334,7 +334,11 @@ export function steerChiefMessage(
   if (waiting === undefined) return { steered: false };
   // A newly queued owner turn has to become a steer of the running turn before the
   // runtime's steer drain can see it; `pullCoordinatorInput` only admits `steer` rows.
-  steerQueuedCoordinatorTurns(deps.db, threadId, running.id, { messageId, how });
+  const steeredCount = steerQueuedCoordinatorTurns(deps.db, threadId, running.id, {
+    messageId,
+    how,
+  });
+  if (steeredCount === 0) return { steered: false };
   signalCoordinator(threadId, 'steer');
   return { steered: true };
 }

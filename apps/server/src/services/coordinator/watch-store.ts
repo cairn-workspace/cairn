@@ -1,6 +1,6 @@
 import type { ChiefWatch, Phase } from '@cairn/shared';
 import { CHIEF_WATCH_REASON_DISPATCH } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefThread, project, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
@@ -12,6 +12,72 @@ export type ChiefWatchTodoSummary = {
   title: string;
   phase: Phase;
 };
+
+export function isTodoActiveForWatch(
+  row: { archivedAt: number | null; phase: string; projectArchivedAt?: number | null } | undefined,
+): boolean {
+  return (
+    row !== undefined &&
+    row.archivedAt === null &&
+    row.phase !== 'closed' &&
+    (row.projectArchivedAt ?? null) === null
+  );
+}
+
+export function filterActiveChiefWatches(
+  db: Pick<Db, 'select'>,
+  watches: readonly ChiefWatch[],
+): ChiefWatch[] {
+  if (watches.length === 0) return [];
+  const todoIds = [...new Set(watches.map((w) => w.todoId))];
+  const rows = db
+    .select({
+      id: todo.id,
+      phase: todo.phase,
+      archivedAt: todo.archivedAt,
+      projectArchivedAt: project.archivedAt,
+    })
+    .from(todo)
+    .leftJoin(project, eq(project.id, todo.projectId))
+    .where(inArray(todo.id, todoIds))
+    .all();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return watches.filter((w) => isTodoActiveForWatch(byId.get(w.todoId)));
+}
+
+export function removeChiefWatchesForTodos(
+  db: Pick<Db, 'select' | 'update'>,
+  teamId: string,
+  todoIds: readonly string[],
+): void {
+  if (todoIds.length === 0) return;
+  const drop = new Set(todoIds);
+  for (const chiefRow of db
+    .select({ id: chief.id, watches: chief.watches })
+    .from(chief)
+    .where(eq(chief.teamId, teamId))
+    .all()) {
+    const next = chiefRow.watches.filter((w) => !drop.has(w.todoId));
+    if (next.length !== chiefRow.watches.length) {
+      db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+    }
+  }
+}
+
+export function pruneStaleChiefWatches(db: Pick<Db, 'select' | 'update'>, teamId?: string): number {
+  const query = db.select({ id: chief.id, watches: chief.watches }).from(chief);
+  const rows = (teamId !== undefined ? query.where(eq(chief.teamId, teamId)) : query).all();
+  let pruned = 0;
+  for (const chiefRow of rows) {
+    if (chiefRow.watches.length === 0) continue;
+    const next = filterActiveChiefWatches(db, chiefRow.watches);
+    if (next.length !== chiefRow.watches.length) {
+      db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+      pruned += chiefRow.watches.length - next.length;
+    }
+  }
+  return pruned;
+}
 
 export function appendChiefWatch(
   deps: { db: Db },
@@ -54,6 +120,7 @@ export function restoreChiefWatchForWorkerSession(
       seqNum: todo.seqNum,
       title: todo.title,
       phase: todo.phase,
+      archivedAt: todo.archivedAt,
     })
     .from(todo)
     .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, input.teamId)))
@@ -84,14 +151,23 @@ export function restoreChiefWatchForWorkerSession(
   }
   const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
   if (chiefRow === undefined) return;
-  const projectName =
-    (linkedTodoRow.projectId !== null
+  const projectRow =
+    linkedTodoRow.projectId !== null
       ? deps.db
-          .select({ name: project.name })
+          .select({ name: project.name, archivedAt: project.archivedAt })
           .from(project)
           .where(eq(project.id, linkedTodoRow.projectId))
-          .get()?.name
-      : undefined) ?? '';
+          .get()
+      : undefined;
+  if (
+    !isTodoActiveForWatch({
+      archivedAt: linkedTodoRow.archivedAt,
+      phase: linkedTodoRow.phase,
+      projectArchivedAt: projectRow?.archivedAt ?? null,
+    })
+  ) {
+    return;
+  }
   appendChiefWatch(deps, chiefRow, {
     todo: {
       id: linkedTodoRow.id,
@@ -100,7 +176,7 @@ export function restoreChiefWatchForWorkerSession(
       title: linkedTodoRow.title,
       phase: linkedTodoRow.phase as Phase,
     },
-    projectName,
+    projectName: projectRow?.name ?? '',
     threadId: watchThreadId,
   });
 }

@@ -1,9 +1,26 @@
 import { join } from 'node:path';
+import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { actionProposal, chief, chiefThread } from '../src/db/schema.js';
+import {
+  actionProposal,
+  chief,
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+} from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
+import {
+  promoteUndeliveredSteers,
+  steerQueuedCoordinatorTurns,
+} from '../src/services/coordinator/coordinator-inputs.js';
+import { steerChiefMessage } from '../src/services/coordinator/coordinator-turns.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { deliverPendingSteers } from '../src/services/coordinator/oar-coordinator-supervisor/steer.js';
+import type {
+  ManagedThreadSession,
+  SupervisorState,
+} from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -118,6 +135,7 @@ async function setupHarness(
 
   return {
     s,
+    threadId,
     workerSessionId: workerSession.id,
     store,
     invoke,
@@ -324,5 +342,125 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
     await expect(invoke('automations', { action: 'list' })).resolves.toEqual({ ok: true });
     expect(spies.memoryWrite).toHaveBeenCalledTimes(1);
     expect(spies.automations).toHaveBeenCalledTimes(1);
+  });
+
+  test('never steers user messages into mail or untrusted action-proposal turns and promotes them cleanly', async () => {
+    const { s, threadId } = await setupHarness();
+    const proposalId = 'prop-untrusted-steer';
+    const now = nowMs();
+    s.db
+      .insert(actionProposal)
+      .values({
+        id: proposalId,
+        teamId: s.team.id,
+        actionId: 'connector.github.issue_write',
+        targetId: 'github#1',
+        inputJson: JSON.stringify({ untrustedTurn: true }),
+        inputHash: 'hash-untrusted-steer',
+        status: 'refused',
+        expiresAt: now + 60_000,
+        createdAt: now,
+      })
+      .run();
+
+    for (const [label, stepId, prompt] of [
+      ['mail', 'step-mail-1', '[wake:mail] provenance=mail:m-1\nInbound email body'],
+      [
+        'action-proposal',
+        'step-prop-1',
+        `[wake:wake] provenance=action-proposal:${proposalId}\nProposal rejected`,
+      ],
+    ] as const) {
+      s.db.delete(coordinatorInput).where(eq(coordinatorInput.threadId, threadId)).run();
+      s.db.delete(chiefMessage).where(eq(chiefMessage.threadId, threadId)).run();
+      s.db
+        .update(chiefThread)
+        .set({ activeRun: { phase: 'chief', stepId, claimedAt: now } })
+        .where(eq(chiefThread.id, threadId))
+        .run();
+      s.db
+        .insert(coordinatorInput)
+        .values({
+          id: stepId,
+          threadId,
+          stepId,
+          kind: 'initial',
+          ownerMessageIds: [],
+          content: prompt,
+          state: 'consumed',
+          entryId: stepId,
+          createdAt: now,
+        })
+        .run();
+      const userMsgId = `user-${label}`;
+      s.db
+        .insert(chiefMessage)
+        .values({
+          id: userMsgId,
+          threadId,
+          role: 'user',
+          content: 'Check my 3 screenshots',
+          origin: 'user',
+          createdAt: now + 10,
+        })
+        .run();
+      s.db
+        .insert(coordinatorInput)
+        .values({
+          id: userMsgId,
+          threadId,
+          stepId: userMsgId,
+          kind: 'initial',
+          ownerMessageIds: [userMsgId],
+          content: 'Check my 3 screenshots',
+          state: 'pending',
+          createdAt: now + 10,
+        })
+        .run();
+
+      expect(steerQueuedCoordinatorTurns(s.db, threadId, stepId)).toBe(0);
+      expect(steerChiefMessage(s.svc, s.team.id, threadId, userMsgId, 'interrupt')).toEqual({
+        steered: false,
+      });
+      const queued = s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.id, userMsgId))
+        .get();
+      expect(queued).toMatchObject({ kind: 'initial', stepId: userMsgId, state: 'pending' });
+
+      // Even if a steer row already targeted the restricted step, deliverPendingSteers refuses it.
+      s.db
+        .update(coordinatorInput)
+        .set({ kind: 'steer', stepId })
+        .where(eq(coordinatorInput.id, userMsgId))
+        .run();
+      const deliverSpy = vi.fn(async () => ({ landed: 'steered' as const }));
+      const cutInSpy = vi.fn(async () => ({ landed: 'prompted' as const }));
+      const fakeManaged = {
+        threadId,
+        teamId: s.team.id,
+        inFlight: { messageId: stepId },
+        steerDeliveries: Promise.resolve(),
+        turnPromptRef: { current: prompt },
+        turnOwnerMessageIdsRef: { current: [] },
+        live: { deliver: deliverSpy, cutIn: cutInSpy },
+      } as unknown as ManagedThreadSession;
+      const fakeState = {
+        deps: { db: s.db },
+        threads: new Map([[threadId, fakeManaged]]),
+      } as unknown as SupervisorState;
+      expect(await deliverPendingSteers(fakeState, threadId, stepId)).toEqual({ steered: false });
+      expect(deliverSpy).not.toHaveBeenCalled();
+      expect(cutInSpy).not.toHaveBeenCalled();
+
+      expect(promoteUndeliveredSteers(s.db, threadId, stepId)).toBe(1);
+      const promoted = s.db
+        .select()
+        .from(coordinatorInput)
+        .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.id, userMsgId)))
+        .get();
+      expect(promoted).toMatchObject({ kind: 'initial', stepId: userMsgId, state: 'pending' });
+    }
   });
 });

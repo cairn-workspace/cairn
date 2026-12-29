@@ -19,10 +19,8 @@ export function putTopModels(
   models: readonly TopModelEntry[],
   updatedAt: number | null,
 ): Promise<{ models: TopModelEntry[] | null; updatedAt: number | null }> {
-  const cleanOrigin = host.url.replace(/\/+$/, "");
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
     method: "PUT",
-    headers: { Origin: cleanOrigin },
     body: { models, updatedAt },
   });
 }

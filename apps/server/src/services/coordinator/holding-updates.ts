@@ -573,9 +573,12 @@ export function getThreadHoldingUpdates(
   }
   const entries = [...record.entries.values()];
   const items = classifyBatchItemsFromDb(db, threadId, entries);
+  const activeIds = new Set(items.map((item) => item.todoId));
+  const activeEntries = entries.filter((entry) => activeIds.has(entry.todoId));
+  if (activeEntries.length === 0 && items.length === 0) return null;
   const titleById = new Map(items.map((item) => [item.todoId, item.title]));
   const presence = evaluateSmartPresence(db, record.userId, record.teamId, now);
-  const events = entries.map((entry) => ({
+  const events = activeEntries.map((entry) => ({
     todoId: entry.todoId,
     title: titleById.get(entry.todoId) ?? entry.title ?? entry.todoId,
     status: entry.status,
@@ -583,8 +586,8 @@ export function getThreadHoldingUpdates(
     receivedAt: entry.receivedAt ?? record.heldSince,
   }));
   return {
-    heldCount: record.entries.size,
-    todoIds: [...record.entries.keys()],
+    heldCount: activeEntries.length,
+    todoIds: activeEntries.map((entry) => entry.todoId),
     doneCount: items.filter((i) => i.group === 'done').length,
     failedCount: items.filter((i) => i.group === 'failed').length,
     stillWorkingCount: items.filter((i) => i.group === 'still_working').length,

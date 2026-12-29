@@ -1,4 +1,9 @@
-import { type ActionEntry, LEGACY_APPROVAL_LABELS, uiText } from '@cairn/shared';
+import {
+  type ActionEntry,
+  connectorActionEntry,
+  LEGACY_APPROVAL_LABELS,
+  uiText,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
@@ -921,6 +926,87 @@ describe('outbound mail approval', () => {
       decision: 'allow-once',
       decidedBy: s.user.id,
     });
+    s.dispose();
+  });
+
+  test('the send button from desktop apps/nsh carrying Origin without Sec-Fetch-Site approves the send', async () => {
+    const s = world();
+    const proposalId = parkMailSend(s);
+    const res = await answerMail(s, proposalId, SEND_CHOICE, { origin: 'http://localhost' });
+    expect(res.status).toBe(200);
+    expect(proposalById(s.db, proposalId)).toMatchObject({
+      status: 'executed',
+      decision: 'allow-once',
+      decidedBy: s.user.id,
+    });
+    s.dispose();
+  });
+
+  test('multi-param connector approval cards print Parameters heading once with no markdown > prefixes', () => {
+    const s = world();
+    const forkEntry = connectorActionEntry('github', 'fork_repository', undefined);
+    const issueEntry = connectorActionEntry('github', 'issue_write', undefined);
+
+    const forkZh = executeAction(
+      { db: s.db, reposDir: s.reposDir, locale: 'zh' },
+      {
+        id: forkEntry.id,
+        input: { owner: 'cairn-workspace', repo: 'cairn', organization: 'my-org' },
+        actor: 'coordinator',
+        surface: 'coordinator',
+        teamId: s.team.id,
+        threadId: 'thread-a',
+        untrustedTurn: true,
+        registry: [forkEntry],
+      },
+    );
+    expect(forkZh.status).toBe('pending');
+    const forkQuestionZh = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `approval-${(forkZh as { proposalId: string }).proposalId}`))
+        .get()?.content,
+    )?.questions[0]?.question;
+    expect(forkQuestionZh?.match(/参数：/g)).toHaveLength(1);
+    expect(forkQuestionZh).toContain('owner：cairn-workspace');
+    expect(forkQuestionZh).toContain('repo：cairn');
+    expect(forkQuestionZh).toContain('organization：my-org');
+    expect(forkQuestionZh).not.toMatch(/^> /m);
+
+    const issueEn = executeAction(
+      { db: s.db, reposDir: s.reposDir, locale: 'en' },
+      {
+        id: issueEntry.id,
+        input: {
+          method: 'create',
+          owner: 'cairn-workspace',
+          repo: 'cairn',
+          title: 'Bug',
+          body: 'Line 1\nLine 2',
+        },
+        actor: 'coordinator',
+        surface: 'coordinator',
+        teamId: s.team.id,
+        threadId: 'thread-a',
+        untrustedTurn: true,
+        registry: [issueEntry],
+      },
+    );
+    expect(issueEn.status).toBe('pending');
+    const issueQuestionEn = askQuestionContentOf(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `approval-${(issueEn as { proposalId: string }).proposalId}`))
+        .get()?.content,
+    )?.questions[0]?.question;
+    expect(issueQuestionEn?.match(/Parameters:/g)).toHaveLength(1);
+    expect(issueQuestionEn).toContain('method: create');
+    expect(issueQuestionEn).toContain('owner: cairn-workspace');
+    expect(issueQuestionEn).toContain('repo: cairn');
+    expect(issueQuestionEn).toContain('Line 1\n  Line 2');
+    expect(issueQuestionEn).not.toMatch(/^> /m);
     s.dispose();
   });
 

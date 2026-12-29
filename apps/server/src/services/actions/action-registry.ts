@@ -28,6 +28,7 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
 import { type MachineWakePort, stopProjectChiefTurns } from '../coordinator/coordinator-turns.js';
 import { isPersonDecider } from '../coordinator/person-decider.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import {
   type MeteredDispatchPlan,
   meteredDispatchPlanSchema,
@@ -60,6 +61,7 @@ export interface ExecuteActionRequest {
   threadId?: string;
   scopeProjectId?: string | null;
   untrustedTurn?: boolean;
+  subscribe?: boolean;
   registry?: readonly ActionEntry[];
 }
 
@@ -241,42 +243,65 @@ function callKeyText(key: string): string {
   return text;
 }
 
-function quoted(text: string): string {
+function indented(text: string): string {
   return text
     .split('\n')
-    .map((line) => `> ${line}`)
+    .map((line) => `  ${line}`)
     .join('\n');
 }
 
-function callFieldLines(key: string, value: unknown, locale: Locale): string {
+function callFieldText(key: string, value: unknown): { labelKey: UiKey | undefined; text: string } {
   const text = callValueText(value);
   if (text.length > CALL_VALUE_MAX_CHARS) throw tooLongToReview(`argument "${callKeyText(key)}"`);
-  const fieldKey = CALL_FIELD_KEYS[key];
-  if (fieldKey === undefined) {
-    return `${uiText(locale, 'card.call.parameters')}\n${quoted(
-      uiText(locale, 'card.call.parameterEntry', { key: callKeyText(key), value: text }),
-    )}`;
-  }
-  const label = uiText(locale, fieldKey);
+  return { labelKey: CALL_FIELD_KEYS[key], text };
+}
+
+function formatLabeledField(label: string, text: string, locale: Locale): string {
   return text.includes('\n') || text.length > 80
-    ? `${uiText(locale, 'card.call.fieldBlock', { label })}\n${quoted(text)}`
+    ? `${uiText(locale, 'card.call.fieldBlock', { label })}\n${indented(text)}`
     : uiText(locale, 'card.call.fieldInline', { label, value: text });
 }
 
 function describeCall(input: unknown, locale: Locale): string {
-  if (typeof input !== 'object' || input === null) return callFieldLines('content', input, locale);
+  if (typeof input !== 'object' || input === null) {
+    const { text } = callFieldText('content', input);
+    return formatLabeledField(uiText(locale, 'card.field.text'), text, locale);
+  }
   const rank = (key: string) => {
     const field = CALL_FIELD_KEYS[key];
     const at = field === undefined ? -1 : CALL_FIELD_ORDER.indexOf(field);
-    if (CALL_RECIPIENT_KEY.test(key)) return at < 0 ? 0 : at;
+    if (CALL_RECIPIENT_KEY.test(key)) return Math.max(at, 0);
     return at < 0 ? 100 : at + 10;
   };
-  const text = Object.entries(input as Record<string, unknown>)
+  const sorted = Object.entries(input as Record<string, unknown>)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([key, value], index) => ({ key, value, index }))
-    .sort((a, b) => rank(a.key) - rank(b.key) || a.index - b.index)
-    .map((field) => callFieldLines(field.key, field.value, locale))
-    .join('\n');
+    .sort((a, b) => rank(a.key) - rank(b.key) || a.index - b.index);
+  const lines: string[] = [];
+  const extraEntries: string[] = [];
+  for (const field of sorted) {
+    const { labelKey, text } = callFieldText(field.key, field.value);
+    if (labelKey !== undefined) {
+      lines.push(formatLabeledField(uiText(locale, labelKey), text, locale));
+    } else if (CALL_RECIPIENT_KEY.test(field.key)) {
+      const keyLabel = callKeyText(field.key);
+      lines.push(
+        text.includes('\n') || text.length > 80
+          ? `${uiText(locale, 'card.call.fieldBlock', { label: keyLabel })}\n${indented(text)}`
+          : uiText(locale, 'card.call.parameterEntry', { key: keyLabel, value: text }),
+      );
+    } else {
+      extraEntries.push(
+        indented(
+          uiText(locale, 'card.call.parameterEntry', { key: callKeyText(field.key), value: text }),
+        ),
+      );
+    }
+  }
+  if (extraEntries.length > 0) {
+    lines.push(`${uiText(locale, 'card.call.parameters')}\n${extraEntries.join('\n')}`);
+  }
+  const text = lines.join('\n');
   if (text.length > CALL_TOTAL_MAX_CHARS) throw tooLongToReview('the call');
   return text;
 }
@@ -477,14 +502,20 @@ function archiveOn(
       .where(eq(session.projectId, row.id))
       .all())
       sids.add(s.id);
-    for (const t of tx
-      .select({ latestBuildId: todo.latestBuildId })
+    const projectTodos = tx
+      .select({ id: todo.id, latestBuildId: todo.latestBuildId })
       .from(todo)
       .where(eq(todo.projectId, row.id))
-      .all()) {
+      .all();
+    for (const t of projectTodos) {
       if (t.latestBuildId !== null) sids.add(t.latestBuildId);
     }
     for (const sid of sids) cancelQuotaWaitControl(tx, sid, archivedAt);
+    removeChiefWatchesForTodos(
+      tx,
+      teamId,
+      projectTodos.map((t) => t.id),
+    );
   }
   return { projectId: row.id, archivedAt };
 }
@@ -522,6 +553,7 @@ export function executeAction(
         scopeProjectId: request.scopeProjectId ?? null,
         locale,
         ...(request.untrustedTurn === true ? { untrusted: true } : {}),
+        ...(request.subscribe === false ? { subscribe: false } : {}),
         ...(bound.card === undefined ? {} : { card: bound.card }),
       });
       return { status: 'pending', ...proposed };
