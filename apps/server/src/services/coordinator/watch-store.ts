@@ -24,6 +24,7 @@ export function activeWatchTodoIds(db: SelectDb, todoIds: readonly string[]): Se
       id: todo.id,
       phase: todo.phase,
       archivedAt: todo.archivedAt,
+      supersededBy: todo.supersededBy,
       projectId: todo.projectId,
       projectRowId: project.id,
       projectArchivedAt: project.archivedAt,
@@ -34,7 +35,7 @@ export function activeWatchTodoIds(db: SelectDb, todoIds: readonly string[]): Se
     .all();
   const active = new Set<string>();
   for (const row of rows) {
-    if (row.archivedAt !== null || row.phase === 'closed') continue;
+    if (row.archivedAt !== null || row.phase === 'closed' || row.supersededBy !== null) continue;
     if (row.projectId !== null && (row.projectRowId === null || row.projectArchivedAt !== null)) {
       continue;
     }
@@ -43,13 +44,88 @@ export function activeWatchTodoIds(db: SelectDb, todoIds: readonly string[]): Se
   return active;
 }
 
+function persistentWatchTodoPhases(db: SelectDb, todoIds: readonly string[]): Map<string, Phase> {
+  const uniqueIds = [...new Set(todoIds.filter((id) => id !== ''))];
+  if (uniqueIds.length === 0) return new Map();
+  const rows = db
+    .select({
+      id: todo.id,
+      phase: todo.phase,
+      archivedAt: todo.archivedAt,
+      supersededBy: todo.supersededBy,
+      projectId: todo.projectId,
+      projectRowId: project.id,
+      projectArchivedAt: project.archivedAt,
+    })
+    .from(todo)
+    .leftJoin(project, eq(project.id, todo.projectId))
+    .where(inArray(todo.id, uniqueIds))
+    .all();
+  const phases = new Map<string, Phase>();
+  for (const row of rows) {
+    if (
+      row.archivedAt !== null ||
+      row.phase === 'closed' ||
+      row.phase === 'stopped' ||
+      row.supersededBy !== null
+    ) {
+      continue;
+    }
+    if (row.projectId !== null && (row.projectRowId === null || row.projectArchivedAt !== null)) {
+      continue;
+    }
+    phases.set(row.id, row.phase);
+  }
+  return phases;
+}
+
 export function filterActiveWatches(db: SelectDb, watches: readonly ChiefWatch[]): ChiefWatch[] {
   if (watches.length === 0) return [];
-  const active = activeWatchTodoIds(
+  const active = persistentWatchTodoPhases(
     db,
     watches.map((w) => w.todoId),
   );
   return watches.filter((w) => active.has(w.todoId));
+}
+
+export function refreshActiveWatches(db: SelectDb, watches: readonly ChiefWatch[]): ChiefWatch[] {
+  if (watches.length === 0) return [];
+  const phases = persistentWatchTodoPhases(
+    db,
+    watches.map((w) => w.todoId),
+  );
+  const refreshed: ChiefWatch[] = [];
+  for (const watch of watches) {
+    const phase = phases.get(watch.todoId);
+    if (phase === undefined) continue;
+    refreshed.push(phase === watch.phase ? watch : { ...watch, phase });
+  }
+  return refreshed;
+}
+
+export function firstActiveWatchThreadIdForTodo(
+  db: SelectDb,
+  teamId: string,
+  todoId: string,
+): string | null {
+  for (const chiefRow of db
+    .select({ watches: chief.watches })
+    .from(chief)
+    .where(eq(chief.teamId, teamId))
+    .all()) {
+    for (const watch of chiefRow.watches) {
+      if (watch.todoId !== todoId) continue;
+      const threadRow = db
+        .select({ id: chiefThread.id, archivedAt: chiefThread.archivedAt })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, watch.threadId))
+        .get();
+      if (threadRow !== undefined && threadRow.archivedAt === null) {
+        return threadRow.id;
+      }
+    }
+  }
+  return null;
 }
 
 export function removeChiefWatchesForTodos(
@@ -155,6 +231,7 @@ export function restoreChiefWatchForWorkerSession(
       title: todo.title,
       phase: todo.phase,
       archivedAt: todo.archivedAt,
+      supersededBy: todo.supersededBy,
     })
     .from(todo)
     .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, input.teamId)))
@@ -162,7 +239,9 @@ export function restoreChiefWatchForWorkerSession(
   if (
     linkedTodoRow === undefined ||
     linkedTodoRow.archivedAt !== null ||
-    linkedTodoRow.phase === 'closed'
+    linkedTodoRow.phase === 'closed' ||
+    linkedTodoRow.phase === 'stopped' ||
+    linkedTodoRow.supersededBy !== null
   ) {
     return;
   }
