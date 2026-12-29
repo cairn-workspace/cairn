@@ -26,7 +26,7 @@ describe('dune harness slot (#8181)', () => {
   test('defineHarness rejects unknown harness ids and missing required hook functions', () => {
     expect(() =>
       defineHarness({
-        id: 'not-a-real-harness' as unknown as 'claude',
+        id: JSON.parse('"not-a-real-harness"'),
         capabilities: {
           nativeSideQuestion: false,
           supportsModelSelection: false,
@@ -48,7 +48,7 @@ describe('dune harness slot (#8181)', () => {
           supportsAccountIsolation: true,
           mcpLoadingTier: 'native_always_load',
         },
-        quotaNormalizer: null as unknown as () => [],
+        quotaNormalizer: JSON.parse('null'),
         preambleFallback: (p) => p,
         translator: (raw) => raw,
       }),

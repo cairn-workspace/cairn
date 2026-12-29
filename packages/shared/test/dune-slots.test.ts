@@ -59,7 +59,7 @@ describe('dune slot schemas (#8181)', () => {
         trustTier: 'read_only',
         inputSchema: schema,
         handler: async () => ({}),
-        evalCaseIds: [] as unknown as readonly [string, ...string[]],
+        evalCaseIds: JSON.parse('[]'),
       }),
     ).toThrow(/evalCaseIds/);
 
@@ -78,7 +78,7 @@ describe('dune slot schemas (#8181)', () => {
       defineTool({
         name: 'bad_tier',
         roles: ['coordinator'],
-        trustTier: 'god_mode' as unknown as 'read_only',
+        trustTier: JSON.parse('"god_mode"'),
         inputSchema: schema,
         handler: async () => ({}),
         evalCaseIds: ['eval-1'],
