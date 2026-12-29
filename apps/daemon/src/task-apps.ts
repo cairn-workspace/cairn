@@ -77,6 +77,7 @@ export interface TaskAppsOptions {
   readonly log: (line: string) => void;
   readonly idleMs?: number;
   readonly readyTimeoutMs?: number;
+  readonly signal?: AbortSignal;
 }
 
 const portKey = (todoId: string): string => `app:${todoId}`;
@@ -328,7 +329,13 @@ export class TaskApps {
 
   private send(body: TaskAppsReportBody): void {
     this.sending = this.sending
-      .then(() => this.options.report(body))
-      .catch((error: unknown) => this.options.log(`web app report failed: ${String(error)}`));
+      .then(() => {
+        if (this.disposed || this.options.signal?.aborted) return;
+        return this.options.report(body);
+      })
+      .catch((error: unknown) => {
+        if (this.disposed || this.options.signal?.aborted) return;
+        this.options.log(`web app report failed: ${String(error)}`);
+      });
   }
 }

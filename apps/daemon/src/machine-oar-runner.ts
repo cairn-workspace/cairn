@@ -115,6 +115,7 @@ export async function connectOarMachineRunner(
     ports: portAllocator,
     report: (body) => authenticated.client.reportTaskApps(body, options.signal),
     log: (line) => options.logger.machine(line),
+    signal: options.signal,
   });
   let isServerShutdown = () => false;
   const { reclaimFinishedWorkspaces, diskGuard } = createWorkspaceReclaimer({
