@@ -154,7 +154,7 @@ test("a task being merged no longer asks for the owner", () => {
   const merge = (state?: string) => taskTone({ id: "t", title: "t", phase: "waiting_merge", ...(state ? { ship: { state, target: "main" } } : {}) } as never);
   expect(merge()).toBe("waiting");
   expect(merge("shipping")).toBe("running");
-  expect(merge("queued")).toBe("done");
+  expect(merge("queued")).toBe("waiting");
   expect(merge("failed")).toBe("waiting");
   expect(taskTone(todo("t", "任务", { waitingOn: { on: "machine" } }) as CairnTodo)).toBe("done");
   expect(taskTone(todo("t", "任务", { quotaWait: { kind: "quota" } }) as CairnTodo)).toBe("done");
@@ -167,8 +167,8 @@ test("a task that is held up says by what, and never shows a bare queue or numbe
   expect(says({ phase: "queued", section: "up_next" })).toBe("等前置任务完成");
   expect(says({ waitingOn: { on: "machine" } })).toBe("等待执行机上线");
   expect(says({ quotaWait: { kind: "quota" } })).toBe("额度用完，等待恢复");
-  expect(merging({ state: "queued", ahead: 2 })).toBe("排队合并，前面还有 2 个");
-  expect(merging({ state: "queued", ahead: 0 })).toBe("排队合并");
+  expect(merging({ state: "queued", ahead: 2 })).toBe("待合并");
+  expect(merging({ state: "queued", ahead: 0 })).toBe("待合并");
   expect(merging({ state: "shipping" })).toBe("正在合并");
   expect(merging({ state: "failed" })).toBe("合并没成功");
   for (const phase of PHASE_VALUES) expect([phase, /#|排队中/.test(says({ phase, seqNum: 14 }))]).toEqual([phase, false]);
@@ -177,20 +177,20 @@ test("a task that is held up says by what, and never shows a bare queue or numbe
 test("the task panel and the open task say the same as the row in the conversation", async () => {
   const app = await start(TWO, [
     todo("t1", "修复登录", { phase: "queued", section: "up_next", seqNum: 14 }),
-    todo("t2", "写更新日志", { phase: "waiting_merge", hasChanges: true, ship: { state: "queued", ahead: 2, at: 1 } }),
+    todo("t2", "写更新日志", { phase: "waiting_merge", hasChanges: true, ship: { state: "failed", at: 1 } }),
   ]);
   await app.waitFor("started-task-t2");
   await app.press("right-toggle-btn");
   await app.waitFor("task-row-t2");
   const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "").split(" · ").at(-1) === text).length;
   expect(times("等前置任务完成")).toBe(2);
-  expect(times("排队合并，前面还有 2 个")).toBe(2);
+  expect(times("合并没成功")).toBe(2);
   expect(app.texts().some((shown) => shown.includes("#14"))).toBe(false);
   await app.press("task-row-t2");
   await app.waitFor("task-thread-tab-t2");
   expect(app.shows("started-task-t2")).toBe(true);
-  expect(times("排队合并，前面还有 2 个")).toBe(1);
-  expect(app.shows("排队合并，前面还有 2 个")).toBe(false);
+  expect(times("合并没成功")).toBe(1);
+  expect(app.shows("合并没成功")).toBe(true);
   expect(app.shows("task-state")).toBe(false);
 });
 

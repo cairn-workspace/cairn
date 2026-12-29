@@ -9,7 +9,7 @@ export const DEFAULT_MAX_BYTES = 500 * 1024;
 
 export const ALLOWLIST = new Set([
   'apps/nsh/assets/macos/Assets.car',
-  'apps/nsh/src/data/composio-toolkits.json',
+  'apps/nsh/src/lib/composio-toolkits.json',
   'eval/orchestration-bench/uv.lock',
   'packages/shared/test/__snapshots__/snapshot.test.ts.snap',
 ]);

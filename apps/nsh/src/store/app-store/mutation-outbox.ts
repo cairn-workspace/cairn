@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { answerApproval, archiveTodo, newClientMessageId, patchProject, renameTodo, saveProviderOrder, unarchiveTodo } from "../../api/cairn-client";
+import { answerApproval, archiveTodo, deleteArtifactNote, newClientMessageId, patchProject, renameTodo, saveProviderOrder, unarchiveTodo, updateArtifactNote } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
 import { hostCacheKey } from "../../lib/offline-cache";
 import {
@@ -44,7 +44,7 @@ export async function hydrateMutationOutbox(): Promise<void> {
 }
 
 export function applyOptimisticTodoPatch(op: MutationOp): void {
-  if (op.kind === "answer-approval") return;
+  if (op.kind === "answer-approval" || op.kind === "update-artifact-note" || op.kind === "delete-artifact-note") return;
   if (op.kind === "reorder-providers") {
     providerOrderOverride.set([...op.order]);
     bootstrapData.update((boot) =>
@@ -118,8 +118,12 @@ async function deliverMutationItem(host: HostConfig, item: MutationOutboxItem): 
     await saveProviderOrder(host, item.op.teamId, item.op.order);
   } else if (item.op.kind === "rename-project") {
     await patchProject(host, item.op.projectId, { name: item.op.name });
-  } else {
+  } else if (item.op.kind === "move-project-group") {
     await patchProject(host, item.op.projectId, { group: item.op.group });
+  } else if (item.op.kind === "update-artifact-note") {
+    await updateArtifactNote(host, item.op.teamId, item.op.noteId, item.op.body);
+  } else {
+    await deleteArtifactNote(host, item.op.teamId, item.op.noteId);
   }
   onMutationFlushed?.(item);
 }

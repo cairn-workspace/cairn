@@ -402,7 +402,7 @@ export const FEATURES: readonly Feature[] = [
     id: "speaker-service", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-gemini" }], shows: "speaker-sheet",
     use: "API key, voice picker, key refusal check, and removal.", code: ["src/components/SpeakerSettings.tsx", "src/lib/reply-speaker.ts"],
   },
-  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/data/automation-templates.ts"]),
+  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/lib/automation-templates.ts"]),
   {
     id: "automations-ledger", title: "自动化运行台账", after: "settings-automations", window: "settings", enter: [{ press: "automations-tab-ledger" }], shows: "automations-ledger-panel",
     use: "Inspect recent automation runs and webhook deliveries, expand failure reasons and payload summaries, and retry.", code: ["src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts"],

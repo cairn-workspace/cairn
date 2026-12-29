@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { CairnTodo } from "../src/api/types";
-import { rowDetail, taskStanding, taskTone } from "../src/lib/task-standing";
+import { mergeState, rowDetail, taskStanding, taskTone } from "../src/lib/task-standing";
+import { signOf } from "../src/ui/state-sign";
 import { bootstrapData } from "../src/store/app-store/state";
 import { tasksBySection } from "../src/store/app-store/projects";
 
@@ -90,4 +91,34 @@ test("tasksBySection sorts archived tasks by archivedAt descending before lastRu
   } finally {
     bootstrapData.set(prev);
   }
+});
+
+test("retired queued ship state is ignored while shipping and failed remain active", () => {
+  const legacyQueued = todo({
+    phase: "waiting_merge",
+    section: "needs_input",
+    ship: { state: "queued", ahead: 2 } as CairnTodo["ship"],
+  });
+  expect(mergeState(legacyQueued)).toBe(null);
+  expect(taskTone(legacyQueued)).toBe("waiting");
+  expect(taskStanding(legacyQueued)).toBe("待合并");
+  expect(signOf(legacyQueued)).toEqual({ state: "help", tone: "waiting" });
+
+  const shipping = todo({
+    phase: "waiting_merge",
+    section: "needs_input",
+    ship: { state: "shipping" } as CairnTodo["ship"],
+  });
+  expect(mergeState(shipping)).toBe("shipping");
+  expect(taskTone(shipping)).toBe("running");
+  expect(taskStanding(shipping)).toBe("正在合并");
+  expect(signOf(shipping)).toEqual({ state: "turning", tone: "muted" });
+
+  const failed = todo({
+    phase: "waiting_merge",
+    section: "needs_input",
+    ship: { state: "failed" } as CairnTodo["ship"],
+  });
+  expect(mergeState(failed)).toBe("failed");
+  expect(taskStanding(failed)).toBe("合并没成功");
 });

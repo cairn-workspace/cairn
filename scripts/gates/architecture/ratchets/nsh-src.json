@@ -4,5 +4,5 @@
   "root": "apps/nsh/src",
   "locked": false,
   "unplacedRootFiles": [],
-  "legacyDirs": ["components", "data", "mobile"]
+  "legacyDirs": ["components", "mobile"]
 }

@@ -46,9 +46,9 @@ export function joinWords(...parts: readonly string[]): string {
   }, "");
 }
 
-export function mergeState(todo: CairnTodo): "queued" | "shipping" | "failed" | null {
+export function mergeState(todo: CairnTodo): "shipping" | "failed" | null {
   const state = todo.phase === "waiting_merge" ? todo.ship?.state : undefined;
-  return state === "queued" || state === "shipping" || state === "failed" ? state : null;
+  return state === "shipping" || state === "failed" ? state : null;
 }
 
 function asksWhileRunning(todo: CairnTodo): boolean {
@@ -60,7 +60,6 @@ export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof 
   if (todo?.waitingOn?.on === "machine" || todo?.quotaWait) return "done";
   const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
   if (merging === "shipping") return "running";
-  if (merging === "queued") return "done";
   if (todo && asksWhileRunning(todo)) return "waiting";
   return phaseTone(todo?.phase);
 }
@@ -68,8 +67,6 @@ export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof 
 function mergeStanding(todo: CairnTodo): string {
   if (todo.mergeConflict?.state === "stuck") return t("standing.mergeConflict");
   switch (mergeState(todo)) {
-    case "queued":
-      return todo.ship?.ahead ? t("standing.mergeQueuedAhead", { ahead: todo.ship.ahead }) : t("standing.mergeQueued");
     case "shipping":
       return t("standing.mergeShipping");
     case "failed":

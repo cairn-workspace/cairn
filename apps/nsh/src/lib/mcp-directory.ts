@@ -4,7 +4,7 @@ import {
   FLAGSHIP_APP_ORDER,
   INLINE_DIRECTORY_CATEGORIES,
 } from "../../../../packages/shared/src/tools/connector-directory";
-import composioToolkitsJson from "../data/composio-toolkits.json";
+import composioToolkitsJson from "./composio-toolkits.json";
 import { type AppLocale, getLocale, type I18nKey, t } from "../i18n";
 
 export type { DirectoryCategory };

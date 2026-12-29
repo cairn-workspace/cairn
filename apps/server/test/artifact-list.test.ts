@@ -3,10 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief as chiefTable, chiefThread, project, session, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import {
-  attachCoordinatorFile,
-  attachOarWorkerFile,
-} from '../src/services/conversations/agent-attachments.js';
+import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const REPORT_V1 = Buffer.from('<html><body><h1>Acceptance v1</h1></body></html>', 'utf8');
@@ -91,23 +88,23 @@ function seedThread(
       sessionOpenedAt: at,
     })
     .run();
+  s.db
+    .insert(session)
+    .values({
+      id,
+      teamId: s.team.id,
+      kind: 'coordinator',
+      runtime: 'antigravity',
+      status: 'active',
+      runEpoch: 1,
+      epochCursors: {},
+      createdAt: at,
+      updatedAt: at,
+    })
+    .run();
   const row = s.db.select().from(chiefThread).where(eq(chiefThread.id, id)).get();
   if (row === undefined) throw new Error('missing seeded thread');
   return row;
-}
-
-function coordinatorDeps(s: TestServer) {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    convHub: s.convHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-  };
 }
 
 function sendFromCoordinator(
@@ -116,14 +113,16 @@ function sendFromCoordinator(
   fileName: string,
   bytes: Buffer,
 ) {
-  const turn = {
-    id: newRecordId(),
-    buildId: thread.id,
-    status: 'claimed',
-    scopeProjectId: thread.projectId,
-    prompt: null,
-  };
-  return attachCoordinatorFile(coordinatorDeps(s), turn, thread, { fileName, bytes });
+  return attachOarWorkerFile(
+    { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+    {
+      sessionId: thread.id,
+      requestId: newRecordId(),
+      threadId: thread.id,
+      fileName,
+      contentBase64: bytes.toString('base64'),
+    },
+  );
 }
 
 function deliverFromTask(

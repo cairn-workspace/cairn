@@ -11,18 +11,10 @@ import {
   oarSessionCreator,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import {
-  attachment,
-  chiefMessage,
-  type chiefThread,
-  message,
-  session,
-  type todo,
-} from '../../db/schema.js';
+import { attachment, message, session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { type MachineDeps, upsertChiefRow, upsertMessage } from '../machines/machine-deps.js';
-import { stepScopeProjectId } from '../projects/picked-project.js';
+import { type MachineDeps, upsertMessage } from '../machines/machine-deps.js';
 import { recordDesignVersion } from '../tasks/artifact-versions.js';
 import { extOf, validateAttachmentUpload, writeAttachmentFile } from './attachments.js';
 
@@ -40,18 +32,6 @@ const BINARY_KIND_BY_EXT: Readonly<Record<string, string>> = {
   mp4: 'isobmff',
   mov: 'isobmff',
   webm: 'ebml',
-};
-
-/**
- * The turn fields attachment writes need. The dropped `step` table no longer backs this row; callers
- * pass the same-shaped row the coordinator runtime still exposes.
- */
-type TurnRow = {
-  id: string;
-  buildId: string;
-  status: string;
-  scopeProjectId: string | null;
-  prompt: string | null;
 };
 
 function binaryKindOfBytes(bytes: Buffer): string | null {
@@ -120,96 +100,6 @@ export function attachmentMime(fileName: string, bytes: Buffer): string {
     return 'application/json';
   }
   return ext === 'xml' ? 'application/xml' : 'text/plain';
-}
-
-export function attachWorkerFile(
-  deps: MachineDeps,
-  stepRow: TurnRow,
-  todoRow: typeof todo.$inferSelect,
-  params: Record<string, unknown>,
-): string {
-  if (stepRow.status !== 'claimed') throw new HttpError(409, 'attach_file requires a claimed step');
-  if (typeof params.fileName !== 'string' || typeof params.contentBase64 !== 'string') {
-    throw new HttpError(400, 'attach_file requires a file prepared inside the step worktree');
-  }
-  if (
-    params.caption !== undefined &&
-    (typeof params.caption !== 'string' || params.caption.length > 2000)
-  ) {
-    throw new HttpError(400, 'attach_file caption must be a string of at most 2000 characters');
-  }
-  const fileName = params.fileName;
-  const encoded = params.contentBase64;
-  if (encoded.length > 4 * Math.ceil(ATTACHMENT_MAX_BYTES / 3)) {
-    throw new HttpError(400, 'attach_file exceeds the 10 MiB attachment cap');
-  }
-  const bytes = Buffer.from(encoded, 'base64');
-  if (bytes.length <= 0 || bytes.length > ATTACHMENT_MAX_BYTES)
-    throw new HttpError(400, 'attach_file size must be 1 byte to the 10 MiB attachment cap');
-  if (bytes.toString('base64') !== encoded)
-    throw new HttpError(400, 'attach_file content must be valid base64');
-  const mimeType = attachmentMime(fileName, bytes);
-  validateAttachmentUpload(
-    { db: deps.db, teamId: todoRow.teamId },
-    {
-      fileName,
-      mimeType,
-      size: bytes.length,
-    },
-  );
-  const id = newRecordId();
-  const key = `${todoRow.teamId}/${id}.${extOf(fileName)}`;
-  const caption = (typeof params.caption === 'string' ? params.caption : fileName).replace(
-    /[[\]\r\n]/g,
-    ' ',
-  );
-  const token = formatAttachmentToken(caption, key);
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const outputId = `attachment-output-${stepRow.id}`;
-  const prior = deps.db.select().from(message).where(eq(message.id, outputId)).get();
-  writeAttachmentFile(deps.attachmentsDir, key, bytes);
-  try {
-    deps.db.transaction(() => {
-      deps.db
-        .insert(attachment)
-        .values({
-          id,
-          teamId: todoRow.teamId,
-          todoId: todoRow.id,
-          sha256,
-          createdBy: `step:${stepRow.id}`,
-          fileName,
-          mimeType,
-          sizeBytes: bytes.length,
-          storageKey: key,
-          grantId: newRecordId(),
-          scope: 'message',
-          status: 'ready',
-          createdAt: nowMs(),
-        })
-        .run();
-      recordDesignVersion(deps.db, {
-        teamId: todoRow.teamId,
-        todoId: todoRow.id,
-        fileName,
-        attachmentId: id,
-        sha256,
-        createdBy: `step:${stepRow.id}`,
-        createdAt: nowMs(),
-      });
-      upsertMessage(deps, {
-        id: outputId,
-        conversationId: stepRow.buildId,
-        role: 'assistant',
-        content: typeof prior?.content === 'string' ? `${prior.content}\n${token}` : token,
-        createdAt: prior?.createdAt ?? nowMs(),
-      });
-    });
-  } catch (error) {
-    rmSync(join(deps.attachmentsDir, key), { force: true });
-    throw error;
-  }
-  return JSON.stringify({ id, key, token, sha256 });
 }
 
 /**
@@ -355,90 +245,4 @@ function oarWorkerTeamId(deps: Pick<MachineDeps, 'db'>, sessionId: string): stri
     .get();
   if (row === undefined) throw new HttpError(404, `OAR session ${sessionId}`);
   return row.teamId;
-}
-
-export function attachCoordinatorFile(
-  deps: MachineDeps,
-  stepRow: TurnRow,
-  threadRow: typeof chiefThread.$inferSelect,
-  input: { fileName: string; caption?: string | undefined; bytes: Buffer },
-): { id: string; key: string; token: string; sha256: string } {
-  if (stepRow.status !== 'claimed') throw new HttpError(409, 'attach_file requires a claimed turn');
-  if (input.caption !== undefined && input.caption.length > 2000) {
-    throw new HttpError(400, 'attach_file caption must be a string of at most 2000 characters');
-  }
-  if (input.bytes.length <= 0) {
-    throw new HttpError(400, 'attach_file requires a non-empty file');
-  }
-  if (input.bytes.length > ATTACHMENT_MAX_BYTES) {
-    throw new HttpError(400, 'attach_file exceeds the 10 MiB attachment cap');
-  }
-  const mimeType = attachmentMime(input.fileName, input.bytes);
-  validateAttachmentUpload(
-    { db: deps.db, teamId: threadRow.teamId },
-    {
-      fileName: input.fileName,
-      mimeType,
-      size: input.bytes.length,
-    },
-  );
-  const id = newRecordId();
-  const key = `${threadRow.teamId}/${id}.${extOf(input.fileName)}`;
-  const caption = (
-    input.caption !== undefined && input.caption.trim() !== '' ? input.caption : input.fileName
-  ).replace(/[[\]\r\n]/g, ' ');
-  const token = formatAttachmentToken(caption, key);
-  const sha256 = createHash('sha256').update(input.bytes).digest('hex');
-  const outputId = `attachment-output-${stepRow.id}`;
-  const prior = deps.db.select().from(chiefMessage).where(eq(chiefMessage.id, outputId)).get();
-  const now = nowMs();
-  writeAttachmentFile(deps.attachmentsDir, key, input.bytes);
-  try {
-    deps.db.transaction(() => {
-      deps.db
-        .insert(attachment)
-        .values({
-          id,
-          teamId: threadRow.teamId,
-          todoId: null,
-          sha256,
-          createdBy: `step:${stepRow.id}`,
-          fileName: input.fileName,
-          mimeType,
-          sizeBytes: input.bytes.length,
-          storageKey: key,
-          grantId: newRecordId(),
-          scope: 'message',
-          status: 'ready',
-          createdAt: now,
-        })
-        .run();
-      // Coordinator-delivered docs/pages/images join the same Artifacts version stream as
-      // worker deliverables, scoped to the thread that produced them.
-      if (isArtifactName(input.fileName)) {
-        recordDesignVersion(deps.db, {
-          teamId: threadRow.teamId,
-          todoId: null,
-          threadId: threadRow.id,
-          fileName: input.fileName,
-          attachmentId: id,
-          sha256,
-          createdBy: `step:${stepRow.id}`,
-          createdAt: now,
-        });
-      }
-      upsertChiefRow(deps, {
-        id: outputId,
-        threadId: threadRow.id,
-        projectId: stepScopeProjectId(stepRow),
-        role: 'assistant',
-        content: typeof prior?.content === 'string' ? `${prior.content}\n${token}` : token,
-        createdAt: prior?.createdAt ?? now,
-      });
-    });
-  } catch (error) {
-    rmSync(join(deps.attachmentsDir, key), { force: true });
-    throw error;
-  }
-  return { id, key, token, sha256 };
 }
