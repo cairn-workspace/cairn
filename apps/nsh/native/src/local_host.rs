@@ -429,19 +429,42 @@ fn resolve_node_executable(dir: &Path) -> PathBuf {
     dir.join("node")
 }
 
+/// Picks the external local-host runtime directory on Windows. Never falls back
+/// to `bundled_dir` inside `<install>`: a missing app-data root, a failed runtime
+/// copy, or a prepared directory inside `<install>` all return `None` so the
+/// caller fails closed instead of holding working directories, executables, or
+/// DLLs inside the install directory during an update swap.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn pick_windows_runtime_dir(
+    bundled_dir: &Path,
+    install_root: &Path,
+    runtime_root: Option<&Path>,
+    version: &str,
+    prepare: &dyn Fn(&Path, &Path, &str) -> std::io::Result<PathBuf>,
+) -> Option<PathBuf> {
+    let root = runtime_root?;
+    let dir = prepare(bundled_dir, root, version).ok()?;
+    if dir.starts_with(install_root) { None } else { Some(dir) }
+}
+
 #[cfg(windows)]
 fn runtime_folder() -> Option<PathBuf> {
-    let bundled = folder()?;
+    let install_root = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf))?;
     if std::env::var_os(FOLDER_OVERRIDE).is_some() {
-        return Some(bundled);
+        let override_dir = std::env::var_os(FOLDER_OVERRIDE)
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_dir())?;
+        return if override_dir.starts_with(&install_root) { None } else { Some(override_dir) };
     }
+    let bundled = folder()?;
     let version = read_bundled_client_version(&bundled).unwrap_or_else(|| "bundled".to_string());
-    let Some(root) = resolve_app_data_dir().map(|dir| local_host_runtime::runtime_root_dir(&dir)) else {
-        return Some(bundled);
-    };
-    Some(
-        local_host_runtime::prepare_windows_runtime_dir(&bundled, &root, &version)
-            .unwrap_or(bundled),
+    let root = resolve_app_data_dir().map(|dir| local_host_runtime::runtime_root_dir(&dir));
+    pick_windows_runtime_dir(
+        &bundled,
+        &install_root,
+        root.as_deref(),
+        &version,
+        &local_host_runtime::prepare_windows_runtime_dir,
     )
 }
 
@@ -478,7 +501,7 @@ fn command_in(dir: &Path) -> Command {
 }
 
 fn launch() -> Result<Running, String> {
-    let dir = runtime_folder().ok_or("this build carries no local server")?;
+    let dir = runtime_folder().ok_or("local server runtime outside the install directory is unavailable")?;
     let mut command = command_in(&dir);
     let mut child = spawn_local_host(&mut command)?;
     let pid = child.id();
@@ -540,15 +563,14 @@ fn start() -> Result<LocalHostAddress, String> {
         *slot = None;
     }
 
-    if let Some(app_data_dir) = resolve_app_data_dir() {
-        let dir = runtime_folder();
-        let entry_path = dir.as_ref().map(|d| d.join("runner").join("dist").join("cli.mjs"));
-        let client_version = dir.as_ref().and_then(|d| read_bundled_client_version(d));
+    if let (Some(app_data_dir), Some(dir)) = (resolve_app_data_dir(), runtime_folder()) {
+        let entry_path = dir.join("runner").join("dist").join("cli.mjs");
+        let client_version = read_bundled_client_version(&dir);
         if let ReattachOutcome::Attached { pid, address, .. } = try_reattach_or_swap_in(
             &app_data_dir,
             std::process::id(),
             client_version.as_deref(),
-            entry_path.as_deref().and_then(Path::to_str),
+            entry_path.to_str(),
             is_pid_alive,
         ) {
             *slot = Some(Running { child: None, pid, address: address.clone() });
@@ -638,6 +660,95 @@ async fn on_worker<R: Send + 'static>(work: fn() -> R) -> Result<R, JsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ok_prepare(_bundled: &Path, root: &Path, version: &str) -> std::io::Result<PathBuf> {
+        Ok(root.join(format!("runtime-{version}")))
+    }
+
+    #[test]
+    fn windows_runtime_dir_uses_prepared_external_dir() {
+        let picked = pick_windows_runtime_dir(
+            Path::new("/tmp/install/local-host"),
+            Path::new("/tmp/install"),
+            Some(Path::new("/tmp/appdata/local-host-runtime")),
+            "1.2.3",
+            &ok_prepare,
+        );
+        assert_eq!(picked, Some(PathBuf::from("/tmp/appdata/local-host-runtime/runtime-1.2.3")));
+    }
+
+    #[test]
+    fn windows_runtime_dir_fails_closed_without_app_data_root() {
+        let called = std::cell::Cell::new(false);
+        let picked = pick_windows_runtime_dir(
+            Path::new("/tmp/install/local-host"),
+            Path::new("/tmp/install"),
+            None,
+            "1.2.3",
+            &|b, r, v| {
+                called.set(true);
+                ok_prepare(b, r, v)
+            },
+        );
+        assert_eq!(picked, None, "missing app-data root must not fall back to bundled");
+        assert!(!called.get(), "prepare must not run without a runtime root");
+    }
+
+    #[test]
+    fn windows_runtime_dir_fails_closed_when_materialize_fails() {
+        let picked = pick_windows_runtime_dir(
+            Path::new("/tmp/install/local-host"),
+            Path::new("/tmp/install"),
+            Some(Path::new("/tmp/appdata/local-host-runtime")),
+            "1.2.3",
+            &|_, _, _| Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "locked")),
+        );
+        assert_eq!(picked, None, "failed copy must not fall back to bundled");
+    }
+
+    #[test]
+    fn windows_runtime_dir_rejects_prepared_dir_inside_install() {
+        let picked = pick_windows_runtime_dir(
+            Path::new("/tmp/install/local-host"),
+            Path::new("/tmp/install"),
+            Some(Path::new("/tmp/install/local-host")),
+            "1.2.3",
+            &|b, _, _| Ok(b.to_path_buf()),
+        );
+        assert_eq!(picked, None, "runtime cwd inside <install> locks the directory on Windows");
+    }
+
+    #[test]
+    fn windows_runtime_dir_allows_sibling_dir_sharing_install_name_prefix() {
+        let picked = pick_windows_runtime_dir(
+            Path::new("/tmp/install/local-host"),
+            Path::new("/tmp/install"),
+            Some(Path::new("/tmp/install-runtime")),
+            "1.2.3",
+            &ok_prepare,
+        );
+        assert!(picked.is_some(), "Path::starts_with must compare path components, not string prefixes");
+    }
+
+    #[test]
+    fn command_in_uses_picked_external_runtime_dir() {
+        let picked = pick_windows_runtime_dir(
+            Path::new("/tmp/install/local-host"),
+            Path::new("/tmp/install"),
+            Some(Path::new("/tmp/appdata/local-host-runtime")),
+            "1.2.3",
+            &ok_prepare,
+        )
+        .expect("external runtime dir must resolve");
+        let cmd = command_in(&picked);
+        #[cfg(windows)]
+        assert_eq!(cmd.get_current_dir(), Some(picked.as_path()));
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args.first().copied(),
+            Some(picked.join("runner").join("dist").join("cli.mjs").as_os_str())
+        );
+    }
 
     #[test]
     fn running_a_task_writes_nothing_into_the_signed_app() {

@@ -193,6 +193,10 @@ jobs:
       - name: Native client surface gate
         if: needs.changes.outputs.has-code != 'false'
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
+      - name: Update install directory boundary gate
+        run: |
+          node scripts/gates/update-install-boundary-gate.mjs
+          node --test scripts/gates/update-install-boundary-gate.test.mjs
       - name: One pink for the app, the site and the README
         run: node --test scripts/gates/pink-gate.test.mjs
       - name: Native client composer lock
@@ -439,6 +443,8 @@ jobs:
         run: |
           pnpm --filter @xiechimon/cairn db:generate
           node scripts/gates/drizzle-drift-gate.mjs
+      - name: Windows update smoke script and wiring tests
+        run: node --test scripts/release/verify-windows-update-smoke.test.mjs
 
   ops-tests:
     needs: changes
@@ -662,6 +668,9 @@ jobs:
         shell: bash
         working-directory: apps/nsh
         run: nsh check
+      - name: Native client Rust unit tests on Windows
+        if: matrix.os == 'windows-latest'
+        run: cargo test --manifest-path apps/nsh/native/Cargo.toml --lib
       - name: Windows workspace-hooks test
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts

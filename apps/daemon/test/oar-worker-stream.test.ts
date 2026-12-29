@@ -1138,9 +1138,6 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountLoginStart: () => {
         handled.push('machine.account.login.start');
       },
-      onWorkspaceFileRaw: () => {
-        handled.push('workspace.file.raw');
-      },
       onWorkspaceTestMerge: () => {
         handled.push('workspace.test_merge');
       },
@@ -1268,12 +1265,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         requestId: '00000000-0000-4000-8000-000000000003',
         workspace: 'w'.repeat(40),
         path: 'a.txt',
-      },
-      'workspace.file.raw': {
-        type: 'workspace.file.raw',
-        requestId: '00000000-0000-4000-8000-000000000006',
-        workspace: 'w'.repeat(40),
-        path: 'a.png',
       },
       'workspace.test_merge': {
         type: 'workspace.test_merge',

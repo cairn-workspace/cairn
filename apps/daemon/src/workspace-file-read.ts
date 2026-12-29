@@ -23,9 +23,6 @@ import {
   AES_256_GCM_KEY_BYTES,
   AES_256_GCM_TAG_BYTES,
   WORKSPACE_FILE_LIMIT,
-  WORKSPACE_FILE_RAW_CHUNK_BYTES,
-  WORKSPACE_FILE_RAW_LIMIT,
-  type WorkspaceFileRawErrorResult,
   type WorkspaceFileResult,
   workspaceFilePathSchema,
   workspaceFileResultSchema,
@@ -68,35 +65,12 @@ export interface WorkspaceFileServiceOptions {
   maxConcurrent?: number;
 }
 
-export interface WorkspaceFileRawRange {
-  rangeStart?: number;
-  rangeEnd?: number;
-  rangeSuffix?: number;
-}
-
-export type WorkspaceFileRawOpenResult =
-  | {
-      status: 'ok';
-      totalSize: number;
-      start: number;
-      end: number;
-      partial: boolean;
-      stream: ReadableStream<Uint8Array>;
-    }
-  | WorkspaceFileRawErrorResult;
-
 export interface WorkspaceFileService {
   supported(): boolean;
   probe(): Promise<boolean>;
   bind(root: string): string | null;
   rootOf(instance: string): string | null;
   read(instance: string, path: string, signal?: AbortSignal): Promise<WorkspaceFileResult>;
-  openRaw(
-    instance: string,
-    path: string,
-    range?: WorkspaceFileRawRange,
-    signal?: AbortSignal,
-  ): Promise<WorkspaceFileRawOpenResult>;
 }
 
 function decodeText(bytes: Buffer): WorkspaceFileResult {
@@ -518,116 +492,6 @@ export function createWorkspaceFileService(
       } finally {
         active -= 1;
       }
-    },
-
-    async openRaw(instance, path, range, signal) {
-      if (!workspaceFilePathSchema.safeParse(path).success) return { status: 'unsupported' };
-      let payload: InstancePayload | null;
-      try {
-        payload = open(instance);
-      } catch {
-        return { status: 'unavailable' };
-      }
-      if (payload === null) return { status: 'gone' };
-      if (holdsKey(payload.root)) return { status: 'unsupported' };
-      if (signal?.aborted || active >= maxConcurrent) return { status: 'unavailable' };
-      active += 1;
-      const validated = await openValidatedFile(
-        payload.root,
-        payload.identity,
-        path,
-        WORKSPACE_FILE_RAW_LIMIT,
-        signal,
-      );
-      if (!validated.ok) {
-        active -= 1;
-        return validated.error;
-      }
-      const { rootFd, fileHandle, info } = validated;
-      let released = false;
-      const release = async (): Promise<void> => {
-        if (released) return;
-        released = true;
-        active -= 1;
-        await fileHandle.close().catch(() => {});
-        try {
-          closeSync(rootFd);
-        } catch (err) {
-          console.warn('[workspace-file-read] closeSync(rootFd) failed', String(err));
-        }
-      };
-
-      const totalSize = Number(info.size);
-      let partial = false;
-      let start = 0;
-      let end = totalSize === 0 ? -1 : totalSize - 1;
-
-      if (range?.rangeSuffix !== undefined) {
-        if (totalSize === 0 || range.rangeSuffix <= 0) {
-          await release();
-          return { status: 'range-not-satisfiable', totalSize };
-        }
-        partial = true;
-        end = totalSize - 1;
-        start = Math.max(0, totalSize - range.rangeSuffix);
-      } else if (range?.rangeStart !== undefined) {
-        if (totalSize === 0 || range.rangeStart >= totalSize) {
-          await release();
-          return { status: 'range-not-satisfiable', totalSize };
-        }
-        const boundedEnd =
-          range.rangeEnd !== undefined ? Math.min(range.rangeEnd, totalSize - 1) : totalSize - 1;
-        if (boundedEnd < range.rangeStart) {
-          await release();
-          return { status: 'range-not-satisfiable', totalSize };
-        }
-        partial = true;
-        start = range.rangeStart;
-        end = boundedEnd;
-      }
-
-      let position = start;
-      let remaining = end >= start ? end - start + 1 : 0;
-
-      const stream = new ReadableStream<Uint8Array>({
-        async pull(controller) {
-          if (signal?.aborted) {
-            await release();
-            controller.error(new Error('workspace file raw stream aborted'));
-            return;
-          }
-          if (remaining <= 0) {
-            await release();
-            controller.close();
-            return;
-          }
-          const toRead = Math.min(WORKSPACE_FILE_RAW_CHUNK_BYTES, remaining);
-          const buf = Buffer.allocUnsafe(toRead);
-          try {
-            const { bytesRead } = await fileHandle.read(buf, 0, toRead, position);
-            if (bytesRead === 0) {
-              await release();
-              controller.close();
-              return;
-            }
-            position += bytesRead;
-            remaining -= bytesRead;
-            controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, bytesRead));
-            if (remaining <= 0) {
-              await release();
-              controller.close();
-            }
-          } catch (error) {
-            await release();
-            controller.error(error);
-          }
-        },
-        async cancel() {
-          await release();
-        },
-      });
-
-      return { status: 'ok', totalSize, start, end, partial, stream };
     },
   };
 }

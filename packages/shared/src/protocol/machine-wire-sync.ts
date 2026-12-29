@@ -247,12 +247,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
-    path: '/api/machine/workspace-file-raw/{requestId}',
-    reason:
-      '[design] Correlated runner response for a raw binary read in the producing step workspace',
-  },
-  {
-    method: 'POST',
     path: '/api/machine/tool/{requestId}',
     reason: '[design] Correlated runner response for a machine tool call the server dispatched',
   },

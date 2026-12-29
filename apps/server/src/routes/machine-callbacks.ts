@@ -1,5 +1,4 @@
 import {
-  CAIRN_HEADERS,
   computerCallIdSchema,
   gitReceiptDelivered,
   gitReceiptOfEpoch,
@@ -14,13 +13,11 @@ import {
   machineDiskCleanupReplySchema,
   machineModelCheckReplySchema,
   machineToolResultBodySchema,
-  machineWorkspaceFileRawErrorSchema,
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
   machineWorkspaceTestMergeReplySchema,
   machineWorktreesRemoveReplySchema,
   taskAppsReportBodySchema,
-  WORKSPACE_FILE_RAW_LIMIT,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -53,11 +50,7 @@ import {
 } from '../services/oar/oar-worker-dispatch.js';
 import { receiveMachineAccountSyncEvent } from '../services/providers/account-sync.js';
 import { applyTaskAppReports } from '../services/tasks/task-apps.js';
-import {
-  acceptWorkspaceFile,
-  acceptWorkspaceFileRawError,
-  acceptWorkspaceFileRawStream,
-} from '../services/tasks/workspace-file-read.js';
+import { acceptWorkspaceFile } from '../services/tasks/workspace-file-read.js';
 import { acceptWorkspaceTestMerge } from '../services/tasks/workspace-test-merge.js';
 import { jsonBody } from './helpers.js';
 import {
@@ -169,58 +162,6 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           return c.json({ ok: true as const });
         },
       );
-    })
-
-    .post(MACHINE_API_ROUTES.workspaceFileRaw, async (c) => {
-      const requestId = c.req.param('requestId');
-      const contentType = c.req.header('content-type') ?? '';
-      if (contentType.includes('application/json')) {
-        return executeMachineCommand(
-          c,
-          () => jsonBody(c),
-          (row, decoded) => {
-            const body = parseWith(machineWorkspaceFileRawErrorSchema, decoded, 'body');
-            if (!acceptWorkspaceFileRawError(ctx.machineHub, row.id, requestId, body)) {
-              throw new HttpError(404, 'Workspace file raw request not found');
-            }
-            return c.json({ ok: true as const });
-          },
-        );
-      }
-      const token = bearer(c) ?? '';
-      const row = me(c);
-      const connectionId = c.req.header(CAIRN_HEADERS.connectionId) ?? '';
-      const totalSize = Number(c.req.header(CAIRN_HEADERS.totalSize));
-      const start = Number(c.req.header(CAIRN_HEADERS.rangeStart));
-      const end = Number(c.req.header(CAIRN_HEADERS.rangeEnd));
-      const partial = c.req.header(CAIRN_HEADERS.partial) === '1';
-      if (
-        !connectionId ||
-        !Number.isSafeInteger(totalSize) ||
-        totalSize < 0 ||
-        !Number.isSafeInteger(start) ||
-        start < 0 ||
-        !Number.isSafeInteger(end) ||
-        end < -1
-      ) {
-        throw new HttpError(400, 'Invalid workspace file raw stream headers');
-      }
-      if (totalSize > WORKSPACE_FILE_RAW_LIMIT) {
-        throw new HttpError(413, 'Workspace file exceeds raw limit');
-      }
-      if (!machineStillAuthorized(ctx, token, row.id)) throw unauthorized();
-      const accepted = acceptWorkspaceFileRawStream(
-        ctx.machineHub,
-        row.id,
-        requestId,
-        { connectionId, totalSize, start, end, partial },
-        c.req.raw.body,
-      );
-      if (!accepted.accepted) {
-        throw new HttpError(404, 'Workspace file raw request not found');
-      }
-      await accepted.done;
-      return c.json({ ok: true as const });
     })
 
     .post(MACHINE_API_ROUTES.tool, async (c) => {
