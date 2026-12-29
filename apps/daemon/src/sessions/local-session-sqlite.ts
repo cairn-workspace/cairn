@@ -178,21 +178,12 @@ function scanOpenCodeDb(
       db = new DatabaseSync(dbPath, { readOnly: true });
     } catch {
       withReadOnlySqliteSnapshot(dbPath, (snap) => {
-        scanOpenCodeDbInner(
-          snap,
-          dbPath,
-          sig,
-          existingByPath,
-          cairnDirs,
-          out,
-          maxEntries,
-          entryHashes,
-        );
+        scanOpenCodeDbInner(snap, dbPath, sig, cairnDirs, out, maxEntries, entryHashes);
       });
       return;
     }
     try {
-      scanOpenCodeDbInner(db, dbPath, sig, existingByPath, cairnDirs, out, maxEntries, entryHashes);
+      scanOpenCodeDbInner(db, dbPath, sig, cairnDirs, out, maxEntries, entryHashes);
     } finally {
       db.close();
     }
@@ -205,7 +196,6 @@ function scanOpenCodeDbInner(
   db: DatabaseSync,
   dbPath: string,
   sig: DbSignature,
-  existingByPath: ReadonlyMap<string, StoredSessionMeta>,
   cairnDirs: readonly string[],
   out: SqliteScanAccumulator,
   maxEntries: number,
@@ -274,7 +264,7 @@ function scanOpenCodeDbInner(
     // touching message/part tables avoids re-reading unchanged sessions entirely.
     const contentHash = hashSessionContent(`${titleText}\u0000${sessionUpdatedAt}`);
     const prevHash = entryHashes?.get(virtualPath);
-    if (prevHash !== undefined && prevHash === contentHash && existingByPath.has(virtualPath)) {
+    if (prevHash !== undefined && prevHash === contentHash) {
       out.skipped += 1;
       continue;
     }
@@ -340,12 +330,12 @@ function scanOpenCodeDbInner(
       firstUserText: titleText !== '' ? titleText : firstUserText,
       turns: allTurns,
     });
+    localHashes.set(virtualPath, contentHash);
     if (parsed === null) {
       out.skipped += 1;
       continue;
     }
     out.entries.push({ virtualPath, mtimeMs: sig.mtimeMs, size: sig.size, parsed });
-    localHashes.set(virtualPath, contentHash);
   }
   for (const [virtualPath, hash] of localHashes) out.entryHashes.set(virtualPath, hash);
   out.deferredEntries += deferredInDb;
