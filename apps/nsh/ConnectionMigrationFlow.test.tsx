@@ -1,9 +1,7 @@
-import { expect, open as openRaw, test } from "nsh/test";
+import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
-const BRIDGE = "http://127.0.0.1:4100";
-const LOCAL = "http://127.0.0.1:5001";
 const FAR = "https://mac-mini.local:8787";
 const LAN_MINI = "http://192.168.1.42:8787";
 
@@ -57,7 +55,7 @@ test("Connection & Migration is a primary section unifying remote access, add de
 
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "";
   if (shotDir) {
-    await app.wait(250);
+    await app.wait(350);
     await app.screenshot(`${shotDir}/01-unified-connection-hub.png`).catch(() => undefined);
   }
 
@@ -65,7 +63,7 @@ test("Connection & Migration is a primary section unifying remote access, add de
   await app.waitFor("pairing-sheet");
   await app.waitFor("PAIR-8156");
   if (shotDir) {
-    await app.wait(200);
+    await app.wait(350);
     await app.screenshot(`${shotDir}/02-add-device-pairing-sheet.png`).catch(() => undefined);
   }
   await app.press("pairing-sheet-cancel");
@@ -79,58 +77,7 @@ test("Connection & Migration is a primary section unifying remote access, add de
   await app.press("server-pick-1");
   expect(app.value("pairing-url-input")).toBe(LAN_MINI);
   if (shotDir) {
-    await app.wait(200);
+    await app.wait(350);
     await app.screenshot(`${shotDir}/03-switch-server-with-discovery.png`).catch(() => undefined);
-  }
-});
-
-test("Local computer migration wizard embeds target-server discovery inside Connection & Migration", async () => {
-  const app = await openRaw("./App.tsx", {
-    platform: "macos",
-    width: 1106,
-    height: 760,
-    storage: {
-      [STORAGE_KEYS.HOST]: JSON.stringify({ source: "this-computer" }),
-      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
-    },
-    modules: {
-      os: { homedir: () => "/nobody" },
-      "cairn/native": {
-        "LocalHost.available": true,
-        "LocalHost.start": async () => ({ url: BRIDGE, token: "key" }),
-        "LocalHost.stop": async () => undefined,
-      },
-    },
-    network: {
-      [`GET ${BRIDGE}/host/boot`]: { status: 200, body: { origin: LOCAL, serverRunning: true, lastBootError: null } },
-      [`GET ${BRIDGE}/host/discover-lan*`]: { status: 200, body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] } },
-      [`GET ${LOCAL}/api/bootstrap*`]: { status: 200, body: BOOTSTRAP },
-      [`GET ${LOCAL}/api/conversations/*`]: { status: 200, body: { messages: [] } },
-      [`GET ${LOCAL}/api/oar/sessions*`]: { status: 200, body: { sessions: [] } },
-      [`GET ${LOCAL}/api/remote/routes`]: { status: 200, body: { routes: [] } },
-      [`GET ${LOCAL}/api/remote/devices`]: { status: 200, body: [] },
-      [`GET ${LOCAL}/api/remote/lan/hosts`]: { status: 200, body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] } },
-    },
-  });
-
-  await app.waitFor("Coordinator");
-  await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-remote");
-  await app.press("settings-nav-general");
-  expect(app.shows("move-to-server-btn")).toBe(false);
-
-  await app.press("settings-nav-remote");
-  await app.waitFor("move-to-server-btn");
-  await app.press("move-to-server-btn");
-  await app.waitFor("server-sheet");
-  await app.waitFor("server-discovery-card");
-  await app.waitFor("server-pick-0");
-  await app.press("server-pick-0");
-  expect(app.value("pairing-url-input")).toBe(LAN_MINI);
-
-  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "";
-  if (shotDir) {
-    await app.wait(200);
-    await app.screenshot(`${shotDir}/04-migrate-server-local-discovery.png`).catch(() => undefined);
   }
 });

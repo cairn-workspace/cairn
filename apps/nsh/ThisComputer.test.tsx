@@ -289,3 +289,34 @@ test("the account shows the GitHub name, picture and login once GitHub is connec
   expect(app.shows("GitHub · octocat")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Cairn 账号");
 });
+
+test("local computer migration wizard embeds target-server discovery inside Connection & Migration", async () => {
+  const LAN_MINI = "http://192.168.1.42:8787";
+  const { app } = await openHere(SAVED, {
+    [`GET ${BRIDGE}/host/discover-lan*`]: {
+      status: 200,
+      body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+    },
+    [`GET ${LOCAL}/api/remote/routes`]: { status: 200, body: { routes: [] } },
+    [`GET ${LOCAL}/api/remote/devices`]: { status: 200, body: [] },
+    [`GET ${LOCAL}/api/remote/lan/hosts`]: {
+      status: 200,
+      body: { hosts: [{ instanceId: "mini-1", hostName: "Mac mini LAN", url: LAN_MINI }] },
+    },
+  });
+
+  await app.waitFor("project-open-p1");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-remote");
+  await app.press("settings-nav-general");
+  expect(app.shows("move-to-server-btn")).toBe(false);
+
+  await app.press("settings-nav-remote");
+  await app.waitFor("move-to-server-btn");
+  await app.press("move-to-server-btn");
+  await app.waitFor("server-sheet");
+  await app.waitFor("server-discovery-card");
+  await app.waitFor("server-pick-0");
+  await app.press("server-pick-0");
+  expect(app.value("pairing-url-input")).toBe(LAN_MINI);
+});
