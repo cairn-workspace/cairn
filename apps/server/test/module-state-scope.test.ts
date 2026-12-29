@@ -77,6 +77,9 @@ const ALLOWED: Record<string, string> = {
     'same teamId-keyed cache invalidation generation counters',
   'apps/server/src/services/oar/oar-stream-tail-cache.ts:tailCache':
     'bounded LRU stat-validated cache of OAR .jsonl stream tails keyed on resolved filesystem path',
+  'apps/server/src/services/oar/oar-session-meta-cache.ts:metaCache':
+    'bounded LRU stat-validated cache of OAR .meta.json session metadata keyed on resolved filesystem path',
+  'apps/server/src/services/tasks/todo-read.ts:TERMINAL_SESSION_STATUSES': 'constant lookup table',
   'apps/server/src/services/integrations/skill-source-store.ts:skillSourcesCache':
     'bounded LRU stat-validated cache of skill-sources.json files keyed on resolved filesystem path',
   'apps/server/src/services/integrations/skills-discovery.ts:skillScanCache':

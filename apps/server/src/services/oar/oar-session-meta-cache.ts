@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { type OarPreparing, oarPreparingSchema } from '@cairn/shared';
 import { sameFileIdentity, statFingerprint } from './oar-stream-file-io.js';
 import {
@@ -7,7 +8,7 @@ import {
   type StreamFileFingerprint,
 } from './oar-stream-store-types.js';
 
-export interface OarSessionMetaExecution {
+export interface OarSessionTodoMeta {
   readonly model: string | null;
   readonly preparing: OarPreparing | undefined;
 }
@@ -15,26 +16,26 @@ export interface OarSessionMetaExecution {
 interface CachedSessionMetaEntry {
   readonly fingerprint: StreamFileFingerprint;
   readonly metadata: OarSessionStreamMetadata | null;
-  readonly execution: OarSessionMetaExecution;
+  readonly todoMeta: OarSessionTodoMeta;
 }
 
 const MAX_CACHED_SESSION_META = 1024;
-const EMPTY_EXECUTION: OarSessionMetaExecution = { model: null, preparing: undefined };
-const cache = new Map<string, CachedSessionMetaEntry>();
+const EMPTY_TODO_META: OarSessionTodoMeta = { model: null, preparing: undefined };
+const metaCache = new Map<string, CachedSessionMetaEntry>();
 
-function touchEntry(path: string, entry: CachedSessionMetaEntry): void {
-  cache.delete(path);
-  cache.set(path, entry);
-  while (cache.size > MAX_CACHED_SESSION_META) {
-    const oldest = cache.keys().next().value;
+function touchEntry(key: string, entry: CachedSessionMetaEntry): void {
+  metaCache.delete(key);
+  metaCache.set(key, entry);
+  while (metaCache.size > MAX_CACHED_SESSION_META) {
+    const oldest = metaCache.keys().next().value;
     if (oldest === undefined) break;
-    cache.delete(oldest);
+    metaCache.delete(oldest);
   }
 }
 
-function parseMetaExecution(raw: unknown): OarSessionMetaExecution {
+function parseTodoMeta(raw: unknown): OarSessionTodoMeta {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return EMPTY_EXECUTION;
+    return EMPTY_TODO_META;
   }
   const record = raw as Record<string, unknown>;
   const model =
@@ -47,34 +48,35 @@ function parseMetaExecution(raw: unknown): OarSessionMetaExecution {
 }
 
 function readEntry(path: string): CachedSessionMetaEntry | null {
+  const key = resolve(path);
   let fp: StreamFileFingerprint | null;
   try {
-    fp = statFingerprint(path);
+    fp = statFingerprint(key);
   } catch {
-    cache.delete(path);
+    metaCache.delete(key);
     return null;
   }
   if (fp === null) {
-    cache.delete(path);
+    metaCache.delete(key);
     return null;
   }
-  const existing = cache.get(path);
+  const existing = metaCache.get(key);
   if (existing !== undefined && sameFileIdentity(existing.fingerprint, fp)) {
-    touchEntry(path, existing);
+    touchEntry(key, existing);
     return existing;
   }
   try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    const parsed = JSON.parse(readFileSync(key, 'utf8')) as unknown;
     const validated = oarSessionStreamMetadataSchema.safeParse(parsed);
     const entry: CachedSessionMetaEntry = {
       fingerprint: fp,
       metadata: validated.success ? validated.data : null,
-      execution: parseMetaExecution(parsed),
+      todoMeta: parseTodoMeta(parsed),
     };
-    touchEntry(path, entry);
+    touchEntry(key, entry);
     return entry;
   } catch {
-    cache.delete(path);
+    metaCache.delete(key);
     return null;
   }
 }
@@ -83,26 +85,27 @@ export function readCachedOarSessionMetadata(path: string): OarSessionStreamMeta
   return readEntry(path)?.metadata ?? null;
 }
 
-export function readCachedOarSessionMetaExecution(path: string): OarSessionMetaExecution {
-  return readEntry(path)?.execution ?? EMPTY_EXECUTION;
+export function readCachedOarSessionMetaExecution(path: string): OarSessionTodoMeta {
+  return readEntry(path)?.todoMeta ?? EMPTY_TODO_META;
 }
 
 export function seedOarSessionMetadataCache(path: string, rawWritten: unknown): void {
+  const key = resolve(path);
   let fp: StreamFileFingerprint | null;
   try {
-    fp = statFingerprint(path);
+    fp = statFingerprint(key);
   } catch {
-    cache.delete(path);
+    metaCache.delete(key);
     return;
   }
   if (fp === null) {
-    cache.delete(path);
+    metaCache.delete(key);
     return;
   }
   const validated = oarSessionStreamMetadataSchema.safeParse(rawWritten);
-  touchEntry(path, {
+  touchEntry(key, {
     fingerprint: fp,
     metadata: validated.success ? validated.data : null,
-    execution: parseMetaExecution(rawWritten),
+    todoMeta: parseTodoMeta(rawWritten),
   });
 }

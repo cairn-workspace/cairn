@@ -84,7 +84,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/oar/sessions', async (c) => {
       const query = parseWith(oarSessionListQuerySchema, c.req.query(), 'query');
-      if (query.kind === undefined || query.kind === 'worker') {
+      if (query.kind !== 'coordinator') {
         reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       }
       const store = oarStreamStoreOf(ctx);
