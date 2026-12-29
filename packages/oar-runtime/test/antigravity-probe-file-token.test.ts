@@ -387,7 +387,7 @@ describe('Antigravity file-token probe contracts (#8066)', () => {
   test('probeAntigravityLocalPlan and listModels pass AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 to spawned agy', async () => {
     const fx = makeFixture();
     const isolatedHome = join(fx.root, 'plan-home');
-    mkdirSync(isolatedHome, { recursive: true, mode: 0o700 });
+    writeTokenFile(isolatedHome, tokenPayload('plan@example.invalid', 'rt-plan'));
 
     const plan = await probeAntigravityLocalPlan(
       fx.fakeAgy,
