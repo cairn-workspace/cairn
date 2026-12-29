@@ -24,7 +24,7 @@ import type { TranscribeEngine } from '../transcribe/transcribe-service.js';
 import type { RunnerSelfUpdater } from '../updater/index.js';
 import type { OutsideUsageReportsOptions } from '../usage/outside-usage-reports.js';
 import type { WorkspaceDiskReading } from '../workspace/disk.js';
-import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
+import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 
 export const MERGE_STEP_NOTE =
   'Merging into the base branch happens only in the merge step the owner starts (合并/交付). In this turn, commit and push only your task branch; Cairn refuses any update to the base branch. When your work is done, say the change is ready to merge.';

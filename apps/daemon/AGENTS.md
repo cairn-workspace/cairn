@@ -10,7 +10,7 @@ Invariants for `apps/daemon` (outbound execution plane). Update this file in the
 
 ## Workspaces, Git safety, and helpers
 
-- Active repo worktrees receive disjoint loopback port blocks from `WorkspacePortAllocator` (`apps/daemon/src/workspace/port-allocator.ts`) and release them on exit, reclaim, or dispose.
+- Active repo worktrees receive disjoint loopback port blocks from `WorkspacePortAllocator` (`apps/daemon/src/workspace-port-allocator.ts`) and release them on exit, reclaim, or dispose.
 - A project without a repository keeps its files in `<home>/projects/<projectId>` (`prepareProjectFolder`), outside the workspaces that are reclaimed; work without a project gets a scratch folder per session (`workspace-reclaim.test.ts`). While that computer is offline the server refuses the project's next task until the user chooses (`project-folder.test.ts`).
 - `TaskApps` (`apps/daemon/src/task-apps.ts`) owns the web apps the owner tries: one process tree per task, a port block of its own, 30 minutes without a `machine.app.keep` ends it, and stop, reclaim and dispose leave no process (`task-apps.test.ts`). A running app defers a self-update.
 - Base branches move only during a ship turn via `apps/daemon/src/workspace/base-branch-guard.ts`. Custom ship verdicts outlive the worker turn via `scripts/ops/landing/ship-outcome.mjs` (`s133-task-ship.test.ts`).

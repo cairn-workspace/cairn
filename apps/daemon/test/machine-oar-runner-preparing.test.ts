@@ -5,7 +5,7 @@ import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
 import { commitEnv, runGit } from '../src/workspace/git/index.js';
-import { WorkspacePortAllocator } from '../src/workspace/port-allocator.js';
+import { WorkspacePortAllocator } from '../src/workspace-port-allocator.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';

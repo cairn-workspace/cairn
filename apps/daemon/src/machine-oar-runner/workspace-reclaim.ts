@@ -10,7 +10,7 @@ import {
   workspaceDiskReading,
 } from '../workspace/disk.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, type WorkspaceManager } from '../workspace/index.js';
-import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
+import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import { messageOf } from './types.js';
 
 const ORPHAN_SWEEP_INTERVAL_MS = 15 * 60 * 1000;

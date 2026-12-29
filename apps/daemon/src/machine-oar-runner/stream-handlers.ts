@@ -49,9 +49,9 @@ import { clearBaseBranchGuard } from '../workspace/base-branch-guard.js';
 import { runDiskCleanup } from '../workspace/disk-cleanup.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace/file-read.js';
 import type { WorkspaceManager } from '../workspace/index.js';
-import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
 import { testMergeWorkspace } from '../workspace/test-merge.js';
 import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
+import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import { runAccountChange } from './account-change-helper.js';
 import type { PresenceController } from './presence.js';
 import {

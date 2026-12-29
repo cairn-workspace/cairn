@@ -35,7 +35,8 @@
     "task-apps.ts",
     "task-sleep-prevention.ts",
     "version.ts",
-    "web-tools.ts"
+    "web-tools.ts",
+    "workspace-port-allocator.ts"
   ],
   "legacyDirs": [
     "browser",

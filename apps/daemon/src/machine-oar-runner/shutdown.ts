@@ -6,7 +6,7 @@ import type { MobileBridge } from '../mobile/mobile-bridge.js';
 import type { PtySessionManager } from '../pty/pty-session-manager.js';
 import type { OarWorkerMachineStreamHandle } from '../runtime/oar/worker-stream.js';
 import type { TaskApps } from '../task-apps.js';
-import type { WorkspacePortAllocator } from '../workspace/port-allocator.js';
+import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import type { PresenceController } from './presence.js';
 import type { OarMachineRunnerHandle, OarRunnerSelfUpdateWiring } from './types.js';
 

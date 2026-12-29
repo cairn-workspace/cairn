@@ -82,7 +82,7 @@ import {
 } from './workspace/git-receipt/index.js';
 import { WorkspaceManager } from './workspace/index.js';
 import { isScratchDir } from './workspace/paths.js';
-import { WorkspacePortAllocator, worktreePortEnv } from './workspace/port-allocator.js';
+import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
 export type {
   CachedAccountProber,
