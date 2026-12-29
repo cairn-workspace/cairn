@@ -6,6 +6,8 @@ export interface PreparingStepTracker {
   readonly report: (step: OarPreparingStep) => void;
   readonly flush: () => Promise<void>;
   readonly currentStep: () => OarPreparingStep | undefined;
+  readonly signal: AbortSignal;
+  readonly closeRejection: () => unknown;
   readonly formatPrepareReason: (detail: string) => string;
   readonly annotateError: (error: unknown) => unknown;
   readonly annotateResult: <T extends { status: string; error?: string }>(result: T) => T;
@@ -17,10 +19,13 @@ export function createPreparingStepTracker(options: {
   readonly reportStatus: (body: MachineOarSessionStatusBody) => Promise<unknown>;
   readonly hasFirstRecord: () => boolean;
   readonly log: (line: string) => void;
+  readonly onSessionClosed?: (error: unknown) => void;
 }): PreparingStepTracker {
   let step: OarPreparingStep | undefined;
   let chain: Promise<void> = Promise.resolve();
   let closed = false;
+  let closedRejection: unknown;
+  const abortController = new AbortController();
 
   const report = (next: OarPreparingStep): void => {
     if (closed || step === next) return;
@@ -28,6 +33,7 @@ export function createPreparingStepTracker(options: {
     const since = Date.now();
     chain = chain
       .then(async () => {
+        if (abortController.signal.aborted) return;
         await options.reportStatus({
           sessionId: options.sessionId,
           runEpoch: options.runEpoch,
@@ -39,6 +45,14 @@ export function createPreparingStepTracker(options: {
         options.log(
           `OAR worker ${options.sessionId} preparing step ${next} report failed: ${messageOf(error)}`,
         );
+        if (isOarSessionCloseRejection(error)) {
+          closed = true;
+          if (closedRejection === undefined) {
+            closedRejection = error;
+            abortController.abort(error);
+            options.onSessionClosed?.(error);
+          }
+        }
       });
   };
 
@@ -73,6 +87,8 @@ export function createPreparingStepTracker(options: {
     report,
     flush,
     currentStep: () => step,
+    signal: abortController.signal,
+    closeRejection: () => closedRejection,
     formatPrepareReason,
     annotateError,
     annotateResult,

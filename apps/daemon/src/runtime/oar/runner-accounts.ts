@@ -99,6 +99,7 @@ import {
 } from './runner-accounts/storage.js';
 import {
   ACCOUNT_LOGOUT_TIMEOUT_MS,
+  type AccountChangeEvent,
   type AccountSnapshotOptions,
   AccountStillSignedInError,
   type ActiveLoginEntry,
@@ -123,6 +124,7 @@ import {
 } from './runner-accounts/usage-record.js';
 
 export {
+  type AccountChangeEvent,
   type AccountSnapshotOptions,
   AccountStillSignedInError,
   CLAUDE_STRIPPED_ENV_KEYS,
@@ -153,7 +155,7 @@ export class RunnerAccountsManager {
   private readonly probeTimeoutMs: number;
   private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
-  private readonly changeListeners = new Set<() => void>();
+  private readonly changeListeners = new Set<(change?: AccountChangeEvent) => void>();
   private readonly observedListeners = new Set<() => void>();
   private readonly hostLogins = new Map<RunnerAccountVendor, { identity?: string }>();
   private readonly hostLoginRetries = new Set<RunnerAccountVendor>();
@@ -168,7 +170,9 @@ export class RunnerAccountsManager {
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
-  private readonly progressive = new ProgressiveVendorCache(() => this.notifyChange());
+  private readonly progressive = new ProgressiveVendorCache(() =>
+    this.notifyChange({ kind: 'progressive' }),
+  );
   private readonly lastProbedStates = new Map<string, AccountState>();
   private readonly lastLoggedStates = new Map<string, string>();
   private readonly log: ((line: string) => void) | undefined;
@@ -217,7 +221,7 @@ export class RunnerAccountsManager {
     savePersistedVendors(this.statePath, this.vendors);
   }
 
-  watch(listener: () => void): () => void {
+  watch(listener: (change?: AccountChangeEvent) => void): () => void {
     this.changeListeners.add(listener);
     return () => {
       this.changeListeners.delete(listener);
@@ -235,8 +239,8 @@ export class RunnerAccountsManager {
     };
   }
 
-  private notifyChange(): void {
-    for (const listener of this.changeListeners) listener();
+  private notifyChange(change?: AccountChangeEvent): void {
+    for (const listener of this.changeListeners) listener(change);
   }
 
   private notifyObserved(): void {
@@ -286,7 +290,7 @@ export class RunnerAccountsManager {
       accounts: { ...cur.accounts, [accountId]: meta },
     };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     return meta;
   }
 
@@ -304,7 +308,7 @@ export class RunnerAccountsManager {
     if (updated.activeAccountId === accountId) return true;
     this.vendors[vendor] = { ...updated, activeAccountId: accountId };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     return true;
   }
 
@@ -346,7 +350,7 @@ export class RunnerAccountsManager {
       accounts: { ...cur.accounts, [accountId]: next },
     };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     if (patch.suspended !== undefined && existing.suspended === undefined) {
       this.log?.(`[accounts] ${vendor} ${accountId} disabled by its provider`);
     }
@@ -358,7 +362,7 @@ export class RunnerAccountsManager {
     const nextOrder = mergeAccountOrder(cur.accounts, cur.order, accountIds);
     this.vendors[vendor] = { ...cur, order: nextOrder };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
     return nextOrder;
   }
 
@@ -412,7 +416,7 @@ export class RunnerAccountsManager {
       accounts: restAccounts,
     };
     this.saveState();
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
 
     const signingOut = signsOut
       ? this.signOutAccount(vendor, cliEnv)
@@ -435,7 +439,7 @@ export class RunnerAccountsManager {
         accounts: { ...latest.accounts, [accountId]: meta },
       };
       this.saveState();
-      this.notifyChange();
+      this.notifyChange({ kind: 'mutation', vendor });
       throw new AccountStillSignedInError(
         `${ACCOUNT_VENDOR_NAMES[vendor]} is still signed in on this runner, so the account stays: ${signOut.detail}`,
       );
@@ -689,7 +693,7 @@ export class RunnerAccountsManager {
       if (fresh) this.forgetSyncedAccount(vendor, accountId);
       throw error instanceof AccountSyncError ? error : new AccountSyncError('check-failed');
     }
-    this.notifyChange();
+    this.notifyChange({ kind: 'mutation', vendor });
   }
 
   private async writeSyncMaterial(
@@ -833,8 +837,9 @@ export class RunnerAccountsManager {
       detectHostLogin: (v, i) => detectVendorHostLogin(ctx, v, i),
       hostLoginOf: (v, host) => resolveVendorHostLogin(ctx, v, host),
       saveState: () => this.saveState(),
-      notifyChange: () => this.notifyChange(),
+      notifyChange: (change) => this.notifyChange(change),
       onVendorSnapshot: (v, d) => this.progressive.record(v, d),
+      cachedVendorSnapshot: (v) => this.progressive.snapshot()[v],
     };
     return ctx;
   }

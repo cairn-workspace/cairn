@@ -490,18 +490,43 @@ function afterWalStable(before: WalFingerprint, after: WalFingerprint | null): b
   );
 }
 
+function hasTables(db: DatabaseSync, names: readonly string[]): boolean {
+  const placeholders = names.map(() => '?').join(', ');
+  const rows = db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${placeholders})`)
+    .all(...names);
+  return rows.length === names.length;
+}
+
+function isEnoent(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'ENOENT'
+  );
+}
+
 async function scanOpenCodeDb(
   path: string,
   cache: OutsideUsageCache,
   fail: (error: unknown) => void,
 ): Promise<void> {
-  const before = walDbFingerprint(path);
+  let before: WalFingerprint;
+  try {
+    before = walDbFingerprint(path);
+  } catch (error) {
+    if (isEnoent(error)) return;
+    fail(error);
+    return;
+  }
   const prev = cache.fileState('opencode', path);
   if (prev !== null && sameWalDbFingerprint(prev, before)) return;
   cache.begin();
   try {
     cache.deleteFileRecords('opencode', path);
     withWalDatabase(path, (db) => {
+      if (!hasTables(db, ['session_message', 'session_v2'])) return;
       const rows = db
         .prepare(
           `SELECT m.id AS id, m.session_id AS sessionId, m.time_created AS at, s.directory AS folder,
@@ -566,6 +591,7 @@ async function scanOpenCode(
 const AGY = { reply: 1, steps: 2, usage: 4, model: 19, input: 2, output: 3, cacheRead: 5 } as const;
 
 function agyFolder(db: DatabaseSync): string {
+  if (!hasTables(db, ['trajectory_metadata_blob'])) return '';
   const row = db.prepare('SELECT data FROM trajectory_metadata_blob LIMIT 1').get();
   const workspace = row?.data instanceof Uint8Array ? bytesField(row.data, 1) : undefined;
   const uri = workspace === undefined ? undefined : bytesField(workspace, 1);
@@ -622,19 +648,22 @@ async function scanAntigravityDir(
 ) {
   for (const file of await recentFiles(dir, '.db', scan.since)) {
     try {
-      const before = walDbFingerprint(file);
+      let before: WalFingerprint;
+      try {
+        before = walDbFingerprint(file);
+      } catch (error) {
+        if (isEnoent(error)) continue;
+        throw error;
+      }
       const prev = cache.fileState(tool, file);
       if (prev !== null && sameWalDbFingerprint(prev, before)) continue;
       cache.begin();
       try {
         cache.deleteFileRecords(tool, file);
         withWalDatabase(file, (db) => {
-          const hasMeta = db
-            .prepare(
-              "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'trajectory_metadata_blob'",
-            )
-            .get();
-          if (hasMeta) agyReplies(db, cache, file, tool, provider);
+          if (hasTables(db, ['gen_metadata', 'steps'])) {
+            agyReplies(db, cache, file, tool, provider);
+          }
         });
         const after = existsSync(file) ? walDbFingerprint(file) : null;
         if (afterWalStable(before, after) && before.mtimeMs < Date.now() - VOLATILE_MTIME_MS) {
@@ -694,7 +723,13 @@ const sumDetailTokens = (list: unknown, field: string): number =>
 
 async function scanDevinDb(path: string, cache: OutsideUsageCache): Promise<void> {
   const walInfo = () => statSync(`${path}-wal`, { throwIfNoEntry: false }) ?? null;
-  const before = await stat(path);
+  let before: Stats;
+  try {
+    before = await stat(path);
+  } catch (error) {
+    if (isEnoent(error)) return;
+    throw error;
+  }
   const beforeWal = walInfo();
   const size = before.size + (beforeWal?.size ?? 0);
   const mtime = Math.max(before.mtimeMs, beforeWal?.mtimeMs ?? 0);
@@ -716,61 +751,65 @@ async function scanDevinDb(path: string, cache: OutsideUsageCache): Promise<void
     if (startCursor === 0) cache.deleteFileRecords('devin', path);
     const db = new DatabaseSync(path, { readOnly: true });
     try {
-      const stmt = db.prepare(
-        `SELECT m.row_id AS rowId, m.session_id AS sessionId, m.created_at AS createdAt,
+      if (!hasTables(db, ['message_nodes', 'sessions'])) {
+        // Placeholder or uninitialized DB shell; skip cleanly.
+      } else {
+        const stmt = db.prepare(
+          `SELECT m.row_id AS rowId, m.session_id AS sessionId, m.created_at AS createdAt,
           s.model AS sessionModel, s.working_directory AS folder, m.chat_message AS chat
         FROM message_nodes m JOIN sessions s ON s.id = m.session_id
         WHERE m.row_id > ? AND m.chat_message LIKE '%"input_tokens"%'
         ORDER BY m.row_id ASC LIMIT 2000`,
-      );
-      for (;;) {
-        let maxRow = cursor;
-        const rows = stmt.all(cursor);
-        if (rows.length === 0) break;
-        for (const r of rows) {
-          const rowId = Number(r.rowId);
-          if (Number.isFinite(rowId)) cursor = Math.max(cursor, rowId);
-          maxRow = Math.max(maxRow, rowId);
-          if (typeof r.chat !== 'string') continue;
-          const chat = parsed(r.chat);
-          if (chat === null) continue;
-          const md = record(chat.metadata);
-          const metrics = record(md.metrics);
-          if (metrics.input_tokens === undefined || metrics.input_tokens === null) continue;
-          const key = text(chat.message_id) || text(md.request_id);
-          if (key === '') continue;
-          const rawCreated = Number(r.createdAt);
-          const isoAt = Date.parse(text(md.created_at));
-          const at = Number.isFinite(isoAt)
-            ? isoAt
-            : Number.isFinite(rawCreated)
-              ? rawCreated < 1e12
-                ? rawCreated * 1000
-                : rawCreated
-              : 0;
-          if (at <= 0) continue;
-          const input = count(metrics.input_tokens);
-          const output = count(metrics.output_tokens);
-          const cacheRead = count(metrics.cache_read_tokens);
-          const cacheWrite = count(metrics.cache_creation_tokens);
-          if (input + output + cacheRead + cacheWrite === 0) continue;
-          cache.putRecord({
-            tool: 'devin',
-            dedupeKey: key,
-            file: path,
-            at,
-            model: text(r.sessionModel) || text(md.generation_model) || 'devin',
-            folder: text(r.folder),
-            provider: 'devin',
-            sessionId: text(r.sessionId),
-            input,
-            output,
-            cacheRead,
-            cacheWrite,
-          });
+        );
+        for (;;) {
+          let maxRow = cursor;
+          const rows = stmt.all(cursor);
+          if (rows.length === 0) break;
+          for (const r of rows) {
+            const rowId = Number(r.rowId);
+            if (Number.isFinite(rowId)) cursor = Math.max(cursor, rowId);
+            maxRow = Math.max(maxRow, rowId);
+            if (typeof r.chat !== 'string') continue;
+            const chat = parsed(r.chat);
+            if (chat === null) continue;
+            const md = record(chat.metadata);
+            const metrics = record(md.metrics);
+            if (metrics.input_tokens === undefined || metrics.input_tokens === null) continue;
+            const key = text(chat.message_id) || text(md.request_id);
+            if (key === '') continue;
+            const rawCreated = Number(r.createdAt);
+            const isoAt = Date.parse(text(md.created_at));
+            const at = Number.isFinite(isoAt)
+              ? isoAt
+              : Number.isFinite(rawCreated)
+                ? rawCreated < 1e12
+                  ? rawCreated * 1000
+                  : rawCreated
+                : 0;
+            if (at <= 0) continue;
+            const input = count(metrics.input_tokens);
+            const output = count(metrics.output_tokens);
+            const cacheRead = count(metrics.cache_read_tokens);
+            const cacheWrite = count(metrics.cache_creation_tokens);
+            if (input + output + cacheRead + cacheWrite === 0) continue;
+            cache.putRecord({
+              tool: 'devin',
+              dedupeKey: key,
+              file: path,
+              at,
+              model: text(r.sessionModel) || text(md.generation_model) || 'devin',
+              folder: text(r.folder),
+              provider: 'devin',
+              sessionId: text(r.sessionId),
+              input,
+              output,
+              cacheRead,
+              cacheWrite,
+            });
+          }
+          cursor = maxRow;
+          await yieldToLoop();
         }
-        cursor = maxRow;
-        await yieldToLoop();
       }
     } finally {
       db.close();
