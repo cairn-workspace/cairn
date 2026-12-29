@@ -6,7 +6,7 @@
 - Anything at the top or the foot of the screen takes `barTop`, `barHeight`, `footRoom` or `dockFoot`: they hold the notch, the home bar and the keyboard.
 - A phone runs no programs: guard every `spawn` with `isPhone` and give the phone its own way (a file goes to `Share`), or leave the action out (`desktopOnly` in `apps/nsh/src/lib/search-items.ts`).
 - A row or button a finger presses is at least 34 pt high, a menu row 44; key hints and hover tips are not drawn.
-- `apps/nsh/Phone.test.tsx` drives it headless; a new page also gets an `on: "phone"` entry in `apps/nsh/feature-map/map.ts`. For pictures run a test with `nsh test <file> --target ios`.
+- `apps/nsh/test/mobile/Phone.test.tsx` drives it headless; a new page also gets an `on: "phone"` entry in `apps/nsh/feature-map/map.ts`. For pictures run a test with `nsh test <file> --target ios`.
 - A field for an address, key, code, path or search spreads `LITERAL_TEXT` (`apps/nsh/src/ui/literal-text.ts`), or the phone keyboard capitalizes and corrects it.
 - Native iOS controls: build bars, docks, sheets, and menus with `SURFACE_PRESETS` (`glassEffect`), `glassOverPage()`, `GlassFill`, `nsh/base` (`Button`, `Sheet`, `NavStack`), and native `popupMenu`; keep touch targets `>= 44x44pt` and safe-area/dark-mode contrast aligned with Apple iOS HIG.
 - Cairn mental model and icons: frame phone screens around Coordinator + Tasks/Workers, reuse canonical icons from `apps/nsh/src/ui/icons.tsx` (including `machineIconName` and `MachineMark`), and keep desktop-only chrome (`DiskCard`, promotional cards) off phone.
