@@ -47,7 +47,6 @@ async function openHarness(
   await app.waitFor("error-auto-report-toggle");
   await app.press("ctl-er-enable");
   await app.waitUntil(() => app.shows(t("settings.errorReport.statusLabel")), { timeout: 5000 });
-  await app.scroll("error-auto-report-toggle", 600);
   await app.wait(100);
   return app;
 }

@@ -87,7 +87,7 @@ function redactTechnicalText(raw: string): string {
     "[REDACTED_TOKEN]",
   );
   text = text.replace(
-    /\b(password|passwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie)\s*[:=]\s*["']?[^\s"';,}]+/gi,
+    /["']?(password|passwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie)["']?\s*[:=]\s*["']?[^\s"',;}]+/gi,
     "$1=[REDACTED]",
   );
   // User profile paths on Windows, macOS and Linux (never leak local account names).
