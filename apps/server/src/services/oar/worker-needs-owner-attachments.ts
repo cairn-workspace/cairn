@@ -4,7 +4,6 @@ import { basename, extname, isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { attachOarWorkerFile } from '../conversations/agent-attachments.js';
-import type { MachineDeps } from '../machines/machines.js';
 
 const ALLOWED_EXTENSIONS: readonly string[] = [
   '.html',
@@ -29,7 +28,7 @@ function isInsideWorkspace(workspaceRoot: string, resolvedPath: string): boolean
 }
 
 function tryIngestPath(
-  deps: Pick<MachineDeps, 'db' | 'attachmentsDir' | 'convHub'>,
+  deps: Parameters<typeof attachOarWorkerFile>[0],
   workspaceRoot: string,
   candidatePath: string,
   ctx: { sessionId: string; todoId: string | null; threadId: string | null },
@@ -77,7 +76,7 @@ function tryIngestPath(
 }
 
 export function ingestNeedsOwnerWorkspaceAttachments(
-  deps: Pick<MachineDeps, 'db' | 'attachmentsDir' | 'convHub'>,
+  deps: Parameters<typeof attachOarWorkerFile>[0],
   input: {
     readonly sessionId: string;
     readonly todoId: string | null;

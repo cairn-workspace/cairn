@@ -287,26 +287,6 @@ export function resolveQuestionAttachments(
   };
 }
 
-export function mergeQuestionAttachments(
-  existing: readonly AskUserAttachment[] | undefined,
-  incoming: readonly AskUserAttachment[] | undefined,
-): AskUserAttachment[] {
-  const merged: AskUserAttachment[] = [];
-  const seenIds = new Set<string>();
-  const seenNames = new Set<string>();
-  for (const list of [incoming ?? [], existing ?? []]) {
-    for (const item of list) {
-      if (merged.length >= ASK_USER_CARD_MAX_ATTACHMENTS) return merged;
-      const nk = nameKeyOf(item.label);
-      if (seenIds.has(item.attachmentId) || seenNames.has(nk)) continue;
-      seenIds.add(item.attachmentId);
-      seenNames.add(nk);
-      merged.push(item);
-    }
-  }
-  return merged;
-}
-
 export function bindWorkerQuestionAttachments(
   deps: StoreDeps,
   input: {
