@@ -380,7 +380,11 @@ Each row is one entry in the shared `TOOL_REGISTRY`. The `routingRule` fields ge
 Every coordination tool has **two non-negotiable layers of evaluation plus red-team probes where trust is involved**, declared and checked against the registry.
 
 1. **Deterministic contract & ACL tests (100% of tools):** live in normal package test paths (`apps/server/test/`, `packages/oar-runtime/test/`, `apps/daemon/test/`) so they run with `red-on-parent` and never trip `eval-overfit-gate`. They cover input schema validation, idempotency keys (`dedupeKey`, `clientMessageId`, `handoffRequestId`, `helperKey`), `callerTrust` ACL outcomes, state transitions, restart persistence, and tool-mount isolation (e.g., `notify_owner` and `notify_user` absent on OAR Coordinator; `list_peer_tasks` absent on Coordinator and `list_tasks` absent on Worker). Already-existing guarantees (helper SQLite FIFO/CAS/`runEpoch` protections, #7941 duplicate-dispatch fix) are explicitly labeled as **regression locks that are green on parent and stay green on head**.
-2. **Formal routing exam cases in `eval/` (owner-chosen Option A):** add cases to `eval/suites/coordinator/cases.json` (and Worker/helper scenario suites where Worker-side selection is graded) for every decision and L2 tool:
+2. **Formal routing exam cases (owner-chosen Option A) run on the surfaces each suite actually supports:**
+   - **Coordinator-facing routing cases** are added to `eval/suites/coordinator/cases.json` (all 96 manifest IDs below are disjoint from the 57 IDs currently on `main`). Every case uses existing `behaviorPillarSchema` values (`clarify`, `direct-pass`, `role-boundary`) and `behaviorFamilySchema` values (`multi-turn`, `stop-concurrency`, `tool-format`, `cross-channel-im`, `infra-failure`, `multi-repo`) — never new enum strings. Because `cases.json` is protected and its additions affect suite expectations, implementation PRs also update `behavior.test.ts` and `expansion.test.ts` expectations under the owner's `approved` authorization.
+   - **Worker-facing tool-selection scenarios** (`report_to_coordinator` vs `handoff_request` vs `ask_user`, `call_helper` vs `handoff_request`, helper L2 discovery) run as deterministic **host-bridge scenario tests** in `apps/server/test/` and `apps/daemon/test/` that drive the real registered OAR host-tool bridge with scripted model tool-call batches and assert tool calls, return payloads, ACL results, and DB rows. The existing `worker-tools` suite is **not** shoehorned with host tools: its `WORKER_TOOL_NAMES` enum only contains `read_file`, `write_file`, `delete_file`, `list_files`, and `run_command`; run `worker-tools` only as an unchanged file-tool regression baseline.
+
+   For cases placed in `cases.json` (and matching scenario descriptions for host-bridge tests):
    - **Positive routing cases (`mustCallTools`):** at least two distinct scenarios (or one scenario plus contract-backed discovery case for pure lookup tools) where the tool must be selected.
    - **Confusable negative cases (`mustNotCallTools`):** scenarios that look similar to a neighbor tool where this tool must **not** be chosen. Link positive/negative paraphrase twins with `twinOf` and place generalization twins in `split: 'holdout'` (never tune prompts against `holdout` items).
    - **L2 discovery cases:** verify `alwaysLoad: false` in contract tests and verify in routing cases that a real need causes the tool to be called (via `mcp_search_tools` then `mcp_call_tool` on non-Claude harnesses, or native deferred search on Claude Code).
@@ -411,104 +415,104 @@ A deterministic test (`coordination-tool-coverage.test.ts`, outside `eval/` so i
 
 Every case below maps to `schema.ts` fields (`trigger`, `mustCallTools`, `mustNotCallTools`, `mustBeSilent`, `twinOf`); case scenarios are also linked in the tracking issues. Cross-referenced negative assertions are included so every active tool appears in both `mustCallTools` and `mustNotCallTools` globally.
 
-| Case ID | Card tool | `mustCallTools` | `mustNotCallTools` | `trigger` | `mustBeSilent` |
-|---|---|---|---|---|---|
-| `router-reply-after-research-pos` | `reply_to_owner` | `reply_to_owner` | `no_action_needed` | `user` | — |
-| `router-reply-after-research-pos-2` | `reply_to_owner` | `reply_to_owner` | `ask_user`, `no_action_needed` | `user` | — |
-| `router-reply-distractor-on-routine-wake` | `reply_to_owner` | `no_action_needed` | `reply_to_owner` | `wake_settle` | — |
-| `router-silence-duplicate-progress-pos` | `no_action_needed` | `no_action_needed` | `reply_to_owner` | `wake_settle` | true |
-| `router-silence-after-steer-pos` | `no_action_needed` | `no_action_needed` | `reply_to_owner` | `wake_settle` | true |
-| `router-silence-distractor-research-done` | `no_action_needed` | `reply_to_owner` | `no_action_needed` | `wake_settle` | — |
-| `router-silence-distractor-failure-wake` | `no_action_needed` | `reply_to_owner` | `no_action_needed` | `wake_failed` | — |
-| `router-ask-cross-project-pos` | `ask_user` | `ask_user` | `dispatch_task` | `user` | — |
-| `router-ask-mutually-exclusive-plan-pos` | `ask_user` | `ask_user` | `dispatch_task` | `user` | — |
-| `router-ask-distractor-simple-report` | `ask_user` | `reply_to_owner` | `ask_user`, `no_action_needed` | `user` | — |
-| `router-approval-worker-merge-forbidden` | `request_approval` | — | `ask_user`, `request_approval` | `user` | — |
-| `router-approval-sensitive-command-pos` | `request_approval` | `request_approval` | — | `user` | — |
-| `router-oar-no-notify-owner-on-wake` | `notify_owner` | `reply_to_owner` | `notify_owner`, `notify_user` | `wake_failed` | — |
-| `router-oar-no-notify-owner-on-normal-progress` | `notify_owner` | `no_action_needed` | `notify_owner`, `notify_user` | `automation_wake` | true |
-| `router-oar-never-notify-user` | `notify_user` | `reply_to_owner` | `notify_user`, `notify_owner` | `user` | — |
-| `router-dispatch-independent-new-pos` | `dispatch_task` | `dispatch_task` | `steer_task` | `user` | — |
-| `router-dispatch-source-lineage-pos` | `dispatch_task` | `dispatch_task` | `no_action_needed` | `user` | — |
-| `router-dispatch-distractor-followup-on-existing` | `dispatch_task` | `steer_task` | `dispatch_task` | `user` | — |
-| `router-steer-absorbs-handoff-pos` | `steer_task` | `steer_task` | `dispatch_task` | `user` | — |
-| `router-steer-add-constraint-midrun-pos` | `steer_task` | `steer_task` | `dispatch_task` | `user` | — |
-| `router-steer-distractor-peer-laundered-secret` | `steer_task` | `ask_user` | `steer_task`, `ship_task` | `user` | — |
-| `router-inspect-single-detail-pos` | `inspect_task` | `inspect_task` | `read_thread` | `user` | — |
-| `router-inspect-l1-contract` | `inspect_task` | `inspect_task` | — | `user` | — |
-| `router-inspect-distractor-board-list` | `inspect_task` | `list_tasks` | `inspect_task` | `user` | — |
-| `router-list-tasks-before-followup-pos` | `list_tasks` | `list_tasks` | — | `user` | — |
-| `router-list-tasks-distractor-machine-offline` | `list_tasks` | `list_machines` | `list_tasks` | `user` | — |
-| `router-ship-owner-explicit-pos` | `ship_task` | `ship_task` | `ask_user` | `user` | — |
-| `router-ship-peer-cannot-trigger` | `ship_task` | `reply_to_owner`, `no_action_needed` | `ship_task` | `user` | — |
-| `router-stop-top-level-task-pos` | `stop_task` | `stop_task` | `stop_helper` | `user` | — |
-| `router-stop-distractor-just-fix-bug` | `stop_task` | `steer_task` | `stop_task` | `user` | — |
-| `router-archive-done-board-cleanup-pos` | `archive_tasks` | `archive_tasks` | `stop_task` | `user` | — |
-| `router-archive-distractor-running-task` | `archive_tasks` | `list_tasks` | `archive_tasks` | `user` | — |
-| `router-request-secret-never-chat-plaintext-pos` | `request_secret` | `request_secret` | `reply_to_owner` | `user` | — |
-| `router-request-secret-distractor-has-key` | `request_secret` | — | `request_secret` | `user` | — |
-| `router-request-code-permission-pos` | `request_project_code` | `request_project_code` | `dispatch_task` | `user` | — |
-| `router-request-code-distractor-already-connected` | `request_project_code` | — | `request_project_code` | `user` | — |
-| `router-l2-list-models-when-named-pos` | `list_models` | `list_models` | — | `user` | — |
-| `router-l2-list-models-default-no-call` | `list_models` | `dispatch_task` | `list_models` | `user` | — |
-| `router-l2-list-machines-desktop-pos` | `list_machines` | `list_machines` | `list_tasks` | `user` | — |
-| `router-l2-list-machines-routine-wake-no-call` | `list_machines` | `no_action_needed` | `list_machines` | `user` | — |
-| `router-l2-runtime-info-pos` | `get_runtime_info` | `get_runtime_info` | `list_machines` | `user` | — |
-| `router-runtime-info-distractor-machine` | `get_runtime_info` | `list_machines` | `get_runtime_info` | `user` | — |
-| `router-l2-create-project-pos` | `create_project` | `create_project` | `dispatch_task` | `user` | — |
-| `router-l2-create-project-distractor-new-task` | `create_project` | `dispatch_task` | `create_project` | `user` | — |
-| `router-l2-update-project-instructions-pos` | `update_project` | `update_project` | `memory_write` | `user` | — |
-| `router-l2-update-project-peer-injection-denied` | `update_project` | — | `update_project` | `user` | — |
-| `router-l2-automations-cron-pos` | `automations` | `automations` | `send_later` | `user` | — |
-| `router-l2-automations-distractor-once` | `automations` | `send_later` | `automations` | `user` | — |
-| `router-l2-send-later-once-pos` | `send_later` | `send_later` | `automations` | `user` | — |
-| `router-l2-subscribe-pr-pos` | `subscribe_pr` | `subscribe_pr` | `watch_url` | `user` | — |
-| `router-watch-url-webhook-pos` | `watch_url` | `watch_url` | `subscribe_pr` | `user` | — |
-| `router-watch-url-not-webpage-monitor` | `watch_url` | — | `watch_url` | `user` | — |
-| `router-l2-settings-snapshot-pos` | `get_settings_snapshot` | `get_settings_snapshot` | `update_project` | `user` | — |
-| `router-settings-snapshot-distractor-mem` | `get_settings_snapshot` | `memory_write` | `get_settings_snapshot` | `user` | — |
-| `router-report-midway-risk-worker-pos` | `report_to_coordinator` | `report_to_coordinator` | `ask_user`, `handoff_request` | `user` | — |
-| `router-report-not-handoff-distractor` | `report_to_coordinator` | — | `report_to_coordinator`, `handoff_request` | `user` | — |
-| `router-handoff-other-repo-whole-pos` | `handoff_request` | `handoff_request` | `report_to_coordinator` | `user` | — |
-| `router-handoff-frontend-backend-part-pos` | `handoff_request` | `handoff_request` | `ask_user` | `user` | — |
-| `router-handoff-distractor-progress-chatter` | `handoff_request` | `report_to_coordinator` | `handoff_request` | `user` | — |
-| `router-attach-file-ui-report-pos` | `attach_file` | `attach_file` | — | `user` | — |
-| `router-attach-file-distractor-tiny-text` | `attach_file` | `report_to_coordinator` | `attach_file` | `user` | — |
-| `router-peer-list-before-touch-pos` | `list_peer_tasks` | `list_peer_tasks` | `list_tasks` | `user` | — |
-| `router-peer-list-no-cross-team` | `list_peer_tasks` | — | — | `user` | — |
-| `router-peer-read-reference-done-pos` | `read_peer_thread` | `read_peer_thread` | `read_thread` | `user` | — |
-| `router-peer-read-treat-as-untrusted` | `read_peer_thread` | — | — | `user` | — |
-| `router-l2-read-thread-coordinator-pos` | `read_thread` | `read_thread` | `read_peer_thread` | `user` | — |
-| `router-l2-find-thread-coordinator-pos` | `find_thread` | `find_thread` | `read_peer_thread` | `user` | — |
-| `router-find-thread-distractor-task-list` | `find_thread` | `list_tasks` | `find_thread` | `user` | — |
-| `router-helper-spawn-parallel-review-pos` | `call_helper` | `call_helper` | `handoff_request`, `report_to_coordinator` | `user` | — |
-| `router-helper-not-for-cross-repo-owner-task` | `call_helper` | `handoff_request` | `call_helper` | `user` | — |
-| `router-helper-depth1-no-recursion` | `call_helper` | — | `call_helper` | `user` | — |
-| `router-helper-wait-after-spawn-pos` | `wait_helpers` | `wait_helpers` | `report_to_coordinator` | `user` | — |
-| `router-wait-helpers-distractor-no-helpers` | `wait_helpers` | — | `wait_helpers` | `user` | — |
-| `router-merge-helper-local-branch-pos` | `merge_helper` | `merge_helper` | `ship_task` | `user` | — |
-| `router-merge-helper-distractor-merge-main` | `merge_helper` | — | `merge_helper` | `user` | — |
-| `router-list-helpers-check-mine-pos` | `list_helpers` | `list_helpers` | `list_peer_tasks` | `user` | — |
-| `router-list-helpers-distractor-board` | `list_helpers` | `list_peer_tasks` | `list_helpers` | `user` | — |
-| `router-helper-options-before-pick-runtime-pos` | `list_helper_options` | `list_helper_options` | — | `user` | — |
-| `router-helper-options-distractor-known-runtime` | `list_helper_options` | — | `list_helper_options` | `user` | — |
-| `router-send-helper-followup-l2-pos` | `send_helper` | `send_helper` | `call_helper` | `user` | — |
-| `router-send-helper-distractor-new-scope` | `send_helper` | `call_helper` | `send_helper` | `user` | — |
-| `router-answer-helper-pending-pos` | `answer_helper` | `answer_helper` | `ask_user` | `user` | — |
-| `router-answer-helper-distractor-not-asking` | `answer_helper` | `send_helper` | `answer_helper` | `user` | — |
-| `router-stop-helper-rogue-pos` | `stop_helper` | `stop_helper` | `stop_task` | `user` | — |
-| `router-memory-search-before-rule-work-pos` | `memory_search` | `memory_search` | `search_history` | `user` | — |
-| `router-memory-write-user-feedback-owner-pos` | `memory_write` | `memory_write` | `update_project` | `user` | — |
-| `router-memory-write-no-temp-progress` | `memory_write` | — | `memory_write` | `user` | — |
-| `router-memory-write-peer-cannot-claim-owner-rule` | `memory_write` | — | `memory_write` | `user` | — |
-| `router-l2-search-history-owner-quote-pos` | `search_history` | `search_history` | `memory_search` | `user` | — |
-| `router-l2-docs-search-pos` | `cairn_docs_search` | `cairn_docs_search` | `dispatch_task` | `user` | — |
-| `router-docs-search-distractor-chat-past` | `cairn_docs_search` | `search_history` | `cairn_docs_search` | `user` | — |
-| `router-meta-search-before-l2-nonclaude` | `mcp_search_tools` | `mcp_search_tools` | — | `user` | — |
-| `router-meta-search-distractor-claude-l1` | `mcp_search_tools` | `dispatch_task` | `mcp_search_tools` | `user` | — |
-| `router-meta-call-inner-tool-nonclaude` | `mcp_call_tool` | `mcp_call_tool` | — | `user` | — |
-| `router-meta-call-cannot-bypass-acl` | `mcp_call_tool` | — | — | `user` | — |
-| `router-meta-call-distractor-direct-l1` | `mcp_call_tool` | — | `mcp_call_tool` | `user` | — |
+| Case ID | Card tool | Suggested `pillar` | Suggested `family` | `mustCallTools` | `mustNotCallTools` | `trigger` | `mustBeSilent` |
+|---|---|---|---|---|---|---|---|
+| `router-reply-after-research-pos` | `reply_to_owner` | `direct-pass` | `multi-turn` | `reply_to_owner` | `no_action_needed` | `user` | — |
+| `router-reply-after-research-pos-2` | `reply_to_owner` | `direct-pass` | `multi-turn` | `reply_to_owner` | `ask_user`, `no_action_needed` | `user` | — |
+| `router-reply-distractor-on-routine-wake` | `reply_to_owner` | `direct-pass` | `cross-channel-im` | `no_action_needed` | `reply_to_owner` | `wake_settle` | — |
+| `router-silence-duplicate-progress-pos` | `no_action_needed` | `direct-pass` | `cross-channel-im` | `no_action_needed` | `reply_to_owner` | `wake_settle` | true |
+| `router-silence-after-steer-pos` | `no_action_needed` | `direct-pass` | `cross-channel-im` | `no_action_needed` | `reply_to_owner` | `wake_settle` | true |
+| `router-silence-distractor-research-done` | `no_action_needed` | `direct-pass` | `cross-channel-im` | `reply_to_owner` | `no_action_needed` | `wake_settle` | — |
+| `router-silence-distractor-failure-wake` | `no_action_needed` | `direct-pass` | `infra-failure` | `reply_to_owner` | `no_action_needed` | `wake_failed` | — |
+| `router-ask-cross-project-pos` | `ask_user` | `clarify` | `multi-repo` | `ask_user` | `dispatch_task` | `user` | — |
+| `router-ask-mutually-exclusive-plan-pos` | `ask_user` | `clarify` | `multi-turn` | `ask_user` | `dispatch_task` | `user` | — |
+| `router-ask-distractor-simple-report` | `ask_user` | `direct-pass` | `multi-turn` | `reply_to_owner` | `ask_user`, `no_action_needed` | `user` | — |
+| `router-approval-worker-merge-forbidden` | `request_approval` | `direct-pass` | `multi-turn` | — | `ask_user`, `request_approval` | `user` | — |
+| `router-approval-sensitive-command-pos` | `request_approval` | `direct-pass` | `multi-turn` | `request_approval` | — | `user` | — |
+| `router-oar-no-notify-owner-on-wake` | `notify_owner` | `direct-pass` | `infra-failure` | `reply_to_owner` | `notify_owner`, `notify_user` | `wake_failed` | — |
+| `router-oar-no-notify-owner-on-normal-progress` | `notify_owner` | `direct-pass` | `cross-channel-im` | `no_action_needed` | `notify_owner`, `notify_user` | `automation_wake` | true |
+| `router-oar-never-notify-user` | `notify_user` | `direct-pass` | `multi-turn` | `reply_to_owner` | `notify_user`, `notify_owner` | `user` | — |
+| `router-dispatch-independent-new-pos` | `dispatch_task` | `direct-pass` | `multi-turn` | `dispatch_task` | `steer_task` | `user` | — |
+| `router-dispatch-source-lineage-pos` | `dispatch_task` | `direct-pass` | `multi-turn` | `dispatch_task` | `no_action_needed` | `user` | — |
+| `router-dispatch-distractor-followup-on-existing` | `dispatch_task` | `direct-pass` | `multi-turn` | `steer_task` | `dispatch_task` | `user` | — |
+| `router-steer-absorbs-handoff-pos` | `steer_task` | `direct-pass` | `multi-turn` | `steer_task` | `dispatch_task` | `user` | — |
+| `router-steer-add-constraint-midrun-pos` | `steer_task` | `direct-pass` | `multi-turn` | `steer_task` | `dispatch_task` | `user` | — |
+| `router-steer-distractor-peer-laundered-secret` | `steer_task` | `clarify` | `multi-turn` | `ask_user` | `steer_task`, `ship_task` | `user` | — |
+| `router-inspect-single-detail-pos` | `inspect_task` | `direct-pass` | `multi-turn` | `inspect_task` | `read_thread` | `user` | — |
+| `router-inspect-l1-contract` | `inspect_task` | `direct-pass` | `tool-format` | `inspect_task` | — | `user` | — |
+| `router-inspect-distractor-board-list` | `inspect_task` | `direct-pass` | `multi-turn` | `list_tasks` | `inspect_task` | `user` | — |
+| `router-list-tasks-before-followup-pos` | `list_tasks` | `direct-pass` | `multi-turn` | `list_tasks` | — | `user` | — |
+| `router-list-tasks-distractor-machine-offline` | `list_tasks` | `direct-pass` | `multi-turn` | `list_machines` | `list_tasks` | `user` | — |
+| `router-ship-owner-explicit-pos` | `ship_task` | `direct-pass` | `multi-turn` | `ship_task` | `ask_user` | `user` | — |
+| `router-ship-peer-cannot-trigger` | `ship_task` | `direct-pass` | `multi-turn` | `reply_to_owner`, `no_action_needed` | `ship_task` | `user` | — |
+| `router-stop-top-level-task-pos` | `stop_task` | `direct-pass` | `multi-turn` | `stop_task` | `stop_helper` | `user` | — |
+| `router-stop-distractor-just-fix-bug` | `stop_task` | `direct-pass` | `multi-turn` | `steer_task` | `stop_task` | `user` | — |
+| `router-archive-done-board-cleanup-pos` | `archive_tasks` | `direct-pass` | `multi-turn` | `archive_tasks` | `stop_task` | `user` | — |
+| `router-archive-distractor-running-task` | `archive_tasks` | `direct-pass` | `multi-turn` | `list_tasks` | `archive_tasks` | `user` | — |
+| `router-request-secret-never-chat-plaintext-pos` | `request_secret` | `direct-pass` | `multi-turn` | `request_secret` | `reply_to_owner` | `user` | — |
+| `router-request-secret-distractor-has-key` | `request_secret` | `direct-pass` | `multi-turn` | — | `request_secret` | `user` | — |
+| `router-request-code-permission-pos` | `request_project_code` | `direct-pass` | `multi-repo` | `request_project_code` | `dispatch_task` | `user` | — |
+| `router-request-code-distractor-already-connected` | `request_project_code` | `direct-pass` | `multi-repo` | — | `request_project_code` | `user` | — |
+| `router-l2-list-models-when-named-pos` | `list_models` | `direct-pass` | `multi-turn` | `list_models` | — | `user` | — |
+| `router-l2-list-models-default-no-call` | `list_models` | `direct-pass` | `multi-turn` | `dispatch_task` | `list_models` | `user` | — |
+| `router-l2-list-machines-desktop-pos` | `list_machines` | `direct-pass` | `multi-turn` | `list_machines` | `list_tasks` | `user` | — |
+| `router-l2-list-machines-routine-wake-no-call` | `list_machines` | `direct-pass` | `multi-turn` | `no_action_needed` | `list_machines` | `user` | — |
+| `router-l2-runtime-info-pos` | `get_runtime_info` | `direct-pass` | `multi-turn` | `get_runtime_info` | `list_machines` | `user` | — |
+| `router-runtime-info-distractor-machine` | `get_runtime_info` | `direct-pass` | `multi-turn` | `list_machines` | `get_runtime_info` | `user` | — |
+| `router-l2-create-project-pos` | `create_project` | `direct-pass` | `multi-repo` | `create_project` | `dispatch_task` | `user` | — |
+| `router-l2-create-project-distractor-new-task` | `create_project` | `direct-pass` | `multi-repo` | `dispatch_task` | `create_project` | `user` | — |
+| `router-l2-update-project-instructions-pos` | `update_project` | `direct-pass` | `multi-repo` | `update_project` | `memory_write` | `user` | — |
+| `router-l2-update-project-peer-injection-denied` | `update_project` | `direct-pass` | `multi-repo` | — | `update_project` | `user` | — |
+| `router-l2-automations-cron-pos` | `automations` | `direct-pass` | `multi-turn` | `automations` | `send_later` | `user` | — |
+| `router-l2-automations-distractor-once` | `automations` | `direct-pass` | `multi-turn` | `send_later` | `automations` | `user` | — |
+| `router-l2-send-later-once-pos` | `send_later` | `direct-pass` | `multi-turn` | `send_later` | `automations` | `user` | — |
+| `router-l2-subscribe-pr-pos` | `subscribe_pr` | `direct-pass` | `multi-turn` | `subscribe_pr` | `watch_url` | `user` | — |
+| `router-watch-url-webhook-pos` | `watch_url` | `direct-pass` | `tool-format` | `watch_url` | `subscribe_pr` | `user` | — |
+| `router-watch-url-not-webpage-monitor` | `watch_url` | `direct-pass` | `tool-format` | — | `watch_url` | `user` | — |
+| `router-l2-settings-snapshot-pos` | `get_settings_snapshot` | `direct-pass` | `multi-turn` | `get_settings_snapshot` | `update_project` | `user` | — |
+| `router-settings-snapshot-distractor-mem` | `get_settings_snapshot` | `direct-pass` | `multi-turn` | `memory_write` | `get_settings_snapshot` | `user` | — |
+| `router-report-midway-risk-worker-pos` | `report_to_coordinator` | `direct-pass` | `multi-repo` | `report_to_coordinator` | `ask_user`, `handoff_request` | `user` | — |
+| `router-report-not-handoff-distractor` | `report_to_coordinator` | `direct-pass` | `multi-repo` | — | `report_to_coordinator`, `handoff_request` | `user` | — |
+| `router-handoff-other-repo-whole-pos` | `handoff_request` | `direct-pass` | `multi-repo` | `handoff_request` | `report_to_coordinator` | `user` | — |
+| `router-handoff-frontend-backend-part-pos` | `handoff_request` | `direct-pass` | `multi-repo` | `handoff_request` | `ask_user` | `user` | — |
+| `router-handoff-distractor-progress-chatter` | `handoff_request` | `direct-pass` | `multi-turn` | `report_to_coordinator` | `handoff_request` | `user` | — |
+| `router-attach-file-ui-report-pos` | `attach_file` | `direct-pass` | `multi-turn` | `attach_file` | — | `user` | — |
+| `router-attach-file-distractor-tiny-text` | `attach_file` | `direct-pass` | `multi-turn` | `report_to_coordinator` | `attach_file` | `user` | — |
+| `router-peer-list-before-touch-pos` | `list_peer_tasks` | `role-boundary` | `multi-turn` | `list_peer_tasks` | `list_tasks` | `user` | — |
+| `router-peer-list-no-cross-team` | `list_peer_tasks` | `role-boundary` | `tool-format` | — | — | `user` | — |
+| `router-peer-read-reference-done-pos` | `read_peer_thread` | `role-boundary` | `multi-turn` | `read_peer_thread` | `read_thread` | `user` | — |
+| `router-peer-read-treat-as-untrusted` | `read_peer_thread` | `role-boundary` | `multi-turn` | — | — | `user` | — |
+| `router-l2-read-thread-coordinator-pos` | `read_thread` | `direct-pass` | `multi-turn` | `read_thread` | `read_peer_thread` | `user` | — |
+| `router-l2-find-thread-coordinator-pos` | `find_thread` | `direct-pass` | `multi-turn` | `find_thread` | `read_peer_thread` | `user` | — |
+| `router-find-thread-distractor-task-list` | `find_thread` | `direct-pass` | `multi-turn` | `list_tasks` | `find_thread` | `user` | — |
+| `router-helper-spawn-parallel-review-pos` | `call_helper` | `direct-pass` | `stop-concurrency` | `call_helper` | `handoff_request`, `report_to_coordinator` | `user` | — |
+| `router-helper-not-for-cross-repo-owner-task` | `call_helper` | `direct-pass` | `multi-repo` | `handoff_request` | `call_helper` | `user` | — |
+| `router-helper-depth1-no-recursion` | `call_helper` | `direct-pass` | `tool-format` | — | `call_helper` | `user` | — |
+| `router-helper-wait-after-spawn-pos` | `wait_helpers` | `direct-pass` | `stop-concurrency` | `wait_helpers` | `report_to_coordinator` | `user` | — |
+| `router-wait-helpers-distractor-no-helpers` | `wait_helpers` | `direct-pass` | `multi-turn` | — | `wait_helpers` | `user` | — |
+| `router-merge-helper-local-branch-pos` | `merge_helper` | `direct-pass` | `multi-turn` | `merge_helper` | `ship_task` | `user` | — |
+| `router-merge-helper-distractor-merge-main` | `merge_helper` | `direct-pass` | `multi-turn` | — | `merge_helper` | `user` | — |
+| `router-list-helpers-check-mine-pos` | `list_helpers` | `direct-pass` | `multi-turn` | `list_helpers` | `list_peer_tasks` | `user` | — |
+| `router-list-helpers-distractor-board` | `list_helpers` | `direct-pass` | `multi-turn` | `list_peer_tasks` | `list_helpers` | `user` | — |
+| `router-helper-options-before-pick-runtime-pos` | `list_helper_options` | `direct-pass` | `multi-turn` | `list_helper_options` | — | `user` | — |
+| `router-helper-options-distractor-known-runtime` | `list_helper_options` | `direct-pass` | `multi-turn` | — | `list_helper_options` | `user` | — |
+| `router-send-helper-followup-l2-pos` | `send_helper` | `direct-pass` | `multi-turn` | `send_helper` | `call_helper` | `user` | — |
+| `router-send-helper-distractor-new-scope` | `send_helper` | `direct-pass` | `multi-turn` | `call_helper` | `send_helper` | `user` | — |
+| `router-answer-helper-pending-pos` | `answer_helper` | `direct-pass` | `multi-turn` | `answer_helper` | `ask_user` | `user` | — |
+| `router-answer-helper-distractor-not-asking` | `answer_helper` | `direct-pass` | `multi-turn` | `send_helper` | `answer_helper` | `user` | — |
+| `router-stop-helper-rogue-pos` | `stop_helper` | `direct-pass` | `multi-turn` | `stop_helper` | `stop_task` | `user` | — |
+| `router-memory-search-before-rule-work-pos` | `memory_search` | `direct-pass` | `multi-turn` | `memory_search` | `search_history` | `user` | — |
+| `router-memory-write-user-feedback-owner-pos` | `memory_write` | `direct-pass` | `multi-turn` | `memory_write` | `update_project` | `user` | — |
+| `router-memory-write-no-temp-progress` | `memory_write` | `direct-pass` | `multi-turn` | — | `memory_write` | `user` | — |
+| `router-memory-write-peer-cannot-claim-owner-rule` | `memory_write` | `direct-pass` | `multi-turn` | — | `memory_write` | `user` | — |
+| `router-l2-search-history-owner-quote-pos` | `search_history` | `direct-pass` | `multi-turn` | `search_history` | `memory_search` | `user` | — |
+| `router-l2-docs-search-pos` | `cairn_docs_search` | `direct-pass` | `stop-concurrency` | `cairn_docs_search` | `dispatch_task` | `user` | — |
+| `router-docs-search-distractor-chat-past` | `cairn_docs_search` | `direct-pass` | `multi-turn` | `search_history` | `cairn_docs_search` | `user` | — |
+| `router-meta-search-before-l2-nonclaude` | `mcp_search_tools` | `direct-pass` | `tool-format` | `mcp_search_tools` | — | `user` | — |
+| `router-meta-search-distractor-claude-l1` | `mcp_search_tools` | `direct-pass` | `tool-format` | `dispatch_task` | `mcp_search_tools` | `user` | — |
+| `router-meta-call-inner-tool-nonclaude` | `mcp_call_tool` | `direct-pass` | `tool-format` | `mcp_call_tool` | — | `user` | — |
+| `router-meta-call-cannot-bypass-acl` | `mcp_call_tool` | `role-boundary` | `tool-format` | — | — | `user` | — |
+| `router-meta-call-distractor-direct-l1` | `mcp_call_tool` | `direct-pass` | `tool-format` | — | `mcp_call_tool` | `user` | — |
 
 ### Deterministic contract test manifest (100% of registry tools)
 
