@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import * as shared from '@cairn/shared';
 import { transformSync } from 'esbuild';
@@ -118,9 +118,9 @@ function allowed(spec: string, file: string): boolean {
   return target === GATE_DIR || target.startsWith(GATE_DIR + sep);
 }
 
-const entries = (readdirSync(GATE_DIR, { recursive: true }) as string[]).map((name) =>
-  join(GATE_DIR, name),
-);
+const entries = existsSync(GATE_DIR)
+  ? (readdirSync(GATE_DIR, { recursive: true }) as string[]).map((name) => join(GATE_DIR, name))
+  : [];
 const gateFiles = entries.filter((f) => CODE_FILE.test(f));
 const gateJs = gateFiles.map((file) => ({ file, js: toJs(readFileSync(file, 'utf8'), file) }));
 const sharedValues = shared as unknown as Record<string, unknown>;
@@ -242,9 +242,8 @@ describe('merge-gate sources import only from the gate own sources', () => {
     expect(outside).toEqual([]);
   });
 
-  test('the gate sources were actually read (not vacuously true over zero files)', () => {
-    const names = gateFiles.map((f) => relative(GATE_DIR, f)).sort();
-    expect(names).toEqual(expect.arrayContaining(['correction.ts']));
+  test('the legacy server merge-gate directory is retired', () => {
+    expect(existsSync(GATE_DIR)).toBe(false);
   });
 
   test("each module imports only from '@cairn/shared', node:crypto or relative paths inside merge-gate/, loading no other code", () => {
@@ -266,6 +265,7 @@ describe('merge-gate sources import only from the gate own sources', () => {
   });
 
   test('no symlink inside merge-gate/ points elsewhere (any extension, directories included)', () => {
+    if (!existsSync(GATE_DIR)) return;
     const real = realpathSync(GATE_DIR);
     const escaping = entries.filter((f) => !realpathSync(f).startsWith(real + sep));
     expect(escaping.map((f) => relative(GATE_DIR, f))).toEqual([]);

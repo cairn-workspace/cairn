@@ -1,6 +1,5 @@
 import { TASK_CLOSED } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
 import { build, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import {
@@ -12,16 +11,11 @@ import { assertTodoWritable } from '../projects/project-writable.js';
 import { type BuildDeps, type BuildSteerResult, sendBuildSteer } from './builds.js';
 import {
   markAsQueuedSend,
-  type QueuedMessageRow,
   queuedSendUnderKey,
   replacingStrandedSend,
   workerSessionById,
 } from './queued-send.js';
 import { threadSendUnderKey } from './thread-message.js';
-
-export function readQueuedMessages(_db: Db, _conversationId: string): QueuedMessageRow[] {
-  return [];
-}
 
 export interface QueuedTaskMessageResult {
   conversationId: string;

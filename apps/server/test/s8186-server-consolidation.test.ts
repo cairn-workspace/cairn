@@ -1,13 +1,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefMessage } from '../src/db/schema.js';
+import { chiefMessage, todo } from '../src/db/schema.js';
 import {
   coordinatorThreadRow,
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
 import * as taskListMod from '../src/services/coordinator/coordinator-task-list.js';
 import * as threadSearchMod from '../src/services/coordinator/thread-search-index.js';
+import * as buildsMod from '../src/services/tasks/builds.js';
+import * as taskQueueMod from '../src/services/tasks/task-message-queue.js';
+import * as todosMod from '../src/services/tasks/todos.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -82,5 +86,48 @@ describe('Issue #8186 server consolidation invariants', () => {
     expect(result.hits).toHaveLength(2);
     expect(result.hits[0]?.text).toContain('发版窗口');
     expect(result.hits[0]?.sameThread).toBe(true);
+  });
+
+  test('retires Pre-OAR memory/correction.ts and merge-gate/correction.ts and keeps isCorrectionTask in tasks/todos.ts', () => {
+    expect(existsSync(join(SERVER_SRC, 'services/memory/correction.ts'))).toBe(false);
+    expect(existsSync(join(SERVER_SRC, 'services/merge-gate/correction.ts'))).toBe(false);
+    const isCorrection = (todosMod as Record<string, unknown>).isCorrectionTask as
+      | ((db: unknown, id: string) => boolean)
+      | undefined;
+    expect(typeof isCorrection).toBe('function');
+    if (isCorrection === undefined) return;
+
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const deps = {
+      db: s.db,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      user: s.user,
+    };
+    const created = todosMod.createTodo(deps, {
+      teamId: s.team.id,
+      projectId: null,
+      title: 'Fix regression',
+      spec: 'fix',
+      createdBy: null,
+      ownerId: null,
+      correctionRequired: true,
+    });
+    s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, created.id)).run();
+    expect(isCorrection(s.db, created.id)).toBe(true);
+    expect(() => todosMod.setTodoPhase(deps, created.id, 'done')).toThrow(
+      /Correction tasks cannot be marked done/,
+    );
+  });
+
+  test('retires dead sweepZombieQueuedTodos and readQueuedMessages Pre-OAR stubs', () => {
+    expect('sweepZombieQueuedTodos' in buildsMod).toBe(false);
+    expect('readQueuedMessages' in taskQueueMod).toBe(false);
+    const tickSrc = readFileSync(join(SERVER_SRC, 'services/schedules/scheduler-tick.ts'), 'utf8');
+    expect(tickSrc).not.toContain('sweepZombieQueuedTodos');
+    const convSrc = readFileSync(join(SERVER_SRC, 'routes/conversations.ts'), 'utf8');
+    expect(convSrc).not.toContain('readQueuedMessages');
   });
 });
