@@ -37,8 +37,8 @@ import { writeTodoPhase } from './todo-writers.js';
 
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
 
-function isShippingOrLegacyQueued(ship: TaskShip | null | undefined): boolean {
-  return ship?.state === 'shipping' || ship?.state === 'queued';
+function isShipping(ship: TaskShip | null | undefined): boolean {
+  return ship?.state === 'shipping';
 }
 
 function shippingCanProgress(entry: {
@@ -381,7 +381,7 @@ export function startOarSessionShip(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
   confirmed?: { headSha?: string; ownerMessageId?: string },
-): { shipId: string; queued: boolean; ahead: number } {
+): { shipId: string } {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
@@ -438,7 +438,7 @@ export function startOarSessionShip(
   beginMerge(deps, sessionId, shipId).catch((error: unknown) => {
     deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
   });
-  return { shipId, queued: false, ahead: 0 };
+  return { shipId };
 }
 
 function reconcileShippingStates(deps: OarWorkerDispatchDeps, projectId?: string): void {
@@ -456,16 +456,12 @@ function reconcileShippingStates(deps: OarWorkerDispatchDeps, projectId?: string
       and(
         eq(session.teamId, deps.teamId),
         eq(session.kind, 'worker'),
-        sql`json_extract(${session.ship}, '$.state') in ('queued', 'shipping')`,
+        sql`json_extract(${session.ship}, '$.state') = 'shipping'`,
         ...(projectId !== undefined ? [eq(todo.projectId, projectId)] : []),
       ),
     )
     .all();
   for (const row of rows) {
-    if (row.ship?.state === 'queued') {
-      endMerge(deps, row.sessionId);
-      continue;
-    }
     if (
       row.ship?.state === 'shipping' &&
       !shippingCanProgress({
@@ -706,7 +702,7 @@ function settleStoppedMerge(deps: OarWorkerDispatchDeps, sessionId: string): boo
     .from(session)
     .where(eq(session.id, sessionId))
     .get();
-  if (row?.ship == null || !isShippingOrLegacyQueued(row.ship)) return false;
+  if (row?.ship == null || !isShipping(row.ship)) return false;
   const stage = mergeConflictOf(deps.db, sessionId)?.state;
   if (row.ship.state === 'shipping' && stage !== 'handing_back' && stage !== 'caught_up') {
     const settled = settleOarSessionShipIfPending({

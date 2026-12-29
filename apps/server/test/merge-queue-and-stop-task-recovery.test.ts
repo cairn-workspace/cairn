@@ -48,13 +48,13 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
     expect(t.sessionRow('note')?.ship?.state).toBe('failed');
   });
 
-  test('stop_task on an ended waiting_merge task cancels queued merge and guides Coordinator to archive_tasks without jargon', async () => {
+  test('stop_task on an ended waiting_merge task settles active shipping merge and guides Coordinator to archive_tasks without jargon', async () => {
     const t = await board();
     t.srv.db
       .update(session)
       .set({
         status: 'disposed',
-        ship: { state: 'queued', target: 'main', at: nowMs() },
+        ship: { state: 'shipping', target: 'main', at: nowMs() },
       })
       .where(eq(session.id, 'sess_box'))
       .run();
@@ -70,7 +70,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
 
     expect(result.ok).toBe(true);
     expect(result.status).toBe('disposed');
-    expect(t.sessionRow('box')?.ship).toBeNull();
+    expect(t.sessionRow('box')?.ship?.state).toBe('failed');
     expect(result.summary).toContain('archive_tasks');
     expect(result.summary).toContain('ship_task');
     expect(result.summary).not.toMatch(INTERNAL_JARGON);

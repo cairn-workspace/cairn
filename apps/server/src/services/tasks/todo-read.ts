@@ -497,7 +497,7 @@ function todoRelations(
           : undefined,
       ship:
         row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
-          ? projectedShip(sessionShips.get(row.latestBuildId))
+          ? sessionShips.get(row.latestBuildId)
           : undefined,
       execution: todoExecutionOf(
         row,
@@ -586,17 +586,12 @@ function inProgressOarStatusOf(
   return { waitingOn: undefined, lastProgressAt };
 }
 
-function mergingOrQueued(row: TodoRow, ship: TaskShip | null | undefined): boolean {
+function isActivelyShipping(row: TodoRow, ship: TaskShip | null | undefined): boolean {
   return (
     ship?.state === 'shipping' &&
     row.archivedAt === null &&
     !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase)
   );
-}
-
-function projectedShip(ship: TaskShip | undefined): TaskShip | undefined {
-  if (ship?.state === 'queued') return undefined;
-  return ship;
 }
 
 function taskMergeConflictOf(
@@ -690,7 +685,7 @@ function todoRecordOf(
     sourceRef: row.sourceRef,
     output: row.output,
     owner: ownership?.owner ?? null,
-    section: mergingOrQueued(row, ship)
+    section: isActivelyShipping(row, ship)
       ? 'working'
       : sectionOf(row, ownership, now, false, orchestrating, waitingOn !== undefined),
     ...(waitingOn !== undefined ? { waitingOn } : {}),
