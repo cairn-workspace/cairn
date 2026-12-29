@@ -321,11 +321,12 @@ mod tests {
             !root.join("local-host").exists(),
             "unlocked payload dir is retired"
         );
-        #[cfg(windows)]
-        assert!(
-            root.join("nsh").is_dir(),
-            "on Windows an open child handle locks its parent directory from rename"
-        );
+        if crate::platform::current_bridge().uses_windows_lock_retry() {
+            assert!(
+                root.join("nsh").is_dir(),
+                "on Windows an open child handle locks its parent directory from rename"
+            );
+        }
         assert_eq!(
             fs::read(root.join("Cairn.exe")).unwrap(),
             b"inner-exe-old".to_vec()
@@ -386,9 +387,11 @@ mod tests {
         assert!(detect_layout(root).is_err());
     }
 
-    #[cfg(windows)]
     #[test]
     fn windows_prep_script_compiles_version_resource_into_pe_launcher_with_real_rc() {
+        if !crate::platform::current_bridge().uses_windows_lock_retry() {
+            return;
+        }
         use std::process::Command;
 
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));

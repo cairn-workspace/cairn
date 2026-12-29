@@ -1,9 +1,12 @@
 use std::path::{Path, PathBuf};
 
+pub mod graphics;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos;
 #[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
 pub mod other;
+pub mod process;
+pub mod system_voice;
 #[cfg(any(target_os = "windows", test))]
 pub mod windows;
 
@@ -14,6 +17,10 @@ pub trait PlatformBridge: Sync {
     fn normalize_process_path(&self, raw: &str) -> String;
     fn supports_native_dictation(&self) -> bool;
     fn supports_window_vibrancy(&self) -> bool;
+    fn uses_windows_lock_retry(&self) -> bool;
+    fn uses_windows_update_handoff(&self) -> bool;
+    fn update_install_root(&self, exe: &Path, fallback_root: &Path) -> PathBuf;
+    fn update_install_exe(&self, exe: &Path, dir_root: &Path) -> PathBuf;
 }
 
 #[cfg(target_os = "macos")]
@@ -62,14 +69,41 @@ mod tests {
 
         assert_eq!(mac.normalize_process_path(" /Users/Test/Cairn "), "/Users/Test/Cairn");
         assert_eq!(
-            win.normalize_process_path(" C:\\Program Files\\Cairn "),
-            "c:\\program files\\cairn"
+            win.normalize_process_path(r" C:\Program Files\Cairn "),
+            r"c:\program files\cairn"
         );
 
         assert!(mac.supports_native_dictation());
         assert!(!win.supports_native_dictation());
         assert!(mac.supports_window_vibrancy());
         assert!(!win.supports_window_vibrancy());
+
+        assert!(!mac.uses_windows_lock_retry());
+        assert!(win.uses_windows_lock_retry());
+        assert!(!other.uses_windows_lock_retry());
+
+        assert!(!mac.uses_windows_update_handoff());
+        assert!(win.uses_windows_update_handoff());
+        assert!(!other.uses_windows_update_handoff());
+
+        let mac_exe = Path::new("/Applications/Cairn.app/Contents/MacOS/Cairn");
+        let fallback = Path::new("/opt/cairn");
+        assert_eq!(
+            mac.update_install_root(mac_exe, fallback),
+            Path::new("/Applications/Cairn.app").to_path_buf()
+        );
+        assert_eq!(
+            mac.update_install_exe(mac_exe, Path::new("/Applications/Cairn.app")),
+            mac_exe.to_path_buf()
+        );
+        assert_eq!(
+            win.update_install_root(mac_exe, fallback),
+            fallback.to_path_buf()
+        );
+        assert_eq!(
+            win.update_install_exe(mac_exe, fallback),
+            fallback.join("Cairn.exe")
+        );
 
         assert!(!current_bridge().os_name().is_empty());
     }
