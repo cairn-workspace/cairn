@@ -114,7 +114,6 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_QUERY_KEYS':
     'constant lookup table',
-  'apps/server/src/routes/message-files.ts:SANDBOXED_EXTS': 'constant lookup table',
   'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',
   'apps/server/src/services/providers/account-circuit-breaker.ts:manualSelectionSeqByScope':
