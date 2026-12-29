@@ -22,21 +22,24 @@ function makeBootstrap(todos: CairnTodo[], extra: Partial<CairnBootstrap> = {}):
   } as unknown as CairnBootstrap;
 }
 
-test("persistBootstrapCache fingerprints away volatile fields and coalesces rapid quiet writes", async () => {
+test("persistBootstrapCache fingerprints away volatile fields, coalesces status churn, and flushes structural changes immediately", async () => {
   const key = "unit-coalesce-host";
   resetBootstrapCachePersistence(key);
-  const writtenTitles: string[] = [];
+  const writtenSnapshots: { phase: string; projectCount: number }[] = [];
   let clock = 10_000;
   const writer = async (_k: string, data: CairnBootstrap) => {
-    writtenTitles.push(data.todos[0]?.title ?? "");
+    writtenSnapshots.push({
+      phase: data.todos[0]?.phase ?? "",
+      projectCount: data.projects.length,
+    });
   };
 
   try {
     const snapA1 = makeBootstrap([
-      { id: "t1", title: "v1", projectId: "p1", lastProgressAt: 100 } as unknown as CairnTodo,
+      { id: "t1", title: "Task 1", projectId: "p1", phase: "planning", lastProgressAt: 100 } as unknown as CairnTodo,
     ]);
     const snapA2 = makeBootstrap(
-      [{ id: "t1", title: "v1", projectId: "p1", lastProgressAt: 200 } as unknown as CairnTodo],
+      [{ id: "t1", title: "Task 1", projectId: "p1", phase: "planning", lastProgressAt: 200 } as unknown as CairnTodo],
       {
         topModels: { models: [], updatedAt: 999 },
       } as Partial<CairnBootstrap>,
@@ -50,27 +53,58 @@ test("persistBootstrapCache fingerprints away volatile fields and coalesces rapi
       writer,
       minIntervalMs: 40,
     });
-    expect(writtenTitles).toEqual(["v1"]);
+    expect(writtenSnapshots).toEqual([{ phase: "planning", projectCount: 1 }]);
 
     // Volatile-only change is skipped completely.
     clock += 100;
     await persistBootstrapCache(key, snapA2, { now: () => clock, writer, minIntervalMs: 40 });
-    expect(writtenTitles).toEqual(["v1"]);
+    expect(writtenSnapshots).toEqual([{ phase: "planning", projectCount: 1 }]);
 
-    // Rapid meaningful changes within minIntervalMs coalesce into one trailing write with the latest snapshot.
-    const snapB = makeBootstrap([{ id: "t1", title: "v2", projectId: "p1" } as CairnTodo]);
-    const snapC = makeBootstrap([{ id: "t1", title: "v3", projectId: "p1" } as CairnTodo]);
-    const snapD = makeBootstrap([{ id: "t1", title: "v4", projectId: "p1" } as CairnTodo]);
+    // Rapid non-structural status churn within minIntervalMs coalesces into one trailing write.
+    const snapB = makeBootstrap([
+      { id: "t1", title: "Task 1", projectId: "p1", phase: "building" } as CairnTodo,
+    ]);
+    const snapC = makeBootstrap([
+      { id: "t1", title: "Task 1", projectId: "p1", phase: "verifying" } as CairnTodo,
+    ]);
+    const snapD = makeBootstrap([
+      { id: "t1", title: "Task 1", projectId: "p1", phase: "waiting_merge" } as CairnTodo,
+    ]);
     clock = 10_005;
     await persistBootstrapCache(key, snapB, { now: () => clock, writer, minIntervalMs: 40 });
     clock = 10_010;
     await persistBootstrapCache(key, snapC, { now: () => clock, writer, minIntervalMs: 40 });
     clock = 10_015;
     await persistBootstrapCache(key, snapD, { now: () => clock, writer, minIntervalMs: 40 });
-    expect(writtenTitles).toEqual(["v1"]);
+    expect(writtenSnapshots).toEqual([{ phase: "planning", projectCount: 1 }]);
 
     await new Promise((resolve) => setTimeout(resolve, 80));
-    expect(writtenTitles).toEqual(["v1", "v4"]);
+    expect(writtenSnapshots).toEqual([
+      { phase: "planning", projectCount: 1 },
+      { phase: "waiting_merge", projectCount: 1 },
+    ]);
+
+    // Structural change (e.g., creating a project) flushes immediately even inside minIntervalMs so offline reload never loses it.
+    const snapWithNewProject = makeBootstrap(
+      [{ id: "t1", title: "Task 1", projectId: "p1", phase: "waiting_merge" } as CairnTodo],
+      {
+        projects: [
+          { id: "p1", name: "Alpha" },
+          { id: "p2", name: "付款页" },
+        ],
+      } as Partial<CairnBootstrap>,
+    );
+    clock += 5;
+    await persistBootstrapCache(key, snapWithNewProject, {
+      now: () => clock,
+      writer,
+      minIntervalMs: 60_000,
+    });
+    expect(writtenSnapshots).toEqual([
+      { phase: "planning", projectCount: 1 },
+      { phase: "waiting_merge", projectCount: 1 },
+      { phase: "waiting_merge", projectCount: 2 },
+    ]);
   } finally {
     resetBootstrapCachePersistence(key);
   }

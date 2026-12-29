@@ -78,10 +78,68 @@ export function bootstrapCacheFingerprint(data: CairnBootstrap): string {
   return `${state.h1.toString(16)}:${state.h2.toString(16)}`;
 }
 
+function bootstrapStructureFingerprint(data: CairnBootstrap): string {
+  const state = { h1: 0x811c9dc5, h2: 0x9e3779b1 };
+  hashValue(data.teamId ?? "", state);
+  hashValue(data.user?.id ?? "", state);
+
+  const projects = data.projects ?? [];
+  state.h1 = mixHash(state.h1, `P[${projects.length}:`);
+  state.h2 = mixHash(state.h2, `P[${projects.length}:`);
+  for (let i = 0; i < projects.length; i += 1) {
+    const p = projects[i]!;
+    hashValue(p.id, state);
+    hashValue(p.name, state);
+    hashValue(p.archivedAt ?? null, state);
+    hashValue(p.group ?? null, state);
+    hashValue(p.icon ?? null, state);
+    hashValue(p.color ?? null, state);
+    hashValue(p.baseBranch ?? null, state);
+    hashValue(p.landingMode ?? null, state);
+  }
+
+  const threads = data.chiefThreads ?? [];
+  state.h1 = mixHash(state.h1, `C[${threads.length}:`);
+  state.h2 = mixHash(state.h2, `C[${threads.length}:`);
+  for (let i = 0; i < threads.length; i += 1) {
+    const c = threads[i]!;
+    hashValue(c.id, state);
+    hashValue(c.projectId ?? null, state);
+    hashValue(c.title ?? null, state);
+  }
+
+  const todos = data.todos ?? [];
+  state.h1 = mixHash(state.h1, `T[${todos.length}:`);
+  state.h2 = mixHash(state.h2, `T[${todos.length}:`);
+  for (let i = 0; i < todos.length; i += 1) {
+    const t = todos[i]!;
+    hashValue(t.id, state);
+    hashValue(t.projectId ?? null, state);
+    hashValue(t.title, state);
+    hashValue(t.archivedAt ?? null, state);
+    hashValue(t.seqNum ?? null, state);
+  }
+
+  const archived = data.archivedTodos ?? [];
+  state.h1 = mixHash(state.h1, `A[${archived.length}:`);
+  state.h2 = mixHash(state.h2, `A[${archived.length}:`);
+  for (let i = 0; i < archived.length; i += 1) {
+    const t = archived[i]!;
+    hashValue(t.id, state);
+    hashValue(t.projectId ?? null, state);
+    hashValue(t.title, state);
+    hashValue(t.archivedAt ?? null, state);
+    hashValue(t.seqNum ?? null, state);
+  }
+
+  return `${state.h1.toString(16)}:${state.h2.toString(16)}`;
+}
+
 interface HostPersistState {
   lastWrittenFingerprint: string | null;
+  lastWrittenStructureFingerprint: string | null;
   lastWrittenAt: number;
-  pending: { data: CairnBootstrap; fingerprint: string } | null;
+  pending: { data: CairnBootstrap; fingerprint: string; structureFingerprint: string } | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -92,6 +150,7 @@ function entryOf(cacheKey: string): HostPersistState {
   if (!entry) {
     entry = {
       lastWrittenFingerprint: null,
+      lastWrittenStructureFingerprint: null,
       lastWrittenAt: 0,
       pending: null,
       timer: null,
@@ -106,6 +165,7 @@ function flushNow(
   entry: HostPersistState,
   data: CairnBootstrap,
   fingerprint: string,
+  structureFingerprint: string,
   now: () => number,
   writer: (key: string, value: CairnBootstrap) => Promise<void>,
 ): Promise<void> {
@@ -115,6 +175,7 @@ function flushNow(
   }
   entry.pending = null;
   entry.lastWrittenFingerprint = fingerprint;
+  entry.lastWrittenStructureFingerprint = structureFingerprint;
   entry.lastWrittenAt = now();
   return writer(cacheKey, data);
 }
@@ -144,12 +205,17 @@ export function persistBootstrapCache(
     return Promise.resolve();
   }
 
+  const structureFingerprint = bootstrapStructureFingerprint(data);
   const elapsed = entry.lastWrittenAt > 0 ? now() - entry.lastWrittenAt : minIntervalMs;
-  if (opts?.immediate === true || elapsed >= minIntervalMs) {
-    return flushNow(cacheKey, entry, data, fingerprint, now, writer);
+  if (
+    opts?.immediate === true ||
+    structureFingerprint !== entry.lastWrittenStructureFingerprint ||
+    elapsed >= minIntervalMs
+  ) {
+    return flushNow(cacheKey, entry, data, fingerprint, structureFingerprint, now, writer);
   }
 
-  entry.pending = { data, fingerprint };
+  entry.pending = { data, fingerprint, structureFingerprint };
   if (!entry.timer) {
     const delay = Math.max(0, minIntervalMs - elapsed);
     entry.timer = setTimeout(() => {
@@ -157,7 +223,15 @@ export function persistBootstrapCache(
       const queued = entry.pending;
       entry.pending = null;
       if (!queued || queued.fingerprint === entry.lastWrittenFingerprint) return;
-      void flushNow(cacheKey, entry, queued.data, queued.fingerprint, now, writer);
+      void flushNow(
+        cacheKey,
+        entry,
+        queued.data,
+        queued.fingerprint,
+        queued.structureFingerprint,
+        now,
+        writer,
+      );
     }, delay);
   }
   return Promise.resolve();
