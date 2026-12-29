@@ -3,16 +3,28 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import {
+  buildCreateIssueInput,
+  parseIssueCreateArgs,
+  validateIssueCreateInput,
+} from '../ops/issue-create.mjs';
+import {
   ISSUE_FIELDS_MARKER,
   missingIssueFields,
+  RELAY_FEEDBACK_BOT_LOGIN,
   reconcileIssueNote,
 } from './issue-fields-gate.mjs';
 
 const priority = (name) => ({ issue_field_name: 'Priority', single_select_option: { name } });
-const complete = { type: { name: 'Bug' }, issue_field_values: [priority('P3')] };
+const complete = {
+  state: 'open',
+  type: { name: 'Bug' },
+  issue_field_values: [priority('P3')],
+  user: { login: 'xiechimon' },
+};
 
-function issueWithComments() {
+function issueHarness() {
   const comments = [{ id: 1, body: 'a comment from a person' }];
+  const actions = [];
   const check = (issue) =>
     reconcileIssueNote({
       issue,
@@ -26,11 +38,13 @@ function issueWithComments() {
           comments.findIndex((comment) => comment.id === id),
           1,
         ),
+      closeIssue: () => actions.push('close'),
+      reopenIssue: () => actions.push('reopen'),
     });
-  return { comments, check };
+  return { comments, actions, check };
 }
 
-test('an issue needs a type and a Priority, and labels do not count', () => {
+test('an issue needs native type and Priority, and labels do not count', () => {
   assert.deepEqual(missingIssueFields(complete), []);
   assert.equal(missingIssueFields({ type: null, issue_field_values: [] }).length, 2);
   assert.match(missingIssueFields({ ...complete, type: null })[0], /^type/);
@@ -45,16 +59,23 @@ test('an issue needs a type and a Priority, and labels do not count', () => {
   );
 });
 
-test('the note is written once, follows what is missing, and goes when nothing is', () => {
-  const { comments, check } = issueWithComments();
-  const bare = { type: null, issue_field_values: [] };
-  assert.equal(check(bare), 'created');
-  assert.equal(check(bare), 'unchanged');
+test('open issue missing fields is commented and auto-closed, and auto-reopens once fields are set', () => {
+  const { comments, actions, check } = issueHarness();
+  const bare = { state: 'open', type: null, issue_field_values: [], user: { login: 'xiechimon' } };
+  assert.equal(check(bare), 'closed');
+  assert.deepEqual(actions, ['close']);
   assert.equal(comments.length, 2);
-  assert.equal(check({ ...bare, type: { name: 'Task' } }), 'updated');
   assert.ok(comments[1].body.startsWith(ISSUE_FIELDS_MARKER));
+
+  assert.equal(
+    check({ ...bare, state: 'closed', state_reason: 'not_planned', type: { name: 'Task' } }),
+    'updated',
+  );
   assert.doesNotMatch(comments[1].body, /no type/);
-  assert.equal(check(complete), 'deleted');
+  assert.deepEqual(actions, ['close']);
+
+  assert.equal(check({ ...complete, state: 'closed', state_reason: 'not_planned' }), 'reopened');
+  assert.deepEqual(actions, ['close', 'reopen']);
   assert.deepEqual(
     comments.map((comment) => comment.id),
     [1],
@@ -62,21 +83,77 @@ test('the note is written once, follows what is missing, and goes when nothing i
   assert.equal(check(complete), 'complete');
 });
 
-test('the workflow runs when an issue opens and when a type or field changes', () => {
+test('normally closed issue without a gate marker is never reopened', () => {
+  const { comments, actions, check } = issueHarness();
+  assert.equal(
+    check({ ...complete, state: 'closed', state_reason: 'not_planned' }),
+    'skipped-closed',
+  );
+  assert.deepEqual(actions, []);
+  assert.equal(comments.length, 1);
+});
+
+test('only relay bot user-feedback issues without ready-for-agent are exempt', () => {
+  const botRelay = {
+    state: 'open',
+    type: null,
+    issue_field_values: [],
+    labels: [{ name: 'user-feedback' }],
+    user: { login: RELAY_FEEDBACK_BOT_LOGIN },
+  };
+  assert.deepEqual(missingIssueFields(botRelay), []);
+
+  const botWithReady = { ...botRelay, labels: ['user-feedback', 'ready-for-agent'] };
+  assert.equal(missingIssueFields(botWithReady).length, 2);
+
+  const humanSpoof = {
+    ...botRelay,
+    labels: ['user-feedback', 'ready-for-agent'],
+    user: { login: 'xiechimon' },
+  };
+  assert.equal(missingIssueFields(humanSpoof).length, 2);
+  const { comments, actions, check } = issueHarness();
+  assert.equal(check(humanSpoof), 'closed');
+  assert.deepEqual(actions, ['close']);
+  assert.equal(comments.length, 2);
+});
+
+test('workflow listens to field and label changes and delegates exemption to issue-fields-gate.mjs', () => {
   const workflow = readFileSync(
     resolve(import.meta.dirname, '../../.github/workflows/issue-fields.yml'),
     'utf8',
   );
-  assert.match(workflow, /types: \[opened, reopened, typed, untyped, field_added, field_removed\]/);
+  assert.match(
+    workflow,
+    /types: \[opened, reopened, typed, untyped, field_added, field_removed, labeled, unlabeled\]/,
+  );
+  assert.doesNotMatch(workflow, /!contains\(github\.event\.issue\.labels/);
+  assert.doesNotMatch(workflow, /github\.event\.issue\.state == 'open'/);
 });
 
-test('relay-managed user-feedback issues never get type or Priority nag notes', () => {
-  assert.deepEqual(missingIssueFields({ labels: [{ name: 'user-feedback' }] }), []);
-  assert.deepEqual(missingIssueFields({ labels: ['user-feedback'] }), []);
-  const { comments, check } = issueWithComments();
-  assert.equal(
-    check({ type: null, issue_field_values: [], labels: ['user-feedback'] }),
-    'complete',
+test('issue-create CLI enforces required type and priority before building atomic GraphQL payload', () => {
+  assert.throws(
+    () => validateIssueCreateInput({ title: 'x', type: 'Bug', priority: '' }),
+    /--priority/,
   );
-  assert.equal(comments.length, 1);
+  const input = parseIssueCreateArgs([
+    '--title',
+    'fix(ci): hard gate',
+    '--type',
+    'Task',
+    '--priority',
+    'P0',
+  ]);
+  const payload = buildCreateIssueInput({
+    input,
+    metadata: {
+      repositoryId: 'R_1',
+      issueTypes: [{ id: 'IT_task', name: 'Task' }],
+      issueFields: [{ id: 'IF_prio', name: 'Priority', options: [{ id: 'OPT_P0', name: 'P0' }] }],
+      labels: [],
+    },
+    bodyText: 'body',
+  });
+  assert.deepEqual(payload.issueFields, [{ fieldId: 'IF_prio', singleSelectOptionId: 'OPT_P0' }]);
+  assert.equal(payload.issueTypeId, 'IT_task');
 });
