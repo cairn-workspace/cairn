@@ -31,7 +31,7 @@ const RULE_B_TYPE_OR_SCHEMA_RHS_RE =
 
 export const RULE_B_ALLOWLIST = new Set([
   'apps/server/src/services/btw/btw-side-question.ts',
-  'apps/server/src/services/providers/lightweight-model.ts',
+  'apps/server/src/services/coordinator/coordinator-oneshot.ts',
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   'apps/server/src/services/oar/run-trace.ts',
   'apps/server/src/services/oar/worker-dispatch-event-plan.ts',

@@ -13383,6 +13383,13 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                             },
                           ],
                         },
+                        "roleNoteSource": {
+                          "enum": [
+                            "auto",
+                            "manual",
+                          ],
+                          "type": "string",
+                        },
                         "serviceTier": {
                           "anyOf": [
                             {
@@ -31435,6 +31442,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                       "type": "null",
                     },
                   ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
                 },
                 "serviceTier": {
                   "anyOf": [

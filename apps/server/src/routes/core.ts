@@ -54,6 +54,7 @@ import {
   startTeamStreamSession,
   streamSessionsOf,
 } from '../services/conversations/team-stream-session.js';
+import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { filterKnownSkillIds } from '../services/integrations/skills.js';
 import {
@@ -91,7 +92,11 @@ import {
 import { noteAutomaticAccountSwitchingChanged } from '../services/providers/automatic-account-switch.js';
 import { getModelRouting } from '../services/providers/model-routing.js';
 import { upsertRoutingRule, upsertWorkPolicy } from '../services/providers/routing-rules.js';
-import { readTopModels, writeTopModels } from '../services/providers/top-models.js';
+import {
+  readTopModels,
+  updateTopModelRoleNote,
+  writeTopModels,
+} from '../services/providers/top-models.js';
 import { dailyUsage } from '../services/providers/usage-daily.js';
 import { readTeamRoutingSettings } from '../services/system/bootstrap.js';
 import { readDeployStatus } from '../services/system/deploy-status.js';
@@ -663,8 +668,57 @@ export function createCoreRoutes(ctx: AppContext) {
       if (body.updatedAt !== undefined && body.updatedAt !== current.updatedAt) {
         throw new HttpError(409, t('http.top_models.stale'));
       }
+      const prevKeys = new Set((current.models ?? []).map((m) => `${m.provider}/${m.modelId}`));
       const written = writeTopModels(ctx.db, id, body.models);
       ctx.hub.publish(id, () => ({ type: 'reconcile', teamId: id }));
+      const newlyStarredEmpty = (written.models ?? []).filter(
+        (m) =>
+          !prevKeys.has(`${m.provider}/${m.modelId}`) &&
+          (m.roleNote == null || m.roleNote.trim() === ''),
+      );
+      if (newlyStarredEmpty.length > 0) {
+        const sup = ctx.oarCoordinatorSupervisor;
+        const oarOneShot = sup
+          ? (
+              req: Parameters<typeof runCoordinatorOneShot>[1] & {
+                runtime: string;
+                provider: string;
+                modelId: string;
+                thinkingLevel: string | null;
+              },
+            ) => sup.runOneShot(req)
+          : undefined;
+        for (const item of newlyStarredEmpty) {
+          void runCoordinatorOneShot(
+            {
+              db: ctx.db,
+              box: ctx.secretBox,
+              ...(oarOneShot !== undefined ? { oarOneShot } : {}),
+              logger: ctx.logger,
+            },
+            {
+              teamId: id,
+              purpose: 'favorite-role-note',
+              prompt: `Write a concise single-line role note (<= 80 chars, no quotes or markdown) describing what tasks the model "${item.provider}/${item.modelId}" is best suited for in a multi-model engineering team.`,
+              timeoutMs: 20_000,
+              reasoning: 'low',
+            },
+          )
+            .then((res) => {
+              if (!res.ok || res.text.trim() === '') return;
+              const updated = updateTopModelRoleNote(ctx.db, id, {
+                provider: item.provider,
+                modelId: item.modelId,
+                roleNote: res.text.trim().replace(/\s+/g, ' '),
+                source: 'auto',
+              });
+              if (updated.ok) {
+                ctx.hub.publish(id, () => ({ type: 'reconcile', teamId: id }));
+              }
+            })
+            .catch(() => {});
+        }
+      }
       return c.json(written);
     })
     .patch('/api/teams/:id/routing-rules/:use', zodJson(patchRoutingRuleBodySchema), (c) => {

@@ -1,8 +1,7 @@
 import { resolveOarHarnessRuntime } from '@cairn/oar-runtime';
-import {
-  extractTextBlocks,
-  type MachineOarWorkerControlAction,
-  type MachineOarWorkerControlResultBody,
+import type {
+  MachineOarWorkerControlAction,
+  MachineOarWorkerControlResultBody,
 } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -10,12 +9,13 @@ import { chiefMessage, chiefThread, message as messageTable, session } from '../
 import { notFound } from '../../lib/errors.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 import { ISOLATED_BTW_SYSTEM_PROMPT } from '../../prompts/btw.js';
-import { coordinatorProviders } from '../coordinator/credentials.js';
+import {
+  type OarOneShotExecutor,
+  runCoordinatorOneShot,
+} from '../coordinator/coordinator-oneshot.js';
 import type { OarCoordinatorSupervisor } from '../coordinator/oar-coordinator-supervisor.js';
-import { providerBinding } from '../coordinator/provider-binding.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import { createLightweightModels } from '../providers/lightweight-model.js';
 import { requireTeamTodo } from '../tasks/tool-guards.js';
 import {
   type BtwContextWindow,
@@ -42,6 +42,7 @@ export interface BtwServiceContext {
     'hasSession' | 'askSideQuestion'
   >;
   readonly btwIsolatedAnswer?: BtwIsolatedAnswerFn;
+  readonly oarOneShot?: OarOneShotExecutor;
   readonly store: OarStreamStore;
 }
 
@@ -204,45 +205,32 @@ async function runIsolatedZeroToolAnswer(
   }
 
   try {
-    const providers = coordinatorProviders(
-      { db: ctx.db, box: ctx.secretBox },
-      ctx.team.id,
-      input.projectId ?? null,
-      null,
-      input.threadId ?? null,
-    );
-    if (providers === null) {
-      return { ok: false, error: 'no_isolated_model_available' };
-    }
-    const route = providers.summary;
-    const binding = providerBinding({ db: ctx.db, box: ctx.secretBox }, ctx.team.id, route);
-    const lightweight = createLightweightModels();
-    lightweight.useProvider(binding.config, () => binding.resolveKey(), binding.observe);
-    const resolvedModel = lightweight.models.getModel(route.provider, route.modelId);
-    if (resolvedModel === undefined) {
-      return { ok: false, error: `isolated model ${route.provider}/${route.modelId} unavailable` };
-    }
     const promptText = formatIsolatedPrompt(input.transcript, input.history, input.question);
-    const reply = await lightweight.models.completeSimple(
-      resolvedModel,
+    const res = await runCoordinatorOneShot(
+      { db: ctx.db, box: ctx.secretBox, oarOneShot: ctx.oarOneShot },
       {
+        teamId: ctx.team.id,
+        projectId: input.projectId ?? null,
+        threadId: input.threadId ?? null,
+        purpose: 'btw',
         systemPrompt: ISOLATED_BTW_SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: promptText, timestamp: Date.now() }],
+        prompt: promptText,
+        timeoutMs: ISOLATED_BTW_TIMEOUT_MS,
+        reasoning: 'low',
       },
-      { reasoning: 'low', timeoutMs: ISOLATED_BTW_TIMEOUT_MS },
     );
-    if (reply.stopReason !== 'stop') {
+    if (!res.ok) {
       return {
         ok: false,
-        error: `isolated side question ended with ${reply.stopReason}${reply.errorMessage ? `: ${reply.errorMessage}` : ''}`,
+        error: res.reason === 'no_model' ? 'no_isolated_model_available' : res.error,
       };
     }
-    const answer = extractTextBlocks(reply.content).trim();
+    const answer = res.text.trim();
     if (answer === '') {
       return { ok: false, error: 'isolated side question returned empty answer' };
     }
     emitAnswerChunks(answer, input.onDelta);
-    const usage = parseUsage(reply.usage);
+    const usage = parseUsage(res.usage);
     return {
       ok: true,
       answer,
