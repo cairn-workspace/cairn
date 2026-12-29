@@ -13,7 +13,7 @@ import { Icon } from "../ui/icons";
 import { SettingsIconBadge } from "../ui/primitives";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
-const ACCOUNT_SECTION_IDS = new Set<SettingsSectionId>(["general", "models", "machines", "apps", "skills", "automations", "projects"]);
+const ACCOUNT_SECTION_IDS = new Set<SettingsSectionId>(["general", "models", "machines", "remote", "apps", "skills", "automations", "projects"]);
 const ACCOUNT_NAV_ITEMS: readonly SettingsNavItem[] = PRIMARY_NAV_ITEMS.filter((item) => ACCOUNT_SECTION_IDS.has(item.id));
 const USAGE_NAV_ITEM: SettingsNavItem = PRIMARY_NAV_ITEMS.find((item) => item.id === "usage")!;
 
