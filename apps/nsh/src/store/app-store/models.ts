@@ -1,7 +1,7 @@
-import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../../packages/shared/src/api-key-batch";
+import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../../packages/shared/src/models/api-key-batch";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
-import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/records/model-display";
-import { PROVIDER_SOLD_BY, providerAliasesOf } from "../../../../../packages/shared/src/records/runner-accounts";
+import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
+import { PROVIDER_SOLD_BY, providerAliasesOf } from "../../../../../packages/shared/src/models/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
 import { t } from "../../i18n";

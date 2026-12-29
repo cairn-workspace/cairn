@@ -405,15 +405,15 @@ test('raw hex detector flags hex colors and ignores non-color hashes', () => {
 test('apps/nsh/src/api/types.ts imports shared record contracts instead of hand-mirroring them', () => {
   const src = readFileSync(join(APP, 'src/api/types.ts'), 'utf8');
   const requiredSharedImports = [
-    'packages/shared/src/git-settings',
+    'packages/shared/src/tools/git-settings',
     'packages/shared/src/protocol/worktrees-wire',
-    'packages/shared/src/records/conversation-usage',
-    'packages/shared/src/records/daily-usage',
-    'packages/shared/src/records/machine-capabilities',
-    'packages/shared/src/records/project',
-    'packages/shared/src/records/stream',
-    'packages/shared/src/records/thread-pr',
-    'packages/shared/src/records/token-usage',
+    'packages/shared/src/models/conversation-usage',
+    'packages/shared/src/models/daily-usage',
+    'packages/shared/src/protocol/machine-capabilities',
+    'packages/shared/src/protocol/project',
+    'packages/shared/src/protocol/stream',
+    'packages/shared/src/protocol/thread-pr',
+    'packages/shared/src/models/token-usage',
   ];
   for (const mod of requiredSharedImports) {
     assert.ok(src.includes(mod), `expected apps/nsh/src/api/types.ts to import from ${mod}`);

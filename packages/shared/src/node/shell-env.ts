@@ -260,7 +260,7 @@ export async function applyLoginShellEnv(
   return true;
 }
 
-import { isReservedSecretEnvName } from '../records/secret.js';
+import { isReservedSecretEnvName } from '../protocol/secret.js';
 
 const PRESERVED_WORKER_ENV_NAMES = new Set(['OAR_SUBAGENT_DEPTH', 'SSH_AUTH_SOCK']);
 

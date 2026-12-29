@@ -3,8 +3,8 @@ import {
   COORDINATOR_COMPACT_AT,
   compactAtForModel,
   WORKER_COMPACT_AT,
-} from '../src/agent-backend.js';
-import { agentTurnPolicyFor } from '../src/agent-turn.js';
+} from '../src/models/agent-backend.js';
+import { agentTurnPolicyFor } from '../src/protocol/agent-turn.js';
 
 describe('compactAtForModel', () => {
   it('scales compaction threshold uniformly by model context window without per-model Haiku hardcoding', () => {

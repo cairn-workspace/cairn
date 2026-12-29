@@ -7,7 +7,7 @@ import {
   type CairnApiClient,
   type CairnHttpMethod,
   createCairnApiClient,
-} from "../../../../packages/shared/src/client-api/index";
+} from "../../../../packages/shared/src/protocol/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
 import { isReadyHostConfig } from "./types";
 import type { CairnBootstrap, CairnTodo, HostConfig, TranscribeSessionResponse } from "./types";

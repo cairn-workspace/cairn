@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fill } from '../src/i18n/ui/fill.js';
 import { UI_SHARED } from '../src/i18n/ui/shared.js';
-import { describeAnchor } from '../src/records/artifact.js';
-import { buildSecondPrWarningNote } from '../src/records/message.js';
+import { describeAnchor } from '../src/protocol/artifact.js';
+import { buildSecondPrWarningNote } from '../src/protocol/message.js';
 
 describe('shared UI text', () => {
   it('renders the same label differently in zh and en', () => {

@@ -3,7 +3,7 @@ import { isMacDesktop } from "../lib/platform-guards";
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
 import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
-import { machineDesktopInstallPath } from "../../../../packages/shared/src/client-api/index";
+import { machineDesktopInstallPath } from "../../../../packages/shared/src/protocol/client-api/index";
 import type {
   PendingMachineEnrollment,
   CairnMachine,

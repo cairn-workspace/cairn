@@ -5,7 +5,7 @@ import {
   ASK_PARK_MS,
   acpToolCallBudgetMs,
   askParkMsForRuntime,
-} from '../src/ask-park.js';
+} from '../src/protocol/ask-park.js';
 
 describe('ask park budget against runtime tool timeouts', () => {
   test('devin parks before its measured 60s tool-call timeout', () => {

@@ -1,10 +1,10 @@
 import type { OarEntryGroupState } from "../lib/message-grouping";
 import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
+import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/protocol/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnMessage, CairnTodo } from "../api/types";
-import type { TurnErrorSource } from "../../../../packages/shared/src/turn-error-copy";
+import type { TurnErrorSource } from "../../../../packages/shared/src/protocol/turn-error-copy";
 import {
   extractRunnerOfflineNotice,
   formatMessageTime,
@@ -44,7 +44,7 @@ import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
-import { streamingWithMarks, withoutMarks } from "../../../../packages/shared/src/records/reply-mark";
+import { streamingWithMarks, withoutMarks } from "../../../../packages/shared/src/protocol/reply-mark";
 import { hasInlineUiTag } from "../lib/reply-ui/inline";
 import { MarkerText } from "../ui/marker-text";
 import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";

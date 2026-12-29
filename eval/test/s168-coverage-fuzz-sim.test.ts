@@ -8,7 +8,7 @@ import {
   foldStreamViewCheckpointRecord,
   materializeStreamViewCheckpointState,
   snapshotStreamViewCheckpointState,
-} from '../../packages/shared/src/records/stream.js';
+} from '../../packages/shared/src/protocol/stream.js';
 import {
   computeLeakSlopeMbPerCycle,
   dedupStreamFrames,

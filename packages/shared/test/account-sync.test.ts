@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { accountSyncFit, runnerRunsVendor } from '../src/records/account-sync.js';
-import type { MachineCapabilities } from '../src/records/machine-capabilities.js';
+import { accountSyncFit, runnerRunsVendor } from '../src/models/account-sync.js';
+import type { MachineCapabilities } from '../src/protocol/machine-capabilities.js';
 
 type Runner = Pick<MachineCapabilities, 'accounts' | 'runtimes'>;
 

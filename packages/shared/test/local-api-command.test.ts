@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { ENV_VARS } from '../src/brand.js';
 import { runLocalApiCommand } from '../src/node/local-api-command.js';
+import { ENV_VARS } from '../src/ui-tokens/brand.js';
 
 const tempDirs: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];

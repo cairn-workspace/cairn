@@ -1,4 +1,4 @@
-import { CAIRN_API_CLI_DOMAINS, listCliApiDomains } from '../../client-api/index.js';
+import { CAIRN_API_CLI_DOMAINS, listCliApiDomains } from '../../protocol/client-api/index.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 
 export const TASK_CLI_COMMANDS = new Set([

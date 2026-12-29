@@ -1,6 +1,6 @@
 import { cleanup, effect, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
-import { parseArtifactNoteLabel } from "../../../../packages/shared/src/records/artifact-note";
+import { parseArtifactNoteLabel } from "../../../../packages/shared/src/protocol/artifact-note";
 import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types";
 import { t } from "../i18n";

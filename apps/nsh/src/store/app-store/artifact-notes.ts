@@ -1,9 +1,9 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/attachment-token";
-import { type ArtifactOfAttachment, artifactScopeOf } from "../../../../../packages/shared/src/records/artifact";
-import { type ArtifactNoteAnchor, type ArtifactNoteRecord, artifactNoteToken } from "../../../../../packages/shared/src/records/artifact-note";
+import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/protocol/attachment-token";
+import { type ArtifactOfAttachment, artifactScopeOf } from "../../../../../packages/shared/src/protocol/artifact";
+import { type ArtifactNoteAnchor, type ArtifactNoteRecord, artifactNoteToken } from "../../../../../packages/shared/src/protocol/artifact-note";
 import { createArtifactNote, deleteArtifactNote, fetchArtifactNotes, fetchArtifactOf, fetchDesignPages, updateArtifactNote, uploadAttachment } from "../../api/cairn-client";
-import { todoOfAppNoteScope } from "../../../../../packages/shared/src/records/task-app";
+import { todoOfAppNoteScope } from "../../../../../packages/shared/src/protocol/task-app";
 import type { CairnArtifact, HostConfig, PendingAttachment } from "../../api/types";
 import { t } from "../../i18n";
 import { type PersistedArtifactNoteDraft, readPersistedArtifactNoteDrafts, writePersistedArtifactNoteDrafts } from "../../lib/artifact-note-drafts";

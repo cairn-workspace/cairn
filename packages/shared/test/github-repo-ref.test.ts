@@ -4,8 +4,8 @@ import {
   isGithubRepoRef,
   parseGithubRepoInput,
   parseGithubRepoRef,
-} from '../src/records/project.js';
-import { githubIssueSourceRef, parseGithubIssueSourceRef } from '../src/records/todo.js';
+} from '../src/protocol/project.js';
+import { githubIssueSourceRef, parseGithubIssueSourceRef } from '../src/protocol/todo.js';
 
 const DOT_SEGMENT_REFS = ['../user', './x', 'owner/..', 'owner/.', '../..', './.', '../.'];
 const VALID_DOTTED_REFS = [

@@ -1,5 +1,5 @@
 import { Clipboard, computed, View, type ViewRef } from "nsh";
-import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
+import { liveQuickReplies } from "../../../../packages/shared/src/protocol/quick-replies";
 import { t } from "../i18n";
 import { codeCardOf, isCardMessage, projectCreateCardOf } from "../lib/code-card";
 import { extractAccountSwitchedNotice, extractCompactionNotice, extractMessageText, extractQuotaExhaustedNotice, extractRunnerOfflineNotice, turnFailureOf } from "../lib/format";

@@ -1,5 +1,5 @@
-import { mentionsAsText } from "../../../../../packages/shared/src/mentions";
-import { withoutMarks } from "../../../../../packages/shared/src/records/reply-mark";
+import { mentionsAsText } from "../../../../../packages/shared/src/tools/mentions";
+import { withoutMarks } from "../../../../../packages/shared/src/protocol/reply-mark";
 import { fillWords, stillScope, uiAsText } from "./element";
 import { hasInlineUiTag, stripInlineUiToText } from "./inline";
 import { splitUi } from "./parse";

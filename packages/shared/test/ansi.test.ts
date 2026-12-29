@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { stripAnsiEscapes } from '../src/ansi.js';
+import { stripAnsiEscapes } from '../src/tools/ansi.js';
 
 const ESC = '\x1b';
 

@@ -3,7 +3,7 @@ import {
   buildVerifyStepPrompt,
   parseVerifyPromptMeta,
   verifyVerdictSchema,
-} from '../src/records/verify.js';
+} from '../src/tools/verify.js';
 
 const TASK = '#1250 实现 verify 步\n\n范围与界限……';
 const PLAN = '# plan\n\n## Verification\n- e2e 全绿\n';

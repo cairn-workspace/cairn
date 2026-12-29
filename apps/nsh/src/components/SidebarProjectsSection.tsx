@@ -4,8 +4,8 @@ import type { MenuItem } from "nsh/desktop";
 import {
   isDoubleClickPress,
   listMoveTargetGroups,
-} from "../../../../packages/shared/src/sidebar-groups";
-import { isCompletedSidebarTodo } from "../../../../packages/shared/src/sidebar-task-tree";
+} from "../../../../packages/shared/src/ui-tokens/sidebar-groups";
+import { isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { sortTodosByRecencyDesc } from "../lib/recency-order";
 import {

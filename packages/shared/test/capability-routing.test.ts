@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { classifyDifficulty } from '../src/capability-routing.js';
+import { classifyDifficulty } from '../src/contracts/capability-routing.js';
 import { stepAttributes } from '../src/node/genai-conventions.js';
 
 describe('classifyDifficulty', () => {

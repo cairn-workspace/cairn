@@ -1,5 +1,5 @@
 import { expect, type OpenOptions, type StubRequest, test } from "nsh/test";
-import type { WebSearchConfigResponse, WebSearchProviderStatus } from "../../../../packages/shared/src/web-search";
+import type { WebSearchConfigResponse, WebSearchProviderStatus } from "../../../../packages/shared/src/tools/web-search";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 

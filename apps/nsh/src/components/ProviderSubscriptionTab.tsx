@@ -1,6 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { ACCOUNT_VENDORS, type AccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
+import { ACCOUNT_VENDORS, type AccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine } from "../api/types";
 import { canUseThisComputer } from "../api/this-computer";
 import { t } from "../i18n";

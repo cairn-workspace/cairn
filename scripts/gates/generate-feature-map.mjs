@@ -499,7 +499,7 @@ export function scanHostTools(cwd) {
 
 export function scanRuntimes(cwd) {
   const found = new Map();
-  const streamRel = 'packages/shared/src/records/stream.ts';
+  const streamRel = 'packages/shared/src/protocol/stream.ts';
   const streamRaw = readTextIfExists(path.join(cwd, streamRel));
   if (streamRaw) {
     const source = stripComments(streamRaw);

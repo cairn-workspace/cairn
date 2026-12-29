@@ -3,7 +3,7 @@ import {
   type AskUserQuestion,
   isUnsafeRecommendationOption,
   stripUnsafeRecommendations,
-} from '../src/records/message.js';
+} from '../src/protocol/message.js';
 
 describe('stripUnsafeRecommendations', () => {
   test('strips recommended from outward email/message, delete, pay, and publish options in English and Chinese', () => {

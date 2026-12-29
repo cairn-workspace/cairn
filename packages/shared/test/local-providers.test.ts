@@ -3,8 +3,8 @@ import {
   type LocalProviderFiles,
   localProviderImports,
   localProviders,
-} from '../src/local-providers.js';
-import { PROVIDER_PRESET_DEFAULTS } from '../src/records/provider-preset-data.js';
+} from '../src/models/local-providers.js';
+import { PROVIDER_PRESET_DEFAULTS } from '../src/models/provider-preset-data.js';
 
 const opencode = (auth: unknown): LocalProviderFiles => ({ opencode: { auth } });
 const pi = (models: unknown, auth: unknown): LocalProviderFiles => ({ pi: { models, auth } });

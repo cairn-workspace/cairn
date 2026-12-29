@@ -9,7 +9,7 @@ import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/ui-tokens/tokens.css?raw';
 import homeTemplate from './home-template.html?raw';
 import { fallbackPackagesForChannel, fetchChannelReleases, renderPackagesHtml } from '../lib/desktop-releases.mjs';
-import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import siteConfig from '../../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 import type { Lang } from './copy';
 
 interface Props {

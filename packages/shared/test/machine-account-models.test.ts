@@ -4,7 +4,7 @@ import {
   type MachineCapabilities,
   machineAccountEntrySchema,
   mergeReportedCapabilities,
-} from '../src/records/machine-capabilities.js';
+} from '../src/protocol/machine-capabilities.js';
 
 const MODELS: NonNullable<MachineAccountEntry['models']> = [
   { id: 'hy4flash-free', name: 'Hy4 Flash', free: true },

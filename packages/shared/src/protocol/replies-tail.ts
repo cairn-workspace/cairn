@@ -1,4 +1,4 @@
-import { QUICK_REPLIES_MAX, sanitizeQuickReplies } from '../records/quick-replies.js';
+import { QUICK_REPLIES_MAX, sanitizeQuickReplies } from './quick-replies.js';
 
 export const REPLIES_TAIL_OPEN = '<replies>';
 export const REPLIES_TAIL_CLOSE = '</replies>';

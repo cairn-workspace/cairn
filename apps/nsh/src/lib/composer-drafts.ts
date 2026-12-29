@@ -1,7 +1,7 @@
 import {
   COMPOSER_DRAFT_MAX_CHARS,
   COMPOSER_DRAFT_SCOPE_RE,
-} from "../../../../packages/shared/src/composer-draft";
+} from "../../../../packages/shared/src/ui-tokens/composer-draft";
 import type { ActiveView } from "../api/types";
 import { STORAGE_KEYS } from "./storage-keys";
 

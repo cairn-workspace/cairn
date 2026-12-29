@@ -1,4 +1,4 @@
-import type { FeedbackClientContext } from "../../../../packages/shared/src/remote-access";
+import type { FeedbackClientContext } from "../../../../packages/shared/src/tools/remote-access";
 import { hostConfig } from "../store/app-store/state";
 import { RequestError, unreachableError } from "../lib/request-error";
 import type { I18nKey } from "../i18n";

@@ -1,4 +1,4 @@
-import { type CairnApiOpDef, listCliApiDomains } from '../../client-api/index.js';
+import { type CairnApiOpDef, listCliApiDomains } from '../../protocol/client-api/index.js';
 import { flagBool, flagStr, isTaskCliInvocation, parseTaskCliArgs, taskCliUsage } from './args.js';
 import { executeAutoOpsSubcommand } from './auto-ops-command.js';
 import { executeTaskSubcommand, type TaskCliIo } from './commands.js';

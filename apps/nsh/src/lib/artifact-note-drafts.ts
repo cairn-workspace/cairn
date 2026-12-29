@@ -1,5 +1,5 @@
 import { Storage } from "nsh";
-import type { ArtifactNoteAnchor, ArtifactNoteRoute } from "../../../../packages/shared/src/records/artifact-note";
+import type { ArtifactNoteAnchor, ArtifactNoteRoute } from "../../../../packages/shared/src/protocol/artifact-note";
 import { STORAGE_KEYS } from "./storage-keys";
 
 interface ArtifactNoteDraftStorageAdapter {

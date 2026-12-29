@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { AlertDialog, Button } from "nsh/base";
-import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
+import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
 import {

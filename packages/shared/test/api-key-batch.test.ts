@@ -3,7 +3,7 @@ import {
   batchImportApiKeysRequestSchema,
   maskBatchApiKey,
   parseApiKeyBatchText,
-} from '../src/api-key-batch.js';
+} from '../src/models/api-key-batch.js';
 
 const tok = (...parts: string[]) => parts.join('-');
 

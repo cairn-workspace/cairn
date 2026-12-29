@@ -1,9 +1,9 @@
-import remoteMcpDirectoryJson from "../../../../packages/shared/src/data/remote-mcp-directory.json";
+import remoteMcpDirectoryJson from "../../../../packages/shared/src/tools/remote-mcp-directory.json";
 import {
   type DirectoryCategory,
   FLAGSHIP_APP_ORDER,
   INLINE_DIRECTORY_CATEGORIES,
-} from "../../../../packages/shared/src/records/connector-directory";
+} from "../../../../packages/shared/src/tools/connector-directory";
 import composioToolkitsJson from "../data/composio-toolkits.json";
 import { type AppLocale, getLocale, type I18nKey, t } from "../i18n";
 

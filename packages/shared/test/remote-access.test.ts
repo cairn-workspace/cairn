@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { pairingLink, parsePairFragment } from '../src/remote-access.js';
+import { pairingLink, parsePairFragment } from '../src/tools/remote-access.js';
 
 describe('pairingLink and parsePairFragment signal extension', () => {
   test('encodes and decodes signal and sig fragments while preserving backwards compatibility', () => {
