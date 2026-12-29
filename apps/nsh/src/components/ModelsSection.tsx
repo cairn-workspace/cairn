@@ -20,6 +20,7 @@ import {
   accountQuotaBodyHeightPx,
   accountQuotaSlotCount,
   QUOTA_STACK_GAP_PX,
+  doubaoEmptyModelsReason,
   sourceOfVendor,
 } from "../lib/accounts";
 import { defaultEffortFor, providerName } from "../lib/format";
@@ -39,6 +40,7 @@ import {
   pendingAddProvider,
   pickableModelGroups,
   providerOrderOverride,
+  refreshAllAccountLogins,
   refreshBootstrapQuiet,
   renameMachineAccount,
   reorderMachineAccounts,
@@ -55,7 +57,7 @@ import {
 import { MultiAccountPolicyRow } from "./MultiAccountPolicyRow";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { ClippedText } from "../ui/clipped-text";
-import { EmptyLine } from "../ui/feedback";
+import { EmptyLine, InlineError } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
 import { LoadingLine } from "../ui/loading";
@@ -667,6 +669,17 @@ export function ModelsSection() {
   });
   const picked = signal("");
   const adding = signal(false);
+  const retryingProbe = signal(false);
+  const doubaoEmptyReason = computed(() => doubaoEmptyModelsReason(accountDisplayHosts()));
+  const retryDoubaoProbe = async () => {
+    if (retryingProbe()) return;
+    retryingProbe.set(true);
+    try {
+      await refreshAllAccountLogins();
+    } finally {
+      retryingProbe.set(false);
+    }
+  };
   let mounted = true;
   cleanup(() => {
     mounted = false;
@@ -811,10 +824,23 @@ export function ModelsSection() {
               <If when={current()}>
                 {(source) => (
                   <>
-                    <If when={source().offers.length === 0 && source().vendor !== "doubao"}>
+                    <If when={source().offers.length === 0 && (source().vendor !== "doubao" || doubaoEmptyReason().kind === "empty")}>
                       <EmptyLine testID="models-empty-offers" text={t("models.emptyOffers")} />
                     </If>
-                    <If when={source().offers.length === 0 && source().vendor === "doubao"}>
+                    <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "probe-error"}>
+                      <InlineError
+                        testID="models-doubao-probe-error"
+                        message={t("models.doubaoProbeFailed")}
+                        detail={(() => {
+                          const reason = doubaoEmptyReason();
+                          return reason.kind === "probe-error" ? (reason.detail ?? undefined) : undefined;
+                        })()}
+                        onRetry={() => void retryDoubaoProbe()}
+                        retryLabel={retryingProbe() ? t("models.retryingProbe") : t("models.retryProbe")}
+                        retryTestID="models-doubao-retry-probe"
+                      />
+                    </If>
+                    <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "needs-web-quota"}>
                       <View class="flex-col items-center gap-2.5 py-4">
                         <Text class="text-center text-[12px] text-muted-foreground">
                           {t("models.doubaoModelsNeedQuota")}
