@@ -163,6 +163,12 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
     );
   }
 
+  if (existsSync(join(evalRoot, 'suites/memory/http-model.ts'))) {
+    violations.push(
+      'eval/suites/memory/http-model.ts must be retired (ad-hoc HTTP model shim; route via packages/oar-runtime ACP or CLI).',
+    );
+  }
+
   for (const suiteName of WORKER_SANDBOX_SUITES) {
     const legacyRel = `eval/suites/${suiteName}/real-cli-driver.ts`;
     if (existsSync(join(rootDir, legacyRel))) {
