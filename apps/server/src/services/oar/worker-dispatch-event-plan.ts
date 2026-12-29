@@ -26,7 +26,9 @@ import {
   resolveDefaultBranch,
   type ServiceTier,
   selectTaskRepositories,
+  type TopModel,
   taskBranchForSession,
+  thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -132,6 +134,10 @@ function recordDispatchMetadata(
     additionalWorkspaces?: readonly OarWorkerAdditionalWorkspace[] | undefined;
     projectId: string | null;
     model?: string | undefined;
+    modelChoice?:
+      | { provider: string; modelId: string; thinkingLevel: string | null }
+      | null
+      | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
     helperPolicy: HelperPolicy;
@@ -160,7 +166,22 @@ function recordDispatchMetadata(
         : {}),
       ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
       ...(existing?.pendingShip !== undefined ? { pendingShip: existing.pendingShip } : {}),
-      ...(existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {}),
+      ...(() => {
+        if (input.modelChoice !== undefined) {
+          if (input.modelChoice === null) return { modelChoice: null };
+          const tl =
+            input.modelChoice.thinkingLevel === null
+              ? null
+              : (thinkingLevelSchema.safeParse(input.modelChoice.thinkingLevel).data ?? null);
+          const choice: TopModel = {
+            provider: input.modelChoice.provider,
+            modelId: input.modelChoice.modelId,
+            thinkingLevel: tl,
+          };
+          return { modelChoice: choice };
+        }
+        return existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {};
+      })(),
       prompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       ...(input.projectFolder !== undefined ? { projectFolder: input.projectFolder } : {}),
@@ -324,6 +345,10 @@ export function buildOarWorkerEventPlan(
     projectId: string | null;
     runner: { id: string; name: string } | null;
     model?: string | undefined;
+    modelChoice?:
+      | { provider: string; modelId: string; thinkingLevel: string | null }
+      | null
+      | undefined;
     effort?: string | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
@@ -450,6 +475,7 @@ export function buildOarWorkerEventPlan(
         ...(additionalWorkspaces.length > 0 ? { additionalWorkspaces } : {}),
         projectId,
         model: resolved.model,
+        ...(input.modelChoice !== undefined ? { modelChoice: input.modelChoice } : {}),
         ...(effectiveServiceTier !== undefined ? { serviceTier: effectiveServiceTier } : {}),
         accountId: resolved.accountId,
         helperPolicy: effectiveHelperPolicy,
@@ -565,6 +591,10 @@ export function buildOarWorkerEvent(
     projectId: string | null;
     runner: { id: string; name: string } | null;
     model?: string | undefined;
+    modelChoice?:
+      | { provider: string; modelId: string; thinkingLevel: string | null }
+      | null
+      | undefined;
     effort?: string | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
