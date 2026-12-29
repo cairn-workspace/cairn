@@ -218,4 +218,27 @@ describe('runLocalApiCommand', () => {
       expect(req.auth).toBe(`Bearer ${token}`);
     }
   });
+
+  test.each([['--help'], ['-h'], ['help'], ['status', '--help']])(
+    'prints usage to stdout and exits 0 for %j without requiring a running server',
+    async (...argv) => {
+      const dir = tempDir('local-api-cmd-help-');
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(argv, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code).toBe(0);
+      expect(out).toContain('Usage:');
+      expect(out).toContain('cairn local-api status');
+      expect(err).toBe('');
+    },
+  );
 });
