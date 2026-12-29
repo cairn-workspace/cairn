@@ -106,12 +106,4 @@ export const startAccountSyncBodySchema = z.object({
 });
 export type StartAccountSyncBody = z.infer<typeof startAccountSyncBodySchema>;
 
-export const retryAccountSyncBodySchema = z.object({
-  machineIds: z.array(z.string().min(1).max(64)).min(1).max(64),
-});
-
-export const patchAccountSyncBodySchema = z.object({ auto: z.boolean() });
-
-export const submitAccountSyncCodeBodySchema = z.object({ code: z.string().min(1).max(4096) });
-
 export const accountSyncsResponseSchema = z.object({ syncs: z.array(accountSyncSchema) });
