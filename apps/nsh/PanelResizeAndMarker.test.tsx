@@ -68,7 +68,7 @@ test("MarkerText stays visible and persistent across sidebar drag resize without
   expect(app.shows("marker-text")).toBe(true);
 });
 
-test("dragging sidebar handle past collapse threshold closes sidebar and reopening restores expanded width", async () => {
+test("dragging sidebar to 180px keeps it open and hides search below 210px, then restores search when widened", async () => {
   const app = await open("App.tsx", {
     platform: "macos",
     width: 1280,
@@ -78,21 +78,70 @@ test("dragging sidebar handle past collapse threshold closes sidebar and reopeni
   });
 
   await app.waitFor("sidebar-collapse-btn");
-  await app.drag("调整面板宽度", { x: 40 });
-  await new Promise((done) => setTimeout(done, 100));
-  const widened = app.layout("project-open-p1");
-  expect(widened).toBeDefined();
-  const expandedRight = widened!.x + widened!.width;
+  await app.waitFor("sidebar-search-btn");
+  await app.drag("sidebar-resize-handle", { x: -120 });
+  await app.wait(200);
+  expect(app.shows("sidebar")).toBe(true);
+  const narrowSidebar = app.layout("sidebar")!;
+  const narrowActions = app.layout("sidebar-actions")!;
+  expect(narrowSidebar.width).toBeGreaterThanOrEqual(178);
+  expect(narrowSidebar.width).toBeLessThanOrEqual(205);
+  expect(app.shows("sidebar-search-btn")).toBe(false);
+  expect(narrowSidebar.x + narrowSidebar.width - (narrowActions.x + narrowActions.width)).toBeGreaterThanOrEqual(8);
+  await capture(app, "panel-after-left-narrow");
 
-  await app.drag("调整面板宽度", { x: -240 });
-  await app.waitFor("sidebar-expand-btn");
-  await capture(app, "sidebar-drag-collapsed");
+  await app.drag("sidebar-resize-handle", { x: 80 });
+  await app.wait(200);
+  const restoredSidebar = app.layout("sidebar")!;
+  expect(restoredSidebar.width).toBeGreaterThanOrEqual(220);
+  expect(app.shows("sidebar-search-btn")).toBe(true);
+  await capture(app, "panel-after-left-restored");
+});
 
-  await app.press("sidebar-expand-btn");
-  await app.waitFor("sidebar-collapse-btn");
-  await new Promise((done) => setTimeout(done, 260));
-  const reopened = app.layout("project-open-p1");
-  expect(reopened).toBeDefined();
-  expect(Math.abs(reopened!.x + reopened!.width - expandedRight)).toBeLessThanOrEqual(24);
-  await capture(app, "sidebar-reopened-restored");
+test("right-tab-track stays flush inside RightPanel when widening, narrowing to 220px, expanding without sidebar, and collapsing", async () => {
+  const app = await open("App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: NETWORK,
+  });
+
+  await app.waitFor("right-toggle-btn");
+  await app.press("right-toggle-btn");
+  await app.waitFor("right-panel");
+  await app.wait(300);
+
+  await app.drag("right-resize-handle", { x: -220 });
+  await app.wait(200);
+  const widePanel = app.layout("right-panel")!;
+  const wideTrack = app.layout("right-tab-track")!;
+  const wideToolbar = app.layout("right-toolbar")!;
+  expect(widePanel.width).toBeGreaterThan(500);
+  expect(Math.abs(wideTrack.x - (widePanel.x + 10))).toBeLessThanOrEqual(2);
+  expect(Math.abs(wideToolbar.x - (wideTrack.x + wideTrack.width) - 6)).toBeLessThanOrEqual(4);
+  await capture(app, "panel-after-right-wide");
+
+  await app.drag("right-resize-handle", { x: 400 });
+  await app.wait(200);
+  expect(app.shows("right-panel")).toBe(true);
+  const narrowPanel = app.layout("right-panel")!;
+  const narrowTrack = app.layout("right-tab-track")!;
+  expect(narrowPanel.width).toBeGreaterThanOrEqual(218);
+  expect(narrowPanel.width).toBeLessThanOrEqual(230);
+  expect(Math.abs(narrowTrack.x - (narrowPanel.x + 10))).toBeLessThanOrEqual(2);
+  await capture(app, "panel-after-right-narrow");
+
+  await app.press("sidebar-collapse-btn");
+  await app.wait(260);
+  await app.press("right-expand-btn");
+  await app.wait(260);
+  const expTrack = app.layout("right-tab-track")!;
+  const expSidebarActions = app.layout("sidebar-actions")!;
+  expect(expTrack.x).toBeGreaterThan(expSidebarActions.x + expSidebarActions.width);
+  await capture(app, "panel-after-right-expanded-no-sidebar");
+
+  await app.press("right-close-btn");
+  await app.wait(260);
+  expect(app.shows("right-panel")).toBe(false);
 });

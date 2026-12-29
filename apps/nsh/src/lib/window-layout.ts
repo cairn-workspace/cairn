@@ -32,12 +32,15 @@ export interface ModelsSplitLayout {
   readonly providerListWidth: number;
 }
 
-const BASE_SIDEBAR_MIN = 232;
-const BASE_SIDEBAR_MAX = 380;
-const BASE_CENTER_MIN = 360;
-const BASE_RIGHT_MIN = 280;
-const BASE_RIGHT_MAX = 680;
+const BASE_SIDEBAR_MIN = 180;
+const BASE_SIDEBAR_MAX = 420;
+const BASE_CENTER_MIN = 320;
+const BASE_RIGHT_MIN = 220;
+const BASE_RIGHT_MAX = 760;
 const PANEL_DIVIDER_TOTAL = 4;
+
+export const SIDEBAR_SEARCH_HIDE_BELOW_PX = 210;
+export const OUTPUTS_SINGLE_COL_BELOW_PX = 280;
 
 export function zoomSurfaceStyle(zoom: number): ZoomSurfaceStyle | undefined {
   if (!Number.isFinite(zoom) || zoom <= 0 || zoom === 1) return undefined;
@@ -91,9 +94,25 @@ export function mainWindowPanelBounds(
   );
   const rightMax = Math.max(
     rightMin,
-    Math.min(BASE_RIGHT_MAX, Math.floor(containerWidth * 0.55)),
+    Math.min(BASE_RIGHT_MAX, Math.floor(containerWidth * 0.62)),
   );
   return { sidebarMin, sidebarMax, centerMin, rightMin, rightMax };
+}
+
+export function showSidebarSearchButton(sidebarOpen: boolean, sidebarWidth: number): boolean {
+  return sidebarOpen && Number.isFinite(sidebarWidth) && sidebarWidth >= SIDEBAR_SEARCH_HIDE_BELOW_PX;
+}
+
+export function outputsGridColumns(
+  containerWidth: number,
+  opts?: { readonly gap?: number; readonly tile?: number; readonly max?: number },
+): number {
+  const gap = opts?.gap ?? 10;
+  const tile = opts?.tile ?? 190;
+  const max = opts?.max ?? 4;
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) return 1;
+  if (containerWidth < OUTPUTS_SINGLE_COL_BELOW_PX) return 1;
+  return Math.min(max, Math.max(2, Math.floor((containerWidth + gap) / (tile + gap))));
 }
 
 export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMetrics {
@@ -123,55 +142,6 @@ export function modelsSplitLayout(containerWidth: number, isPhone: boolean): Mod
   const providerListWidth =
     containerWidth >= 560 ? 188 : Math.max(148, Math.min(188, Math.round(containerWidth * 0.33)));
   return { stacked: false, providerListWidth };
-}
-
-export interface RightPanelTargetGeometryInput {
-  readonly containerWidth: number;
-  readonly sidebarOpen: boolean;
-  readonly sidebarWidth: number;
-  readonly rightWidth: number;
-  readonly rightExpanded: boolean;
-  readonly dividerPx: number;
-  readonly collapsedActionsReserve: number;
-  readonly laidOutRailWidth: number;
-}
-
-export interface RightPanelTargetGeometry {
-  readonly panelWidth: number;
-  readonly toolbarWidth: number;
-}
-
-export function rightPanelTargetGeometry(
-  input: RightPanelTargetGeometryInput,
-): RightPanelTargetGeometry {
-  const safeContainer = Number.isFinite(input.containerWidth) ? input.containerWidth : 0;
-  let panelWidth: number;
-  if (input.rightExpanded && safeContainer > 0) {
-    const sidebarAllowance = input.sidebarOpen
-      ? Math.max(0, input.sidebarWidth) + Math.max(0, input.dividerPx)
-      : 0;
-    panelWidth = Math.max(0, Math.round(safeContainer - sidebarAllowance));
-  } else if (safeContainer > 0) {
-    const bounds = mainWindowPanelBounds(safeContainer, {
-      sidebarVisible: input.sidebarOpen,
-      rightVisible: true,
-    });
-    const clampedRight = Math.max(bounds.rightMin, Math.min(bounds.rightMax, input.rightWidth));
-    const sidebarAllowance = input.sidebarOpen
-      ? Math.max(0, input.sidebarWidth) + Math.max(0, input.dividerPx)
-      : 0;
-    const maxAllowed = Math.max(
-      0,
-      Math.round(safeContainer - sidebarAllowance - bounds.centerMin - Math.max(0, input.dividerPx)),
-    );
-    panelWidth = maxAllowed > 0 ? Math.min(clampedRight, maxAllowed) : clampedRight;
-  } else {
-    panelWidth = Math.max(0, input.laidOutRailWidth > 0 ? input.laidOutRailWidth : input.rightWidth);
-  }
-  const reserve =
-    input.rightExpanded && !input.sidebarOpen ? Math.max(0, input.collapsedActionsReserve) : 0;
-  const toolbarWidth = Math.max(0, panelWidth - reserve);
-  return { panelWidth, toolbarWidth };
 }
 
 export function effectiveZoomedSize(

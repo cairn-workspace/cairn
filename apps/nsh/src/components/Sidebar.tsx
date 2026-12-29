@@ -1,5 +1,6 @@
 import { AccountMenu } from "./AccountMenu";
 import { SHORTCUTS } from "../lib/shortcuts";
+import { showSidebarSearchButton } from "../lib/window-layout";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { cleanup, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
@@ -162,6 +163,8 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
     unmanagedOpen.set(false);
     drillMachineId.set(id);
   };
+  const showSearch = () => showSidebarSearchButton(sidebarOpen(), sidebarLaidWidth());
+  const actionsWidth = () => (showSearch() ? 64 : 36);
 
   return (
     <>
@@ -185,7 +188,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
         style={{
           position: "absolute",
           top: 8,
-          left: sidebarOpen() ? sidebarLaidWidth() - SIDEBAR_ACTIONS_INSET - 64 : COLLAPSED_ACTIONS_RIGHT - 36,
+          left: sidebarOpen() ? sidebarLaidWidth() - SIDEBAR_ACTIONS_INSET - actionsWidth() : COLLAPSED_ACTIONS_RIGHT - 36,
           ...sidebarSlide.rider(sidebarLaidWidth() - SIDEBAR_ACTIONS_INSET - COLLAPSED_ACTIONS_RIGHT),
         }}
       >
@@ -547,7 +550,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
         </View>
       </NativePopover>
 
-        <If when={sidebarOpen()}>
+        <If when={showSearch()}>
           <GlassIconButton
             testID="sidebar-search-btn"
             icon="search"

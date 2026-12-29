@@ -4,7 +4,9 @@ import {
   SETTINGS_WINDOW_MIN_SIZE,
   mainWindowPanelBounds,
   modelsSplitLayout,
+  outputsGridColumns,
   settingsLayoutMetrics,
+  showSidebarSearchButton,
   effectiveZoomedSize,
   estimateModelsSplitWidth,
   seedSettingsWidth,
@@ -33,11 +35,13 @@ describe("window responsive layout and zoom scaling", () => {
     expect(SETTINGS_WINDOW_MIN_SIZE.height).toBeLessThanOrEqual(440);
   });
 
-  test("mainWindowPanelBounds preserves defaults when wide and prevents overflow when zoomed or narrow", () => {
+  test("mainWindowPanelBounds uses relaxed bounds when wide and prevents overflow when zoomed or narrow", () => {
     const wide = mainWindowPanelBounds(1280, { sidebarVisible: true, rightVisible: true });
-    expect(wide.sidebarMin).toBe(232);
-    expect(wide.centerMin).toBe(360);
-    expect(wide.rightMin).toBe(280);
+    expect(wide.sidebarMin).toBe(180);
+    expect(wide.sidebarMax).toBe(420);
+    expect(wide.centerMin).toBe(320);
+    expect(wide.rightMin).toBe(220);
+    expect(wide.rightMax).toBe(760);
 
     for (const width of [800, 680, 613, 520]) {
       const b = mainWindowPanelBounds(width, { sidebarVisible: true, rightVisible: true });
@@ -45,6 +49,24 @@ describe("window responsive layout and zoom scaling", () => {
       expect(b.sidebarMax).toBeGreaterThanOrEqual(b.sidebarMin);
       expect(b.rightMax).toBeGreaterThanOrEqual(b.rightMin);
     }
+  });
+
+  test("showSidebarSearchButton hides the search button below 210px or when closed", () => {
+    expect(showSidebarSearchButton(true, 264)).toBe(true);
+    expect(showSidebarSearchButton(true, 210)).toBe(true);
+    expect(showSidebarSearchButton(true, 209)).toBe(false);
+    expect(showSidebarSearchButton(true, 180)).toBe(false);
+    expect(showSidebarSearchButton(false, 264)).toBe(false);
+  });
+
+  test("outputsGridColumns switches to one column below 280px", () => {
+    expect(outputsGridColumns(0)).toBe(1);
+    expect(outputsGridColumns(196)).toBe(1);
+    expect(outputsGridColumns(279)).toBe(1);
+    expect(outputsGridColumns(280)).toBe(2);
+    expect(outputsGridColumns(320)).toBe(2);
+    expect(outputsGridColumns(600)).toBe(3);
+    expect(outputsGridColumns(900)).toBe(4);
   });
 
   test("settingsLayoutMetrics shrinks sidebar and padding smoothly on narrow or zoomed viewports", () => {
