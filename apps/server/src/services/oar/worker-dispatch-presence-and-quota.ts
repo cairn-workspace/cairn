@@ -1,3 +1,4 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   CLIENT_ERROR_CODES,
@@ -460,7 +461,7 @@ export async function resumeQuotaParkedWorker(
   if (
     row === undefined ||
     row.teamId !== deps.teamId ||
-    row.kind !== 'worker' ||
+    !isWorkspaceTaskRole(row.kind) ||
     row.status === 'stopping' ||
     row.status === 'completed' ||
     row.status === 'failed' ||

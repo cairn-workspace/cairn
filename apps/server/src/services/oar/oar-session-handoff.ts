@@ -1,3 +1,4 @@
+import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   accountVendorOfHarnessRuntime,
   type HarnessRuntime,
@@ -295,7 +296,7 @@ export async function oarHandoffTargets(
   sessionId: string,
 ): Promise<OarHandoffTargetsResponse['targets']> {
   const row = teamSession(deps, sessionId);
-  if (row.kind !== 'worker' || row.status !== 'rate_limited') return [];
+  if (!isWorkspaceTaskRole(row.kind) || row.status !== 'rate_limited') return [];
   const metadata = deps.store.readSessionMetadata(sessionId);
   const linkedTodoRow = linkedTodoOf(deps, sessionId);
   const route = handoffRoute(deps, row, metadata, linkedTodoRow, undefined);
@@ -448,7 +449,7 @@ export async function handoffOarSession(
   input: { sessionId: string; machineId?: string; accountId?: string; model?: TopModel | null },
 ): Promise<OarHandoffResponse> {
   const row = teamSession(deps, input.sessionId);
-  if (row.kind !== 'worker')
+  if (!isWorkspaceTaskRole(row.kind))
     throw new HttpError(409, 'Only worker sessions support workspace handoff.');
   if (row.status !== 'rate_limited')
     throw new HttpError(
@@ -654,7 +655,8 @@ export async function applyWorkerShadowHandoff(
   },
 ): Promise<boolean> {
   const row = deps.db.select().from(session).where(eq(session.id, input.sessionId)).get();
-  if (row === undefined || row.kind !== 'worker' || row.status !== 'warm_idle') return false;
+  if (row === undefined || !isWorkspaceTaskRole(row.kind) || row.status !== 'warm_idle')
+    return false;
   if (row.runEpoch !== input.baseRunEpoch || row.machineId === null) return false;
   if (isSupersededWorkerSession(deps.db, input.sessionId)) return false;
   const metadata = deps.store.readSessionMetadata(input.sessionId);
