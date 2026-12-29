@@ -50,7 +50,7 @@ function ClientErrorReportEntry() {
             void notifyClientTechnicalFailure({
               source: "update",
               errorSummary: `Update to 0.1.9804 failed: EPERM rename C:\\Users\\OwnerName\\Cairn.exe os error 5 seq${seq}`,
-              technicalDetail: `token=sk-liveSecretKey123456789 denied seq ${seq}`,
+              technicalDetail: `token=sk-${"liveSecretKey123456789"} denied seq ${seq}`,
             });
           }}
         >

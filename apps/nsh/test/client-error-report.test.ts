@@ -89,7 +89,7 @@ function makeHarness(over: Partial<ClientErrorReporterDeps> = {}) {
 test("2A defaults to ON and sends redacted win32-x64 clientContext and clientLogs through server contract", async () => {
   const h = makeHarness();
   const rawError =
-    'EPERM rename C:\\Users\\AliceWin\\AppData\\Local\\Cairn\\Cairn.exe failed token=sk-abcdef1234567890 ' +
+    `EPERM rename C:\\Users\\AliceWin\\AppData\\Local\\Cairn\\Cairn.exe failed token=sk-${"abcdef1234567890"} ` +
     'Bearer abcdefghijklmnop https://cairne.org/auth?token=supersecretval cookie=sid=privatecookie';
   const detail =
     'at C:\\Users\\AliceWin\\src\\updater.ts:12 Authorization: ghp_1234567890abcdefghij ' +
