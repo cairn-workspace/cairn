@@ -79,6 +79,7 @@ export function outsideToolLabel(tool: string): string {
     devin: "Devin",
     codebuddy: "CodeBuddy",
     grok: "Grok",
+    pi: "Pi",
   };
   return known[tool] ?? (tool ? tool.charAt(0).toUpperCase() + tool.slice(1) : tool);
 }

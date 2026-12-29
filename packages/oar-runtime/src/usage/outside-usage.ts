@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, type Stats, statSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,11 +10,24 @@ import { fileURLToPath } from 'node:url';
 import { createZstdDecompress } from 'node:zlib';
 import type { OutsideUsageHour, OutsideUsageRow } from '@cairn/shared';
 import {
-  fileGuardHash,
+  type AppendCollector,
+  count,
+  parsed,
+  recentFiles,
+  record,
+  sameFingerprint,
+  scanAppendableFile,
+  settled,
+  text,
+  VOLATILE_MTIME_MS,
+} from './outside-usage-files.js';
+import { scanPiOutsideUsage } from './outside-usage-pi.js';
+import {
   OutsideUsageCache,
   type OutsideUsageFileState,
   type OutsideUsageRecord,
 } from './parse-cache.js';
+
 import { bytesField, numberField, packedNumbers } from './protobuf-fields.js';
 import { withWalDatabase } from './sqlite-wal.js';
 
@@ -33,8 +46,6 @@ type ToolReader = (
   cache: OutsideUsageCache,
   fail: Fail,
 ) => Promise<void> | void;
-
-const VOLATILE_MTIME_MS = 2_000;
 
 function hostDay(at: number): string {
   const d = new Date(at);
@@ -194,68 +205,6 @@ export function ownedByCairn(folder: string, cairnDirs: readonly string[]): bool
   });
 }
 
-async function recentFiles(
-  dir: string,
-  suffixes: string | readonly string[],
-  since: number,
-): Promise<string[]> {
-  if (!existsSync(dir)) return [];
-  const list = typeof suffixes === 'string' ? [suffixes] : suffixes;
-  const found: string[] = [];
-  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !list.some((suffix) => entry.name.endsWith(suffix))) continue;
-    const path = join(entry.parentPath, entry.name);
-    const info: Stats | null = await stat(path).catch(() => null);
-    if (info !== null && info.mtimeMs >= since) found.push(path);
-  }
-  return found;
-}
-
-function sameFingerprint(state: OutsideUsageFileState, info: Stats): boolean {
-  return state.ino === Number(info.ino) && state.size === info.size && state.mtime === info.mtimeMs;
-}
-
-function settled(info: Stats): boolean {
-  return info.mtimeMs < Date.now() - VOLATILE_MTIME_MS;
-}
-
-/**
- * Read complete lines from `start` (a byte offset on a newline boundary) to the
- * end of the file. Returns the offset just past the last newline; an
- * unterminated trailing line is visited but not committed, so it is read again
- * once its newline arrives.
- */
-async function readAppendedLines(
-  path: string,
-  start: number,
-  visit: (line: string) => void,
-): Promise<number> {
-  const stream = createReadStream(path, { start, highWaterMark: 1 << 20 });
-  let committed = start;
-  let lineStart = start;
-  let carry: Buffer = Buffer.alloc(0);
-  try {
-    for await (const chunk of stream) {
-      const buf: Buffer =
-        carry.length === 0 ? (chunk as Buffer) : Buffer.concat([carry, chunk as Buffer]);
-      let from = 0;
-      for (;;) {
-        const newline = buf.indexOf(0x0a, from);
-        if (newline === -1) break;
-        if (newline > from) visit(buf.subarray(from, newline).toString('utf8'));
-        from = newline + 1;
-        committed = lineStart + from;
-      }
-      carry = buf.subarray(from);
-      lineStart = committed;
-    }
-  } finally {
-    stream.destroy();
-  }
-  if (carry.length > 0) visit(carry.toString('utf8'));
-  return committed;
-}
-
 async function eachCompressedLine(path: string, visit: (line: string) => void): Promise<void> {
   const source = createReadStream(path, { highWaterMark: 1 << 20 });
   const decoder = createZstdDecompress();
@@ -266,21 +215,6 @@ async function eachCompressedLine(path: string, visit: (line: string) => void): 
   }
 }
 
-const count = (value: unknown): number =>
-  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-
-function parsed(line: string): Record<string, unknown> | null {
-  try {
-    return JSON.parse(line) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-const record = (value: unknown): Record<string, unknown> =>
-  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-
 function codexCounts(usage: Record<string, unknown>): Counts {
   const cacheRead = count(usage.cached_input_tokens ?? usage.cache_read_input_tokens);
   const cacheWrite = count(usage.cache_write_input_tokens ?? usage.cache_creation_input_tokens);
@@ -290,68 +224,6 @@ function codexCounts(usage: Record<string, unknown>): Counts {
     cacheRead,
     cacheWrite,
   };
-}
-
-interface AppendCollector {
-  readonly line: (line: string) => void;
-  readonly finish: () => { mode: string; lastTotal: number };
-}
-
-/**
- * Walk an appendable JSONL file through the cache: skip it while its
- * fingerprint is unchanged, reset it when it shrank or the guard hash before
- * the saved offset no longer matches, and resume from the last committed
- * newline otherwise. Records and the file state commit in one transaction; a
- * file modified in the last 2 s is read but its state is not saved, so the next
- * pass reads it again.
- */
-async function scanAppendableFile(
-  tool: string,
-  path: string,
-  cache: OutsideUsageCache,
-  openCollector: (prev: OutsideUsageFileState | null) => AppendCollector,
-): Promise<void> {
-  const before = await stat(path);
-  const prev = cache.fileState(tool, path);
-  if (prev !== null && sameFingerprint(prev, before)) return;
-  let start = 0;
-  let reset = prev === null;
-  if (prev !== null) {
-    reset =
-      before.size < prev.offset ||
-      (prev.offset > 0 && fileGuardHash(path, prev.offset) !== prev.guardHash);
-    start = reset ? 0 : prev.offset;
-  }
-  const collector = openCollector(reset ? null : prev);
-  cache.begin();
-  try {
-    if (reset) cache.deleteFileRecords(tool, path);
-    const offset = await readAppendedLines(path, start, collector.line);
-    const { mode, lastTotal } = collector.finish();
-    const after = await stat(path).catch(() => null);
-    const stable =
-      after !== null &&
-      after.ino === before.ino &&
-      after.size === before.size &&
-      after.mtimeMs === before.mtimeMs;
-    if (stable && settled(before)) {
-      cache.saveFileState({
-        tool,
-        path,
-        ino: Number(before.ino),
-        size: before.size,
-        mtime: before.mtimeMs,
-        offset,
-        guardHash: offset > 0 ? fileGuardHash(path, offset) : '',
-        mode,
-        lastTotal,
-      });
-    }
-    cache.commit();
-  } catch (error) {
-    cache.rollback();
-    throw error;
-  }
 }
 
 async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
@@ -592,12 +464,44 @@ function withDatabase(path: string, read: (db: DatabaseSync) => void): void {
   }
 }
 
+interface WalFingerprint {
+  readonly ino: number;
+  readonly size: number;
+  readonly mtimeMs: number;
+}
+
+function walDbFingerprint(path: string): WalFingerprint {
+  const main = statSync(path);
+  const wal = statSync(`${path}-wal`, { throwIfNoEntry: false });
+  return {
+    ino: Number(main.ino),
+    size: main.size + (wal?.size ?? 0),
+    mtimeMs: Math.max(main.mtimeMs, wal?.mtimeMs ?? 0),
+  };
+}
+
+function sameWalDbFingerprint(
+  prev: { ino: number; size: number; mtime: number },
+  fp: WalFingerprint,
+): boolean {
+  return prev.ino === fp.ino && prev.size === fp.size && prev.mtime === fp.mtimeMs;
+}
+
+function afterWalStable(before: WalFingerprint, after: WalFingerprint | null): boolean {
+  return (
+    after !== null &&
+    after.ino === before.ino &&
+    after.size === before.size &&
+    after.mtimeMs === before.mtimeMs
+  );
+}
+
 async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): Promise<void> {
   const path = join(scan.userHome, '.local', 'share', 'opencode', 'opencode.db');
   if (!existsSync(path)) return;
-  const before = await stat(path);
+  const before = walDbFingerprint(path);
   const prev = cache.fileState('opencode', path);
-  if (prev !== null && sameFingerprint(prev, before)) return;
+  if (prev !== null && sameWalDbFingerprint(prev, before)) return;
   cache.begin();
   try {
     cache.deleteFileRecords('opencode', path);
@@ -632,17 +536,12 @@ async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): P
         });
       }
     });
-    const after = await stat(path).catch(() => null);
-    const stable =
-      after !== null &&
-      after.ino === before.ino &&
-      after.size === before.size &&
-      after.mtimeMs === before.mtimeMs;
-    if (stable && settled(before)) {
+    const after = existsSync(path) ? walDbFingerprint(path) : null;
+    if (afterWalStable(before, after) && before.mtimeMs < Date.now() - VOLATILE_MTIME_MS) {
       cache.saveFileState({
         tool: 'opencode',
         path,
-        ino: Number(before.ino),
+        ino: before.ino,
         size: before.size,
         mtime: before.mtimeMs,
         offset: 0,
@@ -717,24 +616,19 @@ async function scanAntigravityDir(
 ) {
   for (const file of await recentFiles(dir, '.db', scan.since)) {
     try {
-      const before = await stat(file);
+      const before = walDbFingerprint(file);
       const prev = cache.fileState(tool, file);
-      if (prev !== null && sameFingerprint(prev, before)) continue;
+      if (prev !== null && sameWalDbFingerprint(prev, before)) continue;
       cache.begin();
       try {
         cache.deleteFileRecords(tool, file);
         withWalDatabase(file, (db) => agyReplies(db, cache, file, tool, provider));
-        const after = await stat(file).catch(() => null);
-        const stable =
-          after !== null &&
-          after.ino === before.ino &&
-          after.size === before.size &&
-          after.mtimeMs === before.mtimeMs;
-        if (stable && settled(before)) {
+        const after = existsSync(file) ? walDbFingerprint(file) : null;
+        if (afterWalStable(before, after) && before.mtimeMs < Date.now() - VOLATILE_MTIME_MS) {
           cache.saveFileState({
             tool,
             path: file,
-            ino: Number(before.ino),
+            ino: before.ino,
             size: before.size,
             mtime: before.mtimeMs,
             offset: 0,
@@ -759,6 +653,14 @@ async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache,
   await scanAntigravityDir(
     'antigravity',
     join(scan.userHome, '.gemini', 'antigravity-cli', 'conversations'),
+    'antigravity',
+    scan,
+    cache,
+    fail,
+  );
+  await scanAntigravityDir(
+    'antigravity',
+    join(scan.userHome, '.gemini', 'antigravity', 'conversations'),
     'antigravity',
     scan,
     cache,
@@ -1050,6 +952,7 @@ const READERS: Record<string, ToolReader> = {
   devin: scanDevin,
   codebuddy: scanCodeBuddy,
   grok: scanGrok,
+  pi: scanPiOutsideUsage,
 };
 
 export async function scanOutsideUsage(
@@ -1079,7 +982,7 @@ export async function scanOutsideUsage(
           : `${entry.folder}:${hostDay(entry.at)}`;
       return createHash('sha256').update(`${entry.tool}:${session}`).digest('hex').slice(0, 32);
     };
-    for (const entry of cache.rowsSince(scan.since)) {
+    for (const entry of cache.iterateRowsSince(scan.since)) {
       const { tool, provider, at, model, folder } = entry;
       if (!(at >= scan.since) || ownedByCairn(folder, scan.cairnDirs)) continue;
       const costUsd = entry.costUsd ?? 0;

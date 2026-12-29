@@ -828,6 +828,9 @@ test('OpenCode WAL-only commits are seen even when main DB size and mtime do not
         }),
       );
     putMsg(row('m1', AT + 1000, 100));
+    // Age main DB mtime past the 2 s volatility window so scan 1 persists its fingerprint.
+    const aged = new Date(Date.now() - 60_000);
+    utimesSync(dbPath, aged, aged);
     // Keep writer open so checkpoint does not run on close.
     const before = statSync(dbPath);
     const s1 = await scanCached(cachePath, AT - 1000);
