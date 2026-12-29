@@ -4,8 +4,6 @@
   "root": "packages/oar-runtime/src",
   "locked": false,
   "unplacedRootFiles": [
-    "account-directory-env.ts",
-    "account-env.ts",
     "adapter-cleanup.ts",
     "adapter-control.ts",
     "adapter-helpers.ts",
@@ -14,9 +12,6 @@
     "adapter-lifecycle-open.ts",
     "adapter-stream-observer.ts",
     "adapter.ts",
-    "credentials.ts",
-    "cut-in.ts",
-    "fake-login-matrix.ts",
     "lifecycle.ts",
     "mcp-bridge.ts",
     "mcp-codemode.ts",
@@ -26,18 +21,11 @@
     "mcp-tool-economy.ts",
     "mcp.ts",
     "no-action-tool.ts",
-    "owned-capabilities.ts",
     "private-fs.ts",
-    "probe-env.ts",
-    "provider-auth.ts",
     "record-pump.ts",
-    "repo-instructions.ts",
-    "runtime-probe-singleflight.ts",
     "session-options.ts",
     "stdio-mcp-proxy.ts",
-    "stream-mapper.ts",
-    "tui-handoff.ts",
-    "worker-safety.ts"
+    "stream-mapper.ts"
   ],
   "legacyDirs": ["acp", "skills"]
 }
