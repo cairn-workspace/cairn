@@ -1,4 +1,4 @@
-import type { HostToolsTransportKind, RoleProfile } from './role-profile.js';
+import type { HostToolsTransportKind, RoleProfile } from '../engine/role-profile.js';
 
 export interface HostToolDefinition {
   readonly name: string;

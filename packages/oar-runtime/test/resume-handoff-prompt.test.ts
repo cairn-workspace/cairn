@@ -15,7 +15,7 @@ import type {
 import { SYSTEM_QUOTA_CONTINUE_PROMPT } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
-import { SessionNotFoundError } from '../src/runtimes.js';
+import { SessionNotFoundError } from '../src/harnesses/runtimes.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

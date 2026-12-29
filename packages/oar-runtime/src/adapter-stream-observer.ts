@@ -15,7 +15,7 @@ import {
   type RawEvent,
   type Session,
   type VoyageRecorder,
-} from './runtimes.js';
+} from './harnesses/runtimes.js';
 import { mapOarRawEvent, type OarStreamRecordPart } from './stream-mapper.js';
 
 export function attachSessionStreamObserver(params: {

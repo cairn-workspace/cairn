@@ -1,6 +1,6 @@
 import type { HarnessRuntime } from '@cairn/shared';
-import { resolveOarHarnessRuntime } from './harness-registry.js';
-import type { RefusedSessionOptions, Runtime } from './runtimes.js';
+import { resolveOarHarnessRuntime } from './harnesses/harness-registry.js';
+import type { RefusedSessionOptions, Runtime } from './harnesses/runtimes.js';
 import { ACP_ADAPTER_CAPABILITIES } from './session-options.js';
 
 export type CairnOwnedCapabilityId = 'publish_page' | 'schedule' | 'hand_over_file' | 'ask_user';

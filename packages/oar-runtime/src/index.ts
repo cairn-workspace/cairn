@@ -10,14 +10,14 @@ export {
   type HostToolsReadinessProbe,
   HostToolsUnavailableError,
 } from './adapter-host-tools-readiness.js';
-export * from './codebuddy-usage.js';
 export * from './credentials.js';
 export * from './cut-in.js';
-export * from './doubao-binary.js';
-export * from './doubao-runtime.js';
-export * from './doubao-usage.js';
-export * from './dune-harness-slot.js';
+export * from './engine/role-profile.js';
+export * from './engine/sessionless.js';
 export * from './fake-login-matrix.js';
+export * from './harnesses/doubao-binary.js';
+export * from './harnesses/doubao-runtime.js';
+export * from './harnesses/dune-harness-slot.js';
 export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
@@ -31,12 +31,13 @@ export {
   type OarHarnessConfigLocations,
   type OarHarnessMcpConfigFormat,
   type OarHarnessMcpConfigLocation,
-} from './harness-config-locations.js';
-export * from './harness-fallback.js';
-export * from './harness-registry.js';
-export * from './host-tools-kernel.js';
+} from './harnesses/harness-config-locations.js';
+export * from './harnesses/harness-fallback.js';
+export * from './harnesses/harness-registry.js';
+export * from './harnesses/managed-install.js';
+export * from './harnesses/runtimes.js';
 export * from './lifecycle.js';
-export * from './managed-install.js';
+export * from './mcp/host-tools-kernel.js';
 export type {
   CodeModeOptions,
   CredentialFreeMcpServerSpec,
@@ -110,21 +111,18 @@ export {
   parseTurnEvidence,
   TURN_EVIDENCE_SCHEMA,
 } from './no-action-tool.js';
-export * from './observed-quota.js';
-export * from './output-limit.js';
 export * from './owned-capabilities.js';
 export { probeSafeEnv } from './probe-env.js';
 export * from './provider-auth.js';
-export * from './quota-signal-normalizer.js';
+export * from './quota/observed-quota.js';
+export * from './quota/output-limit.js';
+export * from './quota/quota-signal-normalizer.js';
 export type { OarAppendRecords, OarPumpSleep, OarStreamRecordPumpOptions } from './record-pump.js';
 export * from './record-pump.js';
 export { httpStatusOf, isTerminalOarAppendError } from './record-pump.js';
 export * from './repo-instructions.js';
-export * from './role-profile.js';
 export * from './runtime-probe-singleflight.js';
-export * from './runtimes.js';
 export * from './session-options.js';
-export * from './sessionless.js';
 export type {
   BuiltinSkillDefinition,
   BuiltinSkillResource,
@@ -145,4 +143,6 @@ export {
   type OarStreamRecordPart,
 } from './stream-mapper.js';
 export * from './tui-handoff.js';
+export * from './usage/codebuddy-usage.js';
+export * from './usage/doubao-usage.js';
 export * from './worker-safety.js';

@@ -1,6 +1,6 @@
 import type { AvailableInstallation, Runtime } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
-import { planHarnessDegradations } from '../src/harness-fallback.js';
+import { planHarnessDegradations } from '../src/harnesses/harness-fallback.js';
 import { askSideQuestion, supportsNativeSideQuestion } from '../src/index.js';
 
 const INSTALLATION = {

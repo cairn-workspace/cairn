@@ -16,7 +16,7 @@ import {
   isOarHarnessRuntimeId,
   OAR_CREDENTIAL_STORE_PATCHES,
   resolveOarHarnessRuntime,
-} from '../src/harness-registry.js';
+} from '../src/harnesses/harness-registry.js';
 
 const tempDirs: string[] = [];
 

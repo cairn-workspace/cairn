@@ -30,12 +30,12 @@ import { setupAdapterHostBridge } from './adapter-host-bridge.js';
 import { HostToolsUnavailableError } from './adapter-host-tools-readiness.js';
 import { openAndBindAdapterLifecycle } from './adapter-lifecycle-open.js';
 import { attachSessionStreamObserver } from './adapter-stream-observer.js';
+import type { RawEvent, VoyageRecorder } from './harnesses/runtimes.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
 import type { HostToolsBridge, HttpHostToolsBridge } from './mcp.js';
-import { outputLimitStop } from './output-limit.js';
 import { ownedFirstTurnPromptGuidanceForRuntime } from './owned-capabilities.js';
+import { outputLimitStop } from './quota/output-limit.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
-import type { RawEvent, VoyageRecorder } from './runtimes.js';
 import type { LazyStdioMcp } from './stdio-mcp-proxy.js';
 import { classifyOarFailureClass, type OarStreamRecordPart } from './stream-mapper.js';
 

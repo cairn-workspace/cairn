@@ -11,7 +11,7 @@ import {
   type OarRuntimeSession,
   runOarWorkerSession,
 } from '../src/adapter.js';
-import { extractObservedAccountQuota } from '../src/observed-quota.js';
+import { extractObservedAccountQuota } from '../src/quota/observed-quota.js';
 
 function frameEvent(type: string, native: Record<string, unknown>, seq = 1): RawEvent {
   return {

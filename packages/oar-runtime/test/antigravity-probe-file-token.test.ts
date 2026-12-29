@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { accountProbeEnvFor } from '../src/account-env.js';
 import { probeAntigravityLocalPlan } from '../src/credentials.js';
-import { resolveOarHarnessRuntime } from '../src/harness-registry.js';
+import { resolveOarHarnessRuntime } from '../src/harnesses/harness-registry.js';
 
 const FUTURE_EXPIRY = '2099-01-01T00:00:00Z';
 const PAST_EXPIRY = '2000-01-01T00:00:00Z';
