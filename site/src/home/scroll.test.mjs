@@ -69,3 +69,12 @@ test('the plane leaves its own drawing and lands on the receipt in narrow and wi
     assert.doesNotMatch(path, /NaN|undefined/);
   }
 });
+
+test('the closing flourishes respond locally and settle when the pointer moves away', async () => {
+  const { inkOffset } = await import('./flight.js');
+  assert.equal(inkOffset(500, 0), '');
+  assert.equal(inkOffset(0, -500), '');
+  assert.match(inkOffset(60, 40), /translate\([1-9]/);
+  assert.match(inkOffset(-60, 40), /translate\(-/);
+  assert.doesNotMatch(inkOffset(0, 0), /NaN|Infinity/);
+});

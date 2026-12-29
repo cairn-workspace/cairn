@@ -532,15 +532,16 @@ test('both installation guides have a direct Windows destination and the bug tem
   }
 });
 
-test('the illustrated desk opens the real demo and shares agent artwork with the directory', async () => {
-  const hero = homeTemplate().split('<section id="demo"')[0];
-  assert.equal(hero.match(/href="#demo"/g)?.length, 1);
-  assert.match(hero, /class="see-demo"[\s\S]+class="desk-scene"/);
-  const { renderDesk } = await import('../lib/workbench.mjs');
-  const { brandImages } = await import('../lib/site-icons.mjs');
-  const desk = renderDesk();
-  for (const id of ['claude', 'codex', 'cursor']) assert.ok(desk.includes(brandImages(id)), id);
-  assert.doesNotMatch(desk, /<animate|<script|tabindex=/);
+test('the demo follows the download actions and the pen flourishes stay with the closing line', () => {
+  const page = homeTemplate();
+  const [hero, rest] = page.split('<section id="demo"');
+  assert.match(hero, /class="cta"/);
+  assert.doesNotMatch(page, /desk-scene|see-demo|demo-cue/);
+  const [content, closing] = rest.split('<section id="start"');
+  assert.doesNotMatch(hero + content, /class="flourish/);
+  assert.match(closing, /class="flourish/);
+  assert.match(closing, /class="letters signature"/);
+  assert.match(closing, /class="replay"/);
 });
 
 test('desktop downloads reuse the desk objects independently of the selected build', () => {

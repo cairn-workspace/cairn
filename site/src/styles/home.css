@@ -462,30 +462,10 @@ html[lang=zh-CN] .stanza+.stanza{margin-left:-.42em}
 .hero em{display:inline-block;vertical-align:-.61em;font-style:normal;margin-left:.23em;width:5.4em}
 .word-art{transform-origin:top left;display:block;width:100%;height:auto;stroke-width:3.7}
 .intro p{margin:0;font-size:clamp(16px,1.52vw,20px);line-height:1.6}
-.hero .cta{flex-wrap:wrap}
-.see-demo{display:block;position:relative;width:min(100%,clamp(430px,62vh,650px));margin:clamp(28px,3.8vh,56px) auto 0;border-radius:24px}
-.workbench{display:block;width:100%;height:auto;overflow:visible;pointer-events:none}
-.demo-cue{position:absolute;bottom:-5%;left:-3%;width:12%;stroke:var(--pen);stroke-linecap:round;stroke-linejoin:round;stroke-width:2.6}
-.workbench .route{stroke-width:2.6;stroke-dasharray:6 10}
-.desk-eyes,.slip,.airmail{transform-box:fill-box;transform-origin:center}
-.wink-line{display:none}
-@keyframes desk-blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
-@keyframes swirl{to{stroke-dashoffset:-32}}
-@keyframes flutter{from{transform:translateY(3px) rotate(-3deg)}to{transform:translateY(-5px) rotate(3deg)}}
-@media(prefers-reduced-motion:no-preference){
- html:not(.paused) .intro-copy:has(.cta :is(a,button):is(:hover,:focus-visible))+.see-demo .wink{display:none}
- html:not(.paused) .intro-copy:has(.cta :is(a,button):is(:hover,:focus-visible))+.see-demo .wink-line{display:block}
- html:not(.paused) .see-demo:is(:hover,:focus-visible) .route{animation:swirl 1.1s linear infinite}
- html:not(.paused) .desk-eyes{animation:desk-blink 4.6s infinite}
- html:not(.paused) .slip{animation:flutter 2.9s ease-in-out infinite alternate}
- html:not(.paused) .slip.codex{animation-delay:-1.9s}
- html:not(.paused) .slip.cursor{animation-delay:-3.6s}
- html:has(dialog[open]) .workbench *{animation-play-state:paused!important}
- html:not(.paused) .desk-face{transition:transform .26s var(--ease-out-strong)}
- html:not(.paused) .airmail,html:not(.paused) .demo-cue{transition:transform .5s var(--ease-out-strong)}
- html:not(.paused) .see-demo:is(:hover,:focus-visible) .demo-cue{transform:translateY(6px) rotate(5deg)}
- html:not(.paused) .see-demo:is(:hover,:focus-visible) .airmail{transform:translate(16px,-9px) rotate(-7deg)}
-}
+.hero .cta{position:relative;flex-wrap:wrap}
+.jump-demo{position:absolute;left:calc(100% + 15px);top:10px;width:64px}
+.jump-demo svg{width:100%;stroke:var(--pen);stroke-linecap:round;stroke-linejoin:round;stroke-width:2.7}
+@media(max-width:740px){.jump-demo{display:none}}
 @media(min-width:741px){
  #packages .package .device{--desk-props:inline}
 }
@@ -495,8 +475,6 @@ html[lang=zh-CN] .stanza+.stanza{margin-left:-.42em}
  html[lang] .intro-copy h1{font-size:clamp(26px,7.8vw,43px);width:100%}
  .hero em{display:block;width:76%;margin:.2em auto 0}
  .intro .cta{width:100%}
- .see-demo{width:min(94%,410px);margin-top:26px}
- .demo-cue{display:none}
 }
 .scene .drawing{width:100%;height:auto}
 .light .for-dark,html:not(.light) .for-light{display:none}
@@ -684,6 +662,16 @@ main{display:flow-root}
  .package:is(:hover,:focus-visible) .device{transform:translateY(-5px) rotate(-2deg)}
  .package:is(:hover,:focus-visible) .download{transform:translateY(3px)}
 }
+.flourish{position:absolute;pointer-events:none;fill:none;stroke:var(--pen);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.flourish svg{display:block;width:100%}
+.rays{width:clamp(34px,4vw,58px);left:calc(50% - min(30vw,440px));bottom:71%;rotate:-9deg}
+.stars{width:clamp(51px,6vw,88px);right:calc(50% - min(31vw,452px));bottom:68%;rotate:7deg}
+.curl{width:clamp(72px,8vw,112px);left:calc(50% - min(26vw,378px));top:68%;rotate:9deg;stroke-width:2.5}
+.twinkle{width:clamp(30px,3.4vw,50px);right:calc(50% - min(24vw,350px));top:68%;rotate:-12deg}
+@media(prefers-reduced-motion:no-preference){
+ html:not(.paused) .start:before{transform:translate(var(--glow-x,0),var(--glow-y,0));transition:transform .6s var(--ease-out-strong)}
+ html:not(.paused) .flourish{transition:transform .36s cubic-bezier(.22,1.35,.45,1)}
+}
 .flight-line{position:absolute;width:clamp(110px,16vw,300px);overflow:visible;stroke-width:2.1}
 .airway{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:var(--pen);stroke-linecap:round;stroke-width:2.25}
 .airway path{stroke-dasharray:1 1.1;opacity:0}
@@ -700,7 +688,7 @@ main{display:flow-root}
 .flight-line.arrive>path:first-child{stroke:var(--muted-foreground)}
 .start:before,#guides:before,#guides:after{content:"";pointer-events:none;position:absolute;inset:0;z-index:-1}
 .start:before{
-  background:radial-gradient(ellipse closest-side at 75% 57%,color-mix(in srgb,var(--pen) 6%,transparent),transparent);
+  background:radial-gradient(ellipse 24% 42% at 75% 57%,color-mix(in srgb,var(--pen) 8%,transparent),transparent);
 }
 #guides{
   --rule:color-mix(in srgb,var(--foreground) 8%,transparent);
@@ -742,6 +730,10 @@ main{display:flow-root}
  #packages .badge-rec{position:static;grid-column:2;grid-row:3;width:fit-content}
  #versions .sheet-foot{margin:0}
  .start{min-height:440px}
+ .rays{left:21%;bottom:72%;width:29px}
+ .stars{right:12%;bottom:70%;width:48px}
+ .curl{top:73%;left:12%;width:65px}
+ .twinkle{right:29%;top:73%;width:27px}
  .start h2{display:grid;gap:4px}
  .start .example{margin-top:18px;font-size:15px}
  .flight-line{width:104px}

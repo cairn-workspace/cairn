@@ -1,3 +1,13 @@
+// Pull nearby marks toward the pointer without moving the sentence or its hit targets.
+export function inkOffset(dx, dy) {
+  const distance = Math.hypot(dx, dy);
+  if (distance >= 260) return '';
+  const pull = (1 - distance / 260) ** 2;
+  const x = dx * pull * 0.36;
+  const y = dy * pull * 0.23;
+  return `translate(${x}px, ${y}px) rotate(${x}deg) scale(${1 + pull * 0.28})`;
+}
+
 // Measure both drawings in page pixels. The plane's transforms use its own SVG coordinates.
 export function itinerary(x, y, endX, endY, narrow) {
   const span = endX - x;

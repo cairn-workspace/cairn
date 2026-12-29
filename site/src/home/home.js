@@ -1,5 +1,5 @@
 import { windowsFeedbackUrl } from '../lib/desktop-releases.mjs';
-import { fly } from './flight.js';
+import { fly, inkOffset } from './flight.js';
 import { foldTitle, wheelFollow } from './ink.js';
 import { desks } from './desks.js';
 import { scrollArt } from './scroll.js';
@@ -323,29 +323,37 @@ const app = $('.product-window');
 app.inert = true;
 const demo = productWindow(app, { saveData: navigator.connection?.saveData });
 const team = desks(office, say);
+const closing = $('#start');
 const replay = $('.replay');
-replay.onclick = () => {
-  if (moving()) fly($('#start'), trace);
-};
-const face = $('.desk-face');
-const drawing = $('.workbench');
-function lookAhead() {
-  face.style.removeProperty('transform');
+const flourishes = [...closing.querySelectorAll('.flourish')];
+function settleInk() {
+  closing.style.removeProperty('--glow-x');
+  closing.style.removeProperty('--glow-y');
+  for (const mark of flourishes) mark.style.removeProperty('transform');
 }
-$('.hero').addEventListener('pointermove', (event) => {
+replay.onclick = () => {
+  if (moving()) fly(closing, trace);
+};
+closing.addEventListener('pointermove', (event) => {
   if (!moving() || event.pointerType !== 'mouse') return;
-  const bounds = drawing.getBoundingClientRect();
-  const x = (event.clientX - bounds.left) / bounds.width - 0.42;
-  const y = (event.clientY - bounds.top) / bounds.height - 0.46;
-  const distance = Math.max(0.38, Math.hypot(x, y));
-  face.style.transform = `translate(${13 * x / distance}px, ${10 * y / distance}px)`;
+  const bounds = closing.getBoundingClientRect();
+  const x = event.clientX - bounds.left;
+  const y = event.clientY - bounds.top;
+  closing.style.setProperty('--glow-x', `${(x / bounds.width - 0.75) * 68}%`);
+  closing.style.setProperty('--glow-y', `${(y / bounds.height - 0.57) * 50}%`);
+  for (const mark of flourishes) {
+    mark.style.transform = inkOffset(
+      x - mark.offsetLeft - mark.offsetWidth / 2,
+      y - mark.offsetTop - mark.offsetHeight / 2,
+    );
+  }
 });
-$('.hero').addEventListener('pointerleave', lookAhead);
+closing.addEventListener('pointerleave', settleInk);
 function renderMotionControl() {
   replay.hidden = !moving();
   if (!moving()) {
     team.still();
-    lookAhead();
+    settleInk();
     art.paint(0, true);
     for (const animation of document.querySelector('main').getAnimations({ subtree: true }))
       animation.cancel();
@@ -425,7 +433,6 @@ renderVersions();
 wheelFollow(()=>moving() && !$('dialog[open]') && !document.hidden);
 foldTitle(moving);
 write();
-if (moving()) trace($('.demo-cue path'), 670, 1240);
 detect();
 schedule();
 marker();
