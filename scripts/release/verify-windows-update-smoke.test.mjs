@@ -1797,6 +1797,101 @@ test('versioned manual flow: verifies active generation payload and closes outer
   assert.ok(result.checks.some((c) => c.name === 'manual-install-swapped-and-relaunched' && c.ok));
 });
 
+test('versioned manual flow: waits for old pid exit and relaunch before running health check', async (t) => {
+  const h = makeRunOnePathHarness(t);
+  const syn = path.join(h.dir, 'syn-manual-race');
+  prepareSyntheticPreviousAppRoot(h.newSrc, syn, '0.0.1');
+  const genId = '0.1.10124-racebeef';
+  const procs = new Map();
+  let pidSeq = 13000;
+  let installDirRef = null;
+  let oldPid = null;
+  let uiaInvoked = false;
+  let pollsAfterUia = 0;
+  let relaunched = false;
+  let bootPendingHealth = false;
+
+  h.deps.launchApp = (exePath) => {
+    const installDir = path.dirname(exePath);
+    installDirRef = installDir;
+    const pid = ++pidSeq;
+    oldPid = pid;
+    procs.set(pid, { pid, exePath, exeName: 'Cairn.exe', alive: true });
+    stageSimulatedGeneration(installDirRef, h.newSrc, genId);
+    const bootPid = ++pidSeq;
+    procs.set(bootPid, {
+      pid: bootPid,
+      exePath: path.join(installDirRef, 'state', `.bootstrap-outer-${pid}.exe`),
+      exeName: `.bootstrap-outer-${pid}.exe`,
+      alive: true,
+    });
+    return { pid, exePath };
+  };
+  h.deps.runUiAutomationInvoke = () => {
+    uiaInvoked = true;
+    return 'INVOKED|sidebar-update-btn|Restart';
+  };
+  h.deps.isPidAlive = (pid) => Boolean(procs.get(pid)?.alive);
+  h.deps.findProcessesUnder = () => {
+    if (uiaInvoked && !relaunched) {
+      pollsAfterUia += 1;
+      if (pollsAfterUia >= 2) {
+        for (const p of procs.values()) p.alive = false;
+        const outerPid = ++pidSeq;
+        const innerPid = ++pidSeq;
+        procs.set(outerPid, {
+          pid: outerPid,
+          exePath: path.join(installDirRef, 'Cairn.exe'),
+          exeName: 'Cairn.exe',
+          alive: true,
+        });
+        procs.set(innerPid, {
+          pid: innerPid,
+          exePath: path.join(installDirRef, 'versions', genId, 'Cairn.exe'),
+          exeName: 'Cairn.exe',
+          alive: true,
+        });
+        relaunched = true;
+        bootPendingHealth = true;
+      }
+    }
+    return [...procs.values()]
+      .filter((p) => p.alive)
+      .map((p) => ({ pid: p.pid, exePath: p.exePath, exeName: p.exeName }));
+  };
+  h.deps.gracefulCloseProcesses = async (pids) => {
+    for (const pid of pids) {
+      if (procs.has(pid)) procs.get(pid).alive = false;
+    }
+    return { allExited: true, remainingPids: [], attempts: ['close-main-window'] };
+  };
+  h.deps.sleep = async () => {
+    if (bootPendingHealth && installDirRef) {
+      commitSimulatedBootHealth(installDirRef, genId);
+      bootPendingHealth = false;
+    }
+  };
+
+  const opts = {
+    workDir: path.join(h.dir, 'work-syn-manual-race'),
+    stageTimeoutMs: 4000,
+    timeouts: { quitExitMs: 10_000, healthyRunMs: 10, relaunchMs: 5000, uiaInvokeMs: 10_000 },
+  };
+  const server = { baseUrl: 'http://127.0.0.1:50001', archiveServedFully: () => true };
+  const result = await runOneInstallPath({
+    label: 'manual-restart',
+    action: 'manual',
+    opts,
+    server,
+    expectedHashes: h.expectedHashes,
+    syntheticAppRoot: syn,
+    deps: h.deps,
+  });
+  assert.equal(relaunched, true, 'must wait for old pid to exit and candidate to relaunch');
+  assert.equal(procs.get(oldPid)?.alive, false, 'old pid must be gone before health check');
+  assert.equal(result.passed, true, JSON.stringify(result));
+});
+
 test('versioned negative control: rollback to base generation fails versioned quit gate', async (t) => {
   const h = makeRunOnePathHarness(t);
   const syn = path.join(h.dir, 'syn-rollback');
