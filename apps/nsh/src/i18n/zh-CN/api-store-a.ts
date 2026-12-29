@@ -24,6 +24,8 @@ export const zhCNApiStoreA = {
   "appUpdate.restartingBtn": "重启中…",
   "appUpdate.failedWithError": "更新失败：{error}",
   "appUpdate.failed": "更新失败",
+  "appUpdate.rolledBackStatus": "已自动回滚到上一可用版本（{reason}），点击重试",
+  "appUpdate.lastFailedStatus": "上次更新未完成（{reason}），点击重试",
   "appUpdate.retry": "重试",
   "appUpdate.checkEllipsis": "检查更新…",
   "appUpdate.relaunchDidNotRestart": "安装后应用未自动重启，请重试或手动重启 Cairn。",

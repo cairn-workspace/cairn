@@ -30,11 +30,7 @@ import type { ServerAccountsManager } from './services/machines/server-host-acco
 import type { VapidKeys } from './services/notifications/push.js';
 import type { OarHandoffSummarize } from './services/oar/oar-session-handoff.js';
 import type { OarStreamStore } from './services/oar/oar-stream-store.js';
-import type {
-  McpOAuthRelayFlow,
-  OAuthClientConfig,
-  OAuthStateEntry,
-} from './services/providers/oauth.js';
+import type { OAuthClientConfig, OAuthStateEntry } from './services/providers/oauth.js';
 import type { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/system/events.js';
 import type { LocalApiController } from './services/system/local-api.js';
@@ -120,8 +116,6 @@ export interface AppContext {
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;
   oauthStates: Map<string, OAuthStateEntry>;
-  mcpOAuthRelayFlows?: Map<string, McpOAuthRelayFlow>;
-  oauthRelayFetch?: typeof fetch;
   githubConnectionDeviceStates: Map<string, GithubConnectionDeviceAttempt>;
   oauthFetch?: FetchLike;
   feedbackEndpoint?: string | null;

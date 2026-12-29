@@ -998,7 +998,7 @@ test("the sidebar lists only tasks that are running or waiting for the owner; th
   expect(app.count("text:构建失败的任务")).toBe(1);
   await app.press("right-toggle-btn");
   expect(app.layout("tasks-section-failed")!.y < app.layout("tasks-section-needs_input")!.y).toBe(true);
-  await app.press("tasks-section-archived");
+  await app.press("tasks-section-resolved");
   await app.waitFor("text:\u200e原生 macOS 客户端骨架");
 });
 

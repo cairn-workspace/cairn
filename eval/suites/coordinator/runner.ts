@@ -60,6 +60,12 @@ import {
 } from '../memory/http-model.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
 import {
+  collectCoordinatorTurnFailure,
+  formatCoordinatorTurnIncompleteReason,
+  mergeCoordinatorToolCalls,
+  NATIVE_ACP_TOOL_CALL_ID_PREFIX,
+} from './observed-calls.js';
+import {
   type BehaviorCase,
   type BehaviorFamily,
   type BehaviorObservation,
@@ -467,11 +473,17 @@ export function unwrapObservedToolCall(
 ): { name: string; arguments: Record<string, unknown> } {
   const bare = bareToolName(rawName);
   if (bare === 'mcp_call_tool' && typeof rawArgs.name === 'string' && rawArgs.name.trim() !== '') {
+    let parsed: unknown = rawArgs.arguments;
+    if (typeof parsed === 'string') {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        parsed = undefined;
+      }
+    }
     const innerArgs =
-      rawArgs.arguments &&
-      typeof rawArgs.arguments === 'object' &&
-      !Array.isArray(rawArgs.arguments)
-        ? (rawArgs.arguments as Record<string, unknown>)
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
         : {};
     return { name: bareToolName(rawArgs.name.trim()), arguments: innerArgs };
   }
@@ -1260,6 +1272,16 @@ export async function runBehaviorCase(
     const projectMap = seedCaseWorld(s, testCase);
     const seededTodoIds = new Set(testCase.seed.todos.map((t) => t.id));
     const store = oarStreamStoreOf(s.ctx);
+    const coordinatorTurnErrors: string[] = [];
+    const turnErrorCaptureLogger: CoordinatorLogger = {
+      info: (obj, message) => logger.info(obj, message),
+      warn: (obj, message) => logger.warn(obj, message),
+      error: (obj, message) => {
+        const turnErr = collectCoordinatorTurnFailure(message, obj);
+        if (turnErr !== null) coordinatorTurnErrors.push(turnErr);
+        logger.error(obj, message);
+      },
+    };
     coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -1288,7 +1310,7 @@ export async function runBehaviorCase(
           ...(event.isError ? { isError: true as const } : {}),
         });
       },
-      logger,
+      logger: turnErrorCaptureLogger,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
       stopPollMs: 50,
@@ -1311,11 +1333,20 @@ export async function runBehaviorCase(
         .some((row) => row.state === 'pending');
     const settle = async (running: Promise<void>, tid = threadId) => {
       await running;
-      for (let round = 0; round < 8; round += 1) {
-        if (!hasPendingTurn(tid)) return;
-        live.wake(tid);
-        await live.idle();
+      const deadline = Date.now() + 120_000;
+      let quietPolls = 0;
+      while (Date.now() < deadline) {
+        if (hasPendingTurn(tid)) {
+          quietPolls = 0;
+          live.wake(tid);
+          await live.idle();
+        } else {
+          quietPolls += 1;
+          if (quietPolls >= 2) return;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 200));
       }
+      throw new Error('coordinator_settle_deadline_exceeded');
     };
     setCoordinatorSignal((signalled, kind) => {
       const target = liveCoordinators.get(signalled);
@@ -1568,6 +1599,7 @@ export async function runBehaviorCase(
 
     const laneCalls = lane.observedCalls?.();
     const rowCalls: ObservedToolCall[] = [];
+    const rowNativeCalls: ObservedToolCall[] = [];
     const replyTexts: string[] = [];
     const askQuestions: string[] = [];
 
@@ -1598,6 +1630,27 @@ export async function runBehaviorCase(
               call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
                 ? (call.arguments as Record<string, unknown>)
                 : {};
+            if (call.id.startsWith(NATIVE_ACP_TOOL_CALL_ID_PREFIX)) {
+              let nativeArgs: Record<string, unknown> = rawArgs;
+              if (typeof call.arguments === 'string') {
+                try {
+                  const decoded: unknown = JSON.parse(call.arguments);
+                  nativeArgs =
+                    decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded)
+                      ? (decoded as Record<string, unknown>)
+                      : {};
+                } catch {
+                  nativeArgs = {};
+                }
+              }
+              rowNativeCalls.push({
+                name: call.name,
+                arguments: nativeArgs,
+                ...(resultText !== undefined ? { result: resultText.slice(0, 1500) } : {}),
+                ...(call.isError === true ? { isError: true as const } : {}),
+              });
+              continue;
+            }
             const unwrapped = unwrapObservedToolCall(call.name, rawArgs);
             rowCalls.push({
               name: unwrapped.name,
@@ -1624,8 +1677,11 @@ export async function runBehaviorCase(
       todosAfter.flatMap((t) => (t.latestBuildId !== null ? [[t.latestBuildId, t] as const] : [])),
     );
     const todoById = new Map(todosAfter.map((t) => [t.id, t] as const));
-    const toolCalls = (
-      observedMcpCalls.length > 0 ? observedMcpCalls : (laneCalls ?? rowCalls)
+    const toolCalls = mergeCoordinatorToolCalls(
+      observedMcpCalls,
+      laneCalls,
+      rowCalls,
+      rowNativeCalls,
     ).map((call): ObservedToolCall => {
       const sessionId = call.arguments.sessionId;
       const todoId = call.arguments.todoId;
@@ -1698,6 +1754,7 @@ export async function runBehaviorCase(
     const incompleteReason =
       followUpProblem ??
       machineReplyProblem ??
+      formatCoordinatorTurnIncompleteReason(coordinatorTurnErrors) ??
       (bridgeError !== undefined ? `bridge_error:${bridgeError.slice(0, 160)}` : undefined) ??
       (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
         ? 'shim_envelope_broken'

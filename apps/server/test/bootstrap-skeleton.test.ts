@@ -119,7 +119,13 @@ describe('GET /api/bootstrap?mode=skeleton and lazy todo/task endpoints', () => 
         buildHistory: unknown[];
         request?: unknown;
       }[];
-      archivedTodos: unknown[];
+      archivedTodos: {
+        id: string;
+        spec: string;
+        section: string | null;
+        buildHistory: unknown[];
+        request?: unknown;
+      }[];
       tasks: {
         entries: { kind: string; id?: string; section: string | null; spec?: string }[];
       };
@@ -136,7 +142,12 @@ describe('GET /api/bootstrap?mode=skeleton and lazy todo/task endpoints', () => 
       }[];
     };
 
-    expect(skel.archivedTodos).toEqual([]);
+    expect(skel.archivedTodos.map((t) => t.id).sort()).toEqual([...archivedIds].sort());
+    for (const item of skel.archivedTodos) {
+      expect(item.spec).toBe('');
+      expect(item.buildHistory).toEqual([]);
+      expect(item.request).toBeUndefined();
+    }
     const unarchivedIds = [...activeIds, ...resolvedIds];
     expect(skel.todos.map((t) => t.id).sort()).toEqual([...unarchivedIds].sort());
     for (const item of skel.todos) {

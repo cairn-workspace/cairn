@@ -104,7 +104,7 @@ export async function probeAccountModels(input: {
     input.vendor === 'antigravity' ? (antigravityBinaryFingerprint(availableInst) ?? '') : '';
   const scopeKey =
     input.vendor === 'antigravity' && fingerprint !== ''
-      ? `account:${input.accountId}:${fingerprint}`
+      ? `binary:${fingerprint}`
       : `account:${input.accountId}`;
   const modelsRaw = await input.withTimeout(
     singleFlightRuntimeProbe(

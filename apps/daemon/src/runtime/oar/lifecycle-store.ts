@@ -249,6 +249,7 @@ export function productionOarLifecycleOptions(
   options?: {
     readonly keepaliveTtlMs?: number;
     readonly env?: Readonly<Record<string, string | undefined>>;
+    readonly hasSessionTreeMarker?: (nativeSessionId: string) => boolean;
   },
 ): OarWorkerLifecycleAdapterOptions {
   const store = createOarLifecycleStore(homeDir);
@@ -277,13 +278,11 @@ export function productionOarLifecycleOptions(
         },
       ),
     cleanupDescendants: async (nativeSessionId: string) => {
-      // Kill descendants carrying this session marker. Use a dummy root pid so we don't
-      // signal our own process group; marker scan finds the real holders.
-      const tree = new ProcessTree(
-        2_147_483_647,
-        { env: SESSION_TREE_ENV, value: nativeSessionId },
-        500,
-      );
+      // OAR's Session.dispose() already owns native process-group teardown. Only run
+      // the full environment-marker ProcessTree scan when a caller actually injected
+      // CAIRN_SESSION_TREE for this session; otherwise skip the pointless ps -E / /proc scan.
+      if (!options?.hasSessionTreeMarker?.(nativeSessionId)) return;
+      const tree = new ProcessTree(null, { env: SESSION_TREE_ENV, value: nativeSessionId }, 500);
       await tree.kill();
     },
   };

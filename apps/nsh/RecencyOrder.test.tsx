@@ -25,6 +25,10 @@ function makeBootstrap() {
     user: { id: "u1", name: "Alex Chen", locale: "zh" },
     projects: [{ id: "p1", name: "cairn", icon: "rocket", baseBranch: "main" }],
     todos,
+    archivedTodos: [
+      { id: "arch-old", projectId: "p1", title: "旧归档事项", phase: "done", section: "archived", archivedAt: TWO_DAYS_AGO, seqNum: 11, lastRunAt: TWO_DAYS_AGO, phaseAt: TWO_DAYS_AGO },
+      { id: "arch-new", projectId: "p1", title: "新归档事项", phase: "done", section: "archived", archivedAt: SEVEN_HOURS_AGO, seqNum: 12, lastRunAt: SEVEN_HOURS_AGO, phaseAt: SEVEN_HOURS_AGO },
+    ],
     machines: [],
     chiefThreads: [{ id: "chief-1", projectId: null, title: "Main" }],
     coordinatorChief: { threadId: "chief-1" },
@@ -67,12 +71,17 @@ test("desktop tasks panel, coordinator sidebar, project sidebar, and mentions so
 
   // Open right panel Tasks tab and expand resolved section.
   await app.press("right-toggle-btn");
-  await app.waitFor("tasks-section-archived");
-  await app.press("tasks-section-archived");
+  await app.waitFor("tasks-section-resolved");
+  await app.press("tasks-section-resolved");
   await app.waitFor("task-row-res-new");
   await app.waitFor("task-row-res-old");
+  await app.waitFor("tasks-section-archived");
+  await app.press("tasks-section-archived");
+  await app.waitFor("task-row-arch-new");
+  await app.waitFor("task-row-arch-old");
 
   expect(app.layout("task-row-res-new")!.y).toBeLessThan(app.layout("task-row-res-old")!.y);
+  expect(app.layout("task-row-arch-new")!.y).toBeLessThan(app.layout("task-row-arch-old")!.y);
   expect(app.layout("task-row-fail-new")!.y).toBeLessThan(app.layout("task-row-fail-old")!.y);
   expect(app.layout("task-row-wait-new")!.y).toBeLessThan(app.layout("task-row-wait-old")!.y);
   expect(app.layout("task-row-work-new")!.y).toBeLessThan(app.layout("task-row-work-old")!.y);

@@ -11,6 +11,7 @@ interface ProcessRow {
   pid: number;
   ppid: number;
   pgid: number;
+  uid?: number;
   zombie: boolean;
 }
 
@@ -41,17 +42,21 @@ async function readLinuxProcesses(): Promise<ProcessRow[]> {
 }
 
 async function readPortableProcesses(): Promise<ProcessRow[]> {
-  const { stdout } = await execFileAsync('ps', ['-Ao', 'pid=,ppid=,pgid=,stat=']).catch(() => ({
-    stdout: '',
-  }));
+  const { stdout } = await execFileAsync('ps', ['-Ao', 'pid=,ppid=,pgid=,uid=,stat=']).catch(
+    () => ({
+      stdout: '',
+    }),
+  );
   const rows: ProcessRow[] = [];
   for (const line of stdout.split('\n')) {
-    const [pid, ppid, pgid, state] = line.trim().split(/\s+/);
+    const [pid, ppid, pgid, uidRaw, state] = line.trim().split(/\s+/);
     if (pid === undefined || ppid === undefined || pgid === undefined) continue;
+    const uid = uidRaw !== undefined && /^\d+$/.test(uidRaw) ? Number(uidRaw) : undefined;
     rows.push({
       pid: Number(pid),
       ppid: Number(ppid),
       pgid: Number(pgid),
+      ...(uid !== undefined ? { uid } : {}),
       zombie: state?.startsWith('Z') ?? false,
     });
   }
@@ -71,13 +76,29 @@ async function markerHolders(rows: readonly ProcessRow[], marker: TreeMarker): P
 
 const DARWIN_PS_MAX_BYTES = 32 * 1024 * 1024;
 
+export function filterDarwinMarkerCandidatePids(
+  rows: readonly ProcessRow[],
+  known: ReadonlySet<number>,
+  currentUid: number | undefined = typeof process.getuid === 'function'
+    ? process.getuid()
+    : undefined,
+): number[] {
+  const pids: number[] = [];
+  for (const row of rows) {
+    if (row.pid <= 1 || known.has(row.pid)) continue;
+    if (currentUid !== undefined && row.uid !== undefined && row.uid !== currentUid) continue;
+    pids.push(row.pid);
+  }
+  return pids;
+}
+
 async function darwinMarkerHolders(
   rows: readonly ProcessRow[],
   marker: TreeMarker,
   known: ReadonlySet<number>,
 ): Promise<number[]> {
   const needle = `${marker.env}=${marker.value}`;
-  const candidates = rows.filter((row) => row.pid > 1 && !known.has(row.pid)).map((row) => row.pid);
+  const candidates = filterDarwinMarkerCandidatePids(rows, known);
   if (candidates.length === 0) return [];
   const listing = await execFileAsync(
     'ps',
@@ -137,7 +158,7 @@ export class ProcessTree {
   private members = new Set<number>();
 
   constructor(
-    private readonly rootPid: number,
+    private readonly rootPid: number | null,
     private readonly marker: TreeMarker,
     private readonly graceMs: number,
   ) {}
@@ -147,8 +168,11 @@ export class ProcessTree {
     const rows = linux ? await readLinuxProcesses() : await readPortableProcesses();
     const children = buildChildrenMap(rows);
     const found = new Set<number>();
-    const seeds = new Set<number>([this.rootPid, ...this.members]);
-    for (const row of rows) if (row.pgid === this.rootPid) seeds.add(row.pid);
+    const seeds = new Set<number>(this.members);
+    if (this.rootPid !== null && this.rootPid > 1) {
+      seeds.add(this.rootPid);
+      for (const row of rows) if (row.pgid === this.rootPid) seeds.add(row.pid);
+    }
     expandDescendants(children, seeds, found);
     const marked = linux
       ? await markerHolders(rows, this.marker)
@@ -178,7 +202,7 @@ export class ProcessTree {
   }
 
   private signalAll(signal: NodeJS.Signals): void {
-    if (this.rootPid > 1) this.signalPid(-this.rootPid, signal);
+    if (this.rootPid !== null && this.rootPid > 1) this.signalPid(-this.rootPid, signal);
     for (const pid of this.members) {
       if (pid <= 1) continue;
       this.signalPid(pid, signal);
@@ -200,7 +224,7 @@ export class ProcessTree {
       if (!live.some((row) => !row.zombie)) return;
     }
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      const live = await this.collect(true);
+      const live = await this.collect(attempt === 0);
       if (!live.some((row) => !row.zombie)) return;
       this.signalAll('SIGKILL');
       await sleep(POLL_MS);

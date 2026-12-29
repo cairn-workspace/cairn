@@ -3,6 +3,11 @@ import type { InputImage, McpServer } from '@botiverse/oar';
 import { isAcpHistoryOnlySessionError } from '@cairn/shared';
 import { SessionNotFoundError, UnsupportedOptionError } from '../runtimes.js';
 import {
+  cleanupNewEmptyAntigravityBrainDirs,
+  isAntigravityAgyCommand,
+  snapshotAntigravityBrainDirs,
+} from './antigravity-brain-cleanup.js';
+import {
   type AcpAgentCapabilitiesSummary,
   AcpAgentCatalog,
   type AcpAgentCatalogEntry,
@@ -26,7 +31,7 @@ import {
   type DoubaoMcpFallbackInfo,
   sendAcpSessionOpenWithDoubaoFallback,
 } from './doubao-mcp-diagnostics.js';
-import { ACP_RPC_ERROR_CODE, AcpProcess, AcpRequestRejectError } from './process.js';
+import { ACP_RPC_ERROR_CODE, AcpProcess, AcpRequestRejectError, acpChildEnv } from './process.js';
 import {
   type AcpPermissionPolicy,
   type AcpStreamRecordPart,
@@ -280,8 +285,12 @@ export async function probeAcpAgent(
   const cwd = options?.cwd ?? tmpdir();
   const timeoutMs = options?.timeoutMs ?? ACP_PROBE_TIMEOUT_MS;
   const now = options?.now ?? Date.now;
+  const trackAntigravityBrain = isAntigravityAgyCommand(agent.command);
+  const probeEnv = trackAntigravityBrain ? acpChildEnv(agent.env) : undefined;
+  const brainBefore = probeEnv !== undefined ? snapshotAntigravityBrainDirs(probeEnv) : undefined;
   let proc: AcpProcess | undefined;
   let initInfo: Awaited<ReturnType<typeof initializeAcpProcess>> | undefined;
+  let openedSessionId: string | undefined;
   try {
     proc = connectAcpAgent({
       agent,
@@ -301,6 +310,9 @@ export async function probeAcpAgent(
       proc.sendRequest(ACP_METHOD.sessionNew, { cwd, mcpServers: [] }, timeoutMs),
       doubaoCatalog(agent, cwd, timeoutMs),
     ]);
+    if (isLooseRecord(newSession)) {
+      openedSessionId = stringAt(newSession, 'sessionId');
+    }
     return entryFromHandshake({
       agent,
       initialize: initInfo.initialize,
@@ -334,7 +346,30 @@ export async function probeAcpAgent(
       probedAt: now(),
     };
   } finally {
+    const agentCaps =
+      initInfo !== undefined && isLooseRecord(initInfo.initialize.agentCapabilities)
+        ? initInfo.initialize.agentCapabilities
+        : undefined;
+    const sessionCaps =
+      agentCaps !== undefined && isLooseRecord(agentCaps.sessionCapabilities)
+        ? agentCaps.sessionCapabilities
+        : undefined;
+    const supportsClose = sessionCaps?.close !== undefined && sessionCaps.close !== false;
+    if (proc !== undefined && openedSessionId !== undefined && supportsClose) {
+      await proc
+        .sendRequest(
+          ACP_METHOD.sessionClose,
+          { sessionId: openedSessionId },
+          Math.min(timeoutMs, 3_000),
+        )
+        .catch(() => {});
+    }
     await proc?.dispose();
+    if (probeEnv !== undefined && brainBefore !== undefined) {
+      cleanupNewEmptyAntigravityBrainDirs(probeEnv, brainBefore, {
+        ...(openedSessionId !== undefined ? { sessionId: openedSessionId } : {}),
+      });
+    }
   }
 }
 

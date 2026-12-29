@@ -36,6 +36,7 @@ export const zhCNUi = {
   "ui.taskMenu.enableAutoResume": "恢复后自动继续",
   "ui.taskMenu.stopAndDone": "停止并完成",
   "ui.taskMenu.archive": "归档任务",
+  "ui.taskMenu.restore": "恢复任务",
   "ui.taskMenu.copyLink": "复制链接",
   "ui.taskMenu.copyTitle": "复制任务标题",
   "ui.taskMenu.copyId": "复制任务 ID",

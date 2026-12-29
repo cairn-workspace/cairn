@@ -20,6 +20,7 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
+import { isRunnerAccountVendor, type RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
 import {
   computeLocalSkillsMcpFingerprint,
   convergeSkillsAndMcp,
@@ -133,11 +134,20 @@ export function createPresenceController(options: {
     presenceTimer = undefined;
   };
 
-  const runtimeSignInChanged = (runtimes: OarPresenceCapabilities['runtimes']): boolean => {
-    let changed = false;
+  const changedRuntimeAuthVendors = (
+    runtimes: OarPresenceCapabilities['runtimes'],
+  ): RunnerAccountVendor[] => {
+    const changed: RunnerAccountVendor[] = [];
     for (const entry of runtimes ?? []) {
+      if (!isRunnerAccountVendor(entry.runtime)) continue;
       const previous = reportedRuntimeAuth.get(entry.runtime);
-      if (previous !== undefined && previous !== entry.authState) changed = true;
+      if (entry.authState === 'unknown') {
+        if (previous === undefined) reportedRuntimeAuth.set(entry.runtime, 'unknown');
+        continue;
+      }
+      if (previous !== undefined && previous !== entry.authState) {
+        changed.push(entry.runtime);
+      }
       reportedRuntimeAuth.set(entry.runtime, entry.authState);
     }
     return changed;
@@ -191,7 +201,13 @@ export function createPresenceController(options: {
     })
       .then((res) => {
         verifiedHarnesses = { ...verifiedHarnesses, ...res.verified };
-        if (res.repaired.length > 0) options.accountProber.markDirty();
+        const repairedVendors: RunnerAccountVendor[] = [];
+        for (const runtime of res.repaired) {
+          if (isRunnerAccountVendor(runtime)) repairedVendors.push(runtime);
+        }
+        if (repairedVendors.length > 0) {
+          options.accountProber.markDirty({ vendors: repairedVendors });
+        }
         if (res.repaired.length > 0 && activeConnectionId !== undefined) {
           void sendPresence(activeConnectionId);
         }
@@ -299,8 +315,9 @@ export function createPresenceController(options: {
         probeAccounts(),
         openAgentBrowserSessions(),
       ]);
-      if (runtimeSignInChanged(runtimes.runtimes)) {
-        options.accountProber.markDirty();
+      const changedAuthVendors = changedRuntimeAuthVendors(runtimes.runtimes);
+      if (changedAuthVendors.length > 0) {
+        options.accountProber.markDirty({ vendors: changedAuthVendors });
         presenceQueuedConnectionId = connectionId;
       }
       if (desktopState.ready && lanDirectServer === undefined) {

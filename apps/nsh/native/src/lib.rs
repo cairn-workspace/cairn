@@ -7,7 +7,9 @@ mod local_host_reattach;
 #[cfg(any(windows, test))]
 mod local_host_runtime;
 mod microphone;
+pub mod version_migration;
 pub mod version_store;
+mod version_updater;
 mod system_voice;
 
 #[cfg(target_os = "macos")]
@@ -23,6 +25,7 @@ fn module(registry: &mut Registry) {
     registry.module::<local_host::LocalHost>();
     registry.module::<microphone::Microphone>();
     registry.module::<system_voice::SystemVoice>();
+    registry.module::<version_updater::VersionUpdater>();
     #[cfg(target_os = "macos")]
     dictation::install();
 }

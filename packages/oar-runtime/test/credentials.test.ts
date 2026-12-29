@@ -212,6 +212,11 @@ describe('OAR credentials helpers', () => {
       const cacheDir = join(root, '.gemini', 'antigravity-cli', 'cache');
       mkdirSync(cacheDir, { recursive: true });
       writeFileSync(
+        join(root, '.gemini', 'antigravity-cli', 'antigravity-oauth-token-unified'),
+        JSON.stringify({ email: 'pro@example.com', access_token: 'tok' }),
+        'utf8',
+      );
+      writeFileSync(
         join(cacheDir, 'acp-auth-state.json'),
         JSON.stringify({ methodId: 'oauth-business' }),
         'utf8',

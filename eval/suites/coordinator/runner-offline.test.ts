@@ -12,6 +12,7 @@ import {
   runBehaviorCase,
   runBehaviorSuite,
   startShimBridge,
+  unwrapObservedToolCall,
 } from './runner.js';
 import { type BehaviorCase, behaviorCaseSchema } from './schema.js';
 
@@ -355,5 +356,50 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(normalizeHttpModelForProvider('google/gemini-3.5-flash', 'openrouter')).toBe(
       'google/gemini-3.5-flash',
     );
+  });
+
+  test('unwrapObservedToolCall unwraps mcp_call_tool inner tool name and arguments for L2 exams', () => {
+    expect(
+      unwrapObservedToolCall('mcp__cairn__mcp_call_tool', {
+        name: 'no_action_needed',
+        arguments: { reason: 'already_reported' },
+      }),
+    ).toEqual({
+      name: 'no_action_needed',
+      arguments: { reason: 'already_reported' },
+    });
+    expect(
+      unwrapObservedToolCall('mcp_call_tool', {
+        name: 'search_history',
+        arguments: '{"query":"deploy"}',
+      }),
+    ).toEqual({
+      name: 'search_history',
+      arguments: { query: 'deploy' },
+    });
+  });
+
+  test('no_action_needed settle wake suppresses trailing prose and passes mustBeSilent', {
+    timeout: 120_000,
+  }, async () => {
+    const testCase = caseById('ct-wake-routine-silent');
+    const customOracle: DecideModelTurn = async (req) => {
+      if (answeredSinceLastUser(req)) {
+        return say('trailing prose that must be suppressed');
+      }
+      return call(req, 'no_action_needed', { reason: 'already_reported' });
+    };
+    const bridge = await startShimBridge(shimDir, ['scripted'], customOracle);
+    try {
+      const obs = await runBehaviorCase(testCase, bridge.openCase(), 'scripted');
+      const graded = gradeBehaviorTrial(testCase, obs);
+      expect(obs.toolCalls.map((c) => c.name)).toContain('no_action_needed');
+      expect(obs.notifications).toEqual([]);
+      expect(obs.replyTexts).toEqual([]);
+      expect(obs.scheduleNoUpdate).toBe(true);
+      expect(graded.failures).toEqual([]);
+    } finally {
+      await bridge.close();
+    }
   });
 });

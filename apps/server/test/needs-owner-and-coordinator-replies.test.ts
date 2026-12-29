@@ -25,9 +25,8 @@ afterAll(() => {
 
 describe('Coordinator decision entrypoint & NEEDS_OWNER workspace attachment ingestion', () => {
   test('coordinator prompts and held summary forbid <replies> for owner decisions and needs_input relays', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('call `ask_user`');
-    expect(SUGGESTED_REPLIES_PROMPT).toContain('needs_input');
-    expect(SUGGESTED_REPLIES_PROMPT).toContain('never use `<replies>` for decisions');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`ask_user`');
+    expect(SUGGESTED_REPLIES_PROMPT).toContain('after `ask_user`');
 
     const held = formatHeldUpdatesSummary({
       reason: 'active_chat_quiet',

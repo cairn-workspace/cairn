@@ -57,6 +57,45 @@ async function isAncestorInRepo(
   return gitPrim.isAncestor(cwd, ancestor, descendant);
 }
 
+const SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
+async function treeMergedEquivalently(
+  cwd: string,
+  baseSha: string,
+  headSha: string,
+): Promise<boolean> {
+  const merged = await runGit(['merge-tree', '--write-tree', '--no-messages', baseSha, headSha], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  if (merged.code !== 0) return false;
+  const mergedTree = merged.stdout.split('\n')[0]?.trim() ?? '';
+  if (!SHA_RE.test(mergedTree)) return false;
+  const baseTree = await runGit(['rev-parse', '--verify', `${baseSha}^{tree}`], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  return baseTree.code === 0 && baseTree.stdout.trim() === mergedTree;
+}
+
+async function hasNonEmptyChangeFromBase(
+  cwd: string,
+  baseSha: string,
+  headSha: string,
+): Promise<boolean> {
+  const mb = await runGit(['merge-base', baseSha, headSha], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  const mergeBase = mb.stdout.trim();
+  if (mb.code !== 0 || !SHA_RE.test(mergeBase)) return false;
+  const diff = await runGit(['diff', '--quiet', mergeBase, headSha], {
+    cwd,
+    timeoutMs: META_TIMEOUT_MS,
+  });
+  return diff.code === 1;
+}
+
 const MAX_FALLBACK_FETCH_BRANCHES = 20;
 
 function isNonShipStagingBranch(branchName: string, taskBranch: string): boolean {
@@ -152,7 +191,18 @@ async function resolveLandedTipForBranch(
     if (fetchedTip === null) return null;
     candidateTip = (await hasLocalCommit(cwd, afterSha)) ? afterSha : fetchedTip;
   }
-  if (!(await isAncestorInRepo(cwd, headSha, candidateTip))) return null;
+  if (!(await isAncestorInRepo(cwd, headSha, candidateTip))) {
+    if (beforeSha !== undefined && (await hasLocalCommit(cwd, beforeSha))) {
+      if (await treeMergedEquivalently(cwd, beforeSha, headSha)) return null;
+    }
+    if (
+      (await hasNonEmptyChangeFromBase(cwd, candidateTip, headSha)) &&
+      (await treeMergedEquivalently(cwd, candidateTip, headSha))
+    ) {
+      return candidateTip;
+    }
+    return null;
+  }
   if (beforeSha !== undefined && (await isAncestorInRepo(cwd, headSha, beforeSha))) {
     return null;
   }

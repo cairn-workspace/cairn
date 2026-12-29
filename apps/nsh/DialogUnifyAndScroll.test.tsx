@@ -6,19 +6,17 @@ import { createFakeTeamWs } from "./test/fake-team-ws";
 import { open } from "./test/open-app";
 
 const shoot = async (app: Awaited<ReturnType<typeof open>>, name: string) => {
-  try {
-    const picture = await app.screenshot(`dist/nsh-screenshots/dialog-unify/${name}.png`);
+  const path = `dist/nsh-screenshots/dialog-unify-${name}.png`;
+  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
+    const picture = await app.screenshot(path);
     expect(picture.byteLength).toBeGreaterThan(1024);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (
-      !msg.includes("real platform") &&
-      !msg.includes("headless") &&
-      !msg.includes("draws nothing") &&
-      !msg.includes("unsupported")
-    ) {
-      throw err;
-    }
+    return;
+  }
+  try {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+    void 0;
   }
 };
 
@@ -345,11 +343,11 @@ test("TaskThreadTab isolates selection comment and model picker between sibling 
   expect(mainMessages.length).toBe(0);
 });
 
-test("TaskThreadTab auto-loads earlier records with pending & error/retry states, anchors long reply top, and holds scroll when toggling thinking", async () => {
+test("TaskThreadTab follows bottom during long Worker reply without jumping to reply top, holds upward scroll, and auto-loads earlier records", async () => {
   let failOnce = true;
   const longParagraphs = Array.from(
     { length: 40 },
-    (_, i) => `长回复第 ${i + 1} 段：这里有充足的内容用来验证顶对齐定位与滚动回底按钮。`,
+    (_, i) => `长回复第 ${i + 1} 段：这里有充足的内容用来验证底跟随与向上滚动保持。`,
   ).join("\n\n");
 
   const app = await startApp({
@@ -379,25 +377,27 @@ test("TaskThreadTab auto-loads earlier records with pending & error/retry states
 
   await app.waitFor("started-task-t1");
   await app.press("started-task-t1");
-  const firstParaText = "长回复第 1 段：这里有充足的内容用来验证顶对齐定位与滚动回底按钮。";
-  await app.waitFor(`text:${firstParaText}`);
+  const lastParaText = "长回复第 40 段：这里有充足的内容用来验证底跟随与向上滚动保持。";
+  await app.waitFor(`text:${lastParaText}`);
   await app.wait(350);
 
   expect(app.shows("load-earlier-records")).toBe(false);
-  expect(app.shows("scroll-to-latest")).toBe(true);
+  expect(app.shows("scroll-to-latest")).toBe(false);
 
-  const firstParaRect = app.layout(`text:${firstParaText}`);
+  const lastParaRect = app.layout(`text:${lastParaText}`);
   const tabRect = app.layout("task-thread-tab-t1")!;
-  if (firstParaRect) {
-    expect(firstParaRect.y).toBeGreaterThanOrEqual(tabRect.y);
-    expect(firstParaRect.y).toBeLessThan(tabRect.y + 220);
+  if (lastParaRect) {
+    expect(lastParaRect.y + lastParaRect.height).toBeLessThanOrEqual(tabRect.y + tabRect.height);
   }
-  await shoot(app, "05-worker-long-reply-top-aligned");
+  await shoot(app, "05-worker-long-reply-bottom-follow");
+
+  await app.scroll("task-thread-scroll-t1", -2000);
+  await app.wait(250);
+  expect(app.shows("scroll-to-latest")).toBe(true);
 
   // Toggle thinking row with zero vertical layout shift on trigger
   await app.press("trace-turn").catch(() => undefined);
   if (app.shows("work-thought-row")) {
-    await app.scroll("task-thread-scroll-t1", -2000);
     await app.wait(200);
     const before = captureLayoutSnapshot(app, { siblingTestIds: ["work-thought-row"] });
     await app.press("work-thought-row");

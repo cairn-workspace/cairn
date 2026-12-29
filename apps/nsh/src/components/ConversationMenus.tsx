@@ -323,11 +323,17 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
               }
             : false,
           v.kind === "worker" && todo
-            ? {
-                label: t("convMenu.archiveTask"),
-                symbol: "archivebox",
-                onSelect: () => void runTodoAction(todo.id, "archive"),
-              }
+            ? todo.archivedAt != null
+              ? {
+                  label: t("convMenu.restoreTask"),
+                  symbol: "arrow.uturn.backward",
+                  onSelect: () => void runTodoAction(todo.id, "unarchive"),
+                }
+              : {
+                  label: t("convMenu.archiveTask"),
+                  symbol: "archivebox",
+                  onSelect: () => void runTodoAction(todo.id, "archive"),
+                }
             : false,
           v.kind === "worker" && todo ? { label: t("convMenu.renameTask"), symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
           { label: t("convMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink(v) },

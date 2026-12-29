@@ -14,6 +14,7 @@ interface TodoRow {
 
 interface Boot {
   todos: TodoRow[];
+  archivedTodos: TodoRow[];
   tasks: { entries: { kind: string; id?: string; section?: string | null }[] };
 }
 
@@ -28,7 +29,7 @@ describe('GET /api/bootstrap?mode=skeleton task list', () => {
     const s = bootServer();
     const projectId = await postProject(s.app, '骨架验证');
     const created: string[] = [];
-    for (const title of ['待办', '进行中', '已完成']) {
+    for (const title of ['待办', '进行中', '已完成', '已归档']) {
       const res = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
         title,
         spec: `## ${title}\n\n这是一段很长的任务正文，用来证明骨架不会带上它。`,
@@ -40,6 +41,10 @@ describe('GET /api/bootstrap?mode=skeleton task list', () => {
     expect(done).toBeDefined();
     const patch = await req(s.app, 'PATCH', `/api/todos/${done}`, { phase: 'done' });
     expect(patch.status).toBe(200);
+    const archived = created[3];
+    expect(archived).toBeDefined();
+    const archRes = await req(s.app, 'POST', `/api/todos/${archived}/archive`, {});
+    expect(archRes.status).toBe(200);
 
     const full = await boot(s, 'full');
     const settled = full.todos.filter((todo) => !ACTIVE.has(todo.section ?? ''));
@@ -50,6 +55,16 @@ describe('GET /api/bootstrap?mode=skeleton task list', () => {
       full.todos.map((todo) => todo.id).sort(),
     );
     for (const todo of skeleton.todos) {
+      expect(todo.spec).toBe('');
+      expect(todo.buildHistory).toEqual([]);
+      expect('request' in todo).toBe(false);
+      expect('decisions' in todo).toBe(false);
+    }
+    expect(skeleton.archivedTodos.map((todo) => todo.id).sort()).toEqual(
+      full.archivedTodos.map((todo) => todo.id).sort(),
+    );
+    expect(skeleton.archivedTodos.length).toBe(1);
+    for (const todo of skeleton.archivedTodos) {
       expect(todo.spec).toBe('');
       expect(todo.buildHistory).toEqual([]);
       expect('request' in todo).toBe(false);

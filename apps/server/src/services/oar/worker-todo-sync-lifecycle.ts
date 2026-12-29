@@ -8,10 +8,12 @@ import {
   type RunVerificationSummary,
   SSE_EVENT_TYPES,
   type TodoRecord,
+  taskShipSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
+import { findMatchingGithubPrUrl } from '../../lib/github-pr-url.js';
 import { nowMs } from '../../lib/ids.js';
 import { hasPendingParkedOarQuestion } from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
@@ -21,6 +23,7 @@ import {
   reconcileWorkerStaleMemoryHints,
 } from '../memory/memory-conflict.js';
 import { appendWorkerCloseJournal } from '../memory/memory-journal.js';
+import { githubRepoOfProject, projectOfTodo } from '../projects/git.js';
 import {
   clearMainCatchUp,
   isCatchUpTurn,
@@ -368,6 +371,44 @@ async function syncOarWorkerTodoStatusInner(
           deps.attachmentsDir,
           effectiveSurfaced,
         );
+      }
+    }
+    if (
+      unmerged &&
+      currentRecord.projectId !== null &&
+      gitReceipt?.headSha != null &&
+      gitReceipt.branch !== '' &&
+      gitReceipt.branch !== baseBranchOf(deps.db, currentRecord.projectId) &&
+      (settledShip === null ||
+        settledShip.prUrl === undefined ||
+        (settledShip.headSha !== undefined && settledShip.headSha !== gitReceipt.headSha))
+    ) {
+      const repoRef = githubRepoOfProject(
+        projectOfTodo(deps.db, {
+          projectId: currentRecord.projectId,
+          teamId: currentRecord.teamId,
+        }),
+      );
+      const prMatch = repoRef !== null ? findMatchingGithubPrUrl(result, repoRef) : null;
+      if (prMatch !== null) {
+        const at = nowMs();
+        deps.db
+          .update(session)
+          .set({
+            ship: taskShipSchema.parse({
+              state: 'shipped',
+              target: gitReceipt.branch,
+              headSha: gitReceipt.headSha,
+              prUrl: prMatch.url,
+              ...(settledShip?.ownerMessageId !== undefined
+                ? { ownerMessageId: settledShip.ownerMessageId }
+                : {}),
+              at,
+            }),
+            updatedAt: at,
+          })
+          .where(eq(session.id, sessionRow.id))
+          .run();
       }
     }
     if (currentRecord.phase !== completedPhase) {
