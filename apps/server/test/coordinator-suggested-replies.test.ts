@@ -299,6 +299,34 @@ describe('suggested replies at the end of a Coordinator answer', () => {
     ]);
   });
 
+  test('preserves reversible archive quick replies end-to-end and logs structured omission metrics', async () => {
+    const warn = vi.fn();
+    const archivedTurn = await runTurn(
+      [
+        ...say(
+          '已帮你确认当前任务状态。\n\n<replies>["把已完成的任务归档","看看剩余任务"]</replies>',
+        ),
+        ended(),
+      ],
+      { warn },
+    );
+    expect(archivedTurn.replies).toEqual(['把已完成的任务归档', '看看剩余任务']);
+
+    const omittedTurn = await runTurn(
+      [...say('这两个任务已经全部处理完，接下来可以继续推进发布。'), ended()],
+      { warn },
+    );
+    expect(omittedTurn.replies).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId: H.threadId,
+        reason: 'omitted_by_model',
+        omittedCount: expect.any(Number),
+      }),
+      'coordinator suggested replies omitted by model',
+    );
+  });
+
   test('logs a structured warning when all suggested replies are dropped by filtering', async () => {
     const warn = vi.fn();
     const turn = await runTurn(
