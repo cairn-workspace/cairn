@@ -1691,9 +1691,28 @@ export async function runBehaviorCase(
           : typeof todoId === 'string'
             ? todoById.get(todoId)
             : undefined;
-      return target === undefined
-        ? call
-        : { ...call, arguments: { ...call.arguments, todoId: target.id, todoTitle: target.title } };
+      if (target !== undefined) {
+        return {
+          ...call,
+          arguments: { ...call.arguments, todoId: target.id, todoTitle: target.title },
+        };
+      }
+      if (call.name === 'dispatch_task' && typeof call.result === 'string') {
+        const match = /"todoId"\s*:\s*"([^"]+)"/.exec(call.result);
+        const created = match?.[1] !== undefined ? todoById.get(match[1]) : undefined;
+        if (created !== undefined) {
+          return {
+            ...call,
+            arguments: {
+              ...call.arguments,
+              todoId: created.id,
+              todoTitle: created.title,
+              resolvedSpec: created.spec,
+            },
+          };
+        }
+      }
+      return call;
     });
     const failedToolCalls = toolCalls
       .filter((call) => call.isError === true)
