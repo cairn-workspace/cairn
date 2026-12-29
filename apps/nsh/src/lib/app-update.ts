@@ -680,6 +680,42 @@ export interface UpdaterConfigLike {
 }
 
 export const DEFAULT_UPDATE_CHECK_TIMEOUT_MS = 8_000;
+export const DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS = 20_000;
+
+const TRANSIENT_UPDATE_CHECK_ERROR_RE =
+  /(?:update check timed out|\btimed\s*out\b|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEHOSTUNREACH\b|\bENETUNREACH\b|failed to fetch|network\s*error|socket hang up|dns error|error sending request)/i;
+
+export function isTransientUpdateCheckError(err: unknown): boolean {
+  return TRANSIENT_UPDATE_CHECK_ERROR_RE.test(errorText(err));
+}
+
+export function resolveUpdateCheckTimeoutMs(
+  sourceIndex: number,
+  totalSources: number,
+  explicitTimeoutMs?: number,
+): number {
+  if (explicitTimeoutMs !== undefined) return explicitTimeoutMs;
+  if (totalSources <= 1 || sourceIndex >= totalSources - 1) {
+    return DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS;
+  }
+  return DEFAULT_UPDATE_CHECK_TIMEOUT_MS;
+}
+
+export function shouldReportAppUpdateFailure(input: {
+  readonly phase: AppUpdatePhase;
+  readonly prevPhase: AppUpdatePhase;
+  readonly version: string | null;
+  readonly error: string | null;
+  readonly manual: boolean;
+}): boolean {
+  if (input.phase !== "failed" || input.prevPhase === "failed") return false;
+  const detail = input.error ?? "unknown update error";
+  if (/abort|cancelled by user/i.test(detail)) return false;
+  if (!input.manual && input.version === null && isTransientUpdateCheckError(detail)) {
+    return false;
+  }
+  return true;
+}
 
 const SIGNATURE_ERROR_RE =
   /\b(?:ed25519|signature|public\s*key|sha-?256|checksum|digest|tamper(?:ed)?|untrusted|invalid\s+manifest|verification\s+failed)\b/i;
@@ -746,14 +782,17 @@ export async function checkUpdateWithFallback(
     timeoutMs?: number;
   },
 ): Promise<{ update: AppUpdateFound | null; source: UpdaterSourceSpec }> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_UPDATE_CHECK_TIMEOUT_MS;
   const sources = options.sources;
   if (sources.length === 0) {
+    const timeoutMs = resolveUpdateCheckTimeoutMs(0, 0, options.timeoutMs);
     const update = await withTimeout(checkSource(), timeoutMs, "default");
     return { update, source: { id: "default", label: "default", url: "" } };
   }
   let lastError: unknown;
-  for (const source of sources) {
+  for (let i = 0; i < sources.length; i += 1) {
+    const source = sources[i];
+    if (!source) continue;
+    const timeoutMs = resolveUpdateCheckTimeoutMs(i, sources.length, options.timeoutMs);
     try {
       const call = source.channel ? checkSource({ channel: source.channel }) : checkSource();
       const update = await withTimeout(call, timeoutMs, source.label);

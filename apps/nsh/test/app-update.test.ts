@@ -4,7 +4,13 @@ import {
   CANARY_UPDATE_CHECK_INTERVAL_MS,
   compareUpdateVersions,
   createAppUpdateController,
+  checkUpdateWithFallback,
+  DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS,
   DEFAULT_UPDATE_CHECK_INTERVAL_MS,
+  DEFAULT_UPDATE_CHECK_TIMEOUT_MS,
+  isTransientUpdateCheckError,
+  resolveUpdateCheckTimeoutMs,
+  shouldReportAppUpdateFailure,
   fetchAllChannelReleases,
   fetchLatestManifestVersion,
   fetchReleaseNotesBundleForVersion,
@@ -1066,4 +1072,93 @@ test("fetchAllChannelReleases hydrates notesZh from manifest in local fallback m
   });
   expect(res.usedFallback).toBe(true);
   expect(res.releases.stable[0]?.notesZh).toContain("中文条目");
+});
+
+test("resolveUpdateCheckTimeoutMs keeps fast 8s mirror failover and gives final fallback 20s", () => {
+  expect(DEFAULT_UPDATE_CHECK_TIMEOUT_MS).toBe(8_000);
+  expect(DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS).toBe(20_000);
+  expect(resolveUpdateCheckTimeoutMs(0, 2)).toBe(8_000);
+  expect(resolveUpdateCheckTimeoutMs(1, 2)).toBe(20_000);
+  expect(resolveUpdateCheckTimeoutMs(0, 1)).toBe(20_000);
+  expect(resolveUpdateCheckTimeoutMs(0, 0)).toBe(20_000);
+  expect(resolveUpdateCheckTimeoutMs(1, 2, 1_500)).toBe(1_500);
+});
+
+test("checkUpdateWithFallback honors explicit timeout and falls back from slow mirror to GitHub Releases", async () => {
+  const calls: string[] = [];
+  const res = await checkUpdateWithFallback(
+    async (opts) => {
+      calls.push(opts?.channel ?? "github");
+      if (opts?.channel === "mirror") {
+        await new Promise((r) => setTimeout(r, 80));
+        return null;
+      }
+      return { version: "0.2.0", canInstall: true };
+    },
+    {
+      sources: [
+        { id: "mirror", channel: "mirror", label: "mirror.example.com", url: "https://mirror.example.com/latest.json" },
+        { id: "github", label: "GitHub Releases", url: "https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json" },
+      ],
+      timeoutMs: 25,
+    },
+  );
+  expect(calls).toEqual(["mirror", "github"]);
+  expect(res.source.id).toBe("github");
+  expect(res.update?.version).toBe("0.2.0");
+});
+
+test("shouldReportAppUpdateFailure suppresses silent background transient check timeouts but reports manual, versioned, and non-transient failures", () => {
+  expect(isTransientUpdateCheckError("Update check timed out for GitHub Releases after 8000ms")).toBe(true);
+  expect(isTransientUpdateCheckError("Ed25519 signature verification failed")).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "Update check timed out for GitHub Releases after 8000ms",
+      manual: false,
+    }),
+  ).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "Update check timed out for GitHub Releases after 20000ms",
+      manual: true,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "downloading",
+      version: "0.1.10081",
+      error: "Update check timed out for GitHub Releases after 20000ms",
+      manual: false,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "Ed25519 signature verification failed",
+      manual: false,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "AbortError: cancelled by user",
+      manual: true,
+    }),
+  ).toBe(false);
 });

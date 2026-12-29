@@ -1,5 +1,4 @@
 import {
-  derivePlaceholderTitle,
   PLACEHOLDER_TITLE_FALLBACK,
   type RouteOverride,
   type TaskDecision,
@@ -20,6 +19,7 @@ import {
   resolveDispatchTodoOrigin,
 } from './oar-coordinator-mcp-validation.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
+import { distillConciseTaskTitle } from './task-title.js';
 
 function normalizeRetryTitle(title: string): string {
   return title.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -180,7 +180,7 @@ export function linkWorkerTodoAndWatch(
   const resolvedProjectId = projectRow?.id ?? null;
 
   const hub = deps.hub ?? new TeamStreamHub();
-  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const title = args.title ?? (distillConciseTaskTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
@@ -287,7 +287,7 @@ export function recordTodoWithoutStarting(
   const resolvedUser = resolveCoordinatorUser(deps);
   const hub = deps.hub ?? new TeamStreamHub();
   const origin = args.origin ?? resolveDispatchTodoOrigin(deps, args.prompt);
-  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const title = args.title ?? (distillConciseTaskTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
   const created = createAutonomousTodo(
     { db: deps.db, hub, user: resolvedUser },
     {

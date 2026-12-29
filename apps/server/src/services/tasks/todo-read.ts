@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -20,10 +19,10 @@ import type {
 } from '@cairn/shared';
 import {
   BRAND,
+  ENDED_OAR_SESSION_STATUSES,
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
-  oarPreparingSchema,
   type StreamFileRecord,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
@@ -48,6 +47,7 @@ import type { OAuthClientConfig } from '../../lib/oauth-client.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { VapidKeys } from '../notifications/push.js';
+import { readCachedOarSessionMetaExecution } from '../oar/oar-session-meta-cache.js';
 import {
   type OarStreamTailSummary,
   type OarWaitSignal,
@@ -150,6 +150,8 @@ export function readOarStreamTailSummary(
  * written by OarStreamStore. Corrupt or partial tail lines are ignored rather than
  * breaking board/bootstrap reads.
  */
+const TERMINAL_SESSION_STATUSES = new Set<string>([...ENDED_OAR_SESSION_STATUSES, 'aborted']);
+
 function readOarSessionMetaExecution(
   deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
   sessionId: string,
@@ -157,24 +159,7 @@ function readOarSessionMetaExecution(
   if (!/^[A-Za-z0-9][A-Za-z0-9-_]*$/.test(sessionId)) {
     return { model: null, preparing: undefined };
   }
-  const path = join(oarStreamsDirOf(deps), `${sessionId}.meta.json`);
-  if (!existsSync(path)) return { model: null, preparing: undefined };
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return { model: null, preparing: undefined };
-    }
-    const record = parsed as Record<string, unknown>;
-    const model =
-      typeof record.model === 'string' && record.model.trim() !== '' ? record.model.trim() : null;
-    const preparingParsed = oarPreparingSchema.safeParse(record.preparing);
-    return {
-      model,
-      preparing: preparingParsed.success ? preparingParsed.data : undefined,
-    };
-  } catch {
-    return { model: null, preparing: undefined };
-  }
+  return readCachedOarSessionMetaExecution(join(oarStreamsDirOf(deps), `${sessionId}.meta.json`));
 }
 
 function todoExecutionOf(
@@ -397,6 +382,12 @@ function todoRelations(
   const sessionMetaModels = new Map<string, string | null>();
   const sessionMetaPreparings = new Map<string, OarPreparing | undefined>();
   const sessionShips = new Map<string, TaskShip>();
+  const unarchivedBuildIds = new Set<string>();
+  for (const row of rows) {
+    if (row.archivedAt === null && row.latestBuildId !== null) {
+      unarchivedBuildIds.add(row.latestBuildId);
+    }
+  }
   if (latestBuildIds.length > 0) {
     const workerRows = db
       .select()
@@ -408,9 +399,11 @@ function todoRelations(
       if (teamIds.has(s.teamId)) {
         oarSessionIds.add(s.id);
         oarSessionsById.set(s.id, s);
-        const metaExec = readOarSessionMetaExecution(deps, s.id);
-        sessionMetaModels.set(s.id, metaExec.model);
-        sessionMetaPreparings.set(s.id, metaExec.preparing);
+        if (unarchivedBuildIds.has(s.id) || !TERMINAL_SESSION_STATUSES.has(s.status)) {
+          const metaExec = readOarSessionMetaExecution(deps, s.id);
+          sessionMetaModels.set(s.id, metaExec.model);
+          sessionMetaPreparings.set(s.id, metaExec.preparing);
+        }
         if (s.ship != null) sessionShips.set(s.id, s.ship);
       }
     }

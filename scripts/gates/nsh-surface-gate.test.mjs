@@ -704,6 +704,25 @@ test('SegmentButton uses instant hover styling without FILL.idle fade lag', () =
   assert.match(block, /hover:bg-foreground\/\[0\.055\]/);
 });
 
+test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPanelTargetGeometry is retired', () => {
+  const text = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const toolbarStart = text.indexOf('export function RightToolbar(');
+  const trackStart = text.indexOf('function RightTabTrack(');
+  const panelStart = text.indexOf('export function RightPanel(');
+  assert.ok(toolbarStart >= 0, 'RightToolbar missing');
+  assert.ok(trackStart > toolbarStart, 'RightTabTrack must follow RightToolbar');
+  assert.ok(panelStart > trackStart, 'RightPanel must follow RightTabTrack');
+
+  const toolbarBlock = text.slice(toolbarStart, trackStart);
+  const panelBlock = text.slice(panelStart);
+  assert.equal(toolbarBlock.includes('right-tab-track'), false);
+  assert.equal(toolbarBlock.includes('RightTabTrack'), false);
+  assert.equal(panelBlock.includes('<RightTabTrack'), true);
+
+  const layoutText = readFileSync(join(APP, 'src/lib/window-layout.ts'), 'utf8');
+  assert.equal(layoutText.includes('rightPanelTargetGeometry'), false);
+});
+
 test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving skips hidden sheets', () => {
   const sheet = readFileSync(join(APP, 'src/ui/app-sheet.tsx'), 'utf8');
   assert.equal(sheet.includes('closeOnEscape'), false);

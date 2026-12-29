@@ -148,7 +148,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           title: {
             type: 'string',
             description:
-              'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
+              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via todoId, sourceTodoId, or supersedesTodoId.',
           },
           briefing: {
             type: 'string',
