@@ -9,7 +9,7 @@ import {
   deleteArtifactNote,
   listArtifactNotes,
   updateArtifactNote,
-} from '../services/artifacts/artifact-notes.js';
+} from '../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../system/context.js';
 import { requireTeam, zodJson, zodQuery } from './helpers.js';
 

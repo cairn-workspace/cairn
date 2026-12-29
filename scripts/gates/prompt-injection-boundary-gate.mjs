@@ -30,7 +30,7 @@ const RULE_B_TYPE_OR_SCHEMA_RHS_RE =
   /^(?:string|number|boolean|unknown|null|undefined|z\b|capabilityStateSchema\b|runAppendSystemPromptMetaSchema\b)/;
 
 export const RULE_B_ALLOWLIST = new Set([
-  'apps/server/src/services/btw/btw-side-question.ts',
+  'apps/server/src/runtime/btw/btw-side-question.ts',
   'apps/server/src/services/coordinator/coordinator-oneshot.ts',
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   'apps/server/src/services/oar/run-trace.ts',
