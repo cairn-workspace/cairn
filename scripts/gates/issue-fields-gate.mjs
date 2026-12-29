@@ -27,7 +27,7 @@ export function missingIssueFields(issue) {
 }
 
 export function issueFieldsNote(missing) {
-  return `${ISSUE_FIELDS_MARKER}\nThis issue was automatically closed because it has no ${missing.join(' and no ')}. Set both native fields in the sidebar to reopen it automatically (see docs/ops/landing.md), or create issues with \`node scripts/ops/issue-create.mjs --type <Bug|Feature|Task> --priority <P0|P1|P2|P3> --title "..."\`.`;
+  return `${ISSUE_FIELDS_MARKER}\nThis issue was automatically closed because it has no ${missing.join(' and no ')}. Set both native fields in the sidebar to reopen it automatically (see docs/ops/landing.md), or create issues with \`node scripts/ops/landing/issue-create.mjs --type <Bug|Feature|Task> --priority <P0|P1|P2|P3> --title "..."\`.`;
 }
 
 export function reconcileIssueNote({

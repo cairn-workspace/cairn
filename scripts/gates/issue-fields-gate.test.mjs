@@ -6,7 +6,7 @@ import {
   buildCreateIssueInput,
   parseIssueCreateArgs,
   validateIssueCreateInput,
-} from '../ops/issue-create.mjs';
+} from '../ops/landing/issue-create.mjs';
 import {
   ISSUE_FIELDS_MARKER,
   missingIssueFields,
