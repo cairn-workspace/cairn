@@ -36,6 +36,7 @@ import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { effectiveZoomedSize, MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
 import { panelResizing } from "./src/lib/panel-resize";
+import { resetModifierKeys, syncModifierKey } from "./src/lib/modifier-keys";
 import { handleWindowKeyDown, pasteToActiveShortcutTarget, registerWindowModShortcutFallbacks } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
@@ -168,6 +169,7 @@ function Workspace() {
   void connectAndBootstrap();
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
+    else resetModifierKeys();
   });
   void loadProjectOrder();
   void loadZoom();
@@ -321,7 +323,11 @@ function Workspace() {
       testID="workspace-root"
       class="flex-1"
       focusable
-      onKeyDown={handleWindowKeyDown}
+      onKeyDown={(e) => {
+        syncModifierKey(e, true);
+        handleWindowKeyDown(e);
+      }}
+      onKeyUp={(e) => syncModifierKey(e, false)}
       onLayout={(e) => measuredRootSize.set(e.bounds.size)}
       style={zoomSurfaceStyle(appZoom())}
     >
