@@ -183,8 +183,8 @@ describe('1. macOS conservative available memory admission (#8110)', () => {
       freememBytes: () => 800 * 1024 * 1024,
     });
     // WARN caps <= 8% of total (~1310 MB, >= 92% memoryPressure), CRITICAL caps <= 4% (~655 MB).
-    expect(warnMb).toBeLessThanOrEqual(Math.floor((16 * 1024) * 0.08));
-    expect(critMb).toBeLessThanOrEqual(Math.floor((16 * 1024) * 0.04));
+    expect(warnMb).toBeLessThanOrEqual(Math.floor(16 * 1024 * 0.08));
+    expect(critMb).toBeLessThanOrEqual(Math.floor(16 * 1024 * 0.04));
     expect(critMb).toBeLessThan(warnMb);
   });
 });
@@ -249,7 +249,11 @@ describe('2. single-machine hardware worker concurrency cap & backpressure (#811
           resolvers.set(input.sessionId, resolve);
         });
         running -= 1;
-        return { status: 'completed', runtimeSessionId: `nat-${input.sessionId}`, unackedRecords: [] };
+        return {
+          status: 'completed',
+          runtimeSessionId: `nat-${input.sessionId}`,
+          unackedRecords: [],
+        };
       },
     } as ConstructorParameters<typeof OarWorkerSessionDispatcher>[0]);
 
@@ -292,6 +296,9 @@ describe('2. single-machine hardware worker concurrency cap & backpressure (#811
     const disposedWarm: string[] = [];
     const statusReports: MachineOarSessionStatusBody[] = [];
     const resolvers = new Map<string, () => void>();
+    let warmControl: Parameters<
+      NonNullable<ConstructorParameters<typeof OarWorkerSessionDispatcher>[0]['runSession']>
+    >[1]['control'];
 
     const dispatcher = new OarWorkerSessionDispatcher({
       append: async (req) => ({
@@ -315,6 +322,7 @@ describe('2. single-machine hardware worker concurrency cap & backpressure (#811
       queueHeartbeatMs: 25,
       runSession: async (input, opts) => {
         started.push(input.sessionId);
+        if (input.sessionId === 's-warm') warmControl = opts.control;
         await new Promise<void>((resolve) => {
           resolvers.set(input.sessionId, resolve);
           opts.control?.attach({
@@ -335,11 +343,12 @@ describe('2. single-machine hardware worker concurrency cap & backpressure (#811
               resolve();
             },
           });
-          if (input.sessionId === 's-warm') {
-            opts.control?.setWarmIdle(true);
-          }
         });
-        return { status: 'completed', runtimeSessionId: `nat-${input.sessionId}`, unackedRecords: [] };
+        return {
+          status: 'completed',
+          runtimeSessionId: `nat-${input.sessionId}`,
+          unackedRecords: [],
+        };
       },
     } as ConstructorParameters<typeof OarWorkerSessionDispatcher>[0]);
 
@@ -348,8 +357,11 @@ describe('2. single-machine hardware worker concurrency cap & backpressure (#811
       await new Promise((r) => setTimeout(r, 5));
     }
 
-    // s-warm is warm_idle so s-active starts immediately and s-warm gets reclaimed.
+    // s-active queues behind active s-warm; once s-warm turns warm_idle, s-warm is reclaimed
+    // immediately and s-active dequeues into the freed slot.
     dispatcher.enqueue(makeWorkerEvent({ sessionId: 's-active', runEpoch: 1 }));
+    expect(started).toEqual(['s-warm']);
+    warmControl?.setWarmIdle(true);
     for (let i = 0; i < 30 && !resolvers.has('s-active'); i += 1) {
       await new Promise((r) => setTimeout(r, 5));
     }
