@@ -1,4 +1,6 @@
-type WindowGroup = 'gemini' | '3p';
+import type { ModelFamilyQuotaGroup } from './account-quota-scope.js';
+
+type WindowGroup = ModelFamilyQuotaGroup;
 
 interface QuotaWindow {
   readonly id?: string | undefined;

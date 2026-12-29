@@ -1,3 +1,4 @@
+import type { ModelFamilyQuotaGroup } from "../../../../packages/shared/src/account-quota-scope";
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
@@ -187,7 +188,7 @@ function hasResetPassed(w: MachineAccountWindow, now: number): boolean {
   return Number.isFinite(ms) && ms > 0 && ms <= now;
 }
 
-export type AccountQuotaPoolId = "gemini" | "3p";
+export type AccountQuotaPoolId = ModelFamilyQuotaGroup;
 
 interface QuotaWindowEntry {
   line: QuotaLine;

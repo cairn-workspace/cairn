@@ -1,6 +1,9 @@
 import { createCairnApiClient } from '../../client-api/index.js';
-import { OAR_QUESTION_SESSION_PREFIX, OAR_SESSION_PREFIX } from '../../protocol/markers.js';
-import { ACTION_PROPOSAL_CARD_MARKER } from '../../protocol/prompt-protocol-markers.js';
+import {
+  ACTION_PROPOSAL_CARD_MARKER,
+  OAR_QUESTION_SESSION_PREFIX,
+  OAR_SESSION_PREFIX,
+} from '../../protocol/markers.js';
 import { ASK_USER_QUESTION_KIND } from '../../records/message.js';
 import { flagStr } from './args.js';
 import { type TaskCliClientOptions, taskApiTransport } from './client.js';

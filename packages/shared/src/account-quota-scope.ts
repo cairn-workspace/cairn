@@ -45,7 +45,8 @@ export function quotaGroupOfModel(
 }
 
 /** Quota windows that gate a model with no scope of its own; the free pool never gates a paid model. */
-const MODEL_FAMILY_QUOTA_GROUPS: readonly QuotaGroup[] = ['gemini', '3p'];
+export const MODEL_FAMILY_QUOTA_GROUPS = ['gemini', '3p'] as const;
+export type ModelFamilyQuotaGroup = (typeof MODEL_FAMILY_QUOTA_GROUPS)[number];
 
 export type QuotaHoldKind = 'limitedUntil' | 'cooldownUntil';
 

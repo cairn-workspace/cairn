@@ -16,7 +16,7 @@ import {
   WAKE_PROVENANCE_LINE_RE,
   WATCH_WAKE_HEADER_RE,
   WORKER_ARTIFACT_CHECK_HEADER,
-} from '../src/protocol/prompt-protocol-markers.js';
+} from '../src/protocol/markers.js';
 
 describe('prompt-protocol-markers', () => {
   test('exports canonical wake prefix and header matchers', () => {
