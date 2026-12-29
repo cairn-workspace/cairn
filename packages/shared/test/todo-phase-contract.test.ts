@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  deriveOrthogonalTaskState,
+  orthogonalStateFromSessionStatus,
+} from '../src/protocol/orthogonal-state.js';
+import {
   BOARD_DROP_PHASES,
   boardColumnFor,
   boardColumnFromOrthogonal,
   canBoardDrop,
   canOrchestrate,
   contractSectionFromOrthogonal,
-  deriveOrthogonalTaskState,
   isEndedPhase,
   isWaitingPhase,
   ORCHESTRATE_PHASES,
   orthogonalStateFromPhase,
-  orthogonalStateFromSessionStatus,
   PHASE_VALUES,
   TODO_PHASE_CONTRACT,
   todoAllowsAction,
