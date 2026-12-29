@@ -380,7 +380,7 @@ test('non-win32 platform is refused without allowNonWindows override', async () 
 });
 
 test('workflow and CI wiring gates Stable on Inno installer acceptance and blocking Windows native smoke', () => {
-  const read = (p) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8');
+  const read = (p) => fs.readFileSync(path.join(REPO_ROOT, p), 'utf8').replace(/\r\n/g, '\n');
   const nshBuild = read('.github/workflows/nsh-build.yml');
   const ci = read('.github/workflows/ci.yml');
   const block = (text, name) => {
