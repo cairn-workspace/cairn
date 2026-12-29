@@ -4,7 +4,7 @@ import {
   isOarHarnessRuntimeId,
   OAR_HARNESS_RUNTIME_IDS,
   resolveOarHarnessRuntime,
-} from './harnesses/harness-registry.js';
+} from './harness-registry.js';
 
 export const XDG_DIRECTORY_ENVS: ReadonlySet<string> = new Set([
   'XDG_DATA_HOME',

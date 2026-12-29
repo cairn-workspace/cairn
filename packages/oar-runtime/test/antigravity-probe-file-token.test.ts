@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { accountProbeEnvFor } from '../src/account-env.js';
-import { probeAntigravityLocalPlan } from '../src/credentials.js';
+import { accountProbeEnvFor } from '../src/harnesses/account-env.js';
+import { probeAntigravityLocalPlan } from '../src/harnesses/credentials.js';
 import { resolveOarHarnessRuntime } from '../src/harnesses/harness-registry.js';
 
 const FUTURE_EXPIRY = '2099-01-01T00:00:00Z';
