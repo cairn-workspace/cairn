@@ -925,7 +925,7 @@ export function cairnDocsSearchTool(): HostToolDefinition {
   return {
     name: TOOL_NAMES.cairnDocsSearch,
     description:
-      'Search Cairn documentation (docs/, site/src/content/docs/, and site/public/llms.txt) for installation, configuration, mobile setup, and architecture details. Returns ranked sections with file paths and public https://cairne.org/ URLs.',
+      'Search Cairn documentation (docs/, site/src/content/docs/, site/public/docs/, and site/public/llms.txt) for installation, configuration, mobile setup, and architecture details. Returns ranked sections with file paths and public https://cairne.org/ URLs.',
     inputSchema: {
       type: 'object',
       properties: {

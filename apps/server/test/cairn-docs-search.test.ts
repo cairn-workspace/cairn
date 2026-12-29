@@ -1,3 +1,7 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { TOOL_NAMES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
@@ -153,5 +157,64 @@ describe('cairn_docs_search', () => {
     });
     expect(badCode).toBe(1);
     expect(errOut).toContain('docs-search');
+  });
+
+  test('indexes site/public/docs/install-mobile.md with public URL for mobile queries', () => {
+    const mobileHits = searchCairnDocs({ query: 'mobile', lang: 'en', limit: 10 });
+    expect(mobileHits.length).toBeGreaterThan(0);
+    const installMobile = mobileHits.find(
+      (hit) => hit.path === 'site/public/docs/install-mobile.md',
+    );
+    expect(installMobile).toBeDefined();
+    expect(installMobile?.url).toBe('https://cairne.org/docs/install-mobile.md');
+
+    const sideloadHits = searchCairnDocs({
+      query: 'SideStore iloader LocalDevVPN',
+      lang: 'en',
+      limit: 5,
+    });
+    expect(sideloadHits.some((hit) => hit.path === 'site/public/docs/install-mobile.md')).toBe(
+      true,
+    );
+  });
+
+  test('searches a bundled cairn-docs.json.gz corpus outside a git checkout without falling back to unrelated docs/', () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'cairn-docs-bundle-'));
+    disposables.push(() => rmSync(tempDir, { recursive: true, force: true }));
+    mkdirSync(join(tempDir, 'docs'), { recursive: true });
+    writeFileSync(
+      join(tempDir, 'docs', 'unrelated.md'),
+      '# Personal Notes\nNothing about Cairn here.\n',
+      'utf8',
+    );
+    const bundlePath = join(tempDir, 'cairn-docs.json.gz');
+    const payload = JSON.stringify({
+      version: 1,
+      documents: [
+        {
+          path: 'site/public/docs/install-mobile.md',
+          content:
+            '# Install Cairn Mobile on iPhone\n\nInstall Cairn Mobile via SideStore + iloader + LocalDevVPN.\n',
+        },
+        {
+          path: 'docs/deploy/tailscale-mobile.md',
+          content: '# Tailscale Mobile Access\n\nConnect your iPhone over Tailscale Serve.\n',
+        },
+      ],
+    });
+    writeFileSync(bundlePath, gzipSync(Buffer.from(payload, 'utf8')));
+    expect(existsSync(bundlePath)).toBe(true);
+
+    const hits = searchCairnDocs({
+      query: 'mobile',
+      lang: 'en',
+      limit: 5,
+      bundlePath,
+    } as Parameters<typeof searchCairnDocs>[0] & { bundlePath: string });
+    expect(hits.length).toBeGreaterThanOrEqual(2);
+    expect(hits.some((hit) => hit.path === 'site/public/docs/install-mobile.md')).toBe(true);
+    expect(hits.some((hit) => hit.url === 'https://cairne.org/docs/install-mobile.md')).toBe(true);
+    expect(hits.some((hit) => hit.path === 'docs/deploy/tailscale-mobile.md')).toBe(true);
+    expect(hits.some((hit) => hit.path === 'docs/unrelated.md')).toBe(false);
   });
 });
