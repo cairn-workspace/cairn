@@ -1,5 +1,5 @@
 import type { AutomationTriggerNotice } from "../lib/format";
-import { If, Text } from "nsh";
+import { Text } from "nsh";
 import { Button } from "nsh/base";
 import { automationTitle, describeSchedule } from "../lib/automation-cadence";
 import { openAutomationSettings, schedules } from "../store/app-store";
