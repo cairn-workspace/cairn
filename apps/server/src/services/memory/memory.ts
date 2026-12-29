@@ -8,7 +8,7 @@ import {
   memoryRecordSchema,
   TOOL_NAMES,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agentMemory } from '../../db/schema.js';
 import type { Db } from '../../db/types.js';
@@ -504,54 +504,6 @@ export function replaceMemory(
   return successor;
 }
 
-export const MEMORY_VERSION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
-
-function retainedHistory(row: Pick<MemoryRow, 'history' | 'createdAt'>, cutoff: number) {
-  return row.history.filter((_, index) => {
-    const supersededAt = row.history[index + 1]?.updatedAt ?? row.createdAt;
-    return supersededAt >= cutoff;
-  });
-}
-
-export function purgeExpiredMemoryVersions(db: Db, now: number = nowMs()): number {
-  const cutoff = now - MEMORY_VERSION_RETENTION_MS;
-  return db.transaction((tx) => {
-    const purged = tx
-      .delete(agentMemory)
-      .where(and(isNotNull(agentMemory.invalidAt), lt(agentMemory.invalidAt, cutoff)))
-      .run().changes;
-    for (const row of tx
-      .select({
-        id: agentMemory.id,
-        history: agentMemory.history,
-        createdAt: agentMemory.createdAt,
-      })
-      .from(agentMemory)
-      .where(sql`json_array_length(${agentMemory.history}) > 0`)
-      .all()) {
-      const kept = retainedHistory(row, cutoff);
-      if (kept.length !== row.history.length) {
-        tx.update(agentMemory).set({ history: kept }).where(eq(agentMemory.id, row.id)).run();
-      }
-    }
-    for (const row of tx
-      .select()
-      .from(agentMemory)
-      .where(and(stillValid, eq(agentMemory.layer, 'core')))
-      .all()
-      .filter((row) => indexRow(row) && encodedIndex(row))) {
-      const facts = readIndex(row);
-      const kept = facts.map((fact) => ({ ...fact, history: retainedHistory(fact, cutoff) }));
-      if (kept.some((fact, i) => fact.history.length !== facts[i]?.history.length))
-        tx.update(agentMemory)
-          .set({ content: writeIndex(kept) })
-          .where(eq(agentMemory.id, row.id))
-          .run();
-    }
-    return purged;
-  });
-}
-
 export function normalizeMemoryFileName(title: string): string {
   const name = title.replace(/[\r\n\0]+/g, ' ').replace(/[\uD800-\uDBFF]$/, '') || 'untitled.md';
   return name.length <= 1024
@@ -798,65 +750,5 @@ export function foldMemoryIndexes(db: Db | MemoryTx, now: number = nowMs(), scop
           .where(eq(agentMemory.id, id))
           .run();
     }
-  });
-}
-
-export function moveProjectMemoriesToTeam(db: Db | MemoryTx, projectId: string): void {
-  db.transaction((tx) => {
-    foldMemoryIndexes(tx);
-    const incoming = tx
-      .select()
-      .from(agentMemory)
-      .where(and(eq(agentMemory.projectId, projectId), notAdoptedDuplicate()))
-      .orderBy(asc(agentMemory.createdAt), sql`${agentMemory}.rowid`)
-      .all();
-    const owners = new Map(
-      incoming.map((row) => [
-        row.independent ? row.agentId : null,
-        { ...row, teamScoped: !row.independent },
-      ]),
-    );
-    for (const owner of owners.values()) {
-      const files = incoming.filter(
-        (row) =>
-          row.layer === 'searchable' &&
-          row.supersededBy === null &&
-          row.independent === owner.independent &&
-          (!row.independent || row.agentId === owner.agentId),
-      );
-      const taken = new Set(
-        listStoredMemoryEntries(tx, { ...owner, threadId: undefined }, true)
-          .filter(
-            (row) =>
-              row.projectId === null &&
-              row.independent === owner.independent &&
-              row.adoptedFrom === null &&
-              row.layer === 'searchable' &&
-              row.supersededBy === null,
-          )
-          .map((row) => row.title),
-      );
-      const reserved = new Set([...taken, ...files.map((row) => row.title), MEMORY_INDEX_TITLE]);
-      const changes: MemoryFileChange[] = [];
-      for (const file of files) {
-        const title = taken.has(file.title)
-          ? allocateMemoryFileName(file.title, reserved)
-          : file.title;
-        taken.add(title);
-        reserved.add(title);
-        if (title === file.title) continue;
-        changes.push({ before: file, after: { ...file, title } });
-        tx.update(agentMemory)
-          .set({ title, updatedAt: Math.max(nowMs(), file.updatedAt + 1) })
-          .where(eq(agentMemory.id, file.id))
-          .run();
-      }
-      rewriteMemoryReferences(tx, owner, changes);
-    }
-    tx.update(agentMemory)
-      .set({ projectId: null })
-      .where(eq(agentMemory.projectId, projectId))
-      .run();
-    foldMemoryIndexes(tx);
   });
 }
