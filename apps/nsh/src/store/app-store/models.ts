@@ -1,7 +1,7 @@
 import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../../packages/shared/src/api-key-batch";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { isFreeModel, normalizeModelDisplayName } from "../../../../../packages/shared/src/records/model-display";
-import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
+import { PROVIDER_SOLD_BY, providerAliasesOf } from "../../../../../packages/shared/src/records/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
 import { t } from "../../i18n";
@@ -336,12 +336,6 @@ function connectionSource(
   return (provider?.providerId ?? conn.vendor ?? conn.id).trim();
 }
 
-const PROVIDER_ALIAS_GROUPS: readonly (readonly string[])[] = [
-  ["claude", "claude-code", "anthropic"],
-  ["codex", "openai"],
-  ["antigravity", "google"],
-];
-
 function findCatalogMeta(
   catalog: readonly ProviderModelGroup[],
   provider: string,
@@ -367,8 +361,8 @@ function findCatalogMeta(
   if (exact) return exact;
   const ci = pick((m) => m.provider.trim().toLowerCase() === target);
   if (ci) return ci;
-  const aliasGroup = PROVIDER_ALIAS_GROUPS.find((group) => group.includes(target));
-  if (!aliasGroup) return null;
+  const aliasGroup = providerAliasesOf(target);
+  if (aliasGroup.length <= 1) return null;
   return pick((m) => aliasGroup.includes(m.provider.trim().toLowerCase()));
 }
 

@@ -60,6 +60,49 @@ export const PROVIDER_SOLD_BY: Readonly<Record<string, string>> = {
   'z-ai-coding-cn': 'z-ai',
 };
 
+const VENDOR_OF_PROVIDER_SOURCE: Readonly<Record<string, AccountVendor>> = {
+  'acp:doubao': 'doubao',
+  'claude-code': 'claude',
+  'openai-codex': 'codex',
+  'github-copilot': 'copilot',
+  grok: 'xai',
+};
+
+const SOURCE_OF_ACCOUNT_VENDOR: Readonly<Partial<Record<AccountVendor, string>>> = {
+  doubao: 'acp:doubao',
+  xai: 'grok',
+  copilot: 'github-copilot',
+};
+
+const PROVIDER_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ['claude', 'claude-code', 'anthropic'],
+  ['codex', 'openai-codex', 'openai'],
+  ['antigravity', 'google'],
+  ['doubao', 'acp:doubao'],
+  ['copilot', 'github-copilot'],
+  ['xai', 'grok'],
+];
+
+export function accountVendorOfProvider(source: string | null | undefined): AccountVendor | null {
+  if (typeof source !== 'string') return null;
+  const key = source.trim().toLowerCase();
+  if (!key) return null;
+  const canonical = PROVIDER_SOLD_BY[key] ?? key;
+  const vendor = VENDOR_OF_PROVIDER_SOURCE[canonical] ?? canonical;
+  return isAccountVendor(vendor) ? vendor : null;
+}
+
+export function providerSourceOfVendor(vendor: string): string {
+  return isAccountVendor(vendor) ? (SOURCE_OF_ACCOUNT_VENDOR[vendor] ?? vendor) : vendor;
+}
+
+export function providerAliasesOf(provider: string): readonly string[] {
+  const key = provider.trim().toLowerCase();
+  if (!key) return [];
+  const group = PROVIDER_ALIAS_GROUPS.find((entries) => entries.includes(key));
+  return group ?? [key];
+}
+
 export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'claude',
   'codex',
