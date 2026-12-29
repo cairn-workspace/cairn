@@ -148,7 +148,16 @@ export type SettleInteractionCardResult =
   | { kind: 'code'; card: CodeCardContent }
   | { kind: 'project_create'; card: ProjectCreateCardContent };
 
-const inFlightSettlements = new Map<string, Promise<unknown>>();
+const inFlightSettlementsByDb = new WeakMap<object, Map<string, Promise<unknown>>>();
+
+function inFlightMapOf(db: object): Map<string, Promise<unknown>> {
+  let map = inFlightSettlementsByDb.get(db);
+  if (map === undefined) {
+    map = new Map<string, Promise<unknown>>();
+    inFlightSettlementsByDb.set(db, map);
+  }
+  return map;
+}
 
 export function refusalAnswersForApprovalCard(card: AskUserQuestionContent): AskUserAnswer[] {
   return card.questions.map((question) => {
@@ -218,7 +227,12 @@ export function settleOarApprovalCard(
   return settled;
 }
 
-async function runSerializedSettlement<T>(key: string, fn: () => Promise<T>): Promise<T> {
+async function runSerializedSettlement<T>(
+  db: object,
+  key: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const inFlightSettlements = inFlightMapOf(db);
   const prior = inFlightSettlements.get(key);
   if (prior !== undefined) {
     await prior.catch(() => {});
@@ -533,14 +547,14 @@ export async function settleInteractionCard(
     return { kind: 'project_create', card };
   }
   if (input.kind === 'proposal') {
-    return runSerializedSettlement(`proposal:${input.proposalId}`, async () =>
+    return runSerializedSettlement(deps.db, `proposal:${input.proposalId}`, async () =>
       settleProposalDirect(deps, input),
     );
   }
   if (input.action === 'cancel') {
     return settleQuestionCard(deps, input);
   }
-  return runSerializedSettlement(`question:${input.threadId}:${input.requestId}`, () =>
+  return runSerializedSettlement(deps.db, `question:${input.threadId}:${input.requestId}`, () =>
     settleQuestionCard(deps, input),
   );
 }
