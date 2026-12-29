@@ -11,7 +11,7 @@ import {
   getRoleProfile,
   SINGLE_WRITER_REGISTRY,
   validateSingleWriterAllowlist,
-} from '../src/dune-slots.js';
+} from '../src/contracts/dune-slots.js';
 
 describe('dune slot schemas (#8181)', () => {
   test('declares exactly 5 canonical RoleProfile records with consistent capabilities', () => {

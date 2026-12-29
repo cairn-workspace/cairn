@@ -17,7 +17,7 @@ import {
   validateDeviceToken,
   validateRemoteHostInput,
   validateRemoteUrl,
-} from '../src/client-host/host-switch-schema.js';
+} from '../src/protocol/host-switch-schema.js';
 
 describe('host-switch-schema', () => {
   test('validates remote URLs and rejects invalid schemes or empty labels', () => {

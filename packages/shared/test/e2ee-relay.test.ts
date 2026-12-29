@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { remoteHostSchema } from '../src/client-host/host-switch-schema.js';
+import { remoteHostSchema } from '../src/protocol/host-switch-schema.js';
 import {
   buildHostPairingLink,
   buildRelayPairingLink,
