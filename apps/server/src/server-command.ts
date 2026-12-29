@@ -16,6 +16,22 @@ export interface ServerCommandIo {
   writeErr(text: string): void;
 }
 
+function hasHelpFlag(args: readonly string[]): boolean {
+  return args.includes('--help') || args.includes('-h');
+}
+
+function tokenUsage(): string {
+  return `Usage: ${BRAND.cliCommandName} token [--rotate]\n\nPrint or rotate the owner access token.\n`;
+}
+
+function passwordUsage(): string {
+  return `Usage: ${BRAND.cliCommandName} password\n\nSet or rotate the owner password.\n`;
+}
+
+function docsSearchUsage(): string {
+  return `Usage: ${BRAND.cliCommandName} docs-search <query> [--lang en|zh] [--limit N]\n`;
+}
+
 function serverUsage(): string {
   const cmd = BRAND.cliCommandName;
   return [
@@ -81,6 +97,10 @@ function runEvalCommand(args: readonly string[], io: ServerCommandIo): number {
 }
 
 function runDocsSearchCommand(args: readonly string[], io: ServerCommandIo): number {
+  if (hasHelpFlag(args)) {
+    io.writeOut(docsSearchUsage());
+    return 0;
+  }
   const queryParts: string[] = [];
   let lang: string | undefined;
   let limit: number | undefined;
@@ -146,12 +166,23 @@ export function runServerCommand(args: readonly string[], io: ServerCommandIo): 
     io.writeErr(`Unknown option: ${command}\n\n${serverUsage()}`);
     return 1;
   }
-  if (command === 'token')
+  if (command === 'token') {
+    if (hasHelpFlag(rest)) {
+      io.writeOut(tokenUsage());
+      return 0;
+    }
     return runTokenCommand(
       { rotate: rest.includes('--rotate'), command: BRAND.cliCommandName },
       io,
     );
-  if (command === 'password') return runPasswordCommand({ ...io, command: BRAND.cliCommandName });
+  }
+  if (command === 'password') {
+    if (hasHelpFlag(rest)) {
+      io.writeOut(passwordUsage());
+      return 0;
+    }
+    return runPasswordCommand({ ...io, command: BRAND.cliCommandName });
+  }
   if (command === 'pair') return runPairCommand(rest, io);
   if (command === 'docs-search') return runDocsSearchCommand(rest, io);
   if (command === 'eval') return runEvalCommand(rest, io);
