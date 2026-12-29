@@ -4,6 +4,7 @@ import {
   accountVendorOfProvider,
   accountVendorReportsQuota,
   idOfAccountIdIdentity,
+  isAccountVendor,
   providerAliasesOf,
   providerSourceOfVendor,
 } from "../../../../packages/shared/src/records/runner-accounts";
