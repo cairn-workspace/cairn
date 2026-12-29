@@ -270,6 +270,7 @@ export const settingsProjectId = signal<string>("");
 export const settingsMachineId = signal<string>("");
 
 export const settingsSkillId = signal<string>("");
+export const settingsAutomationId = signal<string | null>(null);
 
 export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
   {},
