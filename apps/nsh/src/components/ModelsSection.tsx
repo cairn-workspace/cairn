@@ -109,7 +109,7 @@ const sources = computed<Source[]>(() => {
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
     if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
     // Vendor sources with connected accounts still show their catalog models when the
-    // source is temporarily non-runnable: ModelLine already marks each model "不可用"
+    // source is temporarily non-runnable: ModelLine already renders the unavailable badge
     // instead of hiding every model behind a misleading empty-offers placeholder line.
     if (group.runnable !== true) {
       const v = accountVendorOf(key);
