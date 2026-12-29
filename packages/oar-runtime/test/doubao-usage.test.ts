@@ -513,4 +513,53 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
       { id: 'k4', label: '赠礼额度', durationMs: undefined },
     ]);
   });
+
+  it('throws HTTP 429 error with Retry-After headers without calling overview when summary is rate-limited', async () => {
+    const dir = makeTempDir();
+    const sessionPath = resolveDoubaoWebSessionPath({ CAIRN_HOME: dir });
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=rl-sess', updatedAt: '2026-12-25T00:00:00.000Z' },
+      sessionPath,
+    );
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      urls.push(input instanceof Request ? input.url : String(input));
+      return new Response(JSON.stringify({ code: 429, msg: 'too many requests' }), {
+        status: 429,
+        headers: { 'retry-after': '480' },
+      });
+    });
+
+    let caught: unknown;
+    try {
+      await readDoubaoAccountUsage(
+        FAKE_INST,
+        { env: { CAIRN_HOME: dir } },
+        { fetchImpl: fetchMock },
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(urls).toEqual([DOUBAO_SUMMARY_URL]);
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as { status?: number }).status).toBe(429);
+    expect((caught as { headers?: Headers }).headers?.get('retry-after')).toBe('480');
+  });
+
+  it('rethrows transient network errors instead of returning unsupported', async () => {
+    const dir = makeTempDir();
+    const sessionPath = resolveDoubaoWebSessionPath({ CAIRN_HOME: dir });
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=net-sess', updatedAt: '2026-12-25T00:00:00.000Z' },
+      sessionPath,
+    );
+    const fetchMock = vi.fn(async () => {
+      throw new Error('fetch failed: ECONNRESET');
+    });
+
+    await expect(
+      readDoubaoAccountUsage(FAKE_INST, { env: { CAIRN_HOME: dir } }, { fetchImpl: fetchMock }),
+    ).rejects.toThrow('ECONNRESET');
+  });
 });

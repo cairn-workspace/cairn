@@ -318,7 +318,18 @@ export function parseDoubaoQuotaResponse(
 interface JsonPostOutcome {
   readonly ok: boolean;
   readonly status: number;
+  readonly headers: Headers;
   readonly payload: Record<string, unknown>;
+}
+
+function createRateLimitError(status: number, headers: Headers): Error {
+  const err = new Error(`Doubao quota request rate-limited (HTTP ${status})`) as Error & {
+    status: number;
+    headers: Headers;
+  };
+  err.status = status;
+  err.headers = headers;
+  return err;
 }
 
 async function postDoubaoJson(
@@ -344,7 +355,7 @@ async function postDoubaoJson(
     const parsed: unknown = await response.json();
     if (isRecord(parsed)) payload = parsed;
   } catch {}
-  return { ok: response.ok, status: response.status, payload };
+  return { ok: response.ok, status: response.status, headers: response.headers, payload };
 }
 
 function isAuthRejected(outcome: JsonPostOutcome): boolean {
@@ -390,6 +401,9 @@ export async function readDoubaoAccountUsage(
     if (isAuthRejected(summary)) {
       return { kind: 'reauth_required', reason: 'credentials_rejected' };
     }
+    if (summary.status === 429) {
+      throw createRateLimitError(summary.status, summary.headers);
+    }
     const summaryCode = asFiniteNumber(summary.payload.code);
     const summaryData =
       summary.ok && (summaryCode === undefined || summaryCode === 0) ? summary.payload.data : null;
@@ -405,18 +419,21 @@ export async function readDoubaoAccountUsage(
       if (isAuthRejected(overview) && summaryData === null) {
         return { kind: 'reauth_required', reason: 'credentials_rejected' };
       }
+      if (overview.status === 429 && summaryData === null) {
+        throw createRateLimitError(overview.status, overview.headers);
+      }
       const overviewCode = asFiniteNumber(overview.payload.code);
       if (overview.ok && (overviewCode === undefined || overviewCode === 0)) {
         overviewData = overview.payload.data ?? null;
       }
-    } catch {}
+    } catch (overviewError) {
+      if (summaryData === null) throw overviewError;
+    }
 
     if (summaryData === null && overviewData === null) {
       return { kind: 'unsupported', reason: 'quota_unavailable' };
     }
     return parseDoubaoQuotaResponse(summaryData, overviewData);
-  } catch {
-    return { kind: 'unsupported', reason: 'quota_unavailable' };
   } finally {
     clearTimeout(timer);
   }
