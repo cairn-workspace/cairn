@@ -18,6 +18,7 @@ export interface LocalSessionIndexOptions {
   readonly maxBytesPerFile?: number;
   readonly maxFileUpdatesPerScan?: number;
   readonly maxAntigravityDbsPerScan?: number;
+  readonly prioritizeDirtyCandidates?: boolean;
 }
 
 export interface LocalSessionScanStats {
@@ -153,6 +154,7 @@ async function discoverCandidates(
   userHome: string,
   cairnDirs: readonly string[],
   maxFiles: number,
+  isDirty?: (filePath: string, mtimeMs: number, size: number) => boolean,
 ): Promise<{ candidates: CandidateFile[]; skipped: number; errors: number; seen: Set<string> }> {
   const discovered: CandidateFile[] = [];
   const seen = new Set<string>();
@@ -195,7 +197,16 @@ async function discoverCandidates(
     }
   }
 
-  discovered.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (isDirty !== undefined) {
+    const isDirtyFn = isDirty;
+    discovered.sort((a, b) => {
+      const da = isDirtyFn(a.filePath, a.mtimeMs, a.size) ? 1 : 0;
+      const db = isDirtyFn(b.filePath, b.mtimeMs, b.size) ? 1 : 0;
+      return db - da || b.mtimeMs - a.mtimeMs;
+    });
+  } else {
+    discovered.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  }
   const candidates = discovered.slice(0, maxFiles);
   if (discovered.length > maxFiles) {
     skipped += discovered.length - maxFiles;
@@ -230,6 +241,15 @@ function initSchema(db: DatabaseSync): void {
       mtime_ms INTEGER NOT NULL,
       size INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS local_session_entry_hash (
+      file_path TEXT PRIMARY KEY,
+      content_hash TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS local_session_ignored (
+      file_path TEXT PRIMARY KEY,
+      mtime_ms INTEGER NOT NULL,
+      size INTEGER NOT NULL
+    );
   `);
 }
 
@@ -242,6 +262,7 @@ export class LocalSessionIndex {
   private readonly maxBytesPerFile: number;
   private readonly maxFileUpdatesPerScan: number;
   private readonly maxAntigravityDbsPerScan: number;
+  private readonly prioritizeDirtyCandidates: boolean;
   private backlogRemaining = false;
   private db: DatabaseSync | null = null;
 
@@ -254,6 +275,7 @@ export class LocalSessionIndex {
     this.maxBytesPerFile = options.maxBytesPerFile ?? DEFAULT_MAX_BYTES_PER_FILE;
     this.maxFileUpdatesPerScan = options.maxFileUpdatesPerScan ?? Number.POSITIVE_INFINITY;
     this.maxAntigravityDbsPerScan = options.maxAntigravityDbsPerScan ?? Number.POSITIVE_INFINITY;
+    this.prioritizeDirtyCandidates = options.prioritizeDirtyCandidates ?? false;
   }
 
   pendingBacklog(): boolean {
@@ -287,17 +309,43 @@ export class LocalSessionIndex {
       return { scanned: 0, indexed: 0, skipped: 0, removed: 0, errors: 0 };
     }
     const db = this.openDb();
+    const existingRows = db
+      .prepare('SELECT file_path, mtime_ms, size FROM local_session_files')
+      .all() as unknown as StoredSessionMeta[];
+    const existingByPath = new Map(existingRows.map((row) => [row.file_path, row]));
+    const ignoredRows = db
+      .prepare('SELECT file_path, mtime_ms, size FROM local_session_ignored')
+      .all() as unknown as StoredSessionMeta[];
+    const ignoredByPath = new Map(ignoredRows.map((row) => [row.file_path, row]));
+    const isDirtyFile = (filePath: string, mtimeMs: number, size: number): boolean => {
+      const prev = existingByPath.get(filePath);
+      if (prev !== undefined && prev.mtime_ms === mtimeMs && prev.size === size) return false;
+      const ignored = ignoredByPath.get(filePath);
+      if (ignored !== undefined && ignored.mtime_ms === mtimeMs && ignored.size === size) {
+        return false;
+      }
+      return true;
+    };
+
     const {
       candidates,
       skipped: discoveredSkipped,
       errors: discoveredErrors,
       seen,
-    } = await discoverCandidates(this.userHome, this.cairnDirs, this.maxFilesPerScan);
+    } = await discoverCandidates(
+      this.userHome,
+      this.cairnDirs,
+      this.maxFilesPerScan,
+      this.prioritizeDirtyCandidates ? isDirtyFile : undefined,
+    );
 
-    const existingRows = db
-      .prepare('SELECT file_path, mtime_ms, size FROM local_session_files')
-      .all() as unknown as StoredSessionMeta[];
-    const existingByPath = new Map(existingRows.map((row) => [row.file_path, row]));
+    const hashRows = db
+      .prepare('SELECT file_path, content_hash FROM local_session_entry_hash')
+      .all() as Array<{ file_path?: unknown; content_hash?: unknown }>;
+    const entryHashByPath = new Map<string, string>();
+    for (const r of hashRows) {
+      entryHashByPath.set(String(r.file_path), String(r.content_hash));
+    }
 
     const dbSigRows = db
       .prepare('SELECT db_path, mtime_ms, size FROM local_session_db_seen')
@@ -311,6 +359,8 @@ export class LocalSessionIndex {
     }
     const sqliteResult = scanSqliteLocalSessions(this.userHome, this.cairnDirs, existingByPath, {
       maxAntigravityDbs: this.maxAntigravityDbsPerScan,
+      maxEntries: this.maxFileUpdatesPerScan,
+      entryHashes: entryHashByPath,
       dbSignatures,
     });
     if (sqliteResult.examinedAntigravityDbs.length > 0) {
@@ -328,6 +378,7 @@ export class LocalSessionIndex {
 
     const deleteMeta = db.prepare('DELETE FROM local_session_files WHERE file_path = ?');
     const deleteFts = db.prepare('DELETE FROM local_session_fts WHERE file_path = ?');
+    const deleteHash = db.prepare('DELETE FROM local_session_entry_hash WHERE file_path = ?');
     const upsertMeta = db.prepare(`
       INSERT INTO local_session_files (
         file_path, source, session_id, title, project_cwd, updated_at, summary_excerpt, mtime_ms, size
@@ -345,6 +396,15 @@ export class LocalSessionIndex {
     const insertFts = db.prepare(
       'INSERT INTO local_session_fts (file_path, source, project_cwd, title, content) VALUES (?, ?, ?, ?, ?)',
     );
+    const upsertHash = db.prepare(`
+      INSERT INTO local_session_entry_hash (file_path, content_hash) VALUES (?, ?)
+      ON CONFLICT(file_path) DO UPDATE SET content_hash = excluded.content_hash
+    `);
+    const upsertIgnored = db.prepare(`
+      INSERT INTO local_session_ignored (file_path, mtime_ms, size) VALUES (?, ?, ?)
+      ON CONFLICT(file_path) DO UPDATE SET mtime_ms = excluded.mtime_ms, size = excluded.size
+    `);
+    const deleteIgnored = db.prepare('DELETE FROM local_session_ignored WHERE file_path = ?');
 
     let indexed = 0;
     let skipped = discoveredSkipped + sqliteResult.skipped;
@@ -355,27 +415,28 @@ export class LocalSessionIndex {
       if (!seen.has(row.file_path)) {
         deleteMeta.run(row.file_path);
         deleteFts.run(row.file_path);
+        deleteHash.run(row.file_path);
         removed += 1;
       }
     }
+    for (const row of ignoredRows) {
+      if (!seen.has(row.file_path)) deleteIgnored.run(row.file_path);
+    }
 
+    const dirtyCandidates = candidates.filter((c) => isDirtyFile(c.filePath, c.mtimeMs, c.size));
+    skipped += candidates.length - dirtyCandidates.length;
+    const fileBudget = Number.isFinite(this.maxFileUpdatesPerScan)
+      ? Math.max(0, this.maxFileUpdatesPerScan - sqliteResult.entries.length)
+      : Number.POSITIVE_INFINITY;
+    const toProcess = dirtyCandidates.slice(0, fileBudget);
     let fileUpdates = 0;
-    for (const candidate of candidates) {
-      if (fileUpdates >= this.maxFileUpdatesPerScan) break;
-      const prev = existingByPath.get(candidate.filePath);
-      if (
-        prev !== undefined &&
-        prev.mtime_ms === candidate.mtimeMs &&
-        prev.size === candidate.size
-      ) {
-        skipped += 1;
-        continue;
-      }
+    for (const candidate of toProcess) {
       let raw: string;
       try {
         raw = await readSessionFileText(candidate.filePath, candidate.size, this.maxBytesPerFile);
       } catch {
         errors += 1;
+        fileUpdates += 1;
         continue;
       }
       const parsed = parseLocalSessionFile(
@@ -390,9 +451,13 @@ export class LocalSessionIndex {
       ) {
         deleteMeta.run(candidate.filePath);
         deleteFts.run(candidate.filePath);
+        deleteHash.run(candidate.filePath);
+        upsertIgnored.run(candidate.filePath, candidate.mtimeMs, candidate.size);
         skipped += 1;
+        fileUpdates += 1;
         continue;
       }
+      deleteIgnored.run(candidate.filePath);
       upsertMeta.run(
         candidate.filePath,
         parsed.source,
@@ -414,11 +479,12 @@ export class LocalSessionIndex {
       );
       indexed += 1;
       fileUpdates += 1;
-      if (this.maxFileUpdatesPerScan !== Number.POSITIVE_INFINITY && fileUpdates % 8 === 0) {
+      if (this.maxFileUpdatesPerScan !== Number.POSITIVE_INFINITY && fileUpdates >= 1) {
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     }
 
+    let sqliteWrites = 0;
     for (const entry of sqliteResult.entries) {
       upsertMeta.run(
         entry.virtualPath,
@@ -440,13 +506,19 @@ export class LocalSessionIndex {
         tokenizeCjkBigrams(entry.parsed.searchableText).join(' '),
       );
       indexed += 1;
+      sqliteWrites += 1;
+      if (this.maxFileUpdatesPerScan !== Number.POSITIVE_INFINITY && sqliteWrites >= 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    }
+    for (const [virtualPath, hash] of sqliteResult.entryHashes) {
+      upsertHash.run(virtualPath, hash);
     }
 
     this.backlogRemaining =
+      sqliteResult.deferredEntries > 0 ||
       sqliteResult.deferredAntigravityDbs > 0 ||
-      (this.maxFileUpdatesPerScan !== Number.POSITIVE_INFINITY &&
-        fileUpdates >= this.maxFileUpdatesPerScan);
-
+      dirtyCandidates.length > fileBudget;
     return {
       scanned: candidates.length + sqliteResult.entries.length,
       indexed,
