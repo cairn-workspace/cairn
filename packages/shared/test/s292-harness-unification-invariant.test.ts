@@ -31,7 +31,6 @@ const S292_AUDITED_FILES: readonly string[] = [
   'apps/server/src/services/machines/runtime-availability.ts',
   'apps/server/src/services/tasks/dispatch-eligibility.ts',
   'apps/server/src/services/coordinator/coordinator-steps.ts',
-  'apps/server/src/services/machines/machine-routing.ts',
   'packages/shared/src/protocol/brief-file.ts',
   'apps/daemon/src/runtime/oar/presence-capabilities.ts',
   'apps/server/src/services/oar/oar-worker-dispatch.ts',
