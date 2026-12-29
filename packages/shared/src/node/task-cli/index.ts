@@ -11,12 +11,20 @@ export interface RunTaskCliOptions {
   readonly ops?: readonly CairnApiOpDef[];
 }
 
+function hasJsonFlagBeforeDoubleDash(args: readonly string[]): boolean {
+  for (const token of args) {
+    if (token === '--') return false;
+    if (token === '--json') return true;
+  }
+  return false;
+}
+
 export async function runTaskCliCommand(
   args: readonly string[],
   io: TaskCliIo,
   options?: RunTaskCliOptions,
 ): Promise<number> {
-  let json = false;
+  let json = hasJsonFlagBeforeDoubleDash(args);
   try {
     const extraDomains = options?.ops ? new Set(listCliApiDomains(options.ops)) : undefined;
     const parsed = parseTaskCliArgs(args, extraDomains);
