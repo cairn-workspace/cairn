@@ -28,6 +28,7 @@ interface FakeIssue {
   title: string;
   body: string;
   state: string;
+  state_reason?: string | null;
   labels: string[];
   html_url: string;
 }
@@ -44,6 +45,7 @@ async function startFakeGitHub(options: { networkDelayMs?: number } = {}) {
   const createsWithTypeBug: number[] = [];
   let issueNumberSeq = 100;
   let createIssueCalls = 0;
+  let updateIssueCalls = 0;
   let failNextCreates = 0;
 
   const server = http.createServer(async (req, res) => {
@@ -109,6 +111,7 @@ async function startFakeGitHub(options: { networkDelayMs?: number } = {}) {
         return;
       }
       if (req.method === 'PATCH' && issue) {
+        updateIssueCalls += 1;
         if (typeof body.state === 'string') issue.state = body.state;
         if (typeof body.body === 'string') issue.body = body.body;
         if (Array.isArray(body.labels)) issue.labels = body.labels.map(String);
@@ -131,6 +134,9 @@ async function startFakeGitHub(options: { networkDelayMs?: number } = {}) {
     createsWithTypeBug,
     get createIssueCalls() {
       return createIssueCalls;
+    },
+    get updateIssueCalls() {
+      return updateIssueCalls;
     },
     failCreatesOnce(count = 1) {
       failNextCreates = count;
@@ -665,4 +671,108 @@ describe('feedback relay v2', () => {
     expect(block.startsWith(STATS_START)).toBe(true);
     expect(block.endsWith(STATS_END)).toBe(true);
   });
+
+  it('never reopens, updates, comments on, or re-counts an issue closed as not_planned', async () => {
+    const { gh, harness, submit } = await makeWorld();
+    const message = 'Noisy client warning closed as wont-fix';
+    const fp = 'fp_1111222233334444';
+    const first = await submit({ reportId: 'rep_not_planned_1', message, fingerprint: fp });
+    expect(first.status).toBe(201);
+    const issue = [...gh.issues.values()][0];
+    issue.state = 'closed';
+    issue.state_reason = 'not_planned';
+    issue.labels = ['user-feedback', 'wontfix'];
+    const bodyBefore = issue.body;
+
+    const second = await submit({
+      reportId: 'rep_not_planned_2',
+      message,
+      fingerprint: fp,
+      context: { platform: 'win32', arch: 'x64', node: 'v24' },
+    });
+    expect(second.status).toBe(200);
+    const payload = (await second.json()) as { ok: boolean; issueNumber: number; issueUrl: string; aggregate?: string };
+    expect(payload.ok).toBe(true);
+    expect(payload.issueNumber).toBe(issue.number);
+    expect(payload.issueUrl).toBe(issue.html_url);
+    expect(payload.aggregate).toBe('ignored-closed');
+    expect(gh.updateIssueCalls).toBe(0);
+    expect(gh.comments).toHaveLength(0);
+    expect(issue.state).toBe('closed');
+    expect(issue.labels).toEqual(['user-feedback', 'wontfix']);
+    expect(issue.body).toBe(bodyBefore);
+    const storedAgg = harness.storages.get(`fp:${fp}`)?.get('agg') as { count: number } | undefined;
+    expect(storedAgg?.count).toBe(1);
+  });
+
+  it('never reopens, updates, comments on, or re-counts an issue closed as duplicate', async () => {
+    const { gh, harness, submit } = await makeWorld();
+    const message = 'Duplicate crash report already tracked elsewhere';
+    const fp = 'fp_5555666677778888';
+    const first = await submit({ reportId: 'rep_dup_1', message, fingerprint: fp });
+    expect(first.status).toBe(201);
+    const issue = [...gh.issues.values()][0];
+    issue.state = 'closed';
+    issue.state_reason = 'duplicate';
+    issue.labels = ['user-feedback', 'duplicate'];
+    const bodyBefore = issue.body;
+
+    const second = await submit({
+      reportId: 'rep_dup_2',
+      message,
+      fingerprint: fp,
+      context: { platform: 'darwin', arch: 'arm64', node: 'v24' },
+    });
+    expect(second.status).toBe(200);
+    const payload = (await second.json()) as { ok: boolean; issueNumber: number; issueUrl: string; aggregate?: string };
+    expect(payload.ok).toBe(true);
+    expect(payload.issueNumber).toBe(issue.number);
+    expect(payload.issueUrl).toBe(issue.html_url);
+    expect(payload.aggregate).toBe('ignored-closed');
+    expect(gh.updateIssueCalls).toBe(0);
+    expect(gh.comments).toHaveLength(0);
+    expect(issue.state).toBe('closed');
+    expect(issue.labels).toEqual(['user-feedback', 'duplicate']);
+    expect(issue.body).toBe(bodyBefore);
+    const storedAgg = harness.storages.get(`fp:${fp}`)?.get('agg') as { count: number } | undefined;
+    expect(storedAgg?.count).toBe(1);
+  });
+
+  it('reopens an issue closed as completed once with regression label and one comment', async () => {
+    const { gh, submit } = await makeWorld();
+    const message = 'Completed bug regressed in newer build';
+    const first = await submit({ reportId: 'rep_completed_1', message });
+    expect(first.status).toBe(201);
+    const issue = [...gh.issues.values()][0];
+    issue.state = 'closed';
+    issue.state_reason = 'completed';
+
+    const second = await submit({ reportId: 'rep_completed_2', message });
+    expect(second.status).toBe(201);
+    expect(gh.updateIssueCalls).toBe(1);
+    expect(issue.state).toBe('open');
+    expect(issue.labels).toContain('regression');
+    expect(gh.comments).toHaveLength(1);
+    expect(gh.comments[0].body).toContain('reopened it as a regression');
+    expect(issue.body).toContain('Aggregated reports: **2**');
+  });
+
+  it('keeps open issue repeated report aggregation stats update unchanged', async () => {
+    const { gh, harness, submit } = await makeWorld();
+    const message = 'Open issue repeated occurrence stats lock';
+    const fp = 'fp_9999aaaabbbbcccc';
+    const first = await submit({ reportId: 'rep_open_1', message, fingerprint: fp, context: { platform: 'linux', arch: 'x64' } });
+    expect(first.status).toBe(201);
+    const second = await submit({ reportId: 'rep_open_2', message, fingerprint: fp, context: { platform: 'linux', arch: 'x64' } });
+    expect(second.status).toBe(201);
+    const secondPayload = (await second.json()) as { ok: boolean; deduplicated: boolean; aggregate?: string };
+    expect(secondPayload.ok).toBe(true);
+    expect(secondPayload.deduplicated).toBe(false);
+    expect(secondPayload.aggregate).toBeUndefined();
+    await harness.runAlarm(`fp:${fp}`);
+    const issue = [...gh.issues.values()][0];
+    expect(issue.state).toBe('open');
+    expect(issue.body).toContain('Aggregated reports: **2**');
+  });
+
 });
