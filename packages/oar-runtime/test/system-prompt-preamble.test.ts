@@ -26,21 +26,24 @@ const INSTALLATION: AvailableInstallation = {
 
 function makeFakeSession(id: string) {
   const prompts: string[] = [];
-  const session = {
+  const session: OarRuntimeSession = {
     id,
     rawEvents() {
       return () => {};
     },
     async prompt(input: string) {
       prompts.push(input);
-      return { kind: 'accepted' as const };
+      return { kind: 'accepted' };
     },
     async deliver(input: string) {
       prompts.push(input);
-      return { kind: 'accepted' as const };
+      return { landed: 'prompted', inputId: 'fake-input', result: { kind: 'accepted' } };
     },
-    async close() {},
-  } as unknown as OarRuntimeSession;
+    async abort() {
+      return { kind: 'accepted' };
+    },
+    async dispose() {},
+  };
   return { session, prompts };
 }
 
