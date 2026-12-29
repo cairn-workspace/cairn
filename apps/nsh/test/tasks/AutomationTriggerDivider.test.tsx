@@ -1,4 +1,3 @@
-import { buildAutomationTriggerMessageContent } from "@cairn/shared";
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
@@ -6,13 +5,16 @@ import { open } from "../open-app";
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 
 test("renders horizontal automation trigger divider instead of user bubble and opens automation on press", async () => {
-  const triggerContent = buildAutomationTriggerMessageContent({
-    scheduleId: "sched-daily",
-    name: "Daily CI digest",
-    rule: "0 9 * * 1-5",
-    triggerKind: "schedule",
-    prompt: "Daily CI digest\nSummarize failing workflows",
-  });
+  const triggerContent = [
+    {
+      type: "automation_trigger",
+      scheduleId: "sched-daily",
+      name: "Daily CI digest",
+      rule: "0 9 * * 1-5",
+      triggerKind: "schedule",
+    },
+    { type: "text", text: "Daily CI digest\nSummarize failing workflows" },
+  ];
 
   const app = await open("../../App.tsx", {
     platform: "macos",

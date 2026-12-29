@@ -12,7 +12,7 @@ import { NoticeCard } from "../ui/notice-card";
 import { TimeDivider } from "../ui/time-divider";
 import { TopBarScroll } from "../ui/top-bar";
 import { AssistantReply } from "./ConversationMessageParts";
-import { extractAutomationTrigger } from "@cairn/shared";
+import { extractAutomationTrigger } from "../lib/format";
 import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { UserBubble } from "./MessageAttachments";
 import { coordinatorOriginProps } from "./TaskOriginLink";

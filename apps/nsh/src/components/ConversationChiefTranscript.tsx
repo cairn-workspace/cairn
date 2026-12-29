@@ -24,7 +24,7 @@ import { focusComposer, modelPickerOpen } from "./ConversationComposer";
 import { AssistantReply, CoordinatorWork, LiveReply, ModelSwitchDivider, RunnerOfflineNoticeCard, TurnFailureRow } from "./ConversationMessageParts";
 import { CreateProjectCard } from "./CreateProjectCard";
 import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
-import { extractAutomationTrigger } from "@cairn/shared";
+import { extractAutomationTrigger } from "../lib/format";
 import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";

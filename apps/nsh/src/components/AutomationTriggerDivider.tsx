@@ -1,4 +1,4 @@
-import type { AutomationTriggerContent } from "@cairn/shared";
+import type { AutomationTriggerNotice } from "../lib/format";
 import { If, Text } from "nsh";
 import { Button } from "nsh/base";
 import { automationTitle, describeSchedule } from "../lib/automation-cadence";
@@ -9,7 +9,7 @@ import { FILL } from "../ui/surface-tokens";
 
 export function AutomationTriggerDivider(props: {
   id: string;
-  trigger: AutomationTriggerContent;
+  trigger: AutomationTriggerNotice;
   onOpen?: (scheduleId: string) => void;
 }) {
   const live = () => schedules().find((s) => s.id === props.trigger.scheduleId) ?? null;
