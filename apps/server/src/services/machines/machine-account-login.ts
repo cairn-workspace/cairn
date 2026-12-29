@@ -145,6 +145,7 @@ export function startMachineAccountLogin(
       vendor: params.vendor,
       ...(params.label !== undefined ? { label: params.label } : {}),
       ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+      ...(params.mode !== undefined ? { mode: params.mode } : {}),
       ...(params.sessionTtlMs !== undefined ? { sessionTtlMs: params.sessionTtlMs } : {}),
     });
   }

@@ -738,6 +738,14 @@ export class RunnerAccountsManager {
     return {
       ...baseVendorProbeEnv(vendor, process.env, this.platform),
       ...this.accountProbeEnv(vendor, accountId),
+      ...(vendor === 'doubao'
+        ? {
+            DOUBAO_WEB_SESSION_FILE: join(
+              accountDirFor(this.home, 'doubao', accountId),
+              'web-session.json',
+            ),
+          }
+        : {}),
     };
   }
 
@@ -789,10 +797,10 @@ export class RunnerAccountsManager {
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
       onAccountSignedIn: (vendor, accountId) => {
-        if (vendor !== 'antigravity') return;
+        if (vendor !== 'antigravity' && vendor !== 'doubao') return;
         queueMicrotask(() => {
           this.ensureFreshQuota({
-            vendor: 'antigravity',
+            vendor,
             accountIds: [accountId],
             trigger: 'manual_refresh',
           });
@@ -1118,10 +1126,10 @@ export class RunnerAccountsManager {
           ...slot,
           activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId,
           accounts:
-            vendor === 'antigravity'
+            vendor === 'antigravity' || vendor === 'doubao'
               ? slot.accounts.map((entry) => ({
                   ...entry,
-                  quotaSync: refresher.getQuotaSync('antigravity', entry.id),
+                  quotaSync: refresher.getQuotaSync(vendor, entry.id),
                 }))
               : slot.accounts,
         },

@@ -33,6 +33,8 @@ const EVENT_QUOTA_MAX_CONCURRENCY = 4;
 const EVENT_QUOTA_MAX_QUEUED = 16;
 const EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS = 30 * 60_000;
 const USAGE_RESET_SETTLE_MS = 30_000;
+const DOUBAO_NARROW_USAGE_TIMEOUT_MS = 15_000;
+const EVENT_QUOTA_VENDORS: readonly RunnerAccountVendor[] = ['antigravity', 'doubao'];
 
 function failureCooldownMs(consecutiveFailures: number): number {
   const exponent = Math.max(0, Math.min(10, consecutiveFailures - 1));
@@ -236,40 +238,44 @@ export class EventQuotaRefresher {
   ensureFresh(request: EventQuotaEnsureRequest): EventQuotaEnsureResult {
     const empty: EventQuotaEnsureResult = { scheduled: [], deferred: [], skipped: {} };
     if (this.disposed) return empty;
-    const vendor: RunnerAccountVendor = request.vendor ?? 'antigravity';
-    const state = this.deps.vendors()[vendor];
-    if (state === undefined) return empty;
-    const candidateIds =
-      request.accountIds !== undefined
-        ? Array.from(new Set(request.accountIds))
-        : Array.from(new Set([...state.order, ...Object.keys(state.accounts)]));
-
+    const targetVendors: readonly RunnerAccountVendor[] =
+      request.vendor !== undefined ? [request.vendor] : EVENT_QUOTA_VENDORS;
     const scheduled: string[] = [];
     const deferred: string[] = [];
     const skipped: Record<string, EventQuotaSkipReason> = {};
-    for (const accountId of candidateIds) {
-      const key = `${vendor}:${accountId}`;
-      if (state.accounts[accountId] === undefined) {
-        skipped[key] = 'untracked-account';
-        continue;
-      }
-      if (request.trigger === 'exhausted') {
-        if (this.deferExhaustedProbe(vendor, accountId)) {
-          deferred.push(accountId);
-        } else {
-          skipped[key] = 'ineligible-state';
+    let sawCandidate = false;
+    for (const vendor of targetVendors) {
+      const state = this.deps.vendors()[vendor];
+      if (state === undefined) continue;
+      const candidateIds =
+        request.accountIds !== undefined
+          ? Array.from(new Set(request.accountIds))
+          : Array.from(new Set([...state.order, ...Object.keys(state.accounts)]));
+      if (candidateIds.length > 0) sawCandidate = true;
+      for (const accountId of candidateIds) {
+        const key = `${vendor}:${accountId}`;
+        if (state.accounts[accountId] === undefined) {
+          skipped[key] = 'untracked-account';
+          continue;
         }
-        continue;
+        if (request.trigger === 'exhausted') {
+          if (this.deferExhaustedProbe(vendor, accountId)) {
+            deferred.push(accountId);
+          } else {
+            skipped[key] = 'ineligible-state';
+          }
+          continue;
+        }
+        const decision = this.gate(vendor, accountId, request.trigger);
+        if (decision.action === 'skip') {
+          skipped[key] = decision.reason;
+          continue;
+        }
+        if (this.enqueue(vendor, accountId)) scheduled.push(accountId);
+        else skipped[key] = 'queue-full';
       }
-      const decision = this.gate(vendor, accountId, request.trigger);
-      if (decision.action === 'skip') {
-        skipped[key] = decision.reason;
-        continue;
-      }
-      if (this.enqueue(vendor, accountId)) scheduled.push(accountId);
-      else skipped[key] = 'queue-full';
     }
-    if (candidateIds.length > 0) this.deps.notifyObserved();
+    if (sawCandidate) this.deps.notifyObserved();
     return { scheduled, deferred, skipped };
   }
 
@@ -497,38 +503,49 @@ export class EventQuotaRefresher {
     if (blockedUntil !== undefined && this.nowMs() < blockedUntil) return;
 
     const runtime = this.deps.runtimes[vendor];
-    if (typeof runtime.accountUsage !== 'function' || typeof runtime.installation !== 'function') {
+    const skipInstallationProbe = vendor === 'doubao';
+    if (
+      typeof runtime.accountUsage !== 'function' ||
+      (!skipInstallationProbe && typeof runtime.installation !== 'function')
+    ) {
       this.markNonRateFailure(key);
       return;
     }
 
     const attemptStartMs = this.nowMs();
     const attemptRecord = this.recordOf(key);
-    // Stamp attempt time before any await so failures, timeouts and rate limits
-    // never trigger a tight retry loop on the next panel open.
     attemptRecord.lastAttemptAt = attemptStartMs;
 
-    const installationFn = runtime.installation;
-    const inst: unknown = await withTimeout(
-      singleFlightRuntimeProbe(
-        runtime,
-        'installation',
-        () => installationFn.call(runtime, { timeoutMs: this.deps.probeTimeoutMs }),
-        { maxInFlightMs: this.deps.probeTimeoutMs },
-      ),
-      this.deps.probeTimeoutMs,
-      null,
-    ).catch(() => null);
-
-    if (!isAvailableInstallationSnapshot(inst)) {
-      this.markNonRateFailure(key);
-      return;
+    let inst: unknown;
+    if (skipInstallationProbe) {
+      inst = { kind: 'available', id: 'doubao', command: 'doubao' };
+    } else {
+      const installationFn = runtime.installation;
+      if (typeof installationFn !== 'function') {
+        this.markNonRateFailure(key);
+        return;
+      }
+      inst = await withTimeout(
+        singleFlightRuntimeProbe(
+          runtime,
+          'installation',
+          () => installationFn.call(runtime, { timeoutMs: this.deps.probeTimeoutMs }),
+          { maxInFlightMs: this.deps.probeTimeoutMs },
+        ),
+        this.deps.probeTimeoutMs,
+        null,
+      ).catch(() => null);
+      if (!isAvailableInstallationSnapshot(inst)) {
+        this.markNonRateFailure(key);
+        return;
+      }
     }
     if (this.deps.vendors()[vendor]?.accounts[accountId] === undefined) return;
 
     const env = this.deps.accountCliEnv(vendor, accountId);
-    // withTimeout resolves rejections to fallback by design; pre-wrap into a tagged
-    // outcome so probe rejections (notably HTTP 429) keep their error payload here.
+    const usageTimeoutMs = skipInstallationProbe
+      ? Math.min(this.deps.usageProbeTimeoutMs, DOUBAO_NARROW_USAGE_TIMEOUT_MS)
+      : this.deps.usageProbeTimeoutMs;
     type UsageOutcome =
       | { readonly ok: true; readonly value: UsageProbeResult }
       | { readonly ok: false; readonly error: unknown };
@@ -540,13 +557,13 @@ export class EventQuotaRefresher {
               installation: unknown,
               opts?: { env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<UsageProbeResult>
-          ).call(runtime, inst, { env, timeoutMs: this.deps.usageProbeTimeoutMs }),
+          ).call(runtime, inst, { env, timeoutMs: usageTimeoutMs }),
         )
         .then(
           (value): UsageOutcome => ({ ok: true, value }),
           (error: unknown): UsageOutcome => ({ ok: false, error }),
         ),
-      this.deps.usageProbeTimeoutMs,
+      usageTimeoutMs,
       TIMEOUT_SENTINEL,
     ).catch((error: unknown): UsageOutcome => ({ ok: false, error }));
 
@@ -563,7 +580,7 @@ export class EventQuotaRefresher {
         );
         attemptRecord.lastError = 'rate_limited';
         this.deps.log?.(
-          `antigravity /usage probe rate_limited for ${accountId} (strike ${backoff.strikes}); backoff ${Math.round(backoff.delayMs / 1000)}s`,
+          `${vendor} /usage probe rate_limited for ${accountId} (strike ${backoff.strikes}); backoff ${Math.round(backoff.delayMs / 1000)}s`,
         );
       } else {
         this.markNonRateFailure(key, 'failed');
@@ -581,9 +598,7 @@ export class EventQuotaRefresher {
       attemptRecord.unsupportedUntilMs = this.nowMs() + EVENT_QUOTA_UNSUPPORTED_BACKOFF_MS;
       attemptRecord.consecutiveFailures = 0;
       attemptRecord.lastError = 'unsupported';
-      this.deps.log?.(
-        `antigravity /usage unsupported (${result.reason ?? 'unknown'}); backing off`,
-      );
+      this.deps.log?.(`${vendor} /usage unsupported (${result.reason ?? 'unknown'}); backing off`);
       return;
     }
 
@@ -613,12 +628,13 @@ export class EventQuotaRefresher {
     attemptRecord.unsupportedUntilMs = undefined;
     this.deps.rateLimitTracker.recordSuccess(key);
 
-    const freshPlanResolved = this.deps.resolveFreshPlan
-      ? await this.deps.resolveFreshPlan(
-          accountId,
-          typeof result.plan === 'string' ? result.plan : undefined,
-        )
-      : undefined;
+    const freshPlanResolved =
+      vendor === 'antigravity' && this.deps.resolveFreshPlan
+        ? await this.deps.resolveFreshPlan(
+            accountId,
+            typeof result.plan === 'string' ? result.plan : undefined,
+          )
+        : undefined;
     if (this.disposed || attemptRecord.lastAttemptAt !== attemptStartMs) return;
     if (this.deps.vendors()[vendor]?.accounts[accountId] === undefined) return;
 

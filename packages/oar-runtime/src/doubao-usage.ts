@@ -1,4 +1,13 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -132,14 +141,23 @@ export function writeDoubaoWebSession(
       chmodSync(dir, 0o700);
     } catch {}
   }
-  writeFileSync(sessionPath, `${JSON.stringify(session, null, 2)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
-  if (process.platform !== 'win32') {
+  const tmpPath = join(dir, `.web-session.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(session, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    if (process.platform !== 'win32') {
+      try {
+        chmodSync(tmpPath, 0o600);
+      } catch {}
+    }
+    renameSync(tmpPath, sessionPath);
+  } catch (error) {
     try {
-      chmodSync(sessionPath, 0o600);
+      unlinkSync(tmpPath);
     } catch {}
+    throw error;
   }
 }
 
@@ -151,10 +169,38 @@ export function clearDoubaoWebSession(sessionPath = resolveDoubaoWebSessionPath(
 
 interface ParsedPoolWindow {
   readonly id: string;
+  readonly name: string;
   readonly label: string;
+  readonly durationMs?: number;
   readonly usedRatio: number;
   readonly scope: { readonly kind: 'account' };
   readonly resetsAt?: UtcInstant;
+}
+
+function inferDoubaoWindowDurationMs(
+  entry: Record<string, unknown>,
+  rawId: string,
+  label: string,
+): number | undefined {
+  const rawMs = asFiniteNumber(entry.durationMs ?? entry.duration_ms);
+  if (rawMs !== undefined && rawMs > 0) return Math.round(rawMs);
+  const rawSec = asFiniteNumber(entry.window_seconds ?? entry.duration_seconds ?? entry.window_sec);
+  if (rawSec !== undefined && rawSec > 0) return Math.round(rawSec * 1000);
+  const text = `${rawId} ${label}`.toLowerCase();
+  const hourMatch = /(?:^|\D)(\d{1,6})\s{0,4}(?:小时|h(?:our)?s?\b)/i.exec(text);
+  if (hourMatch !== null) {
+    const hours = Number(hourMatch[1]);
+    if (Number.isFinite(hours) && hours > 0) return hours * 3_600_000;
+  }
+  const dayMatch = /(?:^|\D)(\d{1,6})\s{0,4}(?:天|日|d(?:ay)?s?\b)/i.exec(text);
+  if (dayMatch !== null) {
+    const days = Number(dayMatch[1]);
+    if (Number.isFinite(days) && days > 0) return days * 86_400_000;
+  }
+  if (/每月|月度|monthly|\bmonth\b/.test(text)) return 30 * 86_400_000;
+  if (/每周|周度|weekly|\bweek\b/.test(text)) return 7 * 86_400_000;
+  if (/每日|每天|日度|daily|\bday\b/.test(text)) return 86_400_000;
+  return undefined;
 }
 
 function collectGroupEntries(rawGroup: unknown): readonly Record<string, unknown>[] {
@@ -212,9 +258,12 @@ function extractPoolsFromList(
         toUtcInstant(entry.end_time) ??
         toUtcInstant(entry.reset_time) ??
         toUtcInstant(entry.expire_time);
+      const durationMs = inferDoubaoWindowDurationMs(entry, rawId, label);
       out.push({
         id: rawId,
+        name: label,
         label,
+        ...(durationMs !== undefined ? { durationMs } : {}),
         usedRatio,
         scope: { kind: 'account' },
         ...(resetsAt !== undefined ? { resetsAt } : {}),

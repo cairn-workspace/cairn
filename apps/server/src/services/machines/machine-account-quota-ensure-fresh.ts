@@ -11,8 +11,11 @@ import { isServerHostMachineId } from './server-host-accounts-types.js';
 export type EnsureFreshQuotaTrigger =
   'panel_open' | 'workbench_visible' | 'tray_open' | 'manual_refresh';
 
+export type EnsureFreshQuotaVendor = 'antigravity' | 'doubao';
+
 export interface EnsureFreshAntigravityQuotaInput {
   readonly teamId: string;
+  readonly vendor?: EnsureFreshQuotaVendor | undefined;
   readonly machineIds?: readonly string[] | undefined;
   readonly accountIds?: readonly string[] | undefined;
   readonly trigger?: EnsureFreshQuotaTrigger | undefined;
@@ -29,10 +32,11 @@ const MAX_ACCOUNT_IDS_PER_FRAME = 64;
 const PRE_PARK_PROBE_MIN_INTERVAL_MS = 60_000;
 const preParkProbeLastAtByKey = new Map<string, number>();
 
-function hasAntigravityAccounts(
+function hasVendorAccounts(
   capabilities: Parameters<typeof parseStoredCapabilities>[0],
+  vendor: EnsureFreshQuotaVendor,
 ): boolean {
-  const accounts = parseStoredCapabilities(capabilities)?.accounts?.antigravity?.accounts;
+  const accounts = parseStoredCapabilities(capabilities)?.accounts?.[vendor]?.accounts;
   return Array.isArray(accounts) && accounts.length > 0;
 }
 
@@ -84,26 +88,39 @@ export function ensureFreshAntigravityQuota(
     .where(and(...conditions))
     .all();
 
-  const candidates: string[] = [];
+  const trigger = input.trigger ?? 'panel_open';
+  const machineIds: string[] = [];
   for (const row of rows) {
-    if (candidates.length >= MAX_ENSURE_FRESH_TARGETS) break;
+    if (machineIds.length >= MAX_ENSURE_FRESH_TARGETS) break;
     if (isServerHostMachineId(row.id)) continue;
     if (!ctx.machineHub.isConnected(row.id)) continue;
-    if (input.machineIds === undefined && !hasAntigravityAccounts(row.capabilities)) {
-      continue;
+    const vendorsToSend: EnsureFreshQuotaVendor[] = [];
+    if (input.vendor !== undefined) {
+      if (input.machineIds !== undefined || hasVendorAccounts(row.capabilities, input.vendor)) {
+        vendorsToSend.push(input.vendor);
+      }
+    } else {
+      const hasAgy = hasVendorAccounts(row.capabilities, 'antigravity');
+      const hasDoubao = hasVendorAccounts(row.capabilities, 'doubao');
+      if (hasAgy) vendorsToSend.push('antigravity');
+      if (hasDoubao) vendorsToSend.push('doubao');
+      if (input.machineIds !== undefined && vendorsToSend.length === 0) {
+        vendorsToSend.push('antigravity');
+      }
     }
-    candidates.push(row.id);
+    if (vendorsToSend.length === 0) continue;
+    let sentAny = false;
+    for (const vendor of vendorsToSend) {
+      const sent = ctx.machineHub.sendToMachine(row.id, {
+        type: 'machine.account.ensure_quota_fresh',
+        vendor,
+        trigger,
+        ...(accountIds !== undefined ? { accountIds } : {}),
+      });
+      if (sent) sentAny = true;
+    }
+    if (sentAny) machineIds.push(row.id);
   }
-
-  const trigger = input.trigger ?? 'panel_open';
-  const machineIds = candidates.filter((machineId) =>
-    ctx.machineHub.sendToMachine(machineId, {
-      type: 'machine.account.ensure_quota_fresh',
-      vendor: 'antigravity',
-      trigger,
-      ...(accountIds !== undefined ? { accountIds } : {}),
-    }),
-  );
 
   return { ok: true, dispatched: machineIds.length, machineIds };
 }

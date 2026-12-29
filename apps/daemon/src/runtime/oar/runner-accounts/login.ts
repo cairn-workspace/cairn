@@ -8,6 +8,7 @@ import {
   ensureStandardCliPathsInEnv,
   probeAntigravityLocalEmail,
   type ScanLoginInteraction,
+  type startDoubaoWebQrLogin,
 } from '@cairn/oar-runtime';
 import {
   ACCOUNT_VENDOR_NAMES,
@@ -17,6 +18,7 @@ import {
   type MachineAccountLoginEventBody,
 } from '@cairn/shared';
 import { findAntigravityVerificationFailure } from './antigravity-verify.js';
+import { runDoubaoWebQuotaLogin } from './doubao-web-quota-login.js';
 import { isAvailableInstallationSnapshot, withTimeout } from './probe.js';
 import { isHostLogin, removeAccountDirInsideStore } from './storage.js';
 import type {
@@ -74,6 +76,7 @@ export interface LoginFlowContext {
   saveState(): void;
   notifyChange(): void;
   onAccountSignedIn?(vendor: RunnerAccountVendor, accountId: string): void;
+  readonly startDoubaoWebQrLogin?: typeof startDoubaoWebQrLogin;
   signedInTwinOf(
     vendor: RunnerAccountVendor,
     freshId: string,
@@ -109,6 +112,11 @@ export async function startRunnerLogin(
       state: 'failed',
       error: `Account ${existingId} not found for ${vendor}`,
     });
+    return;
+  }
+
+  if (opts.mode === 'web_quota') {
+    await runDoubaoWebQuotaLogin(ctx, opts, emit);
     return;
   }
 

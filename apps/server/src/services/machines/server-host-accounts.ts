@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { type BigIntStats, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
+  AccountLoginMode,
   AccountLoginPayload,
   AccountRoutingMode,
   AccountState,
@@ -324,6 +325,7 @@ export class ServerAccountsManager {
     vendor: AccountVendor;
     label?: string;
     accountId?: string;
+    mode?: AccountLoginMode;
     sessionTtlMs?: number;
   }): { loginId: string } {
     const vendor = requireServerHostVendor(params.vendor);

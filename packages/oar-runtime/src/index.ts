@@ -7,6 +7,7 @@ export * from './cut-in.js';
 export * from './doubao-binary.js';
 export * from './doubao-runtime.js';
 export * from './doubao-usage.js';
+export { startDoubaoWebQrLogin } from './doubao-usage.js';
 export * from './fake-login-matrix.js';
 export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,

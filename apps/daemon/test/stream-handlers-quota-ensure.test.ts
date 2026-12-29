@@ -70,7 +70,6 @@ describe('event quota ensure stream scoping', () => {
     const { handlers, ensureFreshQuota } = await makeHandlers();
     handlers.callbacks.onAccountEnsureQuotaFresh?.(parsed);
     expect(ensureFreshQuota).toHaveBeenCalledWith({
-      vendor: 'antigravity',
       trigger: 'panel_open',
     });
 
