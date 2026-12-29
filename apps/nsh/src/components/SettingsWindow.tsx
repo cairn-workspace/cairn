@@ -15,6 +15,7 @@ import { FILL, SIDEBAR_GROUND, WINDOW_BACKDROP } from "../ui/surface-tokens";
 import {
   appZoom,
   appsCategory,
+  hostConfig,
   refreshAllAccountLogins,
   settingsQuery,
   settingsOpen,
@@ -62,6 +63,7 @@ import { WebSearchSection } from "./WebSearchSection";
 import { accountDetail, GeneralSection } from "./GeneralSection";
 import { ImSection } from "./ImSection";
 import { RemoteSection, relayGuideOpen } from "./RemoteSection";
+import { openServerConnectionSheet } from "./ServerConnectionSheet";
 import { SecretsSection } from "./SecretsSection";
 
 export { accountDetail };
@@ -141,6 +143,11 @@ export function PageActions(props: { section: SettingsSectionId }) {
           accessibilityLabel={t("settings.action.addDevice")}
           menu={() => [
             { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
+            {
+              label: hostConfig()?.source === "this-computer" ? t("settings.account.moveBtn") : t("settings.account.switchBtn"),
+              symbol: "server.rack",
+              onSelect: () => openServerConnectionSheet(hostConfig()?.source === "this-computer" ? "move" : "switch"),
+            },
             { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
           ]}
         />
