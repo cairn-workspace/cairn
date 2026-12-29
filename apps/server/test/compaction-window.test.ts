@@ -2,14 +2,15 @@ import {
   ANTHROPIC_LONG_TTL_MS,
   ANTHROPIC_SHORT_TTL_MS,
   OPENAI_DEFAULT_TTL_MS,
-} from '@cairn/shared';
+}   PRE_TTL_IDLE_COMPACT_LEAD_MS,
+  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
+  PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
+from '@cairn/shared';
+
 import { describe, expect, test } from 'vitest';
 import {
   compactionWindow,
   evaluatePreTtlIdleCompaction,
-  PRE_TTL_IDLE_COMPACT_LEAD_MS,
-  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
-  PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
 } from '../src/services/conversations/compaction-window.js';
 
 describe('compaction-window', () => {

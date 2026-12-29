@@ -235,39 +235,6 @@ export function deterministicHandoffBrief(facts: HandoffFacts): string {
     .slice(0, HANDOFF_BRIEF_MAX_CHARS);
 }
 
-export interface HandoffContextEstimate {
-  readonly contextTokens: number | null;
-  readonly contextWindow: number | null;
-}
-
-/**
- * Latest observed context occupancy of the session (not historical peak, so a session that
- * already compacted down is not mistaken for a full window).
- */
-export function estimateSessionContextWithCache(
-  store: Pick<OarStreamStore, 'readAll'>,
-  sessionId: string,
-): HandoffContextEstimate & { readonly cacheRead: number | null; readonly model: string | null } {
-  const records = store.readAll(sessionId);
-  for (let i = records.length - 1; i >= 0; i -= 1) {
-    const record = records[i];
-    if (record === undefined) continue;
-    const usage = extractRecordUsage(record);
-    const tokens = usage.contextTokens;
-    if (tokens !== null && Number.isFinite(tokens) && tokens >= 0) {
-      const w = usage.contextWindow;
-      const rawCache = usage.cumulative?.cacheRead ?? usage.perCall?.cacheRead ?? null;
-      return {
-        contextTokens: tokens,
-        contextWindow: w !== null && Number.isFinite(w) && w > 0 ? w : null,
-        cacheRead: rawCache !== null && Number.isFinite(rawCache) ? rawCache : null,
-        model: usage.model,
-      };
-    }
-  }
-  return { contextTokens: null, contextWindow: null, cacheRead: null, model: null };
-}
-
 /**
  * Computes the most recent turn's per-turn cache read/write tokens (deltas on
  * cumulative OAR `payload.tokens`, matching Coordinator `session-lifecycle.ts`)
@@ -343,12 +310,4 @@ export function estimateLastTurnCacheUsage(
     cacheWrite1h: lastTurn?.cacheWrite1h ?? 0,
     model,
   };
-}
-
-export function estimateSessionContextForHandoff(
-  store: Pick<OarStreamStore, 'readAll'>,
-  sessionId: string,
-): HandoffContextEstimate {
-  const { contextTokens, contextWindow } = estimateSessionContextWithCache(store, sessionId);
-  return { contextTokens, contextWindow };
 }

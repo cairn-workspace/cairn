@@ -9,7 +9,11 @@ import {
   type OarManagedHarnessRuntime,
   OPENAI_DEFAULT_TTL_MS,
   WORKER_COMPACT_AT,
-} from '@cairn/shared';
+}   PRE_TTL_IDLE_COMPACT_LEAD_MS,
+  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
+  PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
+from '@cairn/shared';
+
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
@@ -17,8 +21,6 @@ import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import {
   evaluatePreTtlIdleCompaction,
-  PRE_TTL_IDLE_COMPACT_LEAD_MS,
-  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
 } from '../src/services/conversations/compaction-window.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
