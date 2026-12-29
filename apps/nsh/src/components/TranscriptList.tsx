@@ -12,6 +12,8 @@ import { NoticeCard } from "../ui/notice-card";
 import { TimeDivider } from "../ui/time-divider";
 import { TopBarScroll } from "../ui/top-bar";
 import { AssistantReply } from "./ConversationMessageParts";
+import { extractAutomationTrigger } from "@cairn/shared";
+import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { UserBubble } from "./MessageAttachments";
 import { coordinatorOriginProps } from "./TaskOriginLink";
 import { WorkTraceDisclosure } from "./WorkTrace";
@@ -136,6 +138,7 @@ export function LegacyTaskMessagesBody(props: {
         <Each of={props.messages()} key={(m) => m.id}>
           {(msg, idx) => {
             const isUser = () => msg().role === "user";
+            const automationTrigger = computed(() => (isUser() ? extractAutomationTrigger(msg().content) : null));
             const isCoordMsg = () => {
               if (!isUser()) return false;
               const origin = msg().origin;
@@ -167,10 +170,13 @@ export function LegacyTaskMessagesBody(props: {
             return (
               <View
                 ref={(el) => { if (!isUser()) props.onAssistantView(msg().id, el); }}
-                class={`${isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}
+                class={`${automationTrigger() ? "w-full" : isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}
               >
                 <If when={showDivider()}><TimeDivider at={msg().createdAt} /></If>
-                <If when={isUser()}>
+                <If when={automationTrigger()}>
+                  {(trigger) => <AutomationTriggerDivider id={msg().id} trigger={trigger()} />}
+                </If>
+                <If when={isUser() && !automationTrigger()}>
                   <UserBubble
                     text={text()}
                     at={msg().createdAt}
