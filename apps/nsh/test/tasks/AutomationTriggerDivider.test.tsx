@@ -81,13 +81,12 @@ test("renders horizontal automation trigger divider instead of user bubble and o
     },
   });
 
-  await app.waitFor("automation-trigger-msg-auto-1", 4000);
-  await app.waitFor("automation-trigger-open-sched-daily", 4000);
-  expect(app.find("automation-trigger-msg-auto-1")).toBeTruthy();
+  await app.waitFor("automation-trigger-msg-auto-1", { timeout: 4000 });
+  await app.waitFor("automation-trigger-open-sched-daily", { timeout: 4000 });
 
   await app.screenshot(`${SHOT_DIR}/01-automation-trigger-line.png`).catch(() => undefined);
 
   await app.press("automation-trigger-open-sched-daily");
-  await app.waitFor("automation-next", 4000);
+  await app.waitFor("automation-next", { timeout: 4000 });
   await app.screenshot(`${SHOT_DIR}/02-automation-trigger-opens-sheet.png`).catch(() => undefined);
 });
