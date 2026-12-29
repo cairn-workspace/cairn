@@ -13,6 +13,8 @@ import {
   launchComputerScreen,
   loadComputers,
 } from "../store/app-store";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { InlineActionCard } from "../ui/action-card";
 import { CARD_ROW } from "../ui/notice-card";
@@ -45,20 +47,24 @@ function TakeoverBadge(props: { outcome: TakeoverCardContent["outcome"] }) {
 
 export function TakeoverCard(props: { card: TakeoverCardContent }) {
   const now = signal(Date.now());
-  const busy = signal(false);
+  const action = useFallibleAction({ resetOn: () => props.card.id });
 
-  const openAndTakeOver = async () => {
-    if (busy()) return;
-    busy.set(true);
-    try {
-      if (computers().length === 0) await loadComputers();
-      const target = takeoverComputer(computers());
-      if (!target || target.machine?.online !== true || target.state === "failed") return;
-      launchComputerScreen(target.id, takeoverTargetTitle(target), true);
-    } finally {
-      busy.set(false);
-    }
-  };
+  const openAndTakeOver = () =>
+    action.run(
+      async () => {
+        if (computers().length === 0) await loadComputers();
+        const target = takeoverComputer(computers());
+        if (!target || target.machine?.online !== true || target.state === "failed") {
+          return {
+            ok: false,
+            error: target === null ? t("takeoverCard.noComputer") : t("takeoverCard.offline"),
+          };
+        }
+        launchComputerScreen(target.id, takeoverTargetTitle(target), true);
+        return { ok: true };
+      },
+      { fallbackError: t("takeoverCard.offline") },
+    );
 
   if (untracked(() => props.card.outcome) === "waiting") {
     void loadComputers();
@@ -110,7 +116,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
             <MacButton
               testID="takeover-retry"
               label={t("takeoverCard.retry")}
-              busy={busy()}
+              busy={action.pending()}
               onPress={() => void openAndTakeOver()}
             />
           </If>
@@ -137,11 +143,21 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
               testID="takeover-open"
               label={held() ? t("takeoverCard.viewScreen") : t("takeoverCard.takeOver")}
               primary={!held()}
-              busy={busy()}
+              busy={action.pending()}
               disabled={!online()}
               onPress={() => void openAndTakeOver()}
             />
           </View>
+          <If when={action.error()}>
+            {(message) => (
+              <InlineError
+                testID="takeover-error"
+                message={message()}
+                onRetry={() => void openAndTakeOver()}
+                onDismiss={action.clearError}
+              />
+            )}
+          </If>
         </View>
       </InlineActionCard>
     </If>
