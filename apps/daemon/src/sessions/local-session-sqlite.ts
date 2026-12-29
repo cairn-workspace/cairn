@@ -27,11 +27,34 @@ export interface SqliteSessionScanResult {
   readonly errors: number;
   readonly examinedAntigravityDbs: readonly { dbPath: string; mtimeMs: number; size: number }[];
   readonly deferredAntigravityDbs: number;
+  readonly deferredEntries: number;
+  readonly entryHashes: ReadonlyMap<string, string>;
 }
 
 interface SqliteScanOptions {
   readonly maxAntigravityDbs?: number;
+  readonly maxEntries?: number;
+  readonly entryHashes?: ReadonlyMap<string, string>;
   readonly dbSignatures?: ReadonlyMap<string, { mtime_ms: number; size: number }>;
+}
+
+interface SqliteScanAccumulator {
+  entries: SqliteSessionEntry[];
+  seenPaths: Set<string>;
+  skipped: number;
+  errors: number;
+  entryHashes: Map<string, string>;
+  deferredEntries: number;
+}
+
+/** Deterministic FNV-1a hash for per-session change tokens. */
+function hashSessionContent(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
 }
 
 interface DbSignature {
@@ -141,142 +164,213 @@ function scanOpenCodeDb(
   dbPath: string,
   existingByPath: ReadonlyMap<string, StoredSessionMeta>,
   cairnDirs: readonly string[],
-  out: { entries: SqliteSessionEntry[]; seenPaths: Set<string>; skipped: number; errors: number },
+  out: SqliteScanAccumulator,
+  maxEntries: number,
+  entryHashes?: ReadonlyMap<string, string>,
 ): void {
   const sig = dbSignature(dbPath);
   if (sig === null) return;
-  const prefix = `${dbPath}#`;
-  const existingForDb: StoredSessionMeta[] = [];
-  for (const row of existingByPath.values()) {
-    if (row.file_path.startsWith(prefix)) existingForDb.push(row);
-  }
-  if (
-    existingForDb.length > 0 &&
-    existingForDb.every((row) => row.mtime_ms === sig.mtimeMs && row.size === sig.size)
-  ) {
-    for (const row of existingForDb) out.seenPaths.add(row.file_path);
-    out.skipped += existingForDb.length;
-    return;
-  }
   try {
-    withReadOnlySqliteSnapshot(dbPath, (db) => {
-      const sessionCols = tableColumns(db, 'session_v2');
-      if (!sessionCols.has('id')) return;
-      const selectCols = [
-        'id',
-        sessionCols.has('directory') ? 'directory' : "'' AS directory",
-        sessionCols.has('title') ? 'title' : "'' AS title",
-        sessionCols.has('time_updated')
-          ? 'time_updated'
-          : sessionCols.has('time_created')
-            ? 'time_created AS time_updated'
-            : '0 AS time_updated',
-      ];
-      const sessions = db
-        .prepare(`SELECT ${selectCols.join(', ')} FROM session_v2`)
-        .all() as Array<{
-        id: unknown;
-        directory: unknown;
-        title: unknown;
-        time_updated: unknown;
-      }>;
-      const turnsBySession = new Map<
-        string,
-        { firstUserText: string; turns: string[]; updatedAt: number }
-      >();
-      const pushTurn = (sessionId: string, role: string, text: string, ts: number) => {
-        if (text === '') return;
-        let bucket = turnsBySession.get(sessionId);
-        if (bucket === undefined) {
-          bucket = { firstUserText: '', turns: [], updatedAt: 0 };
-          turnsBySession.set(sessionId, bucket);
-        }
-        if (ts > bucket.updatedAt) bucket.updatedAt = ts;
-        if (role === 'user' && bucket.firstUserText === '') bucket.firstUserText = text;
-        if (bucket.turns.length < 200) bucket.turns.push(text);
-      };
-      const msgRoles = new Map<string, { sessionId: string; role: string; ts: number }>();
-      const msgCols = tableColumns(db, 'session_message');
-      if (msgCols.has('session_id') && msgCols.has('data')) {
-        const msgIdExpr = msgCols.has('id') ? 'id' : "'' AS id";
-        const msgTimeExpr = msgCols.has('time_created') ? 'time_created' : '0 AS time_created';
-        const orderCol = msgCols.has('time_created') ? 'time_created ASC' : 'rowid ASC';
-        const messages = db
-          .prepare(
-            `SELECT ${msgIdExpr}, session_id, ${msgTimeExpr}, data FROM session_message ORDER BY ${orderCol}`,
-          )
-          .all() as Array<{
-          id: unknown;
-          session_id: unknown;
-          time_created: unknown;
-          data: unknown;
-        }>;
-        for (const msg of messages) {
-          const sessionId = typeof msg.session_id === 'string' ? msg.session_id : '';
-          if (sessionId === '') continue;
-          const rec = parseJsonRecord(msg.data);
-          const role = typeof rec?.role === 'string' ? rec.role.toLowerCase() : 'assistant';
-          const ts = normalizeTs(msg.time_created, 0);
-          if (typeof msg.id === 'string' && msg.id !== '')
-            msgRoles.set(msg.id, { sessionId, role, ts });
-          if (rec !== null) {
-            const text = extractOpenCodeText(rec);
-            if (text !== '') pushTurn(sessionId, role, text, ts);
-          }
-        }
-      }
-      const partCols = tableColumns(db, 'part');
-      if (partCols.has('data') && (partCols.has('session_id') || partCols.has('message_id'))) {
-        const partSessionExpr = partCols.has('session_id') ? 'session_id' : "'' AS session_id";
-        const partMsgExpr = partCols.has('message_id') ? 'message_id' : "'' AS message_id";
-        const parts = db
-          .prepare(`SELECT ${partSessionExpr}, ${partMsgExpr}, data FROM part ORDER BY rowid ASC`)
-          .all() as Array<{ session_id: unknown; message_id: unknown; data: unknown }>;
-        for (const part of parts) {
-          const rec = parseJsonRecord(part.data);
-          if (rec === null || rec.type !== 'text' || typeof rec.text !== 'string') continue;
-          const text = rec.text.trim();
-          if (text === '') continue;
-          const msgInfo =
-            typeof part.message_id === 'string' ? msgRoles.get(part.message_id) : undefined;
-          const sessionId =
-            typeof part.session_id === 'string' && part.session_id !== ''
-              ? part.session_id
-              : (msgInfo?.sessionId ?? '');
-          if (sessionId === '') continue;
-          pushTurn(sessionId, msgInfo?.role ?? 'assistant', text, msgInfo?.ts ?? 0);
-        }
-      }
-      for (const s of sessions) {
-        const sessionId = typeof s.id === 'string' ? s.id.trim() : '';
-        if (sessionId === '') continue;
-        const cwd = typeof s.directory === 'string' ? s.directory.trim() : '';
-        if (cwd !== '' && ownedByCairn(cwd, cairnDirs)) {
-          out.skipped += 1;
-          continue;
-        }
-        const virtualPath = `${dbPath}#${sessionId}`;
-        out.seenPaths.add(virtualPath);
-        const titleText = typeof s.title === 'string' ? s.title.trim() : '';
-        const bucket = turnsBySession.get(sessionId);
-        const turns = bucket?.turns ? [...bucket.turns] : [];
-        if (titleText !== '' && !turns.includes(titleText)) turns.unshift(titleText);
-        const parsed = buildParsedSession('opencode', virtualPath, sig.mtimeMs, {
-          sessionId,
-          cwd,
-          updatedAt: Math.max(normalizeTs(s.time_updated, 0), bucket?.updatedAt ?? 0),
-          firstUserText: titleText !== '' ? titleText : (bucket?.firstUserText ?? ''),
-          turns,
-        });
-        if (parsed === null) {
-          out.skipped += 1;
-          continue;
-        }
-        out.entries.push({ virtualPath, mtimeMs: sig.mtimeMs, size: sig.size, parsed });
-      }
-    });
+    // Open the live database read-only: OpenCode runs in WAL mode with concurrent readers, so
+    // opening read-only avoids copying a potentially multi-GB DB on every bounded scan round.
+    let db: DatabaseSync;
+    try {
+      db = new DatabaseSync(dbPath, { readOnly: true });
+    } catch {
+      withReadOnlySqliteSnapshot(dbPath, (snap) => {
+        scanOpenCodeDbInner(
+          snap,
+          dbPath,
+          sig,
+          existingByPath,
+          cairnDirs,
+          out,
+          maxEntries,
+          entryHashes,
+        );
+      });
+      return;
+    }
+    try {
+      scanOpenCodeDbInner(db, dbPath, sig, existingByPath, cairnDirs, out, maxEntries, entryHashes);
+    } finally {
+      db.close();
+    }
   } catch {
     out.errors += 1;
+  }
+}
+
+function scanOpenCodeDbInner(
+  db: DatabaseSync,
+  dbPath: string,
+  sig: DbSignature,
+  existingByPath: ReadonlyMap<string, StoredSessionMeta>,
+  cairnDirs: readonly string[],
+  out: SqliteScanAccumulator,
+  maxEntries: number,
+  entryHashes?: ReadonlyMap<string, string>,
+): void {
+  const sessionCols = tableColumns(db, 'session_v2');
+  if (!sessionCols.has('id')) return;
+  const selectCols = [
+    'id',
+    sessionCols.has('directory') ? 'directory' : "'' AS directory",
+    sessionCols.has('title') ? 'title' : "'' AS title",
+    sessionCols.has('time_updated')
+      ? 'time_updated'
+      : sessionCols.has('time_created')
+        ? 'time_created AS time_updated'
+        : '0 AS time_updated',
+  ];
+  const sessions = db.prepare(`SELECT ${selectCols.join(', ')} FROM session_v2`).all() as Array<{
+    id: unknown;
+    directory: unknown;
+    title: unknown;
+    time_updated: unknown;
+  }>;
+
+  const msgCols = tableColumns(db, 'session_message');
+  const hasMsgQuery = msgCols.has('session_id') && msgCols.has('data');
+  const msgIdExpr = msgCols.has('id') ? 'id' : "'' AS id";
+  const msgTimeExpr = msgCols.has('time_created') ? 'time_created' : '0 AS time_created';
+  const msgOrder = msgCols.has('time_created') ? 'time_created ASC' : 'rowid ASC';
+  const msgStmt = hasMsgQuery
+    ? db.prepare(
+        `SELECT ${msgIdExpr}, session_id, ${msgTimeExpr}, data FROM session_message WHERE session_id = ? ORDER BY ${msgOrder}`,
+      )
+    : null;
+
+  const partCols = tableColumns(db, 'part');
+  const partStmt =
+    partCols.has('data') && partCols.has('session_id')
+      ? db.prepare(
+          'SELECT session_id, message_id, data FROM part WHERE session_id = ? ORDER BY rowid ASC',
+        )
+      : null;
+  const partByMsgStmt =
+    partCols.has('data') && partCols.has('message_id')
+      ? db.prepare(
+          'SELECT session_id, message_id, data FROM part WHERE message_id = ? ORDER BY rowid ASC',
+        )
+      : null;
+
+  const localHashes = new Map<string, string>();
+  let deferredInDb = 0;
+  for (const s of sessions) {
+    const sessionId = typeof s.id === 'string' ? s.id.trim() : '';
+    if (sessionId === '') continue;
+    const cwd = typeof s.directory === 'string' ? s.directory.trim() : '';
+    if (cwd !== '' && ownedByCairn(cwd, cairnDirs)) {
+      out.seenPaths.add(`${dbPath}#${sessionId}`);
+      out.skipped += 1;
+      continue;
+    }
+    const virtualPath = `${dbPath}#${sessionId}`;
+    out.seenPaths.add(virtualPath);
+    const titleText = typeof s.title === 'string' ? s.title.trim() : '';
+    const sessionUpdatedAt = normalizeTs(s.time_updated, 0);
+    // OpenCode bumps session_v2.time_updated when messages/parts change; checking it before
+    // touching message/part tables avoids re-reading unchanged sessions entirely.
+    const contentHash = hashSessionContent(`${titleText}\u0000${sessionUpdatedAt}`);
+    const prevHash = entryHashes?.get(virtualPath);
+    if (prevHash !== undefined && prevHash === contentHash && existingByPath.has(virtualPath)) {
+      out.skipped += 1;
+      continue;
+    }
+    if (out.entries.length >= maxEntries) {
+      deferredInDb += 1;
+      continue;
+    }
+
+    let firstUserText = '';
+    const turns: string[] = [];
+    let updatedAt = sessionUpdatedAt;
+    const msgRoles = new Map<string, { role: string; ts: number }>();
+    const pushTurn = (role: string, text: string, ts: number) => {
+      if (text === '') return;
+      if (ts > updatedAt) updatedAt = ts;
+      if (role === 'user' && firstUserText === '') firstUserText = text;
+      if (turns.length < 200) turns.push(text);
+    };
+    if (msgStmt !== null) {
+      const messages = msgStmt.all(sessionId) as Array<{
+        id: unknown;
+        session_id: unknown;
+        time_created: unknown;
+        data: unknown;
+      }>;
+      for (const msg of messages) {
+        const rec = parseJsonRecord(msg.data);
+        const role =
+          rec !== null && typeof rec.role === 'string' ? rec.role.toLowerCase() : 'assistant';
+        const ts = normalizeTs(msg.time_created, 0);
+        if (typeof msg.id === 'string' && msg.id !== '') msgRoles.set(msg.id, { role, ts });
+        if (rec !== null) {
+          const text = extractOpenCodeText(rec);
+          if (text !== '') pushTurn(role, text, ts);
+        }
+      }
+      if (partStmt !== null) {
+        const parts = partStmt.all(sessionId) as Array<{
+          session_id: unknown;
+          message_id: unknown;
+          data: unknown;
+        }>;
+        collectOpenCodeParts(parts, sessionId, msgRoles, pushTurn);
+      } else if (partByMsgStmt !== null) {
+        for (const mid of msgRoles.keys()) {
+          const parts = partByMsgStmt.all(mid) as Array<{
+            session_id: unknown;
+            message_id: unknown;
+            data: unknown;
+          }>;
+          collectOpenCodeParts(parts, sessionId, msgRoles, pushTurn);
+        }
+      }
+    } else {
+      out.skipped += 1;
+      continue;
+    }
+    const allTurns = titleText !== '' && !turns.includes(titleText) ? [titleText, ...turns] : turns;
+    const parsed = buildParsedSession('opencode', virtualPath, sig.mtimeMs, {
+      sessionId,
+      cwd,
+      updatedAt,
+      firstUserText: titleText !== '' ? titleText : firstUserText,
+      turns: allTurns,
+    });
+    if (parsed === null) {
+      out.skipped += 1;
+      continue;
+    }
+    out.entries.push({ virtualPath, mtimeMs: sig.mtimeMs, size: sig.size, parsed });
+    localHashes.set(virtualPath, contentHash);
+  }
+  for (const [virtualPath, hash] of localHashes) out.entryHashes.set(virtualPath, hash);
+  out.deferredEntries += deferredInDb;
+}
+
+function collectOpenCodeParts(
+  parts: Array<{ session_id: unknown; message_id: unknown; data: unknown }>,
+  targetSessionId: string,
+  msgRoles: ReadonlyMap<string, { role: string; ts: number }>,
+  pushTurn: (role: string, text: string, ts: number) => void,
+): void {
+  for (const part of parts) {
+    const rec = parseJsonRecord(part.data);
+    if (rec === null || rec.type !== 'text' || typeof rec.text !== 'string') continue;
+    const text = rec.text.trim();
+    if (text === '') continue;
+    const msgInfo = typeof part.message_id === 'string' ? msgRoles.get(part.message_id) : undefined;
+    const partSession =
+      typeof part.session_id === 'string' && part.session_id !== ''
+        ? part.session_id
+        : msgInfo
+          ? targetSessionId
+          : '';
+    if (partSession !== targetSessionId && msgInfo === undefined) continue;
+    pushTurn(msgInfo?.role ?? 'assistant', text, msgInfo?.ts ?? 0);
   }
 }
 
@@ -387,7 +481,7 @@ function scanAntigravityDb(
   dbPath: string,
   existingByPath: ReadonlyMap<string, StoredSessionMeta>,
   cairnDirs: readonly string[],
-  out: { entries: SqliteSessionEntry[]; seenPaths: Set<string>; skipped: number; errors: number },
+  out: SqliteScanAccumulator,
 ): void {
   const sig = dbSignature(dbPath);
   if (sig === null) return;
@@ -446,18 +540,31 @@ export function scanSqliteLocalSessions(
   existingByPath: ReadonlyMap<string, StoredSessionMeta>,
   options?: SqliteScanOptions,
 ): SqliteSessionScanResult {
-  const acc = {
-    entries: [] as SqliteSessionEntry[],
+  const maxEntries = options?.maxEntries ?? Number.POSITIVE_INFINITY;
+  const acc: SqliteScanAccumulator = {
+    entries: [],
     seenPaths: new Set<string>(),
     skipped: 0,
     errors: 0,
+    entryHashes: new Map<string, string>(),
+    deferredEntries: 0,
   };
   const locations = localSessionSqliteLocations(userHome);
-  if (!ownedByCairn(locations.opencodeDbPath, cairnDirs)) {
-    scanOpenCodeDb(locations.opencodeDbPath, existingByPath, cairnDirs, acc);
+  if (!ownedByCairn(locations.opencodeDbPath, cairnDirs) && maxEntries > 0) {
+    scanOpenCodeDb(
+      locations.opencodeDbPath,
+      existingByPath,
+      cairnDirs,
+      acc,
+      maxEntries,
+      options?.entryHashes,
+    );
   }
 
-  const maxAgy = options?.maxAntigravityDbs ?? Number.POSITIVE_INFINITY;
+  const maxAgy = Math.min(
+    options?.maxAntigravityDbs ?? Number.POSITIVE_INFINITY,
+    Math.max(0, maxEntries - acc.entries.length),
+  );
   const dirtyAgy: { dbPath: string; sig: DbSignature }[] = [];
   for (const dir of locations.antigravityDirs) {
     if (!existsSync(dir)) continue;
@@ -520,5 +627,7 @@ export function scanSqliteLocalSessions(
     errors: acc.errors,
     examinedAntigravityDbs: examined,
     deferredAntigravityDbs: deferred.length,
+    deferredEntries: acc.deferredEntries,
+    entryHashes: acc.entryHashes,
   };
 }
