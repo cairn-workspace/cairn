@@ -1,23 +1,12 @@
 import { expect, open, test } from "nsh/test";
 
-const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "";
 const PACE_MS = process.env.CAIRN_RECORD_PACE ? 220 : 100;
 
 const shoot = async (app: Awaited<ReturnType<typeof openPane>>, name: string) => {
-  try {
-    const picture = await app.screenshot(`${SHOT_DIR}/${name}.png`);
-    expect(picture.byteLength).toBeGreaterThan(1024);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (
-      !msg.includes("real platform") &&
-      !msg.includes("headless") &&
-      !msg.includes("draws nothing") &&
-      !msg.includes("unsupported")
-    ) {
-      throw err;
-    }
-  }
+  if (!SHOT_DIR) return;
+  const picture = await app.screenshot(`${SHOT_DIR}/${name}.png`);
+  expect(picture.byteLength).toBeGreaterThan(1024);
 };
 
 const openPane = () =>

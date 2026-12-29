@@ -585,3 +585,68 @@ test("seeded randomized interleaving preserves pin/hold/media-load invariants ac
     expect(ctrlWorker.snapshot()).toEqual(snapWorkerInit);
   }
 });
+
+test("worker bottom mode suppresses programmatic echo after upward detach during grewWhilePinnedBottom", () => {
+  const worker = createTranscriptScrollState("bottom");
+
+  // Initial pinned state at bottom
+  worker.onScroll({
+    offsetY: 200,
+    viewportHeight: 400,
+    contentHeight: 600,
+    farFromLatest: false,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+
+  // Streaming grows content while pinned; scroller triggers noteProgrammaticScrollToEnd()
+  const grew = worker.onScroll({
+    offsetY: 200,
+    viewportHeight: 400,
+    contentHeight: 1000,
+    farFromLatest: true,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(grew.grewWhilePinnedBottom).toBe(true);
+  worker.noteProgrammaticScrollToEnd();
+
+  // Reader immediately scrolls up before the programmatic scrollToEnd echo arrives
+  expect(worker.onUserScrollUp()).toBe(true);
+  expect(worker.snapshot().pinned).toBe(false);
+  expect(worker.snapshot().held).toBe(true);
+
+  // Stale programmatic echo lands at bottom; must not clear hold or re-pin
+  const echo = worker.onScroll({
+    offsetY: 600,
+    viewportHeight: 400,
+    contentHeight: 1000,
+    farFromLatest: false,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(echo.grewWhilePinnedBottom).toBe(false);
+  expect(worker.snapshot().pinned).toBe(false);
+  expect(worker.snapshot().held).toBe(true);
+
+  // Further streaming growth must not trigger grewWhilePinnedBottom
+  const laterGrowth = worker.onScroll({
+    offsetY: 600,
+    viewportHeight: 400,
+    contentHeight: 1500,
+    farFromLatest: true,
+    hasEarlier: false,
+    earlierLoading: false,
+    earlierError: false,
+    running: true,
+  });
+  expect(laterGrowth.grewWhilePinnedBottom).toBe(false);
+  expect(worker.snapshot().pinned).toBe(false);
+  expect(worker.snapshot().held).toBe(true);
+});
