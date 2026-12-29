@@ -545,7 +545,9 @@ describe('OAR worker adapter', () => {
     expect(attempts[0]).toMatchObject({ appendSystemPrompt: 'PROJECT INSTRUCTIONS' });
     expect(attempts[1]).not.toHaveProperty('appendSystemPrompt');
     expect(attempts[1]).toMatchObject({ cwd: '/tmp/project' });
-    expect(harness.session.promptCalls).toEqual(['Inspect the repository']);
+    expect(harness.session.promptCalls).toEqual([
+      '<system_instructions>\nPROJECT INSTRUCTIONS\n</system_instructions>\n\nInspect the repository',
+    ]);
 
     const drop = appendedRecords(harness).find(
       (record) =>
