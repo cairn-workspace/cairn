@@ -1,4 +1,4 @@
-import { cpus, totalmem } from 'node:os';
+import { totalmem } from 'node:os';
 import { askSideQuestion, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
   isOarSessionCloseRejection,
@@ -17,6 +17,11 @@ import type {
   StreamAppendResponse,
 } from '@cairn/shared';
 import {
+  type MemoryPressureLevel,
+  resolveMemoryHoldThresholds,
+} from '../../backend/memory-hold.js';
+import { probeAvailableMemoryBytes } from '../../memory-probe.js';
+import {
   type OarWorkerAdapterOptions,
   OarWorkerControl,
   type OarWorkerRunInput,
@@ -29,29 +34,26 @@ export type OarWorkerSessionRunner = (
   options: OarWorkerAdapterOptions,
 ) => Promise<OarWorkerRunResult>;
 
-const GIB = 1024 * 1024 * 1024;
-const DEFAULT_MAX_CONCURRENT_WORKERS_CAP = 8;
 const DEFAULT_QUEUE_HEARTBEAT_MS = 25_000;
+const DEFAULT_PRESSURE_POLL_MS = 5_000;
+const DEFAULT_MEMORY_PROBE_CACHE_MS = 2_000;
 
+/**
+ * Returns an explicit static worker concurrency cap only when configured via
+ * `CAIRN_MAX_CONCURRENT_WORKERS`. By default returns `null` (no static worker count
+ * cap), because most LLM workers are I/O-bound and backpressure is driven dynamically
+ * by real-time host memory pressure instead of a fixed per-machine count limit.
+ */
 export function resolveMaxConcurrentWorkers(options?: {
   readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly totalMemoryBytes?: number;
-  readonly cpuCores?: number;
-}): number {
+}): number | null {
   const env = options?.env ?? process.env;
   const raw = env.CAIRN_MAX_CONCURRENT_WORKERS?.trim();
   if (raw !== undefined && raw !== '') {
     const parsed = Number(raw);
     if (Number.isInteger(parsed) && parsed >= 1) return parsed;
   }
-  const totalBytes = options?.totalMemoryBytes ?? totalmem();
-  const cpuCores = options?.cpuCores ?? cpus().length;
-  const totalGiB = totalBytes / GIB;
-  // Budget ~8 GiB RAM and ~2 CPU cores per concurrent compiler-capable worker:
-  // 8 GB -> 1, 16 GB (MacBook M2) -> 2, 24 GB -> 3, 32 GB -> 4, 64 GB -> 8.
-  const memSlots = Math.max(1, Math.floor((totalGiB + 1) / 8));
-  const cpuSlots = Math.max(1, Math.floor(Math.max(1, cpuCores) / 2));
-  return Math.max(1, Math.min(DEFAULT_MAX_CONCURRENT_WORKERS_CAP, memSlots, cpuSlots));
+  return null;
 }
 
 export interface OarWorkerDispatcherOptions {
@@ -64,8 +66,13 @@ export interface OarWorkerDispatcherOptions {
     body: MachineOarWorkerControlResultBody,
   ) => Promise<unknown>;
   readonly onError?: (error: unknown, sessionId: string) => void;
-  readonly maxConcurrentWorkers?: number;
+  readonly maxConcurrentWorkers?: number | null;
   readonly queueHeartbeatMs?: number;
+  readonly pressurePollMs?: number;
+  readonly memoryProbeCacheMs?: number;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly availableMemoryBytes?: () => number;
+  readonly totalMemoryBytes?: () => number;
 }
 
 function isTerminalStatus(status: MachineOarSessionStatusBody['status']): boolean {
@@ -140,20 +147,112 @@ export class OarWorkerSessionDispatcher {
   private holdingNewWork = false;
   private readonly heldStarts = new Map<string, MachineOarWorkerEvent>();
   private readonly queuedStarts = new Map<string, QueuedStart>();
-  private readonly maxConcurrentWorkers: number;
+  private readonly maxConcurrentWorkers: number | null;
   private readonly queueHeartbeatMs: number;
+  private readonly pressurePollMs: number;
+  private readonly memoryProbeCacheMs: number;
+  private pressurePollTimer: ReturnType<typeof setInterval> | null = null;
+  private lastMemoryProbe: { readonly at: number; readonly level: MemoryPressureLevel } | null =
+    null;
 
   constructor(private readonly options: OarWorkerDispatcherOptions) {
     const configured = options.maxConcurrentWorkers;
     this.maxConcurrentWorkers =
-      configured !== undefined && Number.isInteger(configured) && configured >= 1
-        ? configured
-        : resolveMaxConcurrentWorkers();
+      configured === null
+        ? null
+        : configured !== undefined && Number.isInteger(configured) && configured >= 1
+          ? configured
+          : resolveMaxConcurrentWorkers({
+              ...(options.env !== undefined ? { env: options.env } : {}),
+            });
     const hb = options.queueHeartbeatMs;
     this.queueHeartbeatMs =
       hb !== undefined && Number.isFinite(hb) && hb >= 10
         ? Math.floor(hb)
         : DEFAULT_QUEUE_HEARTBEAT_MS;
+    const poll = options.pressurePollMs;
+    this.pressurePollMs =
+      poll !== undefined && Number.isFinite(poll) && poll >= 10
+        ? Math.floor(poll)
+        : DEFAULT_PRESSURE_POLL_MS;
+    const cacheMs = options.memoryProbeCacheMs;
+    this.memoryProbeCacheMs =
+      cacheMs !== undefined && Number.isFinite(cacheMs) && cacheMs >= 0
+        ? Math.floor(cacheMs)
+        : DEFAULT_MEMORY_PROBE_CACHE_MS;
+  }
+
+  private sampleMemoryPressure(forceFresh = false): MemoryPressureLevel {
+    const now = Date.now();
+    if (
+      !forceFresh &&
+      this.memoryProbeCacheMs > 0 &&
+      this.lastMemoryProbe !== null &&
+      now - this.lastMemoryProbe.at < this.memoryProbeCacheMs
+    ) {
+      return this.lastMemoryProbe.level;
+    }
+    const totalBytes = (this.options.totalMemoryBytes ?? totalmem)();
+    const { lowBytes, criticalBytes } = resolveMemoryHoldThresholds(
+      this.options.env ?? process.env,
+      totalBytes,
+    );
+    const availableBytes = (this.options.availableMemoryBytes ?? probeAvailableMemoryBytes)();
+    const level: MemoryPressureLevel =
+      availableBytes <= criticalBytes ? 'critical' : availableBytes <= lowBytes ? 'low' : 'ok';
+    this.lastMemoryProbe = { at: now, level };
+    return level;
+  }
+
+  private canAdmitNewSession(
+    sessionId: string,
+    pressure: MemoryPressureLevel,
+  ): { readonly allowed: boolean; readonly reclaimWarmIdle: boolean } {
+    if (this.hasActiveSlot(sessionId)) {
+      return { allowed: true, reclaimWarmIdle: false };
+    }
+    const active = this.activeExecutionCount();
+    if (this.maxConcurrentWorkers !== null && active >= this.maxConcurrentWorkers) {
+      return { allowed: false, reclaimWarmIdle: true };
+    }
+    if (pressure === 'critical') {
+      return { allowed: false, reclaimWarmIdle: true };
+    }
+    if (pressure === 'low') {
+      // Under real memory pressure, shed warm-idle RAM first and prevent piling on
+      // additional concurrent workers while at least one worker is already active.
+      return { allowed: active === 0, reclaimWarmIdle: true };
+    }
+    return { allowed: true, reclaimWarmIdle: false };
+  }
+
+  private ensurePressurePollTimer(): void {
+    if (this.pressurePollTimer !== null || this.queuedStarts.size === 0) return;
+    this.pressurePollTimer = setInterval(() => {
+      if (this.queuedStarts.size === 0) {
+        this.stopPressurePollTimer();
+        return;
+      }
+      this.drainQueue(true);
+    }, this.pressurePollMs);
+    this.pressurePollTimer.unref?.();
+  }
+
+  private stopPressurePollTimer(): void {
+    if (this.pressurePollTimer === null) return;
+    clearInterval(this.pressurePollTimer);
+    this.pressurePollTimer = null;
+  }
+
+  private reclaimWarmIdleForBackpressure(): void {
+    void this.reclaimIdleSessions()
+      .then((reclaimed) => {
+        if (reclaimed > 0) {
+          this.lastMemoryProbe = null;
+          this.drainQueue(true);
+        }
+      })
+      .catch(() => {});
   }
 
   private hasActiveSlot(sessionId: string): boolean {
@@ -247,6 +346,7 @@ export class OarWorkerSessionDispatcher {
     if (queued === undefined) return undefined;
     this.queuedStarts.delete(key);
     if (queued.heartbeatTimer !== null) clearInterval(queued.heartbeatTimer);
+    if (this.queuedStarts.size === 0) this.stopPressurePollTimer();
     return queued;
   }
 
@@ -255,6 +355,7 @@ export class OarWorkerSessionDispatcher {
       if (queued.heartbeatTimer !== null) clearInterval(queued.heartbeatTimer);
     }
     this.queuedStarts.clear();
+    this.stopPressurePollTimer();
   }
 
   private enqueueIntoBackpressureQueue(key: string, event: MachineOarWorkerEvent): void {
@@ -280,20 +381,32 @@ export class OarWorkerSessionDispatcher {
     }, this.queueHeartbeatMs);
     heartbeatTimer.unref?.();
     this.queuedStarts.set(key, { event, heartbeatTimer });
-    void this.reclaimIdleSessions();
+    this.ensurePressurePollTimer();
+    this.reclaimWarmIdleForBackpressure();
   }
 
-  private drainQueue(): void {
+  private drainQueue(forceFreshMemoryProbe = false): void {
     if (!this.accepting || this.holdingNewWork || this.queuedStarts.size === 0) return;
-    while (this.queuedStarts.size > 0 && this.activeExecutionCount() < this.maxConcurrentWorkers) {
+    let pressure = this.sampleMemoryPressure(forceFreshMemoryProbe);
+    while (this.queuedStarts.size > 0) {
       const nextEntry = this.queuedStarts.entries().next().value as
         | [string, QueuedStart]
         | undefined;
       if (nextEntry === undefined) break;
       const [key, queued] = nextEntry;
+      if (this.abortedEpochs.has(key) || this.runningEpochs.has(key)) {
+        this.removeQueued(key);
+        continue;
+      }
+      const decision = this.canAdmitNewSession(queued.event.sessionId, pressure);
+      if (!decision.allowed) {
+        if (decision.reclaimWarmIdle) this.reclaimWarmIdleForBackpressure();
+        break;
+      }
       this.removeQueued(key);
-      if (this.abortedEpochs.has(key) || this.runningEpochs.has(key)) continue;
+      if (decision.reclaimWarmIdle) void this.reclaimIdleSessions();
       this.startEpoch(key, queued.event);
+      pressure = this.sampleMemoryPressure(false);
     }
   }
 
@@ -307,13 +420,13 @@ export class OarWorkerSessionDispatcher {
       this.heldStarts.set(key, event);
       return;
     }
-    if (
-      !this.hasActiveSlot(event.sessionId) &&
-      this.activeExecutionCount() >= this.maxConcurrentWorkers
-    ) {
+    const pressure = this.sampleMemoryPressure(false);
+    const decision = this.canAdmitNewSession(event.sessionId, pressure);
+    if (!decision.allowed) {
       this.enqueueIntoBackpressureQueue(key, event);
       return;
     }
+    if (decision.reclaimWarmIdle) void this.reclaimIdleSessions();
     this.startEpoch(key, event);
   }
 
@@ -322,8 +435,9 @@ export class OarWorkerSessionDispatcher {
     const queue = new OarWorkerInputQueue();
     const control = new DispatchWorkerControl((warm) => {
       if (warm && this.queuedStarts.size > 0) {
-        void this.reclaimIdleSessions();
-        this.drainQueue();
+        this.lastMemoryProbe = null;
+        this.reclaimWarmIdleForBackpressure();
+        this.drainQueue(true);
       }
     });
     let epochQueues = this.inputQueues.get(event.sessionId);
@@ -362,7 +476,8 @@ export class OarWorkerSessionDispatcher {
         if (liveControls.size === 0) this.controls.delete(event.sessionId);
       }
       queue.close();
-      this.drainQueue();
+      this.lastMemoryProbe = null;
+      this.drainQueue(true);
     });
   }
 
