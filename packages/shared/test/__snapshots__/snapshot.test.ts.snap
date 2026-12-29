@@ -16816,11 +16816,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
   },
   {
-    "method": "POST",
-    "note": "owner-only per-account manual quota refresh on a specific runner",
-    "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}/quota/refresh",
-  },
-  {
     "method": "GET",
     "note": "owner-only unified runner account login relay state snapshot",
     "path": "/api/teams/{id}/machines/{mid}/accounts/logins/{loginId}",
@@ -16854,26 +16849,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "owner-only start syncing an account from one runner to others (returns 202 { syncId })",
     "path": "/api/teams/{id}/account-syncs",
-  },
-  {
-    "method": "PATCH",
-    "note": "owner-only turn adding later runners automatically on or off",
-    "path": "/api/teams/{id}/account-syncs/{syncId}",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only retry the named runners that failed",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/retry",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only relay the pasted authorization code to the authorizing runner",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/code",
-  },
-  {
-    "method": "POST",
-    "note": "owner-only end a pending authorization; its waiting runners need authorizing again",
-    "path": "/api/teams/{id}/account-syncs/{syncId}/cancel",
   },
   {
     "method": "GET",

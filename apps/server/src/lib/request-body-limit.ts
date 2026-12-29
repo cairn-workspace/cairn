@@ -33,10 +33,6 @@ function budgetOf(c: Context): number {
     case MACHINE_API_ROUTES.accountsSyncEvent:
       return 512 * KIB;
     case '/api/teams/:id/account-syncs':
-    case '/api/teams/:id/account-syncs/:syncId':
-    case '/api/teams/:id/account-syncs/:syncId/retry':
-    case '/api/teams/:id/account-syncs/:syncId/code':
-    case '/api/teams/:id/account-syncs/:syncId/cancel':
     case MACHINE_API_ROUTES.accountsLoginEvent:
     case '/api/teams/:id/machines/:mid/accounts/:vendor/login':
     case '/api/teams/:id/machines/:mid/accounts/logins/:loginId/code':
