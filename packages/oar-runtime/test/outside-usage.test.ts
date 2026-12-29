@@ -908,7 +908,8 @@ test('outside usage also scans secondary opencode-* data directories under ~/.lo
   const { rows } = await scanCached(':memory:', AT - 1000);
   const oc = rows.filter((r) => r.tool === 'opencode');
   expect(summed(oc).input).toBe(100);
-  expect(summed(oc).output + summed(oc).thinking).toBeGreaterThanOrEqual(20);
+  expect(summed(oc).output).toBe(25);
+  expect(summed(oc).cacheWrite).toBe(10);
   expect(summed(oc).cacheRead).toBe(300);
 });
 

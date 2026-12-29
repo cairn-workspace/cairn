@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, type Stats, statSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -496,9 +504,40 @@ function afterWalStable(before: WalFingerprint, after: WalFingerprint | null): b
   );
 }
 
-async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): Promise<void> {
-  const path = join(scan.userHome, '.local', 'share', 'opencode', 'opencode.db');
-  if (!existsSync(path)) return;
+function openCodeDbPaths(userHome: string): string[] {
+  const shareDir = join(userHome, '.local', 'share');
+  const candidates = [join(shareDir, 'opencode', 'opencode.db')];
+  let subdirs: string[] = [];
+  try {
+    subdirs = readdirSync(shareDir);
+  } catch {}
+  for (const name of subdirs) {
+    if (name === 'opencode' || !name.startsWith('opencode')) continue;
+    candidates.push(
+      join(shareDir, name, 'opencode', 'opencode.db'),
+      join(shareDir, name, 'opencode.db'),
+    );
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const path of candidates) {
+    if (!existsSync(path)) continue;
+    let real = path;
+    try {
+      real = realpathSync(path);
+    } catch {}
+    if (seen.has(real)) continue;
+    seen.add(real);
+    out.push(real);
+  }
+  return out;
+}
+
+async function scanOpenCodeDb(
+  path: string,
+  cache: OutsideUsageCache,
+  fail: (error: unknown) => void,
+): Promise<void> {
   const before = walDbFingerprint(path);
   const prev = cache.fileState('opencode', path);
   if (prev !== null && sameWalDbFingerprint(prev, before)) return;
@@ -553,7 +592,17 @@ async function scanOpenCode(scan: OutsideUsageScan, cache: OutsideUsageCache): P
     cache.commit();
   } catch (error) {
     cache.rollback();
-    throw error;
+    fail(error);
+  }
+}
+
+async function scanOpenCode(
+  scan: OutsideUsageScan,
+  cache: OutsideUsageCache,
+  fail: (error: unknown) => void,
+): Promise<void> {
+  for (const path of openCodeDbPaths(scan.userHome)) {
+    await scanOpenCodeDb(path, cache, fail);
   }
 }
 
@@ -795,11 +844,10 @@ async function scanDevin(scan: OutsideUsageScan, cache: OutsideUsageCache): Prom
 }
 
 async function scanCodeBuddy(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
-  const files = await recentFiles(
-    join(scan.userHome, '.codebuddy', 'projects'),
-    '.jsonl',
-    scan.since,
-  );
+  const roots = ['.codebuddy', '.workbuddy'].map((d) => join(scan.userHome, d, 'projects'));
+  const files = (
+    await Promise.all(roots.map((dir) => recentFiles(dir, '.jsonl', scan.since)))
+  ).flat();
   for (const file of files) {
     try {
       const fallbackSession = basename(file).replace(/\.jsonl$/, '');
@@ -975,12 +1023,18 @@ export async function scanOutsideUsage(
     const projects = new Map<string, string>();
     const speeds = new Map<string, Set<string>>();
     const tiers = new Map<string, Set<string>>();
+    const originCache = new Map<string, string>();
     const originFor = (entry: OutsideUsageRecord): string => {
       const session =
         entry.sessionId !== undefined && entry.sessionId !== ''
           ? entry.sessionId
           : `${entry.folder}:${hostDay(entry.at)}`;
-      return createHash('sha256').update(`${entry.tool}:${session}`).digest('hex').slice(0, 32);
+      const memoKey = `${entry.tool}:${session}`;
+      const cached = originCache.get(memoKey);
+      if (cached !== undefined) return cached;
+      const hash = createHash('sha256').update(memoKey).digest('hex').slice(0, 32);
+      originCache.set(memoKey, hash);
+      return hash;
     };
     for (const entry of cache.iterateRowsSince(scan.since)) {
       const { tool, provider, at, model, folder } = entry;
