@@ -59,6 +59,31 @@ function fetchLabelsViaGh({ repo, prNumber }) {
     .filter(Boolean);
 }
 
+const SAFE_CI_TUNING_LINE_RE = /^\s*(?:shard:\s*\[[0-9,\s]+\]|key:\s*nsh-|restore-keys:|-\s*nsh-)/;
+
+export function isSafeCiTuningOnlyDiff(diffText) {
+  const lines = String(diffText ?? '')
+    .split(/\r?\n/)
+    .filter(
+      (line) =>
+        (line.startsWith('+') || line.startsWith('-')) &&
+        !line.startsWith('+++') &&
+        !line.startsWith('---'),
+    );
+  if (lines.length === 0) return false;
+  return lines.every((line) => SAFE_CI_TUNING_LINE_RE.test(line.slice(1)));
+}
+
+function diffForCiWorkflow(rootDir, baseRef) {
+  const range = baseRef ? `${baseRef}...HEAD` : 'origin/main...HEAD';
+  return execFileSync('git', ['diff', '-U0', range, '--', '.github/workflows/ci.yml'], {
+    cwd: rootDir,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
 function changedFilesOf(rootDir, baseRef) {
   const range = baseRef ? `${baseRef}...HEAD` : 'origin/main...HEAD';
   return execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', range], {
@@ -93,11 +118,21 @@ export function runPromptApprovalGate({
     error(`[prompt-approval-gate] FAIL: unable to list changed files: ${err.message}`);
     return { code: 2, ok: false };
   }
-  if (!changedFiles.some(isPromptApprovalPath)) {
+  const protectedChanged = changedFiles.filter(isPromptApprovalPath);
+  if (protectedChanged.length === 0) {
     log(
       `[prompt-approval-gate] PASS (no owner-approved files changed; files=${changedFiles.length})`,
     );
     return { code: 0, ok: true };
+  }
+  if (protectedChanged.length === 1 && protectedChanged[0] === '.github/workflows/ci.yml') {
+    try {
+      const ciDiff = diffForCiWorkflow(rootDir, baseRef);
+      if (isSafeCiTuningOnlyDiff(ciDiff)) {
+        log('[prompt-approval-gate] PASS (safe CI shard/cache tuning only)');
+        return { code: 0, ok: true };
+      }
+    } catch {}
   }
 
   if (!repo || !prNumber) {

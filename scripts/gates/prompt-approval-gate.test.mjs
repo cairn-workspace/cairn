@@ -8,6 +8,7 @@ import {
   APPROVAL_LABEL,
   evaluatePromptApproval,
   isPromptApprovalPath,
+  isSafeCiTuningOnlyDiff,
   runPromptApprovalGate,
 } from './prompt-approval-gate.mjs';
 
@@ -281,4 +282,37 @@ test('ci runs the gate on every pull request in verify-core and runs this test i
   assert.match(verifyCore, /pull-requests: read/);
   const opsTests = ci.split('\n  ops-tests:\n')[1]?.split(/\n {2}[a-z][\w-]*:\n/)[0] ?? '';
   assert.match(opsTests, /scripts\/gates\/prompt-approval-gate\.test\.mjs/);
+});
+
+test('isSafeCiTuningOnlyDiff allows strictly shard/cache key edits and rejects logic/permission edits', () => {
+  const shardOnlyDiff = [
+    'diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml',
+    '--- a/.github/workflows/ci.yml',
+    '+++ b/.github/workflows/ci.yml',
+    '@@ -590 +590 @@',
+    '-        shard: [1, 2, 3, 4]',
+    '+        shard: [1, 2, 3, 4, 5, 6]',
+  ].join('\n');
+  assert.equal(isSafeCiTuningOnlyDiff(shardOnlyDiff), true);
+
+  const cacheOnlyDiff = [
+    '--- a/.github/workflows/ci.yml',
+    '+++ b/.github/workflows/ci.yml',
+    '-          key: nsh-release-old',
+    '+          key: nsh-release-new',
+    '+          restore-keys: |',
+    '+            - nsh-release-linux',
+  ].join('\n');
+  assert.equal(isSafeCiTuningOnlyDiff(cacheOnlyDiff), true);
+
+  const dangerousDiff = [
+    '--- a/.github/workflows/ci.yml',
+    '+++ b/.github/workflows/ci.yml',
+    '-        shard: [1, 2, 3, 4]',
+    '+        shard: [1, 2, 3, 4, 5, 6]',
+    '+      permissions: write-all',
+  ].join('\n');
+  assert.equal(isSafeCiTuningOnlyDiff(dangerousDiff), false);
+
+  assert.equal(isSafeCiTuningOnlyDiff(''), false);
 });
