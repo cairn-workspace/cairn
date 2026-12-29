@@ -22,6 +22,11 @@ const MAX_GENERATION_ID_LEN: usize = 120;
 const POINTER_RENAME_ATTEMPTS: usize = 6;
 const POINTER_RENAME_RETRY_DELAY: Duration = Duration::from_millis(50);
 
+pub(crate) fn is_transient_windows_lock_error(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied
+        || matches!(err.raw_os_error(), Some(5 | 32 | 33))
+}
+
 static NEXT_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,7 +201,19 @@ pub fn publish_staged_generation(install_root: &Path, generation: &str) -> io::R
     }
     let parent = install_root.join("versions");
     fs::create_dir_all(&parent)?;
-    fs::rename(&staging, &target)?;
+    for attempt in 0..POINTER_RENAME_ATTEMPTS {
+        match fs::rename(&staging, &target) {
+            Ok(()) => return Ok(target),
+            Err(err)
+                if cfg!(windows)
+                    && is_transient_windows_lock_error(&err)
+                    && attempt + 1 < POINTER_RENAME_ATTEMPTS =>
+            {
+                thread::sleep(POINTER_RENAME_RETRY_DELAY);
+            }
+            Err(err) => return Err(err),
+        }
+    }
     Ok(target)
 }
 
@@ -279,7 +296,7 @@ pub fn write_pointer_atomic(install_root: &Path, pointer: &CurrentPointer) -> io
                 Ok(()) => return Ok(()),
                 Err(err)
                     if cfg!(windows)
-                        && err.kind() == io::ErrorKind::PermissionDenied
+                        && is_transient_windows_lock_error(&err)
                         && attempt + 1 < POINTER_RENAME_ATTEMPTS =>
                 {
                     thread::sleep(POINTER_RENAME_RETRY_DELAY);
@@ -942,5 +959,20 @@ mod tests {
                 thread::sleep(Duration::from_millis(100));
             }
         }
+    }
+
+    #[test]
+    fn transient_windows_lock_error_matches_sharing_and_lock_violations() {
+        assert!(is_transient_windows_lock_error(&io::Error::from_raw_os_error(5)));
+        assert!(is_transient_windows_lock_error(&io::Error::from_raw_os_error(32)));
+        assert!(is_transient_windows_lock_error(&io::Error::from_raw_os_error(33)));
+        assert!(is_transient_windows_lock_error(&io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "denied",
+        )));
+        assert!(!is_transient_windows_lock_error(&io::Error::new(
+            io::ErrorKind::NotFound,
+            "missing",
+        )));
     }
 }
