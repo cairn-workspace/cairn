@@ -4,13 +4,13 @@ import { redactSecrets, type TracingSettings, type TracingTestResponse } from '@
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { secret } from '../src/db/schema.js';
+import { grantedSecretNames } from '../src/services/integrations/secrets.js';
 import {
   emitLangfuseScore,
   emitSummaryCallSpan,
   flushRuntimeOtel,
   shutdownRuntimeOtel,
-} from '../src/runtime-otel.js';
-import { grantedSecretNames } from '../src/services/integrations/secrets.js';
+} from '../src/system/runtime-otel.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const PUBLIC_KEY = 'pk-lf-test-public';

@@ -20,7 +20,7 @@ import {
 } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
 import { z } from 'zod';
-import { normalizePeerAddress } from './lib/request-origin.js';
+import { normalizePeerAddress } from '../lib/request-origin.js';
 
 export const serverConfigSchema = z.object({
   port: z.number().int().min(0).max(65535),

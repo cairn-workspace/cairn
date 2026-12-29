@@ -10,9 +10,9 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import type { AppContext } from '../../system/context.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { retireRunnerAccountOnQuota, suspendRunnerAccount } from './account-switch-effects.js';
 import { quotaResetsAtOf } from './quota-classifier.js';

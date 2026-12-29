@@ -15,7 +15,7 @@ import {
   type CoordinatorTurnSpanRecord,
   emitCoordinatorTurnSpans,
   emitLangfuseScore,
-} from '../../../runtime-otel.js';
+} from '../../../system/runtime-otel.js';
 import { markSessionMemoryDelivered } from '../../memory/memory-prefix-cache.js';
 import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
 import { noteModelFailure } from '../../providers/model-liveness.js';

@@ -23,6 +23,7 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type {
@@ -191,11 +192,13 @@ export function reopenTodoForFollowup(
     if (currentSession?.status === 'opening') return null;
   }
   const ts = nowMs();
-  deps.db
-    .update(todo)
-    .set({ phase: 'building', phaseAt: ts, lastRunAt: ts, v: linked.v + 1 })
-    .where(eq(todo.id, linked.id))
-    .run();
+  writeTodoPhase(deps.db, {
+    target: { todoId: linked.id },
+    phase: 'building',
+    phaseAt: ts,
+    lastRunAt: ts,
+    nextVersion: linked.v + 1,
+  });
   const updated = deps.readTodo?.(linked.id) ?? null;
   if (updated !== null && deps.hub) {
     try {

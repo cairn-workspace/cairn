@@ -14,7 +14,7 @@
     },
     "apps/server": {
       "entry": [
-        "src/rehearse-migrations.ts!",
+        "src/system/rehearse-migrations.ts!",
         "scripts/*.{mjs,ts}!"
       ],
       "project": [

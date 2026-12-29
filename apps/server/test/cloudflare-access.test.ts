@@ -8,8 +8,8 @@ import {
 } from 'jose';
 import pino from 'pino';
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { loadConfig } from '../src/config.js';
 import { createAccessVerifier } from '../src/lib/cloudflare-access.js';
+import { loadConfig } from '../src/system/config.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const TEAM = 'team.cloudflareaccess.com';

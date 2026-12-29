@@ -5,7 +5,6 @@ import {
   setSecretBodySchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import { notFound } from '../../lib/errors.js';
 import { settleInteractionCard } from '../../services/coordinator/interaction-card-settlement.js';
 import {
@@ -19,6 +18,7 @@ import {
   listSecretsWithEnvValues,
   updateSecret,
 } from '../../services/integrations/secrets.js';
+import type { AppContext } from '../../system/context.js';
 import { patchSecretBodySchema, requireTeam, svcOf, zodJson } from '../helpers.js';
 import { composioDepsOf } from './deps.js';
 

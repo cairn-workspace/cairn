@@ -19,7 +19,6 @@ import * as webpush from 'web-push';
 vi.mock('web-push', { spy: true });
 
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { loadConfig } from '../src/config.js';
 import {
   build as buildTable,
   chief as chiefTable,
@@ -34,6 +33,7 @@ import {
   sendPushToUser,
 } from '../src/services/notifications/push.js';
 import { setTodoPhase } from '../src/services/tasks/todos.js';
+import { loadConfig } from '../src/system/config.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';

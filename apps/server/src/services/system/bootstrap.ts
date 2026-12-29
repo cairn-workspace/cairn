@@ -16,7 +16,6 @@ import {
 } from '@cairn/shared';
 import { sortArchivedTodosDesc, sortByTimestampDesc } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { AppContext } from '../../context.js';
 import type { Db } from '../../db/client.js';
 import {
   machine,
@@ -31,6 +30,7 @@ import {
 import { toTeamRecord } from '../../db/seed.js';
 import { nowMs } from '../../lib/ids.js';
 import { svcOf } from '../../routes/helpers.js';
+import type { AppContext } from '../../system/context.js';
 import { bootstrapChiefEnvelopes } from '../coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../coordinator/service.js';
 import { githubLoginOf } from '../integrations/github-connection.js';

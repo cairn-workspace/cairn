@@ -1,7 +1,7 @@
 import { serve } from '@hono/node-server';
 import { hc } from 'hono/client';
 import { describe, expect, it } from 'vitest';
-import type { AppType } from '../src/app.js';
+import type { AppType } from '../src/system/app.js';
 import { bootServer } from './helpers.js';
 
 describe('hc<AppType> end-to-end HTTP + SQLite contract', () => {

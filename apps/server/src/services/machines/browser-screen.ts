@@ -17,13 +17,13 @@ import {
 import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import type { Db } from '../../db/client.js';
 import { computer, machine as machineTable } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { isSameOriginRequest } from '../../lib/request-origin.js';
 import { claimUpgrade } from '../../lib/upgrade-claims.js';
+import type { AppContext } from '../../system/context.js';
 import { canStreamAgentBrowser } from './agent-browser-computer.js';
 import { canStreamDesktop, desktopUnavailableMessage } from './desktop-computer.js';
 import { findMachineByBearer } from './machine-credential.js';

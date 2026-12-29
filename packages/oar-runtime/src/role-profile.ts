@@ -161,3 +161,16 @@ export function isNonSubagentWorkspaceRole(role: AgentRole): boolean {
   const profile = getRoleProfile(role);
   return profile.toolTier === 'workspace' && !profile.supportsSubagents;
 }
+
+export function supportsSubagentsForRole(role: AgentRole): boolean {
+  return getRoleProfile(role).supportsSubagents;
+}
+
+export function isWorkspaceTaskRole(role: AgentRole): boolean {
+  const profile = getRoleProfile(role);
+  return profile.toolTier === 'workspace' && profile.supportsSubagents;
+}
+
+export function traceOwnerKindForRole(role: AgentRole): 'task' | 'coordinator' {
+  return isWorkspaceTaskRole(role) ? 'task' : 'coordinator';
+}

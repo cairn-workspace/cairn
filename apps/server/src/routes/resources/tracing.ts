@@ -1,13 +1,13 @@
 import { tracingConnectionSchema, tracingUpdateBodySchema } from '@cairn/shared';
 import { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
-import { provideStoredTarget } from '../../runtime-otel-target.js';
 import {
   readTracingSettings,
   saveTracingSettings,
   storedTracingTarget,
   testTracingConnection,
 } from '../../services/integrations/tracing.js';
+import type { AppContext } from '../../system/context.js';
+import { provideStoredTarget } from '../../system/runtime-otel-target.js';
 import { requireTeam, zodJson } from '../helpers.js';
 
 export function createTracingResourceRoutes(ctx: AppContext) {

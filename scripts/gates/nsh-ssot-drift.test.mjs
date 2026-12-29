@@ -108,7 +108,6 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'CreateProjectCard.tsx',
   'FavoriteModelsGroup.tsx',
   'FavoriteStar.tsx',
-  'GitSection.tsx',
   'GithubRepoField.tsx',
   'LimitResetRow.tsx',
   'MessageAttachments.tsx',
@@ -116,7 +115,6 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'OnboardingFlow.tsx',
   'OwnBrowserSetupCard.tsx',
   'ProjectBaseBranchPicker.tsx',
-  'ProjectGitSettings.tsx',
   'RememberedStepRow.tsx',
   'RightPanel.tsx',
   'SecretCard.tsx',
@@ -130,7 +128,6 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'UsageSection.tsx',
   'VoiceSection.tsx',
   'WorkTrace.tsx',
-  'Worktrees.tsx',
 ]);
 
 test('new fallible async components in apps/nsh/src/features enforce the 3-state UI contract', () => {

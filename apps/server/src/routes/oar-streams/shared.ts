@@ -8,7 +8,6 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Context } from 'hono';
-import type { AppContext } from '../../context.js';
 import { chiefThread, machine, session } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import {
@@ -21,6 +20,7 @@ import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../../services/oar/oar-worker-dispatch-context.js';
+import type { AppContext } from '../../system/context.js';
 
 export function oarWorkerTodoSyncDepsOf(ctx: AppContext) {
   return {

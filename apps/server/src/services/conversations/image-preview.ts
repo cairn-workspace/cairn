@@ -11,7 +11,7 @@ import {
   SamplingFilter,
 } from '@silvia-odwyer/photon/photon_rs.js';
 import { imageSize } from 'image-size';
-import { BUNDLED_FORM } from '../../bundle-form.js';
+import { BUNDLED_FORM } from '../../system/bundle-form.js';
 import { type ImagePreviewWidth, imagePreviewKeyOf } from './attachment-gc.js';
 import { containedAttachmentPath, writeAttachmentFile } from './attachments.js';
 

@@ -6,8 +6,8 @@ import {
   loadConfig,
   missingRequiredTokenError,
   tokenAuthStartupLines,
-} from '../src/config.js';
-import { startupMessage } from '../src/startup-log.js';
+} from '../src/system/config.js';
+import { startupMessage } from '../src/system/startup-log.js';
 
 const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 

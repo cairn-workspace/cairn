@@ -4,7 +4,6 @@
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
-    "apps/server/src/runtime-otel.ts": ["flushRuntimeOtel"],
     "apps/server/src/services/coordinator/agent-settings-control-plane.ts": [
       "resolveCoordinatorRuntimeIdentity"
     ],
@@ -37,6 +36,7 @@
     ],
     "apps/server/src/services/oar/worker-dispatch-runner-selection.ts": [
       "providerQuotaCooldownUntil"
-    ]
+    ],
+    "apps/server/src/system/runtime-otel.ts": ["flushRuntimeOtel"]
   }
 }

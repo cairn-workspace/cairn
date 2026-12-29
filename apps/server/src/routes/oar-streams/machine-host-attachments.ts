@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { MACHINE_API_ROUTES, parseConnectorToolName } from '@cairn/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import type { AppContext } from '../../context.js';
 import { attachment, chiefThread, machine, mcpConnector, project, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { attachOarWorkerFile } from '../../services/conversations/agent-attachments.js';
@@ -23,6 +22,7 @@ import {
   wakeThreadOf,
 } from '../../services/oar/oar-worker-todo-sync.js';
 import { getTodo } from '../../services/tasks/todo-read.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {
   oarHostToolAttachmentBodySchema,

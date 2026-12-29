@@ -11,7 +11,6 @@ import {
 } from '@cairn/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AppContext } from '../../context.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
@@ -51,6 +50,7 @@ import {
   runHoldoutGatedPrune,
 } from '../../services/memory/reflexion-holdout-prune.js';
 import { listTeamSkills, withSkillSource } from '../../services/system/bootstrap.js';
+import type { AppContext } from '../../system/context.js';
 import { jsonBody, optionalJsonBody, requireTeam, zodJson, zodQuery } from '../helpers.js';
 
 const reflexionBodySchema = z.object({

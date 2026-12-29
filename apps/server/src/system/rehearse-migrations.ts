@@ -1,4 +1,4 @@
-import { openDbWithHandle } from './db/client.js';
+import { openDbWithHandle } from '../db/client.js';
 
 const dbPath = process.argv[2];
 if (!dbPath) {

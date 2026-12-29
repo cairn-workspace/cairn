@@ -120,8 +120,8 @@ describe('sidebar-task-tree', () => {
   it('shares one SidebarTaskTree component across Sidebar, SidebarProjectsSection, and PhoneDrawer', () => {
     const root = resolve(import.meta.dirname, '../../..');
     for (const rel of [
-      'apps/nsh/src/components/Sidebar.tsx',
-      'apps/nsh/src/components/SidebarProjectsSection.tsx',
+      'apps/nsh/src/features/shell/Sidebar.tsx',
+      'apps/nsh/src/features/shell/SidebarProjectsSection.tsx',
       'apps/nsh/src/features/shell/PhoneDrawer.mobile.tsx',
     ]) {
       const src = readFileSync(resolve(root, rel), 'utf8');
