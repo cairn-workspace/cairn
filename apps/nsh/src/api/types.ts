@@ -43,7 +43,9 @@ import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo
 import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/records/chief";
 import type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
-import type { InstallProgress, LimitReset, LimitResets, OptionDetail } from "./oar-runtime-types";
+import type { ModelOptionDetail as OptionDetail } from "../../../../packages/shared/src/fast-mode";
+import type { OarRuntimeInstallProgress as InstallProgress } from "../../../../packages/shared/src/oar-install-progress";
+import type { MachineAccountLimitResetEntry as LimitReset, MachineAccountLimitResets as LimitResets } from "../../../../packages/shared/src/records/account-limit-resets";
 export type { ChiefPendingMessage, HoldingUpdatesState, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
 export interface OarQueuedInput {
   clientMessageId: string;

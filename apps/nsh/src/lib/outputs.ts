@@ -127,3 +127,30 @@ export function filterMakeItems(items: readonly MakeArtifactItem[], category: Ma
     return item.title.toLowerCase().includes(needle) || item.badge.toLowerCase().includes(needle);
   });
 }
+
+export interface OpenOutputHandlers {
+  openTaskApp: (todoId: string) => void;
+  openArtifact: (artifact: NonNullable<Output["artifact"]>) => unknown;
+  openReplyFile: (file: Extract<NonNullable<Output["item"]>, { kind: "file" }>) => unknown;
+  openAttachment: (item: NonNullable<Output["item"]>) => unknown;
+}
+
+export function dispatchOpenOutput(output: Output, handlers: OpenOutputHandlers): "task-app" | "artifact" | "reply-file" | "attachment" | "none" {
+  if (output.todoId) {
+    handlers.openTaskApp(output.todoId);
+    return "task-app";
+  }
+  if (output.artifact) {
+    void handlers.openArtifact(output.artifact);
+    return "artifact";
+  }
+  if (output.item?.kind === "file") {
+    void handlers.openReplyFile(output.item);
+    return "reply-file";
+  }
+  if (output.item) {
+    void handlers.openAttachment(output.item);
+    return "attachment";
+  }
+  return "none";
+}
