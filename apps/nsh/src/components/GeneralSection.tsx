@@ -12,9 +12,10 @@ import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
 import { TABULAR_STYLE } from "../ui/typography-tokens";
-import { appUpdateSettingsSummary } from "../lib/app-update";
+import { appUpdateOutcomeStatusText, appUpdateSettingsSummary } from "../lib/app-update";
 import {
   appReleaseChannel,
+  appUpdateLastOutcome,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSnapshot,
@@ -28,6 +29,7 @@ import {
   cancelAppUpdate,
   checkAppUpdate,
   relaunchIntoUpdate,
+  refreshAppUpdateLastOutcome,
   clearUnlockCredentials,
   colorSchemeId,
   connectionError,
@@ -636,6 +638,7 @@ function closeBehaviorLabel(mode: CloseBehavior): string {
 }
 
 function GeneralUpdateRow() {
+  void refreshAppUpdateLastOutcome();
   const open = signal(false);
   const state = () => appUpdateSnapshot();
   const phase = () => appUpdatePhase();
@@ -664,8 +667,10 @@ function GeneralUpdateRow() {
   };
   const currentVersion = () => getAppVersionInfo().version ?? t("settings.update.devVersion");
 
+  const outcomeProblem = () => appUpdateOutcomeStatusText(appUpdateLastOutcome());
+
   return (
-    <SettingsRow label={t("settings.update.currentVersion")}>
+    <SettingsRow label={t("settings.update.currentVersion")} problem={outcomeProblem()}>
       <View class="flex-row items-center gap-2">
         <Text testID="settings-current-version" class="text-[13px] text-muted-foreground">
           {`${currentVersion()} · ${appReleaseChannel()}`}
