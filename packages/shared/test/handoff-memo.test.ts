@@ -3,7 +3,7 @@ import {
   formatHandoffMemoMarkdown,
   handoffMemoSchema,
   parseHandoffCommand,
-} from '../src/handoff-memo.js';
+} from '../src/protocol/handoff-memo.js';
 
 describe('handoff-memo contract', () => {
   test('parses /handoff slash commands with optional focus and rejects non-commands', () => {

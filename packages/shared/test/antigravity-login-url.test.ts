@@ -3,7 +3,7 @@ import {
   extractAntigravityAuthCode,
   extractAntigravityAuthUrlFromOutput,
   validateAntigravityAuthUrl,
-} from '../src/antigravity-login-url.js';
+} from '../src/models/antigravity-login-url.js';
 
 const VALID_AUTH_URL =
   'https://accounts.google.com/o/oauth2/auth?client_id=1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&scope=openid+email&state=abc123xyz';

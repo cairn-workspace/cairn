@@ -31,7 +31,7 @@ test('allows canonical owner module and ignores read-only select queries', () =>
     }
   `;
   assert.deepEqual(
-    analyzeSourceForDuneViolations('apps/server/src/services/tasks/todos.ts', ownerSrc),
+    analyzeSourceForDuneViolations('apps/server/src/services/tasks/todo-writers.ts', ownerSrc),
     [],
   );
 
@@ -143,7 +143,7 @@ test('runDuneSlotGate fails on synthetic un-allowlisted violation and passes onc
 
     rmSync(join(dir, 'apps/server/src/services/other/bad.ts'));
     writeFileSync(
-      join(dir, 'apps/server/src/services/tasks/todos.ts'),
+      join(dir, 'apps/server/src/services/tasks/todo-writers.ts'),
       "import { todo } from '../../db/schema.js';\nexport const f = (db: any) => db.update(todo).set({ phase: 'done' }).run();\n",
     );
     const passed = runDuneSlotGate(dir, { nowIso: '2026-12-29' });

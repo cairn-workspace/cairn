@@ -2,8 +2,8 @@ import { estimateModelsSplitWidth, modelsSplitLayout, seedSettingsWidth } from "
 import { fieldWidth, isPhone } from "../lib/phone";
 import { cleanup, computed, effect, signal, Text, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
-import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
-import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/models/model-display";
+import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { t } from "../i18n";
 import { modelsCollectionState, ModelsLoadingRows } from "./AsyncCollection";

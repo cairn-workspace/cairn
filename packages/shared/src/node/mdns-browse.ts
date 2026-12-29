@@ -6,7 +6,7 @@ import {
   deduplicateLanHosts,
   type MdnsServiceLike,
   parseDiscoveredLanHost,
-} from '../mdns.js';
+} from '../tools/mdns.js';
 import { isMdnsEnabled } from './mdns-enabled.js';
 
 export interface BonjourBrowserLike {

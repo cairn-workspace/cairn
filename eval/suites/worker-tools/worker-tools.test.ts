@@ -16,7 +16,6 @@ import {
   buildEvalWorkerPrompt,
   parseAcpStreamRecords,
 } from './real-cli-acp.js';
-import { createRealCliDriverSession, isTransientCliError } from './real-cli-driver.js';
 import { extractShimExecutables, prepareRealCliSandboxGuards } from './real-cli-shims.js';
 import {
   DEFAULT_FALLBACK_MODEL,
@@ -25,6 +24,7 @@ import {
   runWorkerToolTrial,
 } from './runner.js';
 import { cleanupTempSandbox, createTempSandbox, materializeWorkspace } from './sandbox.js';
+import { createRealCliDriverSession, isTransientCliError } from './sandbox-session.js';
 import { WORKER_TOOL_DIMENSIONS, type WorkerToolTrialGrade } from './schema.js';
 
 describe('eval/worker-tools benchmark suite', () => {

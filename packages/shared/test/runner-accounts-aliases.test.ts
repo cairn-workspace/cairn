@@ -3,7 +3,7 @@ import {
   accountVendorOfProvider,
   providerAliasesOf,
   providerSourceOfVendor,
-} from '../src/records/runner-accounts.js';
+} from '../src/models/runner-accounts.js';
 
 describe('runner-accounts canonical provider alias & vendor selectors', () => {
   it('resolves provider source keys, sold-by keys, and runtime aliases to canonical AccountVendor', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { isMdnsGhostAddress, parseDiscoveredLanHost } from '../src/mdns.js';
+import { isMdnsGhostAddress, parseDiscoveredLanHost } from '../src/tools/mdns.js';
 
 describe('isMdnsGhostAddress', () => {
   test.each([
@@ -176,7 +176,7 @@ describe('parseDiscoveredLanHost', () => {
 
 describe('LAN discovery query & host normalization (#6064)', () => {
   test('serializes /host/discover-lan query parameters cleanly', async () => {
-    const mdns = await import('../src/mdns.js');
+    const mdns = await import('../src/tools/mdns.js');
     expect(mdns.buildDiscoverLanPath()).toBe('/host/discover-lan');
     expect(
       mdns.buildDiscoverLanPath({
@@ -190,7 +190,7 @@ describe('LAN discovery query & host normalization (#6064)', () => {
   });
 
   test('normalizes trailing slashes, filters malformed entries, and deduplicates LAN hosts', async () => {
-    const mdns = await import('../src/mdns.js');
+    const mdns = await import('../src/tools/mdns.js');
     const normalized = mdns.normalizeDiscoveredLanHosts([
       {
         instanceId: 'inst-1',

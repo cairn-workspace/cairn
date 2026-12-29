@@ -77,7 +77,8 @@ test('nsh-canary batches hourly without cancelling in-flight macOS arm64 / Windo
   const workflow = read('.github/workflows/nsh-canary.yml');
   assert.match(workflow, /group:\s*nsh-canary\b/);
   assert.match(workflow, /cancel-in-progress:\s*false/);
-  assert.match(workflow, /schedule:\s*\n\s*-\s*cron:\s*'0 \* \* \* \*'/);
+  assert.match(workflow, /schedule:\s*\n\s*-\s*cron:\s*'([1-9]|[1-5]\d) \* \* \* \*'/);
+  assert.doesNotMatch(workflow, /schedule:\s*\n\s*-\s*cron:\s*'0 \* \* \* \*'/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /NSH_CHANNEL:\s*canary/);
   assert.match(workflow, /nsh_arch:\s*arm64/);

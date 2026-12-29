@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { extractTokenUsageCounts } from '../src/records/token-usage.js';
+import { extractTokenUsageCounts } from '../src/models/token-usage.js';
 
 describe('extractTokenUsageCounts', () => {
   it('returns null when no recognized token count fields exist', () => {

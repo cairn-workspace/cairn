@@ -6,7 +6,7 @@ import { resolveLocalMachineId } from "../../lib/local-machine-id";
 import { accountDisplay, pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
-import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/records/runner-accounts";
+import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";

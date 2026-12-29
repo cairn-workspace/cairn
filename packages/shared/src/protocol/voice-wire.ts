@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { nonBlankText } from '../records/common.js';
+import { nonBlankText } from './common.js';
 
 export const VOICE_CLOUD_TTS_PROVIDERS = ['fish-audio', 'gemini'] as const;
 export const voiceCloudTtsProviderSchema = z.enum(VOICE_CLOUD_TTS_PROVIDERS);

@@ -1,4 +1,4 @@
-import type { ModelFamilyQuotaGroup } from "../../../../packages/shared/src/account-quota-scope";
+import type { ModelFamilyQuotaGroup } from "../../../../packages/shared/src/models/account-quota-scope";
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
@@ -8,7 +8,7 @@ import {
   isAccountVendor,
   providerAliasesOf,
   providerSourceOfVendor,
-} from "../../../../packages/shared/src/records/runner-accounts";
+} from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { formatQuotaPercent, formatQuotaResetAbsolute, formatQuotaResetCountdown } from "./format";

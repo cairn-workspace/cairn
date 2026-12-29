@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { providerOrderBodySchema } from "../../../../packages/shared/src/provider-order";
+import { providerOrderBodySchema } from "../../../../packages/shared/src/models/provider-order";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 

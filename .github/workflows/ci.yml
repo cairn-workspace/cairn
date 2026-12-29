@@ -527,11 +527,13 @@ jobs:
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: node scripts/gates/pr-size-split-gate.mjs --mode warn
       - name: Prompt approval gate
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/gates/prompt-approval-gate.mjs
       - name: Prompt injection boundary gate

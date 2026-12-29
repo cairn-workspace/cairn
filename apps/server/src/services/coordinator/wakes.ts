@@ -1,5 +1,9 @@
 import type { Phase, ThreadReportContent, TodoRecord } from '@cairn/shared';
 import {
+  type AutomationMessageTriggerKind,
+  automationTriggerName,
+  automationTriggerRule,
+  buildAutomationTriggerMessageContent,
   chiefAutomationThreadId,
   isChiefSideThreadId,
   parseOrchestrationSourceRef,
@@ -383,6 +387,7 @@ export interface ScheduleChiefTurnInput {
   expectedNextRunAt: number | null;
   nextRunAt: number | null;
   recurring: boolean;
+  triggerKind?: AutomationMessageTriggerKind;
 }
 
 export function scheduleChiefThreadTurn(
@@ -459,12 +464,19 @@ export function scheduleChiefThreadTurn(
         .run();
       if (updated.changes === 0) return { kind: 'skip' as const };
       ensureAutomationChiefThread(tx, schedRow, threadRow, input.now);
+      const triggerContent = buildAutomationTriggerMessageContent({
+        scheduleId: schedRow.id,
+        name: automationTriggerName(schedRow.prompt),
+        rule: automationTriggerRule(schedRow),
+        ...(input.triggerKind !== undefined ? { triggerKind: input.triggerKind } : {}),
+        prompt: redactPostText(input.prompt),
+      });
       tx.insert(chiefMessage)
         .values({
           id: messageId,
           threadId: runThreadId,
           role: 'user',
-          content: redactPostText(input.prompt),
+          content: triggerContent,
           projectId: scopedProjectId,
           origin: 'user',
           sentByAgent: null,
@@ -491,7 +503,7 @@ export function scheduleChiefThreadTurn(
         message: {
           id: messageId,
           role: 'user' as const,
-          content: input.prompt,
+          content: triggerContent,
           createdAt: input.now,
         },
       };

@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type MachineJson, machineJsonSchema } from '../protocol/executor.js';
-import { machineRecordSchema } from '../records/machine.js';
+import { machineRecordSchema } from '../protocol/machine.js';
 import { standardLegacyRunnerHomes } from './host-identity.js';
 import { storedMachineBearer } from './runner-credential.js';
 

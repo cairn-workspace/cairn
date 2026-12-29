@@ -1,5 +1,5 @@
-import type { OarPreparing } from "../../../../packages/shared/src/records/stream";
-import { isArchivedSidebarTodo } from "../../../../packages/shared/src/sidebar-task-tree";
+import type { OarPreparing } from "../../../../packages/shared/src/protocol/stream";
+import { isArchivedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";

@@ -1,8 +1,8 @@
-import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/api-key-batch";
-import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/client-api/types";
-import { accountLimitResetPath, accountLoginsRefreshPath, accountQuotaEnsureFreshPath } from "../../../../packages/shared/src/client-api/index";
-import type { AccountRoutingMode } from "../../../../packages/shared/src/records/account-weight";
-import type { CompactionSummaryResponse } from "../../../../packages/shared/src/records/message";
+import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/models/api-key-batch";
+import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/protocol/client-api/types";
+import { accountLimitResetPath, accountLoginsRefreshPath, accountQuotaEnsureFreshPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
+import type { CompactionSummaryResponse } from "../../../../packages/shared/src/protocol/message";
 import type {
   AccountLoginStatus,
   CairnTeam,

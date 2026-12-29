@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { gitReceiptStreamPayload } from '../src/records/stream.js';
-import { EMPTY_STREAM_SUMMARY, foldStreamSummary } from '../src/records/stream-summary.js';
+import { gitReceiptStreamPayload } from '../src/protocol/stream.js';
+import { EMPTY_STREAM_SUMMARY, foldStreamSummary } from '../src/protocol/stream-summary.js';
 
 const receipt = (headSha: string, files: string[]) =>
   gitReceiptStreamPayload({

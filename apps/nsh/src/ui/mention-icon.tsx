@@ -1,5 +1,5 @@
 import type { CairnTodo } from "../api/types";
-import { isImageAttachmentExt } from "../../../../packages/shared/src/attachment-token";
+import { isImageAttachmentExt } from "../../../../packages/shared/src/protocol/attachment-token";
 import type { Mention } from "../lib/mentions";
 import { isPageFile, isTextFile } from "../lib/message-attachments";
 import type { QuestionAttachment } from "../lib/pending-question";

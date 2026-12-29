@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { todoSectionSchema } from '../src/protocol/todo.js';
 import {
   compareTodoRecencyDesc,
   parseRecencyTimestampMs,
@@ -7,8 +8,7 @@ import {
   sortTodosByRecencyDesc,
   sortTodosForQueue,
   todoRecencyMs,
-} from '../src/recency-order.js';
-import { todoSectionSchema } from '../src/records/todo.js';
+} from '../src/ui-tokens/recency-order.js';
 
 describe('parseRecencyTimestampMs', () => {
   test('returns 0 for nullish, blank, non-finite, and invalid values', () => {

@@ -111,6 +111,86 @@ describe('OAR question forwarding', () => {
       s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'oar-q-empty')).all(),
     ).toHaveLength(0);
   });
+
+  test('forwardOarQuestion writes attachments atomically before the first SSE announce and merges on reask', () => {
+    const s = bootServer();
+    const deps = { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user };
+    const published: Array<{ id: string; content: string }> = [];
+    const first = forwardOarQuestion(deps, {
+      teamId: s.team.id,
+      sessionId: 'sess-atomic-merge',
+      skipSanitize: true,
+      record: {
+        kind: 'ask_user',
+        requestId: 'oar-q-att-1',
+        questions: [
+          {
+            header: 'Review',
+            question: 'Check [spec.html](attachment:att_1)?',
+            options: [],
+          },
+        ],
+        attachments: [
+          {
+            attachmentId: 'att_1',
+            key: `${s.team.id}/att_1.html`,
+            label: 'spec.html',
+            ext: 'html',
+            mimeType: 'text/html',
+          },
+        ],
+      },
+    });
+
+    expect(first.created).toBe(true);
+    expect(first.content.attachments?.map((a) => a.attachmentId)).toEqual(['att_1']);
+    expect(first.content.questions[0]?.question).toBe('Check [spec.html](attachment:att_1)?');
+
+    const unsubscribe = s.convHub.subscribe(first.threadId, {
+      send: async (ev) => {
+        const msg =
+          'type' in ev && ev.type === 'message' && 'message' in ev
+            ? (ev.message as { id?: string; content?: string })
+            : null;
+        if (msg?.id === first.requestId && typeof msg.content === 'string') {
+          published.push({ id: msg.id, content: msg.content });
+        }
+      },
+    });
+
+    const reasked = forwardOarQuestion(deps, {
+      teamId: s.team.id,
+      sessionId: 'sess-atomic-merge',
+      skipSanitize: true,
+      record: {
+        kind: 'ask_user',
+        requestId: 'oar-q-att-2',
+        questions: [
+          {
+            header: 'Review',
+            question: 'Also check [chart.png](attachment:att_2)?',
+            options: [],
+          },
+        ],
+        attachments: [
+          {
+            attachmentId: 'att_2',
+            key: `${s.team.id}/att_2.png`,
+            label: 'chart.png',
+            ext: 'png',
+            mimeType: 'image/png',
+          },
+        ],
+      },
+    });
+    unsubscribe();
+
+    expect(reasked.requestId).toBe(first.requestId);
+    expect(published).toHaveLength(1);
+    const mergedPayload = askQuestionContentOf(published[0]!.content);
+    expect(mergedPayload?.attachments?.map((a) => a.attachmentId)).toEqual(['att_2', 'att_1']);
+    expect(mergedPayload?.questions[0]?.question).toBe('Also check [chart.png](attachment:att_2)?');
+  });
 });
 
 describe('OAR lifecycle presence routing', () => {

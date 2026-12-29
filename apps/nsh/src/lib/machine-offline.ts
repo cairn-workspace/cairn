@@ -1,4 +1,4 @@
-import type { MachineOfflineReason } from "../../../../packages/shared/src/records/machine";
+import type { MachineOfflineReason } from "../../../../packages/shared/src/protocol/machine";
 import { t } from "../i18n";
 
 export function normalizeOfflineReason(value: unknown): MachineOfflineReason | null {

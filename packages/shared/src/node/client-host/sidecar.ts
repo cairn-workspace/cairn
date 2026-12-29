@@ -4,10 +4,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { createServer } from 'node:net';
 import { hostname } from 'node:os';
 import { dirname, posix, win32 } from 'node:path';
-import { ENV_VARS } from '../../brand.js';
 import { HOME_IN_USE, REMOTE_RUNNER_SUBDIR } from '../../protocol/local-host.js';
-import { isRecord } from '../../record.js';
-import { stripTrailingSlashes } from '../../text.js';
+import { isRecord } from '../../protocol/record.js';
+import { stripTrailingSlashes } from '../../tools/text.js';
+import { ENV_VARS } from '../../ui-tokens/brand.js';
 import { nodeExecPath } from '../node-exec-path.js';
 import { pidAlive } from '../parent-watch.js';
 import { runnerLockHeldByOther } from '../runner-lock.js';

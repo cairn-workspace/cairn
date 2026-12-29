@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyPromptCacheTurn,
+  computePromptPrefixSnapshot,
+  createPromptCacheAuditLog,
+} from '../src/node/prompt-cache-audit.js';
+import {
   ANTHROPIC_LONG_TTL_MS,
   ANTHROPIC_SHORT_TTL_MS,
   cacheTtlMsFor,
   OPENAI_DEFAULT_TTL_MS,
   volatileReuseMsFor,
-} from '../src/cold-slim.js';
-import {
-  classifyPromptCacheTurn,
-  computePromptPrefixSnapshot,
-  createPromptCacheAuditLog,
-} from '../src/node/prompt-cache-audit.js';
+} from '../src/protocol/cold-slim.js';
 
 describe('prompt-cache-audit', () => {
   it('canonicalizes key order across tool schemas and classifies warm hits vs layer drifts', () => {

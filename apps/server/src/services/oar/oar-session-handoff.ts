@@ -33,6 +33,7 @@ import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { releaseOarQuotaWaitForHandoff } from '../providers/quota-wait.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
@@ -571,12 +572,11 @@ export async function handoffOarSession(
         repinTask(deps, freshTodo.id, runner.id);
       }
       if (freshTodo !== undefined && freshTodo.phase !== 'building') {
-        const ts = nowMs();
-        deps.db
-          .update(todo)
-          .set({ phase: 'building', phaseAt: ts, v: sql`${todo.v} + 1` })
-          .where(eq(todo.id, freshTodo.id))
-          .run();
+        writeTodoPhase(deps.db, {
+          target: { todoId: freshTodo.id },
+          phase: 'building',
+          phaseAt: nowMs(),
+        });
       }
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: input.sessionId,

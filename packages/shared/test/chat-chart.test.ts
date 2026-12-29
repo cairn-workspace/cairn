@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { chartTableMarkdown } from '../src/records/chat-chart.js';
+import { chartTableMarkdown } from '../src/protocol/chat-chart.js';
 
 describe('chartTableMarkdown', () => {
   test('escapes backslashes before pipes and flattens newlines in cells', () => {

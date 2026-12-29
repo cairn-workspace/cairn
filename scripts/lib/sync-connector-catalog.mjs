@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   normalizeDirectoryCategories,
   normalizeDirectoryCategory,
-} from '../../packages/shared/src/records/connector-directory.ts';
+} from '../../packages/shared/src/tools/connector-directory.ts';
 
 export { normalizeDirectoryCategories, normalizeDirectoryCategory };
 
@@ -21,9 +21,9 @@ export const COMPOSIO_TOOLKITS_URL =
 
 const DEFAULT_OUT_REMOTE = path.join(
   REPO_ROOT,
-  'packages/shared/src/data/remote-mcp-directory.json',
+  'packages/shared/src/tools/remote-mcp-directory.json',
 );
-const DEFAULT_OUT_README = path.join(REPO_ROOT, 'packages/shared/src/data/README.md');
+const DEFAULT_OUT_README = path.join(REPO_ROOT, 'packages/shared/src/tools/connector-catalog.md');
 const DEFAULT_OUT_COMPOSIO = path.join(REPO_ROOT, 'apps/nsh/src/lib/composio-toolkits.json');
 
 export function directoryKey(name) {

@@ -1,13 +1,13 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { formatAccountSwitchSummaryMarkdown } from "../../../../packages/shared/src/records/account-policy";
+import { formatAccountSwitchSummaryMarkdown } from "../../../../packages/shared/src/models/account-policy";
 import type {
   AccountSwitchedContent,
   QuotaExhaustedContent,
   QuotaRecapAccount,
   QuotaRecapConsumer,
   QuotaUsageRecap,
-} from "../../../../packages/shared/src/records/runner-accounts";
+} from "../../../../packages/shared/src/models/runner-accounts";
 import {
   accountSwitchedHeadline,
   formatCompactTokens,

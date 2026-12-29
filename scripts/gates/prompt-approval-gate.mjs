@@ -64,6 +64,74 @@ function fetchLabelsViaGh({ repo, prNumber }) {
     .filter(Boolean);
 }
 
+function fetchCommitPullsViaGh({ repo, sha }) {
+  const raw = execFileSync(
+    'gh',
+    ['api', '--paginate', `repos/${repo}/commits/${sha}/pulls`, '--jq', '.[].number'],
+    { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  return [
+    ...new Set(
+      raw
+        .split('\n')
+        .map((n) => n.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+const MERGE_PR_SUBJECT_RE = /^Merge pull request #(\d+)\b/;
+const SQUASH_PR_SUBJECT_RE = /\(#(\d+)\)\s*$/;
+
+export function parsePrNumbersFromSubject(subject) {
+  const text = String(subject ?? '').trim();
+  const mergeMatch = MERGE_PR_SUBJECT_RE.exec(text);
+  if (mergeMatch?.[1]) return [mergeMatch[1]];
+  const squashMatch = SQUASH_PR_SUBJECT_RE.exec(text);
+  if (squashMatch?.[1]) return [squashMatch[1]];
+  return [];
+}
+
+function protectedCommitsOf(rootDir, baseRef, protectedFiles) {
+  const range = baseRef ? `${baseRef}..HEAD` : 'origin/main..HEAD';
+  const raw = execFileSync(
+    'git',
+    ['log', '--format=%H%x00%P%x00%s', '-m', '--first-parent', range, '--', ...protectedFiles],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  );
+  const seen = new Set();
+  const commits = [];
+  for (const line of raw.split('\n')) {
+    if (!line) continue;
+    const [sha = '', parentsRaw = '', ...rest] = line.split('\0');
+    if (!sha || seen.has(sha)) continue;
+    seen.add(sha);
+    commits.push({
+      sha,
+      parents: parentsRaw.split(' ').filter(Boolean),
+      subject: rest.join('\0'),
+    });
+  }
+  return commits;
+}
+
+function resolvePrNumbersForCommit({ repo, commit, fetchCommitPulls }) {
+  const direct = fetchCommitPulls({ repo, sha: commit.sha });
+  if (Array.isArray(direct) && direct.length > 0) return direct.map(String);
+  if (commit.parents.length >= 2) {
+    const fromSecondParent = fetchCommitPulls({ repo, sha: commit.parents[1] });
+    if (Array.isArray(fromSecondParent) && fromSecondParent.length > 0) {
+      return fromSecondParent.map(String);
+    }
+  }
+  return parsePrNumbersFromSubject(commit.subject);
+}
+
 const SAFE_CI_TUNING_LINE_RE = /^\s*(?:shard:\s*\[[0-9,\s]+\]|key:\s*nsh-|restore-keys:|-\s*nsh-)/;
 
 export function isSafeCiTuningOnlyDiff(diffText) {
@@ -108,14 +176,10 @@ export function runPromptApprovalGate({
   repo = '',
   prNumber = '',
   fetchLabels = fetchLabelsViaGh,
+  fetchCommitPulls = fetchCommitPullsViaGh,
   log = (msg) => console.log(msg),
   error = (msg) => console.error(msg),
 } = {}) {
-  if (eventName === 'merge_group') {
-    log('[prompt-approval-gate] SKIP (merge_group: the pull request run enforced the label)');
-    return { code: 0, ok: true, skipped: true };
-  }
-
   let changedFiles;
   try {
     changedFiles = changedFilesOf(rootDir, baseRef);
@@ -138,6 +202,74 @@ export function runPromptApprovalGate({
         return { code: 0, ok: true };
       }
     } catch {}
+  }
+
+  if (eventName === 'merge_group') {
+    if (!repo) {
+      error(
+        '[prompt-approval-gate] FAIL: owner-approved files changed in merge_group but GITHUB_REPOSITORY is not set',
+      );
+      return { code: 2, ok: false };
+    }
+    let commits;
+    try {
+      commits = protectedCommitsOf(rootDir, baseRef, protectedChanged);
+    } catch (err) {
+      error(
+        `[prompt-approval-gate] FAIL: unable to list merge_group commits touching owner-approved files: ${err.message}`,
+      );
+      return { code: 2, ok: false };
+    }
+    if (commits.length === 0) {
+      error(
+        `[prompt-approval-gate] FAIL: owner-approved files changed in merge_group (${protectedChanged.join(', ')}) but no commits could be attributed`,
+      );
+      return { code: 2, ok: false };
+    }
+    const prSet = new Set();
+    for (const commit of commits) {
+      let prs;
+      try {
+        prs = resolvePrNumbersForCommit({ repo, commit, fetchCommitPulls });
+      } catch (err) {
+        error(
+          `[prompt-approval-gate] FAIL: unable to resolve PR for merge_group commit ${commit.sha.slice(0, 12)}: ${err.message}`,
+        );
+        return { code: 2, ok: false };
+      }
+      if (prs.length === 0) {
+        error(
+          `[prompt-approval-gate] FAIL: unable to attribute merge_group commit ${commit.sha.slice(0, 12)} touching owner-approved files to any pull request`,
+        );
+        return { code: 2, ok: false };
+      }
+      for (const n of prs) prSet.add(String(n));
+    }
+    const prNumbers = [...prSet];
+    const unapproved = [];
+    for (const num of prNumbers) {
+      let labels;
+      try {
+        labels = fetchLabels({ repo, prNumber: num });
+      } catch (err) {
+        error(
+          `[prompt-approval-gate] FAIL: unable to read labels of ${repo}#${num}: ${err.message}`,
+        );
+        return { code: 2, ok: false };
+      }
+      const res = evaluatePromptApproval({ changedFiles, labels });
+      if (!res.ok) unapproved.push(num);
+    }
+    if (unapproved.length > 0) {
+      error(
+        `[prompt-approval-gate] FAIL: merge_group PR(s) ${unapproved.map((n) => `#${n}`).join(', ')} modified owner-approved files (${protectedChanged.join(', ')}) without the "${APPROVAL_LABEL}" label (see docs/ops/prompts.md; re-run \`node scripts/gates/prompt-approval-gate.mjs\`)`,
+      );
+      return { code: 1, ok: false };
+    }
+    log(
+      `[prompt-approval-gate] PASS (merge_group: label "${APPROVAL_LABEL}" verified on PR(s) ${prNumbers.map((n) => `#${n}`).join(', ')}; files=${protectedChanged.length})`,
+    );
+    return { code: 0, ok: true };
   }
 
   if (!repo || !prNumber) {

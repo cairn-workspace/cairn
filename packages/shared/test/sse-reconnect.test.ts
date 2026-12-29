@@ -4,7 +4,7 @@ import {
   openFastReconnectSse,
   type SseDocumentVisibilityState,
   type SseFrame,
-} from '../src/sse-reconnect.js';
+} from '../src/protocol/sse-reconnect.js';
 
 function sseStream(chunks: string[], keepOpen = false): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();

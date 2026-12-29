@@ -1,6 +1,6 @@
-import { parseConnectorToolName } from "../../../../packages/shared/src/records/mcp-connector";
-import { gitReceiptOfStreamPayload } from "../../../../packages/shared/src/records/stream";
-import { workspaceCheckoutOfStreamPayload } from "../../../../packages/shared/src/records/stream-workspace-checkout";
+import { parseConnectorToolName } from "../../../../packages/shared/src/tools/mcp-connector";
+import { gitReceiptOfStreamPayload } from "../../../../packages/shared/src/protocol/stream";
+import { workspaceCheckoutOfStreamPayload } from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
 import type { OarStreamRecord } from "../api/types";
 import { type ToolIcon, type ToolId, toolEntry, toolIdOf } from "../i18n/tools";
 

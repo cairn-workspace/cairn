@@ -39,6 +39,7 @@ import type { TeamStreamHub } from '../system/events.js';
 import { canTransitionPhase } from '../tasks/phase.js';
 import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import { setTodoPhase } from '../tasks/todos.js';
 import { reconcileHelperSessions } from './hierarchical-workers.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
@@ -159,11 +160,13 @@ async function syncOarWorkerTodoStatusInner(
       return record;
     }
     const at = nowMs();
-    deps.db
-      .update(todo)
-      .set({ phase: 'building', phaseAt: at, lastRunAt: at, v: record.v + 1 })
-      .where(eq(todo.id, record.id))
-      .run();
+    writeTodoPhase(deps.db, {
+      target: { todoId: record.id },
+      phase: 'building',
+      phaseAt: at,
+      lastRunAt: at,
+      nextVersion: record.v + 1,
+    });
     const updated = getTodo(deps, record.id);
     if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
     restoreChiefWatchForWorkerSession(deps, { teamId: record.teamId, sessionId: sessionRow.id });
@@ -625,11 +628,12 @@ export function markReconciledWorkerTodoFailed(
   );
   const row = linkedTodo(deps.db, sessionId);
   if (row === undefined || row.phase === 'failed' || isEndedPhase(row.phase)) return;
-  deps.db
-    .update(todo)
-    .set({ phase: 'failed', phaseAt: nowMs(), v: row.v + 1 })
-    .where(eq(todo.id, row.id))
-    .run();
+  writeTodoPhase(deps.db, {
+    target: { todoId: row.id },
+    phase: 'failed',
+    phaseAt: nowMs(),
+    nextVersion: row.v + 1,
+  });
   const updated = getTodo({ db: deps.db }, row.id);
   if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
 }

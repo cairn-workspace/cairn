@@ -8,7 +8,6 @@ import {
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { z } from 'zod';
-import { DEVICE_ID_PATTERN } from '../brand.js';
 import { deviceJsonSchema, type MachineJson } from '../protocol/executor.js';
 import {
   MACHINE_CREDENTIAL_SIGNATURE_PURPOSE,
@@ -16,6 +15,7 @@ import {
   machineCredentialChallengeResponseSchema,
   machineCredentialTokenResponseSchema,
 } from '../protocol/machine-wire.js';
+import { DEVICE_ID_PATTERN } from '../ui-tokens/brand.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const PRIVATE_FILE_MODE = 0o600;

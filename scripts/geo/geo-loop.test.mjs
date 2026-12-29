@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import siteConfig from '../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
 import {
   buildLoginChecklist,
