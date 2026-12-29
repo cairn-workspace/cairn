@@ -19,6 +19,7 @@ import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
   registerHelperSession,
+  resolveHelperInheritedAccountId,
   waitForHelperSlotChange,
 } from '../../services/oar/hierarchical-workers.js';
 import {
@@ -37,6 +38,7 @@ import {
   formatTouchedFileOverlapAlert,
   processWorkerStreamTouchedFiles,
 } from '../../services/oar/worker-scope-stream.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from '../../services/providers/account-switch-effects.js';
 import {
   holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
@@ -87,7 +89,7 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
   app.post(MACHINE_API_ROUTES.oarSessionHelpers, async (c) => {
     const parentSessionId = c.req.param('id');
     const body = parseWith(machineOarHelperRegisterBodySchema, await jsonBody(c), 'body');
-    const { runner } = machineSession(ctx, c, parentSessionId);
+    const { row: parentRow, runner } = machineSession(ctx, c, parentSessionId);
     const registered = registerHelperSession(ctx.db, {
       ...body,
       parentSessionId,
@@ -95,8 +97,26 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
       machineId: runner.id,
       maxRunningHelpers: ctx.maxRunningHelpers,
     });
-    if (registered.created)
+    if (registered.created) {
+      const streamStore = oarStreamStoreOf(ctx);
+      const parentAccountId = streamStore.readSessionMetadata(parentSessionId)?.accountId;
+      const helperAccountId = resolveHelperInheritedAccountId({
+        runnerId: runner.id,
+        capabilities: runner.capabilities,
+        parentRuntime: parentRow.runtime,
+        parentAccountId,
+        helperRuntime: registered.session.runtime,
+        switchesAccounts: isTeamAutomaticAccountSwitchingEnabled(ctx, runner.teamId),
+      });
+      if (helperAccountId !== undefined) {
+        const existingMeta = streamStore.readSessionMetadata(registered.session.id);
+        streamStore.writeSessionMetadata(registered.session.id, {
+          ...(existingMeta ?? {}),
+          accountId: helperAccountId,
+        });
+      }
       ctx.hub.publish(runner.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+    }
     return c.json(streamCreateSessionResponseSchema.parse({ session: registered.session }));
   });
 
