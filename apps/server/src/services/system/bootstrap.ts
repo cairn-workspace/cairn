@@ -385,7 +385,10 @@ export async function buildBootstrapPayload(
     }),
   );
   const responseTodos = skeleton ? todos.map(trimTodoForSkeleton) : todos;
-  const responseArchivedTodos = skeleton ? [] : sortArchivedTodosDesc(archivedTodos);
+  const sortedArchivedTodos = sortArchivedTodosDesc(archivedTodos);
+  const responseArchivedTodos = skeleton
+    ? sortedArchivedTodos.map(trimTodoForSkeleton)
+    : sortedArchivedTodos;
   const responseTasks: TasksQuery = skeleton
     ? {
         entries: rawTasks.entries.map<TasksQuery['entries'][number]>((entry) =>

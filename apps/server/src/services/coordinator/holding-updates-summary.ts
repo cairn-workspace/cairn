@@ -183,6 +183,7 @@ export function classifyBatchItemsFromDb(
         phase: todo.phase,
         latestBuildId: todo.latestBuildId,
         archivedAt: todo.archivedAt,
+        supersededBy: todo.supersededBy,
         projectId: todo.projectId,
         projectRowId: project.id,
         projectArchivedAt: project.archivedAt,
@@ -191,7 +192,7 @@ export function classifyBatchItemsFromDb(
       .leftJoin(project, eq(project.id, todo.projectId))
       .where(inArray(todo.id, allTodoIds))
       .all()) {
-      if (row.archivedAt !== null || row.phase === 'closed') continue;
+      if (row.archivedAt !== null || row.phase === 'closed' || row.supersededBy !== null) continue;
       if (row.projectId !== null && (row.projectRowId === null || row.projectArchivedAt !== null)) {
         continue;
       }
@@ -245,7 +246,7 @@ export function classifyBatchItemsFromDb(
   for (const watchedId of watchedTodoIds) {
     if (seen.has(watchedId)) continue;
     const row = todosById.get(watchedId);
-    if (row === undefined) continue;
+    if (row === undefined || row.phase === 'stopped') continue;
     if (row.phase === 'needs_input' || row.phase === 'waiting_merge') {
       items.push({
         todoId: row.id,

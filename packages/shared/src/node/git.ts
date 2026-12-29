@@ -80,11 +80,30 @@ export interface RunGitOptions {
   env?: NodeJS.ProcessEnv;
   baseEnv?: NodeJS.ProcessEnv;
   timeoutMs?: number;
+  signal?: AbortSignal;
   /**
    * Use detached process-group kill on timeout so grandchild processes that
    * escape and hold stdio pipes open still settle cleanly.
    */
   processGroupTimeout?: boolean;
+}
+
+function createGitAbortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason;
+  if (reason instanceof Error && reason.name === 'AbortError') return reason;
+  const message =
+    reason instanceof Error && reason.message !== ''
+      ? `git operation aborted: ${reason.message}`
+      : typeof reason === 'string' && reason !== ''
+        ? `git operation aborted: ${reason}`
+        : 'git operation aborted';
+  return Object.assign(new Error(message, reason !== undefined ? { cause: reason } : undefined), {
+    name: 'AbortError',
+  });
+}
+
+function isGitAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
 }
 
 export interface CreateSimpleGitOptions {
@@ -181,18 +200,23 @@ export function createSimpleGit(opts: CreateSimpleGitOptions = {}): SimpleGit {
 }
 
 function spawnGitProcess(args: string[], opts: RunGitOptions): Promise<GitRunResult> {
+  if (opts.signal?.aborted) {
+    return Promise.reject(createGitAbortError(opts.signal));
+  }
   return new Promise((resolve, reject) => {
     const env = sanitizeGitEnv(opts.env, opts.baseEnv);
     const bounded = opts.timeoutMs !== undefined && opts.processGroupTimeout === true;
+    const abortable = opts.signal !== undefined;
     const child = spawn('git', args, {
       cwd: opts.cwd,
       env,
       windowsHide: true,
-      detached: bounded,
+      detached: bounded || (abortable && process.platform !== 'win32'),
       ...(opts.timeoutMs !== undefined && !bounded ? { timeout: opts.timeoutMs } : {}),
     });
 
     let timedOut = false;
+    let aborted = false;
     const killGroup = (signal: NodeJS.Signals) => {
       if (child.pid === undefined) return;
       if (process.platform === 'win32') {
@@ -214,14 +238,35 @@ function spawnGitProcess(args: string[], opts: RunGitOptions): Promise<GitRunRes
     };
 
     const timers: NodeJS.Timeout[] = [];
+    const schedule = (fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms);
+      timer.unref?.();
+      timers.push(timer);
+    };
+    const onAbort = () => {
+      if (aborted) return;
+      aborted = true;
+      killGroup('SIGTERM');
+      schedule(() => killGroup('SIGKILL'), TIMEOUT_KILL_GRACE_MS);
+      schedule(releasePipes, TIMEOUT_KILL_GRACE_MS);
+    };
+    if (opts.signal !== undefined) {
+      if (opts.signal.aborted) {
+        onAbort();
+      } else {
+        opts.signal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+    const cleanup = () => {
+      for (const timer of timers) clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
     if (bounded && opts.timeoutMs !== undefined) {
-      timers.push(
-        setTimeout(() => {
-          timedOut = true;
-          killGroup('SIGTERM');
-          timers.push(setTimeout(() => killGroup('SIGKILL'), TIMEOUT_KILL_GRACE_MS));
-        }, opts.timeoutMs),
-      );
+      schedule(() => {
+        timedOut = true;
+        killGroup('SIGTERM');
+        schedule(() => killGroup('SIGKILL'), TIMEOUT_KILL_GRACE_MS);
+      }, opts.timeoutMs);
     }
 
     const stdout: Buffer[] = [];
@@ -229,16 +274,20 @@ function spawnGitProcess(args: string[], opts: RunGitOptions): Promise<GitRunRes
     child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
     child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
     child.on('error', (err) => {
-      for (const timer of timers) clearTimeout(timer);
-      reject(err);
+      cleanup();
+      reject(aborted ? createGitAbortError(opts.signal) : err);
     });
     child.on('exit', () => {
-      if (!timedOut) return;
+      if (!timedOut && !aborted) return;
       killGroup('SIGKILL');
-      timers.push(setTimeout(releasePipes, TIMEOUT_KILL_GRACE_MS));
+      schedule(releasePipes, TIMEOUT_KILL_GRACE_MS);
     });
     child.on('close', (code, signal) => {
-      for (const timer of timers) clearTimeout(timer);
+      cleanup();
+      if (aborted) {
+        reject(createGitAbortError(opts.signal));
+        return;
+      }
       resolve({
         code,
         signal,
@@ -292,7 +341,11 @@ function extractExplicitConfigKeys(args: readonly string[]): string[] {
 }
 
 export async function runGit(args: string[], opts: RunGitOptions = {}): Promise<GitRunResult> {
-  if (opts.stdin !== undefined || (opts.timeoutMs !== undefined && opts.processGroupTimeout)) {
+  if (
+    opts.stdin !== undefined ||
+    opts.signal !== undefined ||
+    (opts.timeoutMs !== undefined && opts.processGroupTimeout)
+  ) {
     return spawnGitProcess(args, opts);
   }
 
@@ -920,6 +973,7 @@ export interface GitCredentialFallbackOpts {
   allowMachineFallback: boolean;
   onFallback?: (reason: GitFallbackReason) => void;
   refresh?: () => Promise<BoundGitCredentials>;
+  signal?: AbortSignal;
 }
 
 export async function withGitCredentialFallback(
@@ -927,6 +981,7 @@ export async function withGitCredentialFallback(
   cred: BoundGitCredentials | null,
   opts: GitCredentialFallbackOpts,
 ): Promise<GitCredentialSource> {
+  if (opts.signal?.aborted) throw createGitAbortError(opts.signal);
   if (cred === null) {
     await op(null);
     return 'machine';
@@ -936,6 +991,7 @@ export async function withGitCredentialFallback(
     await op(cred);
     return 'integration';
   } catch (err) {
+    if (opts.signal?.aborted || isGitAbortError(err)) throw err;
     let first = err instanceof Error ? err.message : String(err);
     let activeErr: unknown = err;
     let activeKind = cred.kind;
@@ -985,12 +1041,34 @@ export async function withGitCredentialFallback(
 
 export const GIT_NET_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000] as const;
 
-export async function withGitNetRetries<T>(fn: () => Promise<T>): Promise<T> {
+async function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) {
+    await sleep(ms);
+    return;
+  }
+  if (signal.aborted) throw createGitAbortError(signal);
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createGitAbortError(signal));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function withGitNetRetries<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   let lastErr: unknown;
   for (let i = 0; i <= GIT_NET_RETRY_DELAYS_MS.length; i++) {
+    if (signal?.aborted) throw createGitAbortError(signal);
     try {
       return await fn();
     } catch (err) {
+      if (signal?.aborted || isGitAbortError(err)) throw err;
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
       if (
@@ -1003,7 +1081,7 @@ export async function withGitNetRetries<T>(fn: () => Promise<T>): Promise<T> {
       if (isPushRejectedNoFastForward(msg) || !isGitTransientNetFailure(msg)) break;
       const delay = GIT_NET_RETRY_DELAYS_MS[i];
       if (delay === undefined) break;
-      await sleep(delay);
+      await abortableSleep(delay, signal);
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));

@@ -8,7 +8,7 @@ import {
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
 } from "../../../../packages/shared/src/records/stream-workspace-checkout";
-import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
@@ -97,6 +97,7 @@ export interface TraceItem {
   key: string;
   kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
   text: string;
+  briefing?: string;
   title?: string;
   durationMs?: number;
   tokenUsage?: StepTokenUsage;
@@ -691,12 +692,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
           str(p.clientMessageId).startsWith("steer-followup-"))
           ? ("coordinator" as const)
           : undefined;
+      const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(briefing ? { briefing } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });

@@ -6,7 +6,7 @@ import type { CodeRequestAnswer } from "../../../../../packages/shared/src/proto
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
 import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, currentTodo, currentConversationId, errorText, withHost, settledQuestions } from "./state";
+import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, allTodos, currentTodo, currentConversationId, errorText, withHost, settledQuestions } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
 import { refreshBootstrapQuiet, selectView } from "./sessions";
@@ -20,18 +20,22 @@ function restoreTodo(todoId: string, title: string) {
 
 export async function runTodoAction(
   todoId: string,
-  action: "archive" | "stop-and-done" | "delete",
+  action: "archive" | "unarchive" | "stop-and-done" | "delete",
 ) {
   const host = hostConfig();
   if (!host) return;
   try {
     if (action === "archive") {
-      const title = activeTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
+      const title = allTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
       enqueueOptimisticMutation(host, { kind: "archive-todo", todoId });
       closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
       showToast(t("storeSessions.archived", { title }), { tone: "ok", action: { label: t("storeProjSet.undo"), testID: "task-archive-undo", onPress: () => restoreTodo(todoId, title) } });
+      return;
+    } else if (action === "unarchive") {
+      const title = allTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
+      restoreTodo(todoId, title);
       return;
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);

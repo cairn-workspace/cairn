@@ -215,7 +215,7 @@ function NewTabMenu() {
   );
 }
 
-export const foldedTaskSections = signal<Record<string, boolean>>({ archived: true });
+export const foldedTaskSections = signal<Record<string, boolean>>({ resolved: true, archived: true });
 
 function TasksTab() {
   const sections = () => tasksBySection();
@@ -243,12 +243,14 @@ function TasksTab() {
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <If when={sec().id === "archived"}>
+                <If when={sec().id === "resolved" || sec().id === "archived"}>
                   <Text class="text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                    {t("rightPanel.archivedCount", { count: sec().items.length })}
+                    {sec().id === "resolved"
+                      ? t("rightPanel.completedCount", { count: sec().items.length })
+                      : t("rightPanel.archivedCount", { count: sec().items.length })}
                   </Text>
                 </If>
-                <If when={sec().id !== "archived"}>
+                <If when={sec().id !== "resolved" && sec().id !== "archived"}>
                   <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
                   <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
                     <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
@@ -856,7 +858,9 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
             { label: t("rightPanel.rename"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
             ...quotaResumeMenuItems(todo),
             { label: t("rightPanel.stopAndDone"), symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
-            { label: t("rightPanel.archiveTask"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
+            todo.archivedAt != null
+              ? { label: t("rightPanel.restoreTask"), symbol: "arrow.uturn.backward", onSelect: () => void runTodoAction(todo.id, "unarchive") }
+              : { label: t("rightPanel.archiveTask"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
             { label: t("rightPanel.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
           ]
         : []),

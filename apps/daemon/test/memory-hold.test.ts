@@ -7,7 +7,7 @@ import {
 } from '../src/backend/memory-hold.js';
 
 describe('MemoryHold host memory monitoring and idle provider release', () => {
-  test('parses macOS vm_stat reclaimable pages and falls back to os.freemem when malformed', () => {
+  test('parses macOS vm_stat conservative reclaimable pages and falls back to os.freemem when malformed', () => {
     const sample = [
       'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
       'Pages free:                               1000.',
@@ -15,8 +15,12 @@ describe('MemoryHold host memory monitoring and idle provider release', () => {
       'Pages inactive:                           2000.',
       'Pages speculative:                         500.',
       'Pages purgeable:                           500.',
+      'File-backed pages:                        6000.',
+      'Anonymous pages:                          6000.',
+      'Pages occupied by compressor:              500.',
     ].join('\n');
-    expect(parseMacVmStat(sample)).toBe(4000 * 16384);
+    const expectedInactiveFile = Math.floor((6000 * 2000) / (10000 + 2000));
+    expect(parseMacVmStat(sample)).toBe((1000 + 500 + 500 + expectedInactiveFile) * 16384);
     expect(parseMacVmStat('garbled output')).toBeNull();
     expect(
       readAvailableMemoryBytes({

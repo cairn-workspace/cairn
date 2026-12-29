@@ -14,8 +14,10 @@ import {
   fetchAllChannelReleases,
   fetchLatestManifestVersion,
   fetchReleaseNotesBundleForVersion,
+  appUpdateOutcomeStatusText,
   formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
+  parseAppUpdateOutcome,
   parseReleaseMeta,
   parseReleaseNotesLines,
   parseStructuredReleaseNotes,
@@ -32,7 +34,8 @@ import {
 } from "../src/lib/app-update";
 
 function harness(over: Partial<AppUpdateApi> = {}) {
-  const calls = { check: 0, download: 0, restart: 0, quit: 0 };
+  const calls = { check: 0, download: 0, stage: 0, launch: 0, quitApp: 0 };
+  let seq = 0;
   const api: AppUpdateApi = {
     check: async () => {
       calls.check += 1;
@@ -43,11 +46,16 @@ function harness(over: Partial<AppUpdateApi> = {}) {
       onProgress({ received: 50, total: 100 });
       onProgress({ received: 100, total: 100 });
     },
-    installAndRestart: async () => {
-      calls.restart += 1;
+    prepareGeneration: async (version) => {
+      calls.stage += 1;
+      seq += 1;
+      return { generation: `${version}-gen${seq}` };
     },
-    installOnQuit: async () => {
-      calls.quit += 1;
+    launchStaged: async () => {
+      calls.launch += 1;
+    },
+    quitApp: () => {
+      calls.quitApp += 1;
     },
     ...over,
   };
@@ -56,7 +64,7 @@ function harness(over: Partial<AppUpdateApi> = {}) {
   return { calls, states, controller };
 }
 
-test("a found update downloads and is set to install at quit, without being asked", async () => {
+test("a found update downloads and is staged into a generation without touching the running app", async () => {
   const { controller, calls, states } = harness();
   await controller.check();
   expect(controller.state()).toEqual({
@@ -69,8 +77,9 @@ test("a found update downloads and is set to install at quit, without being aske
   });
   expect(calls.check).toBe(1);
   expect(calls.download).toBe(1);
-  expect(calls.restart).toBe(0);
-  expect(calls.quit).toBe(1);
+  expect(calls.stage).toBe(1);
+  expect(calls.launch).toBe(0);
+  expect(calls.quitApp).toBe(0);
   expect(states[0].phase).toBe("checking");
   expect(states[states.length - 1].phase).toBe("ready");
 });
@@ -87,7 +96,7 @@ test("nothing to install stays idle and never downloads", async () => {
   expect(manual.calls.download).toBe(0);
 });
 
-test("cancelling a download goes back to idle and never installs", async () => {
+test("cancelling a download goes back to idle and never stages or launches", async () => {
   let started = false;
   const { controller, calls } = harness({
     download: (_onProgress, signal) =>
@@ -105,11 +114,12 @@ test("cancelling a download goes back to idle and never installs", async () => {
   controller.cancel();
   await running;
   expect(controller.state()).toEqual(IDLE_APP_UPDATE);
-  expect(calls.restart).toBe(0);
-  expect(calls.quit).toBe(0);
+  expect(calls.stage).toBe(0);
+  expect(calls.launch).toBe(0);
+  expect(calls.quitApp).toBe(0);
 });
 
-test("a failed download reports the error and never installs", async () => {
+test("a failed download reports the error and never stages or launches", async () => {
   const { controller, calls } = harness({
     download: async () => {
       throw new Error("网络断了");
@@ -118,14 +128,16 @@ test("a failed download reports the error and never installs", async () => {
   await controller.check();
   expect(controller.state().phase).toBe("failed");
   expect(controller.state().error).toBe("网络断了");
-  expect(calls.restart).toBe(0);
-  expect(calls.quit).toBe(0);
+  expect(calls.stage).toBe(0);
+  expect(calls.launch).toBe(0);
+  expect(calls.quitApp).toBe(0);
 });
 
 test("relaunch only acts once the update is ready", async () => {
   const { controller, calls } = harness();
   await controller.relaunch();
-  expect(calls.restart).toBe(0);
+  expect(calls.launch).toBe(0);
+  expect(calls.quitApp).toBe(0);
 });
 
 test("a later check keeps the waiting update, and takes a newer one", async () => {
@@ -140,7 +152,7 @@ test("a later check keeps the waiting update, and takes a newer one", async () =
   await controller.check();
   expect(controller.state().version).toBe("1.3.0");
   expect(calls.download).toBe(2);
-  expect(calls.quit).toBe(2);
+  expect(calls.stage).toBe(2);
 });
 
 test("a check that cannot reach the release keeps the waiting update", async () => {
@@ -157,23 +169,26 @@ test("a check that cannot reach the release keeps the waiting update", async () 
   expect(controller.state().phase).toBe("ready");
 });
 
-test("relaunch installs and restarts once ready", async () => {
+test("relaunch launches the staged generation and quits current app once ready", async () => {
   const { controller, calls } = harness();
   await controller.check();
   await controller.relaunch();
-  expect(calls.restart).toBe(1);
+  expect(calls.launch).toBe(1);
+  expect(calls.quitApp).toBe(1);
   expect(controller.state().phase).toBe("installing");
 });
 
-test("an update that cannot be put in place reports why", async () => {
-  const { controller } = harness({
-    installOnQuit: async () => {
+test("a generation that cannot be staged reports why and never launches", async () => {
+  const { controller, calls } = harness({
+    prepareGeneration: async () => {
       throw new Error("移不动应用");
     },
   });
   await controller.check();
   expect(controller.state().phase).toBe("failed");
   expect(controller.state().error).toBe("移不动应用");
+  expect(calls.launch).toBe(0);
+  expect(calls.quitApp).toBe(0);
 });
 
 test("a second check while one is running does nothing", async () => {
@@ -424,9 +439,14 @@ test("relaunch peeks latest manifest and upgrades to newer release in a single c
       downloaded.push(checkedVersion);
       onProgress({ received: 100, total: 100 });
     },
-    installAndRestart: async () => {
-      calls.restart += 1;
-      installed.push(controller.state().version ?? "");
+    prepareGeneration: async (version) => {
+      calls.stage += 1;
+      return { generation: `gen-${version}` };
+    },
+    launchStaged: async (input) => {
+      calls.launch += 1;
+      installed.push(input.version);
+      expect(input.generation).toBe(`gen-${input.version}`);
     },
   });
 
@@ -438,8 +458,9 @@ test("relaunch peeks latest manifest and upgrades to newer release in a single c
   await controller.relaunch();
   expect(downloaded).toEqual(["0.1.9663", "0.1.9665"]);
   expect(installed).toEqual(["0.1.9665"]);
-  expect(calls.restart).toBe(1);
-  expect(calls.quit).toBe(2);
+  expect(calls.launch).toBe(1);
+  expect(calls.quitApp).toBe(1);
+  expect(calls.stage).toBe(2);
 });
 
 test("relaunch installs the already-ready archive on same version, stale mirror, error, or timeout", async () => {
@@ -466,7 +487,7 @@ test("relaunch installs the already-ready archive on same version, stale mirror,
 
   for (const item of cases) {
     const installed: string[] = [];
-    const calls = { check: 0, download: 0, restart: 0, quit: 0 };
+    const calls = { check: 0, download: 0, launch: 0, quitApp: 0 };
     const controller = createAppUpdateController(
       {
         peekLatestVersion: item.peek,
@@ -477,12 +498,13 @@ test("relaunch installs the already-ready archive on same version, stale mirror,
         download: async () => {
           calls.download += 1;
         },
-        installOnQuit: async () => {
-          calls.quit += 1;
+        prepareGeneration: async (version) => ({ generation: `gen-${version}` }),
+        launchStaged: async (input) => {
+          calls.launch += 1;
+          installed.push(input.version);
         },
-        installAndRestart: async () => {
-          calls.restart += 1;
-          installed.push(controller.state().version ?? "");
+        quitApp: () => {
+          calls.quitApp += 1;
         },
       },
       () => {},
@@ -492,12 +514,13 @@ test("relaunch installs the already-ready archive on same version, stale mirror,
     await controller.relaunch();
     expect({ name: item.name, check: calls.check }).toEqual({ name: item.name, check: 1 });
     expect({ name: item.name, download: calls.download }).toEqual({ name: item.name, download: 1 });
-    expect({ name: item.name, restart: calls.restart }).toEqual({ name: item.name, restart: 1 });
+    expect({ name: item.name, launch: calls.launch }).toEqual({ name: item.name, launch: 1 });
+    expect({ name: item.name, quitApp: calls.quitApp }).toEqual({ name: item.name, quitApp: 1 });
     expect({ name: item.name, installed }).toEqual({ name: item.name, installed: ["0.1.9663"] });
   }
 });
 
-test("relaunch handles cancel and download failure for the newer version without installing", async () => {
+test("relaunch handles cancel and download failure for the newer version without launching", async () => {
   let remote = "0.1.9663";
   let startedSecond = false;
   let attempt = 0;
@@ -518,10 +541,11 @@ test("relaunch handles cancel and download failure for the newer version without
           });
         });
       },
-      installOnQuit: async () => {},
-      installAndRestart: async () => {
+      prepareGeneration: async (version) => ({ generation: `gen-${version}` }),
+      launchStaged: async () => {
         restarted += 1;
       },
+      quitApp: () => {},
     },
     () => {},
   );
@@ -544,10 +568,11 @@ test("relaunch handles cancel and download failure for the newer version without
         failAttempt += 1;
         if (failAttempt === 2) throw new Error("disk full");
       },
-      installOnQuit: async () => {},
-      installAndRestart: async () => {
+      prepareGeneration: async (version) => ({ generation: `gen-${version}` }),
+      launchStaged: async () => {
         failRestart += 1;
       },
+      quitApp: () => {},
     },
     () => {},
   );
@@ -570,8 +595,8 @@ test("relaunch without peekLatestVersion falls back to api.check and keeps ready
       checked = remote;
       return { version: remote, canInstall: true };
     },
-    installAndRestart: async () => {
-      installed.push(controller.state().version ?? "");
+    launchStaged: async (input) => {
+      installed.push(input.version);
     },
   });
   await controller.check();
@@ -588,10 +613,11 @@ test("relaunch without peekLatestVersion falls back to api.check and keeps ready
         return { version: remote, canInstall: true };
       },
       download: async () => {},
-      installOnQuit: async () => {},
-      installAndRestart: async () => {
+      prepareGeneration: async (version) => ({ generation: `gen-${version}` }),
+      launchStaged: async () => {
         installed.push(checked);
       },
+      quitApp: () => {},
     },
     () => {},
   );
@@ -710,26 +736,19 @@ test("deterministic seeded interleaving property test preserves relaunch freshne
             releaseLock();
           }
         },
-        installOnQuit: async () => {
-          acquireLock();
-          try {
-            if (nshArchive === 0) throw new Error(`installOnQuit without archive seed=${seed}`);
-          } finally {
-            releaseLock();
+        prepareGeneration: async (version) => {
+          if (nshLockHeld) throw new Error(`stage must not hold nsh download lock seed=${seed}`);
+          if (nshArchive === 0) throw new Error(`prepareGeneration without archive seed=${seed}`);
+          return { generation: `g-${version}` };
+        },
+        launchStaged: async (input) => {
+          if (!input.generation.startsWith("g-")) throw new Error(`launch without staged generation seed=${seed}`);
+          const installedNum = Number(input.version.split(".")[2]);
+          if (online && !staleMirror && installedNum < remote) {
+            throw new Error(`stale install ${installedNum} < ${remote} at seed=${seed}`);
           }
         },
-        installAndRestart: async () => {
-          acquireLock();
-          try {
-            if (nshArchive === 0) throw new Error(`installAndRestart without archive seed=${seed}`);
-            const installedNum = nshArchive;
-            if (online && !staleMirror && installedNum < remote) {
-              throw new Error(`stale install ${installedNum} < ${remote} at seed=${seed}`);
-            }
-          } finally {
-            releaseLock();
-          }
-        },
+        quitApp: () => {},
       },
       (next) => {
         if (next.phase === "ready" && next.version) {
@@ -766,75 +785,120 @@ test("deterministic seeded interleaving property test preserves relaunch freshne
   }
 });
 
-test("isWindowsFileLockError identifies Windows sharing/access lock failures only", async () => {
-  const mod = await import("../src/lib/app-update");
-  expect(mod.isWindowsFileLockError(new Error("The process cannot access the file because it is being used by another process (os error 32)"))).toBe(true);
-  expect(mod.isWindowsFileLockError(new Error("Access is denied (os error 5)"))).toBe(true);
-  expect(mod.isWindowsFileLockError(new Error("EBUSY: resource busy or locked"))).toBe(true);
-  expect(mod.isWindowsFileLockError(new Error("ed25519 signature verification failed"))).toBe(false);
-  expect(mod.isWindowsFileLockError(new Error("network timeout"))).toBe(false);
-});
-
-test("runInstallAndRestartWithRetry retries Windows file-lock errors and tolerates prepare failures", async () => {
-  const mod = await import("../src/lib/app-update");
-  let prepares = 0;
-  let installs = 0;
-  await mod.runInstallAndRestartWithRetry({
-    prepareInstall: async () => {
-      prepares += 1;
-      if (prepares === 1) throw new Error("local host already stopped");
+test("generation stage failure surfaces immediately without hammering locked files, manual retry works", async () => {
+  let attempts = 0;
+  const { controller, calls } = harness({
+    prepareGeneration: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("Access is denied. (os error 5)");
+      return { generation: "0.1.2-okgen" };
     },
-    installAndRestart: async () => {
-      installs += 1;
-      if (installs < 3) throw new Error("os error 32: file is being used by another process");
-    },
-    maxAttempts: 3,
-    retryDelayMs: 5,
-    prepareTimeoutMs: 50,
   });
-  expect(prepares).toBe(3);
-  expect(installs).toBe(3);
+  await controller.check({ manual: true });
+  expect(attempts).toBe(1);
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toContain("os error 5");
+  expect(calls.launch).toBe(0);
+  expect(calls.quitApp).toBe(0);
 
-  let nonLockAttempts = 0;
-  await expect(
-    mod.runInstallAndRestartWithRetry({
-      prepareInstall: async () => new Promise(() => {}),
-      installAndRestart: async () => {
-        nonLockAttempts += 1;
-        throw new Error("ed25519 signature verification failed");
-      },
-      maxAttempts: 3,
-      retryDelayMs: 5,
-      prepareTimeoutMs: 20,
-    }),
-  ).rejects.toThrow("signature verification failed");
-  expect(nonLockAttempts).toBe(1);
+  // Immediate manual retry bypasses cooldown and activates the staged generation cleanly.
+  await controller.check({ manual: true });
+  expect(attempts).toBe(2);
+  expect(controller.state().phase).toBe("ready");
+  await controller.relaunch();
+  expect(calls.launch).toBe(1);
+  expect(calls.quitApp).toBe(1);
 });
 
-test("relaunch watchdog recovers from silent non-exit after installAndRestart resolves", async () => {
+test("automatic checks back off failed version during cooldown while manual retry bypasses it", async () => {
+  let clock = 1_000;
+  let attempts = 0;
+  const nativeBackoffCalls: string[] = [];
+  const { controller } = harnessController();
+  function harnessController() {
+    const c = createAppUpdateController(
+      {
+        check: async () => ({ version: "1.4.0", canInstall: true }),
+        download: async () => {},
+        prepareGeneration: async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("disk full");
+          return { generation: "gen-1.4.0-fixed" };
+        },
+        launchStaged: async () => {},
+        quitApp: () => {},
+        shouldBackOff: async (version) => {
+          nativeBackoffCalls.push(version);
+          return false;
+        },
+      },
+      () => {},
+      { autoRetryCooldownMs: 60_000, nowMs: () => clock },
+    );
+    return { controller: c };
+  }
+
+  await controller.check({ manual: true });
+  expect(attempts).toBe(1);
+  expect(controller.state().phase).toBe("failed");
+
+  clock += 5_000;
+  await controller.check();
+  expect(attempts).toBe(1);
+
+  await controller.check({ manual: true });
+  expect(attempts).toBe(2);
+  expect(controller.state().phase).toBe("ready");
+
+  expect(nativeBackoffCalls.length).toBe(0);
+});
+
+test("cross-session shouldBackOff prevents auto re-download loop of a rolled-back version", async () => {
+  let stages = 0;
+  const { controller } = harness({
+    prepareGeneration: async (version) => {
+      stages += 1;
+      return { generation: `gen-${version}` };
+    },
+    shouldBackOff: async (version) => version === "1.2.0",
+  });
+  await controller.check();
+  expect(stages).toBe(0);
+  expect(controller.state().phase).toBe("idle");
+
+  await controller.check({ manual: true });
+  expect(stages).toBe(1);
+  expect(controller.state().phase).toBe("ready");
+});
+
+test("relaunch watchdog recovers from silent non-exit when outer launch did not exit current app", async () => {
   const previousLocale = getLocale();
   try {
     setLocale("en-US");
-    const states: AppUpdateState[] = [];
+    let quits = 0;
     const controller = createAppUpdateController(
       {
         check: async () => ({ version: "1.3.0", notes: "fix", canInstall: true }),
         download: async (onProgress) => onProgress({ received: 10, total: 10 }),
-        installOnQuit: async () => {},
-        installAndRestart: async () => {},
+        prepareGeneration: async (version) => ({ generation: `gen-${version}` }),
+        launchStaged: async () => {},
+        quitApp: () => {
+          quits += 1;
+        },
       },
-      (next) => states.push(next),
+      () => {},
       { relaunchWatchdogMs: 30 },
     );
     await controller.check();
     await controller.relaunch();
+    expect(quits).toBe(1);
     expect(controller.state().phase).toBe("installing");
     await new Promise((r) => setTimeout(r, 80));
     expect(controller.state().phase).toBe("failed");
     expect(controller.state().error).toBe(
       "App did not restart after install; please retry or restart Cairn manually.",
     );
-    await controller.check();
+    await controller.check({ manual: true });
     expect(controller.state().phase).toBe("ready");
 
     setLocale("zh-CN");
@@ -848,77 +912,70 @@ test("relaunch watchdog recovers from silent non-exit after installAndRestart re
   }
 });
 
-test("background staging retries Windows access-denied (os error 5) locks and reaches ready", async () => {
-  let attempts = 0;
-  const states: AppUpdateState[] = [];
-  const controller = createAppUpdateController(
-    {
-      check: async () => ({ version: "1.2.0", notes: "fix", canInstall: true }),
-      download: async (onProgress) => onProgress({ received: 10, total: 10 }),
-      installOnQuit: async () => {
-        attempts += 1;
-        if (attempts < 3) throw new Error("拒绝访问。 (os error 5)");
-      },
-      installAndRestart: async () => {},
-    },
-    (next) => states.push(next),
-    { stageRetryMaxAttempts: 3, stageRetryDelayMs: 1 },
-  );
-  await controller.check();
-  expect(attempts).toBe(3);
-  expect(controller.state().phase).toBe("ready");
-  expect(controller.state().version).toBe("1.2.0");
-  expect(states.some((s) => s.phase === "failed")).toBe(false);
+test("parseAppUpdateOutcome and appUpdateOutcomeStatusText surface rollback and failure accurately", () => {
+  const previousLocale = getLocale();
+  try {
+    const rolledBackJson = JSON.stringify({
+      outcome: "rolled-back",
+      generation: "0.1.99-badgen",
+      phase: "boot-health",
+      reason: "candidate-exited-before-healthy",
+      osErrorCode: null,
+      archivePath: "C:\\Cairn\\download-abc",
+      recordedAtUnixMs: 1_700_000_000_000,
+    });
+    const rb = parseAppUpdateOutcome(rolledBackJson);
+    expect(rb).not.toBeNull();
+    expect(rb?.archivePath).toBe("C:\\Cairn\\download-abc");
+
+    setLocale("zh-CN");
+    const zhRb = appUpdateOutcomeStatusText(rb);
+    expect(zhRb).toContain("已自动回滚到上一可用版本");
+    expect(zhRb).toContain("candidate-exited-before-healthy");
+    expect(zhRb).toContain("点击重试");
+
+    const failedWithCode = parseAppUpdateOutcome(
+      JSON.stringify({
+        outcome: "failed",
+        generation: "0.1.99-badgen",
+        phase: "stage",
+        reason: "Access is denied",
+        osErrorCode: 5,
+        archivePath: "C:\\Cairn\\download-bad",
+        recordedAtUnixMs: 1_700_000_000_100,
+      }),
+    );
+    const zhFail = appUpdateOutcomeStatusText(failedWithCode);
+    expect(zhFail).toContain("上次更新未完成");
+    expect(zhFail).toContain("(code 5)");
+    expect(zhFail).toContain("点击重试");
+
+    setLocale("en-US");
+    expect(appUpdateOutcomeStatusText(rb)).toContain("rolled back");
+
+    const okJson = JSON.stringify({
+      outcome: "ok",
+      generation: "0.1.99-good",
+      phase: "boot-health",
+      reason: null,
+      osErrorCode: null,
+      archivePath: "C:\\Cairn\\download-ok",
+      recordedAtUnixMs: 1_700_000_000_200,
+    });
+    expect(appUpdateOutcomeStatusText(parseAppUpdateOutcome(okJson))).toBeNull();
+
+    // Malformed or incomplete records never surface misleading banners.
+    expect(parseAppUpdateOutcome("")).toBeNull();
+    expect(parseAppUpdateOutcome("{broken")).toBeNull();
+    expect(parseAppUpdateOutcome("{}")).toBeNull();
+    expect(parseAppUpdateOutcome(JSON.stringify({ outcome: "unknown", generation: "g", phase: "p", archivePath: "a", recordedAtUnixMs: 1 }))).toBeNull();
+    expect(parseAppUpdateOutcome(JSON.stringify({ outcome: "failed", generation: "g", phase: "p", reason: "r", osErrorCode: null, archivePath: "", recordedAtUnixMs: 1 }))).toBeNull();
+  } finally {
+    setLocale(previousLocale);
+  }
 });
 
-test("runInstallOnQuitWithRetry retries only lock errors and leaves prior staged sibling intact", async () => {
-  const mod = await import("../src/lib/app-update");
-  const staged = new Set<string>();
-  staged.add("1.2.0");
-
-  let siblingAttempts = 0;
-  await mod.runInstallOnQuitWithRetry({
-    installOnQuit: async () => {
-      siblingAttempts += 1;
-      if (siblingAttempts <= 2) throw new Error("Access is denied. (os error 5)");
-      staged.add("1.3.0");
-    },
-    maxAttempts: 3,
-    retryDelayMs: 1,
-  });
-  expect(siblingAttempts).toBe(3);
-  expect(staged.has("1.2.0")).toBe(true);
-  expect(staged.has("1.3.0")).toBe(true);
-
-  let nonLockAttempts = 0;
-  await expect(
-    mod.runInstallOnQuitWithRetry({
-      installOnQuit: async () => {
-        nonLockAttempts += 1;
-        throw new Error("ed25519 signature verification failed");
-      },
-      maxAttempts: 4,
-      retryDelayMs: 1,
-    }),
-  ).rejects.toThrow("signature verification failed");
-  expect(nonLockAttempts).toBe(1);
-
-  let lockAttempts = 0;
-  await expect(
-    mod.runInstallOnQuitWithRetry({
-      installOnQuit: async () => {
-        lockAttempts += 1;
-        throw new Error("EBUSY: resource busy or locked");
-      },
-      maxAttempts: 3,
-      retryDelayMs: 1,
-    }),
-  ).rejects.toThrow(/EBUSY/);
-  expect(lockAttempts).toBe(3);
-});
-
-test("deterministic seeded interleaving of transient locks and staging retries stays consistent", async () => {
-  const { runInstallOnQuitWithRetry, runInstallAndRestartWithRetry } = await import("../src/lib/app-update");
+test("deterministic seeded interleaving of generation staging, cooldown and manual retries preserves invariants", async () => {
   function mulberry32(seed: number) {
     let a = seed >>> 0;
     return () => {
@@ -931,57 +988,63 @@ test("deterministic seeded interleaving of transient locks and staging retries s
 
   for (let seed = 1; seed <= 30; seed += 1) {
     const rng = mulberry32(seed);
-    let transientLocks = 0;
-    let priorReady = 0;
+    let clock = 100_000;
+    let failNextStage = false;
     let nextVersion = 0;
-    const attempts = new Map<string, number>();
+    const stagedRef: { current: { generation: string; version: string } | null } = { current: null };
+    const launched: string[] = [];
+    let quits = 0;
+
+    const controller = createAppUpdateController(
+      {
+        check: async () => {
+          nextVersion += 1;
+          return { version: `1.0.${nextVersion}`, canInstall: true };
+        },
+        download: async () => {},
+        prepareGeneration: async (version) => {
+          if (failNextStage) {
+            failNextStage = false;
+            throw new Error("Access is denied. (os error 5)");
+          }
+          const generation = `${version}-h${version.split(".")[2]}`;
+          stagedRef.current = { generation, version };
+          return { generation };
+        },
+        launchStaged: async (input) => {
+          const currentStaged = stagedRef.current;
+          if (!currentStaged || input.generation !== currentStaged.generation) {
+            throw new Error(`launched un-staged generation ${input.generation}`);
+          }
+          launched.push(input.version);
+        },
+        quitApp: () => {
+          quits += 1;
+        },
+        shouldBackOff: async () => false,
+      },
+      () => {},
+      { autoRetryCooldownMs: 10_000, nowMs: () => clock },
+    );
 
     for (let step = 0; step < 40; step += 1) {
-      const action = rng();
-      if (action < 0.4) {
-        nextVersion += 1;
-        const target = nextVersion;
-        const chance = rng();
-        transientLocks = chance < 0.35 ? 1 + Math.floor(rng() * 2) : 0;
-        try {
-          await runInstallOnQuitWithRetry({
-            installOnQuit: async () => {
-              attempts.set(`s${target}`, (attempts.get(`s${target}`) ?? 0) + 1);
-              if (transientLocks > 0) {
-                transientLocks -= 1;
-                throw new Error("拒绝访问。 (os error 5)");
-              }
-              priorReady = target;
-            },
-            maxAttempts: 3,
-            retryDelayMs: 0,
-          });
-        } catch (err) {
-          expect(String(err)).toContain("os error 5");
-          expect(transientLocks).toBe(0);
-        }
-      } else if (action < 0.75 && priorReady > 0) {
-        const target = priorReady;
-        transientLocks = rng() < 0.4 ? 1 + Math.floor(rng() * 2) : 0;
-        try {
-          await runInstallAndRestartWithRetry({
-            installAndRestart: async () => {
-              attempts.set(`r${target}`, (attempts.get(`r${target}`) ?? 0) + 1);
-              if (transientLocks > 0) {
-                transientLocks -= 1;
-                throw new Error("os error 32: being used by another process");
-              }
-            },
-            maxAttempts: 3,
-            retryDelayMs: 0,
-          });
-          expect(transientLocks).toBe(0);
-        } catch (err) {
-          expect(String(err)).toContain("os error 32");
-          expect(transientLocks).toBe(0);
-        }
+      clock += Math.floor(rng() * 8_000);
+      const r = rng();
+      if (r < 0.25) {
+        failNextStage = true;
+      } else if (r < 0.6) {
+        await controller.check();
+      } else if (r < 0.8) {
+        await controller.check({ manual: true });
       } else {
-        transientLocks = 0;
+        await controller.relaunch();
+        if (controller.state().phase === "installing") {
+          break;
+        }
+      }
+      expect(quits).toBe(launched.length);
+      if (controller.state().phase === "ready") {
+        expect(stagedRef.current?.version).toBe(controller.state().version);
       }
     }
   }

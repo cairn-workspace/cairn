@@ -15,7 +15,8 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
-import type { CachedAccountProber, OarRunnerRelease } from './types.js';
+import type { RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
+import type { AccountProbeDirtyOptions, CachedAccountProber, OarRunnerRelease } from './types.js';
 
 const ACCOUNT_REFRESH_MS = 5 * 60_000;
 const ACCOUNT_RESET_SETTLE_MS = 30_000;
@@ -51,6 +52,7 @@ export function nextAccountRefreshAt(
 export function createCachedAccountProber(options: {
   readonly snapshot: (opts?: {
     readonly forceRefresh?: boolean;
+    readonly vendors?: readonly RunnerAccountVendor[];
   }) => Promise<MachineCapabilities['accounts']>;
   readonly cachedSnapshot?: () => MachineCapabilities['accounts'];
   readonly onError?: (error: unknown) => void;
@@ -63,11 +65,13 @@ export function createCachedAccountProber(options: {
   let cachedAccounts: MachineCapabilities['accounts'] | undefined;
   let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
   let accountsSnapshotCompleted = false;
-  let accountsDirty = true;
+  let dirtyAll = true;
+  const dirtyVendors = new Set<RunnerAccountVendor>();
   let forceNextProbe = true;
   let refreshDueAt = Number.POSITIVE_INFINITY;
   let changes = 0;
   let cachedAtChange = -1;
+  const hasDirtyWork = (): boolean => dirtyAll || dirtyVendors.size > 0;
   const unchangedSinceCached = (): MachineCapabilities['accounts'] | undefined => {
     if (cachedAtChange === changes) return cachedAccounts;
     const partial = options.cachedSnapshot?.();
@@ -75,9 +79,18 @@ export function createCachedAccountProber(options: {
   };
 
   return {
-    markDirty() {
-      accountsDirty = true;
-      forceNextProbe = true;
+    markDirty(dirtyOpts?: AccountProbeDirtyOptions) {
+      const force = dirtyOpts?.force ?? true;
+      const vendors = dirtyOpts?.vendors;
+      if (vendors !== undefined && vendors.length > 0) {
+        if (!dirtyAll) {
+          for (const vendor of vendors) dirtyVendors.add(vendor);
+        }
+      } else {
+        dirtyAll = true;
+        dirtyVendors.clear();
+      }
+      if (force) forceNextProbe = true;
       changes += 1;
     },
     syncObserved() {
@@ -89,26 +102,36 @@ export function createCachedAccountProber(options: {
     },
     async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
       const dueByTimer = now() >= refreshDueAt;
-      if (dueByTimer && !accountsDirty) {
-        accountsDirty = true;
+      if (dueByTimer && !hasDirtyWork()) {
+        dirtyAll = true;
+        dirtyVendors.clear();
         forceNextProbe = false;
       }
-      if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
+      if (accountsSnapshotCompleted && !hasDirtyWork() && accountsProbeInFlight === undefined) {
         return unchangedSinceCached();
       }
       if (accountsProbeInFlight === undefined) {
+        const vendors =
+          !dirtyAll && dirtyVendors.size > 0 && accountsSnapshotCompleted
+            ? [...dirtyVendors]
+            : undefined;
         const forceRefresh = forceNextProbe;
-        accountsDirty = false;
-        forceNextProbe = true;
+        dirtyAll = false;
+        dirtyVendors.clear();
+        forceNextProbe = false;
         const changeAtStart = changes;
         let timedOut = false;
-        const started = options.snapshot({ forceRefresh }).then(
+        const snapshotOpts = vendors !== undefined ? { forceRefresh, vendors } : { forceRefresh };
+        const started = options.snapshot(snapshotOpts).then(
           (snap) => {
             accountsProbeInFlight = undefined;
-            cachedAccounts = snap;
+            cachedAccounts =
+              vendors !== undefined && cachedAccounts !== undefined
+                ? { ...cachedAccounts, ...snap }
+                : snap;
             cachedAtChange = changeAtStart;
             accountsSnapshotCompleted = true;
-            refreshDueAt = nextAccountRefreshAt(snap, now(), options.refreshMs);
+            refreshDueAt = nextAccountRefreshAt(cachedAccounts, now(), options.refreshMs);
             if (timedOut || changeAtStart !== changes) onLateResolve?.();
             return unchangedSinceCached();
           },
@@ -251,6 +274,7 @@ export function createAccountProber(
   accounts: {
     snapshot: (opts?: {
       readonly forceRefresh?: boolean;
+      readonly vendors?: readonly RunnerAccountVendor[];
     }) => Promise<MachineCapabilities['accounts']>;
     cachedSnapshot: () => MachineCapabilities['accounts'];
   },

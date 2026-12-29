@@ -88,7 +88,9 @@ export function taskMenuItems(todo: CairnTodo, opts?: { inTaskTab?: boolean }): 
       symbol: "checkmark.circle",
       onSelect: () => void runTodoAction(todo.id, "stop-and-done"),
     },
-    { label: t("ui.taskMenu.archive"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
+    todo.archivedAt != null
+      ? { label: t("ui.taskMenu.restore"), symbol: "arrow.uturn.backward", onSelect: () => void runTodoAction(todo.id, "unarchive") }
+      : { label: t("ui.taskMenu.archive"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
     { type: "separator" },
     { label: t("ui.taskMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
     { label: t("ui.taskMenu.copyTitle"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(todo.title) },
