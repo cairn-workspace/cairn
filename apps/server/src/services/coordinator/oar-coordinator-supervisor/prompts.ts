@@ -211,12 +211,12 @@ export function formatTurnPrompt(input: CoordinatorTurnInput): string {
       const checkReminder = input.prompt.includes(WORKER_ARTIFACT_CHECK_HEADER)
         ? ''
         : `\n${WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER}`;
-      return `[worker_completion]\n${input.prompt}${checkReminder}\n(If you silently steered the worker and have nothing to report to the user yet, reply with exact \`<noop/>\`.)`;
+      return `[worker_completion]\n${input.prompt}${checkReminder}\n(If you silently steered the worker and have nothing to report to the user yet, call no_action_needed with reason "nothing_new" or "already_reported" instead of writing a reply. To report to the user, call reply_to_owner with the message.)`;
     }
     case 'ask_user_followup':
       return `[ask_user_followup]\n${input.prompt}`;
     case 'automation_wake':
-      return `[automation_wake]\n${input.prompt}\n(If there is nothing actionable to report to the user, reply with exact \`<noop/>\`. When reporting an alert or status, use crisp declarative sentences only—never append trailing offer questions like "需要我…吗？" or "要我…吗？" unless an explicit owner decision is required.)`;
+      return `[automation_wake]\n${input.prompt}\n(If there is nothing actionable to report to the user, call no_action_needed with reason "nothing_new" or "already_reported" instead of writing a reply. When you have an alert or status for the user, call reply_to_owner with crisp declarative sentences in the user's language—never append trailing offer questions like "需要我…吗？" or "要我…吗？" unless an explicit owner decision is required.)`;
   }
 }
 
