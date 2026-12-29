@@ -80,6 +80,7 @@ import {
   type OarWorkerTerminalStatus,
   type OarWorkerTodoSyncDeps,
   ownerFollowupTextOf,
+  receiptLandedOnBase,
   recordsForEpoch,
   type SurfacedDeliverable,
   wakeThreadOf,
@@ -319,12 +320,14 @@ async function syncOarWorkerTodoStatusInner(
       }
       return settled;
     }
+    const baseBranch = baseBranchOf(deps.db, currentRecord.projectId);
     const unmerged = hasUnmergedRepoChanges({
       latestReceipt,
       settledShip,
       hasRecordedChanges: currentRecord.hasChanges,
-      baseBranch: baseBranchOf(deps.db, currentRecord.projectId),
+      baseBranch,
     });
+    const landedOnBase = receiptLandedOnBase(gitReceipt, baseBranch, latestRecord.hasChanges);
     const handBack = parseWorkerHandBack(result);
     if (handBack?.scope === 'whole') {
       return settleWorkerFailed(deps, {
@@ -347,7 +350,8 @@ async function syncOarWorkerTodoStatusInner(
         : unmerged
           ? 'waiting_merge'
           : settledShip?.state === 'shipped' ||
-              latestRecord.hasChanges ||
+              currentRecord.hasChanges ||
+              landedOnBase ||
               currentRecord.phase === 'waiting_merge'
             ? 'done'
             : currentRecord.mode === 'plan' || deps.quietWakes === true
