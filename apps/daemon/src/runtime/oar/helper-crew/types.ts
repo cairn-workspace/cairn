@@ -6,6 +6,7 @@ import type {
   HelperUpload,
   UploadableSession,
 } from '../helper-upload.js';
+import type { HelperAccountManagerLike } from './account-inheritance.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -259,6 +260,9 @@ export interface HelperMcpMountConfig {
 export interface HelperCrewManagerOptions {
   readonly parentSessionId: string;
   readonly parentCwd: string;
+  readonly parentRuntime?: string;
+  readonly parentAccountId?: string;
+  readonly accounts?: HelperAccountManagerLike;
   readonly machineId?: string;
   readonly depth?: number;
   readonly maxDepth?: number;
