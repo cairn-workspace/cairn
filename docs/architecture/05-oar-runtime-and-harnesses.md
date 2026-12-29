@@ -40,6 +40,15 @@ Enforced by CI:
 **Native resume vs handoff Brief on account-switch epochs (`resume-handoff-prompt.ts`, `adapter-lifecycle-open.ts`, `adapter.ts`)**: `openAndBindAdapterLifecycle` reports `resumeDisposition` (`direct-resumed`, `cold-fallback`, or `fresh`). Direct native resume preserves `(runtime, accountId)` per `WorkerResumeAndEmptyCommit.tla` and already carries full conversation history in the native session, so when `direct-resumed` coincides with a pure system quota-switch Brief (`promptOrigin` equal to `SYSTEM_INPUT.quotaSwitched`, `kind: 'automation'`, `source: 'quota-switched'`) the adapter sends only `RESUMED_HANDOFF_CONTINUE_PROMPT` (a short English continue instruction) instead of re-sending the full Brief and re-warming prompt cache. Any `cold-fallback` or `fresh` open, and any prompt carrying owner follow-up text (which omits `quota-switched` `promptOrigin` or uses another source), still receives the complete `input.prompt` Brief unmodified.
 
 
+## Cross-Harness Turn Disposition
+
+`HostToolDefinition` may declare `endTurn?: 'always' | 'if_alone' | 'honor_hooks'`. Cairn enforces turn disposition canonically in `packages/oar-runtime` so every harness (Claude Code, Codex, pi, Antigravity, ACP) behaves consistently:
+
+- A tool result with `isError: true` never ends a turn, even if its tool declares `endTurn`.
+- `if_alone` ends the turn only when the tool batch contains no non-disposition tool calls, and only after all parallel tool executions in the batch have settled. `no_action_needed` and `reply_to_owner` declare `if_alone`.
+- Non-Claude harnesses stop the sampling loop inside the OAR adapter loop and finish the turn with normal completed status (never `failed` or `interrupted`).
+- Claude Code additionally receives vendor fast-path `_meta['claude/endTurn']` (and `claude/endTurnHonorsStopHooks` for `honor_hooks`) on non-error MCP results inside the OAR MCP bridge when `clientInfo` identifies Claude Code, using the same client detection as `mcp-tool-economy.ts`. The 8 KB MCP result gate preserves `_meta`, and vendor `claude/*` keys never leak into non-Claude payloads, `StreamRecord`, SSE events, or control-plane packages.
+
 ## Capability Discovery Invariants
 
 Runner capability discovery follows Paseo (`getpaseo/paseo`: `provider-snapshot-manager.ts`, `provider-catalog-cache.ts`, `provider-refresh-schedule.ts`, `provider-manifest.ts`) and Pi (`ModelRegistry` zero-subprocess startup) rather than concurrency-capped cold spawns:
