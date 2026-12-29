@@ -588,3 +588,8 @@ export function wakeWatchingThreadsForWorkerCompletion(
     });
   }
 }
+
+export function hasWatchingCoordinator(db: Db, teamId: string, todoId: string): boolean {
+  const chiefs = db.select().from(chief).where(eq(chief.teamId, teamId)).all();
+  return isWatched(chiefs, todoId);
+}

@@ -45,7 +45,7 @@ describe('the nine-value authority (02 §4.1)', () => {
   test('illegal edges rejected (skips / backwards / edges out of terminal states)', () => {
     expect(canTransitionPhase('todo', 'done')).toBe(false);
     expect(canTransitionPhase('todo', 'building')).toBe(false);
-    expect(canTransitionPhase('building', 'confirm')).toBe(false);
+    expect(canTransitionPhase('confirm', 'todo')).toBe(false);
     expect(canTransitionPhase('done', 'todo')).toBe(false);
     expect(canTransitionPhase('done', 'building')).toBe(false);
     for (const from of PHASE_VALUES) {

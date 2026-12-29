@@ -779,11 +779,12 @@ export function fallbackUnresolvedWakeTodosToConfirm(input: {
     if (row.phase !== 'building' && row.phase !== 'planning' && row.phase !== 'queued') continue;
     if (row.hasChanges) continue;
     if (row.latestBuildId !== null && hasPendingTaskCard(input.db, row.latestBuildId)) continue;
-    input.db
-      .update(todo)
-      .set({ phase: 'confirm', phaseAt: at, v: row.v + 1 })
-      .where(eq(todo.id, row.id))
-      .run();
+    writeTodoPhase(input.db, {
+      target: { todoId: row.id },
+      phase: 'confirm',
+      phaseAt: at,
+      nextVersion: row.v + 1,
+    });
     moved.push(row.id);
   }
   return moved;

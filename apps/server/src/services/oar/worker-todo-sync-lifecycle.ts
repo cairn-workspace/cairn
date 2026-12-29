@@ -20,7 +20,10 @@ import {
   hasPendingParkedOarQuestion,
 } from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
-import { wakeWatchingThreadsForWorkerCompletion } from '../coordinator/wakes.js';
+import {
+  hasWatchingCoordinator,
+  wakeWatchingThreadsForWorkerCompletion,
+} from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import {
   type ReconcileStaleMemoryHintsResult,
@@ -354,7 +357,10 @@ async function syncOarWorkerTodoStatusInner(
               landedOnBase ||
               currentRecord.phase === 'waiting_merge'
             ? 'done'
-            : currentRecord.mode === 'plan' || deps.quietWakes === true
+            : currentRecord.mode === 'plan' ||
+                deps.quietWakes === true ||
+                (sessionRow.parentChiefThreadId === null &&
+                  !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
               ? 'confirm'
               : currentRecord.phase === 'needs_input'
                 ? 'building'
