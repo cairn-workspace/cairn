@@ -18,7 +18,7 @@ test("openAsSignedInUser boots directly into the workspace with seeded host and 
 
 test("openAsUpgradeFrom seeds previous app version and surfaces updated notice", async () => {
   const app = await openAsUpgradeFrom("0.0.9", {
-    entry: "./test/updated-notice-entry.tsx",
+    entry: "../updated-notice-entry.tsx",
     updatedMeta: {
       version: "0.2.0",
       notes: "- Added reusable JourneyFixtures",

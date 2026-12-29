@@ -328,7 +328,7 @@ async function bootApp(port: number, opts?: { includeQuestion?: boolean; entry?:
     ],
     models: { groups: [] },
   };
-  const app = await open(opts?.entry ?? (IS_BEFORE ? "./test/stage-portal-before-entry.tsx" : "./test/stage-portal-entry.tsx"), {
+  const app = await open(opts?.entry ?? (IS_BEFORE ? "../stage-portal-before-entry.tsx" : "../stage-portal-entry.tsx"), {
     platform: "macos",
     width: 1280,
     height: 820,

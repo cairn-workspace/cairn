@@ -36,7 +36,7 @@ const MARKED_MESSAGES = [
 ];
 
 test("MarkerText stays visible and persistent across sidebar drag resize without flashing away", async () => {
-  const app = await open("App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -69,7 +69,7 @@ test("MarkerText stays visible and persistent across sidebar drag resize without
 });
 
 test("dragging sidebar stops at 220px with all 4 top buttons and single-line disk card", async () => {
-  const app = await open("App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -104,7 +104,7 @@ test("dragging sidebar stops at 220px with all 4 top buttons and single-line dis
 });
 
 test("right-tab-track stays flush inside RightPanel when widening, narrowing to 280px, expanding without sidebar, and collapsing", async () => {
-  const app = await open("App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -160,7 +160,7 @@ test("right-tab-track stays flush inside RightPanel when widening, narrowing to 
 });
 
 test("at 280px right width, long model names truncate cleanly without clipping send or mic buttons", async () => {
-  const app = await open("App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,

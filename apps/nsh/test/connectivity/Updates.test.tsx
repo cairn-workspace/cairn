@@ -107,7 +107,7 @@ test("a first install and a second launch say nothing about an update", async ()
 });
 
 test("checking for updates by hand always answers", async () => {
-  const app = await openApp("./App.tsx", {
+  const app = await openApp("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -219,7 +219,7 @@ test("downloading, ready, and installing update states stay visible in sidebar a
   let restarted = 0;
   let quitCalls = 0;
 
-  const app = await openApp("./App.tsx", {
+  const app = await openApp("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -280,7 +280,7 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
   let restarted = 0;
   let quitCalls = 0;
 
-  const app = await openApp("./App.tsx", {
+  const app = await openApp("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -371,7 +371,7 @@ test("update controller and presenters track clamped download percentages and al
 });
 
 test("AccountMenu replaces refresh with Changelog and opens the scrollable multi-channel ChangelogWindow", async () => {
-  const app = await openApp("./App.tsx", {
+  const app = await openApp("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -526,7 +526,7 @@ test("pressing sidebar update button once upgrades directly to a newer published
   const downloaded: string[] = [];
   const installed: string[] = [];
 
-  const app = await openApp("./App.tsx", {
+  const app = await openApp("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -615,7 +615,7 @@ test("zh-CN renders loading state instead of flashing English notes while notesZ
 });
 
 test("downloading an update persists notesZh from updater manifest into UPDATED_META", async () => {
-  const app = await openApp("./App.tsx", {
+  const app = await openApp("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -671,7 +671,7 @@ test("rolled-back update outcome is shown directly on the Settings update row wi
       archivePath: "C:\\cache\\download-candidate",
       recordedAtUnixMs: 1_700_000_000_000,
     });
-    const app = await openApp("./App.tsx", {
+    const app = await openApp("../../App.tsx", {
       platform: "windows",
       width: 1280,
       height: 820,

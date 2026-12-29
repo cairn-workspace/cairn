@@ -69,7 +69,7 @@ const HOLDING_STATE = {
 };
 
 test("places HoldingWorkTrace strictly below ReplyChips and keeps order when expanded", async () => {
-  const app = await open("App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -110,7 +110,7 @@ test("places HoldingWorkTrace strictly below ReplyChips and keeps order when exp
 });
 
 test("renders ReplyChips without HoldingWorkTrace when no buffered progress exists", async () => {
-  const app = await open("App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,

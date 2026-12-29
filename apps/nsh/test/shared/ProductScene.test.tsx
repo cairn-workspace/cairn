@@ -3,7 +3,7 @@ import { SCENE_BEATS_MS } from "../../src/lib/scene-script";
 
 const B = SCENE_BEATS_MS;
 const show = (locale: "zh" | "en", width = 1240) =>
-  open(`./test/product-scene-${locale}-entry.tsx`, { platform: "macos", width, height: 760, clock: {}, network: {} });
+  open(`../product-scene-${locale}-entry.tsx`, { platform: "macos", width, height: 760, clock: {}, network: {} });
 
 test("one message starts four tasks beside the four already there, and every one stays on screen to the end", async () => {
   const app = await show("zh");
