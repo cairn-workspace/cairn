@@ -397,7 +397,13 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
     });
 
     expect(events.filter((ev) => ev.type === 'machine_presence')).toEqual([
-      { type: 'machine_presence', machineId, online: true, facets: ['accounts'] },
+      {
+        type: 'machine_presence',
+        machineId,
+        online: true,
+        facets: ['accounts'],
+        teamSeq: expect.any(Number),
+      },
     ]);
   });
 
@@ -441,6 +447,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['desktop'],
+      teamSeq: expect.any(Number),
     });
 
     markPresence(machineDepsOf(s), machineId, {
@@ -455,6 +462,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['tools'],
+      teamSeq: expect.any(Number),
     });
 
     markPresence(machineDepsOf(s), machineId, {
@@ -477,6 +485,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['strain'],
+      teamSeq: expect.any(Number),
     });
 
     markPresence(machineDepsOf(s), machineId, {
@@ -492,6 +501,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['runtimes'],
+      teamSeq: expect.any(Number),
     });
 
     markPresence(machineDepsOf(s), machineId, {
@@ -515,6 +525,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['runtimes'],
+      teamSeq: expect.any(Number),
     });
 
     markOffline(machineDepsOf(s), machineId);
@@ -524,6 +535,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       online: false,
       offlineReason: 'connection_lost',
       facets: ['online'],
+      teamSeq: expect.any(Number),
     });
 
     markPresence(machineDepsOf(s), machineId, {
@@ -553,6 +565,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['online', 'accounts', 'desktop'],
+      teamSeq: expect.any(Number),
     });
 
     await patchMachineVendorAccount(s.ctx, {
@@ -567,6 +580,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['accounts'],
+      teamSeq: expect.any(Number),
     });
 
     const harnessRes = await req(s.app, 'PUT', `/api/teams/${s.team.id}/harness-versions`, {
@@ -578,6 +592,7 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
       machineId,
       online: true,
       facets: ['runtimes'],
+      teamSeq: expect.any(Number),
     });
   });
 });

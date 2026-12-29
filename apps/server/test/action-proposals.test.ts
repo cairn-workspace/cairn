@@ -1077,7 +1077,11 @@ describe('outbound mail approval', () => {
         },
       );
       expect(answered.status).toBe('executed');
-      expect(frames).toContainEqual({ type: 'project.updated', projectId: 'project-a' });
+      expect(frames).toContainEqual({
+        type: 'project.updated',
+        projectId: 'project-a',
+        teamSeq: expect.any(Number),
+      });
     } finally {
       unsub();
       s.dispose();
