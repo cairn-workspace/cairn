@@ -117,7 +117,17 @@ test("left sidebar hides completed/archived tasks, folds up_next >3, and right p
   await app.press("tasks-section-archived");
   await app.waitFor("task-row-p1-closed-1");
   await app.waitFor("task-row-p1-arch-1");
+  expect(app.layout("task-row-p1-arch-1")!.y).toBeLessThan(app.layout("task-row-p1-closed-1")!.y);
+  const archivedTexts = app.texts().map((line) => line.replace(/^\u200e/, ""));
+  const archivedStart = archivedTexts.indexOf("已归档 · 2");
+  expect(archivedStart).toBeGreaterThanOrEqual(0);
+  const archivedSectionTexts = archivedTexts.slice(archivedStart + 1);
+  expect(archivedSectionTexts).not.toContain("cairn · 已归档");
+  expect(archivedSectionTexts).not.toContain("cairn · 已完成");
+  expect(archivedSectionTexts.some((line) => /^cairn · (?:10|11) 分钟前$/.test(line))).toBe(true);
+  expect(archivedSectionTexts.some((line) => /^cairn · (?:8|9) 分钟前$/.test(line))).toBe(true);
 
+  await app.scroll("tasks-tab", 600);
   await app.wait(600);
   await maybeShoot(app, "03-right-panel-history-expanded");
 

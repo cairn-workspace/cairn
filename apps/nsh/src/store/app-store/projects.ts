@@ -1,6 +1,6 @@
 import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
-import { sortTodosByRecencyDesc, sortTodosForQueue } from "../../lib/recency-order";
+import { sortArchivedTodosDesc, sortTodosByRecencyDesc, sortTodosForQueue } from "../../lib/recency-order";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
 import {
@@ -62,7 +62,12 @@ export function tasksBySection(): {
   return defs
     .map((d) => {
       const raw = buckets.get(d.id) ?? [];
-      const items = d.id === "up_next" ? sortTodosForQueue(raw) : sortTodosByRecencyDesc(raw);
+      const items =
+        d.id === "up_next"
+          ? sortTodosForQueue(raw)
+          : d.id === "archived"
+            ? sortArchivedTodosDesc(raw)
+            : sortTodosByRecencyDesc(raw);
       return { ...d, items };
     })
     .filter((g) => g.items.length > 0);

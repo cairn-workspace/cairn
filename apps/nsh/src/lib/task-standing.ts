@@ -1,3 +1,4 @@
+import { isArchivedSidebarTodo } from "../../../../packages/shared/src/sidebar-task-tree";
 import type { OarPreparing } from "../../../../packages/shared/src/records/stream";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
@@ -55,6 +56,7 @@ function asksWhileRunning(todo: CairnTodo): boolean {
 }
 
 export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
+  if (todo && isArchivedSidebarTodo(todo)) return "done";
   if (todo?.waitingOn?.on === "machine" || todo?.quotaWait) return "done";
   const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
   if (merging === "shipping") return "running";
@@ -91,6 +93,7 @@ export function quotaResumeTime(
 }
 
 export function taskStanding(todo: CairnTodo): string {
+  if (isArchivedSidebarTodo(todo)) return t("format.phase.closed");
   if (todo.waitingOn?.on === "machine") return t("standing.waitingMachine");
   if (todo.quotaWait) {
     const time = quotaResumeTime(todo);
@@ -126,12 +129,22 @@ export function taskAsk(todo: CairnTodo): string {
 const isSaidByHeading = (section: string | null | undefined, standing: string) =>
   (section === "working" && standing === t("format.phase.running")) ||
   (section === "failed" && standing === t("format.phase.failed")) ||
-  (section === "resolved" && standing === t("format.phase.done"));
+  (section === "resolved" && standing === t("format.phase.done")) ||
+  (section === "archived" && standing === t("format.phase.closed"));
 
 export function rowDetail(todo: CairnTodo, projectName: string): string {
+  const archived = isArchivedSidebarTodo(todo);
+  const section = archived ? "archived" : todo.section;
   const standing = taskStanding(todo);
-  const ended = todo.section === "failed" || todo.section === "resolved";
-  const state = isSaidByHeading(todo.section, standing) ? "" : standing;
-  const parts = [projectName, state, ended ? formatRelativeAge(todo.lastRunAt) : ""].filter(Boolean);
+  const ended = archived || section === "failed" || section === "resolved";
+  const state = isSaidByHeading(section, standing) ? "" : standing;
+  const age = !ended
+    ? ""
+    : archived
+      ? formatRelativeAge(todo.archivedAt) ||
+        formatRelativeAge(todo.lastRunAt) ||
+        formatRelativeAge(todo.phaseAt)
+      : formatRelativeAge(todo.lastRunAt);
+  const parts = [projectName, state, age].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : standing;
 }
