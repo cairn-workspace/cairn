@@ -1,4 +1,5 @@
 import { AccountMenu } from "./AccountMenu";
+import { StatusIconBadge } from "../ui/feedback";
 import { usesMacWindowChrome } from "../lib/platform/index";
 import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
@@ -660,9 +661,7 @@ function UpdateButton() {
               onPress={() => void checkAppUpdate(true)}
               class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
             >
-              <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-status-error-soft border-[0.5px] border-status-error/35">
-                <Icon name="refresh-cw" size={12} tone="error" />
-              </View>
+              <StatusIconBadge icon="refresh-cw" tone="error" size={16} iconSize={12} />
             </NativePressButton>
           </If>
         </NativeTooltip>
