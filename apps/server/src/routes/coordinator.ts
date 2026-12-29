@@ -14,7 +14,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { conditionalGet } from '../lib/conditional-get.js';
-import { notFound, parseWith } from '../lib/errors.js';
+import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { t } from '../lib/ui.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
