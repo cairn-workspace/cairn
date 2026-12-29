@@ -44,6 +44,8 @@ const LIVE_COORDINATOR_TOOLS: readonly string[] = [
   ...COORDINATOR_CORE_TOOL_NAMES,
   'delete_tasks',
   'search_history',
+  'reply_to_owner',
+  'no_action_needed',
 ];
 
 function caseById(cases: readonly BehaviorCase[], id: string): BehaviorCase {
@@ -307,7 +309,7 @@ describe('layer-2 behavioral eval suite', () => {
     const gapped = suite.cases.filter((c) => c.requires.length > 0);
     const runnable = suite.cases.filter((c) => c.requires.length === 0);
     expect(gapped).toHaveLength(0);
-    expect(runnable).toHaveLength(57);
+    expect(runnable).toHaveLength(65);
     for (const testCase of runnable) {
       const named = [
         ...testCase.expect.mustCallTools,
