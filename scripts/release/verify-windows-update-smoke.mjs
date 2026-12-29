@@ -1756,8 +1756,8 @@ export async function runOneInstallPath({
       const comparison = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({
         name: 'manual-install-swapped-and-relaunched',
-        ok: false,
         ...comparison,
+        ok: false,
         error: err.message,
       });
     }

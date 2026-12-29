@@ -674,8 +674,8 @@ jobs:
           PREVIOUS_ZIP: ${{ steps.previous.outputs.previous_zip }}
           SKIP_REASON: ${{ steps.previous.outputs.skip_reason }}
           PREVIOUS_VERSION: ${{ steps.previous.outputs.previous_version }}
-          # First published build containing #7909 (canary run 52298220438, commit 4cb22511, BUILD_VERSION 0.1.9999)
-          WINDOWS_SELF_UPDATE_FLOOR: '0.1.9999'
+          # First build containing #8233 Windows manual-restart handoff fix (commit 42e1721e, BUILD_VERSION 0.1.10150)
+          WINDOWS_SELF_UPDATE_FLOOR: '0.1.10150'
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/nsh:$PATH"
