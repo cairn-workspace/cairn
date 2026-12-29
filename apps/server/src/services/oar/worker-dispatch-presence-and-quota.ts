@@ -5,10 +5,11 @@ import {
   isNonEndedOarSessionStatus,
   WAITING_HOLD_OAR_STATUSES,
 } from '@cairn/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { writeTodoPhase } from '../tasks/todo-writers.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 
@@ -655,11 +656,11 @@ export async function resumeQuotaParkedWorker(
         .where(eq(session.id, row.id))
         .run();
       if (linkedTodo !== undefined && linkedTodo.phase === 'queued') {
-        deps.db
-          .update(todo)
-          .set({ phase: 'building', phaseAt: nowMs(), v: sql`${todo.v} + 1` })
-          .where(eq(todo.id, linkedTodo.id))
-          .run();
+        writeTodoPhase(deps.db, {
+          target: { todoId: linkedTodo.id },
+          phase: 'building',
+          phaseAt: nowMs(),
+        });
       }
       const epochRestart = resolveFollowupEpochRestartInTransaction(deps, {
         sessionId: row.id,
