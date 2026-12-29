@@ -411,7 +411,7 @@ export function accountQuotaBodyModel(
       if (sync?.lastError === "auth") {
         return { kind: "notice", noticeKind: "webAuth", slotCount: dSlotCount };
       }
-      if (sync && sync.refreshing !== true) {
+      if (sync) {
         const retryMs = (sync.nextRetryAt ?? 0) - now;
         if (sync.lastError && sync.lastError !== "unsupported" && retryMs > 0) {
           return {
