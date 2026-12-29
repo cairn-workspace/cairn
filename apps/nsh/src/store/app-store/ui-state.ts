@@ -9,7 +9,7 @@ import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Stor
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { VersionUpdater } from "cairn/native";
 import { checkForUpdate, downloadUpdate, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, parseAppUpdateOutcome, type AppUpdateApi, type AppUpdateOutcomeSnapshot, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, createUpdateCheckScheduler, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, parseAppUpdateOutcome, type AppUpdateApi, type AppUpdateOutcomeSnapshot, type AppUpdateState, type UpdateCheckScheduler, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { detachThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -525,9 +525,12 @@ export async function checkAppUpdate(manual: boolean) {
     }
     return;
   }
+  appUpdateScheduler?.clearPendingRetry();
+  if (manual) appUpdateScheduler?.resetRetryBurst();
   await appUpdate.check({ manual });
-  if (!manual) return;
   const state = appUpdateState();
+  appUpdateScheduler?.noteCheckOutcome(state);
+  if (!manual) return;
   if (state.phase === "failed") {
     appUpdateManualFailure.set(true);
     showToast(t("storeUi.checkUpdateFailed", { error: state.error ?? "" }), { tone: "error" });
@@ -551,15 +554,16 @@ export async function relaunchIntoUpdate() {
 }
 
 export function cancelAppUpdate() {
+  appUpdateScheduler?.clearPendingRetry();
   appUpdate.cancel();
 }
 
 const APP_UPDATE_FIRST_CHECK_MS = 5000;
 const APP_UPDATE_BOOT_HEALTH_COMMIT_MS = 3_000;
-let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
+let appUpdateScheduler: UpdateCheckScheduler | null = null;
 
 export function startAppUpdateChecks() {
-  if (appUpdateTimer) return;
+  if (appUpdateScheduler) return;
   void refreshAppUpdateLastOutcome();
   setTimeout(() => {
     void (async () => {
@@ -570,6 +574,10 @@ export function startAppUpdateChecks() {
     })();
   }, APP_UPDATE_BOOT_HEALTH_COMMIT_MS);
   const intervalMs = resolveAppUpdateCheckIntervalMs(configuredUpdaterUrl());
-  setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
-  appUpdateTimer = setInterval(() => void checkAppUpdate(false), intervalMs);
+  appUpdateScheduler = createUpdateCheckScheduler({
+    intervalMs,
+    firstCheckMs: APP_UPDATE_FIRST_CHECK_MS,
+    onCheck: () => void checkAppUpdate(false),
+  });
+  appUpdateScheduler.start();
 }
