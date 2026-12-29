@@ -7,10 +7,12 @@ import { renderHtmlReport } from './html-report.js';
 import {
   buildAuditReport,
   buildBehaviorInvocation,
+  buildEvidenceFromReports,
   buildSimpleSuiteInvocation,
   compareReports,
   DEFAULT_MODEL,
   type EvalRunReport,
+  extractEvidenceSamples,
   helpUsage,
   listSuites,
   main,
@@ -995,6 +997,149 @@ describe('cairn eval CLI', () => {
       expect(() =>
         readRunnerOutputOrThrow('connectors-mcp', 1, null, join(tmp, 'missing.json')),
       ).toThrow(/status 1/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('cairn eval evidence emits HEAD-SHA-bound artifact and rejects mismatched HEAD or mock models', () => {
+    const tmp = mkdtempSync('/tmp/cairn-eval-evidence-');
+    try {
+      const beforeSha = 'a'.repeat(40);
+      const afterSha = 'b'.repeat(40);
+      const makeReport = (gitSha: string, model: string, passFlags: boolean[]): EvalRunReport => ({
+        schema: 'cairn-eval-run/1',
+        generatedAt: '2026-12-29T00:00:00.000Z',
+        gitSha,
+        suite: 'coordinator',
+        mode: 'live',
+        model,
+        counts: {
+          total: 1,
+          pass: passFlags.every(Boolean) ? 1 : 0,
+          fail: passFlags.every(Boolean) ? 0 : 1,
+          infraError: 0,
+          inconclusive: 0,
+          passRate: passFlags.every(Boolean) ? 1 : 0,
+        },
+        cases: [
+          {
+            id: 'reflect-neg-healthy-silent',
+            verdict: passFlags.every(Boolean) ? 'PASS' : 'FAIL',
+            reasons: [],
+            trials: passFlags.map((passed, repeatIndex) => ({
+              repeatIndex,
+              passed,
+              failures: passed ? [] : ['failed'],
+              ownerInterruptions: 0,
+              toolCalls: [],
+              replyTexts: [],
+            })),
+          },
+        ],
+      });
+
+      const beforeReport = makeReport(beforeSha, 'doubao/person-deepseek-v4-1-flash-261017', [
+        true,
+        false,
+        true,
+      ]);
+      const afterReport = makeReport(afterSha, 'doubao/person-deepseek-v4-1-flash-261017', [
+        true,
+        true,
+        true,
+      ]);
+      expect(extractEvidenceSamples(beforeReport)).toEqual([
+        { repeatIndex: 0, passed: true },
+        { repeatIndex: 1, passed: false },
+        { repeatIndex: 2, passed: true },
+      ]);
+      const built = buildEvidenceFromReports(beforeReport, afterReport, {
+        generatedAt: '2026-12-29T00:00:00.000Z',
+      });
+      expect(built.schema).toBe('cairn-eval-evidence/1');
+      expect(built.before.passed).toBe(2);
+      expect(built.after.passed).toBe(3);
+
+      const beforePath = join(tmp, 'before.json');
+      const afterPath = join(tmp, 'after.json');
+      const outPath = join(tmp, 'evidence.json');
+      const cmpOutPath = join(tmp, 'compare.json');
+      const cmpEvidencePath = join(tmp, 'compare-evidence.json');
+      writeFileSync(beforePath, JSON.stringify(beforeReport));
+      writeFileSync(afterPath, JSON.stringify(afterReport));
+
+      expect(
+        main([
+          'evidence',
+          '--before',
+          beforePath,
+          '--after',
+          afterPath,
+          '--expected-head',
+          afterSha,
+          '--out',
+          outPath,
+        ]),
+      ).toBe(0);
+      const written = JSON.parse(readFileSync(outPath, 'utf8')) as {
+        schema: string;
+        repeats: number;
+        after: { gitSha: string; passed: number };
+      };
+      expect(written.schema).toBe('cairn-eval-evidence/1');
+      expect(written.repeats).toBe(3);
+      expect(written.after.gitSha).toBe(afterSha);
+      expect(written.after.passed).toBe(3);
+
+      expect(
+        main([
+          'evidence',
+          '--before',
+          beforePath,
+          '--after',
+          afterPath,
+          '--expected-head',
+          'c'.repeat(40),
+          '--out',
+          outPath,
+        ]),
+      ).toBe(1);
+
+      const mockAfterPath = join(tmp, 'mock-after.json');
+      writeFileSync(
+        mockAfterPath,
+        JSON.stringify(makeReport(afterSha, 'mock/fake-model', [true, true, true])),
+      );
+      expect(
+        main([
+          'evidence',
+          '--before',
+          beforePath,
+          '--after',
+          mockAfterPath,
+          '--expected-head',
+          afterSha,
+          '--out',
+          outPath,
+        ]),
+      ).toBe(1);
+
+      expect(
+        main([
+          'compare',
+          '--baseline',
+          beforePath,
+          '--run',
+          afterPath,
+          '--out',
+          cmpOutPath,
+          '--evidence-out',
+          cmpEvidencePath,
+        ]),
+      ).toBe(0);
+      const fromCompare = JSON.parse(readFileSync(cmpEvidencePath, 'utf8')) as { schema: string };
+      expect(fromCompare.schema).toBe('cairn-eval-evidence/1');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
