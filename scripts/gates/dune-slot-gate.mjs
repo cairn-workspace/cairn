@@ -134,6 +134,9 @@ function main() {
   const result = runDuneSlotGate(DEFAULT_ROOT);
   if (!result.ok) {
     for (const err of result.errors) console.error(`[dune-slot-gate] FAIL: ${err}`);
+    console.error(
+      `[dune-slot-gate] See AGENTS.md; re-run \`node scripts/gates/dune-slot-gate.mjs\``,
+    );
     process.exit(1);
   }
   console.log(

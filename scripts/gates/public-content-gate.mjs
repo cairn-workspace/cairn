@@ -361,6 +361,10 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
         `${hit.commit ? `${hit.commit.slice(0, 12)} ` : ''}${JSON.stringify(hit.path)}:${hit.line}: public-content ${hit.kind} disclosure; remove private content or use an approved synthetic fixture path`,
       );
     console.log(`public-content-gate: ${hits.length} offending added line(s)`);
+    if (hits.length)
+      console.error(
+        `[public-content-gate] See AGENTS.md; re-run \`node scripts/gates/public-content-gate.mjs\``,
+      );
     process.exitCode = hits.length ? 1 : 0;
   } catch {
     console.error(

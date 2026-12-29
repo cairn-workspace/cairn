@@ -374,5 +374,10 @@ function isExecutedDirectly() {
 }
 
 if (isExecutedDirectly()) {
-  process.exitCode = cli(process.argv.slice(2));
+  const code = cli(process.argv.slice(2));
+  if (code !== 0)
+    console.error(
+      `[type-escape-ratchet] See AGENTS.md; re-run \`node scripts/gates/type-escape-ratchet.mjs\``,
+    );
+  process.exitCode = code;
 }
