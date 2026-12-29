@@ -183,10 +183,11 @@ function makeAntigravityRuntime(net: MockNet, home: string): RunnerAccountRuntim
   } as unknown as RunnerAccountRuntime;
 }
 
-function makeManager(opts?: { pollScript?: readonly string[] }) {
+function makeManager(opts?: { pollScript?: readonly string[]; fetchImpl?: typeof fetch }) {
   const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-web-q-'));
   tempDirs.push(home);
   const net = makeMockNet(opts?.pollScript);
+  if (opts?.fetchImpl) net.fetchImpl = opts.fetchImpl;
   const manager = new RunnerAccountsManager({
     home,
     probeTimeoutMs: 3_000,
@@ -488,6 +489,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       home,
       probeTimeoutMs: 3_000,
       doubaoWebPollIntervalMs: 1,
+      doubaoUsageDeps: { fetchImpl: customFetch },
       runtimes: { doubao: makeDoubaoRuntime(net) },
     });
     managers.push(manager);
