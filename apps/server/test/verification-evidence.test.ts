@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   extractVerificationEvidence,
   formatVerificationEvidenceLines,
+  hasNativeDeviceVisualVerification,
 } from '../src/services/oar/verification-evidence.js';
 import {
   completedWakePrompt,
@@ -218,5 +219,65 @@ describe('verification-evidence', () => {
 
     const failPrompt = failedWakePrompt(todo, 'Tests failed', null, null, [], [], summary);
     expect(failPrompt).toContain('[exit=1] pnpm vitest run test/a.test.ts');
+  });
+
+  test('recognizes repo-local and external Mac mini/iOS native visual verification commands', () => {
+    const headlessOnly = extractVerificationEvidence([
+      toolRecord(1, {
+        callId: 'h1',
+        name: 'bash',
+        stage: 'ended',
+        arguments: { command: 'nsh test DialogUnifyAndScroll.test.tsx' },
+        exitCode: 0,
+      }),
+    ]);
+    expect(headlessOnly?.passedCount).toBe(1);
+    expect(hasNativeDeviceVisualVerification(headlessOnly)).toBe(false);
+
+    const nativeFailed = extractVerificationEvidence([
+      toolRecord(2, {
+        callId: 'm0',
+        name: 'bash',
+        stage: 'ended',
+        arguments: {
+          command:
+            'node scripts/ops/verify/macmini-nsh-verify.mjs screenshot TaskThreadTab.test.tsx',
+        },
+        exitCode: 1,
+      }),
+    ]);
+    expect(nativeFailed?.failedCount).toBe(1);
+    expect(hasNativeDeviceVisualVerification(nativeFailed)).toBe(false);
+
+    const nativePassed = extractVerificationEvidence([
+      toolRecord(3, {
+        callId: 'm1',
+        name: 'bash',
+        stage: 'ended',
+        arguments: {
+          command:
+            'node scripts/ops/verify/macmini-nsh-verify.mjs screenshot DialogUnifyAndScroll.test.tsx',
+        },
+        exitCode: 0,
+      }),
+      toolRecord(4, {
+        callId: 'm2',
+        name: 'bash',
+        stage: 'ended',
+        arguments: {
+          command: '$HOME/cairn-qa/macmini-nsh-record.sh 8019 DialogUnifyAndScroll.test.tsx',
+        },
+        exitCode: 0,
+      }),
+    ]);
+    expect(nativePassed?.passedCount).toBe(2);
+    expect(hasNativeDeviceVisualVerification(nativePassed)).toBe(true);
+    expect(formatVerificationEvidenceLines(headlessOnly).join('\n')).not.toContain(
+      'nativeVisual=yes',
+    );
+    expect(formatVerificationEvidenceLines(nativePassed).join('\n')).toContain('nativeVisual=yes');
+    expect(formatVerificationEvidenceLines(nativePassed).join('\n')).toContain(
+      '[exit=0] node scripts/ops/verify/macmini-nsh-verify.mjs screenshot DialogUnifyAndScroll.test.tsx',
+    );
   });
 });

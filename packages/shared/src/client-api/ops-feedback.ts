@@ -41,6 +41,16 @@ export const FEEDBACK_API_OPS: readonly CairnApiOpDef[] = [
         cliFlag: 'report-id',
         description: 'Stable idempotency ID (reuse for retries of the same report)',
       },
+      clientContext: {
+        in: 'body',
+        type: 'json',
+        description: 'Originating desktop client platform, arch, appVersion, osVersion and channel',
+      },
+      clientLogs: {
+        in: 'body',
+        type: 'string',
+        description: 'Originating client pre-sanitized technical log tail (max 16000 chars)',
+      },
     },
     buildPath: () => '/api/feedback',
     buildBody: (input) => ({
@@ -49,6 +59,8 @@ export const FEEDBACK_API_OPS: readonly CairnApiOpDef[] = [
       ...(typeof input.errorSummary === 'string' ? { errorSummary: input.errorSummary } : {}),
       ...(typeof input.includeLogs === 'boolean' ? { includeLogs: input.includeLogs } : {}),
       ...(typeof input.reportId === 'string' ? { reportId: input.reportId } : {}),
+      ...(input.clientContext !== undefined ? { clientContext: input.clientContext } : {}),
+      ...(typeof input.clientLogs === 'string' ? { clientLogs: input.clientLogs } : {}),
     }),
   },
   {
