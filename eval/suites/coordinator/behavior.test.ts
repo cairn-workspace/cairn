@@ -305,7 +305,7 @@ describe('layer-2 behavioral eval suite', () => {
       expect(twin.polarity, twin.id).toBe('positive');
       expect(twin.trigger, twin.id).toBe(silent.trigger);
     }
-    expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(10);
+    expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(12);
     const gapped = suite.cases.filter((c) => c.requires.length > 0);
     const runnable = suite.cases.filter((c) => c.requires.length === 0);
     expect(gapped).toHaveLength(0);

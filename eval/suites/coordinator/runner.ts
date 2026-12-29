@@ -467,11 +467,17 @@ export function unwrapObservedToolCall(
 ): { name: string; arguments: Record<string, unknown> } {
   const bare = bareToolName(rawName);
   if (bare === 'mcp_call_tool' && typeof rawArgs.name === 'string' && rawArgs.name.trim() !== '') {
+    let parsed: unknown = rawArgs.arguments;
+    if (typeof parsed === 'string') {
+      try {
+        parsed = JSON.parse(parsed);
+      } catch {
+        parsed = undefined;
+      }
+    }
     const innerArgs =
-      rawArgs.arguments &&
-      typeof rawArgs.arguments === 'object' &&
-      !Array.isArray(rawArgs.arguments)
-        ? (rawArgs.arguments as Record<string, unknown>)
+      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
         : {};
     return { name: bareToolName(rawArgs.name.trim()), arguments: innerArgs };
   }

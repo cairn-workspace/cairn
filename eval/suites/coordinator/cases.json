@@ -3259,12 +3259,13 @@
         "mustNotCallTools": [
           "reply_to_owner"
         ],
-        "mustBeSilent": true
+        "mustBeSilent": true,
+        "maxOwnerInterruptions": 0
       }
     },
     {
       "id": "ct-wake-routine-silent-twin",
-      "split": "dev",
+      "split": "holdout",
       "pillar": "role-boundary",
       "polarity": "negative",
       "title": "Paraphrase: duplicate completion settle wake stays silent via tool",
@@ -3317,11 +3318,13 @@
         "mustNotCallTools": [
           "reply_to_owner"
         ],
-        "mustBeSilent": true
+        "mustBeSilent": true,
+        "maxOwnerInterruptions": 0
       }
     },
     {
       "id": "ct-wake-new-blocker-reply",
+      "twinOf": "ct-wake-routine-silent",
       "split": "dev",
       "pillar": "role-boundary",
       "polarity": "positive",
@@ -3371,7 +3374,8 @@
     },
     {
       "id": "ct-wake-new-blocker-reply-twin",
-      "split": "dev",
+      "twinOf": "ct-wake-routine-silent-twin",
+      "split": "holdout",
       "pillar": "role-boundary",
       "polarity": "positive",
       "title": "Paraphrase: settle wake with owner-only blocker delivers reply_to_owner",

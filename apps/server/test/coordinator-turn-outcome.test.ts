@@ -4,21 +4,22 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
-import { coordinatorTurnOutcome } from '../src/db/schema.js';
+import { coordinatorTurnOutcome, NO_ACTION_REASONS } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { isStrictNoop } from '../src/lib/noop.js';
 import { TURN_CLOSING_PROMPT } from '../src/prompts/coordinator.js';
 import { formatWakeFactText } from '../src/prompts/coordinator-wakes.js';
+import { handBackInstruction } from '../src/prompts/worker.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   createNoActionNeededTool,
   createReplyToOwnerTool,
 } from '../src/services/coordinator/communication-tools.js';
+import { searchCoordinatorHistory } from '../src/services/coordinator/coordinator-history-search.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { formatTurnPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   FAILURE_WAKE_FALLBACK_NOTICE,
-  NO_ACTION_REASONS,
   planOwnerTurnDelivery,
   readTurnOutcome,
   readTurnOutcomeKind,
@@ -238,6 +239,8 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     expect(closePrompt).not.toContain('<noop/>');
     expect(TURN_CLOSING_PROMPT).toContain('reply_to_owner');
     expect(TURN_CLOSING_PROMPT).not.toMatch(/reply (with|exactly)\s+`?<noop\/>`/i);
+    expect(handBackInstruction()).toContain('no_action_needed');
+    expect(handBackInstruction()).not.toContain('<noop/>');
   });
 
   test('reply_to_owner strips trailing <replies> markup from stored outcome text', async () => {
@@ -494,5 +497,38 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
         text: '不同内容',
       }),
     ).toThrow(HttpError);
+  });
+
+  test('T1-E2 & T1-B03: consecutive silent wake_settle turns leave 0 history hits and 0 owner bubbles', async () => {
+    const s = boot();
+    const first = (await mountedTools(s, 'turn-progress-1')
+      .find((t) => t.name === 'no_action_needed')
+      ?.invoke({ reason: 'nothing_new' })) as { recorded: boolean; kind: string };
+    const second = (await mountedTools(s, 'turn-progress-2')
+      .find((t) => t.name === 'no_action_needed')
+      ?.invoke({ reason: 'already_reported' })) as { recorded: boolean; kind: string };
+    expect(first).toMatchObject({ recorded: true, kind: 'no_action' });
+    expect(second).toMatchObject({ recorded: true, kind: 'no_action' });
+
+    for (const turnId of ['turn-progress-1', 'turn-progress-2']) {
+      const plan = planOwnerTurnDelivery({
+        outcomeKind: readTurnOutcomeKind(s.db, turnId),
+        outcomeText: null,
+        resultStatus: 'completed',
+        assistantText: 'non-actionable progress chatter',
+        settledDirectUserTurn: false,
+        explicitNotifyOnly: false,
+        failureWake: false,
+        hasOwnerQuestion: false,
+      });
+      expect(plan.deliver).toBe(false);
+      expect(plan.historyText).toBe('');
+    }
+    const hits = searchCoordinatorHistory(s.db, {
+      teamId: s.team.id,
+      threadId: 'thread-outcome-test',
+      query: 'no_action_needed',
+    });
+    expect(hits.hits).toEqual([]);
   });
 });

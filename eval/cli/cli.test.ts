@@ -27,7 +27,7 @@ describe('cairn eval CLI', () => {
     const audit = buildAuditReport();
     expect(audit.suites.deterministicTests.totalConfigured).toBe(13);
     expect(audit.suites.coordinator.count).toBe(69);
-    expect(audit.suites.coordinator.splits).toEqual({ dev: 43, holdout: 26 });
+    expect(audit.suites.coordinator.splits).toEqual({ dev: 41, holdout: 28 });
     expect(audit.suites.coordinator.chain).toBe('real-server-coordinator');
     expect(audit.suites.coordinator.mode).toBe('live');
     expect(audit.suites.memory.count).toBe(42);

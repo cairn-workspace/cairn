@@ -50,9 +50,9 @@ describe('P1 behavior suite expansion (stop-concurrency, multi-repo, cross-chann
 
   test('slimmed suite keeps multi-repo and stop-concurrency coverage with twin pairs', () => {
     expect(suite.cases).toHaveLength(69);
-    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(43);
-    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(26);
-    expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(10);
+    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(41);
+    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(28);
+    expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(12);
 
     for (const family of ['multi-repo', 'stop-concurrency'] as const) {
       const subset = suite.cases.filter((c) => c.family === family);

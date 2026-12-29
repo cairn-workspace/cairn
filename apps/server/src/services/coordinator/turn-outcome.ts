@@ -11,7 +11,6 @@ import {
 import { HttpError } from '../../lib/errors.js';
 
 export type { CoordinatorTurnOutcomeKind, NoActionReason } from '../../db/schema.js';
-export { NO_ACTION_REASONS } from '../../db/schema.js';
 
 export type CoordinatorTurnOutcomeRow = typeof coordinatorTurnOutcome.$inferSelect;
 
@@ -277,6 +276,10 @@ export function recordTurnOutcome(input: RecordTurnOutcomeInput): RecordTurnOutc
     kind: input.kind,
     verificationState,
     ...(reason !== undefined ? { reason } : {}),
+    message:
+      input.kind === 'no_action'
+        ? 'Turn closed silently (no message will be sent to the owner). Stop now with no further tool calls or prose.'
+        : 'Owner reply recorded for delivery. Turn is closed; stop now and do not call another closing tool.',
     ...(verificationState === 'reported'
       ? {
           guidance:
