@@ -43,7 +43,7 @@ test("hydrates bootstrap.defaultMachineId, persists Set Default from Sidebar, an
     },
   ];
 
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
