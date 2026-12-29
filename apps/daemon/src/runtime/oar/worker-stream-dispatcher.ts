@@ -1,3 +1,4 @@
+import { cpus, totalmem } from 'node:os';
 import { askSideQuestion, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
   isOarSessionCloseRejection,
@@ -28,6 +29,31 @@ export type OarWorkerSessionRunner = (
   options: OarWorkerAdapterOptions,
 ) => Promise<OarWorkerRunResult>;
 
+const GIB = 1024 * 1024 * 1024;
+const DEFAULT_MAX_CONCURRENT_WORKERS_CAP = 8;
+const DEFAULT_QUEUE_HEARTBEAT_MS = 25_000;
+
+export function resolveMaxConcurrentWorkers(options?: {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly totalMemoryBytes?: number;
+  readonly cpuCores?: number;
+}): number {
+  const env = options?.env ?? process.env;
+  const raw = env.CAIRN_MAX_CONCURRENT_WORKERS?.trim();
+  if (raw !== undefined && raw !== '') {
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+  }
+  const totalBytes = options?.totalMemoryBytes ?? totalmem();
+  const cpuCores = options?.cpuCores ?? cpus().length;
+  const totalGiB = totalBytes / GIB;
+  // Budget ~8 GiB RAM and ~2 CPU cores per concurrent compiler-capable worker:
+  // 8 GB -> 1, 16 GB (MacBook M2) -> 2, 24 GB -> 3, 32 GB -> 4, 64 GB -> 8.
+  const memSlots = Math.max(1, Math.floor((totalGiB + 1) / 8));
+  const cpuSlots = Math.max(1, Math.floor(Math.max(1, cpuCores) / 2));
+  return Math.max(1, Math.min(DEFAULT_MAX_CONCURRENT_WORKERS_CAP, memSlots, cpuSlots));
+}
+
 export interface OarWorkerDispatcherOptions {
   readonly append: (input: StreamAppendRequest) => Promise<StreamAppendResponse>;
   readonly reportStatus: (input: MachineOarSessionStatusBody) => Promise<unknown>;
@@ -38,6 +64,8 @@ export interface OarWorkerDispatcherOptions {
     body: MachineOarWorkerControlResultBody,
   ) => Promise<unknown>;
   readonly onError?: (error: unknown, sessionId: string) => void;
+  readonly maxConcurrentWorkers?: number;
+  readonly queueHeartbeatMs?: number;
 }
 
 function isTerminalStatus(status: MachineOarSessionStatusBody['status']): boolean {
@@ -84,6 +112,23 @@ export interface OarWorkerHeldSession {
   terminal?: boolean;
 }
 
+class DispatchWorkerControl extends OarWorkerControl {
+  constructor(private readonly onWarmIdleChange: (warm: boolean) => void) {
+    super();
+  }
+
+  override setWarmIdle(warm: boolean): void {
+    const prev = this.warmIdle;
+    super.setWarmIdle(warm);
+    if (prev !== warm) this.onWarmIdleChange(warm);
+  }
+}
+
+interface QueuedStart {
+  readonly event: MachineOarWorkerEvent;
+  readonly heartbeatTimer: ReturnType<typeof setInterval> | null;
+}
+
 export class OarWorkerSessionDispatcher {
   private readonly tails = new Map<string, Promise<void>>();
   private readonly inputQueues = new Map<string, Map<number, OarWorkerInputQueue>>();
@@ -94,17 +139,47 @@ export class OarWorkerSessionDispatcher {
   private accepting = true;
   private holdingNewWork = false;
   private readonly heldStarts = new Map<string, MachineOarWorkerEvent>();
+  private readonly queuedStarts = new Map<string, QueuedStart>();
+  private readonly maxConcurrentWorkers: number;
+  private readonly queueHeartbeatMs: number;
 
-  constructor(private readonly options: OarWorkerDispatcherOptions) {}
+  constructor(private readonly options: OarWorkerDispatcherOptions) {
+    const configured = options.maxConcurrentWorkers;
+    this.maxConcurrentWorkers =
+      configured !== undefined && Number.isInteger(configured) && configured >= 1
+        ? configured
+        : resolveMaxConcurrentWorkers();
+    const hb = options.queueHeartbeatMs;
+    this.queueHeartbeatMs =
+      hb !== undefined && Number.isFinite(hb) && hb >= 10
+        ? Math.floor(hb)
+        : DEFAULT_QUEUE_HEARTBEAT_MS;
+  }
+
+  private hasActiveSlot(sessionId: string): boolean {
+    if (!this.tails.has(sessionId)) return false;
+    const held = [...(this.controls.get(sessionId)?.values() ?? [])];
+    return held.length === 0 || held.some((control) => !control.warmIdle);
+  }
+
+  private activeExecutionCount(): number {
+    let count = 0;
+    for (const sessionId of this.tails.keys()) {
+      if (this.hasActiveSlot(sessionId)) count += 1;
+    }
+    return count;
+  }
 
   /** Sessions with a turn running or queued; a worker held warm for a follow-up is not in flight. */
   get inFlightCount(): number {
-    let count = 0;
+    const activeSessions = new Set<string>();
     for (const sessionId of this.tails.keys()) {
-      const held = [...(this.controls.get(sessionId)?.values() ?? [])];
-      if (held.length === 0 || held.some((control) => !control.warmIdle)) count += 1;
+      if (this.hasActiveSlot(sessionId)) activeSessions.add(sessionId);
     }
-    return count;
+    for (const queued of this.queuedStarts.values()) {
+      activeSessions.add(queued.event.sessionId);
+    }
+    return activeSessions.size;
   }
 
   holdNewWork(): void {
@@ -116,12 +191,20 @@ export class OarWorkerSessionDispatcher {
     const waiting = [...this.heldStarts.values()];
     this.heldStarts.clear();
     for (const event of waiting) this.enqueue(event);
+    this.drainQueue();
   }
 
   heldSessions(): OarWorkerHeldSession[] {
     const held: OarWorkerHeldSession[] = [];
     for (const event of this.heldStarts.values()) {
       held.push({ sessionId: event.sessionId, runEpoch: event.runEpoch, phase: 'opening' });
+    }
+    for (const queued of this.queuedStarts.values()) {
+      held.push({
+        sessionId: queued.event.sessionId,
+        runEpoch: queued.event.runEpoch,
+        phase: 'queued',
+      });
     }
     for (const [sessionId, epochs] of this.controls.entries()) {
       for (const [runEpoch] of epochs.entries()) {
@@ -159,17 +242,90 @@ export class OarWorkerSessionDispatcher {
     return `${sessionId}\0${runEpoch}`;
   }
 
+  private removeQueued(key: string): QueuedStart | undefined {
+    const queued = this.queuedStarts.get(key);
+    if (queued === undefined) return undefined;
+    this.queuedStarts.delete(key);
+    if (queued.heartbeatTimer !== null) clearInterval(queued.heartbeatTimer);
+    return queued;
+  }
+
+  private clearQueuedStarts(): void {
+    for (const queued of this.queuedStarts.values()) {
+      if (queued.heartbeatTimer !== null) clearInterval(queued.heartbeatTimer);
+    }
+    this.queuedStarts.clear();
+  }
+
+  private enqueueIntoBackpressureQueue(key: string, event: MachineOarWorkerEvent): void {
+    let heartbeatInFlight = false;
+    const heartbeatTimer = setInterval(() => {
+      if (heartbeatInFlight || !this.queuedStarts.has(key)) return;
+      heartbeatInFlight = true;
+      void this.options
+        .reportStatus({
+          sessionId: event.sessionId,
+          runEpoch: event.runEpoch,
+          status: 'opening',
+        })
+        .catch((error: unknown) => {
+          if (isOarSessionCloseRejection(error)) {
+            this.removeQueued(key);
+            this.abortedEpochs.add(key);
+          }
+        })
+        .finally(() => {
+          heartbeatInFlight = false;
+        });
+    }, this.queueHeartbeatMs);
+    heartbeatTimer.unref?.();
+    this.queuedStarts.set(key, { event, heartbeatTimer });
+    void this.reclaimIdleSessions();
+  }
+
+  private drainQueue(): void {
+    if (!this.accepting || this.holdingNewWork || this.queuedStarts.size === 0) return;
+    while (this.queuedStarts.size > 0 && this.activeExecutionCount() < this.maxConcurrentWorkers) {
+      const nextEntry = this.queuedStarts.entries().next().value as
+        | [string, QueuedStart]
+        | undefined;
+      if (nextEntry === undefined) break;
+      const [key, queued] = nextEntry;
+      this.removeQueued(key);
+      if (this.abortedEpochs.has(key) || this.runningEpochs.has(key)) continue;
+      this.startEpoch(key, queued.event);
+    }
+  }
+
   enqueue(event: MachineOarWorkerEvent): void {
     if (!this.accepting) throw new Error('the OAR worker dispatcher is disposed');
     const key = this.epochKey(event.sessionId, event.runEpoch);
-    if (this.abortedEpochs.has(key) || this.runningEpochs.has(key)) return;
+    if (this.abortedEpochs.has(key) || this.runningEpochs.has(key) || this.queuedStarts.has(key)) {
+      return;
+    }
     if (this.holdingNewWork) {
       this.heldStarts.set(key, event);
       return;
     }
+    if (
+      !this.hasActiveSlot(event.sessionId) &&
+      this.activeExecutionCount() >= this.maxConcurrentWorkers
+    ) {
+      this.enqueueIntoBackpressureQueue(key, event);
+      return;
+    }
+    this.startEpoch(key, event);
+  }
+
+  private startEpoch(key: string, event: MachineOarWorkerEvent): void {
     this.runningEpochs.add(key);
     const queue = new OarWorkerInputQueue();
-    const control = new OarWorkerControl();
+    const control = new DispatchWorkerControl((warm) => {
+      if (warm && this.queuedStarts.size > 0) {
+        void this.reclaimIdleSessions();
+        this.drainQueue();
+      }
+    });
     let epochQueues = this.inputQueues.get(event.sessionId);
     if (!epochQueues) {
       epochQueues = new Map();
@@ -206,6 +362,7 @@ export class OarWorkerSessionDispatcher {
         if (liveControls.size === 0) this.controls.delete(event.sessionId);
       }
       queue.close();
+      this.drainQueue();
     });
   }
 
@@ -222,6 +379,7 @@ export class OarWorkerSessionDispatcher {
   abort(event: MachineOarWorkerAbortEvent): void {
     const key = this.epochKey(event.sessionId, event.runEpoch);
     this.heldStarts.delete(key);
+    this.removeQueued(key);
     const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
     if (!control) {
       // Remember abort for an epoch we do not hold yet (rule 7/8).
@@ -519,7 +677,9 @@ export class OarWorkerSessionDispatcher {
     eventOrOptions?: MachineOarWorkerDisposeEvent | { readonly force?: boolean },
   ): void | Promise<void> {
     if (eventOrOptions !== undefined && 'sessionId' in eventOrOptions) {
-      this.heldStarts.delete(this.epochKey(eventOrOptions.sessionId, eventOrOptions.runEpoch));
+      const key = this.epochKey(eventOrOptions.sessionId, eventOrOptions.runEpoch);
+      this.heldStarts.delete(key);
+      this.removeQueued(key);
       const control = this.controls.get(eventOrOptions.sessionId)?.get(eventOrOptions.runEpoch);
       if (!control) return;
       void control
@@ -530,6 +690,7 @@ export class OarWorkerSessionDispatcher {
     const force = eventOrOptions?.force === true;
     this.accepting = false;
     this.heldStarts.clear();
+    this.clearQueuedStarts();
     // Shutdown and self-update drain running turns but never wait out a warm keepalive: a finished
     // turn settles instead of being held, and a worker already warm is released now.
     for (const [sessionId, epochControls] of this.controls) {
