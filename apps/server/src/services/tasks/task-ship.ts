@@ -33,6 +33,7 @@ import {
   testMerge,
 } from '../projects/main-catch-up.js';
 import type { TeamStreamHub } from '../system/events.js';
+import { writeTodoPhase } from './todo-writers.js';
 
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
 
@@ -422,11 +423,11 @@ export function startOarSessionShip(
       deps.db.update(todo).set({ mergeRequestMessageId: null }).where(eq(todo.id, linked.id)).run();
     }
     if (linked?.phase === 'needs_input') {
-      deps.db
-        .update(todo)
-        .set({ phase: 'waiting_merge', phaseAt: at, v: sql`${todo.v} + 1` })
-        .where(eq(todo.id, linked.id))
-        .run();
+      writeTodoPhase(deps.db, {
+        target: { todoId: linked.id },
+        phase: 'waiting_merge',
+        phaseAt: at,
+      });
     }
   });
   deps.store.writeSessionMetadata(sessionId, {

@@ -27,6 +27,7 @@ import {
 } from './queued-send.js';
 import { stopTaskAppIfLive } from './task-apps.js';
 import { endMergeOfStoppedSession } from './task-ship.js';
+import { writeTodoPhase } from './todo-writers.js';
 import { setTodoPhase } from './todos.js';
 
 export { settleAfterStopPhase };
@@ -229,11 +230,12 @@ export function stopProjectWorkerSessions(
       ) {
         continue;
       }
-      deps.db
-        .update(todo)
-        .set({ phase: 'stopped', phaseAt: settledAt, v: row.v + 1 })
-        .where(eq(todo.id, row.id))
-        .run();
+      writeTodoPhase(deps.db, {
+        target: { todoId: row.id },
+        phase: 'stopped',
+        phaseAt: settledAt,
+        nextVersion: row.v + 1,
+      });
     }
     deps.hub?.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
