@@ -78,6 +78,8 @@ export function OarTranscript(props: OarTranscriptProps) {
   const anchoredArtifacts = computed(() =>
     anchorTaskArtifacts(props.groupedOar(), props.artifacts(), props.taskReplies()),
   );
+  const firstUserIdx = computed(() => props.groupedOar().findIndex((entry) => entry.kind === "user"));
+  const hasUser = computed(() => firstUserIdx() !== -1);
   const selectionHandlers = createSelectionHandlers(
     () => props.selectionSource,
     props.onQuoteSelection,
@@ -123,13 +125,16 @@ export function OarTranscript(props: OarTranscriptProps) {
           <View class="gap-0">
             <Each of={props.groupedOar()} key={(item) => item.key}>
               {(item, idx) => {
-                const nextInlineImgs = () => {
-                  if (item().kind !== "work") return undefined;
-                  const list = props.groupedOar();
-                  const next = list[idx() + 1];
-                  if (!next || next.kind !== "assistant") return undefined;
+                const nextAssistantText = computed(() => {
+                  if (item().kind !== "work") return null;
+                  const next = props.groupedOar()[idx() + 1];
+                  return next?.kind === "assistant" ? next.text : null;
+                });
+                const nextInlineImgs = computed(() => {
+                  const text = nextAssistantText();
+                  if (!text) return undefined;
                   const names = new Set<string>();
-                  for (const part of readReply(next.text).parts) {
+                  for (const part of readReply(text).parts) {
                     if (part.kind === "image") {
                       names.add(
                         imageFileNameOf(
@@ -139,15 +144,14 @@ export function OarTranscript(props: OarTranscriptProps) {
                     }
                   }
                   return names.size > 0 ? names : undefined;
-                };
-                const prevTokenUsage = () => {
+                });
+                const prevTokenUsage = computed(() => {
                   if (item().kind !== "assistant") return undefined;
-                  const list = props.groupedOar();
-                  const prev = list[idx() - 1];
+                  const prev = props.groupedOar()[idx() - 1];
                   return prev?.kind === "work" ? prev.tokenUsage : undefined;
-                };
+                });
                 const group = computed(() =>
-                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null),
+                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx()),
                 );
                 return (
                   <View
@@ -182,7 +186,7 @@ export function OarTranscript(props: OarTranscriptProps) {
           </View>
           <TaskBranchAndPending
             branch={props.checkoutBranch}
-            hasUser={() => props.groupedOar().some((entry) => entry.kind === "user")}
+            hasUser={hasUser}
             pending={props.unechoedInputs}
           />
           <QueuedOarInputsList

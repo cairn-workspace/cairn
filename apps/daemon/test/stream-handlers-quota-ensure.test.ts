@@ -57,9 +57,23 @@ describe('event quota ensure stream scoping', () => {
       trigger: 'manual_refresh',
       accountIds: ['acct-a', 'acct-b'],
     });
+
+    const doubaoParsed = machineStreamEventSchema.parse({
+      type: 'machine.account.ensure_quota_fresh',
+      vendor: 'doubao',
+      trigger: 'manual_refresh',
+    });
+    if (doubaoParsed.type !== 'machine.account.ensure_quota_fresh') {
+      throw new Error('expected machine.account.ensure_quota_fresh event');
+    }
+    handlers.callbacks.onAccountEnsureQuotaFresh?.(doubaoParsed);
+    expect(ensureFreshQuota).toHaveBeenLastCalledWith({
+      vendor: 'doubao',
+      trigger: 'manual_refresh',
+    });
   });
 
-  it('omits accountIds when not specified and bounds accountIds list size on the wire', async () => {
+  it('omits vendor and accountIds when not specified so manager fans out, and bounds accountIds list size', async () => {
     const parsed = machineStreamEventSchema.parse({
       type: 'machine.account.ensure_quota_fresh',
       trigger: 'panel_open',
@@ -69,8 +83,8 @@ describe('event quota ensure stream scoping', () => {
     }
     const { handlers, ensureFreshQuota } = await makeHandlers();
     handlers.callbacks.onAccountEnsureQuotaFresh?.(parsed);
+    expect(ensureFreshQuota).toHaveBeenCalledTimes(1);
     expect(ensureFreshQuota).toHaveBeenCalledWith({
-      vendor: 'antigravity',
       trigger: 'panel_open',
     });
 

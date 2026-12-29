@@ -16,7 +16,7 @@ export interface DepExecResult {
 export type DepExecCommand = (
   cmd: string,
   args: string[],
-  opts: { cwd: string; timeoutMs: number },
+  opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
 ) => Promise<DepExecResult>;
 
 export interface HydrateWorktreeDepsInput {
@@ -26,6 +26,7 @@ export interface HydrateWorktreeDepsInput {
   readonly platform?: NodeJS.Platform;
   readonly devDriveRefs?: boolean;
   readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
   readonly execCommand?: DepExecCommand;
 }
 
@@ -73,20 +74,71 @@ export function computeLockfileHash(worktreeDir: string): string | null {
   return null;
 }
 
+function createDepsAbortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason;
+  if (reason instanceof Error && reason.name === 'AbortError') return reason;
+  const message =
+    reason instanceof Error && reason.message !== ''
+      ? `worktree dependency hydration aborted: ${reason.message}`
+      : typeof reason === 'string' && reason !== ''
+        ? `worktree dependency hydration aborted: ${reason}`
+        : 'worktree dependency hydration aborted';
+  return Object.assign(new Error(message, reason !== undefined ? { cause: reason } : undefined), {
+    name: 'AbortError',
+  });
+}
+
 function defaultExecCommand(
   cmd: string,
   args: string[],
-  opts: { cwd: string; timeoutMs: number },
+  opts: { cwd: string; timeoutMs: number; signal?: AbortSignal },
 ): Promise<DepExecResult> {
-  return new Promise((resolve) => {
+  if (opts.signal?.aborted) {
+    return Promise.reject(createDepsAbortError(opts.signal));
+  }
+  return new Promise((resolve, reject) => {
+    const detached = process.platform !== 'win32';
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
+      detached,
+      windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     let stderr = '';
+    let aborted = false;
+    const killTree = () => {
+      if (child.pid === undefined) return;
+      if (process.platform === 'win32') {
+        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore',
+        }).on('error', () => {
+          try {
+            child.kill('SIGKILL');
+          } catch {}
+        });
+        return;
+      }
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+      }
+    };
+    const onAbort = () => {
+      if (aborted) return;
+      aborted = true;
+      killTree();
+    };
+    if (opts.signal !== undefined) {
+      if (opts.signal.aborted) onAbort();
+      else opts.signal.addEventListener('abort', onAbort, { once: true });
+    }
     const timer = setTimeout(() => {
       try {
-        child.kill('SIGKILL');
+        killTree();
       } catch (err) {
         console.warn('[workspace-deps-template] failed to kill timed-out deps process', {
           cmd,
@@ -95,15 +147,27 @@ function defaultExecCommand(
       }
     }, opts.timeoutMs);
     timer.unref();
+    const cleanup = () => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
     child.stderr.on('data', (chunk: Buffer) => {
       if (stderr.length < 8192) stderr += chunk.toString('utf8');
     });
     child.on('error', (err) => {
-      clearTimeout(timer);
+      cleanup();
+      if (aborted) {
+        reject(createDepsAbortError(opts.signal));
+        return;
+      }
       resolve({ ok: false, code: null, stderr: err.message });
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      cleanup();
+      if (aborted) {
+        reject(createDepsAbortError(opts.signal));
+        return;
+      }
       const ok = cmd === 'robocopy' ? code !== null && code < 8 : code === 0;
       resolve({ ok, code, stderr: stderr.trim() });
     });
@@ -130,6 +194,7 @@ function cowCopyArgs(
 export async function hydrateWorktreeDeps(
   input: HydrateWorktreeDepsInput,
 ): Promise<HydrateWorktreeDepsResult> {
+  if (input.signal?.aborted) throw createDepsAbortError(input.signal);
   const targetNodeModules = join(input.worktreeDir, 'node_modules');
   if (existsSync(targetNodeModules)) {
     return { hydrated: false, strategy: 'skipped' };
@@ -147,6 +212,7 @@ export async function hydrateWorktreeDeps(
   const timeoutMs = input.timeoutMs ?? DEFAULT_DEP_TIMEOUT_MS;
   const platform = input.platform ?? process.platform;
   const strategy = selectDepHydrationStrategy(platform, { devDriveRefs: input.devDriveRefs });
+  const signalOpt = input.signal !== undefined ? { signal: input.signal } : {};
 
   if (
     existsSync(templateNodeModules) &&
@@ -155,10 +221,25 @@ export async function hydrateWorktreeDeps(
     strategy !== 'skipped'
   ) {
     const invocation = cowCopyArgs(strategy, templateNodeModules, targetNodeModules);
-    const res = await exec(invocation.cmd, invocation.args, {
-      cwd: input.worktreeDir,
-      timeoutMs,
-    });
+    let res: DepExecResult;
+    try {
+      res = await exec(invocation.cmd, invocation.args, {
+        cwd: input.worktreeDir,
+        timeoutMs,
+        ...signalOpt,
+      });
+    } catch (error) {
+      if (existsSync(targetNodeModules)) {
+        rmSync(targetNodeModules, { recursive: true, force: true });
+      }
+      throw error;
+    }
+    if (input.signal?.aborted) {
+      if (existsSync(targetNodeModules)) {
+        rmSync(targetNodeModules, { recursive: true, force: true });
+      }
+      throw createDepsAbortError(input.signal);
+    }
     if (res.ok) {
       return { hydrated: true, strategy };
     }
@@ -167,14 +248,30 @@ export async function hydrateWorktreeDeps(
     }
   }
 
+  if (input.signal?.aborted) throw createDepsAbortError(input.signal);
   if (
     existsSync(join(input.worktreeDir, 'pnpm-lock.yaml')) &&
     existsSync(join(input.worktreeDir, 'package.json'))
   ) {
-    const fallback = await exec('pnpm', ['install', '--offline', '--prefer-offline'], {
-      cwd: input.worktreeDir,
-      timeoutMs,
-    });
+    let fallback: DepExecResult;
+    try {
+      fallback = await exec('pnpm', ['install', '--offline', '--prefer-offline'], {
+        cwd: input.worktreeDir,
+        timeoutMs,
+        ...signalOpt,
+      });
+    } catch (error) {
+      if (existsSync(targetNodeModules)) {
+        rmSync(targetNodeModules, { recursive: true, force: true });
+      }
+      throw error;
+    }
+    if (input.signal?.aborted) {
+      if (existsSync(targetNodeModules)) {
+        rmSync(targetNodeModules, { recursive: true, force: true });
+      }
+      throw createDepsAbortError(input.signal);
+    }
     if (fallback.ok) {
       return { hydrated: true, strategy: 'pnpm-hardlink' };
     }
@@ -190,8 +287,10 @@ export async function syncProjectDepsTemplate(input: {
   readonly platform?: NodeJS.Platform;
   readonly devDriveRefs?: boolean;
   readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
   readonly execCommand?: DepExecCommand;
 }): Promise<boolean> {
+  if (input.signal?.aborted) throw createDepsAbortError(input.signal);
   const sourceNodeModules = join(input.worktreeDir, 'node_modules');
   if (!existsSync(sourceNodeModules)) return false;
   const worktreeHash = computeLockfileHash(input.worktreeDir);
@@ -216,12 +315,20 @@ export async function syncProjectDepsTemplate(input: {
   const stagingDir = join(templateDir, `.node_modules.tmp-${process.pid}-${Date.now()}`);
   const exec = input.execCommand ?? defaultExecCommand;
   const invocation = cowCopyArgs(strategy, sourceNodeModules, stagingDir);
-  const res = await exec(invocation.cmd, invocation.args, {
-    cwd: templateDir,
-    timeoutMs: input.timeoutMs ?? DEFAULT_DEP_TIMEOUT_MS,
-  });
-  if (!res.ok) {
+  let res: DepExecResult;
+  try {
+    res = await exec(invocation.cmd, invocation.args, {
+      cwd: templateDir,
+      timeoutMs: input.timeoutMs ?? DEFAULT_DEP_TIMEOUT_MS,
+      ...(input.signal !== undefined ? { signal: input.signal } : {}),
+    });
+  } catch (error) {
     rmSync(stagingDir, { recursive: true, force: true });
+    throw error;
+  }
+  if (input.signal?.aborted || !res.ok) {
+    rmSync(stagingDir, { recursive: true, force: true });
+    if (input.signal?.aborted) throw createDepsAbortError(input.signal);
     return false;
   }
   rmSync(templateNodeModules, { recursive: true, force: true });

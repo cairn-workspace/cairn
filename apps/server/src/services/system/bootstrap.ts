@@ -31,7 +31,7 @@ import {
 import { toTeamRecord } from '../../db/seed.js';
 import { nowMs } from '../../lib/ids.js';
 import { svcOf } from '../../routes/helpers.js';
-import { chiefThreadEnvelope } from '../coordinator/coordinator-envelope.js';
+import { bootstrapChiefEnvelopes } from '../coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../coordinator/service.js';
 import { githubLoginOf } from '../integrations/github-connection.js';
 import { skillSourceStatus } from '../integrations/skill-import.js';
@@ -385,7 +385,10 @@ export async function buildBootstrapPayload(
     }),
   );
   const responseTodos = skeleton ? todos.map(trimTodoForSkeleton) : todos;
-  const responseArchivedTodos = skeleton ? [] : sortArchivedTodosDesc(archivedTodos);
+  const sortedArchivedTodos = sortArchivedTodosDesc(archivedTodos);
+  const responseArchivedTodos = skeleton
+    ? sortedArchivedTodos.map(trimTodoForSkeleton)
+    : sortedArchivedTodos;
   const responseTasks: TasksQuery = skeleton
     ? {
         entries: rawTasks.entries.map<TasksQuery['entries'][number]>((entry) =>
@@ -405,6 +408,12 @@ export async function buildBootstrapPayload(
     autoFixNewPrs: targetTeamRow?.gitAutoFixNewPrs ?? DEFAULT_GIT_AUTO_FIX_NEW_PRS,
     autoArchiveMerged: targetTeamRow?.gitAutoArchiveMerged ?? DEFAULT_GIT_AUTO_ARCHIVE_MERGED,
   };
+  const { chief, coordinatorChief } = bootstrapChiefEnvelopes(
+    svc,
+    teamId,
+    coordinatorThread?.id ?? null,
+    routingSnapshot,
+  );
   return {
     user: ctx.user,
     githubLogin: githubLoginOf(ctx.db, teamId),
@@ -415,15 +424,9 @@ export async function buildBootstrapPayload(
     todos: responseTodos,
     archivedTodos: responseArchivedTodos,
     tasks: responseTasks,
-    chief: chiefThreadEnvelope(svc, teamId, undefined, routingSnapshot),
+    chief,
     chiefThreads,
-    coordinatorChief:
-      coordinatorThread === null
-        ? null
-        : {
-            threadId: coordinatorThread.id,
-            chief: chiefThreadEnvelope(svc, teamId, coordinatorThread.id, routingSnapshot),
-          },
+    coordinatorChief,
     machines: responseMachines,
     providers: {
       ...getProvidersEnvelope(keysvc, teamId, { providers: teamProviders, providerOrder }),

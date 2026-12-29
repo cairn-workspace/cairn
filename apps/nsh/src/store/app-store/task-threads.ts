@@ -172,7 +172,7 @@ async function loadThreadChildren(host: HostConfig, todoId: string, parent: stri
   try {
     const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
       host,
-      "/api/oar/sessions?kind=helper&limit=1000",
+      `/api/oar/sessions?kind=helper&parentSessionId=${encodeURIComponent(parent)}&limit=200`,
     );
     if (threadRequests.get(todoId) !== request || !Array.isArray(sessions)) return;
     if (activeTodos().find((t) => t.id === todoId)?.oarSessionId !== parent) return;

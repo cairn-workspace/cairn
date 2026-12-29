@@ -91,6 +91,13 @@ export {
   MCP_SEARCH_TOOLS_NAME,
   searchToolsBm25f,
 } from './mcp-tool-economy.js';
+export type { NoActionReason, SharedNoActionToolDeps } from './no-action-tool.js';
+export {
+  createSharedNoActionNeededTool,
+  NO_ACTION_REASONS,
+  parseTurnEvidence,
+  TURN_EVIDENCE_SCHEMA,
+} from './no-action-tool.js';
 export * from './observed-quota.js';
 export * from './output-limit.js';
 export * from './owned-capabilities.js';

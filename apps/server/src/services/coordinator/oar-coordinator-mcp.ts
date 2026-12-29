@@ -25,9 +25,9 @@ import {
   buildAgentSettingsControlPlaneTools,
   FORBIDDEN_COORDINATOR_TOOL_NAMES,
 } from './agent-settings-control-plane.js';
+import { buildCoordinatorCommunicationTools } from './communication-tools.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list.js';
-import { notifyOwnerTool } from './notify-owner.js';
 import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
@@ -148,7 +148,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           title: {
             type: 'string',
             description:
-              'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
+              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via todoId, sourceTodoId, or supersedesTodoId.',
           },
           briefing: {
             type: 'string',
@@ -587,9 +587,19 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     cairnDocsSearchTool(),
     findThreadTool(deps),
     readThreadTool(deps),
-    notifyOwnerTool(deps),
+    ...buildCoordinatorCommunicationTools(deps),
     ...buildAgentSettingsControlPlaneTools(deps),
-  ].map((tool) => ({ ...tool, alwaysLoad: true }));
+  ].map((tool) => {
+    const cleanDesc = tool.description?.replace(
+      'Quiet automation results end with exactly <noop/>.',
+      'For quiet automation checks with nothing worth telling the owner, close with no_action_needed.',
+    );
+    return {
+      ...tool,
+      ...(cleanDesc !== undefined ? { description: cleanDesc } : {}),
+      alwaysLoad: true,
+    };
+  });
   return [...builtInTools, ...connectorTools]
     .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
     .map((tool) =>

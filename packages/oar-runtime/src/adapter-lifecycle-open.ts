@@ -17,6 +17,10 @@ import {
   type TransientOpenRetryOptions,
   verifierDisallowedToolsForRuntime,
 } from './adapter-helpers.js';
+import {
+  ensureHostToolsReadyAfterOpen,
+  type HostToolsReadinessProbe,
+} from './adapter-host-tools-readiness.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
 import {
   ownedDisallowedToolsForRuntime,
@@ -40,6 +44,7 @@ export async function openAndBindAdapterLifecycle(params: {
   readonly options: OarWorkerAdapterOptions;
   readonly mcpServers: readonly McpServer[];
   readonly hasDeferredMcpTools?: boolean;
+  readonly hostToolsReadiness?: HostToolsReadinessProbe;
   readonly openDropParts: OarStreamRecordPart[];
   readonly onWarmDisposed: () => void;
   readonly onOpenedSession: (session: OarRuntimeSession) => void;
@@ -59,6 +64,7 @@ export async function openAndBindAdapterLifecycle(params: {
     options,
     mcpServers,
     hasDeferredMcpTools,
+    hostToolsReadiness,
     openDropParts,
     onWarmDisposed,
     onOpenedSession,
@@ -264,38 +270,58 @@ export async function openAndBindAdapterLifecycle(params: {
       { allowRefusedDisallowedTools, retry: openRetryOptions },
     );
 
-  let openedSession: OarRuntimeSession;
   let directResumed = false;
   let coldFallbackForNewEpoch = false;
-  if (canDirectResumeDisposed) {
-    try {
-      openedSession = await reopenWithOptionStrip(persistedState.nativeSessionId);
-      resumedSession = openedSession;
-      directResumed = true;
-    } catch (resumeError) {
-      const classified = classifyOarSessionError(resumeError);
-      if (!classified.recoverableByColdOpen) {
-        throw resumeError;
+  const openInitialSession = async (): Promise<OarRuntimeSession> => {
+    if (canDirectResumeDisposed) {
+      try {
+        const opened = await reopenWithOptionStrip(persistedState.nativeSessionId);
+        resumedSession = opened;
+        directResumed = true;
+        return opened;
+      } catch (resumeError) {
+        const classified = classifyOarSessionError(resumeError);
+        if (!classified.recoverableByColdOpen) {
+          throw resumeError;
+        }
+        openDropParts.push({
+          at: Date.now(),
+          kind: 'lifecycle',
+          payload: {
+            event: 'resume_fallback',
+            code: classified.code,
+            ...(classified.reason !== undefined ? { reason: classified.reason } : {}),
+            message: classified.message,
+          },
+        });
+        coldFallbackForNewEpoch = true;
+        return await openWithFallback();
       }
-      openDropParts.push({
-        at: Date.now(),
-        kind: 'lifecycle',
-        payload: {
-          event: 'resume_fallback',
-          code: classified.code,
-          ...(classified.reason !== undefined ? { reason: classified.reason } : {}),
-          message: classified.message,
-        },
-      });
-      openedSession = await openWithFallback();
-      coldFallbackForNewEpoch = true;
     }
-  } else {
-    openedSession = await openWithFallback();
+    const opened = await openWithFallback();
     if (isNewEpochAfterDisposed && (reopenSession === undefined || !persistedContextMatches)) {
       coldFallbackForNewEpoch = true;
     }
-  }
+    return opened;
+  };
+
+  const openedSession = await ensureHostToolsReadyAfterOpen({
+    readiness: hostToolsReadiness,
+    openAttempt: openInitialSession,
+    reopenAttempt: async (previous) => {
+      if (reopenSession !== undefined && previous.id !== '') {
+        const reopened = await reopenWithOptionStrip(previous.id);
+        resumedSession = reopened;
+        return reopened;
+      }
+      return await openInitialSession();
+    },
+    disposeSession: (sessionToDispose) =>
+      runBestEffort('dispose unready host-tools session', () => sessionToDispose.dispose()),
+    onLifecyclePart: (part) => {
+      openDropParts.push(part);
+    },
+  });
   onOpenedSession(openedSession);
 
   const lifecycle = createOarWorkerLifecycle(openedSession, {

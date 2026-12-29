@@ -535,6 +535,8 @@ export type OarSession = z.infer<typeof oarSessionSchema>;
 export const oarSessionListQuerySchema = z.object({
   kind: oarSessionKindSchema.optional(),
   status: oarSessionStatusSchema.optional(),
+  parentSessionId: nonBlankText.max(200).optional(),
+  parentChiefThreadId: nonBlankText.max(200).optional(),
   limit: z.coerce
     .number()
     .int()

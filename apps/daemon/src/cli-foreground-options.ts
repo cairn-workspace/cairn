@@ -9,6 +9,7 @@ import {
 } from '@cairn/oar-runtime';
 import { createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import {
+  accountVendorOfHarnessRuntime,
   CLIENT_ERROR_CODES,
   MACHINE_API_ROUTES,
   MANAGED_INSTALL_RUNTIME_IDS,
@@ -287,6 +288,9 @@ export function foregroundRunnerOptions(
           helperCrew = new HelperCrewManager({
             parentSessionId: worker.sessionId,
             parentCwd: worker.cwd,
+            ...(worker.runtime !== undefined ? { parentRuntime: worker.runtime } : {}),
+            ...(worker.accountId !== undefined ? { parentAccountId: worker.accountId } : {}),
+            accounts,
             helperMcp: {
               directory: join(input.paths.home, 'oar', 'host-tools'),
               runnerCommand: runner.command,
@@ -333,18 +337,18 @@ export function foregroundRunnerOptions(
                 onError: reportHelperError,
               }),
             onError: reportHelperError,
-            envForRuntime: (runtimeId) =>
-              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
             listOptions: async (): Promise<readonly HelperOptionItem[]> => {
               try {
                 const probed = await probeAllManagedRuntimes({
                   timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
                   includeModels: true,
                   catalogPolicy: 'core_when_logged_in',
-                  envForRuntime: (runtimeId) =>
-                    isRunnerAccountVendor(runtimeId)
-                      ? accounts.resolveProbeEnv(runtimeId)
-                      : undefined,
+                  envForRuntime: (runtimeId) => {
+                    const vendor = accountVendorOfHarnessRuntime(runtimeId);
+                    return vendor !== null && isRunnerAccountVendor(vendor)
+                      ? accounts.resolveProbeEnv(vendor)
+                      : undefined;
+                  },
                 });
                 return probed
                   .filter((entry) => entry.installState === 'available')

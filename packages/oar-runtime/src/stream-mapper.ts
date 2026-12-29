@@ -87,7 +87,8 @@ export function classifyOarFailureClass(input: FailureClassInput): FailureClass 
     event === 'exited' ||
     event === 'opening_timeout' ||
     code === 'runtime_exit' ||
-    code === 'runtime_exited'
+    code === 'runtime_exited' ||
+    code === 'host_tools_unavailable'
   ) {
     return 'runtime_exited';
   }

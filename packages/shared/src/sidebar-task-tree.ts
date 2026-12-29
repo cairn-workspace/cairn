@@ -36,8 +36,24 @@ export function isCompletedSidebarTodo(todo: SidebarTaskCandidate): boolean {
   );
 }
 
-export function classifySidebarTodo(todo: SidebarTaskCandidate): SidebarActiveGroup | 'archived' {
-  if (isCompletedSidebarTodo(todo)) return 'archived';
+export function isArchivedSidebarTodo(todo: SidebarTaskCandidate): boolean {
+  if (todo.archivedAt != null && todo.archivedAt !== '') return true;
+  const section = (todo.section ?? '').trim().toLowerCase();
+  if (section === 'archived' || section === 'closed') return true;
+  if (section) return false;
+  const phase = (todo.phase ?? '').trim().toLowerCase();
+  return phase.includes('archived') || phase.includes('closed');
+}
+
+export function isResolvedSidebarTodo(todo: SidebarTaskCandidate): boolean {
+  return !isArchivedSidebarTodo(todo) && isCompletedSidebarTodo(todo);
+}
+
+export function classifySidebarTodo(
+  todo: SidebarTaskCandidate,
+): SidebarActiveGroup | 'resolved' | 'archived' {
+  if (isArchivedSidebarTodo(todo)) return 'archived';
+  if (isCompletedSidebarTodo(todo)) return 'resolved';
   const section = (todo.section ?? '').trim().toLowerCase();
   if (section === 'failed') return 'failed';
   if (section === 'needs_input') return 'needs_input';
@@ -67,7 +83,7 @@ export function planSidebarTaskTree<T extends SidebarTaskCandidate>(
   const upNext: T[] = [];
   for (const todo of todos) {
     const group = classifySidebarTodo(todo);
-    if (group === 'archived') continue;
+    if (group === 'resolved' || group === 'archived') continue;
     if (group === 'failed') failed.push(todo);
     else if (group === 'needs_input') needsInput.push(todo);
     else if (group === 'working') working.push(todo);

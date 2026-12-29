@@ -265,9 +265,21 @@ export function activeProjects(): CairnProject[] {
 }
 
 export function allTodos(): CairnTodo[] {
-  const all = bootstrapData()?.todos ?? [];
+  const boot = bootstrapData();
   const details = todoDetails();
-  return all.map((t) => withTodoDetail(t, details[t.id]));
+  const seen = new Set<string>();
+  const merged: CairnTodo[] = [];
+  for (const todo of boot?.todos ?? []) {
+    if (seen.has(todo.id)) continue;
+    seen.add(todo.id);
+    merged.push(withTodoDetail(todo, details[todo.id]));
+  }
+  for (const todo of boot?.archivedTodos ?? []) {
+    if (seen.has(todo.id)) continue;
+    seen.add(todo.id);
+    merged.push(withTodoDetail(todo, details[todo.id]));
+  }
+  return merged;
 }
 
 export function activeTodos(): CairnTodo[] {

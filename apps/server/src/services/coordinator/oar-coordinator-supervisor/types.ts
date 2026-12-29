@@ -162,6 +162,7 @@ export interface ManagedThreadSession {
   credentialFingerprint: string;
   toolsFingerprint: string;
   accountId?: string;
+  accountMachineId?: string;
   manualPinnedAccountId?: string;
   accountEnv?: Readonly<Record<string, string>>;
   env?: Readonly<Record<string, string>>;

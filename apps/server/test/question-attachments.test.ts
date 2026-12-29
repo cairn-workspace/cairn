@@ -20,7 +20,6 @@ import {
 } from '../src/services/conversations/attachment-gc.js';
 import {
   bindWorkerQuestionAttachments,
-  mergeQuestionAttachments,
   resolveQuestionAttachments,
 } from '../src/services/conversations/question-attachments.js';
 import {
@@ -377,20 +376,7 @@ describe('question attachments resolver and wiring (#7807)', () => {
         ],
       },
     });
-    expect(merged?.attachments?.map((a) => a.attachmentId)).toEqual([a2.id, a1.id]);
-    expect(
-      mergeQuestionAttachments(
-        [{ attachmentId: a1.id, key: a1.storageKey, label: 'spec.html', ext: 'html' }],
-        [
-          {
-            attachmentId: 'att_new',
-            key: `${srv.team.id}/att_new.html`,
-            label: 'SPEC.html',
-            ext: 'html',
-          },
-        ],
-      ).map((a) => a.attachmentId),
-    ).toEqual(['att_new']);
+    expect(merged?.attachments?.map((a) => a.attachmentId)).toEqual([a2.id]);
   });
 
   test('renders questionNoticeText via mentionsAsText without @ or raw markdown and retains attachments during GC', async () => {

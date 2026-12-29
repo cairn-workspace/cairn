@@ -9,7 +9,7 @@ import {
   sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment, chiefMessage, designVersion } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
@@ -40,6 +40,7 @@ export interface ResolveQuestionAttachmentsInput {
   sessionId?: string | null;
   todoId?: string | null;
   includeSessionDeliverables?: boolean;
+  deliverablesSince?: number;
   stripUnsafe?: boolean;
 }
 
@@ -195,11 +196,14 @@ export function resolveQuestionAttachments(
   }
 
   const autoRows: CandidateRow[] = [];
-  if (input.includeSessionDeliverables === true && (input.sessionId || input.todoId)) {
+  const shouldIncludeDeliverables =
+    input.deliverablesSince !== undefined || input.includeSessionDeliverables === true;
+  if (shouldIncludeDeliverables && (input.sessionId || input.todoId)) {
     const deliverableIds = listSessionDeliverables(db, {
       teamId,
       sessionId: input.sessionId ?? null,
       todoId: input.todoId ?? null,
+      ...(input.deliverablesSince !== undefined ? { sinceMs: input.deliverablesSince } : {}),
     }).map((d) => d.id);
     if (deliverableIds.length > 0) {
       autoRows.push(
@@ -211,6 +215,9 @@ export function resolveQuestionAttachments(
               eq(attachment.teamId, teamId),
               eq(attachment.status, 'ready'),
               inArray(attachment.id, deliverableIds),
+              ...(input.deliverablesSince !== undefined
+                ? [gte(attachment.createdAt, input.deliverablesSince)]
+                : []),
             ),
           )
           .all(),
@@ -280,26 +287,6 @@ export function resolveQuestionAttachments(
   };
 }
 
-export function mergeQuestionAttachments(
-  existing: readonly AskUserAttachment[] | undefined,
-  incoming: readonly AskUserAttachment[] | undefined,
-): AskUserAttachment[] {
-  const merged: AskUserAttachment[] = [];
-  const seenIds = new Set<string>();
-  const seenNames = new Set<string>();
-  for (const list of [incoming ?? [], existing ?? []]) {
-    for (const item of list) {
-      if (merged.length >= ASK_USER_CARD_MAX_ATTACHMENTS) return merged;
-      const nk = nameKeyOf(item.label);
-      if (seenIds.has(item.attachmentId) || seenNames.has(nk)) continue;
-      seenIds.add(item.attachmentId);
-      seenNames.add(nk);
-      merged.push(item);
-    }
-  }
-  return merged;
-}
-
 export function bindWorkerQuestionAttachments(
   deps: StoreDeps,
   input: {
@@ -311,11 +298,12 @@ export function bindWorkerQuestionAttachments(
 ): AskUserQuestionContent | null {
   const current = readQuestion(deps.db, input.threadId, input.requestId);
   if (current === null) return null;
-  const merged = mergeQuestionAttachments(current.attachments, input.resolved.attachments);
+  const { attachments: _prevAttachments, ...baseContent } = current;
+  const nextAttachments = input.resolved.attachments.slice(0, ASK_USER_CARD_MAX_ATTACHMENTS);
   const nextContent: AskUserQuestionContent = {
-    ...current,
+    ...baseContent,
     questions: input.resolved.questions,
-    ...(merged.length > 0 ? { attachments: merged } : {}),
+    ...(nextAttachments.length > 0 ? { attachments: nextAttachments } : {}),
   };
   const row = deps.db
     .select({ projectId: chiefMessage.projectId })

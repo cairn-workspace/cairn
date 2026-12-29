@@ -5,8 +5,12 @@ import {
   effectiveCapacityScore,
   effectiveRemainingCapacity,
   type MachineAccountEntry,
+  type MachineAccountUsageWindow,
   quotaGroupOfModel,
   quotaWindowMetersModel,
+  type SeparatedQuotaWindowInput,
+  type SeparatedQuotaWindows,
+  separatedEffectiveCapacity,
 } from '@cairn/shared';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
@@ -21,6 +25,80 @@ export interface AccountRoutingScope {
 
 const swrrCursors = new Map<string, Map<string, number>>();
 const CAPACITY_EPSILON = 1e-9;
+const LONG_WINDOW_DURATION_THRESHOLD_MS = 48 * 3_600_000;
+const WEEKLY_WINDOW_NAME_RE =
+  /(?:^|[-_\s])(?:7d|seven[_-]?day|weekly?|monthly?|30d)(?:$|[-_\s])|周|月/i;
+
+function classifyQuotaWindowKind(window: MachineAccountUsageWindow): 'short' | 'weekly' {
+  if (
+    typeof window.durationMs === 'number' &&
+    Number.isFinite(window.durationMs) &&
+    window.durationMs > 0
+  ) {
+    return window.durationMs >= LONG_WINDOW_DURATION_THRESHOLD_MS ? 'weekly' : 'short';
+  }
+  const haystack = `${window.id ?? ''} ${window.name}`.trim();
+  return WEEKLY_WINDOW_NAME_RE.test(haystack) ? 'weekly' : 'short';
+}
+
+function isMoreConstrainingWindow(
+  candidate: SeparatedQuotaWindowInput,
+  current: SeparatedQuotaWindowInput | undefined,
+): boolean {
+  if (current === undefined) return true;
+  if (candidate.usedPercent > current.usedPercent + CAPACITY_EPSILON) return true;
+  if (Math.abs(candidate.usedPercent - current.usedPercent) <= CAPACITY_EPSILON) {
+    const candidateReset = candidate.resetsAtMs ?? Number.POSITIVE_INFINITY;
+    const currentReset = current.resetsAtMs ?? Number.POSITIVE_INFINITY;
+    return candidateReset < currentReset;
+  }
+  return false;
+}
+
+function extractSeparatedQuotaWindows(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountRoutingScope,
+): SeparatedQuotaWindows | null {
+  const windows = entry.usage?.windows;
+  if (windows === undefined || windows.length === 0) return null;
+  let shortWin: SeparatedQuotaWindowInput | undefined;
+  let weeklyWin: SeparatedQuotaWindowInput | undefined;
+  for (const w of windows) {
+    if (scope !== undefined && !quotaWindowMetersModel(scope.vendor, w, scope.model)) {
+      continue;
+    }
+    const parsedReset = w.resetsAt !== undefined ? Date.parse(w.resetsAt) : Number.NaN;
+    if (Number.isFinite(parsedReset) && parsedReset <= now) continue;
+    const candidate: SeparatedQuotaWindowInput = {
+      usedPercent: w.usedPercent,
+      resetsAtMs: Number.isFinite(parsedReset) ? parsedReset : null,
+      ...(typeof w.durationMs === 'number' && Number.isFinite(w.durationMs) && w.durationMs > 0
+        ? { durationMs: w.durationMs }
+        : {}),
+    };
+    if (classifyQuotaWindowKind(w) === 'weekly') {
+      if (isMoreConstrainingWindow(candidate, weeklyWin)) weeklyWin = candidate;
+    } else if (isMoreConstrainingWindow(candidate, shortWin)) {
+      shortWin = candidate;
+    }
+  }
+  if (shortWin === undefined && weeklyWin === undefined) return null;
+  return {
+    ...(shortWin !== undefined ? { short: shortWin } : {}),
+    ...(weeklyWin !== undefined ? { weekly: weeklyWin } : {}),
+  };
+}
+
+function balancedEffectiveCapacity(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountRoutingScope,
+): number {
+  const planWeight = effectiveAccountPlanWeight(entry);
+  const separated = extractSeparatedQuotaWindows(entry, now, scope);
+  return separatedEffectiveCapacity(planWeight, separated, now);
+}
 
 export function resolveRoutingQuotaGroup(vendor: AccountVendor, model: string | undefined): string {
   return quotaGroupOfModel(vendor, model) ?? 'default';
@@ -106,7 +184,7 @@ export function selectBalancedAccount(
   let best: MachineAccountEntry | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const candidate of candidates) {
-    const cap = remainingEffectiveCapacity(candidate, options.now, options.scope);
+    const cap = balancedEffectiveCapacity(candidate, options.now, options.scope);
     const inFlight = options.inFlightByAccountId?.get(candidate.id) ?? 0;
     const score = effectiveCapacityScore(cap, inFlight);
     if (score > bestScore + CAPACITY_EPSILON) {

@@ -349,11 +349,29 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     agentPolicy: { group: 'switch-runtime', risk: 'low', readOnly: true },
     params: {
       kind: { in: 'query', type: 'string', description: 'Optional session kind filter' },
+      parentSessionId: {
+        in: 'query',
+        type: 'string',
+        description: 'Optional parent worker session ID filter',
+      },
+      parentChiefThreadId: {
+        in: 'query',
+        type: 'string',
+        description: 'Optional parent coordinator chief thread ID filter',
+      },
       limit: { in: 'query', type: 'number', description: 'Maximum sessions to return' },
     },
     buildPath: (input) =>
       appendQuery('/api/oar/sessions', [
         ['kind', typeof input.kind === 'string' ? input.kind : undefined],
+        [
+          'parentSessionId',
+          typeof input.parentSessionId === 'string' ? input.parentSessionId : undefined,
+        ],
+        [
+          'parentChiefThreadId',
+          typeof input.parentChiefThreadId === 'string' ? input.parentChiefThreadId : undefined,
+        ],
         ['limit', typeof input.limit === 'number' ? input.limit : undefined],
       ]),
   },

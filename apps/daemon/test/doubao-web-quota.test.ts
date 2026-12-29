@@ -19,6 +19,7 @@ import {
   startAccountLoginBodySchema,
 } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { defaultRunnerAccountRuntime } from '../src/runtime/oar/runner-accounts/types.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,
@@ -60,7 +61,10 @@ function makeMockNet(pollScript?: readonly string[]): MockNet {
         },
       ],
     })),
-    fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+    fetchImpl: async (
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ): Promise<Response> => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         qrCounter += 1;
@@ -133,14 +137,16 @@ function makeMockNet(pollScript?: readonly string[]): MockNet {
         });
       }
       return new Response('unexpected', { status: 404 });
-    }) as unknown as typeof fetch,
+    },
   };
   return net;
 }
 
 function makeDoubaoRuntime(net: MockNet): RunnerAccountRuntime {
   return {
-    installation: net.doubaoInstallationSpy,
+    ...defaultRunnerAccountRuntime('doubao'),
+    installation: (...args: Parameters<NonNullable<RunnerAccountRuntime['installation']>>) =>
+      Reflect.apply(net.doubaoInstallationSpy, undefined, args),
     authStatus: async () => ({
       kind: 'logged_in',
       source: 'test-doubao',
@@ -155,7 +161,7 @@ function makeDoubaoRuntime(net: MockNet): RunnerAccountRuntime {
       options?: AccountUsageReadOptions,
       deps?: { fetchImpl?: typeof fetch },
     ) => readDoubaoAccountUsage(inst, options, deps ?? { fetchImpl: net.fetchImpl }),
-  } as unknown as RunnerAccountRuntime;
+  };
 }
 
 function makeAntigravityRuntime(net: MockNet, home: string): RunnerAccountRuntime {
@@ -164,6 +170,7 @@ function makeAntigravityRuntime(net: MockNet, home: string): RunnerAccountRuntim
     writeFileSync(fakeAgy, '#!/bin/sh\nexit 0\n', { encoding: 'utf8', mode: 0o755 });
   }
   return {
+    ...defaultRunnerAccountRuntime('antigravity'),
     installation: async () => ({
       kind: 'available',
       via: 'executable',
@@ -179,8 +186,9 @@ function makeAntigravityRuntime(net: MockNet, home: string): RunnerAccountRuntim
       kind: 'ok',
       models: [{ id: 'gemini-3-pro', label: 'Gemini 3 Pro' }],
     }),
-    accountUsage: net.antigravityUsageSpy,
-  } as unknown as RunnerAccountRuntime;
+    accountUsage: (...args: Parameters<NonNullable<RunnerAccountRuntime['accountUsage']>>) =>
+      Reflect.apply(net.antigravityUsageSpy, undefined, args),
+  };
 }
 
 function makeManager(opts?: { pollScript?: readonly string[]; fetchImpl?: typeof fetch }) {
@@ -206,8 +214,7 @@ function makeManager(opts?: { pollScript?: readonly string[]; fetchImpl?: typeof
 
 afterEach(() => {
   for (const manager of managers.splice(0)) {
-    const ref = (manager as unknown as { eventQuotaRefresher?: { dispose?: () => void } })
-      .eventQuotaRefresher;
+    const ref = Reflect.get(manager, 'eventQuotaRefresher') as { dispose?: () => void } | undefined;
     ref?.dispose?.();
   }
   for (const dir of tempDirs.splice(0)) {
@@ -420,7 +427,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     let issuedCounter = 0;
     const QR_PREFIX = 'iVBORw0KGgo:';
 
-    const customFetch = (async (input: string | URL | Request) => {
+    const customFetch: typeof fetch = async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         const token = `tok_${++issuedCounter}`;
@@ -471,7 +478,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
-    }) as unknown as typeof fetch;
+    };
 
     const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-iso-'));
     tempDirs.push(home);

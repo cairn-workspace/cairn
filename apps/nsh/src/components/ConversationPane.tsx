@@ -407,31 +407,43 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     });
   };
 
-  const workerRunning = () =>
-    activeView().kind === "worker" &&
-    Boolean(currentTodo()?.oarSessionId) &&
-    phaseTone(currentTodo()?.phase) === "running";
-  const unechoedInputs = () =>
-    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
-  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), currentTodo()?.id ?? null);
-  const offlineConversationMessages = () => {
+  const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+    a.size === b.size && [...a].every((id) => b.has(id));
+  const workerRunning = computed(
+    () =>
+      activeView().kind === "worker" &&
+      Boolean(currentTodo()?.oarSessionId) &&
+      phaseTone(currentTodo()?.phase) === "running",
+  );
+  const unechoedInputs = computed(() =>
+    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId),
+  );
+  const offlineWorkerMessages = computed(() => outboxForWorker(hostConfig(), currentTodo()?.id ?? null));
+  const offlineConversationMessages = computed(() => {
     const view = activeView();
     if (view.kind === "worker") return [];
     const teamId = bootstrapData()?.teamId ?? null;
     const projectId = view.kind === "project" ? view.projectId : null;
     return outboxForConversation(hostConfig(), currentConversationId() ?? null, projectId, teamId);
-  };
-  const queuedOarInputs = () => {
+  });
+  const queuedOarInputs = computed(() => {
     const sid = currentTodo()?.oarSessionId;
     const session = currentOarSession();
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
-  };
-  const queuedChiefIds = () => {
-    const convId = currentConversationId();
-    if (!convId) return new Set<string>();
-    const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
-    return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
-  };
+  });
+  const queuedChiefIds = computed(
+    () => {
+      const convId = currentConversationId();
+      if (!convId) return new Set<string>();
+      const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
+      return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
+    },
+    { equals: setsEqual },
+  );
+  const groupedHelperOar = computed(() => {
+    const view = helperView();
+    return view ? groupOarRecords(view.records, view.session.status === "active") : [];
+  });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
 
@@ -549,7 +561,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
     }
     if (nextMode === "top-of-reply") {
-      const items = view ? groupOarRecords(view.records, view.session.status === "active") : groupedOar();
+      const items = view ? groupedHelperOar() : groupedOar();
       const latestKey = latestTurnReplyKey(items, !view && unechoedInputs().length > 0);
       const { shouldAnchorReplyTop } = scrollCtrl.onReplyKey(latestKey);
       if (shouldAnchorReplyTop && latestKey) {
@@ -599,8 +611,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return currentTodo()?.title ?? "Worker";
   };
 
-  const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
-    a.size === b.size && [...a].every((id) => b.has(id));
   const placedWorkEqual = (
     a: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
     b: ReturnType<typeof placeCoordinatorWork>["before"] extends Map<string, infer V> ? V : never,
@@ -707,13 +717,20 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return undefined;
   };
   const groupedOar = computed(() => groupOarRecords(oarRecords(), workerRunning()));
-  const checkoutBranch = () => taskCheckoutBranch(oarRecords());
-  const taskOrigin = () => (activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null);
+  const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
+  const taskOrigin = computed(() =>
+    activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
+  );
 
   const findBlocks = (): FindBlock[] => {
     if (isOarView()) {
       return groupedOar().flatMap((item) => {
-        if (item.kind === "user") return [userFindBlock(item.key, item.text)];
+        if (item.kind === "user") {
+          return [
+            userFindBlock(item.key, item.text),
+            ...(item.briefing ? [userFindBlock(`${item.key}:briefing`, item.briefing)] : []),
+          ];
+        }
         return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
       });
     }
@@ -739,7 +756,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   readLines = () =>
     isOarView()
       ? groupedOar().flatMap((item): ThreadLine[] => {
-          if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
+          if (item.kind === "user") {
+            const body = mentionsAsText(item.text);
+            return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];
+          }
           return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
         })
       : visibleMessages().flatMap((m): ThreadLine[] => {
@@ -762,8 +782,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
-    const said = (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []));
-    const next = drawnPagesOf(isOarView() ? taskReplies() : said);
+    const next = drawnPagesOf(
+      isOarView()
+        ? taskReplies()
+        : (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : [])),
+    );
     const prev = untracked(drawnPages);
     if (prev.size === next.size && [...next].every((id) => prev.has(id))) return;
     queueMicrotask(() => drawnPages.set(next));
