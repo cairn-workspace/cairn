@@ -10,10 +10,11 @@ import {
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
-import { chief, chiefMessage, session, todo } from '../../db/schema.js';
+import { chief, chiefMessage, project, session, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { ConversationStreamHub } from '../system/events.js';
 import { upsertChiefMessage } from './coordinator-store.js';
+import { isTodoActiveForWatch } from './watch-store.js';
 
 export interface HeldWakeItem {
   readonly todoId: string;
@@ -173,7 +174,14 @@ export function classifyBatchItemsFromDb(
   const allTodoIds = [...new Set([...entries.map((e) => e.todoId), ...watchedTodoIds])];
   const todosById = new Map<
     string,
-    { id: string; title: string; phase: string; latestBuildId: string | null }
+    {
+      id: string;
+      title: string;
+      phase: string;
+      archivedAt: number | null;
+      latestBuildId: string | null;
+      projectArchivedAt: number | null;
+    }
   >();
   if (allTodoIds.length > 0) {
     for (const row of root
@@ -181,15 +189,19 @@ export function classifyBatchItemsFromDb(
         id: todo.id,
         title: todo.title,
         phase: todo.phase,
+        archivedAt: todo.archivedAt,
         latestBuildId: todo.latestBuildId,
+        projectArchivedAt: project.archivedAt,
       })
       .from(todo)
+      .leftJoin(project, eq(project.id, todo.projectId))
       .where(inArray(todo.id, allTodoIds))
       .all()) {
       todosById.set(row.id, row);
     }
   }
   const sessionIds = [...todosById.values()]
+    .filter((t) => isTodoActiveForWatch(t))
     .map((t) => t.latestBuildId)
     .filter((id): id is string => id !== null && id !== '');
   const liveSessions = new Set(
@@ -209,6 +221,7 @@ export function classifyBatchItemsFromDb(
   for (const entry of entries) {
     seen.add(entry.todoId);
     const row = todosById.get(entry.todoId);
+    if (row !== undefined && !isTodoActiveForWatch(row)) continue;
     const title = row?.title ?? entry.title ?? entry.todoId;
     const phase = row?.phase;
     let group: BatchSummaryItem['group'];
@@ -230,7 +243,7 @@ export function classifyBatchItemsFromDb(
   for (const watchedId of watchedTodoIds) {
     if (seen.has(watchedId)) continue;
     const row = todosById.get(watchedId);
-    if (row === undefined) continue;
+    if (row === undefined || !isTodoActiveForWatch(row)) continue;
     if (row.phase === 'needs_input' || row.phase === 'waiting_merge') {
       items.push({
         todoId: row.id,

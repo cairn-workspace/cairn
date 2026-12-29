@@ -58,6 +58,7 @@ export interface ConnectorCallContext {
   threadId: string;
   scopeProjectId: string | null;
   untrustedTurn?: boolean;
+  subscribe?: boolean;
   mcpGrant: readonly string[] | null;
   assertTurnClaim?: () => void;
 }
@@ -247,6 +248,7 @@ function gateOutboundAction(
       threadId: ctx.threadId,
       scopeProjectId: ctx.scopeProjectId,
       ...(ctx.untrustedTurn === true ? { untrustedTurn: true } : {}),
+      ...(ctx.subscribe === false ? { subscribe: false } : {}),
       registry: [entry],
     },
   );

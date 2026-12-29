@@ -577,14 +577,14 @@ export async function executeTurn(
   managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
   managed.turnIdRef.current = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
   managed.turnProjectIdRef.current = input.projectId ?? managed.projectId ?? null;
+  const restricted = restrictedTurnKind(state.deps.db, input.prompt);
   if (managed.turnLockFile !== undefined) {
-    const restricted = restrictedTurnKind(state.deps.db, input.prompt);
     writeTurnLockFile(managed.turnLockFile, restricted !== null ? `locked:${restricted}` : 'open');
   }
 
   try {
     const coldOpenSteerNotes: string[] = [];
-    if (input.messageId !== undefined) {
+    if (input.messageId !== undefined && restricted === null) {
       const coldSteers = state.deps.db
         .select()
         .from(coordinatorInput)
@@ -653,7 +653,7 @@ export async function executeTurn(
         managed.pendingHandoff = null;
         noteHandoffOwed(state.deps.store, managed.sessionId, false);
       }
-      if (outcome.kind !== 'rejected' && input.messageId !== undefined) {
+      if (outcome.kind !== 'rejected' && input.messageId !== undefined && restricted === null) {
         const stepIdForSteer = input.messageId;
         queueMicrotask(() => {
           if (state.ops.hasActiveTurn(managed.threadId)) {

@@ -73,6 +73,7 @@ export function creatingThreadIdOf(
 }
 
 export function rewatchCreatingThread(deps: ChiefDeps, record: TodoRecord): void {
+  if (record.archivedAt !== null || record.phase === 'closed') return;
   const threadId = creatingThreadIdOf(record);
   const threadRow = threadId === null ? undefined : getChiefThread(deps, threadId);
   if (threadId === null || threadRow === undefined || threadRow.archivedAt !== null) return;
@@ -82,11 +83,13 @@ export function rewatchCreatingThread(deps: ChiefDeps, record: TodoRecord): void
     record.projectId === null
       ? undefined
       : deps.db
-          .select({ name: project.name })
+          .select({ name: project.name, archivedAt: project.archivedAt })
           .from(project)
           .where(eq(project.id, record.projectId))
           .get();
-  if (record.projectId !== null && projectRow === undefined) return;
+  if (record.projectId !== null && (projectRow === undefined || projectRow.archivedAt !== null)) {
+    return;
+  }
   appendChiefWatch(deps, chiefRow, {
     todo: record,
     projectName: projectRow?.name ?? '',

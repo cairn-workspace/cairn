@@ -224,3 +224,21 @@ test("an answer the server refuses brings the question back", async () => {
   await app.press("suggested-answer-1");
   await app.waitUntil(() => answers(app).length === 2);
 });
+
+test("answering an approval card sends Origin matching the host URL", async () => {
+  const app = await start([
+    {
+      header: "审批",
+      question: "对外发送：github · issue_write",
+      options: [
+        { label: "发送", decision: "allow-once" },
+        { label: "不发", decision: "refuse" },
+      ],
+    },
+  ]);
+  await app.waitFor("question-panel");
+  await app.press("question-option-1");
+  await app.waitUntil(() => answers(app).length === 1);
+  const req = app.requests().find((r) => r.method === "POST" && r.url.endsWith("/questions/ask-1/answer"));
+  expect(req?.headers.origin).toBe("https://cairn.test");
+});

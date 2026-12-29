@@ -94,6 +94,15 @@ async function tryReattachLocalHost(
   return refreshed;
 }
 
+function hostOrigin(url: string): string {
+  const trimmed = url.trim();
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed.replace(/\/+$/, "");
+  }
+}
+
 export async function cairnFetch<T>(
   host: HostConfig,
   path: string,
@@ -104,9 +113,13 @@ export async function cairnFetch<T>(
     throw unreachableError(path);
   }
   const url = `${host.url.trim().replace(/\/+$/, "")}${path}`;
+  const method = (init?.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = {
     Authorization: `Bearer ${host.token}`,
     Accept: "application/json",
+    ...(method !== "GET" && method !== "HEAD" && method !== "OPTIONS"
+      ? { Origin: hostOrigin(host.url) }
+      : {}),
     ...init?.headers,
   };
   const bodyStr = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
@@ -126,7 +139,7 @@ export async function cairnFetch<T>(
   let res: Response;
   try {
     res = await fetch(url, {
-      method: init?.method ?? "GET",
+      method,
       headers,
       body: bodyStr,
       ...(controller !== null ? { signal: controller.signal } : {}),

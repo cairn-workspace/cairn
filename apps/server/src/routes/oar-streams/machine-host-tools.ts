@@ -455,6 +455,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       threadId,
       scopeProjectId,
       untrustedTurn: true,
+      subscribe: false,
       mcpGrant: connectorSlugs(ctx.db, runner.teamId),
       assertTurnClaim: () => {
         const fresh = sessionRow(ctx, bound.id);

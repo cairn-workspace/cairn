@@ -13,6 +13,7 @@ import { and, asc, desc, eq, gt, isNotNull, isNull, like, notInArray, sql } from
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
 import { taskLink } from '../coordinator/helpers.js';
+import { filterActiveChiefWatches } from '../coordinator/watch-store.js';
 
 const STATE_MAX_CHARS = 1_500;
 const RUNNING_TASKS_MAX = 8;
@@ -89,13 +90,15 @@ export function compactionStateBlock(
   const watches =
     thread === undefined
       ? []
-      : (db
-          .select({ watches: chief.watches })
-          .from(chief)
-          .where(eq(chief.id, thread.chiefId))
-          .get()
-          ?.watches.filter((watch) => watch.threadId === input.threadId)
-          .slice(0, WATCHES_MAX) ?? []);
+      : filterActiveChiefWatches(
+          db,
+          db
+            .select({ watches: chief.watches })
+            .from(chief)
+            .where(eq(chief.id, thread.chiefId))
+            .get()
+            ?.watches.filter((watch) => watch.threadId === input.threadId) ?? [],
+        ).slice(0, WATCHES_MAX);
   const questions = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)

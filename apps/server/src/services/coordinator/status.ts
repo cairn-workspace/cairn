@@ -10,7 +10,15 @@ import {
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chief, chiefThread, coordinatorInput, machine, provider, todo } from '../../db/schema.js';
+import {
+  chief,
+  chiefThread,
+  coordinatorInput,
+  machine,
+  project,
+  provider,
+  todo,
+} from '../../db/schema.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
 import { modelKey } from '../providers/model-fallback.js';
 import {
@@ -38,15 +46,28 @@ import {
 } from './helpers.js';
 import { getThreadHoldingUpdates } from './holding-updates.js';
 import { coordinatorRuntimeBlock } from './host-runtime-block.js';
+import { isTodoActiveForWatch } from './watch-store.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
-  return watches.map((w) => {
-    const todoRow = deps.db
-      .select({ phase: todo.phase })
-      .from(todo)
-      .where(eq(todo.id, w.todoId))
-      .get();
-    return todoRow ? { ...w, phase: todoRow.phase } : w;
+  if (watches.length === 0) return [];
+  const todoIds = [...new Set(watches.map((w) => w.todoId))];
+  const rows = deps.db
+    .select({
+      id: todo.id,
+      phase: todo.phase,
+      archivedAt: todo.archivedAt,
+      projectArchivedAt: project.archivedAt,
+    })
+    .from(todo)
+    .leftJoin(project, eq(project.id, todo.projectId))
+    .where(inArray(todo.id, todoIds))
+    .all();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return watches.flatMap((w) => {
+    const todoRow = byId.get(w.todoId);
+    return todoRow !== undefined && isTodoActiveForWatch(todoRow)
+      ? [{ ...w, phase: todoRow.phase }]
+      : [];
   });
 }
 

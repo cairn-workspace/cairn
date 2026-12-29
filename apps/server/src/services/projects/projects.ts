@@ -4,7 +4,6 @@ import type { CreateProjectBody, ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import {
   build,
-  chief,
   chiefThread,
   memoryCorrection,
   memoryEdit,
@@ -18,6 +17,7 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { CairnSourceRoots } from '../../lib/local-source.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/github-connection.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { moveProjectMemoriesToTeam } from '../memory/memory.js';
@@ -197,12 +197,7 @@ export function deleteProject(
     tx.delete(schedule).where(eq(schedule.projectId, id)).run();
     tx.delete(secret).where(eq(secret.projectId, id)).run();
     if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();
-    for (const chiefRow of tx.select().from(chief).where(eq(chief.teamId, row.teamId)).all()) {
-      const next = chiefRow.watches.filter((w) => !todoIds.includes(w.todoId));
-      if (next.length !== chiefRow.watches.length) {
-        tx.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
-      }
-    }
+    removeChiefWatchesForTodos(tx, row.teamId, todoIds);
     moveProjectMemoriesToTeam(tx, id);
     const ftsTable = tx.get<{ name: string }>(
       sql`select name from sqlite_master where type = 'table' and name = 'memory_fts'`,
