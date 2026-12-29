@@ -13,44 +13,6 @@ export interface ClaudeSubscriptionQuotaWindow {
   observedAt: number;
 }
 
-export interface SubscriptionQuotaWindow {
-  name: string;
-  utilization: number;
-  resetsAt: number | null;
-  observedAt: number;
-}
-
-export interface SubscriptionQuotaBalance {
-  currency: string;
-  total: number;
-}
-
-export type SubscriptionQuotaSource = 'vendor' | 'cairn';
-
-export interface SubscriptionQuotaAccount {
-  id: string;
-  label: string;
-  email?: string;
-  identity?: string;
-  plan?: string;
-  state: string;
-  machineId?: string;
-  machineName?: string;
-}
-
-export interface SubscriptionQuota {
-  source: SubscriptionQuotaSource;
-  quotaStatus?: 'available' | 'unavailable';
-  account?: SubscriptionQuotaAccount;
-  windows: ClaudeSubscriptionQuotaWindow[];
-  balances: SubscriptionQuotaBalance[];
-  activity: {
-    fiveHour: { runs: number; limited: number };
-    sevenDay: { runs: number; limited: number };
-    resetsAt: number | null;
-  };
-}
-
 const DAY_MS = 86_400_000;
 
 export function currentQuotaWindows(

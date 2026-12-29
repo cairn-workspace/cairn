@@ -355,19 +355,6 @@ export function readSubscriptionModels(db: Db, teamId: string): StoredSubscripti
   return parsed.success ? parsed.data : {};
 }
 
-export function writeSubscriptionModels(
-  db: Db,
-  teamId: string,
-  vendor: AccountVendor,
-  models: readonly string[],
-): void {
-  const next = {
-    ...readSubscriptionModels(db, teamId),
-    [vendor]: { models: [...models], updatedAt: nowMs() },
-  };
-  db.update(team).set({ subscriptionModels: next }).where(eq(team.id, teamId)).run();
-}
-
 export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {
   const configuredPiProviders = new Set(
     listProviders(deps, teamId)

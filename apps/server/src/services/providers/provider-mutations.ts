@@ -33,7 +33,6 @@ import {
   type ProviderDeps,
   toProviderRecord,
 } from './provider-store.js';
-import { clearProviderUsageCache } from './provider-usage.js';
 
 function renamedModelKey(model: string, from: string, to: string): string | null {
   const prefix = `${from}/`;
@@ -306,7 +305,6 @@ export function updateProvider(
       providerHealth.recordSuccess(`${teamId}/${renameTo}`);
       invalidateRelayCatalogCache(teamId, renameTo);
     }
-    clearProviderUsageCache();
   }
   return toProviderRecord(updated);
 }
@@ -377,6 +375,5 @@ export function deleteProvider(deps: ProviderDeps, teamId: string, id: string): 
   });
   providerHealth.recordSuccess(`${teamId}/${row.providerId}`);
   invalidateRelayCatalogCache(teamId, row.providerId);
-  clearProviderUsageCache();
   return true;
 }

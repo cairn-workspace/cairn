@@ -132,25 +132,6 @@ export const teamProviderTestResultSchema = providerTestResultSchema.extend({
 });
 export type TeamProviderTestResult = z.infer<typeof teamProviderTestResultSchema>;
 
-export const upstreamModelsResultSchema = z.discriminatedUnion('status', [
-  z.strictObject({
-    status: z.literal('ok'),
-    models: z.array(z.strictObject({ id: z.string(), name: z.string() })),
-  }),
-  z.strictObject({
-    status: z.literal('failed'),
-    failure: providerFailureSchema,
-    httpStatus: z.number().int().nullable(),
-  }),
-  z.strictObject({
-    status: z.literal('fallback'),
-    failure: providerFailureSchema,
-    httpStatus: z.number().int().nullable(),
-    models: z.array(z.strictObject({ id: z.string(), name: z.string() })),
-  }),
-]);
-export type UpstreamModelsResult = z.infer<typeof upstreamModelsResultSchema>;
-
 export const probeProviderModelsRequestSchema = z.object({
   providerId: z.string().min(1).max(PROVIDER_ID_MAX),
   baseUrl: z.string().min(1).max(PROVIDER_BASE_URL_MAX),
