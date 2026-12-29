@@ -2612,6 +2612,13 @@
       "when": 1798471584583,
       "tag": "0380_outside_usage_origin_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 381,
+      "version": "6",
+      "when": 1798519781378,
+      "tag": "0381_coordinator_turn_outcome",
+      "breakpoints": true
     }
   ]
 }

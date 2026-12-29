@@ -1311,11 +1311,20 @@ export async function runBehaviorCase(
         .some((row) => row.state === 'pending');
     const settle = async (running: Promise<void>, tid = threadId) => {
       await running;
-      for (let round = 0; round < 8; round += 1) {
-        if (!hasPendingTurn(tid)) return;
-        live.wake(tid);
-        await live.idle();
+      const deadline = Date.now() + 120_000;
+      let quietPolls = 0;
+      while (Date.now() < deadline) {
+        if (hasPendingTurn(tid)) {
+          quietPolls = 0;
+          live.wake(tid);
+          await live.idle();
+        } else {
+          quietPolls += 1;
+          if (quietPolls >= 2) return;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 200));
       }
+      throw new Error('coordinator_settle_deadline_exceeded');
     };
     setCoordinatorSignal((signalled, kind) => {
       const target = liveCoordinators.get(signalled);
