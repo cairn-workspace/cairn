@@ -645,7 +645,7 @@ export function UserBubble(props: {
                 class={`min-w-0 max-w-full gap-1 ${quoted().body.length > 0 || quoted().quote || notes().length > 0 ? "border-t border-foreground/[0.08] pt-1.5" : ""}`}
               >
                 <View class="flex-row items-center gap-1">
-                  <Icon name="message" size={11} tone="muted" />
+                  <Icon name="message" size={12} tone="muted" />
                   <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {t("attachments.coordinatorBriefing")}
                   </Text>
