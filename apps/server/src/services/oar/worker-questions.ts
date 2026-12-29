@@ -182,16 +182,3 @@ export function settleQuestionAnswers(
   const record = getTodo(deps, todoRow.id);
   if (record) deps.hub.publishTodoDoc(record.teamId, record);
 }
-
-export function recordThreadReportLine(deps: TodoDeps, row: StepRow, line: unknown): string {
-  const text = typeof line === 'string' ? tidyText(redactSecrets(line).value as string) : '';
-  if (text === '') throw new HttpError(400, 'thread_report expects a non-empty line');
-  if (text.length > THREAD_REPORT_LINE_MAX) {
-    throw new HttpError(
-      400,
-      `thread_report line is ${text.length} characters; the limit is ${THREAD_REPORT_LINE_MAX}`,
-    );
-  }
-  deps.db.update(build).set({ reportLine: text }).where(eq(build.id, row.buildId)).run();
-  return 'report line recorded';
-}
