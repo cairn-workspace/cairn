@@ -1,6 +1,7 @@
-import { keyboardFrame, platform, safeArea, setFontScale } from "nsh";
+import { keyboardFrame, safeArea, setFontScale } from "nsh";
+import { isPhonePlatform } from "./platform/index";
 
-export const isPhone = platform.os === "ios" || platform.os === "android";
+export const isPhone = isPhonePlatform();
 
 const PHONE_TEXT_SCALE = 1.15;
 const BAR_PX = 52;

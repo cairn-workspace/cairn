@@ -3,15 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { createDb } from '../src/db/client.js';
 import { machine } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { createVoiceRoutes } from '../src/routes/voice.js';
-import { createSecret } from '../src/services/integrations/secrets.js';
-import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import {
   CLOUD_TTS_PROVIDER_SPECS,
   streamSpokenSummaryTts,
   synthesizeCloudChunk,
-} from '../src/services/voice/tts-adapters.js';
+} from '../src/integrations/voice/tts-adapters.js';
+import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
+import { createVoiceRoutes } from '../src/routes/voice.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 
 function parseSseEvents(raw: string): Array<{ event: string; data: unknown }> {
   const blocks = raw.split('\n\n').filter((b) => b.trim().length > 0);

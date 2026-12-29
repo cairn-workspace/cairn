@@ -4,7 +4,7 @@ import type { Hono } from 'hono';
 import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable } from '../src/db/schema.js';
-import { listTeamMachines } from '../src/services/coordinator/coordinator-task-list.js';
+import { listCoordinatorTaskMachines } from '../src/services/coordinator/coordinator-task-list.js';
 import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
 import {
   MACHINE_STALE_OFFLINE_MS,
@@ -138,7 +138,7 @@ describe('machine offlineReason lifecycle and Coordinator propagation (#7555)', 
     expect(byId.get(mLost.machineId)?.online).toBe(false);
     expect(byId.get(mLost.machineId)?.offlineReason).toBe('connection_lost');
 
-    const taskMachines = listTeamMachines(s.db, s.team.id);
+    const taskMachines = listCoordinatorTaskMachines(s.db, s.team.id);
     expect(taskMachines.find((m) => m.name === 'Mac Studio')?.offlineReason).toBe('closed');
     expect(taskMachines.find((m) => m.name === 'MacBook Air')?.offlineReason).toBe('asleep');
     expect(taskMachines.find((m) => m.name === 'Linux Box')?.offlineReason).toBe('connection_lost');

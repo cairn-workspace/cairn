@@ -9,6 +9,7 @@ import {
   DEFAULT_REAL_CLI_TIMEOUT_MS,
   DEFAULT_TRANSIENT_RETRY_BACKOFF_MS,
   isTransientCliError,
+  waitForEvalRunnerOnline,
 } from '../../harness/worker-sandbox-driver.js';
 import { buildEvalWorkerPrompt, type EvalAcpRuntime } from './real-cli-acp.js';
 import { prepareRealCliSandboxGuards } from './real-cli-shims.js';
@@ -23,6 +24,7 @@ export {
   DEFAULT_REAL_CLI_TIMEOUT_MS,
   DEFAULT_TRANSIENT_RETRY_BACKOFF_MS,
   isTransientCliError,
+  waitForEvalRunnerOnline,
 };
 
 export interface RealCliDriverSession {
@@ -143,6 +145,20 @@ export async function createRealCliDriverSession(
     }
 
     monitor.recordStage('cli_command_sent');
+    if (turn.dispatchError !== undefined) {
+      const chainTrace = monitor.finalizeAndAssert({
+        requiredStages: ['cli_driver_boot', 'cli_command_sent'],
+      });
+      return {
+        finalResponse: '',
+        toolCalls: [],
+        actualModel: sandbox.model,
+        cairnTaskId: turn.cairnTaskId,
+        durationMs: Date.now() - started,
+        infraError: turn.dispatchError,
+        chainTrace,
+      };
+    }
     if (turn.daemonClaimed) {
       monitor.recordStage('daemon_runner_claimed');
     }

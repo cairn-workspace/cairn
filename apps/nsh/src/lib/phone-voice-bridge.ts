@@ -1,4 +1,5 @@
-import { type LayoutAnimationConfig, platform } from "nsh";
+import type { LayoutAnimationConfig } from "nsh";
+import { currentPlatformOs } from "./platform/index";
 import { animateLayout } from "./animate-layout";
 import { Microphone } from "cairn/native";
 
@@ -63,7 +64,7 @@ const NOOP = () => {};
 
 function defaultVoiceAdapters(): VoiceBridgeAdapters {
   return {
-    platformOs: platform.os,
+    platformOs: currentPlatformOs(),
     isSimulator: false,
     present: () => Microphone.present(),
     allowed: () => Microphone.allowed(),

@@ -8,7 +8,7 @@ import {
   type BtwDeltaCallback,
   type BtwSideQuestionInput,
   type BtwSideQuestionResponse,
-} from '../services/btw/btw-side-question.js';
+} from '../runtime/btw/btw-side-question.js';
 import { oarStreamStoreOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { getTaskThreadRecap } from '../services/tasks/task-recap.js';
 import type { AppContext } from '../system/context.js';

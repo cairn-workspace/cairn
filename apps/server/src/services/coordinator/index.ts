@@ -26,6 +26,7 @@ import { ProviderCredentialStateMachine } from '../providers/provider-state-mach
 import { relayAutomationResultToTarget } from '../schedules/automation-conversation.js';
 import { readDeployLease } from '../system/deploy-lease.js';
 import { markEscapedOutputsInReply } from '../tasks/reply-external-outputs.js';
+import { fallbackUnresolvedWakeTodosToConfirm } from '../tasks/todos.js';
 import {
   consumeCoordinatorInput,
   promoteOrphanedPendingSteers,
@@ -307,6 +308,17 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         });
         if (plan.recordAbsentNone) {
           recordAbsentTurnOutcome({ db: txDeps.db, turnId: row.id, threadId: row.buildId });
+        }
+        if (kind === 'worker_completion') {
+          const fallbackTodoIds = fallbackUnresolvedWakeTodosToConfirm({
+            db: txDeps.db,
+            prompt: renderedWakePrompt,
+            outcomeKind: turnOutcome?.kind ?? null,
+            resultStatus: result.status,
+          });
+          for (const fallbackTodoId of fallbackTodoIds) {
+            txDeps.hub?.publish(teamId, () => ({ type: 'todo.updated', todoId: fallbackTodoId }));
+          }
         }
         combinedAssistantText = plan.historyText;
         const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);

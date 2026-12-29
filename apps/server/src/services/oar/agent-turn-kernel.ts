@@ -13,7 +13,6 @@ import { finishCoordinatorTurn, recordStepUsage } from '../coordinator/coordinat
 import { type MachineDeps, type StepRow, stepTeamId } from '../machines/machine-deps.js';
 import { ranModel, recordProviderOutcome } from '../providers/model-fallback.js';
 import { coordinatorProfile, type RouteProfile } from '../providers/routing-rules.js';
-import { readQuota } from '../step-groups/quota.js';
 
 export function agentTurnKind(stepRow: { kind: StepKind; buildId: string }): AgentTurnKind {
   return agentTurnKindOf(stepRow.kind, stepRow.buildId);
@@ -28,7 +27,7 @@ export function recordTurnProviderOutcome(
   deferred = true,
 ): void {
   const teamId = stepTeamId(deps, stepRow);
-  const { provider } = ranModel(agent, readQuota(deps.db, stepRow.id));
+  const { provider } = ranModel(agent, { ranModel: null, fallback: null });
   if (deferred) {
     runAfterCommit(deps, 'recordProviderOutcome', () =>
       recordProviderOutcome(teamId, provider, outcome, silent),

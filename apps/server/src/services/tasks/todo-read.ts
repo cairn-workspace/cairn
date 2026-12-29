@@ -684,6 +684,7 @@ function todoRecordOf(
     sourceKind: row.sourceKind,
     sourceRef: row.sourceRef,
     output: row.output,
+    mode: row.mode,
     owner: ownership?.owner ?? null,
     section: isActivelyShipping(row, ship)
       ? 'working'

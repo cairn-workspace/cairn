@@ -1,4 +1,4 @@
-import { platform } from "nsh";
+import { currentPlatformOs } from "./platform/index";
 import { OWN_BROWSER_EXTENSION_URL } from "../../../../packages/shared/src/protocol/own-browser";
 import type { CreateStdioMcpInput } from "../api/settings-and-integrations";
 import type { CairnMachine, ComputerRecord } from "../api/types";
@@ -56,7 +56,7 @@ export const LOCAL_MCP_PRESETS: readonly LocalMcpPreset[] = [
   },
 ];
 
-export function localMcpPresetsForOs(os: string = platform.os): LocalMcpPreset[] {
+export function localMcpPresetsForOs(os: string = currentPlatformOs()): LocalMcpPreset[] {
   const isMac = os === "macos";
   return LOCAL_MCP_PRESETS.filter(
     (preset) => !preset.platforms || preset.platforms.includes(os as LocalMcpPlatform),

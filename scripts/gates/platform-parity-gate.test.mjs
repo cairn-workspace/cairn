@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { evaluatePlatformParity, runPlatformParityGate } from './platform-parity-gate.mjs';
+import {
+  evaluatePlatformParity,
+  runPlatformParityGate,
+  scanPlatformChecks,
+} from './platform-parity-gate.mjs';
 
 function makeTempWorkspace(files) {
   const dir = mkdtempSync(join(tmpdir(), 'platform-parity-gate-'));
@@ -95,4 +99,15 @@ test('live repository satisfies platform-parity-gate ratchet', () => {
   });
   assert.equal(outcome.ok, true, errors.join('\n'));
   assert.equal(outcome.code, 0);
+});
+
+test('non-UI api/, lib/, and store/ modules have zero forbidden TS OS checks outside lib/platform/', () => {
+  const { ts } = scanPlatformChecks();
+  const offenders = Object.keys(ts).filter(
+    (rel) =>
+      rel.startsWith('apps/nsh/src/api/') ||
+      rel.startsWith('apps/nsh/src/lib/') ||
+      rel.startsWith('apps/nsh/src/store/'),
+  );
+  assert.deepEqual(offenders, []);
 });

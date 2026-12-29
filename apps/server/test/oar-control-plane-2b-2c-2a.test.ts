@@ -223,7 +223,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
     expect(r2.status).toBe(200);
     const notes = server.db.select().from(notification).all();
     expect(notes).toHaveLength(1);
-    expect(notes[0]?.type).toBe('todo_done');
+    expect(notes[0]?.type).toBe('plan_ready');
     expect(notes[0]?.entityId).toBe(unwatchedTodoId);
     expect(notes[0]?.entityRef.title).toBe('Standalone task');
     expect(notes[0]?.entityRef.seqNum).toBe(8);
@@ -1060,7 +1060,7 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
     expect(pending).toHaveLength(1);
     const content = renderWakeState(server.db, pending[0]?.content ?? '');
     expect(content.startsWith(`[wake:failed] provenance=watch:${third!.todoId}`)).toBe(true);
-    expect(content.indexOf('failed')).toBeLessThan(content.indexOf('is done.'));
+    expect(content.indexOf('failed')).toBeLessThan(content.indexOf('Worker A'));
     expect(server.db.select().from(notification).all()).toHaveLength(0);
   });
 });

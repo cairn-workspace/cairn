@@ -1,4 +1,5 @@
-import { platform, signal } from "nsh";
+import { signal } from "nsh";
+import { currentPlatformOs, isPlatformCapabilityNative } from "./platform/index";
 import { run } from "process";
 import { ALL_SF_SYMBOLS } from "../ui/icon-registry";
 
@@ -223,7 +224,7 @@ export const systemIcons = signal<Partial<Record<SystemIconName, string>>>({});
 export const systemSymbolTemplates = signal<Partial<Record<string, string>>>({});
 
 export async function loadSystemIcons(): Promise<void> {
-  if (platform.os !== "macos") return;
+  if (!isPlatformCapabilityNative("appkit_native_controls", currentPlatformOs())) return;
   const drawn = await run(
     "/bin/zsh",
     ["-c", '/usr/bin/osascript -l JavaScript -e "$1" "$2" "$3"', "icons", DRAW_ICONS, JSON.stringify(SYSTEM_ICON_SOURCES), JSON.stringify(ALL_SF_SYMBOLS)],

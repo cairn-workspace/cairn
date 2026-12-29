@@ -17,7 +17,6 @@ import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
-import { markArtifactNotesSent } from '../../services/artifacts/artifact-notes.js';
 import {
   setWorkerSessionModel,
   workerSessionModel,
@@ -56,11 +55,13 @@ import { assertProjectWritable } from '../../services/projects/project-writable.
 import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../../services/tasks/task-ship.js';
+import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, svcOf } from '../helpers.js';
 import { answerOarSessionApproval } from './approval-bridge.js';
 import {
   oarSessionModelBodySchema,
+  oarSessionShipBodySchema,
   oarSideQuestionBodySchema,
   oarWorkerDispatchBodySchema,
 } from './schemas.js';
@@ -133,7 +134,13 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/ship', async (c) => {
       const sessionId = c.req.param('id');
-      const result = startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
+      const raw = await jsonBody(c);
+      const body = raw === null ? null : parseWith(oarSessionShipBodySchema, raw, 'body');
+      const result = startOarSessionShip(
+        oarWorkerDispatchOf(ctx),
+        sessionId,
+        body?.headSha !== undefined ? { headSha: body.headSha } : undefined,
+      );
       return c.json(result, 202);
     })
 

@@ -36,6 +36,7 @@ import type { TeamStreamHub } from '../system/events.js';
 import { writeTodoPhase } from './todo-writers.js';
 
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
+const COMMIT_SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 function isShipping(ship: TaskShip | null | undefined): boolean {
   return ship?.state === 'shipping';
@@ -407,6 +408,7 @@ export function startOarSessionShip(
         ship: taskShipSchema.parse({
           state: 'shipping',
           target: targetBranch,
+          ...(COMMIT_SHA_RE.test(headSha) ? { headSha } : {}),
           ...(prevOwnerMessageId !== undefined ? { ownerMessageId: prevOwnerMessageId } : {}),
           at,
         }),

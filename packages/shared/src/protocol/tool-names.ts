@@ -3,6 +3,7 @@ export const TOOL_NAMES = Object.freeze({
   steerTask: 'steer_task',
   shipTask: 'ship_task',
   stopTask: 'stop_task',
+  completeTask: 'complete_task',
   inspectTask: 'inspect_task',
   listTasks: 'list_tasks',
   listModels: 'list_models',

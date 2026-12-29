@@ -9,12 +9,13 @@ import {
   type ReadThreadResult,
 } from '@cairn/shared';
 import type BetterSqlite3 from 'better-sqlite3';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { messageFileReferences } from '../conversations/message-file-references.js';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '../memory/cjk-fts5.js';
+import { taskMatchesQuery } from './coordinator-task-list.js';
 import { extractText } from './helpers.js';
 import { basenameOf, collectToolFilePaths, normalizeFilePath } from './thread-search-files.js';
 import { buildThreadSnippet, findWorkerThreads, readWorkerThread } from './worker-thread-search.js';
@@ -601,4 +602,131 @@ export function readThread(
     files: [...allFiles].sort().slice(0, MAX_HIT_FILES),
     messages,
   };
+}
+
+const HISTORY_DEFAULT_LIMIT = 5;
+const HISTORY_MAX_LIMIT = 10;
+const HISTORY_SNIPPET_CHARS = 240;
+
+export interface HistoryHit {
+  readonly role: 'user' | 'assistant';
+  readonly at: string;
+  readonly thread: string | null;
+  readonly sameThread: boolean;
+  readonly text: string;
+}
+
+export interface HistorySearchResult {
+  readonly summary: string;
+  readonly hits: readonly HistoryHit[];
+}
+
+function historySnippet(text: string, tokens: readonly string[]): string {
+  const chars = [...text];
+  if (chars.length <= HISTORY_SNIPPET_CHARS) return text;
+  const lower = text.toLowerCase();
+  const first = tokens
+    .map((token) => lower.indexOf(token))
+    .filter((index) => index >= 0)
+    .sort((a, b) => a - b)[0];
+  const startUnits = Math.max(0, (first ?? 0) - 60);
+  const start = [...text.slice(0, startUnits)].length;
+  const piece = chars.slice(start, start + HISTORY_SNIPPET_CHARS).join('');
+  return `${start > 0 ? '…' : ''}${piece}${start + HISTORY_SNIPPET_CHARS < chars.length ? '…' : ''}`;
+}
+
+export function searchCoordinatorHistory(
+  db: Db,
+  input: {
+    readonly teamId: string;
+    readonly threadId?: string | null;
+    readonly query: string;
+    readonly limit?: number;
+  },
+): HistorySearchResult {
+  const query = input.query.trim();
+  if (query === '') throw new HttpError(400, 'search_history requires query');
+  const limit = Math.min(
+    Math.max(Math.trunc(input.limit ?? HISTORY_DEFAULT_LIMIT), 1),
+    HISTORY_MAX_LIMIT,
+  );
+  syncTeamThreadSearchIndex(db, input.teamId);
+  const sqlite = sqliteOf(db);
+  const metaRows = sqlite
+    .prepare(
+      'SELECT threadId, title FROM thread_search_meta WHERE teamId = ? ORDER BY lastUpdatedAt DESC',
+    )
+    .all(input.teamId) as Array<{ threadId: string; title: string }>;
+  if (metaRows.length === 0) return { summary: 'Nothing earlier matches.', hits: [] };
+
+  const titleOf = new Map(
+    metaRows.map((row) => [row.threadId, row.title === '' ? null : row.title]),
+  );
+  const tokens = query.toLowerCase().split(/\s+/u).filter(Boolean);
+  const tokenExprs = tokens
+    .map((token) => buildBigramMatchQuery(token))
+    .filter((expr) => expr !== '');
+
+  let candidateThreadIds: string[];
+  if (tokenExprs.length > 0 && tokenExprs.length === tokens.length) {
+    const matchExpr = tokenExprs.map((expr) => `(${expr})`).join(' OR ');
+    const ftsRows = sqlite
+      .prepare(
+        'SELECT threadId FROM thread_search_fts WHERE thread_search_fts MATCH ? AND teamId = ? ORDER BY bm25(thread_search_fts) ASC LIMIT 64',
+      )
+      .all(matchExpr, input.teamId) as Array<{ threadId: string }>;
+    candidateThreadIds = ftsRows.map((row) => row.threadId).filter((id) => titleOf.has(id));
+  } else {
+    candidateThreadIds = metaRows.map((row) => row.threadId);
+  }
+  if (candidateThreadIds.length === 0) {
+    return {
+      summary: 'Nothing earlier matches. Say you do not have it on record; do not guess a value.',
+      hits: [],
+    };
+  }
+
+  const rows = db
+    .select({
+      threadId: chiefMessage.threadId,
+      role: chiefMessage.role,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(
+      and(
+        inArray(chiefMessage.threadId, candidateThreadIds),
+        inArray(chiefMessage.role, ['user', 'assistant']),
+      ),
+    )
+    .orderBy(desc(chiefMessage.createdAt))
+    .all();
+
+  const scored: Array<{ score: number; at: number; hit: HistoryHit }> = [];
+  for (const row of rows) {
+    const text = extractText(row.content)?.trim() ?? '';
+    if (text === '') continue;
+    const score = tokens.filter((token) => taskMatchesQuery(text, token)).length;
+    if (score === 0) continue;
+    const sameThread = input.threadId != null && row.threadId === input.threadId;
+    scored.push({
+      score: score + (sameThread ? 0.5 : 0),
+      at: row.createdAt,
+      hit: {
+        role: row.role === 'user' ? 'user' : 'assistant',
+        at: new Date(row.createdAt).toISOString(),
+        thread: titleOf.get(row.threadId) ?? null,
+        sameThread,
+        text: historySnippet(text, tokens),
+      },
+    });
+  }
+  scored.sort((a, b) => b.score - a.score || b.at - a.at);
+  const hits = scored.slice(0, limit).map((entry) => entry.hit);
+  const summary =
+    hits.length === 0
+      ? 'Nothing earlier matches. Say you do not have it on record; do not guess a value.'
+      : `${hits.length} earlier message${hits.length === 1 ? '' : 's'} match. Quote what the owner said; if they disagree, the newest owner message wins.`;
+  return { summary, hits };
 }

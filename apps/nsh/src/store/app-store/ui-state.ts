@@ -5,7 +5,8 @@ import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
-import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
+import { appInfo, batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
+import { isWindowsDesktop } from "../../lib/platform/index";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { VersionUpdater } from "cairn/native";
 import { checkForUpdate, downloadUpdate, shellInfo } from "nsh/updater";
@@ -42,7 +43,7 @@ export function applyColorScheme(id: ColorSchemeId) {
 }
 
 export async function loadLook() {
-  if (platform.os === "windows" || isPhone) {
+  if (isWindowsDesktop() || isPhone) {
     setTheme(colorSchemeTheme("graphite"));
   }
   const [mode, scheme] = await Promise.all([
@@ -381,7 +382,7 @@ const appUpdateApi: AppUpdateApi = {
       }
     },
     prepareGeneration: async (version) => {
-      if (platform.os === "windows") {
+      if (isWindowsDesktop()) {
         const root = await VersionUpdater.currentInstallRoot();
         const staged = await VersionUpdater.stageAndActivate(root, version, "", 20_000);
         return { generation: staged.generation };
@@ -403,7 +404,7 @@ const appUpdateApi: AppUpdateApi = {
       Application.quit();
     },
     scheduleQuitHandoff: async () => {
-      if (platform.os !== "windows") return;
+      if (!isWindowsDesktop()) return;
       try {
         const root = await VersionUpdater.currentInstallRoot();
         await VersionUpdater.scheduleQuitHandoff(root);

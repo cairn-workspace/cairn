@@ -15,9 +15,9 @@ import {
   createNoActionNeededTool,
   createReplyToOwnerTool,
 } from '../src/services/coordinator/communication-tools.js';
-import { searchCoordinatorHistory } from '../src/services/coordinator/coordinator-history-search.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { formatTurnPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { searchCoordinatorHistory } from '../src/services/coordinator/thread-search-index.js';
 import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   planOwnerTurnDelivery,

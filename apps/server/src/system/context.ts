@@ -9,7 +9,7 @@ import type { FetchLike } from '../lib/github.js';
 import type { OwnerChannel } from '../lib/owner-channel.js';
 import type { TailscaleBinaryProbe } from '../lib/remote-routes.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
-import type { BtwIsolatedAnswerFn } from '../services/btw/btw-side-question.js';
+import type { BtwIsolatedAnswerFn } from '../runtime/btw/btw-side-question.js';
 import type { CompactionSummarize } from '../services/conversations/compaction-summary.js';
 import type { OarCoordinatorSupervisor } from '../services/coordinator/oar-coordinator-supervisor.js';
 import type { ImService } from '../services/im/core.js';

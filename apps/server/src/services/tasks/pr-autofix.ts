@@ -30,6 +30,10 @@ import { githubRepoOfProject } from '../projects/git.js';
 import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
 import type { BuildDeps } from './build-core.js';
 import { sendBuildSteer } from './build-steer.js';
+import {
+  detectOarPrLandingBlocker,
+  returnWaitingMergeTodoToNeedsInput,
+} from './oar-pr-landing-blocker.js';
 import { canTransitionPhase } from './phase.js';
 import { workerSessionById } from './queued-send.js';
 import {
@@ -401,6 +405,7 @@ export function createPrAutoFixWatcher(
     fetchImpl: FetchLike,
     token: AppToken | UserToken | null,
     target: OarPrWatchTarget,
+    now: number,
     tally: PrAutoFixSweepTally,
   ): Promise<void> {
     const key = `${target.teamId}:${target.fullName}#${target.prNumber}`;
@@ -434,6 +439,54 @@ export function createPrAutoFixWatcher(
       if (pull.state === 'closed') {
         const closedKey = `${target.teamId}:oar:${target.sessionId}:${target.fullName}#${target.prNumber}`;
         closedOarPrKeys.add(closedKey);
+        return;
+      }
+      const openTodo = deps.db.select().from(todo).where(eq(todo.id, target.todoId)).get();
+      if (
+        openTodo === undefined ||
+        openTodo.archivedAt !== null ||
+        openTodo.latestBuildId !== target.sessionId ||
+        openTodo.phase !== 'waiting_merge' ||
+        hasNewerUnshippedCommit(target)
+      ) {
+        return;
+      }
+      let blocker = detectOarPrLandingBlocker({
+        prNumber: target.prNumber,
+        baseBranch: target.baseBranch,
+        pull,
+      });
+      if (blocker === null && pull.headSha !== null && pull.headSha !== '') {
+        const checkResult = await readChecks(fetchImpl, token, target, key, pull.headSha, tally);
+        if (checkResult !== null) {
+          blocker = detectOarPrLandingBlocker({
+            prNumber: target.prNumber,
+            baseBranch: target.baseBranch,
+            pull,
+            runs: checkResult.runs,
+            checkTally: checkResult.checkTally,
+          });
+        }
+      }
+      if (
+        blocker !== null &&
+        returnWaitingMergeTodoToNeedsInput(
+          {
+            db: deps.db,
+            hub: deps.hub,
+            ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+          },
+          {
+            todoId: target.todoId,
+            sessionId: target.sessionId,
+            prUrl: target.prUrl,
+            headSha: pull.headSha,
+            reason: blocker.reason,
+            at: now,
+          },
+        )
+      ) {
+        tally.updated += 1;
       }
       return;
     }
@@ -519,7 +572,7 @@ export function createPrAutoFixWatcher(
   async function readChecks(
     fetchImpl: FetchLike,
     token: AppToken | UserToken | null,
-    target: WatchTarget,
+    target: Pick<WatchTarget, 'owner' | 'repo'>,
     key: string,
     head: string,
     tally: PrAutoFixSweepTally,
@@ -934,7 +987,7 @@ export function createPrAutoFixWatcher(
                 owner: target.owner,
                 repo: target.repo,
               });
-              await watchOneOarSessionPr(fetchImpl, token, target, tally);
+              await watchOneOarSessionPr(fetchImpl, token, target, now, tally);
             }
           } catch (error) {
             run.logger?.info?.(

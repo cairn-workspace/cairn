@@ -11,10 +11,10 @@ async function maybeShoot(target: { screenshot: (path?: string | null) => Promis
 import { expect, test } from "nsh/test";
 import {
   defaultAppOpenCommand,
-  isMacDesktop,
   localHostConfigPath,
   quickLookCommand,
 } from "../../src/lib/platform-guards";
+import { isMacDesktop } from "../../src/lib/platform/index";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import {
   createTerminalDa1Fallback,

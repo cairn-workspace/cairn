@@ -12,11 +12,11 @@ import { ISOLATED_BTW_SYSTEM_PROMPT } from '../../prompts/btw.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
-} from '../coordinator/coordinator-oneshot.js';
-import type { OarCoordinatorSupervisor } from '../coordinator/oar-coordinator-supervisor.js';
-import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
-import { requireTeamTodo } from '../tasks/tool-guards.js';
+} from '../../services/coordinator/coordinator-oneshot.js';
+import type { OarCoordinatorSupervisor } from '../../services/coordinator/oar-coordinator-supervisor.js';
+import type { MachineWakeHub } from '../../services/machines/machine-wake-hub.js';
+import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import { requireTeamTodo } from '../../services/tasks/tool-guards.js';
 import {
   type BtwContextWindow,
   type BtwDeltaCallback,
