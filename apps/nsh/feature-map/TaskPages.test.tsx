@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { STORAGE_KEYS } from "../src/lib/storage-keys";
 import { FEATURES } from "./map";
 import { visit } from "./walk";
-import { NETWORK, SIGNED_IN } from "./world";
+import { BOOTSTRAP, NETWORK, SIGNED_IN } from "./world";
 
 const task = FEATURES.find((feature) => feature.id === "task")!;
 
@@ -116,7 +116,7 @@ test("a task opened in the middle shows its anchored page while the outputs tab 
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { ...SIGNED_IN, [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: "https://cairn.test", hostUrl: "https://cairn.test", data: (NETWORK as any)["GET *api/bootstrap"].body }), [STORAGE_KEYS.ACTIVE_VIEW]: JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t-merge" } }) },
+    storage: { ...SIGNED_IN, [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: "https://cairn.test", hostUrl: "https://cairn.test", data: BOOTSTRAP }), [STORAGE_KEYS.ACTIVE_VIEW]: JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t-merge" } }) },
     network: {
       ...NETWORK,
       ...twoTurnRecords,
