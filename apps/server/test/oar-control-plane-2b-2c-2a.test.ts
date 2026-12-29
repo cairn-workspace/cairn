@@ -223,7 +223,7 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
     expect(r2.status).toBe(200);
     const notes = server.db.select().from(notification).all();
     expect(notes).toHaveLength(1);
-    expect(notes[0]?.type).toBe('todo_done');
+    expect(notes[0]?.type).toBe('plan_ready');
     expect(notes[0]?.entityId).toBe(unwatchedTodoId);
     expect(notes[0]?.entityRef.title).toBe('Standalone task');
     expect(notes[0]?.entityRef.seqNum).toBe(8);
