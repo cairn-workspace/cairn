@@ -1,13 +1,5 @@
 import { createHash } from 'node:crypto';
-import {
-  createReadStream,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  type Stats,
-  statSync,
-} from 'node:fs';
+import { createReadStream, existsSync, readFileSync, type Stats, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -19,8 +11,12 @@ import { createZstdDecompress } from 'node:zlib';
 import type { OutsideUsageHour, OutsideUsageRow } from '@cairn/shared';
 import {
   type AppendCollector,
+  claudeProjectsDirs,
+  codexSessionDirs,
   count,
+  devinDbFiles,
   type OutsideUsageScan,
+  openCodeDbPaths,
   parsed,
   recentFiles,
   record,
@@ -230,7 +226,11 @@ function codexCounts(usage: Record<string, unknown>): Counts {
 }
 
 async function scanClaude(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
-  const files = await recentFiles(join(scan.userHome, '.claude', 'projects'), '.jsonl', scan.since);
+  const files = (
+    await Promise.all(
+      claudeProjectsDirs(scan.userHome).map((dir) => recentFiles(dir, '.jsonl', scan.since)),
+    )
+  ).flat();
   for (const file of files) {
     try {
       const fallbackSession = basename(file).replace(/\.jsonl$/, '');
@@ -443,8 +443,8 @@ async function scanCodexCompressed(file: string, cache: OutsideUsageCache): Prom
 async function scanCodex(scan: OutsideUsageScan, cache: OutsideUsageCache, fail: Fail) {
   const files = (
     await Promise.all(
-      ['sessions', 'archived_sessions'].map((dir) =>
-        recentFiles(join(scan.userHome, '.codex', dir), ['.jsonl', '.jsonl.zst'], scan.since),
+      codexSessionDirs(scan.userHome).map((dir) =>
+        recentFiles(dir, ['.jsonl', '.jsonl.zst'], scan.since),
       ),
     )
   ).flat();
@@ -455,15 +455,6 @@ async function scanCodex(scan: OutsideUsageScan, cache: OutsideUsageCache, fail:
     } catch (error) {
       fail(error);
     }
-  }
-}
-
-function withDatabase(path: string, read: (db: DatabaseSync) => void): void {
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    read(db);
-  } finally {
-    db.close();
   }
 }
 
@@ -499,35 +490,6 @@ function afterWalStable(before: WalFingerprint, after: WalFingerprint | null): b
   );
 }
 
-function openCodeDbPaths(userHome: string): string[] {
-  const shareDir = join(userHome, '.local', 'share');
-  const candidates = [join(shareDir, 'opencode', 'opencode.db')];
-  let subdirs: string[] = [];
-  try {
-    subdirs = readdirSync(shareDir);
-  } catch {}
-  for (const name of subdirs) {
-    if (name === 'opencode' || !name.startsWith('opencode')) continue;
-    candidates.push(
-      join(shareDir, name, 'opencode', 'opencode.db'),
-      join(shareDir, name, 'opencode.db'),
-    );
-  }
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const path of candidates) {
-    if (!existsSync(path)) continue;
-    let real = path;
-    try {
-      real = realpathSync(path);
-    } catch {}
-    if (seen.has(real)) continue;
-    seen.add(real);
-    out.push(real);
-  }
-  return out;
-}
-
 async function scanOpenCodeDb(
   path: string,
   cache: OutsideUsageCache,
@@ -539,7 +501,7 @@ async function scanOpenCodeDb(
   cache.begin();
   try {
     cache.deleteFileRecords('opencode', path);
-    withDatabase(path, (db) => {
+    withWalDatabase(path, (db) => {
       const rows = db
         .prepare(
           `SELECT m.id AS id, m.session_id AS sessionId, m.time_created AS at, s.directory AS folder,
@@ -730,9 +692,7 @@ async function scanAntigravity(scan: OutsideUsageScan, cache: OutsideUsageCache,
 const sumDetailTokens = (list: unknown, field: string): number =>
   Array.isArray(list) ? list.reduce<number>((sum, item) => sum + count(record(item)[field]), 0) : 0;
 
-async function scanDevin(scan: OutsideUsageScan, cache: OutsideUsageCache): Promise<void> {
-  const path = join(scan.userHome, '.local', 'share', 'devin', 'cli', 'sessions.db');
-  if (!existsSync(path)) return;
+async function scanDevinDb(path: string, cache: OutsideUsageCache): Promise<void> {
   const walInfo = () => statSync(`${path}-wal`, { throwIfNoEntry: false }) ?? null;
   const before = await stat(path);
   const beforeWal = walInfo();
@@ -842,6 +802,21 @@ async function scanDevin(scan: OutsideUsageScan, cache: OutsideUsageCache): Prom
   } catch (error) {
     cache.rollback();
     throw error;
+  }
+}
+
+async function scanDevin(
+  scan: OutsideUsageScan,
+  cache: OutsideUsageCache,
+  fail: Fail,
+): Promise<void> {
+  for (const path of devinDbFiles(scan.userHome)) {
+    try {
+      await scanDevinDb(path, cache);
+    } catch (error) {
+      cache.rollback();
+      fail(error);
+    }
   }
 }
 

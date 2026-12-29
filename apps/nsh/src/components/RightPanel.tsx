@@ -4,7 +4,7 @@ import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import process, { spawn, type ChildProcess } from "process";
 import { cleanup, colorScheme, computed, effect, lifecycle, platform, signal, Text, View } from "nsh";
-import { resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
+import { createTerminalDa1Fallback, resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
 import iphoneUseIcon from "../../assets/iphone-use.png";
@@ -648,6 +648,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   let term: TerminalRef | undefined;
   let child: ChildProcess | null = null;
   let remote: RemotePty | null = null;
+  let da1Fallback: ReturnType<typeof createTerminalDa1Fallback> | null = null;
   let attempt = 0;
   let size = { cols: 80, rows: 24 };
   const state = signal<"starting" | "live" | "ended" | "failed">("starting");
@@ -655,6 +656,8 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 
   const teardown = () => {
     attempt += 1;
+    da1Fallback?.dispose();
+    da1Fallback = null;
     child?.kill();
     child = null;
     remote?.close();
@@ -670,10 +673,19 @@ function TerminalTab(props: { tab: RightPanelTab }) {
     if (!launch) throw new Error(t("rightPanel.terminalExited"));
     const proc = spawn(launch.command, launch.args, { cwd: homedir(), stdin: "pipe" });
     child = proc;
-    proc.on("stdout", (chunk) => ref.write(chunk));
+    const fallback = createTerminalDa1Fallback((reply) => {
+      if (mine === attempt && child === proc) void proc.write(reply);
+    });
+    da1Fallback = fallback;
+    proc.on("stdout", (chunk) => {
+      fallback.onOutput(chunk);
+      ref.write(chunk);
+    });
     proc.on("stderr", (chunk) => ref.write(chunk));
     proc.on("exit", () => {
       if (mine !== attempt) return;
+      fallback.dispose();
+      if (da1Fallback === fallback) da1Fallback = null;
       child = null;
       ended(t("rightPanel.terminalExited"));
     });
@@ -685,16 +697,28 @@ function TerminalTab(props: { tab: RightPanelTab }) {
     if (!host) throw new Error(t("rightPanel.notConnected"));
     const info = await openMachinePtyToken(host, machineId, { sessionKey: `nsh-${props.tab.id}`, cwd: startingFolder(machineId), ...size });
     if (mine !== attempt) return;
+    const fallback = createTerminalDa1Fallback((reply) => {
+      if (mine === attempt && remote) remote.write(reply);
+    });
+    da1Fallback = fallback;
     const conn = await connectMachinePty(host, info, {
       onReady: () => mine === attempt && state.set("live"),
-      onData: (chunk) => ref.write(chunk),
+      onData: (chunk) => {
+        fallback.onOutput(chunk);
+        ref.write(chunk);
+      },
       onClose: () => {
         if (mine !== attempt) return;
+        fallback.dispose();
+        if (da1Fallback === fallback) da1Fallback = null;
         remote = null;
         ended(t("rightPanel.connectionLost"));
       },
     });
-    if (mine !== attempt) return conn.close();
+    if (mine !== attempt) {
+      fallback.dispose();
+      return conn.close();
+    }
     remote = conn;
     conn.resize(size.cols, size.rows);
   };
@@ -746,6 +770,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
         cursorClass="bg-foreground"
         cursorBlink
         onData={({ data }) => {
+          da1Fallback?.onInput(data);
           if (remote) remote.write(data);
           else if (child) void child.write(data);
         }}
