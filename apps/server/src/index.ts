@@ -100,6 +100,7 @@ import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
 import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
+import { reconcileWorkerScopeLeasesOnStartup } from './services/oar/worker-scope-leases.js';
 import { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './services/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
@@ -485,6 +486,22 @@ try {
     );
 } catch (error) {
   logger.warn({ err: error }, 'waiting_merge landed reconciliation failed');
+}
+
+try {
+  const scopeBoot = reconcileWorkerScopeLeasesOnStartup(db, { logger });
+  if (scopeBoot.releasedSessionIds.length > 0 || scopeBoot.cleanedWaitSessionIds.length > 0) {
+    logger.info(
+      {
+        releasedLeases: scopeBoot.releasedSessionIds.length,
+        cleanedWaits: scopeBoot.cleanedWaitSessionIds.length,
+        unblockedWaiters: scopeBoot.unblockedSessionIds.length,
+      },
+      'reconciled persisted worker scope leases on startup',
+    );
+  }
+} catch (error) {
+  logger.warn({ err: error }, 'worker scope lease startup reconciliation failed');
 }
 
 adoptGithubConnectorGrants({ db, box: secretBox });

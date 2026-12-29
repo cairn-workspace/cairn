@@ -74,6 +74,8 @@ export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
   overrideEffort?: string | null;
 
   grantPromptAttachments?: boolean;
+  readOnly?: boolean;
+  todoId?: string | null;
 };
 
 export function sessionRow(db: Db, sessionId: string): SessionRow | undefined {

@@ -147,6 +147,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
       machineId: machine2,
       projectId: localProjId,
       prompt: 'Fix workflow on remote Mac mini',
+      plannedScopes: ['.github/workflows/remote.yml'],
       clientMessageId: 'dispatch-local-to-remote-1',
     });
 
@@ -190,6 +191,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
       machineId: machine1,
       projectId: localProjId,
       prompt: 'Fix workflow locally on tw-dev',
+      plannedScopes: ['.github/workflows/local.yml'],
       clientMessageId: 'dispatch-local-holder-1',
     });
     const localCredRes = await postCredential(s, 'mach-tok-1', {

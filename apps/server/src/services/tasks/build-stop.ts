@@ -18,6 +18,7 @@ import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js'
 import { notifyCoordinatorOfStoppedWorker } from '../oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../oar/session-writers.js';
 import { supersededSessionCondition } from '../oar/superseded-session.js';
+import { clearPendingScopeWait, releaseWorkerScopeLease } from '../oar/worker-scope-leases.js';
 import { cancelQuotaWaitControl } from '../providers/quota-classifier.js';
 import type { BuildDeps } from './build-core.js';
 import { settleAfterStopPhase } from './build-stop-phase.js';
@@ -106,6 +107,8 @@ function disposeOarWorker(
   });
   cancelQuotaWaitControl(deps.db, sessionRow.id, now);
   cancelPendingOarSessionFollowups(deps.db, sessionRow.id);
+  clearPendingScopeWait(deps.db, sessionRow.id);
+  releaseWorkerScopeLease(deps.db, sessionRow.id, now);
   endMergeOfStopped(deps, sessionRow.id);
   closeOarWorkerCardsForSession(deps, sessionRow.id);
   return { delivered, status: 'disposed' };
@@ -183,6 +186,8 @@ export function stopProjectWorkerSessions(
           closedAt: now,
           updatedAt: now,
         });
+        clearPendingScopeWait(deps.db, row.id);
+        releaseWorkerScopeLease(deps.db, row.id, now);
       }
     } else if (row.status === 'stopping') {
       const delivered = sendOarWorkerControl(controlDeps, row, 'abort', {
@@ -198,6 +203,8 @@ export function stopProjectWorkerSessions(
         });
         cancelQuotaWaitControl(deps.db, row.id, now);
         cancelPendingOarSessionFollowups(deps.db, row.id);
+        clearPendingScopeWait(deps.db, row.id);
+        releaseWorkerScopeLease(deps.db, row.id, now);
         closeOarWorkerCardsForSession(controlDeps, row.id);
       }
     } else {
@@ -209,6 +216,8 @@ export function stopProjectWorkerSessions(
           closedAt: now,
           updatedAt: now,
         });
+        clearPendingScopeWait(deps.db, row.id);
+        releaseWorkerScopeLease(deps.db, row.id, now);
       }
     }
   }

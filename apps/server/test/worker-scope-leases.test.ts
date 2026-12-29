@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { openMemoryDb } from '../src/db/client.js';
 import {
   acquireWorkerScopeLease,
   findWorkerScopeCollision,
@@ -20,7 +21,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
   });
 
   test('serializes duplicate repo + issueId dispatch and unblocks on release', () => {
-    const db = {};
+    const db = openMemoryDb();
     const first = acquireWorkerScopeLease(db, {
       sessionId: 'sess-1',
       teamId: 'team-1',
@@ -66,7 +67,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
   });
 
   test('serializes overlapping planned scopes while allowing non-overlapping tasks concurrently', () => {
-    const db = {};
+    const db = openMemoryDb();
     expect(
       acquireWorkerScopeLease(db, {
         sessionId: 'sess-a',
@@ -119,7 +120,7 @@ describe('worker scope leases and touched-file overlap detection (#7064)', () =>
   });
 
   test('detects live touched-file overlap between concurrent workers and deduplicates repeat alerts', () => {
-    const db = {};
+    const db = openMemoryDb();
     acquireWorkerScopeLease(db, {
       sessionId: 'sess-1',
       teamId: 'team-1',

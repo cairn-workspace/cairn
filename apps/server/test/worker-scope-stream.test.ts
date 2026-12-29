@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { openMemoryDb } from '../src/db/client.js';
 import {
   listActiveWorkerScopeLeases,
   releaseWorkerScopeLease,
@@ -10,7 +11,7 @@ import {
 
 describe('worker-scope-stream', () => {
   it('records normalized relative paths from mutation tool calls and ignores read-only tools', () => {
-    const db = {};
+    const db = openMemoryDb();
     expect(
       processWorkerStreamTouchedFiles({
         db,
@@ -78,7 +79,7 @@ describe('worker-scope-stream', () => {
   });
 
   it('auto-registers repo scope leases on stream edits and emits deduplicated overlap alerts', () => {
-    const db = {};
+    const db = openMemoryDb();
     const firstAlerts = processWorkerStreamTouchedFiles({
       db,
       teamId: 'team-1',

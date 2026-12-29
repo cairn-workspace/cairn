@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   chiefAutomationThreadId,
+  isEndedOarSessionStatus,
   liveQuickReplies,
   type MachineStreamEvent,
   type OarSessionStatus,
@@ -43,6 +44,7 @@ import {
 import type { OarStreamStore } from '../../../apps/server/src/services/oar/oar-stream-store.js';
 import { oarStreamStoreOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../../../apps/server/src/services/oar/oar-worker-todo-sync.js';
+import { acquireWorkerScopeLease } from '../../../apps/server/src/services/oar/worker-scope-leases.js';
 import { insertMachine, type TestServer } from '../../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
@@ -1063,6 +1065,20 @@ async function seedWorkerSessions(
       .where(eq(todoTable.id, item.id))
       .run();
     sessions.set(item.id, created.id);
+    if (
+      item.build.plannedScopes !== undefined &&
+      projectId !== null &&
+      !isEndedOarSessionStatus(status)
+    ) {
+      acquireWorkerScopeLease(s.db, {
+        sessionId: created.id,
+        teamId: s.team.id,
+        todoId: item.id,
+        repo: projectId,
+        plannedScopes: item.build.plannedScopes,
+        now: at,
+      });
+    }
     if (item.build.unmergedCommit === true) seedUnmergedCommit(s, store, created.id, projectId);
   }
   return sessions;

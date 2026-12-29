@@ -592,6 +592,7 @@ export const oarWorkerDispatchRequestSchema = z.object({
   serviceTier: serviceTierSchema.optional(),
   issueId: nonBlankText.max(200).optional(),
   plannedScopes: z.array(nonBlankText.max(500)).max(64).optional(),
+  allowUnscoped: z.boolean().optional(),
 });
 export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSchema>;
 

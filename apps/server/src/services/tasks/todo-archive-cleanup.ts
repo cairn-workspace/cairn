@@ -15,6 +15,7 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
+import { clearPendingScopeWait, releaseWorkerScopeLease } from '../oar/worker-scope-leases.js';
 import { cancelQuotaWaitControlsForTodo } from '../providers/quota-classifier.js';
 
 export interface TodoArchiveCleanupDeps extends CommitEffects {
@@ -44,6 +45,8 @@ export function applyTodoArchiveCleanupInTx(
       cancelKind: 'task_ended',
     });
     closeMergeCardsForSession(deps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
+    clearPendingScopeWait(deps.db, row.latestBuildId);
+    releaseWorkerScopeLease(deps.db, row.latestBuildId, at);
   }
   removeChiefWatchesForTodos(deps.db, row.teamId, [row.id]);
 }

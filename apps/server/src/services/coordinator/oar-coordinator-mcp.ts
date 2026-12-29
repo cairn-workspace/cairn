@@ -61,6 +61,7 @@ import {
   readThreadTool,
   searchHistoryTool,
 } from './oar-coordinator-mcp-query.js';
+import { STEER_SCOPE_TOOL_PROPERTIES } from './oar-coordinator-mcp-task-control.js';
 import {
   type AutomationsHandler,
   type AutomationsInput,
@@ -257,6 +258,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
+          ...STEER_SCOPE_TOOL_PROPERTIES,
           clientMessageId: { type: 'string' },
         },
         required: ['text'],

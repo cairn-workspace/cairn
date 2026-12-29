@@ -73,6 +73,7 @@ import { triggerChiefWakes } from '../coordinator/service.js';
 import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
+import { clearPendingScopeWait, releaseWorkerScopeLease } from '../oar/worker-scope-leases.js';
 import {
   cancelQuotaWaitControl,
   cancelQuotaWaitControlsForTodo,
@@ -561,8 +562,16 @@ export function updateAutonomousTodo(
       if (sets.phase === 'closed') {
         removeChiefWatchesForTodos(tx, row.teamId, [id]);
         dropHeldUpdatesForTodos(db, [id]);
+        if (row.latestBuildId !== null) {
+          clearPendingScopeWait(db, row.latestBuildId);
+          releaseWorkerScopeLease(db, row.latestBuildId, sets.phaseAt);
+        }
       } else if (sets.phase === 'stopped') {
         removeChiefWatchesForTodos(tx, row.teamId, [id]);
+        if (row.latestBuildId !== null) {
+          clearPendingScopeWait(db, row.latestBuildId);
+          releaseWorkerScopeLease(db, row.latestBuildId, sets.phaseAt);
+        }
       }
     }
     if (move !== null) {
@@ -703,8 +712,16 @@ export function setTodoPhase(
       pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
       removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
       dropHeldUpdatesForTodos(deps.db, [id]);
+      if (row.latestBuildId !== null) {
+        clearPendingScopeWait(txDeps.db, row.latestBuildId);
+        releaseWorkerScopeLease(txDeps.db, row.latestBuildId, at);
+      }
     } else if (to === 'stopped') {
       removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
+      if (row.latestBuildId !== null) {
+        clearPendingScopeWait(txDeps.db, row.latestBuildId);
+        releaseWorkerScopeLease(txDeps.db, row.latestBuildId, at);
+      }
     }
     const record = getTodo(txDeps, id);
     if (!record) return null;
@@ -771,6 +788,10 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
     deleteTodosByIds(db, [id]);
+    if (existing.latestBuildId !== null) {
+      clearPendingScopeWait(db, existing.latestBuildId);
+      releaseWorkerScopeLease(db, existing.latestBuildId);
+    }
     removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });
   dropHeldUpdatesForTodos(db, [id]);

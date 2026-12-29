@@ -74,6 +74,7 @@ export const seedTodoSchema = z.object({
       prUrl: z.string().nullable().optional(),
       reportLine: z.string().nullable().optional(),
       unmergedCommit: z.boolean().optional(),
+      plannedScopes: z.array(z.string().min(1)).optional(),
       step: z
         .object({
           id: z.string().min(1),

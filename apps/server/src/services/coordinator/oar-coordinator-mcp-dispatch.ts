@@ -21,6 +21,17 @@ import {
   inheritTodoRequestState,
 } from '../oar/dispatch-request-lineage.js';
 import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
+import { attachTodoIdToWorkerScopeLease, isReadOnlyScopeTask } from '../oar/worker-scope-leases.js';
+import {
+  assertNoBlockedByCycle,
+  DISPATCH_SCOPE_TOOL_PROPERTIES,
+  findHandoffRoutingReceipt,
+  handoffReceiptClientMessageId,
+  parseBlockedByArg,
+  parsePlannedScopesArg,
+  planScopeCollisionRouting,
+  recordHandoffRoutingReceipt,
+} from '../oar/worker-scope-routing.js';
 import {
   listLiveModelCatalog,
   readTopModels,
@@ -57,23 +68,12 @@ import { planTaskTitle, scheduleAsyncTaskTitleRefine } from './task-title.js';
 export {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
+  DISPATCH_SCOPE_TOOL_PROPERTIES,
   handleCompleteTask,
   handleShipTask,
   handleSteerTask,
   handleStopTask,
 };
-
-export const DISPATCH_SCOPE_TOOL_PROPERTIES = {
-  issueId: {
-    type: 'string',
-    description: 'Optional issue identifier for dispatch-time scope reservation.',
-  },
-  plannedScopes: {
-    type: 'array',
-    items: { type: 'string' },
-    description: 'Optional repo-relative paths/prefixes to reserve against colliding workers.',
-  },
-} as const;
 
 function normalizeThinkingLevelArg(
   raw: string | undefined,
@@ -156,14 +156,49 @@ async function dispatchTask(
   const rawBriefing = str(args, 'briefing');
   const title = str(args, 'title');
   const issueId = str(args, 'issueId');
-  const plannedScopes = Array.isArray(args.plannedScopes)
-    ? args.plannedScopes.filter(
-        (item): item is string => typeof item === 'string' && item.trim() !== '',
-      )
-    : undefined;
+  const plannedScopes = parsePlannedScopesArg(args.plannedScopes);
+  const blockedBy = parseBlockedByArg(args.blockedBy);
+  const handoffRequestId = str(args, 'handoffRequestId');
+  const allowUnscoped = args.allowUnscoped === true;
   const targetTodoId = str(args, 'todoId');
   const sourceTodoId = str(args, 'sourceTodoId');
   const supersedesTodoId = str(args, 'supersedesTodoId');
+  if (handoffRequestId !== undefined) {
+    const existingReceipt = findHandoffRoutingReceipt(deps.db, deps.teamId, handoffRequestId);
+    if (existingReceipt !== undefined) {
+      const existingTodo = getTodoRow({ db: deps.db }, existingReceipt.targetTodoId);
+      const existingLink =
+        existingTodo !== undefined
+          ? safeTaskLink({ id: existingTodo.id, title: existingTodo.title })
+          : `todo:${existingReceipt.targetTodoId}`;
+      return {
+        ok: true,
+        idempotent: true,
+        deduplicated: true,
+        handoffRequestId,
+        action: existingReceipt.action,
+        id: existingReceipt.targetTodoId,
+        todoId: existingReceipt.targetTodoId,
+        ...(existingReceipt.targetSessionId !== null
+          ? { workerSessionId: existingReceipt.targetSessionId }
+          : {}),
+        ...(existingTodo !== undefined
+          ? {
+              seqNum: existingTodo.seqNum,
+              title: existingTodo.title,
+              link: existingLink,
+              projectId: existingTodo.projectId,
+            }
+          : {}),
+        ...(existingReceipt.sourceTodoId !== null
+          ? { sourceTodoId: existingReceipt.sourceTodoId }
+          : {}),
+        receiptClientMessageId: existingReceipt.receiptClientMessageId,
+        summary: `Reused existing routed target ${existingLink} for handoffRequestId "${handoffRequestId}" (idempotent at-most-once routing).`,
+        note: 'No duplicate task or receipt was created.',
+      };
+    }
+  }
   const rawScopeQuote = str(args, 'scopeQuote');
   if (args.scopeQuote !== undefined && rawScopeQuote === undefined) {
     throw new HttpError(
@@ -208,6 +243,9 @@ async function dispatchTask(
     lineageTodoId !== undefined ? (getTodoRow({ db: deps.db }, lineageTodoId) ?? null) : null;
   if (lineageTodoId !== undefined && (!lineageTodoRow || lineageTodoRow.teamId !== deps.teamId)) {
     throw notFound(`todo ${lineageTodoId}`);
+  }
+  if (blockedBy !== undefined && blockedBy.length > 0) {
+    assertNoBlockedByCycle(deps.db, deps.teamId, targetTodoId ?? null, blockedBy);
   }
   const explicitMachineId = str(args, 'machineId');
   const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
@@ -261,16 +299,31 @@ async function dispatchTask(
         lineageTodoRow,
         { rawPrompt, rawBriefing, turnOrigin },
       );
-      return recordTodoWithoutStarting(deps, {
+      const recorded = recordTodoWithoutStarting(deps, {
         model: recordedModel,
         prompt: resolved.storedPrompt,
         title: title ?? lineageTodoRow.title,
         projectId: str(args, 'projectId') ?? lineageTodoRow.projectId ?? undefined,
         origin: resolved.origin,
         sourceTodoId: lineageTodoRow.id,
+        ...(blockedBy !== undefined ? { blockedBy } : {}),
         decisions: resolved.inheritedDecisions,
         userSpecAttachmentIds: resolved.inheritedUserSpecAttachmentIds,
       });
+      if (handoffRequestId !== undefined) {
+        recordHandoffRoutingReceipt(deps, {
+          handoffRequestId,
+          action: 'dispatch',
+          sourceTodoId: lineageTodoRow.id,
+          targetTodoId: recorded.todoId,
+        });
+        return {
+          ...recorded,
+          handoffRequestId,
+          receiptClientMessageId: handoffReceiptClientMessageId(handoffRequestId),
+        };
+      }
+      return recorded;
     }
     const turnOrigin = resolveDispatchTodoOrigin(deps, rawPrompt ?? rawBriefing ?? title ?? '');
     const turnRequest = turnOrigin.request;
@@ -295,6 +348,7 @@ async function dispatchTask(
         title: titlePlan.title,
         projectId: str(args, 'projectId'),
         origin: mergedOrigin,
+        ...(blockedBy !== undefined ? { blockedBy } : {}),
       });
       if (titlePlan.needsModelRefine) {
         scheduleAsyncTaskTitleRefine(deps, {
@@ -302,6 +356,18 @@ async function dispatchTask(
           initialTitle: saved.title,
           sourceText: renderedPrompt,
         });
+      }
+      if (handoffRequestId !== undefined) {
+        recordHandoffRoutingReceipt(deps, {
+          handoffRequestId,
+          action: 'dispatch',
+          targetTodoId: saved.todoId,
+        });
+        return {
+          ...saved,
+          handoffRequestId,
+          receiptClientMessageId: handoffReceiptClientMessageId(handoffRequestId),
+        };
       }
       return saved;
     }
@@ -316,6 +382,7 @@ async function dispatchTask(
       title: titlePlan.title,
       projectId: str(args, 'projectId'),
       origin: { turnOrigin: turnOrigin.turnOrigin },
+      ...(blockedBy !== undefined ? { blockedBy } : {}),
     });
     if (titlePlan.needsModelRefine) {
       scheduleAsyncTaskTitleRefine(deps, {
@@ -323,6 +390,18 @@ async function dispatchTask(
         initialTitle: saved.title,
         sourceText: recordPrompt,
       });
+    }
+    if (handoffRequestId !== undefined) {
+      recordHandoffRoutingReceipt(deps, {
+        handoffRequestId,
+        action: 'dispatch',
+        targetTodoId: saved.todoId,
+      });
+      return {
+        ...saved,
+        handoffRequestId,
+        receiptClientMessageId: handoffReceiptClientMessageId(handoffRequestId),
+      };
     }
     return saved;
   }
@@ -337,11 +416,31 @@ async function dispatchTask(
       ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
       : undefined;
   const projectId = resolvedProject?.id ?? rawProjectId;
+  const effectiveOutput = targetTodoRow?.output ?? (resolvedProject?.repoKind ? 'code' : 'info');
+  const readOnlyScope = isReadOnlyScopeTask({ output: effectiveOutput });
+  if (projectId !== undefined && !readOnlyScope) {
+    const collisionPlan = planScopeCollisionRouting(deps.db, deps.teamId, {
+      candidateSessionId: targetTodoRow?.latestBuildId ?? '__dispatch_candidate__',
+      candidateTodoId: targetTodoId ?? null,
+      repo: projectId,
+      ...(issueId !== undefined ? { issueId } : {}),
+      ...(plannedScopes !== undefined ? { plannedScopes } : {}),
+      readOnly: readOnlyScope,
+      allowUnscoped,
+      ...(blockedBy !== undefined ? { blockedBy } : {}),
+    });
+    if (collisionPlan !== null && !collisionPlan.coveredByBlockedBy) {
+      const { coveredByBlockedBy: _covered, ...payload } = collisionPlan;
+      return payload;
+    }
+  }
   const accountId = str(args, 'accountId');
   const rawHelperPolicy = str(args, 'helperPolicy');
   const helperPolicy =
     rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
-  const clientMessageId = str(args, 'clientMessageId');
+  const clientMessageId =
+    str(args, 'clientMessageId') ??
+    (handoffRequestId !== undefined ? `handoff-dispatch:${handoffRequestId}` : undefined);
   const parsedModel =
     ownerModel ??
     (modelArg !== undefined
@@ -580,7 +679,10 @@ async function dispatchTask(
     ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
     ...(helperPolicy !== undefined ? { helperPolicy } : {}),
     ...(issueId !== undefined ? { issueId } : {}),
-    ...(plannedScopes !== undefined && plannedScopes.length > 0 ? { plannedScopes } : {}),
+    ...(plannedScopes !== undefined ? { plannedScopes: [...plannedScopes] } : {}),
+    ...(readOnlyScope ? { readOnly: true } : {}),
+    ...(allowUnscoped ? { allowUnscoped: true } : {}),
+    ...(targetTodoId !== undefined ? { todoId: targetTodoId } : {}),
 
     grantPromptAttachments: false,
     ...(ownerAttachmentTexts.length > 0 ? { grantAttachmentTexts: [...ownerAttachmentTexts] } : {}),
@@ -624,10 +726,23 @@ async function dispatchTask(
     ...(lineageTodoRow !== null ? { sourceTodoId: lineageTodoRow.id } : {}),
     ...(supersedesTodoId !== undefined ? { supersedesTodoId } : {}),
     ...(targetTodoId !== undefined ? { targetTodoId } : {}),
+    ...(blockedBy !== undefined ? { blockedBy } : {}),
     ...(routeOverrideUpdate !== undefined ? { routeOverrideUpdate } : {}),
     ...(inheritedDecisions.length > 0 ? { inheritedDecisions } : {}),
     ...(inheritedUserSpecAttachmentIds.length > 0 ? { inheritedUserSpecAttachmentIds } : {}),
   });
+  if (linkedTodo !== null) {
+    attachTodoIdToWorkerScopeLease(deps.db, dispatched.workerSessionId, linkedTodo.id);
+    if (handoffRequestId !== undefined) {
+      recordHandoffRoutingReceipt(deps, {
+        handoffRequestId,
+        action: 'dispatch',
+        sourceTodoId: lineageTodoRow?.id ?? null,
+        targetTodoId: linkedTodo.id,
+        targetSessionId: dispatched.workerSessionId,
+      });
+    }
+  }
   const todoResult =
     linkedTodo !== null
       ? {
@@ -717,6 +832,13 @@ async function dispatchTask(
   return {
     ...dispatched,
     ...todoResult,
+    ...(handoffRequestId !== undefined
+      ? {
+          handoffRequestId,
+          receiptClientMessageId: handoffReceiptClientMessageId(handoffRequestId),
+        }
+      : {}),
+    ...(blockedBy !== undefined && blockedBy.length > 0 ? { blockedBy } : {}),
     ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
     ...(parsedModel !== null ? { model: `${parsedModel.provider}/${parsedModel.modelId}` } : {}),
     ...(effectiveThinkingLevel !== null

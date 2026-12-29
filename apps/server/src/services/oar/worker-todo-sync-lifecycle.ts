@@ -1,6 +1,7 @@
 import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
   type GitReceipt,
+  isEndedOarSessionStatus,
   isEndedPhase,
   isOwnerWaitingTodoPhase,
   isSettledTodoPhase as isSharedSettledTodoPhase,
@@ -123,7 +124,7 @@ export async function syncOarWorkerTodoStatus(
   options: { fromStatus?: string; skipOwnerNotify?: boolean } = {},
 ): Promise<TodoRecord | null> {
   if (!isWorkspaceTaskRole(sessionRow.kind)) return null;
-  if (status !== 'active') {
+  if (isEndedOarSessionStatus(status)) {
     clearPendingScopeWait(deps.db, sessionRow.id);
     const { unblockedSessionIds } = releaseWorkerScopeLease(deps.db, sessionRow.id);
     if (deps.dispatchDeps !== undefined && unblockedSessionIds.length > 0) {
@@ -661,6 +662,8 @@ export function markReconciledWorkerTodoFailed(
     'The worker failed while opening before this question was answered.',
     { cancelKind: 'task_ended' },
   );
+  clearPendingScopeWait(deps.db, sessionId);
+  releaseWorkerScopeLease(deps.db, sessionId);
   const row = linkedTodo(deps.db, sessionId);
   if (row === undefined || row.phase === 'failed' || isEndedPhase(row.phase)) return;
   writeTodoPhase(deps.db, {

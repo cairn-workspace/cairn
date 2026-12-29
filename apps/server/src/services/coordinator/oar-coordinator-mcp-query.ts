@@ -41,6 +41,7 @@ import { resolveQuestionAttachments } from '../conversations/question-attachment
 import { listMachinesHealth } from '../machines/machine-health.js';
 import { oarQuestionAnswerText } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
+import { listActiveWorkerScopeLeases } from '../oar/worker-scope-leases.js';
 import { listLiveModelCatalog, updateTopModelRoleNote } from '../providers/top-models.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
@@ -509,8 +510,23 @@ export async function handleInspectTask(
   });
   const metadata = deps.store.readSessionMetadata(row.id);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
+  const activeLease = listActiveWorkerScopeLeases(deps.db, deps.teamId).find(
+    (lease) => lease.sessionId === row.id,
+  );
+  const linkedTodoRow =
+    linkedTask != null
+      ? deps.db
+          .select({ blockedBy: todo.blockedBy })
+          .from(todo)
+          .where(and(eq(todo.id, linkedTask.todoId), eq(todo.teamId, deps.teamId)))
+          .get()
+      : undefined;
   return {
     ...(linkedTask ?? {}),
+    ...(activeLease !== undefined ? { plannedScopes: activeLease.plannedScopes } : {}),
+    ...(linkedTodoRow?.blockedBy && linkedTodoRow.blockedBy.length > 0
+      ? { blockedBy: linkedTodoRow.blockedBy }
+      : {}),
     summary: describeInspectStatus({
       status: row.status,
       machineName: machineNameOf(row.machineId),

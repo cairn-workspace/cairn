@@ -10,3 +10,4 @@ export * from './schema/memory.js';
 export * from './schema/notifications.js';
 export * from './schema/provider-state.js';
 export * from './schema/streams.js';
+export * from './schema/worker-scope.js';

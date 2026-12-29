@@ -1,3 +1,4 @@
+import type { Db } from '../../db/client.js';
 import {
   acquireWorkerScopeLease,
   listActiveWorkerScopeLeases,
@@ -83,15 +84,23 @@ function extractToolInputContainers(payload: Record<string, unknown>): Record<st
   return containers;
 }
 
+function safeNormalizeStreamScope(raw: string): string {
+  try {
+    return normalizeScopePath(raw);
+  } catch {
+    return '';
+  }
+}
+
 function toRelativeRepoPath(rawPath: string, workspaceRoot?: string | null): string {
   const cleaned = rawPath.trim().replaceAll('\\', '/');
   if (cleaned === '') return '';
   const root = workspaceRoot?.trim().replaceAll('\\', '/').replace(/\/+$/, '') ?? '';
   if (root !== '' && cleaned.startsWith(`${root}/`)) {
-    return normalizeScopePath(cleaned.slice(root.length + 1));
+    return safeNormalizeStreamScope(cleaned.slice(root.length + 1));
   }
   if (cleaned.startsWith('/')) return '';
-  return normalizeScopePath(cleaned);
+  return safeNormalizeStreamScope(cleaned);
 }
 
 function collectPathsFromContainer(
@@ -159,7 +168,7 @@ function extractTouchedFilesFromStreamRecord(
 }
 
 export function processWorkerStreamTouchedFiles(input: {
-  readonly db: object;
+  readonly db: Db;
   readonly teamId: string;
   readonly repo: string | null;
   readonly sessionId: string;
@@ -175,6 +184,7 @@ export function processWorkerStreamTouchedFiles(input: {
     }
   }
   if (files.size === 0) return [];
+  const fileList = [...files];
   const hasLease = listActiveWorkerScopeLeases(input.db, input.teamId).some(
     (lease) => lease.sessionId === input.sessionId,
   );
@@ -183,12 +193,16 @@ export function processWorkerStreamTouchedFiles(input: {
       sessionId: input.sessionId,
       teamId: input.teamId,
       repo: input.repo,
+      plannedScopes: fileList,
+      parkOnCollision: false,
       ...(input.now !== undefined ? { now: input.now } : {}),
     });
   }
   return reportWorkerTouchedFiles(input.db, {
     sessionId: input.sessionId,
-    files: [...files],
+    teamId: input.teamId,
+    repo: input.repo,
+    files: fileList,
     ...(input.now !== undefined ? { now: input.now } : {}),
   });
 }

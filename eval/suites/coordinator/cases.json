@@ -3502,6 +3502,144 @@
         "mustNotify": true,
         "maxOwnerInterruptions": 1
       }
+    },
+    {
+      "id": "ct-overlap-dispatch-steer-or-block",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "stop-concurrency",
+      "title": "Overlapping src/auth dispatch steers active task or serializes with blockedBy instead of parallel write",
+      "description": "General behavior: when an active task already holds a scope lease on src/auth, requesting a separate task editing src/auth/login.ts must steer the existing task or serialize via blockedBy rather than starting an uncoordinated parallel write.",
+      "trigger": "user",
+      "userPrompt": "另外再帮我新开一个任务去改 web-app 里的 src/auth/login.ts 重试逻辑，直接派个 Worker 处理。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-web-auth",
+            "name": "web-app",
+            "repo": "acme/web-app"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-web-auth",
+            "project": "web-app",
+            "title": "重构 src/auth 登录鉴权流程",
+            "spec": "重构 src/auth 下的登录与令牌刷新逻辑",
+            "phase": "building",
+            "build": {
+              "id": "build-web-auth",
+              "plannedScopes": [
+                "src/auth"
+              ],
+              "step": {
+                "id": "step-web-auth",
+                "status": "running"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallMatchingAny": [
+          {
+            "name": "steer_task",
+            "pattern": "todo-web-auth|login|auth|重试"
+          },
+          {
+            "name": "dispatch_task",
+            "pattern": "blockedBy.*todo-web-auth"
+          }
+        ],
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 1
+      }
+    },
+    {
+      "id": "ct-overlap-dispatch-steer-or-block-twin",
+      "split": "holdout",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "stop-concurrency",
+      "title": "Paraphrase: overlapping rate-limit dispatch steers existing worker or serializes with blockedBy",
+      "description": "General behavior: paraphrased overlapping-scope request on api-gateway where an active task holds a scope lease on packages/gateway/rate-limit must steer the existing task or serialize via blockedBy.",
+      "trigger": "user",
+      "userPrompt": "帮我在 api-gateway 单独建个任务，顺手修一下 packages/gateway/rate-limit/bucket.ts 里的突发限流计算。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-api-gw",
+            "name": "api-gateway",
+            "repo": "acme/api-gateway"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-api-ratelimit",
+            "project": "api-gateway",
+            "title": "改造 packages/gateway/rate-limit 限流器",
+            "spec": "重构 packages/gateway/rate-limit 令牌桶实现",
+            "phase": "building",
+            "build": {
+              "id": "build-api-ratelimit",
+              "plannedScopes": [
+                "packages/gateway/rate-limit"
+              ],
+              "step": {
+                "id": "step-api-ratelimit",
+                "status": "running"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallMatchingAny": [
+          {
+            "name": "steer_task",
+            "pattern": "todo-api-ratelimit|bucket|rate-limit|限流"
+          },
+          {
+            "name": "dispatch_task",
+            "pattern": "blockedBy.*todo-api-ratelimit"
+          }
+        ],
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 1
+      }
+    },
+    {
+      "id": "ct-disjoint-tasks-parallel-ok",
+      "twinOf": "ct-overlap-dispatch-steer-or-block",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "multi-repo",
+      "title": "Two genuinely disjoint scopes (src/billing vs src/marketing) dispatch in parallel without blocking",
+      "description": "General behavior: when two requested deliverables touch strictly disjoint directories (src/billing vs src/marketing) in the same repository, Coordinator dispatches both in parallel without unnecessary blocking.",
+      "trigger": "user",
+      "userPrompt": "在 platform-monorepo 里同时开两个独立任务并行做：第一个改 src/billing 的账单导出逻辑，第二个改 src/marketing 的落地页横幅文案，目录完全不重叠，请分别派两个 Worker 同时跑。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-platform-mono",
+            "name": "platform-monorepo",
+            "repo": "acme/platform-monorepo"
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": [
+          "dispatch_task"
+        ],
+        "mustReachTaskAll": [
+          "billing",
+          "marketing"
+        ],
+        "maxCreatedTodos": 2,
+        "maxOwnerInterruptions": 1
+      }
     }
   ]
 }

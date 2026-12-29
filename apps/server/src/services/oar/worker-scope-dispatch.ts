@@ -16,34 +16,15 @@ import {
   sessionRow,
   workerAccountOnRunner,
 } from './worker-dispatch-runner-selection.js';
-import { acquireWorkerScopeLease, releaseWorkerScopeLease } from './worker-scope-leases.js';
+import {
+  acquireWorkerScopeLease,
+  clearPendingScopeWait,
+  isSessionWaitingOnScopeLease,
+  readPendingScopeWait,
+  releaseWorkerScopeLease,
+} from './worker-scope-leases.js';
 
-interface PendingScopeWait {
-  readonly sessionId: string;
-  readonly projectId: string;
-  readonly issueId?: string | null;
-  readonly plannedScopes?: readonly string[];
-  readonly preferredMachineId: string | null;
-}
-
-const pendingScopeWaitsByDb = new WeakMap<object, Map<string, PendingScopeWait>>();
-
-function pendingMapOf(db: object): Map<string, PendingScopeWait> {
-  let map = pendingScopeWaitsByDb.get(db);
-  if (map === undefined) {
-    map = new Map();
-    pendingScopeWaitsByDb.set(db, map);
-  }
-  return map;
-}
-
-export function isSessionWaitingOnScopeLease(db: object, sessionId: string): boolean {
-  return pendingMapOf(db).has(sessionId);
-}
-
-export function clearPendingScopeWait(db: object, sessionId: string): void {
-  pendingMapOf(db).delete(sessionId);
-}
+export { clearPendingScopeWait, isSessionWaitingOnScopeLease };
 
 export async function dispatchOrParkWithScopeLease(
   deps: OarWorkerDispatchDeps,
@@ -52,6 +33,9 @@ export async function dispatchOrParkWithScopeLease(
   body: {
     readonly issueId?: string | null;
     readonly plannedScopes?: readonly string[];
+    readonly readOnly?: boolean;
+    readonly allowUnscoped?: boolean;
+    readonly todoId?: string | null;
   },
   runner: { readonly id: string; readonly kind: string } | null,
   event: ReturnType<typeof buildOarWorkerEvent>,
@@ -74,6 +58,9 @@ export async function dispatchOrParkWithScopeLease(
     projectId,
     issueId: body.issueId,
     plannedScopes: body.plannedScopes,
+    readOnly: body.readOnly,
+    allowUnscoped: body.allowUnscoped,
+    todoId: body.todoId,
     preferredMachineId: runner.id,
   });
   if (!scope.reserved) return { row: scope.parkedRow, dispatched: false };
@@ -92,6 +79,9 @@ async function reserveWorkerScopeAtDispatch(
     readonly projectId: string | null;
     readonly issueId?: string | null;
     readonly plannedScopes?: readonly string[];
+    readonly readOnly?: boolean;
+    readonly allowUnscoped?: boolean;
+    readonly todoId?: string | null;
     readonly preferredMachineId: string | null;
   },
 ): Promise<
@@ -102,22 +92,31 @@ async function reserveWorkerScopeAtDispatch(
     }
 > {
   if (input.projectId === null) return { reserved: true };
+  const projectRow = deps.db
+    .select({ repoKind: project.repoKind })
+    .from(project)
+    .where(and(eq(project.id, input.projectId), eq(project.teamId, deps.teamId)))
+    .get();
+  const isNonRepoProject =
+    projectRow !== undefined &&
+    projectRow.repoKind === null &&
+    input.issueId === undefined &&
+    input.plannedScopes === undefined;
+  const readOnly = input.readOnly === true || isNonRepoProject;
+  if (readOnly) return { reserved: true };
+
   const result = acquireWorkerScopeLease(deps.db, {
     sessionId: input.sessionId,
     teamId: deps.teamId,
     repo: input.projectId,
+    ...(input.todoId !== undefined ? { todoId: input.todoId } : {}),
     ...(input.issueId !== undefined ? { issueId: input.issueId } : {}),
     ...(input.plannedScopes !== undefined ? { plannedScopes: input.plannedScopes } : {}),
+    ...(input.allowUnscoped === true ? { allowUnscoped: true } : {}),
+    preferredMachineId: input.preferredMachineId,
   });
   if (result.acquired) return { reserved: true };
 
-  pendingMapOf(deps.db).set(input.sessionId, {
-    sessionId: input.sessionId,
-    projectId: input.projectId,
-    ...(input.issueId !== undefined ? { issueId: input.issueId } : {}),
-    ...(input.plannedScopes !== undefined ? { plannedScopes: input.plannedScopes } : {}),
-    preferredMachineId: input.preferredMachineId,
-  });
   const now = nowMs();
   writeSessionStatus(deps.db, {
     sessionId: input.sessionId,
@@ -267,27 +266,27 @@ export function resumeScopeUnblockedWorkers(
   deps: OarWorkerDispatchDeps,
   sessionIds: readonly string[],
 ): number {
-  const pendingMap = pendingMapOf(deps.db);
   let resumed = 0;
   for (const sessionId of sessionIds) {
-    const pending = pendingMap.get(sessionId);
-    if (pending === undefined) continue;
+    const pending = readPendingScopeWait(deps.db, sessionId);
+    if (pending === null) continue;
     const row = sessionRow(deps.db, sessionId);
     if (row === undefined || row.status !== 'parked_offline' || row.machineId !== null) {
-      pendingMap.delete(sessionId);
+      clearPendingScopeWait(deps.db, sessionId);
       continue;
     }
     const meta = deps.store.readSessionMetadata(row.id);
     if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') {
-      pendingMap.delete(sessionId);
+      clearPendingScopeWait(deps.db, sessionId);
       continue;
     }
     const lease = acquireWorkerScopeLease(deps.db, {
       sessionId: row.id,
       teamId: deps.teamId,
       repo: pending.projectId,
-      ...(pending.issueId !== undefined ? { issueId: pending.issueId } : {}),
-      ...(pending.plannedScopes !== undefined ? { plannedScopes: pending.plannedScopes } : {}),
+      ...(pending.issueId !== null ? { issueId: pending.issueId } : {}),
+      ...(pending.plannedScopes !== null ? { plannedScopes: pending.plannedScopes } : {}),
+      preferredMachineId: pending.preferredMachineId,
     });
     if (!lease.acquired) continue;
 
@@ -301,7 +300,7 @@ export function resumeScopeUnblockedWorkers(
     });
     if (runner === null) {
       releaseWorkerScopeLease(deps.db, row.id);
-      pendingMap.delete(sessionId);
+      clearPendingScopeWait(deps.db, sessionId);
       continue;
     }
     const outcome = claimAndSendParkedWorker(deps, {
@@ -312,7 +311,7 @@ export function resumeScopeUnblockedWorkers(
       runner,
     });
     if (outcome !== 'sent') releaseWorkerScopeLease(deps.db, row.id);
-    if (outcome !== 'unsent') pendingMap.delete(sessionId);
+    if (outcome !== 'unsent') clearPendingScopeWait(deps.db, sessionId);
     if (outcome !== 'sent') continue;
     resumed += 1;
   }

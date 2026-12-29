@@ -1,6 +1,6 @@
 import { serverText } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { oarSessionFollowup, session, todo } from '../../db/schema.js';
+import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import {
@@ -8,6 +8,15 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../oar/oar-worker-dispatch.js';
+import { acquireWorkerScopeLease, isReadOnlyScopeTask } from '../oar/worker-scope-leases.js';
+import {
+  findHandoffRoutingReceipt,
+  handoffReceiptClientMessageId,
+  parsePlannedScopesArg,
+  planScopeCollisionRouting,
+  recordHandoffRoutingReceipt,
+  STEER_SCOPE_TOOL_PROPERTIES,
+} from '../oar/worker-scope-routing.js';
 import { stopOarWorker } from '../tasks/build-stop.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-ship.js';
@@ -27,6 +36,8 @@ import {
   str,
 } from './oar-coordinator-mcp-validation.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
+
+export { STEER_SCOPE_TOOL_PROPERTIES };
 
 export interface CoordinatorDispatchRuntime {
   readonly dispatchDeps: OarWorkerDispatchDeps;
@@ -70,13 +81,29 @@ export function createCoordinatorDispatchRuntime(
         'thinkingLevel',
         'machineId',
         'accountId',
+        'handoffRequestId',
       ]
         .map((name) => str(args, name) ?? null)
-        .concat(args.start === false ? ['record'] : []),
+        .concat(args.start === false ? ['record'] : [])
+        .concat([
+          Array.isArray(args.plannedScopes) ? JSON.stringify(args.plannedScopes) : null,
+          Array.isArray(args.blockedBy) ? JSON.stringify(args.blockedBy) : null,
+          args.allowUnscoped === true ? 'allowUnscoped' : null,
+        ]),
     );
     const earlier = turnDispatches.calls.get(key);
     if (earlier !== undefined) return earlier;
-    const pending = Promise.resolve(run());
+    const pending = Promise.resolve(run()).then((result) => {
+      if (
+        result !== null &&
+        typeof result === 'object' &&
+        (result as { collision?: unknown }).collision === true &&
+        turnDispatches.calls.get(key) === pending
+      ) {
+        turnDispatches.calls.delete(key);
+      }
+      return result;
+    });
     turnDispatches.calls.set(key, pending);
     pending.catch(() => {
       if (turnDispatches.calls.get(key) === pending) turnDispatches.calls.delete(key);
@@ -134,6 +161,50 @@ export async function handleSteerTask(
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
   const text = str(args, 'text');
   if (!text) throw new HttpError(400, 'steer_task requires text');
+  const plannedScopes = parsePlannedScopesArg(args.plannedScopes);
+  const handoffRequestId = str(args, 'handoffRequestId');
+  const sourceTodoId = str(args, 'sourceTodoId');
+  if (handoffRequestId !== undefined) {
+    const existingReceipt = findHandoffRoutingReceipt(deps.db, deps.teamId, handoffRequestId);
+    if (existingReceipt !== undefined) {
+      const linkedTask =
+        existingReceipt.targetSessionId !== null
+          ? linkedTaskRefForSession(
+              deps.db,
+              deps.teamId,
+              existingReceipt.targetSessionId,
+              existingReceipt.targetTodoId,
+            )
+          : undefined;
+      return {
+        ok: true,
+        idempotent: true,
+        deduplicated: true,
+        mode: 'idempotent_handoff',
+        handoffRequestId,
+        action: existingReceipt.action,
+        id: existingReceipt.targetTodoId,
+        todoId: existingReceipt.targetTodoId,
+        ...(existingReceipt.targetSessionId !== null
+          ? { sessionId: existingReceipt.targetSessionId }
+          : {}),
+        ...(linkedTask ?? {}),
+        ...(existingReceipt.sourceTodoId !== null
+          ? { sourceTodoId: existingReceipt.sourceTodoId }
+          : {}),
+        receiptClientMessageId: existingReceipt.receiptClientMessageId,
+        summary: `Reused existing routed target ${linkedTask?.link ?? `todo:${existingReceipt.targetTodoId}`} for handoffRequestId "${handoffRequestId}" (idempotent at-most-once routing).`,
+      };
+    }
+  }
+  if (sourceTodoId !== undefined) {
+    const srcRow = deps.db
+      .select({ id: todo.id })
+      .from(todo)
+      .where(and(eq(todo.id, sourceTodoId), eq(todo.teamId, deps.teamId)))
+      .get();
+    if (srcRow === undefined) throw notFound(`todo ${sourceTodoId}`);
+  }
   const target = sessionOrTodo(args);
   if (target.sessionId !== undefined && target.todoId !== undefined) {
     const explicitTodo = deps.db
@@ -169,7 +240,12 @@ export async function handleSteerTask(
     )
     .all();
   const linkedBySession = deps.db
-    .select({ id: todo.id, archivedAt: todo.archivedAt })
+    .select({
+      id: todo.id,
+      archivedAt: todo.archivedAt,
+      projectId: todo.projectId,
+      output: todo.output,
+    })
     .from(todo)
     .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, targetSessionId)))
     .all();
@@ -185,6 +261,48 @@ export async function handleSteerTask(
 
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
+  }
+  const primaryTodo = linkedBySession[0];
+  const steerProjectId = row.projectId ?? primaryTodo?.projectId ?? null;
+  const steerProjectRow =
+    steerProjectId !== null
+      ? deps.db
+          .select({ repoKind: project.repoKind })
+          .from(project)
+          .where(and(eq(project.id, steerProjectId), eq(project.teamId, deps.teamId)))
+          .get()
+      : undefined;
+  const steerReadOnly = isReadOnlyScopeTask({
+    output: primaryTodo?.output ?? (steerProjectRow?.repoKind ? 'code' : 'info'),
+  });
+  const needsScopeRecheck =
+    steerProjectId !== null &&
+    !steerReadOnly &&
+    (plannedScopes !== undefined ||
+      handoffRequestId !== undefined ||
+      sourceTodoId !== undefined ||
+      isEndedOarSessionStatus(row.status));
+  if (needsScopeRecheck && steerProjectId !== null) {
+    const collisionPlan = planScopeCollisionRouting(deps.db, deps.teamId, {
+      candidateSessionId: targetSessionId,
+      candidateTodoId: target.todoId ?? primaryTodo?.id ?? null,
+      repo: steerProjectId,
+      ...(plannedScopes !== undefined ? { plannedScopes } : {}),
+      readOnly: steerReadOnly,
+    });
+    if (collisionPlan !== null) {
+      const { coveredByBlockedBy: _covered, ...payload } = collisionPlan;
+      return payload;
+    }
+    acquireWorkerScopeLease(deps.db, {
+      sessionId: targetSessionId,
+      teamId: deps.teamId,
+      todoId: target.todoId ?? primaryTodo?.id ?? null,
+      repo: steerProjectId,
+      ...(plannedScopes !== undefined ? { plannedScopes } : {}),
+      mergeExistingScopes: true,
+      parkOnCollision: false,
+    });
   }
   let explicitOwnerMessageIds: string[] | undefined;
   if (args.ownerMessageIds !== undefined) {
@@ -202,7 +320,11 @@ export async function handleSteerTask(
     targetSessionId,
     explicitOwnerMessageIds,
   );
-  const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
+  const inputClientMessageId =
+    clientMessageId ??
+    (handoffRequestId !== undefined
+      ? `handoff-steer:${handoffRequestId}`
+      : `steer-followup-${row.id}-${newRecordId()}`);
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
     dispatchDeps,
@@ -235,6 +357,27 @@ export async function handleSteerTask(
   }
   reopenSteeredTodo(targetSessionId);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId, target.todoId);
+  const resolvedTargetTodoId = linkedTask?.todoId ?? target.todoId ?? primaryTodo?.id ?? null;
+  if (handoffRequestId !== undefined && resolvedTargetTodoId !== null) {
+    recordHandoffRoutingReceipt(deps, {
+      handoffRequestId,
+      action: 'steer',
+      sourceTodoId: sourceTodoId ?? null,
+      targetTodoId: resolvedTargetTodoId,
+      targetSessionId,
+      ...(explicitOwnerMessageIds !== undefined
+        ? { ownerMessageIds: explicitOwnerMessageIds }
+        : {}),
+    });
+  }
+  const handoffFields =
+    handoffRequestId !== undefined
+      ? {
+          handoffRequestId,
+          ...(sourceTodoId !== undefined ? { sourceTodoId } : {}),
+          receiptClientMessageId: handoffReceiptClientMessageId(handoffRequestId),
+        }
+      : {};
   const machineId = freshRow?.machineId ?? row.machineId;
   if (liveBefore && followupRow?.state === 'relayed' && followupRow.targetEpoch === row.runEpoch) {
     return {
@@ -242,6 +385,7 @@ export async function handleSteerTask(
       mode: 'live_steer',
       sessionId: targetSessionId,
       ...(linkedTask ?? {}),
+      ...handoffFields,
       summary: describeSteerOutcome({
         mode: 'live_steer',
         machineName: machineNameOf(machineId),
@@ -259,6 +403,7 @@ export async function handleSteerTask(
       mode: 'followup_resume',
       sessionId: row.id,
       ...(linkedTask ?? {}),
+      ...handoffFields,
       runEpoch: freshRow.runEpoch,
       ...(machineId !== null ? { machineId } : {}),
       summary: describeSteerOutcome({
@@ -272,6 +417,7 @@ export async function handleSteerTask(
     mode: 'followup_queued',
     sessionId: row.id,
     ...(linkedTask ?? {}),
+    ...handoffFields,
     ...(machineId !== null ? { machineId } : {}),
     summary: describeSteerOutcome({
       mode: 'followup_queued',

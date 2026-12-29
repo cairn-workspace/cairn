@@ -111,6 +111,7 @@ export function linkWorkerTodoAndWatch(
     readonly sourceTodoId?: string | undefined;
     readonly supersedesTodoId?: string | undefined;
     readonly targetTodoId?: string | undefined;
+    readonly blockedBy?: readonly string[] | undefined;
     readonly routeOverrideUpdate?: RouteOverride | undefined;
     readonly inheritedDecisions?: readonly TaskDecision[] | undefined;
     readonly inheritedUserSpecAttachmentIds?: readonly string[] | undefined;
@@ -129,15 +130,19 @@ export function linkWorkerTodoAndWatch(
     if (!target || target.teamId !== deps.teamId) return null;
     const projectRow = findTeamProjectByIdOrName(deps.db, deps.teamId, target.projectId ?? '');
     const now = nowMs();
+    const targetExtra: Partial<typeof todo.$inferInsert> = {
+      ...(args.routeOverrideUpdate !== undefined
+        ? { routeOverride: args.routeOverrideUpdate }
+        : {}),
+      ...(args.blockedBy !== undefined ? { blockedBy: [...args.blockedBy] } : {}),
+    };
     writeTodoPhase(deps.db, {
       target: { todoId: target.id },
       phase: args.parked ? 'queued' : 'building',
       phaseAt: now,
       latestBuildId: args.workerSessionId,
       ...(args.parked ? {} : { lastRunAt: now }),
-      ...(args.routeOverrideUpdate !== undefined
-        ? { extra: { routeOverride: args.routeOverrideUpdate } }
-        : {}),
+      ...(Object.keys(targetExtra).length > 0 ? { extra: targetExtra } : {}),
       nextVersion: target.v + 1,
     });
     const linked = getTodo({ db: deps.db, user: resolvedUser }, target.id) ?? target;
@@ -207,6 +212,7 @@ export function linkWorkerTodoAndWatch(
     ...(args.inheritedDecisions && args.inheritedDecisions.length > 0
       ? { decisions: [...args.inheritedDecisions] }
       : {}),
+    ...(args.blockedBy !== undefined ? { blockedBy: [...args.blockedBy] } : {}),
   };
   writeTodoPhase(deps.db, {
     target: { todoId: created.id },
@@ -277,6 +283,7 @@ export function recordTodoWithoutStarting(
       | undefined;
     origin?: DispatchOrigin | undefined;
     sourceTodoId?: string | undefined;
+    blockedBy?: readonly string[] | undefined;
     decisions?: readonly TaskDecision[] | undefined;
     userSpecAttachmentIds?: readonly string[] | undefined;
   },
@@ -325,12 +332,14 @@ export function recordTodoWithoutStarting(
   );
   if (
     args.sourceTodoId !== undefined ||
+    args.blockedBy !== undefined ||
     (args.decisions !== undefined && args.decisions.length > 0)
   ) {
     deps.db
       .update(todo)
       .set({
         ...(args.sourceTodoId !== undefined ? { sourceTodo: args.sourceTodoId } : {}),
+        ...(args.blockedBy !== undefined ? { blockedBy: [...args.blockedBy] } : {}),
         ...(args.decisions !== undefined && args.decisions.length > 0
           ? { decisions: [...args.decisions] }
           : {}),
