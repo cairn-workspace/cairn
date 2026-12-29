@@ -218,52 +218,103 @@ test("edits favorite model single-line roleNote inline without tags UI", async (
 });
 
 test("unifies unavailable favorites across Settings and ModelPicker and keeps unstarred row in Settings", async () => {
-  const app = await openSettingsModels(
-    favoriteRoleBootstrap({
-      topModels: [
-        {
-          provider: "acp:doubao",
-          modelId: "person-kimi-k3-2-flash",
-          thinkingLevel: null,
-          roleNote: "Daily edits",
-        },
-        {
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-6",
-          thinkingLevel: "high",
-          roleNote: "Complex architecture & planning",
-        },
-      ],
-      extraSources: [
-        {
-          provider: "acp:doubao",
-          providerLabel: "豆包",
-          runnable: false,
-          models: [{ id: "person-kimi-k3-2-flash", name: "Kimi K3.2 Flash" }],
-        },
-      ],
-    }),
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const bootstrap = favoriteRoleBootstrap({
+    topModels: [
+      {
+        provider: "acp:doubao",
+        modelId: "person-kimi-k3-2-flash",
+        thinkingLevel: null,
+        roleNote: "日常快速修改与默认主力",
+      },
+      {
+        provider: "antigravity",
+        modelId: "gemini-pro-orchestrator-neon",
+        thinkingLevel: "high",
+        roleNote: "复杂架构设计与重度排查",
+      },
+      {
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        thinkingLevel: "high",
+        roleNote: "精细编码与审查",
+      },
+    ],
+    extraSources: [
+      {
+        provider: "antigravity",
+        providerLabel: "Antigravity",
+        runnable: true,
+        models: [
+          {
+            id: "gemini-pro-orchestrator-neon",
+            name: "Orchestrator (Neon)",
+            thinkingLevels: ["low", "medium", "high"],
+          },
+        ],
+      },
+      {
+        provider: "acp:doubao",
+        providerLabel: "豆包",
+        runnable: false,
+        models: [{ id: "person-kimi-k3-2-flash", name: "Kimi K3.2 Flash" }],
+      },
+    ],
+  });
+  bootstrap.machines = [
     {
-      "PUT *api/teams/team-demo/top-models": {
-        status: 200,
-        body: {
-          models: [
-            {
-              provider: "acp:doubao",
-              modelId: "person-kimi-k3-2-flash",
-              thinkingLevel: null,
-              roleNote: "Daily edits",
-            },
-          ],
-          updatedAt: 101,
+      id: "m-mac",
+      name: "Mac Studio",
+      online: true,
+      capabilities: {
+        accounts: {
+          antigravity: {
+            activeAccountId: "ag-1",
+            accounts: [{ id: "ag-1", label: "demo@example.com", state: "signed-in", plan: "Pro" }],
+          },
+          doubao: {
+            activeAccountId: "db-1",
+            accounts: [{ id: "db-1", label: "doubao-user", state: "expired" }],
+          },
         },
       },
     },
-  );
+  ] as never[];
+
+  const app = await openSettingsModels(bootstrap, {
+    "PUT *api/teams/team-demo/top-models": {
+      status: 200,
+      body: {
+        models: [
+          {
+            provider: "acp:doubao",
+            modelId: "person-kimi-k3-2-flash",
+            thinkingLevel: null,
+            roleNote: "日常快速修改与默认主力",
+          },
+          {
+            provider: "antigravity",
+            modelId: "gemini-pro-orchestrator-neon",
+            thinkingLevel: "high",
+            roleNote: "复杂架构设计与重度排查",
+          },
+        ],
+        updatedAt: 101,
+      },
+    },
+  });
 
   await app.waitFor("favorite-model-row-person-kimi-k3-2-flash");
   await app.waitFor("favorite-model-unavailable-person-kimi-k3-2-flash");
   await app.waitFor("favorite-model-row-claude-sonnet-4-6");
+  await pause(700);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-01-settings-favorites.png").catch(() => undefined);
+
+  await app.press("favorite-model-note-claude-sonnet-4-6");
+  await app.waitFor("favorite-role-editor-claude-sonnet-4-6");
+  await pause(600);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-02-inline-edit.png").catch(() => undefined);
+  await app.press("favorite-role-cancel-claude-sonnet-4-6");
 
   await app.press("route-model");
   await app.waitFor("default-model-picker");
@@ -272,6 +323,8 @@ test("unifies unavailable favorites across Settings and ModelPicker and keeps un
   await app.waitFor("model-option-person-kimi-k3-2-flash");
   await app.waitFor("model-unavailable-badge-person-kimi-k3-2-flash");
   await app.waitFor("model-option-claude-sonnet-4-6");
+  await pause(800);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-03-picker-unified.png").catch(() => undefined);
 
   await app.press("model-option-person-kimi-k3-2-flash");
   expect(app.shows("default-model-picker")).toBe(true);
@@ -283,8 +336,9 @@ test("unifies unavailable favorites across Settings and ModelPicker and keeps un
   await app.waitUntil(() =>
     app.requests().some((r) => r.method === "PUT" && r.url.includes("/api/teams/team-demo/top-models")),
   );
-  await app.wait(250);
+  await pause(700);
   expect(app.shows("favorite-model-row-claude-sonnet-4-6")).toBe(true);
+  await app.window("settings").screenshot("dist/nsh-screenshots/pr-8019-04-unstar-kept.png").catch(() => undefined);
 });
 
 test("rolls back optimistic roleNote edit and shows inline error on 409 conflict", async () => {

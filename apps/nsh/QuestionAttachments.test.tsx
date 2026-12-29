@@ -233,6 +233,8 @@ test("collapsing QuestionPanel releases composer to send normal messages without
   await app.waitFor("id:question-panel >> question-attachment-att-proto");
   expect(app.shows("question-answer")).toBe(true);
   expect(app.shows("composer-send-btn")).toBe(false);
+  await settleFrame();
+  await app.screenshot("dist/nsh-screenshots/pr-8023-01-question-with-html.png").catch(() => undefined);
 
   await app.press("question-collapse");
   await app.waitFor("question-attachment-count");
@@ -240,6 +242,9 @@ test("collapsing QuestionPanel releases composer to send normal messages without
 
   await app.type("composer-input", "先派发另一个紧急任务");
   await app.waitFor("composer-send-btn");
+  await settleFrame();
+  await app.screenshot("dist/nsh-screenshots/pr-8023-02-collapsed-composer-free.png").catch(() => undefined);
+
   await app.keyboard.press("enter");
   await app.waitUntil(() => sentMessages.length === 1);
   expect(answerCalls).toEqual([]);
@@ -247,4 +252,6 @@ test("collapsing QuestionPanel releases composer to send normal messages without
 
   await app.press("question-collapse");
   await app.waitFor("question-answer");
+  await settleFrame();
+  await app.screenshot("dist/nsh-screenshots/pr-8023-03-reexpanded.png").catch(() => undefined);
 });
