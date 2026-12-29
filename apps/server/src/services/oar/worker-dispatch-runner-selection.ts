@@ -356,6 +356,27 @@ function runnerLowDiskMessage(
     : `${name} 的 ${disk.location.volume} 只剩 ${freeGb} GB`;
 }
 
+const RUNNER_CRITICAL_MEMORY_FLOOR_MB = 640;
+const RUNNER_CRITICAL_MEMORY_RATIO = 0.04;
+const RUNNER_CRITICAL_MEMORY_PRESSURE = 0.96;
+
+function runnerCriticalMemoryMessage(
+  runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
+): string | null {
+  const hw = runner.capabilities?.hardware;
+  if (hw === undefined) return null;
+  const pressureCritical =
+    typeof hw.memoryPressure === 'number' && hw.memoryPressure >= RUNNER_CRITICAL_MEMORY_PRESSURE;
+  const belowCriticalFloor =
+    hw.memoryTotalMb !== undefined &&
+    hw.memoryTotalMb > 2048 &&
+    (hw.memoryAvailableMb < RUNNER_CRITICAL_MEMORY_FLOOR_MB ||
+      hw.memoryAvailableMb / hw.memoryTotalMb < RUNNER_CRITICAL_MEMORY_RATIO);
+  if (!pressureCritical && !belowCriticalFloor) return null;
+  const freeGb = (Math.max(0, hw.memoryAvailableMb) / 1024).toFixed(1);
+  return `${machineRowDisplayName(runner)} 可用内存仅剩 ${freeGb} GB`;
+}
+
 function runnerLowMemoryMessage(
   runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
 ): string | null {
@@ -526,9 +547,9 @@ export function tryWorkerDispatchRunner(
     if (lowDisk !== null) {
       throw new HttpError(409, lowDisk, DISPATCH_REJECT_CODES.runnerDiskLow);
     }
-    const lowMemory = runnerLowMemoryMessage(runner);
-    if (lowMemory !== null) {
-      throw new HttpError(409, lowMemory, DISPATCH_REJECT_CODES.runnerMemoryLow);
+    const criticalMemory = runnerCriticalMemoryMessage(runner);
+    if (criticalMemory !== null) {
+      throw new HttpError(409, criticalMemory, DISPATCH_REJECT_CODES.runnerMemoryLow);
     }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(runner, runtime, options?.model);
@@ -579,15 +600,16 @@ export function tryWorkerDispatchRunner(
   const capabilityReasons: string[] = [];
   const diskReasons: string[] = [];
   const memoryReasons: string[] = [];
-  const capable = connected.filter((row) => {
+  const softMemoryCapable: FullMachineRow[] = [];
+  const strictlyCapable = connected.filter((row) => {
     const lowDisk = runnerLowDiskMessage(row);
     if (lowDisk !== null) {
       diskReasons.push(lowDisk);
       return false;
     }
-    const lowMemory = runnerLowMemoryMessage(row);
-    if (lowMemory !== null) {
-      memoryReasons.push(lowMemory);
+    const criticalMemory = runnerCriticalMemoryMessage(row);
+    if (criticalMemory !== null) {
+      memoryReasons.push(criticalMemory);
       return false;
     }
     if (runtime !== undefined) {
@@ -602,8 +624,13 @@ export function tryWorkerDispatchRunner(
       capabilityReasons.push(`"${row.name}" missing ${missing.join(', ')}`);
       return false;
     }
+    if (runnerLowMemoryMessage(row) !== null) {
+      softMemoryCapable.push(row);
+      return false;
+    }
     return true;
   });
+  const capable = strictlyCapable.length > 0 ? strictlyCapable : softMemoryCapable;
 
   if (capable.length === 0) {
     if (
@@ -904,7 +931,7 @@ export function isRunnerEligibleForDispatch(
   if (!runner.online || !deps.machineHub.isConnected(runner.id)) return false;
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
   if (runnerLowDiskMessage(runner) !== null) return false;
-  if (runnerLowMemoryMessage(runner) !== null) return false;
+  if (runnerCriticalMemoryMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime, options?.model) !== null) {
     return false;

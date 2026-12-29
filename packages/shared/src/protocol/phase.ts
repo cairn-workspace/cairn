@@ -16,6 +16,26 @@ export const PHASE_VALUES = [
 
 export type Phase = (typeof PHASE_VALUES)[number];
 
+export const WORK_STATE_VALUES = [
+  'unstarted',
+  'queued',
+  'planning',
+  'confirm',
+  'building',
+  'needs_input',
+  'waiting_merge',
+  'done',
+  'failed',
+  'stopped',
+  'closed',
+] as const;
+
+export type WorkState = (typeof WORK_STATE_VALUES)[number];
+
+export function workStateOfPhase(phase: Phase): WorkState {
+  return phase === 'todo' ? 'unstarted' : phase;
+}
+
 export type TodoPhaseAction = 'complete' | 'retry' | 'archive' | 'open';
 
 export type TodoLeftControl = 'checkbox' | 'status-icon';

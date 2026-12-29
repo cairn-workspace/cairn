@@ -50,6 +50,7 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
+import { probeDarwinMemoryPressureLevel } from './memory-probe.js';
 import { createMobileBridge } from './mobile/mobile-bridge.js';
 import { mobileRuntime } from './mobile/mobile-runtime-adapters.js';
 import {
@@ -746,6 +747,8 @@ export async function connectOarMachineRunner(
   presence.setDispatcher(stream.dispatcher as unknown as DispatcherRef);
   const memoryHold = new MemoryHold({
     releaseIdleSessions: () => stream.dispatcher.reclaimIdleSessions(),
+    releaseExpiredIdleSessions: (maxIdleMs) => stream.dispatcher.reclaimIdleSessions({ maxIdleMs }),
+    darwinPressureLevel: () => probeDarwinMemoryPressureLevel(),
   });
   memoryHold.start();
 
