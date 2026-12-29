@@ -17,14 +17,12 @@
     "GET /api/teams/:id/subscription-models/:vendor",
     "GET /api/teams/:id/subscription-models/:vendor/upstream",
     "GET /api/teams/:id/subscription-quota/:kind/:accountId",
-    "GET /api/teams/:team/machines/runner-update-all",
     "GET /api/todos/:id/model",
     "PATCH /api/teams/:id/account-syncs/:syncId",
     "PATCH /api/teams/:id/work-policies/:use",
     "POST /api/actions/journal/:id/undo",
     "POST /api/actions/proposals/:id/answer",
     "POST /api/machines/:id/revoke",
-    "POST /api/machines/:id/runner-update",
     "POST /api/oar/sessions/:id/ship",
     "POST /api/oar/sessions/:id/side-question",
     "POST /api/server/host-migration/export",
@@ -42,7 +40,6 @@
     "POST /api/teams/:id/memory-edits/:eid/stop",
     "POST /api/teams/:id/notifications/:entityId/read",
     "POST /api/teams/:id/notifications/:entityId/unread",
-    "POST /api/teams/:team/machines/runner-update-all",
     "PUT /api/teams/:id/subscription-models/:vendor",
     "PUT /api/todos/:id/model"
   ]
