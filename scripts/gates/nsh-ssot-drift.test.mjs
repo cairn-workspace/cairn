@@ -133,15 +133,19 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'Worktrees.tsx',
 ]);
 
-test('new fallible async components in apps/nsh/src/components enforce the 3-state UI contract', () => {
-  const dir = join(ROOT, 'apps/nsh/src/components');
-  const files = readdirSync(dir)
-    .filter((name) => name.endsWith('.tsx'))
-    .sort();
+test('new fallible async components in apps/nsh/src/features enforce the 3-state UI contract', () => {
+  const dir = join(ROOT, 'apps/nsh/src/features');
+  const entries = readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() && entry.name.endsWith('.tsx') && !entry.name.endsWith('.mobile.tsx'),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
   const violations = [];
   const staleAllowlist = [];
-  for (const name of files) {
-    const content = readFileSync(join(dir, name), 'utf8');
+  for (const entry of entries) {
+    const name = entry.name;
+    const content = readFileSync(join(entry.parentPath, entry.name), 'utf8');
     const hasAsync = /\basync\s*\(|\basync\s+function\b|\bawait\s+/.test(content);
     const has3State = /\b(?:useFallibleAction|InlineActionFeedback|InlineError|FormSheet)\b/.test(
       content,

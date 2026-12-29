@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { installShare } from "../src/components/InstallProgressLine";
+import { installShare } from "../src/features/shell/InstallProgressLine";
 import { approvalOf } from "../src/lib/approval";
 import { groupOarRecords } from "../src/lib/work-trace";
 import { FEATURES } from "./map";

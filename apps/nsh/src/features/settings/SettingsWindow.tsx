@@ -1,0 +1,401 @@
+import { AdvancedSection } from "./AdvancedSection";
+import {
+  type ScrollRef,
+  platform,
+  signal,
+  Text,
+  View,
+  windowSize,
+} from "nsh";
+import { Button } from "nsh/base";
+import { Window } from "nsh/desktop";
+import { t, type I18nKey } from "../../i18n";
+import type { SettingsSectionId } from "../../api/types";
+import { FILL, SIDEBAR_GROUND, WINDOW_BACKDROP } from "../../ui/surface-tokens";
+import {
+  appZoom,
+  appsCategory,
+  hostConfig,
+  refreshAllAccountLogins,
+  settingsQuery,
+  settingsOpen,
+  settingsSection,
+  setSettingsSection,
+  shortcutsOpen,
+  createPairingCode,
+  secretFormOpen,
+} from "../../store/app-store";
+import { Icon } from "../../ui/icons";
+import { SearchField } from "../../ui/search-field";
+import { TooltipZoom } from "../../ui/native-tooltip";
+import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, zoomSurfaceStyle } from "../../lib/window-layout";
+import { GlassCircleButton, NavHistoryPill, SettingsIconBadge } from "../../ui/primitives";
+import {
+  ADVANCED_NAV_ITEM,
+  ADVANCED_NAV_ITEMS,
+  ALL_SETTINGS_NAV_ITEMS,
+  PRIMARY_NAV_ITEMS,
+  filterSettingsNavItems,
+  isAdvancedSettingsSection,
+  type SettingsNavItem,
+} from "../../lib/settings-nav";
+import { loadDataForSection } from "../../store/settings-section-data";
+import { HeaderSearch } from "../../ui/settings-parts";
+import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../../ui/top-bar";
+import { AccountLoginSheet } from "./AccountLoginSheet";
+import { CreateProjectSheet } from "../projects/CreateProjectSheet";
+import { MachinesPageActions, MachinesSection } from "./MachinesSection";
+import { ProjectsSection } from "../projects/ProjectsSection";
+import { ModelsSection } from "./ModelsSection";
+import { ShortcutsSheet } from "../shell/ShortcutsSheet";
+import { AppsPageActions, AppsSection, GithubCodeSheet } from "./AppsSection";
+import { GitPageActions, GitSection } from "../projects/GitSection";
+import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
+import { importSkillOpen, SkillsSection } from "./SkillsSection";
+import { ConnectSheets } from "./ConnectSheets";
+import { worktreesOpen } from "../../store/git-settings";
+import { PopoverRoot } from "../../ui/anchored-popover";
+import { NoticeCorner, ToastBanner } from "../shell/ToastBanner";
+import { UsageSection } from "./UsageSection";
+import { VoiceSection } from "./VoiceSection";
+import { TracingSection } from "./TracingSection";
+import { WebSearchSection } from "./WebSearchSection";
+import { accountDetail, GeneralSection } from "./GeneralSection";
+import { ImSection } from "./ImSection";
+import { RemoteSection, relayGuideOpen } from "./RemoteSection";
+import { openServerConnectionSheet } from "./ServerConnectionSheet";
+import { SecretsSection } from "./SecretsSection";
+
+export { accountDetail };
+
+const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
+  git: "settings.search.git",
+  apps: "settings.search.apps",
+  automations: "settings.search.automations",
+  skills: "settings.search.skills",
+  models: "settings.search.models",
+  secrets: "settings.search.secrets",
+};
+
+const createProjectInSettings = signal(false);
+const refreshingModels = signal(false);
+
+const refreshModels = async () => {
+  if (refreshingModels()) return;
+  refreshingModels.set(true);
+  try {
+    await refreshAllAccountLogins();
+  } finally {
+    refreshingModels.set(false);
+  }
+};
+
+export function PageActions(props: { section: SettingsSectionId }) {
+  const plainGitPage = () => props.section === "git" && !worktreesOpen();
+  const hint = () => {
+    if (plainGitPage()) return undefined;
+    const key = SEARCH_HINT[props.section];
+    return key ? t(key) : undefined;
+  };
+  return (
+    <View class="flex-row items-center gap-1.5">
+      <If when={props.section === "models"}>
+        <GlassCircleButton
+          testID="models-refresh"
+          icon="refresh"
+          accessibilityLabel={t("settings.action.refreshModels")}
+          loading={refreshingModels()}
+          onPress={() => void refreshModels()}
+        />
+      </If>
+      <If when={hint()}>
+        {(text) => (
+          <HeaderSearch
+            testID={`${props.section}-search`}
+            value={settingsQuery()}
+            placeholder={text()}
+            onChange={(v) => settingsQuery.set(v)}
+          />
+        )}
+      </If>
+      <If when={props.section === "projects"}>
+        <GlassCircleButton testID="projects-new" icon="plus" accessibilityLabel={t("settings.action.newProject")} onPress={() => createProjectInSettings.set(true)} />
+      </If>
+      <If when={props.section === "apps"}>
+        <AppsPageActions />
+      </If>
+      <If when={props.section === "machines"}>
+        <MachinesPageActions />
+      </If>
+      <If when={props.section === "git" && worktreesOpen()}>
+        <GitPageActions />
+      </If>
+      <If when={props.section === "automations"}>
+        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel={t("settings.action.newAutomation")} menu={newAutomationMenu} />
+      </If>
+      <If when={props.section === "secrets"}>
+        <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel={t("settings.action.newSecret")} onPress={() => secretFormOpen.set(true)} />
+      </If>
+      <If when={props.section === "remote"}>
+        <GlassCircleButton
+          testID="pairing-new"
+          icon="plus"
+          accessibilityLabel={t("settings.action.addDevice")}
+          menu={() => [
+            { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
+            {
+              label: hostConfig()?.source === "this-computer" ? t("settings.account.moveBtn") : t("settings.account.switchBtn"),
+              symbol: "server.rack",
+              onSelect: () => openServerConnectionSheet(hostConfig()?.source === "this-computer" ? "move" : "switch"),
+            },
+            { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
+          ]}
+        />
+      </If>
+      <If when={props.section === "skills"}>
+        <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel={t("settings.action.importSkill")} onPress={() => importSkillOpen.set(true)} />
+      </If>
+    </View>
+  );
+}
+
+export function SettingsSectionBody(props: { section: SettingsSectionId; onManageAccounts: () => void; onOpen?: (id: SettingsSectionId) => void }) {
+  return (
+    <>
+      <If when={props.section === "advanced"}>
+        <AdvancedSection onOpen={(id) => props.onOpen?.(id)} />
+      </If>
+      <If when={props.section === "general"}>
+        <GeneralSection />
+      </If>
+      <If when={props.section === "projects"}>
+        <ProjectsSection />
+      </If>
+      <If when={props.section === "usage"}>
+        <UsageSection />
+      </If>
+      <If when={props.section === "models"}>
+        <ModelsSection />
+      </If>
+      <If when={props.section === "machines"}>
+        <MachinesSection onManageAccounts={props.onManageAccounts} />
+      </If>
+      <If when={props.section === "voice"}>
+        <VoiceSection />
+      </If>
+      <If when={props.section === "automations"}>
+        <AutomationsSection />
+      </If>
+      <If when={props.section === "skills"}>
+        <SkillsSection />
+      </If>
+      <If when={props.section === "git"}>
+        <GitSection />
+      </If>
+      <If when={props.section === "apps"}>
+        <AppsSection />
+      </If>
+      <If when={props.section === "im"}>
+        <ImSection />
+      </If>
+      <If when={props.section === "remote"}>
+        <RemoteSection />
+      </If>
+      <If when={props.section === "web-search"}>
+        <WebSearchSection />
+      </If>
+      <If when={props.section === "tracing"}>
+        <TracingSection />
+      </If>
+      <If when={props.section === "secrets"}>
+        <SecretsSection />
+      </If>
+    </>
+  );
+}
+
+export function SettingsWindow() {
+  let scroll: ScrollRef | undefined;
+  const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
+  const rawHistory = signal<SettingsSectionId[] | null>(null);
+  const history = () => rawHistory() ?? [activeId()];
+  const actionsWidth = signal(0);
+  const histIdx = signal(0);
+  const currentTitle = () => ALL_SETTINGS_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? t("settings.fallbackTitle");
+  const sidebarSearch = signal("");
+  const searching = () => sidebarSearch().trim().length > 0;
+  const navItems = () =>
+    searching()
+      ? [
+          ...filterSettingsNavItems(PRIMARY_NAV_ITEMS, sidebarSearch()),
+          ...filterSettingsNavItems(ADVANCED_NAV_ITEMS, sidebarSearch(), t("settings.group.advanced")),
+        ]
+      : [...PRIMARY_NAV_ITEMS, ADVANCED_NAV_ITEM];
+  const renderNavItem = (sec: () => SettingsNavItem) => {
+    const active = () => activeId() === sec().id || (sec().id === "advanced" && !searching() && isAdvancedSettingsSection(activeId()));
+    return (
+      <Button
+        testID={`settings-nav-${sec().id}`}
+        onPressDown={() => navigateTo(sec().id)}
+        onPress={() => navigateTo(sec().id)}
+        style={{ borderCurve: "continuous" }}
+        class={`h-8 flex-row items-center gap-2.5 rounded-[9px] px-2 ${
+          active() ? FILL.selected : FILL.idle
+        }`}
+      >
+        <SettingsIconBadge icon={sec().icon} size={22} />
+        <Text class="text-[13px] text-foreground">{sec().label}</Text>
+      </Button>
+    );
+  };
+
+  const resetPage = () => {
+    settingsQuery.set("");
+    appsCategory.set("all");
+  };
+
+  const navigateTo = (raw: SettingsSectionId) => {
+    const id: SettingsSectionId = raw === "account" ? "usage" : raw;
+    if (activeId() !== id) resetPage();
+    if (activeId() !== id) {
+      const next = history().slice(0, histIdx() + 1);
+      next.push(id);
+      rawHistory.set(next);
+      histIdx.set(next.length - 1);
+    }
+    setSettingsSection(id);
+    loadDataForSection(id);
+    scroll?.scrollTo({ y: 0, animated: false });
+  };
+
+  const goBack = () => {
+    const i = histIdx();
+    if (i <= 0) return;
+    const prev = history()[i - 1]!;
+    histIdx.set(i - 1);
+    resetPage();
+    setSettingsSection(prev);
+    loadDataForSection(prev);
+    scroll?.scrollTo({ y: 0, animated: false });
+  };
+
+  const goForward = () => {
+    const i = histIdx();
+    const list = history();
+    if (i >= list.length - 1) return;
+    const next = list[i + 1]!;
+    histIdx.set(i + 1);
+    resetPage();
+    setSettingsSection(next);
+    loadDataForSection(next);
+    scroll?.scrollTo({ y: 0, animated: false });
+  };
+
+  const measuredSettingsWidth = signal(0);
+  const settingsWidth = () =>
+    measuredSettingsWidth() > 0
+      ? measuredSettingsWidth()
+      : seedSettingsWidth(windowSize().width, appZoom());
+  const layout = () => settingsLayoutMetrics(settingsWidth());
+
+  return (
+    <Window
+      id="settings"
+      open={settingsOpen()}
+      onOpenChange={(e) => settingsOpen.set(e.open)}
+      onClosePress={() => settingsOpen.set(false)}
+      title={t("settings.windowTitle")}
+      defaultSize={SETTINGS_WINDOW_DEFAULT_SIZE}
+      minSize={SETTINGS_WINDOW_MIN_SIZE}
+      backdrop={WINDOW_BACKDROP}
+      titleBar={desktopWindowTitleBar(platform.os)}
+    >
+      <TooltipZoom.Provider value={appZoom}>
+        <View testID="settings-zoom-surface" class="flex-1" onLayout={(e) => measuredSettingsWidth.set(e.bounds.size.width)} style={zoomSurfaceStyle(appZoom())}>
+        <PopoverRoot>
+        <View testID="settings-window" class="flex-1 flex-row bg-background">
+          <View
+            macos={{
+              backdrop: {
+                material: "sidebar",
+                blending: "behindWindow",
+                state: "followsWindowActiveState",
+              },
+            }}
+            style={{ width: layout().sidebarWidth }}
+            class={`${SIDEBAR_GROUND} border-r-[0.5px] border-sidebar-border shrink-0`}
+          >
+            <TopBar />
+            <TopBarScroll surface="translucent" contentClass="px-2.5 pb-4 gap-3">
+              <SearchField
+                testID="settings-global-search"
+                value={sidebarSearch()}
+                placeholder={t("settings.searchPlaceholder")}
+                onChange={(v) => sidebarSearch.set(v)}
+              />
+
+              <View class="gap-0.5">
+                <Each of={navItems()} key={(s) => s.id}>
+                  {(sec) => renderNavItem(sec)}
+                </Each>
+              </View>
+            </TopBarScroll>
+          </View>
+
+          <View class="flex-1 min-w-0 bg-background">
+            <TopBar>
+              <View class="flex-1 flex-row items-center gap-3 pl-2.5 pr-2">
+                <NavHistoryPill
+                  canBack={histIdx() > 0}
+                  canForward={histIdx() < history().length - 1}
+                  onBack={goBack}
+                  onForward={goForward}
+                />
+                <View class="min-w-0 flex-1 flex-row items-center gap-1">
+                  <If when={isAdvancedSettingsSection(activeId())}>
+                    <Button
+                      testID="settings-title-advanced"
+                      onPress={() => navigateTo("advanced")}
+                      class={`-ml-1.5 h-7 shrink-0 justify-center rounded-[8px] px-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+                    >
+                      <Text class="text-[15px] font-medium text-muted-foreground">{t("settings.group.advanced")}</Text>
+                    </Button>
+                    <Icon name="chevron-right" size={12} tone="muted" />
+                  </If>
+                  <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    {currentTitle()}
+                  </Text>
+                </View>
+                <View class="flex-row items-center" onLayout={(e) => actionsWidth.set(e.bounds.size.width)}>
+                <Each of={[activeId()]} key={(id) => id}>
+                  {(id) => <PageActions section={id()} />}
+                </Each>
+                </View>
+              </View>
+            </TopBar>
+            <TopBarScroll
+              testID="settings-page"
+              surface="background"
+              ref={(ref) => {
+                scroll = ref;
+              }}
+              contentClass={layout().contentPaddingClass}
+            >
+              <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
+            </TopBarScroll>
+          </View>
+        </View>
+        <ConnectSheets />
+        <GithubCodeSheet />
+        <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
+        <AccountLoginSheet window="settings" />
+        <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
+        <NoticeCorner right={8 + actionsWidth() + 10} room={layout().toastRoom}>
+          <ToastBanner />
+        </NoticeCorner>
+        </PopoverRoot>
+        </View>
+      </TooltipZoom.Provider>
+    </Window>
+  );
+}

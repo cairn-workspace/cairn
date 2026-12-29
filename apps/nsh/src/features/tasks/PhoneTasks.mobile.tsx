@@ -1,9 +1,9 @@
 import { phoneMenu } from "../../lib/popup-menu";
 import { colorScheme, type JSX, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { focusComposer } from "../../components/ConversationComposer";
-import { signOf } from "../../components/TaskGroup";
-import { UpdatedNotice } from "../../components/UpdatedNotice";
+import { focusComposer } from "../conversation/ConversationComposer";
+import { signOf } from "./TaskGroup";
+import { UpdatedNotice } from "../shell/UpdatedNotice";
 import { t } from "../../i18n";
 import { footRoom } from "../../lib/phone";
 import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";

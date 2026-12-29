@@ -5,7 +5,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '../../apps/nsh/src');
-const FILE_COMPONENTS = new Set(['components/MessageAttachments.tsx', 'components/WorkTrace.tsx']);
+const FILE_COMPONENTS = new Set([
+  'features/conversation/MessageAttachments.tsx',
+  'features/conversation/WorkTrace.tsx',
+]);
 const OPENS_FILE = /\bopen(?:Artifact|Attachment)\s*\(/;
 
 const drawsOwnFile = (path, source) => !FILE_COMPONENTS.has(path) && OPENS_FILE.test(source);
@@ -26,7 +29,7 @@ test('files are shown only by the components of MessageAttachments', () => {
 test('a component that opens a file on its own is refused', () => {
   assert.equal(
     drawsOwnFile(
-      'components/ConversationMessageParts.tsx',
+      'features/conversation/ConversationMessageParts.tsx',
       'onPress={() => void openArtifact(art())}',
     ),
     true,
