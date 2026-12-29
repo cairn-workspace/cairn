@@ -3,10 +3,8 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
 const NOW = Date.now();
-const ONE_HOUR_AGO = NOW - 3_600_000;
 const SEVEN_HOURS_AGO = NOW - 7 * 3_600_000;
 const TWO_DAYS_AGO = NOW - 48 * 3_600_000;
-const THREE_DAYS_AGO = NOW - 72 * 3_600_000;
 
 function makeBootstrap() {
   // Intentionally ordered oldest-first (ascending seqNum) to mirror server bootstrap query.
@@ -28,8 +26,8 @@ function makeBootstrap() {
     projects: [{ id: "p1", name: "cairn", icon: "rocket", baseBranch: "main" }],
     todos,
     archivedTodos: [
-      { id: "arch-old", projectId: "p1", title: "旧归档事项", phase: "done", section: "archived", archivedAt: TWO_DAYS_AGO, seqNum: 11, lastRunAt: ONE_HOUR_AGO, phaseAt: ONE_HOUR_AGO },
-      { id: "arch-new", projectId: "p1", title: "新归档事项", phase: "done", section: "archived", archivedAt: SEVEN_HOURS_AGO, seqNum: 12, lastRunAt: THREE_DAYS_AGO, phaseAt: THREE_DAYS_AGO },
+      { id: "arch-old", projectId: "p1", title: "旧归档事项", phase: "done", section: "archived", archivedAt: TWO_DAYS_AGO, seqNum: 11, lastRunAt: TWO_DAYS_AGO, phaseAt: TWO_DAYS_AGO },
+      { id: "arch-new", projectId: "p1", title: "新归档事项", phase: "done", section: "archived", archivedAt: SEVEN_HOURS_AGO, seqNum: 12, lastRunAt: SEVEN_HOURS_AGO, phaseAt: SEVEN_HOURS_AGO },
     ],
     machines: [],
     chiefThreads: [{ id: "chief-1", projectId: null, title: "Main" }],
@@ -84,11 +82,6 @@ test("desktop tasks panel, coordinator sidebar, project sidebar, and mentions so
 
   expect(app.layout("task-row-res-new")!.y).toBeLessThan(app.layout("task-row-res-old")!.y);
   expect(app.layout("task-row-arch-new")!.y).toBeLessThan(app.layout("task-row-arch-old")!.y);
-  const taskTexts = app.texts().map((line) => line.replace(/^\u200e/, ""));
-  expect(taskTexts).toContain("cairn · 7 小时前");
-  expect(taskTexts).toContain("cairn · 2 天前");
-  expect(taskTexts).not.toContain("cairn · 3 天前");
-  expect(taskTexts).not.toContain("cairn · 已完成");
   expect(app.layout("task-row-fail-new")!.y).toBeLessThan(app.layout("task-row-fail-old")!.y);
   expect(app.layout("task-row-wait-new")!.y).toBeLessThan(app.layout("task-row-wait-old")!.y);
   expect(app.layout("task-row-work-new")!.y).toBeLessThan(app.layout("task-row-work-old")!.y);

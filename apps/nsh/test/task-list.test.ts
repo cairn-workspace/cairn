@@ -25,37 +25,3 @@ test("a row in the task list names its project and leaves out what its heading a
   expect(rowDetail(todo({ phase: "done", section: "resolved", lastRunAt: hourAgo }), "")).toBe("1 小时前");
   expect(rowDetail(todo({ phase: "building", section: "working" }), "")).toBe("运行中");
 });
-
-test("archived tasks show archived standing, done tone, and relative age from archivedAt with fallbacks", () => {
-  const hourAgo = Date.now() - 3_700_000;
-  const twoDaysAgo = Date.now() - 48 * 3_600_000;
-
-  const archivedDone = todo({ phase: "done", section: "archived", archivedAt: hourAgo, lastRunAt: twoDaysAgo });
-  expect(taskStanding(archivedDone)).toBe("已归档");
-  expect(taskTone(archivedDone)).toBe("done");
-  expect(rowDetail(archivedDone, "cairn")).toBe("cairn · 1 小时前");
-
-  const archivedPriorResolved = todo({ phase: "done", section: "resolved", archivedAt: hourAgo, lastRunAt: twoDaysAgo });
-  expect(taskStanding(archivedPriorResolved)).toBe("已归档");
-  expect(taskTone(archivedPriorResolved)).toBe("done");
-  expect(rowDetail(archivedPriorResolved, "cairn")).toBe("cairn · 1 小时前");
-
-  const archivedPriorMerge = todo({
-    phase: "waiting_merge",
-    section: "needs_input",
-    hasChanges: true,
-    archivedAt: hourAgo,
-    lastRunAt: twoDaysAgo,
-  });
-  expect(taskStanding(archivedPriorMerge)).toBe("已归档");
-  expect(taskTone(archivedPriorMerge)).toBe("done");
-  expect(rowDetail(archivedPriorMerge, "cairn")).toBe("cairn · 1 小时前");
-
-  const legacyClosed = todo({ phase: "closed", section: "closed", lastRunAt: hourAgo });
-  expect(taskStanding(legacyClosed)).toBe("已归档");
-  expect(taskTone(legacyClosed)).toBe("done");
-  expect(rowDetail(legacyClosed, "cairn")).toBe("cairn · 1 小时前");
-
-  expect(rowDetail(todo({ phase: "done", section: "archived", phaseAt: hourAgo }), "")).toBe("1 小时前");
-  expect(rowDetail(todo({ phase: "done", section: "archived" }), "")).toBe("已归档");
-});

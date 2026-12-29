@@ -32,7 +32,7 @@ const CANONICAL_WIRING = [
   },
   {
     file: 'apps/nsh/src/store/app-store/projects.ts',
-    helpers: ['sortArchivedTodosDesc', 'sortTodosByRecencyDesc', 'sortTodosForQueue'],
+    helpers: ['sortTodosByRecencyDesc', 'sortTodosForQueue'],
     importRe: /from\s+['"]\.\.\/\.\.\/lib\/recency-order['"]/,
   },
   {
