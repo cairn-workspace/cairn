@@ -662,7 +662,7 @@ test('workflow and CI wiring includes pre-publish verify-windows-upgrade, cargo 
     );
     assert.match(gate, /CAIRN_NSH_UPDATE_PRIVATE_KEY/);
     assert.match(gate, /--require-previous-floor/);
-    assert.match(gate, /WINDOWS_SELF_UPDATE_FLOOR:\s*'0\.1\.9999'/);
+    assert.match(gate, /WINDOWS_SELF_UPDATE_FLOOR:\s*'0\.1\.10150'/);
     assert.match(gate, /--synthetic-previous/);
     assert.doesNotMatch(
       gate,
