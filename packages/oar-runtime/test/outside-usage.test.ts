@@ -674,3 +674,173 @@ test('PR5 outside rows carry per-session originKey and exact hour buckets', asyn
   expect(rowA?.hours?.[h2]?.output).toBe(70);
   expect(rowA?.hours?.[h1]?.input).toBe(20);
 });
+
+test('Pi sessions ingest assistant, cache_warm, and compaction usage with session-scoped dedupe, disjoint counts, thinking and exact cost', async () => {
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const piMsg = (
+    id: string,
+    ts: number,
+    input: number,
+    output: number,
+    cr: number,
+    cw: number,
+    thinking: number,
+    cost?: number,
+  ) => ({
+    type: 'message',
+    id,
+    timestamp: new Date(ts).toISOString(),
+    message: {
+      role: 'assistant',
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      timestamp: ts,
+      usage: {
+        input,
+        output,
+        cacheRead: cr,
+        cacheWrite: cw,
+        totalTokens: input + output + cr + cw,
+        reasoning: thinking,
+        ...(cost !== undefined
+          ? { cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost } }
+          : {}),
+      },
+    },
+  });
+  put('.pi/agent/sessions/--work-pi-alpha--/s1.jsonl', [
+    { type: 'session', version: 3, id: 'pi-sess-1', timestamp: ISO, cwd: '/work/pi-alpha' },
+    piMsg('short1', AT + 1000, 100, 30, 200, 10, 8, 0.0123),
+    {
+      type: 'usage',
+      id: 'warm1',
+      kind: 'cache_warm',
+      timestamp: new Date(AT + 2000).toISOString(),
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      usage: {
+        input: 2,
+        output: 1,
+        cacheRead: 50,
+        cacheWrite: 0,
+        totalTokens: 53,
+        cost: { total: 0.0001 },
+      },
+    },
+    {
+      type: 'compaction',
+      id: 'comp1',
+      timestamp: new Date(AT + 3000).toISOString(),
+      provider: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      usage: { input: 40, output: 20, cacheRead: 0, cacheWrite: 0, totalTokens: 60 },
+      summary: 'compacted',
+    },
+  ]);
+  // Same short entry id in another session/file must not dedupe away its tokens.
+  put('.pi/agent/sessions/--work-pi-beta--/s2.jsonl', [
+    { type: 'session', version: 3, id: 'pi-sess-2', timestamp: ISO, cwd: '/work/pi-beta' },
+    piMsg('short1', AT + 4000, 50, 10, 0, 0, 0),
+  ]);
+  const first = await scanCached(cachePath, AT - 1000);
+  expect(first.failed).toEqual([]);
+  const piRows = first.rows.filter((r) => r.tool === 'pi');
+  expect(summed(piRows)).toEqual({ input: 192, output: 61, cacheRead: 250, cacheWrite: 10 });
+  expect(piRows.reduce((a, r) => a + (r.thinking ?? 0), 0)).toBe(8);
+  expect(piRows.reduce((a, r) => a + (r.costUsd ?? 0), 0)).toBeCloseTo(0.0124, 6);
+  expect(new Set(piRows.map((r) => r.project)).size).toBe(2);
+
+  appendFileSync(
+    join(home, '.pi/agent/sessions/--work-pi-alpha--/s1.jsonl'),
+    `\n${JSON.stringify(piMsg('appended1', AT + 5000, 7, 3, 11, 0, 1))}\n`,
+  );
+  age('.pi/agent/sessions/--work-pi-alpha--/s1.jsonl');
+  const second = await scanCached(cachePath, AT - 1000);
+  expect(summed(second.rows.filter((r) => r.tool === 'pi'))).toEqual({
+    input: 199,
+    output: 64,
+    cacheRead: 261,
+    cacheWrite: 10,
+  });
+  // Unchanged steady pass must not change totals.
+  const third = await scanCached(cachePath, AT - 1000);
+  expect(summed(third.rows.filter((r) => r.tool === 'pi'))).toEqual(
+    summed(second.rows.filter((r) => r.tool === 'pi')),
+  );
+});
+
+test('Antigravity IDE conversations in .gemini/antigravity/conversations are counted under Antigravity', async () => {
+  const dir = join(home, '.gemini/antigravity/conversations');
+  mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, 'ide-conv-1.db'));
+  db.exec(`CREATE TABLE gen_metadata (idx integer, data blob);
+    CREATE TABLE steps (idx integer, metadata blob);
+    CREATE TABLE trajectory_metadata_blob (id text, data blob)`);
+  const usage = [...num(2, 1200), ...num(3, 80), ...num(5, 500)];
+  const reply = [
+    ...bytes(1, [...bytes(4, usage), ...bytes(19, 'gemini-ide-pro')]),
+    ...bytes(2, [3]),
+  ];
+  db.prepare('INSERT INTO gen_metadata VALUES (0, ?)').run(Uint8Array.from(reply));
+  db.prepare('INSERT INTO steps VALUES (3, ?)').run(
+    Uint8Array.from(bytes(1, num(1, Math.floor(AT / 1000)))),
+  );
+  db.prepare("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)").run(
+    Uint8Array.from(bytes(1, bytes(1, `file://${join(home, 'code/ide-project')}`))),
+  );
+  db.close();
+  const { rows, failed } = await scan();
+  expect(failed).toEqual([]);
+  const agy = rows.filter((r) => r.tool === 'antigravity');
+  expect(agy).toHaveLength(1);
+  expect(agy[0]?.model).toBe('gemini-ide-pro');
+  expect(agy[0]?.input).toBe(1200);
+  expect(agy[0]?.output).toBe(80);
+  expect(agy[0]?.cacheRead).toBe(500);
+});
+
+test('OpenCode WAL-only commits are seen even when main DB size and mtime do not change', async () => {
+  const dir = join(home, '.local/share/opencode');
+  mkdirSync(dir, { recursive: true });
+  const dbPath = join(dir, 'opencode.db');
+  const cachePath = join(home, 'outside-usage-cache.db');
+  const writer = new DatabaseSync(dbPath);
+  try {
+    writer.exec('PRAGMA journal_mode = WAL;');
+    writer.exec(
+      'CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT); CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);',
+    );
+    writer.prepare('INSERT INTO session_v2 VALUES (?, ?)').run('ocw1', join(home, 'code/oc-proj'));
+    const row = (id: string, ts: number, input: number) => ({
+      id,
+      ts,
+      input,
+    });
+    const ins = writer.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?)');
+    const putMsg = (m: { id: string; ts: number; input: number }) =>
+      ins.run(
+        m.id,
+        'ocw1',
+        m.ts,
+        JSON.stringify({
+          model: { providerID: 'opencode', id: 'deepseek-v4' },
+          tokens: { input: m.input, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+        }),
+      );
+    putMsg(row('m1', AT + 1000, 100));
+    // Keep writer open so checkpoint does not run on close.
+    const before = statSync(dbPath);
+    const s1 = await scanCached(cachePath, AT - 1000);
+    expect(summed(s1.rows.filter((r) => r.tool === 'opencode')).input).toBe(100);
+
+    putMsg(row('m2', AT + 2000, 777));
+    const after = statSync(dbPath);
+    expect(after.size).toBe(before.size);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+
+    const s2 = await scanCached(cachePath, AT - 1000);
+    expect(summed(s2.rows.filter((r) => r.tool === 'opencode')).input).toBe(877);
+  } finally {
+    writer.close();
+  }
+});
