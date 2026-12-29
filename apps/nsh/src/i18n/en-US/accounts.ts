@@ -50,6 +50,8 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "accountParts.quotaCooldown": "Cooldown · retry in {seconds}s",
   "accountParts.quotaSyncFailed": "Quota sync didn't complete",
   "accountParts.quotaIdle": "Quota not synced yet",
+  "accountParts.quotaWebAuth": "Web QR needed for quota",
+  "accountParts.quotaWebAction": "Scan QR",
   "accountParts.quotaReauthHint": "Quota syncs automatically after sign-in",
 
   "models.unselected": "Not selected",
@@ -74,6 +76,8 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "models.moreActions": "More actions for {name}",
   "models.actionRename": "Rename…",
   "models.actionRelogin": "Sign in again…",
+  "models.actionWebQuotaSync": "Sync web quota via QR…",
+  "models.doubaoModelsNeedQuota": "Sign in and scan to sync Doubao web quota to see available models here",
   "models.actionRemove": "Remove…",
   "models.autoSwitchLabel": "Auto-switch when quota runs out",
   "models.autoSwitchDesc": "When an account hits its limit, wait for the current turn to finish and switch to the next account for the same provider on the same runner.",

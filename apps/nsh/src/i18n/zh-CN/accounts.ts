@@ -48,6 +48,8 @@ export const zhCNAccounts = {
   "accountParts.quotaCooldown": "额度冷却中 · {seconds}s 后重试",
   "accountParts.quotaSyncFailed": "额度同步未成功",
   "accountParts.quotaIdle": "暂未同步额度",
+  "accountParts.quotaWebAuth": "需网页扫码同步额度",
+  "accountParts.quotaWebAction": "扫码同步",
   "accountParts.quotaReauthHint": "重新登录后自动同步剩余额度",
 
   "models.unselected": "未选择",
@@ -72,6 +74,8 @@ export const zhCNAccounts = {
   "models.moreActions": "{name} 的更多操作",
   "models.actionRename": "重命名…",
   "models.actionRelogin": "重新登录…",
+  "models.actionWebQuotaSync": "扫码同步网页额度…",
+  "models.doubaoModelsNeedQuota": "登录并扫码同步豆包网页额度后，可用模型会显示在这里",
   "models.actionRemove": "移除…",
   "models.autoSwitchLabel": "额度用完自动切换",
   "models.autoSwitchDesc": "某个账号额度用完时，等当前这一轮结束，再换到同一台执行机上同一服务商的下一个账号。",
