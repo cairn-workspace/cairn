@@ -519,17 +519,22 @@ mod win {
         }
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
         fs::write(&tmp, content)?;
-        for attempt in 0..8 {
+        for attempt in 0..12 {
             match fs::rename(&tmp, path) {
                 Ok(()) => return Ok(()),
                 Err(err)
                     if cfg!(windows)
-                        && err.kind() == io::ErrorKind::PermissionDenied
-                        && attempt < 7 =>
+                        && (err.kind() == io::ErrorKind::PermissionDenied
+                            || matches!(err.raw_os_error(), Some(5 | 32 | 33)))
+                        && attempt < 11 =>
                 {
-                    thread::sleep(Duration::from_millis(50));
+                    let delay_ms = (((attempt as u64) + 1) * 50).min(250);
+                    thread::sleep(Duration::from_millis(delay_ms));
                 }
-                Err(err) => return Err(err),
+                Err(err) => {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(err);
+                }
             }
         }
         Ok(())

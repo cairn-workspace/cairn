@@ -12,7 +12,8 @@ use std::{
 
 use super::version_store::{
     CurrentPointer, format_generation_id, generation_dir, is_valid_generation_id,
-    publish_staged_generation, read_pointer, staging_dir, switch_pointer, write_pointer_atomic,
+    publish_staged_generation, read_pointer, retry_on_windows_lock, staging_dir, switch_pointer,
+    write_pointer_atomic,
 };
 
 const LAYOUT_DIRS: [&str; 4] = ["versions", "state", "retired", "launcher"];
@@ -113,7 +114,8 @@ fn copy_dir_fresh(src: &Path, dst: &Path) -> io::Result<()> {
         } else if file_type.is_dir() {
             copy_dir_fresh(&entry.path(), &target)?;
         } else if file_type.is_file() {
-            fs::copy(entry.path(), &target)?;
+            let src_file = entry.path();
+            retry_on_windows_lock(|| fs::copy(&src_file, &target))?;
         }
     }
     Ok(())
@@ -137,7 +139,7 @@ pub fn stage_generation(
     if !target.is_dir() {
         let staging = staging_dir(install_root, &generation)?;
         if staging.exists() {
-            fs::remove_dir_all(&staging)?;
+            retry_on_windows_lock(|| fs::remove_dir_all(&staging))?;
         }
         copy_dir_fresh(payload_dir, &staging)?;
         publish_staged_generation(install_root, &generation)?;
