@@ -1,8 +1,9 @@
 import { AccountMenu } from "./AccountMenu";
+import { usesMacWindowChrome } from "../lib/platform/index";
 import { SHORTCUTS } from "../lib/shortcuts";
 import { DiskCard } from "./DiskCard";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
-import { cleanup, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { cleanup, createMotion, Easing, effect, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { SidebarTaskTree } from "./SidebarTaskTree";
 import { Button } from "nsh/base";
 import type {
@@ -132,7 +133,7 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
 }
 
 const BESIDE_WINDOW_BUTTONS = 90;
-const SIDEBAR_TOGGLE_LEFT = platform.os === "macos" ? BESIDE_WINDOW_BUTTONS : 10;
+const SIDEBAR_TOGGLE_LEFT = usesMacWindowChrome() ? BESIDE_WINDOW_BUTTONS : 10;
 const SIDEBAR_ACTIONS_INSET = 10;
 export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 

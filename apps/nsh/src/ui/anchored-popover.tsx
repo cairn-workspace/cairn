@@ -1,4 +1,5 @@
-import { type Bounds, cleanup, computed, context, effect, type JSX, keymap, platform, type Signal, signal, untracked, View, type ViewRef } from "nsh";
+import { type Bounds, cleanup, computed, context, effect, type JSX, keymap, type Signal, signal, untracked, View, type ViewRef } from "nsh";
+import { usesMacWindowChrome } from "../lib/platform/index";
 import { Button } from "nsh/base";
 import { isPhone } from "../lib/phone";
 import { hostWindow } from "./host-window";
@@ -14,7 +15,7 @@ interface Shown {
 
 const LayerOfWindow = context<{ window: string; shown: Signal<Shown | null> } | null>(null);
 
-const popoverInWindow = (): boolean => platform.os !== "macos" && !InPopupWindow() && LayerOfWindow()?.window === hostWindow().id;
+const popoverInWindow = (): boolean => !usesMacWindowChrome() && !InPopupWindow() && LayerOfWindow()?.window === hostWindow().id;
 
 export function OwnPopoverWindows(props: { children?: JSX.Element }) {
   return <LayerOfWindow.Provider value={null}>{props.children}</LayerOfWindow.Provider>;

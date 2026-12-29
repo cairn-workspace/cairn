@@ -1,6 +1,7 @@
 import { LITERAL_TEXT } from "../ui/literal-text";
+import { supportsLocalHostUnlock } from "../lib/platform/index";
 import { isPhone } from "../lib/phone";
-import { platform, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../i18n";
 import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
@@ -185,7 +186,7 @@ export function GeneralSection() {
   const unlockSheetOpen = signal(false);
   const unlockUserInput = signal("");
   const unlockPasswordInput = signal("");
-  if (canUseThisComputer() && platform.os === "macos" && !unlockStatus()) {
+  if (canUseThisComputer() && supportsLocalHostUnlock() && !unlockStatus()) {
     void loadUnlockStatus();
   }
   const closeUnlockSheet = () => {
@@ -304,7 +305,7 @@ export function GeneralSection() {
         </If>
       </SettingsGroup>
 
-      <If when={localHostBridgeActive() || platform.os === "macos"}>
+      <If when={localHostBridgeActive() || supportsLocalHostUnlock()}>
         <SettingsGroup title={t("settings.local.group")}>
           <View testID="local-host-controls">
             <SettingsRow label={t("settings.local.awakeLabel")} description={awakeSummary()}>
@@ -327,7 +328,7 @@ export function GeneralSection() {
                 <InlineError testID="awake-error" message={keepAwakeError()!} />
               </View>
             </If>
-            <If when={canUseThisComputer() && platform.os === "macos"}>
+            <If when={canUseThisComputer() && supportsLocalHostUnlock()}>
               <SettingsRow label={t("settings.local.unlockLabel")} description={unlockSummary()}>
                 <View class="flex-row items-center gap-2 shrink-0">
                   <MacButton

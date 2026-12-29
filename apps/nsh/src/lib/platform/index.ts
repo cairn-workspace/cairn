@@ -78,3 +78,38 @@ export function quickLookCommand(
   }
   return defaultAppOpenCommand(path, os);
 }
+
+export function isWebPlatform(os: string = platform.os): boolean {
+  return os === "web";
+}
+
+export function isApplePlatform(os: string = platform.os): boolean {
+  return os === "macos" || os === "ios";
+}
+
+export function hasDesktopWindowMaterial(os: string = platform.os): boolean {
+  return os === "macos" || os === "windows";
+}
+
+export function usesMacWindowChrome(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function hasNativeMacControls(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function usesAppleKeyboardSymbols(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function supportsLocalHostUnlock(os: string = platform.os): boolean {
+  return os === "macos";
+}
+
+export function defaultDeviceName(os: string = platform.os): string {
+  if (os === "macos") return "Cairn macOS";
+  if (os === "windows") return "Cairn Windows";
+  if (os === "ios") return "Cairn iOS";
+  return "Cairn";
+}
