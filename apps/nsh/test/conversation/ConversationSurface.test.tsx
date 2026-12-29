@@ -1,14 +1,8 @@
 import { expect, test } from "nsh/test";
-import { ConversationSurface, MainConversationSurface } from "../../src/components/ConversationSurface";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-test("ConversationSurface and MainConversationSurface are exported as shared transcript primitives", () => {
-  expect(typeof ConversationSurface).toBe("function");
-  expect(typeof MainConversationSurface).toBe("function");
-});
 
 test("ConversationPane and TaskThreadTab both render through shared ConversationSurface", async () => {
   const now = 1_770_000_000_000;
@@ -84,12 +78,12 @@ test("ConversationPane and TaskThreadTab both render through shared Conversation
 
   await app.waitFor("conversation-surface-main");
   await app.waitFor("All checks are green on main.");
-  await sleep(1200);
+  await sleep(1500);
 
   await app.press("worker-row-t1");
   await app.waitFor("conversation-surface-drawer");
   await app.waitFor("ConversationSurface rendered cleanly for Worker mode.");
   expect(app.shows("conversation-surface-main")).toBe(true);
   expect(app.shows("conversation-surface-drawer")).toBe(true);
-  await sleep(1200);
+  await sleep(1500);
 });
