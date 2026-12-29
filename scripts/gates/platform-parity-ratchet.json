@@ -19,7 +19,7 @@
     "apps/nsh/src/lib/voice-input.ts": 1,
     "apps/nsh/src/lib/window-animation.ts": 1,
     "apps/nsh/src/lib/window-shortcuts.ts": 2,
-    "apps/nsh/src/mobile/phone-voice-bridge.ts": 1,
+    "apps/nsh/src/lib/phone-voice-bridge.ts": 1,
     "apps/nsh/src/store/app-store/ui-state.ts": 3,
     "apps/nsh/src/ui/anchored-popover.tsx": 1,
     "apps/nsh/src/ui/cua-permissions-card.tsx": 1,

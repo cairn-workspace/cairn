@@ -1,10 +1,10 @@
 import { colorScheme, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { RIGHT_TAB_DEFS, RightTabBody } from "../components/RightPanel";
-import { t } from "../i18n";
-import type { RightPanelTab } from "../api/types";
-import { popupMenu } from "../lib/popup-menu";
-import { withLatinSpaces } from "../lib/task-standing";
+import { RIGHT_TAB_DEFS, RightTabBody } from "../../components/RightPanel";
+import { t } from "../../i18n";
+import type { RightPanelTab } from "../../api/types";
+import { popupMenu } from "../../lib/popup-menu";
+import { withLatinSpaces } from "../../lib/task-standing";
 import {
   activateRightTab,
   activeTodos,
@@ -13,15 +13,15 @@ import {
   closeRightTab,
   openPhoneDrawer,
   rightTabs,
-} from "../store/app-store";
-import { GlassFill } from "../ui/glass-fill";
-import { Icon } from "../ui/icons";
-import { PhoneSheet } from "../ui/phone-sheet";
-import { GlassCircleButton } from "../ui/primitives";
-import { glassOverPage, phoneCanvasStyle, SURFACE_PRESETS } from "../ui/surface-tokens";
-import { TopBar } from "../ui/top-bar";
-import { openTaskMenu } from "../ui/task-menu";
-import { openPhoneMake } from "./phone-nav";
+} from "../../store/app-store";
+import { GlassFill } from "../../ui/glass-fill";
+import { Icon } from "../../ui/icons";
+import { PhoneSheet } from "../../ui/phone-sheet";
+import { GlassCircleButton } from "../../ui/primitives";
+import { glassOverPage, phoneCanvasStyle, SURFACE_PRESETS } from "../../ui/surface-tokens";
+import { TopBar } from "../../ui/top-bar";
+import { openTaskMenu } from "../../ui/task-menu";
+import { openPhoneMake } from "../../lib/phone-nav";
 
 const BUTTON_PX = 44;
 

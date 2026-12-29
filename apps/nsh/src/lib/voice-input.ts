@@ -8,7 +8,7 @@ import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionRespo
 import { deviceName } from "./format";
 import { type I18nKey, t } from "../i18n";
 import { isNoCapableRunnerError } from "./request-error";
-import { probeMicCapability } from "../mobile/phone-voice-bridge";
+import { probeMicCapability } from "./phone-voice-bridge";
 import { STORAGE_KEYS } from "./storage-keys";
 import { updateVoicePrefs, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
 import { voiceVocabState } from "./voice-vocab";

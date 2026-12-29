@@ -1,7 +1,7 @@
 import { colorScheme, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { t } from "../i18n";
-import { barTop, footRoom } from "../lib/phone";
+import { t } from "../../i18n";
+import { barTop, footRoom } from "../../lib/phone";
 import {
   activeView,
   bootstrapData,
@@ -20,15 +20,15 @@ import {
   tasksBySection,
   sidebarTodosForProject,
   toggleGroupFold,
-} from "../store/app-store";
-import { AccountFace } from "../ui/account-face";
-import { AppScroll } from "../ui/app-scroll";
-import { FoldChevron } from "../ui/fold-chevron";
-import { CairnMark, Icon, machineIconName, ProjectMark } from "../ui/icons";
-import { GlassCircleButton, StatusDot } from "../ui/primitives";
-import { FILL } from "../ui/surface-tokens";
-import { SidebarTaskTree } from "../components/SidebarTaskTree";
-import { openTask } from "../ui/task-menu";
+} from "../../store/app-store";
+import { AccountFace } from "../../ui/account-face";
+import { AppScroll } from "../../ui/app-scroll";
+import { FoldChevron } from "../../ui/fold-chevron";
+import { CairnMark, Icon, machineIconName, ProjectMark } from "../../ui/icons";
+import { GlassCircleButton, StatusDot } from "../../ui/primitives";
+import { FILL } from "../../ui/surface-tokens";
+import { SidebarTaskTree } from "../../components/SidebarTaskTree";
+import { openTask } from "../../ui/task-menu";
 
 const HIT_PX = 44;
 

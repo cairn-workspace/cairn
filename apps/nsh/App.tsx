@@ -127,8 +127,8 @@ import {
 } from "./src/store/app-store";
 import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
-import { PhoneMenu } from "./src/mobile/PhoneMenu";
-import { PhoneShell } from "./src/mobile/PhoneShell";
+import { PhoneMenu } from "./src/features/shell/PhoneMenu.mobile";
+import { PhoneShell } from "./src/features/shell/PhoneShell.mobile";
 import { isPhone, usePhoneTextSize } from "./src/lib/phone";
 
 const isMac = platform.os === "macos";

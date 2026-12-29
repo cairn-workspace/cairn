@@ -179,7 +179,7 @@ import { openTask } from "../ui/task-menu";
 import { Icon } from "../ui/icons";
 import { PendingAttachments } from "./MessageAttachments";
 import { limitSignIn } from "./TaskLimitNotice";
-import { PhoneComposer } from "../mobile/PhoneComposer";
+import { PhoneComposer } from "../features/conversation/PhoneComposer.mobile";
 import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";

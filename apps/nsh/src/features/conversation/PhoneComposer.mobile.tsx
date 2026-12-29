@@ -1,16 +1,16 @@
 import { effect, type JSX, signal, untracked, View, type ViewRef } from "nsh";
 import { Button, type RichEditorPastedFiles } from "nsh/base";
-import { TalkGlow, TalkMicButton, UnderVoice, VoiceButton, VoiceControls, VoiceStrip } from "../components/VoiceControls";
-import { t } from "../i18n";
-import type { VoiceConversation } from "../lib/voice-conversation";
-import type { VoiceInput } from "../lib/voice-input";
-import { dimmedBehind } from "../ui/app-focus";
-import { ComposerEditor, type ComposerEditorSession } from "../ui/composer-editor";
-import { FloatingSurface } from "../ui/floating-primitives";
-import { SendArrow } from "../ui/icons";
-import { type RoundAction, RoundButton } from "../ui/round-button";
-import { glassOverPage } from "../ui/surface-tokens";
-import { phoneComposerExpanded } from "./phone-composer-layout";
+import { TalkGlow, TalkMicButton, UnderVoice, VoiceButton, VoiceControls, VoiceStrip } from "../../components/VoiceControls";
+import { t } from "../../i18n";
+import type { VoiceConversation } from "../../lib/voice-conversation";
+import type { VoiceInput } from "../../lib/voice-input";
+import { dimmedBehind } from "../../ui/app-focus";
+import { ComposerEditor, type ComposerEditorSession } from "../../ui/composer-editor";
+import { FloatingSurface } from "../../ui/floating-primitives";
+import { SendArrow } from "../../ui/icons";
+import { type RoundAction, RoundButton } from "../../ui/round-button";
+import { glassOverPage } from "../../ui/surface-tokens";
+import { phoneComposerExpanded } from "../../lib/phone-composer-layout";
 
 function buildTalkAction(talk: VoiceConversation, voice: VoiceInput | undefined, draft: string): RoundAction {
   if (talk.phase() !== "listening") {
