@@ -9,6 +9,21 @@ export interface PageRect {
   height: number;
 }
 
+export function hostRectForViewport(
+  rect: PageRect,
+  viewport?: { scale?: number; offsetLeft?: number; offsetTop?: number } | null,
+): PageRect {
+  const s = viewport && typeof viewport.scale === "number" && viewport.scale > 0 ? viewport.scale : 1;
+  const ox = viewport && typeof viewport.offsetLeft === "number" ? viewport.offsetLeft : 0;
+  const oy = viewport && typeof viewport.offsetTop === "number" ? viewport.offsetTop : 0;
+  return {
+    x: (rect.x - ox) * s,
+    y: (rect.y - oy) * s,
+    width: rect.width * s,
+    height: rect.height * s,
+  };
+}
+
 export interface PagePin {
   id: string;
   n: number;
@@ -146,7 +161,7 @@ export const ANNOTATE_LAYER = `(function(){
     return;
   }
   function active(){ return st.on && !held; }
-  function rectOf(r){ return { x: r.x, y: r.y, width: r.width, height: r.height }; }
+  function rectOf(r){ var vv = window.visualViewport; var s = vv && typeof vv.scale === 'number' && vv.scale > 0 ? vv.scale : 1; var ox = vv && typeof vv.offsetLeft === 'number' ? vv.offsetLeft : 0; var oy = vv && typeof vv.offsetTop === 'number' ? vv.offsetTop : 0; return { x: (r.x - ox) * s, y: (r.y - oy) * s, width: r.width * s, height: r.height * s }; }
   function pictureRect(a){
     var r = picture.getBoundingClientRect();
     return { x: r.x + a.x * r.width, y: r.y + a.y * r.height, width: (a.width || 0) * r.width, height: (a.height || 0) * r.height };
@@ -417,5 +432,6 @@ export const ANNOTATE_LAYER = `(function(){
   window.addEventListener('resize', locate);
   window.addEventListener('popstate', locate);
   window.addEventListener('hashchange', locate);
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', locate); window.visualViewport.addEventListener('scroll', locate); }
   say({ kind: 'ready' });
 })();`;
