@@ -256,7 +256,7 @@ describe('s250 ② context overflow routes by manualCompaction.kind', () => {
     ]);
   });
 
-  test('a harness with native compaction compacts in place and retries the same session', async () => {
+  test('a harness that exposes session.compact still cold-starts a fresh session with state handoff on overflow', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     const fake = scriptedRuntime({
@@ -276,9 +276,12 @@ describe('s250 ② context overflow routes by manualCompaction.kind', () => {
     });
 
     expect(result.assistantText).toBe('after compact');
-    expect(fake.compactCalls()).toBe(1);
-    expect(fake.opened).toHaveLength(1);
-    expect(fake.prompts[1]).toBe('go on');
+    expect(fake.compactCalls()).toBe(0);
+    expect(fake.opened).toHaveLength(2);
+    expect(fake.prompts[1]).toContain('go on');
+    expect(supervisor.harnessReport(threadId)?.compactions).toEqual([
+      { route: 'handoff', trigger: 'context_overflow', flush: 'skipped_overflow' },
+    ]);
   });
 
   test('a threshold compaction on a handoff harness flushes MEMORY.md first, then cold-starts', async () => {

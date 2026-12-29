@@ -120,7 +120,7 @@ describe('s250 (a) the Coordinator opens every OAR harness the Worker opens', ()
 });
 
 describe('s250 the live Coordinator session carries its harness snapshot', () => {
-  test('a harness with native steer and compaction is native, and compact passes through', async () => {
+  test('a harness with native steer routes compaction through handoff while keeping session.compact pass-through', async () => {
     const fake = fakeRuntime({
       id: 'pi',
       native: true,
@@ -128,9 +128,13 @@ describe('s250 the live Coordinator session carries its harness snapshot', () =>
     });
     const live = await open(fake.runtime, 'pi', 'SYSTEM');
     expect(live.harness.droppedOptions).toEqual([]);
-    expect(live.harness.compaction).toEqual({ route: 'native' });
+    expect(live.harness.compaction).toEqual({ route: 'handoff', reason: 'shadow_compaction' });
     const modes = Object.fromEntries(live.harness.degradations.map((d) => [d.control, d.mode]));
-    expect(modes).toMatchObject({ steer: 'native', compaction: 'native', system_prompt: 'native' });
+    expect(modes).toMatchObject({
+      steer: 'native',
+      compaction: 'handoff',
+      system_prompt: 'native',
+    });
     expect(live.compact).toBeDefined();
     await live.compact?.();
     expect(fake.compacts()).toBe(1);

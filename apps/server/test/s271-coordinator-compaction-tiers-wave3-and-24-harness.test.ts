@@ -463,18 +463,13 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
 
       const record = await supervisor.compactThread(threadId, 'context_threshold');
       expect(record).toEqual({
-        route: supportsNativeCompact ? 'native' : 'handoff',
+        route: 'handoff',
         trigger: 'context_threshold',
         flush: 'done',
       });
       expect(scripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(true);
-      if (supportsNativeCompact) {
-        expect(scripted.eventsOrder.indexOf('flush')).toBeLessThan(
-          scripted.eventsOrder.indexOf('native_compact:1'),
-        );
-      } else {
-        expect(scripted.getSessions()).toBe(2);
-      }
+      expect(scripted.getSessions()).toBe(2);
+      expect(scripted.eventsOrder.includes('native_compact:1')).toBe(false);
 
       const row = s.db
         .select({ memoryFlushedAt: chiefThread.memoryFlushedAt })
@@ -526,7 +521,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     expect(res.status).toBe('completed');
     const report = supervisor.harnessReport(threadId);
     expect(report?.compactions).toEqual([
-      { route: 'native', trigger: 'context_overflow', flush: 'skipped_overflow' },
+      { route: 'handoff', trigger: 'context_overflow', flush: 'skipped_overflow' },
     ]);
   });
 
@@ -576,7 +571,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     await new Promise((r) => setTimeout(r, 120));
     const report1h = longSupervisor.harnessReport(thread1h);
     expect(report1h?.compactions).toEqual([
-      { route: 'native', trigger: 'idle_pre_ttl', flush: 'done' },
+      { route: 'handoff', trigger: 'idle_pre_ttl', flush: 'done' },
     ]);
     expect(longScripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(
       true,
@@ -684,7 +679,7 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
 
     await new Promise((r) => setTimeout(r, 90));
     expect(cancellingSupervisor.harnessReport(threadId)?.compactions).toEqual([
-      { route: 'native', trigger: 'idle_pre_ttl', flush: 'done' },
+      { route: 'handoff', trigger: 'idle_pre_ttl', flush: 'done' },
     ]);
   });
 });

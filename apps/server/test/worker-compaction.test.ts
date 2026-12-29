@@ -97,7 +97,7 @@ describe('Single-source role compaction thresholds', () => {
         nativeCompactAvailable: true,
         manualCompactionSupported: true,
       }),
-    ).toBe('native');
+    ).toBe('handoff');
     expect(
       decideRoleCompactionRoute({
         role: 'worker',
