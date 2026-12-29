@@ -142,7 +142,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repo, coding, prototyping, or verification task asynchronously to an isolated Worker on an online Runner; returns at once, so end your turn to wake on completion. Route via list_tasks (includeArchived: true): unarchived with session -> steer_task; never started -> dispatch_task(todoId); archived -> dispatch_task(sourceTodoId); bare dispatch_task only for independent new work. If multi-project thread names no project, call ask_user instead of guessing. For broad/underspecified refactors on a known project, dispatch one read-only research/audit/scope Worker first (title/briefing: 只读调研/摸底/方案 or research/audit/plan). An @-named app reaches the Worker; for read-only questions use connector_<slug>__*.',
+        'Delegate a repo, coding, prototyping, or verification task asynchronously to a fresh isolated Worker on an online Runner; returns at once, so end your turn to wake on completion. Route via list_tasks (includeArchived: true): unarchived with session -> steer_task; never started -> dispatch_task(todoId); archived -> dispatch_task with sourceTodoId; bare dispatch_task only for genuinely independent new deliverables. If multi-project thread names no project, call ask_user instead of guessing. For broad/underspecified refactors on a known project, dispatch one read-only research/audit/scope Worker first (title/briefing: 只读调研/摸底/方案 or research/audit/plan). An @-named app reaches the Worker; for read-only questions use connector_<slug>__*.',
       inputSchema: {
         type: 'object',
         properties: {
