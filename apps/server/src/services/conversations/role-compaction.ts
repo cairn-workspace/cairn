@@ -93,7 +93,7 @@ export function appendIncrementalTurnsToBrief(
   maxChars: number,
 ): string {
   const block = formatShadowIncrementalTurns(turns);
-  if (block.trim() === '') return baseBrief;
+  if (!block || block.trim() === '') return baseBrief;
   const combined = `${baseBrief}\n\n${block}`;
   if (combined.length <= maxChars) return combined;
   const budget = Math.max(0, maxChars - baseBrief.length - 2);

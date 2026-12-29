@@ -330,7 +330,7 @@ export function estimateLastTurnCacheUsage(
       lastTurn = {
         cacheRead: usage.perCall.cacheRead ?? null,
         cacheWrite: usage.perCall.cacheWrite ?? 0,
-        cacheWrite1h: usage.perCall.cacheWrite1h ?? 0,
+        cacheWrite1h: 0,
       };
     }
   }

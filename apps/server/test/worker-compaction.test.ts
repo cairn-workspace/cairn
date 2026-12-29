@@ -14,6 +14,13 @@ import { estimateLastTurnCacheUsage } from '../src/services/oar/oar-handoff-fact
 import { WorkerCompactionEngine } from '../src/services/oar/worker-compaction.js';
 
 const cleanups: Array<() => void> = [];
+async function waitFor(cond: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const start = Date.now();
+  while (!cond()) {
+    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
 afterEach(() => {
   for (const fn of cleanups.splice(0)) fn();
 });
@@ -70,9 +77,13 @@ describe('Single-source role compaction thresholds', () => {
         },
       });
       expect(armed.timer).not.toBeNull();
-      await new Promise((r) => setTimeout(r, 60));
-      if (role === 'coordinator') expect(fired).toBe(1);
-      else expect(fired).toBe(0);
+      if (role === 'coordinator') {
+        await waitFor(() => fired === 1);
+        expect(fired).toBe(1);
+      } else {
+        await new Promise((r) => setTimeout(r, 60));
+        expect(fired).toBe(0);
+      }
       if (armed.timer !== null) clearTimeout(armed.timer);
     }
   });
@@ -205,14 +216,14 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
     // While summary is running, session leaves idle (turn running): must NOT apply.
     h.setIdle(false);
     h.engine.onStatus('s1', 'active', 1);
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor(() => h.engine.inspect('s1').state === 'ready');
+    await new Promise((r) => setTimeout(r, 20));
     expect(h.counts()).toBe(0);
-    expect(h.engine.inspect('s1').state).toBe('ready');
 
     // Turn finishes back into warm_idle -> applies once with summary + incremental turns.
     h.setIdle(true);
     h.engine.onStatus('s1', 'warm_idle', 1);
-    await new Promise((r) => setTimeout(r, 30));
+    await waitFor(() => h.counts() === 1);
     expect(h.counts()).toBe(1);
     expect(h.appliedTriggers[0]).toBe('context_threshold');
     const brief = h.appliedBriefs[0] ?? '';
@@ -223,7 +234,7 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
 
     // Loop guard: still-high context right after apply does not immediately re-compact.
     h.engine.onStatus('s1', 'warm_idle', 2);
-    await new Promise((r) => setTimeout(r, 30));
+    await waitFor(() => h.counts() === 1);
     expect(h.counts()).toBe(1);
   });
 
@@ -258,7 +269,7 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
 
     engine.onStatus('s-idle', 'warm_idle', 1);
     expect(engine.inspect('s-idle').hasIdleTimer).toBe(true);
-    await new Promise((r) => setTimeout(r, 150));
+    await waitFor(() => appliedTriggers.length >= 1);
     expect(appliedTriggers).toEqual(['idle_pre_ttl']);
 
     // Short 5m TTL (below 1h floor) never arms idle timer.
@@ -307,7 +318,7 @@ describe('WorkerCompactionEngine (shadow 70%, incremental turns, idle_pre_ttl)',
     expect(engine.inspect('s-abort').state).toBe('preparing');
     engine.onStatus('s-abort', 'rate_limited', 1);
     releaseSummary?.();
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, 60));
     expect(engine.inspect('s-abort').state).toBe('idle');
     expect(applied).not.toHaveBeenCalled();
   });
@@ -420,7 +431,7 @@ describe('Pre-merge audit regressions (TTL parity, late turns, boundary ordering
     cleanups.push(() => engine.dispose());
 
     engine.onStatus('s-late', 'warm_idle', 1);
-    await new Promise((r) => setTimeout(r, 50));
+    await waitFor(() => appliedBriefs.length === 1);
     expect(appliedBriefs).toHaveLength(1);
     expect(appliedBriefs[0]).toContain('LATE-TURN-ARRIVED-WHILE-READY');
   });

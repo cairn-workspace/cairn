@@ -16,6 +16,7 @@ import {
   runWithShadowTimeout,
   type ShadowCompactionInspection,
   type ShadowCompactionSlot,
+  type ShadowIncrementalTurn,
 } from '../conversations/shadow-compaction.js';
 import {
   collectHandoffFacts,
