@@ -47,7 +47,8 @@ sequenceDiagram
 
 - **Base branch moved**: `main-catch-up.ts` runs `testMerge` and hands a conflict summary back to the worker when rebase or conflict resolution is required.
 - **Unreachable runner**: Merge instructions fail gracefully without dropping the task from `waiting_merge` until resolved or stopped.
-- **Contained branches**: When a waiting-merge branch is already contained in the target branch, reconciliation settles the task cleanly to `done`.
+- **Contained branches and squash merges**: When `git merge-base --is-ancestor` misses because a branch landed via squash merge or Merge Queue, `workspace-test-merge.ts` and `remote-landing.ts` verify `git merge-tree --write-tree` tree-equivalence against `baseSha^{tree}` with non-empty change guards (rejecting empty commits and changes already present before ship) and settle the task cleanly to `done`, closing stale merge cards and chief watches.
+- **OAR Worker PR tracking**: `worker-todo-sync-lifecycle.ts` records matching GitHub PR URLs on `session.ship` targeting the task branch (keeping `shipLandedOnBase` false), and `pr-autofix.ts` polls those OAR session PRs directly (without inserting into the legacy `thread_pr` table) to settle `waiting_merge` and `needs_input` tasks to `done` only when GitHub reports `merged: true` and no newer unshipped commit exists — never on `closed` unmerged PRs. `SquashAndPrMergeSettle.tla` models these invariants with three `Mut` negative controls.
 
 ## Related Decisions
 
