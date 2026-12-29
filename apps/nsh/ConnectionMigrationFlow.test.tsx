@@ -53,15 +53,14 @@ test("Connection & Migration is a primary section unifying remote access, add de
   await app.waitFor("remote-access-guide-btn");
   await app.waitFor("remote-add-device-btn");
 
-  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.wait(350);
-  await app.screenshot(`${shotDir}/01-unified-connection-hub.png`).catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/01-unified-connection-hub.png").catch(() => undefined);
 
   await app.press("remote-add-device-btn");
   await app.waitFor("pairing-sheet");
   await app.waitFor("PAIR-8156");
   await app.wait(350);
-  await app.screenshot(`${shotDir}/02-add-device-pairing-sheet.png`).catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/02-add-device-pairing-sheet.png").catch(() => undefined);
   await app.press("pairing-sheet-cancel");
 
   await app.press("switch-server-btn");
@@ -73,5 +72,5 @@ test("Connection & Migration is a primary section unifying remote access, add de
   await app.press("server-pick-1");
   expect(app.value("pairing-url-input")).toBe(LAN_MINI);
   await app.wait(350);
-  await app.screenshot(`${shotDir}/03-switch-server-with-discovery.png`).catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/03-switch-server-with-discovery.png").catch(() => undefined);
 });
