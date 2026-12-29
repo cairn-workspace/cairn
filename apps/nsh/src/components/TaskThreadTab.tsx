@@ -753,6 +753,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     hideSend={activeTaskQuestion() !== null}
                     stopLabel={tr("taskThread.stopLabel")}
                     onSend={() => void sendDraft()}
+                    onQueueSend={() => void sendDraft("queue")}
                     onStop={() => void stopTaskThreadRun(props.todoId)}
                     header={
                       <>

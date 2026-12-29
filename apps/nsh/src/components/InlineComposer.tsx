@@ -18,11 +18,13 @@ export function InlineComposer(props: {
   placement: "top" | "bottom";
   placeholder: string;
   busy: boolean;
+  running?: boolean;
   overPage?: boolean;
   action?: JSX.Element;
   leading?: JSX.Element;
   voice?: VoiceInput;
   onSend: () => void;
+  onQueueSend?: () => void;
   onClose: () => void;
 }) {
   const placed = () => anchorWithin(props.at, WIDTH, props.area);
@@ -52,10 +54,12 @@ export function InlineComposer(props: {
         singleRow={singleRow()}
         canSend={words().trim().length > 0}
         busy={props.busy}
+        running={props.running}
         controls={props.action}
         leading={props.leading}
         voice={props.voice}
         onSend={() => props.onSend()}
+        onQueueSend={props.onQueueSend}
       />
     </Overlay>
   );
