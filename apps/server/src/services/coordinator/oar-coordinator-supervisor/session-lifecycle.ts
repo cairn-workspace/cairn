@@ -578,6 +578,7 @@ export async function openManagedSession(
         : {}),
       ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
       mcpServers: mcpMount.mcpServers,
+      hostToolsBridge: mcpMount.bridge,
       ...(state.deps.keepaliveTtlMs !== undefined
         ? { keepaliveTtlMs: state.deps.keepaliveTtlMs }
         : {}),

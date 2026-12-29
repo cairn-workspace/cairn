@@ -56,5 +56,24 @@ await build({
 
 await buildPiRpcEntry(resolve(root, outDir, 'pi-rpc-entry.mjs'));
 
+// Spawned as a standalone stdio process for every host-tools MCP server so runtime
+// preloadMCPServers does not pay monolithic cli.mjs startup latency.
+const mcpBridgeOutfile = resolve(root, outDir, 'cairn-oar-mcp-bridge.mjs');
+await build({
+  entryPoints: [resolve(root, '../../packages/oar-runtime/src/bin/cairn-oar-mcp-bridge.ts')],
+  outfile: mcpBridgeOutfile,
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'esm',
+  plugins: [createBundlerCompatPlugin()],
+  // The entry keeps its own hashbang; the banner adds only the require shim.
+  banner: { js: banner.split('\n').slice(1).join('\n') },
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 assertSelfContainedBundle(cliOutfile);
+assertSelfContainedBundle(mcpBridgeOutfile);
 execFileSync(process.execPath, ['--check', cliOutfile], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', mcpBridgeOutfile], { stdio: 'inherit' });
