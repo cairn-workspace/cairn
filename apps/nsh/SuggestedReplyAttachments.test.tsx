@@ -1,6 +1,5 @@
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { pendingAttachments, submitMessage } from "./src/store/app-store";
 import { open } from "./test/open-app";
 
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
@@ -33,10 +32,10 @@ const INITIAL_MESSAGES = [
 
 const openSuggestedReplyApp = async () => {
   const sentBodies: Array<{ content?: string }> = [];
-  const app = await open("./App.tsx", {
+  const app = await open("./test/suggested-reply-attachments-entry.tsx", {
     platform: "macos",
-    width: 1280,
-    height: 820,
+    width: 960,
+    height: 760,
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
@@ -59,18 +58,8 @@ const openSuggestedReplyApp = async () => {
 
 test("clicking a suggested reply keeps pending composer attachments intact and does not attach them", async () => {
   const { app, sentBodies } = await openSuggestedReplyApp();
-  pendingAttachments.set([
-    {
-      id: "att-1",
-      fileName: "design-mock.png",
-      mimeType: "image/png",
-      sizeBytes: 42000,
-      token: "[[attachment:att-1:design-mock.png]]",
-      uploading: false,
-    },
-  ]);
-
-  await app.waitUntil(() => pendingAttachments().length === 1);
+  await app.press("seed-ready-attachment");
+  await app.waitFor("pending-attachments");
   await app.screenshot(`${SHOT_DIR}/01-before-suggested-reply.png`).catch(() => undefined);
 
   await app.press("quick-reply-1");
@@ -78,42 +67,25 @@ test("clicking a suggested reply keeps pending composer attachments intact and d
   await app.screenshot(`${SHOT_DIR}/02-after-suggested-reply.png`).catch(() => undefined);
 
   expect(sentBodies[0]?.content).toBe("Ship it now");
-  expect(pendingAttachments()).toHaveLength(1);
-  expect(pendingAttachments()[0]?.fileName).toBe("design-mock.png");
+  expect(app.shows("pending-attachments")).toBe(true);
 });
 
-test("non-composer submitMessage bypasses uploading composer attachments while composer submit still attaches and clears them", async () => {
-  const { sentBodies } = await openSuggestedReplyApp();
-  pendingAttachments.set([
-    {
-      id: "att-uploading",
-      fileName: "spec.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 12000,
-      uploading: true,
-    },
-  ]);
+test("non-composer send bypasses uploading attachments while composer send still attaches and clears them", async () => {
+  const { app, sentBodies } = await openSuggestedReplyApp();
+  await app.press("seed-uploading-attachment");
+  await app.waitFor("pending-attachments");
 
-  const nonComposerOk = await submitMessage("Reply UI action", undefined, undefined, {
-    includeComposerAttachments: false,
-  });
-  expect(nonComposerOk).toBe(true);
+  await app.press("send-reply-ui-action");
+  await app.waitUntil(() => sentBodies.length === 1);
   expect(sentBodies[0]?.content).toBe("Reply UI action");
-  expect(pendingAttachments()).toHaveLength(1);
+  expect(app.shows("pending-attachments")).toBe(true);
 
-  pendingAttachments.set([
-    {
-      id: "att-ready",
-      fileName: "spec.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 12000,
-      token: "[[attachment:att-ready:spec.pdf]]",
-      uploading: false,
-    },
-  ]);
+  await app.press("seed-ready-attachment");
+  await app.waitFor("pending-attachments");
+  await app.type("composer-input", "See attached spec");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentBodies.length === 2);
 
-  const composerOk = await submitMessage("See attached spec");
-  expect(composerOk).toBe(true);
-  expect(sentBodies[1]?.content).toBe("See attached spec\n\n[[attachment:att-ready:spec.pdf]]");
-  expect(pendingAttachments()).toHaveLength(0);
+  expect(sentBodies[1]?.content).toBe("See attached spec\n\n[[attachment:att-1:design-mock.png]]");
+  await app.waitUntil(() => !app.shows("pending-attachments"));
 });
