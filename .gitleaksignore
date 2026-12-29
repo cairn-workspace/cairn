@@ -11,3 +11,6 @@ ac60f122309b4f50bebf149375c9beb9334a9c46:apps/server/test/s126-coordinator-pi-no
 36c8ee989e8396e4c8d9764973e542837824270d:apps/nsh/src/lib/voice-prefs.ts:generic-api-key:3
 282c3f5d48e607f02984814d8aad65caf93d3d09:apps/nsh/SecretCard.test.tsx:generic-api-key:4
 00961a4178d1da8d0c17d6cdbda0fd22a6c3f6b7:infra/workers/feedback-relay/src/app-auth.ts:private-key:79
+7ed19073d00c9d4973cf5ce4c4d315e0b248cb03:apps/nsh/test/client-error-report-entry.tsx:generic-api-key:53
+2e06969247080eccabbe0aa64fca8f7eed03b1a7:apps/nsh/ErrorAutoReportSettings.test.tsx:generic-api-key:166
+fa69a20788504e8d321242330d610cd8ecd85278:apps/nsh/test/client-error-report.test.ts:generic-api-key:92
