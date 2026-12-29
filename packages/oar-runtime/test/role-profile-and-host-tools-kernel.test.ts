@@ -23,9 +23,39 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
     expect(coordPolicy.disallowedTools).toContain('custom_blocked');
     expect(coordPolicy.disallowedTools).toContain('CronCreate');
 
+    expect(coordPolicy.allowRefusedDisallowedTools).toBe(false);
+
     const helperPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('helper'));
     expect(helperPolicy.disallowedTools).toContain('CronCreate');
     expect(helperPolicy.role).toBe('helper');
+    expect(helperPolicy.readOnly).toBe(false);
+    expect(helperPolicy.allowRefusedDisallowedTools).toBe(true);
+
+    const idempotentHelperPolicy = resolveRuntimeToolPolicy(
+      'claude',
+      getRoleProfile('helper'),
+      helperPolicy.sessionDisallowedTools,
+    );
+    expect(idempotentHelperPolicy.allowRefusedDisallowedTools).toBe(true);
+
+    const sideChatPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('side_chat'));
+    expect(sideChatPolicy.readOnly).toBe(true);
+    expect(sideChatPolicy.disallowedTools).toContain('Write');
+    expect(sideChatPolicy.disallowedTools).toContain('CronCreate');
+    expect(sideChatPolicy.allowRefusedDisallowedTools).toBe(true);
+
+    const agyReadOnly = resolveRuntimeToolPolicy(
+      'antigravity',
+      getRoleProfile('worker'),
+      undefined,
+      true,
+      { readOnly: true },
+    );
+    expect(agyReadOnly.readOnly).toBe(true);
+    expect(agyReadOnly.sessionDisallowedTools).toBeUndefined();
+    expect(agyReadOnly.disallowedTools).toEqual([]);
+    expect(agyReadOnly.preDroppedReason).toBeDefined();
+    expect(agyReadOnly.allowRefusedDisallowedTools).toBe(true);
   });
 
   test('HostToolsKernel provides uniform tools, resources, allowlist filtering, and resetOpenReadiness across Unix and HTTP', async () => {
