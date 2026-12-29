@@ -352,12 +352,20 @@ export async function executeTaskSubcommand(
       );
     }
     case 'ls': {
-      const archived = flagBool(flags, '--all');
+      const includeArchived = flagBool(flags, '--all');
       const section = flagStr(flags, '--section');
-      const tasks = await api.todos.ls<TodoSummary[]>({
-        ...(archived ? { archived: true } : {}),
-        ...(section !== undefined ? { section } : {}),
-      });
+      const sectionOpt = section !== undefined ? { section } : {};
+      let tasks: TodoSummary[];
+      if (includeArchived) {
+        const [activeTasks, archivedTasks] = await Promise.all([
+          api.todos.ls<TodoSummary[]>(sectionOpt),
+          api.todos.ls<TodoSummary[]>({ archived: true, ...sectionOpt }),
+        ]);
+        const seen = new Set(activeTasks.map((t) => t.id));
+        tasks = [...activeTasks, ...archivedTasks.filter((t) => !seen.has(t.id))];
+      } else {
+        tasks = await api.todos.ls<TodoSummary[]>(sectionOpt);
+      }
       if (json) io.writeOut(`${JSON.stringify({ tasks })}\n`);
       else if (tasks.length === 0) io.writeOut('No tasks found.\n');
       else io.writeOut(`${tasks.map((t) => `${t.id}\t${t.phase}\t${t.title}`).join('\n')}\n`);

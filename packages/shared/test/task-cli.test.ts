@@ -244,4 +244,54 @@ describe('runTaskCliCommand unit flows', () => {
     expect(ndjsonLines[0]).toMatchObject({ id: 'm2', role: 'assistant', content: 'LGTM' });
     expect(logsErr).toBe('');
   });
+
+  test('ls --all merges active and archived tasks without dropping active tasks (#8237)', async () => {
+    const requestedUrls: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requestedUrls.push(url);
+      if (url.includes('archived=1')) {
+        return new Response(
+          JSON.stringify([
+            { id: 't_arch', title: 'Archived task', phase: 'done', archivedAt: 1700000000000 },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify([{ id: 't_active', title: 'Active task', phase: 'todo', archivedAt: null }]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    let activeOut = '';
+    const activeCode = await runTaskCliCommand(['--host', '127.0.0.1:8787', 'ls', '--json'], {
+      command: 'cairn',
+      env: {},
+      fetchImpl: fakeFetch,
+      writeOut: (s) => {
+        activeOut += s;
+      },
+      writeErr: () => {},
+    });
+    expect(activeCode).toBe(0);
+    expect(JSON.parse(activeOut).tasks.map((t: { id: string }) => t.id)).toEqual(['t_active']);
+
+    let allOut = '';
+    const allCode = await runTaskCliCommand(['--host', '127.0.0.1:8787', 'ls', '--all', '--json'], {
+      command: 'cairn',
+      env: {},
+      fetchImpl: fakeFetch,
+      writeOut: (s) => {
+        allOut += s;
+      },
+      writeErr: () => {},
+    });
+    expect(allCode).toBe(0);
+    expect(JSON.parse(allOut).tasks.map((t: { id: string }) => t.id)).toEqual([
+      't_active',
+      't_arch',
+    ]);
+    expect(requestedUrls.filter((u) => u.includes('/api/todos')).length).toBe(3);
+  });
 });
