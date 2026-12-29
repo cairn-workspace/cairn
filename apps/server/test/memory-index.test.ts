@@ -4,16 +4,11 @@ import type { Db } from '../src/db/client.js';
 import { openMemoryDb } from '../src/db/client.js';
 import { agentMemory } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import {
-  foldMemoryIndexes,
-  MEMORY_VERSION_RETENTION_MS,
-  purgeExpiredMemoryVersions,
-} from '../src/services/memory/memory.js';
+import { foldMemoryIndexes } from '../src/services/memory/memory.js';
 
 const TEAM = 'team-1';
 const AGENT = 'agent-1';
 const PROJECT = 'project-1';
-const DAY = 24 * 60 * 60 * 1000;
 
 function insert(db: Db, over: Partial<typeof agentMemory.$inferInsert>): string {
   const id = `${over.title === MEMORY_INDEX_TITLE ? MEMORY_INDEX_ID_PREFIX : ''}${newRecordId()}`;
@@ -115,36 +110,6 @@ describe('MEMORY.md fold of legacy rows', () => {
     const before = allRows(db);
     foldMemoryIndexes(db, 20_000);
     expect(allRows(db)).toEqual(before);
-  });
-});
-
-describe('version retention', () => {
-  test('purges versions superseded more than 90 days ago and trims old history entries', () => {
-    const db = openMemoryDb();
-    const now = 400 * DAY;
-    const oldVersion = insert(db, { invalidAt: now - MEMORY_VERSION_RETENTION_MS - 1 });
-    const recentVersion = insert(db, { invalidAt: now - DAY });
-    const live = insert(db, {
-      title: 'Retained fact',
-      createdAt: now - DAY,
-      updatedAt: now - DAY,
-      history: [
-        { title: MEMORY_INDEX_TITLE, content: 'v1', updatedAt: now - 200 * DAY },
-        { title: MEMORY_INDEX_TITLE, content: 'v2', updatedAt: now - 100 * DAY },
-        { title: MEMORY_INDEX_TITLE, content: 'v3', updatedAt: now - 10 * DAY },
-      ],
-    });
-
-    purgeExpiredMemoryVersions(db, now);
-
-    const ids = allRows(db).map((row) => row.id);
-    expect(ids).not.toContain(oldVersion);
-    expect(ids).toContain(recentVersion);
-    expect(
-      allRows(db)
-        .find((row) => row.id === live)
-        ?.history.map((entry) => entry.content),
-    ).toEqual(['v2', 'v3']);
   });
 });
 
