@@ -26,6 +26,7 @@ jobs:
       docs-only: ${{ steps.classify.outputs.docs-only }}
       base-sha: ${{ steps.classify.outputs.base-sha }}
       vitest-light: ${{ steps.classify.outputs.vitest-light }}
+      vitest-scope: ${{ steps.classify.outputs.vitest-scope }}
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
       pr-integration: ${{ steps.classify.outputs.pr-integration }}
       heavy: ${{ steps.classify.outputs.heavy }}
@@ -97,13 +98,25 @@ jobs:
             fi
           fi
 
+          vitest_scope=all
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$vitest_light" = "true" ] && [ -n "$code_changed" ]; then
+            if ! printf '%s\n' "$code_changed" | grep -qvE '^apps/server/'; then
+              vitest_scope=apps/server/
+            elif ! printf '%s\n' "$code_changed" | grep -qvE '^apps/daemon/'; then
+              vitest_scope=apps/daemon/
+            elif ! printf '%s\n' "$code_changed" | grep -qvE '^eval/'; then
+              vitest_scope=eval/
+            fi
+          fi
+
           needs_integration=false
           pr_integration=false
+          backend_shared_changed=$(printf '%s\n' "$code_changed" | grep -Ev '^packages/shared/src/(i18n|ui-tokens)/' || true)
           if [ "$has_code" = "true" ]; then
             if printf '%s\n' "$code_changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|packages/oar-runtime/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
               needs_integration=true
             fi
-            if printf '%s\n' "$code_changed" | grep -qE '^(packages/oar-runtime/|packages/shared/|integration/|apps/server/src/services/coordinator/|apps/daemon/src/runtime/oar/)'; then
+            if printf '%s\n' "$backend_shared_changed" | grep -qE '^(packages/oar-runtime/|packages/shared/|integration/|apps/server/src/services/coordinator/|apps/daemon/src/runtime/oar/)'; then
               pr_integration=true
             fi
           fi
@@ -140,7 +153,7 @@ jobs:
             if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/nsh/native/|apps/nsh/nsh\.json$|apps/nsh/\.cargo/|apps/nsh/Cargo\.|apps/nsh/tsconfig\.json$|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$|(.*/)?Cargo\.(toml|lock)$|(.*/)?rust-toolchain(\.toml)?$)'; then
               nsh_native=true
             fi
-            if [ "$code_changed" = package.json ] || printf '%s\n' "$code_changed" | grep -qE '^(apps/daemon/|packages/oar-runtime/|packages/shared/|\.github/workflows/ci\.yml$)'; then
+            if [ "$code_changed" = package.json ] || printf '%s\n' "$backend_shared_changed" | grep -qE '^(apps/daemon/|packages/oar-runtime/|packages/shared/|\.github/workflows/ci\.yml$)'; then
               windows_daemon=true
             fi
           fi
@@ -173,6 +186,7 @@ jobs:
           printf 'docs-only=%s\n' "$docs_only" >> "$GITHUB_OUTPUT"
           printf 'base-sha=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
           printf 'vitest-light=%s\n' "$vitest_light" >> "$GITHUB_OUTPUT"
+          printf 'vitest-scope=%s\n' "$vitest_scope" >> "$GITHUB_OUTPUT"
           printf 'needs-integration=%s\n' "$needs_integration" >> "$GITHUB_OUTPUT"
           printf 'pr-integration=%s\n' "$pr_integration" >> "$GITHUB_OUTPUT"
           printf 'heavy=%s\n' "$heavy" >> "$GITHUB_OUTPUT"
@@ -595,7 +609,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Vitest light shard ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: VITEST_PROJECT_SET=light node scripts/testing/test-temp-run.mjs -- node scripts/testing/vitest-balanced-shard.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timings scripts/testing/vitest-light-timings.json
+        run: VITEST_PROJECT_SET=light node scripts/testing/test-temp-run.mjs -- node scripts/testing/vitest-balanced-shard.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --scope "${{ needs.changes.outputs.vitest-scope || 'all' }}" --timings scripts/testing/vitest-light-timings.json
 
   vitest-integration:
     needs: changes
