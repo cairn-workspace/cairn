@@ -1,0 +1,67 @@
+---
+import { CHANNEL_META, CHANNELS, fetchChannelRelease } from '../lib/desktop-releases.mjs';
+
+const zh = Astro.locals.starlightRoute.lang.startsWith('zh');
+const stable = await fetchChannelRelease('stable');
+---
+
+<nav class="builds" aria-label={zh ? '桌面版发布渠道' : 'Desktop release channels'}>
+  <span>{zh ? '桌面版' : 'Desktop'}</span>
+  {CHANNELS.map((channel) => (
+    <a href={CHANNEL_META[channel].releasePageUrl} data-release={channel}>
+      {CHANNEL_META[channel].labelEn}<span>{channel === 'stable' && stable.version}</span>
+      <span aria-hidden="true">↗</span>
+    </a>
+  ))}
+</nav>
+
+<script>
+  import { CHANNELS, fetchChannelRelease } from '../lib/desktop-releases.mjs';
+
+  for (const channel of CHANNELS) {
+    const label = document.querySelector(`[data-release="${channel}"] span`);
+    if (label) {
+      fetchChannelRelease(channel).then(({ version }) => {
+        if (version) label.textContent = version;
+      });
+    }
+  }
+</script>
+
+<style>
+  .builds {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .4rem clamp(.8rem,2vw,1.75rem);
+    color: var(--ink-3);
+    font-size: .95rem;
+    margin-bottom: 1.5rem;
+  }
+  .builds a {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .4rem;
+    color: var(--ink);
+    font-weight: 550;
+    text-decoration: none;
+    padding-block: .45rem;
+  }
+  .builds a:is(:hover,:focus-visible) {
+    text-decoration: underline;
+    text-decoration-color: var(--pen);
+    text-underline-offset: .32em;
+  }
+  .builds a span {
+    font-size: .9rem;
+    font-weight: 400;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .builds a span:empty { display: none; }
+  .builds a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .3rem; }
+  @media (max-width: 32rem) {
+    .builds { gap: .25rem 1.25rem; margin-bottom: 1rem; }
+    .builds > span { width: 100%; }
+  }
+</style>
