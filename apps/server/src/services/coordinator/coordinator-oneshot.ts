@@ -174,12 +174,12 @@ export function isCoordinatorAccountExhausted(
   return !isRunnerVendorAccountUsable(active, now, { vendor, model: modelId });
 }
 
-export function recordOneShotUsage(
+export function recordChiefTurnUsageDelta(
   db: Db,
   input: {
     readonly teamId: string;
-    readonly threadId?: string | null;
-    readonly purpose: CoordinatorOneShotPurpose;
+    readonly threadId: string;
+    readonly stepId: string;
     readonly model: string;
     readonly accountId?: string;
     readonly usage: OneShotTokenUsage;
@@ -198,8 +198,7 @@ export function recordOneShotUsage(
   const deltaCw = Math.max(0, totals.cacheWrite);
   if (deltaIn + deltaOut + deltaCr + deltaCw === 0) return;
   const ts = input.now ?? nowMs();
-  const threadId = input.threadId ?? `oneshot:${input.teamId}:${input.purpose}`;
-  const stepId = `oneshot:${input.purpose}:${newRecordId()}`;
+  const { threadId, stepId } = input;
   const accountId = input.accountId ?? '';
   upsertTokenUsageWithCost(db, {
     buildId: threadId,
@@ -237,6 +236,29 @@ export function recordOneShotUsage(
       },
     })
     .run();
+}
+
+export function recordOneShotUsage(
+  db: Db,
+  input: {
+    readonly teamId: string;
+    readonly threadId?: string | null;
+    readonly purpose: CoordinatorOneShotPurpose;
+    readonly model: string;
+    readonly accountId?: string;
+    readonly usage: OneShotTokenUsage;
+    readonly now?: number;
+  },
+): void {
+  recordChiefTurnUsageDelta(db, {
+    teamId: input.teamId,
+    threadId: input.threadId ?? `oneshot:${input.teamId}:${input.purpose}`,
+    stepId: `oneshot:${input.purpose}:${newRecordId()}`,
+    model: input.model,
+    accountId: input.accountId,
+    usage: input.usage,
+    now: input.now,
+  });
 }
 
 export async function runDirectOneShot(

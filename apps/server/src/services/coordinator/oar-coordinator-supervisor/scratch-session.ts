@@ -1,14 +1,15 @@
 import type { RawEvent } from '@cairn/oar-runtime';
 import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
-import { sql } from 'drizzle-orm';
-import { chiefTurnUsage } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
 import type { CompactionSummarize } from '../../conversations/compaction-summary.js';
 import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
-import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
 import { localMachineRow } from '../coordinator-account.js';
-import type { OarOneShotOutput, OarOneShotRequest } from '../coordinator-oneshot.js';
+import {
+  type OarOneShotOutput,
+  type OarOneShotRequest,
+  recordChiefTurnUsageDelta,
+} from '../coordinator-oneshot.js';
 import {
   type CoordinatorHarnessRuntime,
   openCoordinatorOarSession,
@@ -33,61 +34,19 @@ export async function openScratchSession(
       else if (event.kind === 'tool_call_started') text = '';
       else if (event.kind === 'usage' && event.usage.tokens !== undefined) {
         const raw = event.usage.tokens;
-        const totals = uncachedTokenTotals({
-          input: raw.input,
-          output: raw.output,
-          cacheRead: raw.cacheRead ?? 0,
-          cacheWrite: raw.cacheWrite ?? 0,
+        recordChiefTurnUsageDelta(state.deps.db, {
+          teamId: managed.teamId,
+          threadId: managed.threadId,
+          stepId: `${created.session.id}:${purpose}`,
+          model: managed.model ?? managed.runtime,
+          accountId: managed.accountId ?? '',
+          usage: {
+            input: raw.input,
+            output: raw.output,
+            cacheRead: raw.cacheRead ?? 0,
+            cacheWrite: raw.cacheWrite ?? 0,
+          },
         });
-        const deltaIn = Math.max(0, totals.input);
-        const deltaOut = Math.max(0, totals.output);
-        const deltaCr = Math.max(0, totals.cacheRead);
-        const deltaCw = Math.max(0, totals.cacheWrite);
-        const deltaCw1h = 0;
-        if (deltaIn + deltaOut + deltaCr + deltaCw > 0) {
-          const model = managed.model ?? managed.runtime;
-          const accountId = managed.accountId ?? '';
-          const stepId = `${created.session.id}:${purpose}`;
-          const ts = nowMs();
-          upsertTokenUsageWithCost(state.deps.db, {
-            buildId: managed.threadId,
-            teamId: managed.teamId,
-            model,
-            accountId,
-            delta: { input: deltaIn, output: deltaOut, cacheRead: deltaCr, cacheWrite: deltaCw },
-          });
-          state.deps.db
-            .insert(chiefTurnUsage)
-            .values({
-              stepId,
-              threadId: managed.threadId,
-              model,
-              accountId,
-              input: deltaIn,
-              output: deltaOut,
-              cacheRead: deltaCr,
-              cacheWrite: deltaCw,
-              cacheWrite1h: deltaCw1h,
-              ttftMs: null,
-              contextTokens: null,
-              contextWindow: null,
-              compactAt: null,
-              createdAt: ts,
-              firstReportAt: ts,
-            })
-            .onConflictDoUpdate({
-              target: [chiefTurnUsage.stepId, chiefTurnUsage.model, chiefTurnUsage.accountId],
-              set: {
-                input: sql`${chiefTurnUsage.input} + ${deltaIn}`,
-                output: sql`${chiefTurnUsage.output} + ${deltaOut}`,
-                cacheRead: sql`${chiefTurnUsage.cacheRead} + ${deltaCr}`,
-                cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
-                cacheWrite1h: sql`${chiefTurnUsage.cacheWrite1h} + ${deltaCw1h}`,
-                createdAt: ts,
-              },
-            })
-            .run();
-        }
       } else if (event.kind === 'turn_ended') {
         settle?.(event.outcome.kind === 'completed' ? text.trim() : null);
       }
