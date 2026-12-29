@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { doubaoRuntime } from '../src/doubao-runtime.js';
@@ -296,5 +296,49 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     if (process.platform !== 'win32') {
       expect(statSync(expectedPath).mode & 0o777).toBe(0o600);
     }
+  });
+
+  it('writes sessions atomically via rename leaving no temp files and 0600 mode', () => {
+    const dir = makeTempDir();
+    const target = join(dir, 'nested', 'web-session.json');
+    writeDoubaoWebSession(
+      { cookie: 'cookie=first', updatedAt: '2026-01-01T00:00:00.000Z' },
+      target,
+    );
+    writeDoubaoWebSession(
+      { cookie: 'cookie=second', updatedAt: '2026-01-02T00:00:00.000Z' },
+      target,
+    );
+    expect(readDoubaoWebSession(target)?.cookie).toBe('cookie=second');
+    expect(readdirSync(dirname(target))).toEqual(['web-session.json']);
+    if (process.platform !== 'win32') {
+      expect(statSync(target).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it('emits human window name and inferred durationMs without losing group id', () => {
+    const snap = parseDoubaoQuotaResponse(
+      {
+        window_limit_section: {
+          window_limit_groups: [
+            { group_key: 'k1', title: '5小时额度', used_percent: 20 },
+            { group_key: 'k2', title: '每周额度', used_percent: 40 },
+            { group_key: 'k3', title: '月度额度包', used_percent: 10 },
+            { group_key: 'k4', title: '赠礼额度', used_percent: 5 },
+          ],
+        },
+      },
+      null,
+    );
+    expect(snap.kind).toBe('available');
+    if (snap.kind !== 'available') return;
+    expect(snap.windows.map((w) => ({ id: w.id, name: w.name, durationMs: w.durationMs }))).toEqual(
+      [
+        { id: 'k1', name: '5小时额度', durationMs: 18_000_000 },
+        { id: 'k2', name: '每周额度', durationMs: 604_800_000 },
+        { id: 'k3', name: '月度额度包', durationMs: 2_592_000_000 },
+        { id: 'k4', name: '赠礼额度', durationMs: undefined },
+      ],
+    );
   });
 });

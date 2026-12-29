@@ -442,7 +442,7 @@ export const localFolderActionReportSchema = z.object({
 });
 export type LocalFolderActionReport = z.infer<typeof localFolderActionReportSchema>;
 
-export const ACCOUNT_LOGIN_MODES = ['import', 'replace'] as const;
+export const ACCOUNT_LOGIN_MODES = ['import', 'replace', 'web_quota'] as const;
 export const accountLoginModeSchema = z.enum(ACCOUNT_LOGIN_MODES);
 export type AccountLoginMode = z.infer<typeof accountLoginModeSchema>;
 

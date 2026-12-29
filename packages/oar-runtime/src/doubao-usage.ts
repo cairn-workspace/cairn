@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
@@ -132,14 +140,21 @@ export function writeDoubaoWebSession(
       chmodSync(dir, 0o700);
     } catch {}
   }
-  writeFileSync(sessionPath, `${JSON.stringify(session, null, 2)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
-  if (process.platform !== 'win32') {
+  const tmpPath = `${sessionPath}.tmp-${process.pid}`;
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(session, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    if (process.platform !== 'win32') {
+      chmodSync(tmpPath, 0o600);
+    }
+    renameSync(tmpPath, sessionPath);
+  } catch (error) {
     try {
-      chmodSync(sessionPath, 0o600);
+      unlinkSync(tmpPath);
     } catch {}
+    throw error;
   }
 }
 
@@ -151,10 +166,23 @@ export function clearDoubaoWebSession(sessionPath = resolveDoubaoWebSessionPath(
 
 interface ParsedPoolWindow {
   readonly id: string;
+  readonly name: string;
   readonly label: string;
+  readonly durationMs?: number;
   readonly usedRatio: number;
   readonly scope: { readonly kind: 'account' };
   readonly resetsAt?: UtcInstant;
+}
+
+function inferDoubaoDurationMs(id: string, label: string): number | undefined {
+  const text = `${id} ${label}`.toLowerCase();
+  if (/(?:\b5\s*h\b|\b5h\b|five\s*hour|5\s*小时)/.test(text)) return 5 * 3_600_000;
+  if (/(?:weekly|week|seven_day|\b7\s*d\b|7\s*天|周额度|每周)/.test(text)) return 7 * 86_400_000;
+  if (/(?:\bday\b|daily|\b24\s*h\b|每日|每天|1\s*天)/.test(text)) return 86_400_000;
+  if (/(?:monthly|month|\b30\s*d\b|\b30\s*days?\b|每月|月度|月额度|30\s*天)/.test(text)) {
+    return 30 * 86_400_000;
+  }
+  return undefined;
 }
 
 function collectGroupEntries(rawGroup: unknown): readonly Record<string, unknown>[] {
@@ -212,9 +240,12 @@ function extractPoolsFromList(
         toUtcInstant(entry.end_time) ??
         toUtcInstant(entry.reset_time) ??
         toUtcInstant(entry.expire_time);
+      const durationMs = inferDoubaoDurationMs(rawId, label);
       out.push({
         id: rawId,
+        name: label,
         label,
+        ...(durationMs !== undefined ? { durationMs } : {}),
         usedRatio,
         scope: { kind: 'account' },
         ...(resetsAt !== undefined ? { resetsAt } : {}),
