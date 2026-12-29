@@ -1,4 +1,3 @@
-import type { OarRuntimeSession } from '../adapter-control.js';
 import type {
   DeliverMergeInput,
   DeliverMergeResult,
@@ -6,6 +5,7 @@ import type {
   InputImage,
   RawEvent,
 } from '../harnesses/runtimes.js';
+import type { OarRuntimeSession } from './adapter-control.js';
 
 export const DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS = 5_000;
 

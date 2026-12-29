@@ -5,11 +5,11 @@ import { fileURLToPath } from 'node:url';
 import type { CredentialStore } from '@botiverse/oar';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import { readCodebuddyAccountUsage } from '../usage/codebuddy-usage.js';
 import {
   cleanupNewEmptyAntigravityBrainDirs,
   snapshotAntigravityBrainDirs,
-} from '../acp/antigravity-brain-cleanup.js';
-import { readCodebuddyAccountUsage } from '../usage/codebuddy-usage.js';
+} from './acp/antigravity-brain-cleanup.js';
 import {
   antigravityRuntime,
   bubRuntime,

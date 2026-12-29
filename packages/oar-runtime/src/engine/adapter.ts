@@ -4,6 +4,10 @@ import {
   type StreamRecordInput,
   SYSTEM_QUOTA_CONTINUE_PROMPT,
 } from '@cairn/shared';
+import type { RawEvent, VoyageRecorder } from '../harnesses/runtimes.js';
+import type { HostToolsBridge, HttpHostToolsBridge } from '../mcp/mcp.js';
+import type { LazyStdioMcp } from '../mcp/stdio-mcp-proxy.js';
+import { outputLimitStop } from '../quota/output-limit.js';
 import { runBestEffort, runBestEffortSync } from './adapter-cleanup.js';
 import {
   createOarRuntimeClientFor,
@@ -30,13 +34,9 @@ import { setupAdapterHostBridge } from './adapter-host-bridge.js';
 import { HostToolsUnavailableError } from './adapter-host-tools-readiness.js';
 import { openAndBindAdapterLifecycle } from './adapter-lifecycle-open.js';
 import { attachSessionStreamObserver } from './adapter-stream-observer.js';
-import { ownedFirstTurnPromptGuidanceForRuntime } from './engine/owned-capabilities.js';
-import type { RawEvent, VoyageRecorder } from './harnesses/runtimes.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
-import type { HostToolsBridge, HttpHostToolsBridge } from './mcp.js';
-import { outputLimitStop } from './quota/output-limit.js';
+import { ownedFirstTurnPromptGuidanceForRuntime } from './owned-capabilities.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
-import type { LazyStdioMcp } from './stdio-mcp-proxy.js';
 import { classifyOarFailureClass, type OarStreamRecordPart } from './stream-mapper.js';
 
 export {

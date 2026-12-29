@@ -1,6 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import type { AcpStreamRecordPart } from '../src/acp/translate.js';
-import { acpClientRequestHandler } from '../src/acp/wire-helpers.js';
 import {
   CAIRN_OWNED_CAPABILITIES,
   declareAdapterCapabilities,
@@ -13,12 +11,14 @@ import {
   ownedPromptGuidanceForRuntime,
   resolveOwnedCapabilityPolicy,
 } from '../src/engine/owned-capabilities.js';
+import { ACP_ADAPTER_CAPABILITIES } from '../src/engine/session-options.js';
 import { evaluateWorkerActionSafety } from '../src/engine/worker-safety.js';
+import type { AcpStreamRecordPart } from '../src/harnesses/acp/translate.js';
+import { acpClientRequestHandler } from '../src/harnesses/acp/wire-helpers.js';
 import {
   OAR_HARNESS_RUNTIME_IDS,
   resolveOarHarnessRuntime,
 } from '../src/harnesses/harness-registry.js';
-import { ACP_ADAPTER_CAPABILITIES } from '../src/session-options.js';
 
 const VALID_STEPS = new Set<OwnedCapabilityStep>([
   'disallow_tool',

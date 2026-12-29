@@ -14,6 +14,10 @@ import {
   serializeMessage,
 } from '@modelcontextprotocol/server';
 import {
+  CAIRN_BUILTIN_SKILL_INSTRUCTIONS,
+  CAIRN_BUILTIN_SKILL_RESOURCES,
+} from '../prompt/skills/index.js';
+import {
   type CodeModeOptions,
   executeCodeModeScript,
   MCP_EXECUTE_JS_DESCRIPTOR,
@@ -52,7 +56,6 @@ import {
   type ToolEconomyOptions,
 } from './mcp-tool-economy.js';
 import { ensurePrivateDir } from './private-fs.js';
-import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS, CAIRN_BUILTIN_SKILL_RESOURCES } from './skills/index.js';
 
 export type { CodeModeOptions } from './mcp-codemode.js';
 export type {

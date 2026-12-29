@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { OarWorkerLifecycle, type WorkerSessionHandle } from '../src/lifecycle.js';
+import { OarWorkerLifecycle, type WorkerSessionHandle } from '../src/engine/lifecycle.js';
 
 function createDeferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

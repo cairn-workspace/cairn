@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { type AcpToolPermissionPolicy, acpClientRequestHandler } from '../src/acp/wire-helpers.js';
+import {
+  type AcpToolPermissionPolicy,
+  acpClientRequestHandler,
+} from '../src/harnesses/acp/wire-helpers.js';
 
 const POLICY: AcpToolPermissionPolicy = {
   kind: 'mcp-server-allowlist',

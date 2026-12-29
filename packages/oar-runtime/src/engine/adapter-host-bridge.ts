@@ -1,12 +1,5 @@
 import { acpToolCallBudgetMs, harnessMcpLoadingTier } from '@cairn/shared';
-import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS } from './adapter-control.js';
-import {
-  filterConflictingStdioMcpServers,
-  type OarWorkerAdapterOptions,
-  type OarWorkerHostToolsLive,
-  type OarWorkerRunInput,
-} from './adapter-helpers.js';
-import type { McpServer, McpStartupStatus } from './harnesses/runtimes.js';
+import type { McpServer, McpStartupStatus } from '../harnesses/runtimes.js';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
@@ -16,10 +9,17 @@ import {
   startHostToolsBridge,
   startHttpHostToolsBridge,
   supportsHttpMcpHostTools,
-} from './mcp.js';
-import { CLAUDE_CODE_CLIENT_NAME } from './mcp-tool-economy.js';
-import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from './skills/index.js';
-import { type LazyStdioMcp, lazyStdioMcp } from './stdio-mcp-proxy.js';
+} from '../mcp/mcp.js';
+import { CLAUDE_CODE_CLIENT_NAME } from '../mcp/mcp-tool-economy.js';
+import { type LazyStdioMcp, lazyStdioMcp } from '../mcp/stdio-mcp-proxy.js';
+import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS } from '../prompt/skills/index.js';
+import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS } from './adapter-control.js';
+import {
+  filterConflictingStdioMcpServers,
+  type OarWorkerAdapterOptions,
+  type OarWorkerHostToolsLive,
+  type OarWorkerRunInput,
+} from './adapter-helpers.js';
 
 export interface AdapterHostBridgeSetup {
   readonly mcpServers: McpServer[];

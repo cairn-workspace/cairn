@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { probeStdioMcpServer } from '../src/stdio-mcp-proxy.js';
+import { probeStdioMcpServer } from '../src/mcp/stdio-mcp-proxy.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'cairn-mcp-probe-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

@@ -1,6 +1,7 @@
 import type { AvailableInstallation, SessionOptions } from '@botiverse/oar';
 import { harnessRuntimeSchema, OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import type { OarStreamRecordPart } from '../src/engine/stream-mapper.js';
 import {
   createOarHarnessRegistry,
   isContextOverflowError,
@@ -14,7 +15,6 @@ import {
   UnsupportedOptionError,
   verifierDisallowedToolsForRuntime,
 } from '../src/index.js';
-import type { OarStreamRecordPart } from '../src/stream-mapper.js';
 
 const INSTALLATION = {
   kind: 'available',
