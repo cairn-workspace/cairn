@@ -6,6 +6,11 @@ import { t } from "../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { type Mention, mentionPieces, parseMentionLink } from "../lib/mentions";
 import type { QuestionAttachment } from "../lib/pending-question";
+import { isPhone } from "../lib/phone";
+import { type InlineUiBundle, stillScope } from "../lib/reply-ui/element";
+import type { Scope } from "../lib/reply-ui/evaluate";
+import { extractInlineUiTags, parseInlineUiLink } from "../lib/reply-ui/inline";
+import type { UiElement } from "../lib/reply-ui/parse";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { Icon } from "../ui/icons";
 import { SentMention } from "../ui/mention-chip";
@@ -13,6 +18,8 @@ import { FloatingSurface } from "../ui/floating-primitives";
 import { GlassFill } from "../ui/glass-fill";
 import { FILL, SURFACE_PRESETS, surfaceShellClass, TEXT_SELECTION_CLASS, textSelectionStyle } from "../ui/surface-tokens";
 import { MarkdownBody } from "../ui/markdown";
+import { InlineUiPart } from "./InlineReplyUi";
+
 import { barHeight } from "../lib/phone";
 
 const open = signal(false);
@@ -77,8 +84,16 @@ const search = (value: string) => {
 export const REPLY_MARKDOWN = { preserveLineBreaks: true } as const;
 
 const MENTION = "mention";
+const INLINE_UI = "inline-ui";
+const QUESTION_OVERFLOW = "question-overflow";
 const CELL_PADDING_PX = 24;
-type PlacedMention = Mention & { columns?: number };
+type PlacedMention = Mention & { columns?: number; testID?: string; maxWidth?: number };
+
+export interface TrailingQuestionAttachments {
+  items: readonly QuestionAttachment[];
+  overflow?: number;
+  onExpandOverflow?: () => void;
+}
 
 function inlinePlainText(inlines: readonly TextViewInline[]): string {
   return inlines
@@ -113,11 +128,25 @@ function inlinePlainText(inlines: readonly TextViewInline[]): string {
     .join("");
 }
 
-const mapInlines = (content: TextViewInline[], columns = 1) => content.map((inline) => mapInline(inline, columns));
+type InlineUiLookup = { scheme: string; nodes: readonly UiElement[] };
 
-function mapInline(inline: TextViewInline, columns: number): TextViewInline {
+const mapInlines = (content: TextViewInline[], columns = 1, inlineUi?: InlineUiLookup) =>
+  content.map((inline) => mapInline(inline, columns, inlineUi));
+
+function mapInline(inline: TextViewInline, columns: number, inlineUi?: InlineUiLookup): TextViewInline {
   switch (inline.type) {
     case "link": {
+      if (inlineUi) {
+        const uiNode = parseInlineUiLink(inline.url, inlineUi.scheme, inlineUi.nodes);
+        if (uiNode) {
+          return {
+            type: "custom",
+            name: INLINE_UI,
+            text: inlinePlainText(inline.content),
+            data: uiNode,
+          };
+        }
+      }
       const mention = parseMentionLink(inline.url, inlinePlainText(inline.content));
       if (mention) {
         return { type: "custom", name: MENTION, text: mention.kind === "attachment" ? mention.label : `@${mention.label}`, data: { ...mention, columns } satisfies PlacedMention };
@@ -131,53 +160,63 @@ function mapInline(inline: TextViewInline, columns: number): TextViewInline {
     case "superscript":
     case "subscript":
     case "small":
-      return { ...inline, content: mapInlines(inline.content, columns) };
+      return { ...inline, content: mapInlines(inline.content, columns, inlineUi) };
     case "highlight":
     case "textStyle":
-      return { ...inline, content: mapInlines(inline.content, columns) };
+      return { ...inline, content: mapInlines(inline.content, columns, inlineUi) };
     default:
       return inline;
   }
 }
 
-function mapBlock(block: TextViewBlock): TextViewBlock {
+function mapBlock(block: TextViewBlock, inlineUi?: InlineUiLookup): TextViewBlock {
   switch (block.type) {
     case "paragraph":
     case "heading":
-      return { ...block, content: mapInlines(block.content) };
+      return { ...block, content: mapInlines(block.content, 1, inlineUi) };
     case "blockquote":
-      return { ...block, children: block.children.map(mapBlock) };
+      return { ...block, children: block.children.map((child) => mapBlock(child, inlineUi)) };
     case "list":
       return {
         ...block,
-        items: block.items.map((item) => ({ ...item, children: item.children.map(mapBlock) })),
+        items: block.items.map((item) => ({ ...item, children: item.children.map((child) => mapBlock(child, inlineUi)) })),
       };
     case "details":
       return {
         ...block,
-        summary: mapInlines(block.summary),
-        children: block.children.map(mapBlock),
+        summary: mapInlines(block.summary, 1, inlineUi),
+        children: block.children.map((child) => mapBlock(child, inlineUi)),
       };
     case "table":
       return {
         ...block,
-        head: block.head.map((cell) => ({ ...cell, content: mapInlines(cell.content, block.head.length) })),
-        rows: block.rows?.map((row) => row.map((cell) => ({ ...cell, content: mapInlines(cell.content, block.head.length) }))),
+        head: block.head.map((cell) => ({ ...cell, content: mapInlines(cell.content, block.head.length, inlineUi) })),
+        rows: block.rows?.map((row) => row.map((cell) => ({ ...cell, content: mapInlines(cell.content, block.head.length, inlineUi) }))),
       };
     default:
       return block;
   }
 }
 
-export function markdownDocumentOf(markdown: string, options?: TextViewProps["options"]): TextViewDocument {
-  const parsed = TextView.parse(markdown, options ?? REPLY_MARKDOWN);
+export function markdownDocumentOf(
+  markdown: string,
+  options?: TextViewProps["options"],
+  preExtractedInlineUi?: InlineUiBundle,
+  scope?: Scope | null,
+): TextViewDocument {
+  const opts = options ?? REPLY_MARKDOWN;
+  const extracted = preExtractedInlineUi
+    ? { markdown, nodes: preExtractedInlineUi.nodes, scheme: preExtractedInlineUi.scheme }
+    : extractInlineUiTags(markdown, { streaming: opts.streaming, scope });
+  const parsed = TextView.parse(extracted.markdown, opts);
+  const inlineUi = extracted.nodes.length > 0 ? { scheme: extracted.scheme, nodes: extracted.nodes } : undefined;
   return {
-    blocks: parsed.blocks.map(mapBlock),
+    blocks: parsed.blocks.map((block) => mapBlock(block, inlineUi)),
     ...(parsed.footnotes
       ? {
           footnotes: parsed.footnotes.map((footnote) => ({
             ...footnote,
-            children: footnote.children.map(mapBlock),
+            children: footnote.children.map((child) => mapBlock(child, inlineUi)),
           })),
         }
       : {}),
@@ -220,8 +259,8 @@ export function markerRuns(markdown: string): MarkerRun[] | null {
   return read(only.content, { marked: false }) && runs.some((run) => run.marked) ? runs : null;
 }
 
-function documentOf(text: string): TextViewDocument {
-  const content = text.split("\n").flatMap((line, i) => [
+function documentOf(text: string, trailing?: TrailingQuestionAttachments): TextViewDocument {
+  const content: TextViewInline[] = text.split("\n").flatMap((line, i) => [
     ...(i > 0 ? [{ type: "break" as const }] : []),
     ...mentionPieces(line).map((piece) =>
       "text" in piece
@@ -229,6 +268,33 @@ function documentOf(text: string): TextViewDocument {
         : { type: "custom" as const, name: MENTION, text: piece.mention.kind === "attachment" ? piece.mention.label : `@${piece.mention.label}`, data: piece.mention },
     ),
   ]);
+  if (trailing && trailing.items.length > 0) {
+    const maxWidth = isPhone ? 280 : 320;
+    for (const att of trailing.items) {
+      content.push({ type: "text", text: " " });
+      content.push({
+        type: "custom",
+        name: MENTION,
+        text: att.label,
+        data: {
+          kind: "attachment",
+          id: att.attachmentId,
+          label: att.label,
+          testID: `question-attachment-${att.attachmentId}`,
+          maxWidth,
+        } satisfies PlacedMention,
+      });
+    }
+    if ((trailing.overflow ?? 0) > 0) {
+      content.push({ type: "text", text: " " });
+      content.push({
+        type: "custom",
+        name: QUESTION_OVERFLOW,
+        text: `+${trailing.overflow}`,
+        data: { overflow: trailing.overflow },
+      });
+    }
+  }
   return { blocks: [{ type: "paragraph", content }] };
 }
 
@@ -238,13 +304,48 @@ const customNode = (
   reports?: ReadonlyMap<string, ThreadReportItem>,
   todos?: readonly CairnTodo[],
   attachments?: readonly QuestionAttachment[],
+  trailing?: TrailingQuestionAttachments,
+  scope?: Scope | null,
+  streaming?: boolean,
+  onReachUi?: () => void,
 ) => {
+  if (node.name === INLINE_UI) {
+    return (
+      <InlineUiPart
+        node={node.data as UiElement}
+        scope={scope ?? stillScope([])}
+        streaming={streaming}
+        onReach={onReachUi}
+      />
+    );
+  }
+  if (node.name === QUESTION_OVERFLOW) {
+    const overflow = (node.data as { overflow?: number } | undefined)?.overflow ?? 0;
+    return (
+      <Button
+        testID="question-attachments-more"
+        onPress={() => trailing?.onExpandOverflow?.()}
+        style={{ borderCurve: "continuous", cursor: "default" }}
+        class={`${isPhone ? "min-h-[34px] px-2.5" : "h-[20px] px-1.5"} items-center justify-center rounded-[5px] bg-foreground/[0.08] ${FILL.idle}`}
+      >
+        <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          {`+${overflow}`}
+        </Text>
+      </Button>
+    );
+  }
   if (node.name !== MENTION) return null;
   const mention = node.data as PlacedMention;
   const columns = mention.columns ?? 1;
-  const room = () => (width() > 0 ? Math.floor(width() / columns) - (columns > 1 ? CELL_PADDING_PX : 0) : undefined);
+  const cellRoom = () => (width() > 0 ? Math.floor(width() / columns) - (columns > 1 ? CELL_PADDING_PX : 0) : undefined);
+  const room = () => {
+    const base = cellRoom();
+    if (mention.maxWidth !== undefined) return base !== undefined ? Math.min(base, mention.maxWidth) : mention.maxWidth;
+    return base;
+  };
   return (
     <SentMention
+      testID={mention.testID}
       maxWidth={room()}
       mention={mention}
       report={mention.kind === "todo" ? reports?.get(mention.id) : undefined}
@@ -266,17 +367,25 @@ export function FindableText(
     reports?: ReadonlyMap<string, ThreadReportItem>;
     todos?: readonly CairnTodo[];
     attachments?: readonly QuestionAttachment[];
+    trailingAttachments?: TrailingQuestionAttachments;
+    scope?: Scope | null;
+    streaming?: boolean;
+    onReachUi?: () => void;
     class: string;
   } & Omit<TextViewProps, "markdown" | "document" | "class">,
 ) {
   const own = () => hits().filter((hit) => hit.key === props.findKey);
+  const hasTrailing = () => Boolean(props.trailingAttachments && props.trailingAttachments.items.length > 0);
   const simple = () =>
-    props.plain !== undefined && own().length === 0 && mentionPieces(props.plain).every((piece) => "text" in piece);
+    props.plain !== undefined &&
+    !hasTrailing() &&
+    own().length === 0 &&
+    mentionPieces(props.plain).every((piece) => "text" in piece);
   const doc = () =>
     props.plain !== undefined
-      ? documentOf(props.plain)
+      ? documentOf(props.plain, props.trailingAttachments)
       : props.markdown !== undefined
-        ? markdownDocumentOf(props.markdown, props.options)
+        ? markdownDocumentOf(props.markdown, props.options, undefined, props.scope)
         : undefined;
   const at = () => {
     const hit = current();
@@ -297,7 +406,19 @@ export function FindableText(
             if (props.findKey) views.set(props.findKey, view);
           }}
           document={doc()}
-          renderCustom={(node) => customNode(node, width, props.reports, props.todos, props.attachments)}
+          renderCustom={(node) =>
+            customNode(
+              node,
+              width,
+              props.reports,
+              props.todos,
+              props.attachments,
+              props.trailingAttachments,
+              props.scope,
+              props.streaming,
+              props.onReachUi,
+            )
+          }
           options={props.options}
           links={props.links}
           selectable={props.selectable}

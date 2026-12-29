@@ -19,13 +19,18 @@ import {
   reviseOptionOf,
   splitTaskHeading,
 } from "../lib/pending-question";
-import { isPhone } from "../lib/phone";
-import { activeTodos, answerQuestion, dismissQuestion, mediaViewer, showToast } from "../store/app-store";
+import {
+  activeTodos,
+  answerQuestion,
+  dismissQuestion,
+  mediaViewer,
+  showToast,
+} from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { SentMention } from "../ui/mention-chip";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { FindableText } from "./ConversationFind";
+import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
 import { CardActionPill } from "../ui/action-card";
 import { SheetButton } from "../ui/settings-parts";
 import { ReplyChips } from "../ui/reply-chips";
@@ -249,45 +254,19 @@ function OptionKeys(props: { session: QuestionSession; onReturnToOptions?: () =>
 
 const ATTACHMENT_COLLAPSE_LIMIT = 3;
 
-function QuestionAttachmentStrip(props: {
-  items: readonly QuestionAttachment[];
-  all: readonly QuestionAttachment[];
-  inset?: boolean;
-}) {
-  const expanded = signal(false);
-  const overflow = () => Math.max(0, props.items.length - ATTACHMENT_COLLAPSE_LIMIT);
-  const shown = () => (expanded() || overflow() === 0 ? props.items : props.items.slice(0, ATTACHMENT_COLLAPSE_LIMIT));
-  return (
-    <If when={props.items.length > 0}>
-      <View
-        testID="question-attachments"
-        class={`flex-row flex-wrap items-center gap-1.5 ${props.inset ? "px-2 pb-2.5" : "pt-0.5"}`}
-      >
-        <Each of={shown()} key={(att) => att.attachmentId}>
-          {(att) => (
-            <SentMention
-              testID={`question-attachment-${att().attachmentId}`}
-              mention={{ kind: "attachment", id: att().attachmentId, label: att().label }}
-              attachments={props.all}
-              maxWidth={isPhone ? 280 : 320}
-            />
-          )}
-        </Each>
-        <If when={!expanded() && overflow() > 0}>
-          <Button
-            testID="question-attachments-more"
-            onPress={() => expanded.set(true)}
-            style={{ borderCurve: "continuous", cursor: "default" }}
-            class={`${isPhone ? "min-h-[34px] px-2.5" : "h-[20px] px-1.5"} items-center justify-center rounded-[5px] bg-foreground/[0.08] ${FILL.idle}`}
-          >
-            <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-              {`+${overflow()}`}
-            </Text>
-          </Button>
-        </If>
-      </View>
-    </If>
-  );
+function trailingQuestionAttachmentsOf(
+  items: readonly QuestionAttachment[],
+  expanded: boolean,
+  onExpandOverflow: () => void,
+): TrailingQuestionAttachments | undefined {
+  if (items.length === 0) return undefined;
+  const overflow = Math.max(0, items.length - ATTACHMENT_COLLAPSE_LIMIT);
+  const shown = expanded || overflow === 0 ? items : items.slice(0, ATTACHMENT_COLLAPSE_LIMIT);
+  return {
+    items: shown,
+    overflow: expanded ? 0 : overflow,
+    onExpandOverflow,
+  };
 }
 
 function PagerButton(props: { testID: string; icon: string; label: string; disabled: boolean; onPress: () => void }) {
@@ -315,6 +294,14 @@ export function QuestionPanel(props: {
   onAnswer?: () => void;
   onReturnToOptions?: () => void;
 }) {
+  const expandedFor = signal<string | null>(null);
+  const expanded = () => expandedFor() === card().requestId;
+  const trailingAttachments = () =>
+    trailingQuestionAttachmentsOf(
+      questionAttachmentsUncited(card(), prompt().question),
+      expanded(),
+      () => expandedFor.set(card().requestId),
+    );
   const open = () => !props.session.collapsed();
   const card = () => props.session.card;
   const total = () => card().questions.length;
@@ -434,14 +421,10 @@ export function QuestionPanel(props: {
           <FindableText
             plain={withLatinSpaces(prompt().question)}
             attachments={card().attachments}
+            trailingAttachments={trailingAttachments()}
             class="text-[14px] leading-[23px] text-foreground"
           />
         </View>
-        <QuestionAttachmentStrip
-          items={questionAttachmentsUncited(card(), prompt().question)}
-          all={card().attachments}
-          inset
-        />
         <If when={prompt().command}>
           {(command) => (
             <View class="mx-2 mb-2.5 rounded-[10px] bg-foreground/[0.06] px-3 py-2" style={{ borderCurve: "continuous" }}>
@@ -606,8 +589,16 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
       });
     });
   });
+  const expandedFor = signal<string | null>(null);
+  const expanded = () => expandedFor() === props.card.requestId;
   const uncitedAttachments = () =>
     questionAttachmentsUncited(props.card, props.card.questions.map((q) => q.question).join("\n"));
+  const trailingAttachments = () =>
+    trailingQuestionAttachmentsOf(
+      uncitedAttachments(),
+      expanded(),
+      () => expandedFor.set(props.card.requestId),
+    );
   return (
     <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
@@ -617,13 +608,13 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
               findKey={`question-${props.card.requestId}-${index()}`}
               question={question().question}
               attachments={props.card.attachments}
+              trailingAttachments={index() === props.card.questions.length - 1 ? trailingAttachments() : undefined}
               outcome={settled() ? outcomeOf(props.card, index()) : null}
               answered={props.card.status === "answered"}
             />
           </View>
         )}
       </Each>
-      <QuestionAttachmentStrip items={uncitedAttachments()} all={props.card.attachments} />
       <If when={asking()}>
         <View class={settled() ? "absolute left-0 top-[31px]" : ""} style={{ opacity: buttons.opacity, pointerEvents: settled() ? "none" : "auto" }}>
           <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />
@@ -644,6 +635,7 @@ function QuestionLine(props: {
   findKey?: string;
   question: string;
   attachments?: readonly QuestionAttachment[];
+  trailingAttachments?: TrailingQuestionAttachments;
   outcome: string | null;
   answered: boolean;
 }) {
@@ -659,6 +651,7 @@ function QuestionLine(props: {
           findKey={props.findKey}
           plain={withLatinSpaces(props.question)}
           attachments={props.attachments}
+          trailingAttachments={props.trailingAttachments}
           class={`text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-foreground"}`}
         />
       </View>

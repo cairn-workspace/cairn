@@ -19,6 +19,22 @@ export function withoutMarks(markdown: string): string {
   return outsideCode(markdown, (words) => words.replace(TAG, ''));
 }
 
+const PARTIAL_TRAILING_MARK_TAG = /<\/?(?:m(?:a(?:rk?)?)?)?$/;
+
+export function streamingWithMarks(markdown: string): string {
+  return outsideCode(markdown, (words) => {
+    const trimmed = words.replace(PARTIAL_TRAILING_MARK_TAG, '');
+    const lastOpen = trimmed.lastIndexOf(MARK_OPEN);
+    if (lastOpen < 0) return trimmed;
+    const lastClose = trimmed.lastIndexOf(MARK_CLOSE);
+    if (lastClose > lastOpen) return trimmed;
+    const before = trimmed.slice(0, lastOpen);
+    const tail = trimmed.slice(lastOpen + MARK_OPEN.length);
+    if (tail.trim() === '' || /\n\s*\n/.test(tail)) return `${before}${tail}`;
+    return `${trimmed}${MARK_CLOSE}`;
+  });
+}
+
 export interface MarkedReply {
   before: string;
   paragraph: string;

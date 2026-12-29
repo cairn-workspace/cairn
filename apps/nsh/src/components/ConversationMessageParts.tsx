@@ -43,7 +43,8 @@ import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
-import { withoutMarks } from "../../../../packages/shared/src/records/reply-mark";
+import { streamingWithMarks, withoutMarks } from "../../../../packages/shared/src/records/reply-mark";
+import { hasInlineUiTag } from "../lib/reply-ui/inline";
 import { MarkerText } from "../ui/marker-text";
 import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
 import { DiagramBlock, drawingOf, WidgetBlock } from "./LiveBlocks";
@@ -84,6 +85,8 @@ function ReplyText(props: {
   findKey: string;
   streaming?: boolean;
   awaited?: boolean;
+  scope?: Scope | null;
+  onReach?: () => void;
   reports?: ReadonlyMap<string, ThreadReportItem>;
   todos?: readonly CairnTodo[];
 }) {
@@ -91,9 +94,12 @@ function ReplyText(props: {
   return (
     <FindableText
       findKey={props.findKey}
-      markdown={props.awaited ? props.text : withoutMarks(props.text)}
+      markdown={props.streaming ? streamingWithMarks(props.text) : props.awaited ? props.text : withoutMarks(props.text)}
       reports={props.reports}
       todos={props.todos}
+      scope={props.scope}
+      streaming={props.streaming}
+      onReachUi={props.onReach}
       options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
       links="open"
       selectable
@@ -137,10 +143,10 @@ function ReplyPartView(props: {
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} reports={props.reports} todos={props.todos} />}</If>
+      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} />}</If>
       <If when={marked() ? text() : null}>
         {(value) => (
-          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} reports={props.reports} todos={props.todos} />}>
+          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} />}>
             {(runs) => <MarkerText runs={runs()} on={props.awaited ?? false} class={REPLY_TEXT} />}
           </If>
         )}
@@ -179,7 +185,7 @@ function ReplyBody(props: {
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
 }) {
-  const reply = computed(() => readReply(props.text));
+  const reply = computed(() => readReply(props.text, { streaming: props.streaming }));
   const reportMap = computed(() => {
     if (!props.reports?.length) return undefined;
     const map = new Map<string, ThreadReportItem>();
@@ -194,7 +200,7 @@ function ReplyBody(props: {
   );
   const scope = computed(() => {
     const { parts, scripts } = reply();
-    if (scripts.length === 0 && !parts.some((part) => part.kind === "ui")) return null;
+    if (scripts.length === 0 && !parts.some((part) => part.kind === "ui") && !hasInlineUiTag(props.text)) return null;
     running = true;
     try {
       return runScripts(scripts, host);
@@ -202,6 +208,10 @@ function ReplyBody(props: {
       running = false;
     }
   });
+  const inlineWidgetStreaming = () => {
+    const last = reply().parts.at(-1);
+    return last?.kind === "widget" && !last.closed;
+  };
   return (
     <>
       <Each of={reply().parts} key={(part) => part.key}>
@@ -220,7 +230,7 @@ function ReplyBody(props: {
           />
         )}
       </Each>
-      <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
+      <If when={props.streaming && reply().waiting && !inlineWidgetStreaming()}><ReplyWaiting /></If>
     </>
   );
 }
@@ -242,6 +252,7 @@ export function AssistantReply(props: {
   at?: string | number | null;
   leadsOn?: boolean;
   awaited?: boolean;
+  streaming?: boolean;
   tokenUsage?: StepTokenUsage;
   drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
@@ -249,8 +260,8 @@ export function AssistantReply(props: {
 }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={props.msgId} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
-      <If when={!props.leadsOn}>
+      <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
+      <If when={!props.leadsOn && !props.streaming}>
         <MessageActions
           testID="copy-reply"
           text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
@@ -310,7 +321,7 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
       </If>
 
       <If when={it().kind === "error"}>

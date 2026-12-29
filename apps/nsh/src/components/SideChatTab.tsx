@@ -289,6 +289,7 @@ export function SideChatTab(props: { scope?: string }) {
                           text={answer()}
                           msgId={`side-chat-${turn().id}`}
                           at={turn().createdAt}
+                          streaming={turn().loading}
                           drawnPages={turnPages()}
                         />
                       </View>

@@ -67,6 +67,28 @@ document.querySelectorAll('input[type=range]').forEach(function(i){fill(i);i.add
 const LETTERING = `<script>(function(){function fit(svg){var width=svg.viewBox.baseVal&&svg.viewBox.baseVal.width,largest=0;if(!width)return;svg.querySelectorAll('text').forEach(function(text){largest=Math.max(largest,parseFloat(getComputedStyle(text).fontSize))});if(!largest)return;svg.style.maxWidth='min(100%,'+Math.round(width*Math.max(1,16/largest))+'px)';svg.style.marginInline='auto'}
 function all(){document.querySelectorAll('svg[viewBox]').forEach(fit)}all();new MutationObserver(all).observe(document.body,{childList:true,subtree:true})})()</script>`;
 
+const STREAM_SCRIPT = /<script\b[\s\S]*?(?:<\/script\b[^>]*>|$)/gi;
+const STREAM_UNCLOSED_STYLE = /<style\b(?![\s\S]*<\/style\b)[\s\S]*$/i;
+const STREAM_CLOSED_STYLE = /<style\b[\s\S]*?<\/style\b[^>]*>/gi;
+const STREAM_UNCLOSED_COMMENT = /<!--(?![\s\S]*-->)[\s\S]*$/;
+const STREAM_TRAILING_TAG = /<[^>]*$/;
+const STREAM_VISIBLE_ELEMENT = /<(?:svg|img|canvas|hr|input|table|div|p|span|h[1-6]|ul|ol|li|button)\b/i;
+
+export function streamingWidgetHtml(rawHtml: string): string | null {
+  const cleaned = rawHtml
+    .replace(STREAM_SCRIPT, "")
+    .replace(STREAM_UNCLOSED_COMMENT, "")
+    .replace(STREAM_UNCLOSED_STYLE, "")
+    .replace(STREAM_TRAILING_TAG, "")
+    .trim();
+  if (!cleaned) return null;
+  const visible = cleaned.replace(STREAM_CLOSED_STYLE, "").trim();
+  if (!visible) return null;
+  if (STREAM_VISIBLE_ELEMENT.test(visible)) return cleaned;
+  const textOnly = visible.replace(/<[^>]*>/g, "").trim();
+  return textOnly.length > 0 ? cleaned : null;
+}
+
 export function widgetDocument(source: string, colors: WidgetColors, dark: boolean, opened = false): string {
   const vars = [
     ["scheme", dark ? "dark" : "light"],
