@@ -43,6 +43,25 @@ function agyCaps(accountCount: number): MachineCapabilities {
   } as MachineCapabilities;
 }
 
+function doubaoCaps(accountCount: number): MachineCapabilities {
+  return {
+    mcpServers: [],
+    skills: [],
+    runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+    accounts: {
+      doubao: {
+        activeAccountId: accountCount > 0 ? 'db-1' : undefined,
+        accounts: Array.from({ length: accountCount }, (_, index) => ({
+          id: `db-${index + 1}`,
+          label: `Doubao ${index + 1}`,
+          state: 'signed-in' as const,
+          paused: false,
+        })),
+      },
+    },
+  } as MachineCapabilities;
+}
+
 function listen(s: ReturnType<typeof bootServer>, machineId: string): MachineStreamEvent[] {
   const frames: MachineStreamEvent[] = [];
   disposables.push(
@@ -71,7 +90,7 @@ function postEnsure(
 }
 
 describe('POST /api/teams/:id/accounts/quota/ensure-fresh', () => {
-  it('fans out to connected machines with Antigravity accounts and skips offline or Antigravity-free machines', async () => {
+  it('fans out unscoped without vendor to connected machines with quota accounts and skips offline or quota-free machines', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
 
@@ -92,7 +111,7 @@ describe('POST /api/teams/:id/accounts/quota/ensure-fresh', () => {
     const json = (await res.json()) as { ok: boolean; dispatched: number; machineIds: string[] };
     expect(json).toEqual({ ok: true, dispatched: 1, machineIds: [withAgy] });
     expect(ensureFrames(agyFrames)).toEqual([
-      { type: 'machine.account.ensure_quota_fresh', vendor: 'antigravity', trigger: 'panel_open' },
+      { type: 'machine.account.ensure_quota_fresh', trigger: 'panel_open' },
     ]);
     expect(ensureFrames(offlineFrames)).toHaveLength(0);
     expect(ensureFrames(noAgyFrames)).toHaveLength(0);
@@ -121,7 +140,7 @@ describe('POST /api/teams/:id/accounts/quota/ensure-fresh', () => {
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ ok: true, dispatched: 1, machineIds: [m1] });
     expect(ensureFrames(f1)).toEqual([
-      { type: 'machine.account.ensure_quota_fresh', vendor: 'antigravity', trigger: 'tray_open' },
+      { type: 'machine.account.ensure_quota_fresh', trigger: 'tray_open' },
     ]);
     expect(ensureFrames(f2)).toHaveLength(0);
   });
@@ -210,7 +229,6 @@ describe('POST /api/teams/:id/accounts/quota/ensure-fresh', () => {
     expect(ensureFrames(f1)).toEqual([
       {
         type: 'machine.account.ensure_quota_fresh',
-        vendor: 'antigravity',
         trigger: 'panel_open',
         accountIds: ['acct-2'],
       },
@@ -223,5 +241,45 @@ describe('POST /api/teams/:id/accounts/quota/ensure-fresh', () => {
     });
     expect(over.status).toBe(400);
     expect(ensureFrames(f2)).toHaveLength(0);
+  });
+
+  it('scopes vendor=doubao to Doubao machines, fans out unscoped to Doubao-only machines, and rejects unknown vendor', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+
+    const doubaoOnly = insertMachine(s, { name: 'doubao-only', capabilities: doubaoCaps(1) });
+    const agyOnly = insertMachine(s, { name: 'agy-only', capabilities: agyCaps(1) });
+    const dbFrames = listen(s, doubaoOnly);
+    const agyFrames = listen(s, agyOnly);
+
+    const scoped = await postEnsure(s, { vendor: 'doubao', trigger: 'panel_open' });
+    expect(scoped.status).toBe(202);
+    expect(await scoped.json()).toEqual({ ok: true, dispatched: 1, machineIds: [doubaoOnly] });
+    expect(ensureFrames(dbFrames)).toEqual([
+      { type: 'machine.account.ensure_quota_fresh', vendor: 'doubao', trigger: 'panel_open' },
+    ]);
+    expect(ensureFrames(agyFrames)).toHaveLength(0);
+
+    const unscoped = await postEnsure(s, { trigger: 'tray_open' });
+    expect(unscoped.status).toBe(202);
+    const unscopedJson = (await unscoped.json()) as {
+      dispatched: number;
+      machineIds: string[];
+    };
+    expect(unscopedJson.dispatched).toBe(2);
+    expect(new Set(unscopedJson.machineIds)).toEqual(new Set([doubaoOnly, agyOnly]));
+    expect(ensureFrames(dbFrames)).toHaveLength(2);
+    expect(ensureFrames(dbFrames)[1]).toEqual({
+      type: 'machine.account.ensure_quota_fresh',
+      trigger: 'tray_open',
+    });
+    expect(ensureFrames(agyFrames)).toHaveLength(1);
+    expect(ensureFrames(agyFrames)[0]).toEqual({
+      type: 'machine.account.ensure_quota_fresh',
+      trigger: 'tray_open',
+    });
+
+    expect((await postEnsure(s, { vendor: 'codebuddy' })).status).toBe(400);
+    expect(ensureFrames(dbFrames)).toHaveLength(2);
   });
 });
