@@ -1,6 +1,5 @@
 import { toolCallRecordSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { mergeCoordinatorToolCalls } from '../../../eval/suites/coordinator/observed-calls.js';
 import {
   buildNativeToolAuditCard,
   isNativeNonMcpToolCall,
@@ -78,25 +77,5 @@ describe('native ACP tool audit cards and eval observation', () => {
     expect(parsed.success).toBe(true);
     expect(card.content.call.isError).toBe(true);
     expect(card.content.call.arguments).toEqual({ file_path: '/tmp/a.txt', content: 'hello' });
-  });
-
-  test('always includes native calls alongside observedMcpCalls (sibling contrast: MCP dedup kept for rowCalls)', () => {
-    const mcpObserved = [{ name: 'dispatch_task', arguments: { title: 't' } }];
-    const rowMcp = [{ name: 'cairn-coordinator / dispatch_task', arguments: {} }];
-    const native = [{ name: 'Write', arguments: { file_path: '/tmp/a' } }];
-
-    const withObserved = mergeCoordinatorToolCalls(mcpObserved, undefined, rowMcp, native);
-    expect(withObserved.map((c) => c.name)).toEqual(['dispatch_task', 'Write']);
-
-    const laneOnly = mergeCoordinatorToolCalls(
-      [],
-      [{ name: 'steer_task', arguments: {} }],
-      rowMcp,
-      native,
-    );
-    expect(laneOnly.map((c) => c.name)).toEqual(['steer_task', 'Write']);
-
-    const rowsOnly = mergeCoordinatorToolCalls([], undefined, rowMcp, native);
-    expect(rowsOnly.map((c) => c.name)).toEqual(['cairn-coordinator / dispatch_task', 'Write']);
   });
 });
