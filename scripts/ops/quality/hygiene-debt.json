@@ -5,10 +5,6 @@
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
     "apps/server/src/runtime-otel.ts": ["flushRuntimeOtel"],
-    "apps/server/src/services/conversations/agent-attachments.ts": [
-      "attachCoordinatorFile",
-      "attachWorkerFile"
-    ],
     "apps/server/src/services/coordinator/agent-settings-control-plane.ts": [
       "resolveCoordinatorRuntimeIdentity"
     ],
