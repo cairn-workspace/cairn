@@ -1,4 +1,8 @@
-import type { FeedbackStatusResponse, FeedbackSubmitResponse } from '../remote-access.js';
+import type {
+  FeedbackClientContext,
+  FeedbackStatusResponse,
+  FeedbackSubmitResponse,
+} from '../remote-access.js';
 import { CAIRN_API_OP_BY_ID, invokeCairnApiOp } from './registry.js';
 import type {
   CairnApiTransport,
@@ -111,6 +115,8 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         errorSummary?: string;
         includeLogs?: boolean;
         reportId?: string;
+        clientContext?: FeedbackClientContext;
+        clientLogs?: string;
       }) => call<FeedbackSubmitResponse>('feedback.submit', { ...input }),
       status: (reportId: string) => call<FeedbackStatusResponse>('feedback.status', { reportId }),
     },
