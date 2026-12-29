@@ -691,4 +691,53 @@ describe('cairn api universal escape hatch', () => {
     );
     expect(badJson.code).toBe(TASK_CLI_EXIT.usage);
   });
+
+  test('ls --all merges active and archived tasks, deduplicates overlaps, and forwards --section (#8237)', async () => {
+    const requestedUrls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      requestedUrls.push(url);
+      const parsed = new URL(url);
+      if (parsed.searchParams.get('archived') === '1') {
+        return new Response(
+          JSON.stringify([
+            { id: 't_shared', title: 'Shared task', phase: 'done', archivedAt: 1700000000000 },
+            { id: 't_arch', title: 'Archived task', phase: 'done', archivedAt: 1700000000000 },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          { id: 't_active', title: 'Active task', phase: 'todo', archivedAt: null },
+          { id: 't_shared', title: 'Shared task', phase: 'todo', archivedAt: null },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+
+    const allWithSection = await runCli(
+      ['--host', '127.0.0.1:8787', 'ls', '--all', '--section', 'in_progress', '--json'],
+      { fetchImpl },
+    );
+    expect(allWithSection.code, allWithSection.stderr).toBe(0);
+    expect(JSON.parse(allWithSection.stdout).tasks.map((t: { id: string }) => t.id)).toEqual([
+      't_active',
+      't_shared',
+      't_arch',
+    ]);
+    expect(requestedUrls).toEqual([
+      'http://127.0.0.1:8787/api/todos?section=in_progress',
+      'http://127.0.0.1:8787/api/todos?archived=1&section=in_progress',
+    ]);
+
+    requestedUrls.length = 0;
+    const activeOnly = await runCli(['--host', '127.0.0.1:8787', 'ls', '--json'], { fetchImpl });
+    expect(activeOnly.code, activeOnly.stderr).toBe(0);
+    expect(JSON.parse(activeOnly.stdout).tasks.map((t: { id: string }) => t.id)).toEqual([
+      't_active',
+      't_shared',
+    ]);
+    expect(requestedUrls).toEqual(['http://127.0.0.1:8787/api/todos']);
+  });
 });
