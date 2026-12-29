@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,56 @@ const STAND_INS = {
 };
 
 const CODE_FONT = `<style>@font-face{font-family:"Cairn Mono";src:url("/fonts/jetbrains-mono-var.woff2") format("woff2");font-weight:100 800}</style><script>document.fonts.load('12px "Cairn Mono"')</script>`;
+
+const TRANSIENT_NSH_DOWNLOAD_RE =
+  /error download(?:ing)? the component[\s\S]*(?:io:|peer disconnected|connection reset|unexpected eof|timed? ?out|econnreset|etimedout|epipe|broken pipe|tls|dns|429|50[0234])/i;
+const DEFAULT_PACKAGE_ATTEMPTS = 4;
+const DEFAULT_PACKAGE_RETRY_DELAY_MS = 2000;
+
+function sleepSync(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function isTransientNshDownloadError(output) {
+  return typeof output === 'string' && TRANSIENT_NSH_DOWNLOAD_RE.test(output);
+}
+
+export function packageWebScene({
+  cwd,
+  outDir,
+  maxAttempts = DEFAULT_PACKAGE_ATTEMPTS,
+  baseDelayMs = DEFAULT_PACKAGE_RETRY_DELAY_MS,
+  spawn = spawnSync,
+  sleep = sleepSync,
+  stdoutWrite = (chunk) => process.stdout.write(chunk),
+  stderrWrite = (chunk) => process.stderr.write(chunk),
+}) {
+  const attempts = Math.max(1, maxAttempts);
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const result = spawn('nsh', ['package', '--target', 'web', '-o', outDir], {
+      cwd,
+      encoding: 'utf8',
+    });
+    const stdout = typeof result.stdout === 'string' ? result.stdout : '';
+    const stderr = typeof result.stderr === 'string' ? result.stderr : '';
+    if (stdout) stdoutWrite(stdout);
+    if (stderr) stderrWrite(stderr);
+    if (result.status === 0 && !result.error) return;
+    const combined = [stderr, stdout, result.error?.message ?? ''].filter(Boolean).join('\n');
+    if (attempt < attempts && isTransientNshDownloadError(combined)) {
+      rmSync(outDir, { recursive: true, force: true });
+      const delayMs = baseDelayMs * 2 ** (attempt - 1);
+      stderrWrite(
+        `[build-product-scene] transient nsh component download error (attempt ${attempt}/${attempts}), retrying in ${delayMs}ms...\n`,
+      );
+      sleep(delayMs);
+      continue;
+    }
+    const detail = combined.trim() || `exit status ${result.status ?? 'unknown'}`;
+    throw new Error(`nsh package --target web failed after ${attempt} attempt(s): ${detail}`);
+  }
+}
 
 export function buildProductScene(outDir = join(app, '.nsh/product-scene')) {
   const out = resolve(outDir);
@@ -67,10 +117,7 @@ export function buildProductScene(outDir = join(app, '.nsh/product-scene')) {
     );
     cpSync(join(app, 'SceneApp.tsx'), join(work, 'App.tsx'));
     const made = join(work, '.package');
-    execFileSync('nsh', ['package', '--target', 'web', '-o', made], {
-      cwd: work,
-      stdio: 'inherit',
-    });
+    packageWebScene({ cwd: work, outDir: made });
     cpSync(join(made, 'Cairn'), out, {
       recursive: true,
       filter: (file) => !/\.(?:br|gz)$/.test(file),
