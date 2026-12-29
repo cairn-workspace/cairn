@@ -86,7 +86,7 @@ test("answering a parked merge confirmation card appends a bottom receipt with t
         {
           header: "Merge",
           question: "Merge Ship merge receipt to main?",
-          options: [{ label: "Merge to main", recommended: true }, { label: "Revise" }],
+          options: [{ label: "Merge to main", description: "main · abc1234 · 3 files", recommended: true }, { label: "Revise", description: "Keep editing in worktree" }],
         },
       ],
     },
@@ -127,7 +127,7 @@ test("answering a worker ask_user card appends a bottom receipt with task link a
         {
           header: "Deploy",
           question: "Continue deploying to staging?",
-          options: [{ label: "Continue" }, { label: "Hold" }],
+          options: [{ label: "Continue", description: "Run staging deploy now" }, { label: "Hold", description: "Pause worker until ready" }],
         },
       ],
     },
@@ -154,7 +154,7 @@ test("answering a coordinator ask_user card leaves a visible bottom receipt and 
         {
           header: "Channel",
           question: "Which release channel?",
-          options: [{ label: "Stable", recommended: true }, { label: "Beta" }],
+          options: [{ label: "Stable", recommended: true }, { label: "Beta", description: "Soak for 24h first" }],
         },
       ],
     },
