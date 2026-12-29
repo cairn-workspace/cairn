@@ -716,7 +716,7 @@ test("ready update hides stale previous failure outcome in Settings General", as
       archivePath: "/tmp/updates/delta-abc.tar",
       recordedAtUnixMs: 1_700_000_000_000,
     });
-    const app = await openApp("./App.tsx", {
+    const app = await openApp("../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 820,
