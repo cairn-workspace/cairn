@@ -56,6 +56,8 @@ Volatile values never enter the gated static prompt templates (`packages/shared/
 | `confirm` | Sensitive workspace mutations, external side effects | Exposed as proposal-only when group is enabled | Routed through `apps/server/src/services/actions/action-proposals.ts` approval card; executes only after owner approval |
 | `forbid` | Raw secret reads, account deletion, billing and extra-usage mutations | Physically omitted from Coordinator tool registration | Always rejected with HTTP `403` server-side |
 
+Caller trust also constrains risk tiers per turn. When the turn's bridge-bound `callerTrust` is `peer` or `external` rather than the authenticated owner, `confirm` operations and any mutating `workspace-ops` operation are proposal-only through `action-proposals.ts` and require explicit owner approval, merge/permission operations are denied outright, and `forbid` operations stay omitted and rejected with `403`. `owner` and direct `coordinator` turns keep the tier table above unchanged.
+
 ## Native Client UX Compatibility
 
 Adding per-group Agent tool toggles in `apps/nsh` Settings preserves the existing `ModelsSection` (`apps/nsh/src/components/ModelsSection.tsx`) explicit account-switch and drag-order behavior unchanged. Owners keep deterministic manual ordering while controlling which capability groups the Coordinator may invoke.

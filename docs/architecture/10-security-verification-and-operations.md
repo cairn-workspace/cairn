@@ -19,6 +19,7 @@ flowchart TD
 - **Secret isolation (`packages/shared/src/secret-redaction.ts`, `scripts/ops/security/secret-scan.mjs`, `scripts/gates/public-content-gate.mjs`)**: `secretbox.key` is never included in backups; CI scans diffs with pinned gitleaks and blocks leaking private identifiers or quota strings.
 - **Option & command injection guards**: External inputs crossing into git (`apps/daemon/src/oar-git-receipt/remote-landing.ts` and `git.ts`) validate ref names strictly before invoking child processes.
 - **Prompt-injection threat model**: Documented in `docs/security/agent-isolation.md` and exercised by `scripts/security/redteam-verify.mjs`.
+- **Turn-origin trust ACL**: `HostToolsSessionAcl` carries per-turn `callerTrust` (`owner`, `coordinator`, `automation`, `peer`, or `external`) bound by the server/bridge from stored turn provenance, never from tool arguments. On `peer` or `external` turns, `get_secret` is restricted to an explicit per-turn secret allowlist (empty by default), external side-effecting Connector calls require an owner approval card, and merge, permission, or secret-mutation actions are refused outright. Harness `bypassPermissions` settings never bypass this server-side check. For how `callerTrust` shifts `agentPolicy` risk tiers, see [16. Agent Settings Control Plane](./16-agent-settings-control-plane.md).
 
 ## Formal Verification & Evaluation
 
