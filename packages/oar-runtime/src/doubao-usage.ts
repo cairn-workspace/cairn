@@ -605,7 +605,10 @@ export async function startDoubaoWebQrLogin(
       if (
         status === 'expired' ||
         checkErrCode === 1107 ||
-        (checkErrCode !== undefined && checkErrCode !== 0 && checkDesc !== undefined && /过期|失效|expired/i.test(checkDesc))
+        (checkErrCode !== undefined &&
+          checkErrCode !== 0 &&
+          checkDesc !== undefined &&
+          /过期|失效|expired/i.test(checkDesc))
       ) {
         return { kind: 'failed', reason: 'expired', detail: checkDesc ?? 'QR code expired' };
       }
@@ -614,7 +617,11 @@ export async function startDoubaoWebQrLogin(
       } else if (status === 'confirmed') {
         options.onStatus?.('confirmed');
         const redirectUrl = asNonEmptyString(data.redirect_url);
-        if (!hasDoubaoSessionCookie(cookieJar) && redirectUrl !== undefined && isDoubaoCookieHost(redirectUrl)) {
+        if (
+          !hasDoubaoSessionCookie(cookieJar) &&
+          redirectUrl !== undefined &&
+          isDoubaoCookieHost(redirectUrl)
+        ) {
           try {
             await followDoubaoRedirectCookies(redirectUrl, fetchImpl, options.signal, cookieJar);
           } catch (redirectError) {
