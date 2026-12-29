@@ -1,4 +1,4 @@
-import { InlineError } from "./feedback";
+import { InlineActionFeedback } from "./feedback";
 import type { PopupItems } from "../lib/popup-menu";
 import { MenuButton } from "./menu-button";
 import { LITERAL_TEXT } from "./literal-text";
@@ -305,6 +305,8 @@ export function FormSheet(props: {
   disabled?: boolean;
   error?: string | null;
   onDismissError?: () => void;
+  onRetryError?: () => void;
+  retryErrorLabel?: string;
   settled?: boolean;
   ownFooter?: boolean;
   onConfirm?: () => void;
@@ -338,16 +340,15 @@ export function FormSheet(props: {
       </If>
       <If when={props.error !== undefined}>
         <View class="mt-3 h-[40px] justify-center">
-          <If when={props.error}>
-            {(message) => (
-              <InlineError
-                compact
-                testID={`${props.testID}-error`}
-                message={message()}
-                onDismiss={props.onDismissError}
-              />
-            )}
-          </If>
+          <InlineActionFeedback
+            compact
+            testID={props.testID}
+            pending={false}
+            error={props.error ?? null}
+            onRetry={props.onRetryError}
+            retryLabel={props.retryErrorLabel}
+            onDismiss={props.onDismissError}
+          />
         </View>
       </If>
       <If when={props.open && props.actions && props.enterMode && props.onConfirm}>

@@ -119,7 +119,6 @@ const LEGACY_ASYNC_COMPONENTS_WITHOUT_3STATE = new Set([
   'ProjectDetails.tsx',
   'ProjectGitSettings.tsx',
   'ProjectsSection.tsx',
-  'ProviderSubscriptionTab.tsx',
   'RememberedStepRow.tsx',
   'RightPanel.tsx',
   'SecretCard.tsx',

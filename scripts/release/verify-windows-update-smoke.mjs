@@ -847,7 +847,7 @@ export function parseSmokeArgs(argv) {
   if (!opts.keyFile && !opts.ephemeralKey)
     throw new Error('Missing --key-file (or pass --ephemeral-key)');
   if (!opts.workDir) throw new Error('Missing --work-dir');
-  if (!['both', 'quit', 'manual', 'candidate-only'].includes(opts.mode)) {
+  if (!['both', 'quit', 'manual', 'busy-host', 'candidate-only'].includes(opts.mode)) {
     throw new Error(`Invalid --mode: ${opts.mode}`);
   }
   if (opts.mode !== 'candidate-only' && !opts.previousZip && !opts.syntheticPrevious) {
@@ -1091,6 +1091,149 @@ export function prepareStampedManifestEntry({
   };
 }
 
+export const BUSY_HOST_SCENARIO_LABEL = 'quit-with-busy-host';
+
+export function buildBusyHostWorkerSpec({
+  runtimeDir,
+  heartbeatFile,
+  iterations = 1800,
+  env = process.env,
+}) {
+  const systemRoot = env.SystemRoot || 'C:\\Windows';
+  const command = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const escapedHeartbeat = String(heartbeatFile).replace(/'/g, "''");
+  const script = [
+    `for ($i = 0; $i -lt ${iterations}; $i++) {`,
+    `  Add-Content -LiteralPath '${escapedHeartbeat}' -Value ('beat-' + $i) -Encoding ASCII`,
+    '  Start-Sleep -Milliseconds 700',
+    '}',
+  ].join('\n');
+  return {
+    command,
+    args: ['-NoProfile', '-NonInteractive', '-Command', script],
+    cwd: runtimeDir,
+  };
+}
+
+export function buildLeftoverLockSpec({ lockDir, env = process.env }) {
+  const systemRoot = env.SystemRoot || 'C:\\Windows';
+  return {
+    command: path.join(systemRoot, 'System32', 'PING.EXE'),
+    // ~30 minute ceiling; process is terminated in runOneInstallPath finally.
+    args: ['-n', '1800', '127.0.0.1'],
+    cwd: lockDir,
+  };
+}
+
+export function countNonEmptyLines(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0).length;
+}
+
+export function readHeartbeatCountSafe(filePath) {
+  try {
+    return countNonEmptyLines(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return 0;
+  }
+}
+
+export function evaluateBusyHostEvidence({
+  beatsBeforeQuit,
+  beatsAfterSwap,
+  workerAliveAfter,
+  lockHolderAliveDuringSwap,
+}) {
+  const checks = [
+    {
+      name: 'busy-external-host-alive-after-update',
+      ok: Boolean(workerAliveAfter),
+    },
+    {
+      name: 'busy-external-host-progress-advanced',
+      ok: beatsAfterSwap > beatsBeforeQuit,
+      beatsBeforeQuit,
+      beatsAfterSwap,
+    },
+    {
+      name: 'leftover-staging-lock-held-throughout-update',
+      ok: Boolean(lockHolderAliveDuringSwap),
+    },
+  ];
+  const ok = checks.every((c) => c.ok);
+  return {
+    ok,
+    checks,
+    reason: ok
+      ? null
+      : 'External busy host was killed or stalled, or leftover lock was released during update',
+  };
+}
+
+export const BUSY_HOST_HELPER_MIN_BUDGET_MS = 15 * 60 * 1000;
+
+export function assertBusyHostHelperBudgetSufficient({
+  workerIterations,
+  pingCount,
+  minBudgetMs = BUSY_HOST_HELPER_MIN_BUDGET_MS,
+}) {
+  const workerBudgetMs = workerIterations * 700;
+  const pingBudgetMs = Math.max(0, pingCount - 1) * 1000;
+  return {
+    ok: workerBudgetMs >= minBudgetMs && pingBudgetMs >= minBudgetMs,
+    workerBudgetMs,
+    pingBudgetMs,
+    minBudgetMs,
+  };
+}
+
+export function setupBusyHostScenario({
+  baseDir,
+  installDir,
+  spawnImpl = spawn,
+  env = process.env,
+}) {
+  const externalRuntimeDir = path.join(baseDir, 'external-local-host-runtime', 'busy-worker');
+  if (isInsideDir(installDir, externalRuntimeDir)) {
+    throw new Error('Busy external host runtime must live outside <install>');
+  }
+  fs.mkdirSync(externalRuntimeDir, { recursive: true });
+  const parentDir = path.dirname(installDir);
+  const staleA = path.join(parentDir, '.nsh-updater-staged-stale-legacy-a');
+  const staleB = path.join(parentDir, '.nsh-updater-staged-stale-legacy-b');
+  for (const stale of [staleA, staleB]) {
+    fs.mkdirSync(stale, { recursive: true });
+    fs.writeFileSync(path.join(stale, 'stale-payload.bin'), 'leftover-from-failed-update');
+  }
+  const heartbeatFile = path.join(externalRuntimeDir, 'heartbeat.log');
+  fs.writeFileSync(heartbeatFile, '', 'utf8');
+  const workerSpec = buildBusyHostWorkerSpec({
+    runtimeDir: externalRuntimeDir,
+    heartbeatFile,
+    env,
+  });
+  const lockSpec = buildLeftoverLockSpec({ lockDir: staleA, env });
+  const spawnHelper = (spec) => {
+    const child = spawnImpl(spec.command, spec.args, {
+      cwd: spec.cwd,
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    if (child && typeof child.on === 'function') child.on('error', () => {});
+    return child;
+  };
+  const workerChild = spawnHelper(workerSpec);
+  const lockChild = spawnHelper(lockSpec);
+  return {
+    externalRuntimeDir,
+    heartbeatFile,
+    staleDirs: [staleA, staleB],
+    workerChild,
+    lockChild,
+  };
+}
+
 export async function runOneInstallPath({
   label,
   action,
@@ -1099,6 +1242,7 @@ export async function runOneInstallPath({
   expectedHashes,
   publicKey,
   syntheticAppRoot = null,
+  busyHost = false,
   deps = {},
 }) {
   const launch = deps.launchApp ?? launchApp;
@@ -1138,6 +1282,8 @@ export async function runOneInstallPath({
     }
     return { appLogTail: readLogTailSafe(appLogPath, 4000), relatedProcesses: related };
   };
+  let busyCtx = null;
+  let busyBeatsBeforeQuit = 0;
   const started = launch(exePath, { workDir: cwdDir, logPath: appLogPath });
   const checks = [{ name: 'previous-version-launched', ok: alive(started.pid), pid: started.pid }];
   if (!alive(started.pid)) {
@@ -1151,11 +1297,40 @@ export async function runOneInstallPath({
   }
 
   try {
+    if (busyHost) {
+      busyCtx = setupBusyHostScenario({
+        baseDir,
+        installDir,
+        spawnImpl: deps.spawn ?? spawn,
+        env: process.env,
+      });
+      await sleepFn(3500);
+      busyBeatsBeforeQuit = readHeartbeatCountSafe(busyCtx.heartbeatFile);
+      const preOk = alive(busyCtx.workerChild.pid) && busyBeatsBeforeQuit >= 1;
+      checks.push({
+        name: 'busy-external-work-active-before-update',
+        ok: preOk,
+        beatsBeforeQuit: busyBeatsBeforeQuit,
+      });
+      if (!preOk) {
+        return {
+          passed: false,
+          label,
+          installDir,
+          checks,
+          failureReason: 'Busy external host was not alive/progressing before update',
+          ...collectDiagnostics(),
+        };
+      }
+    }
     try {
       const stageInfo = await waitFor(
         () => {
           if (!server.archiveServedFully()) return null;
-          const staged = stagedDirsNear(installDir);
+          const allStaged = stagedDirsNear(installDir);
+          const staged = busyCtx
+            ? allStaged.filter((dir) => !busyCtx.staleDirs.includes(dir))
+            : allStaged;
           if (staged.length === 0) return null;
           return { staged };
         },
@@ -1246,6 +1421,15 @@ export async function runOneInstallPath({
       });
       const stillExpected = compareInstallToExpected(installDir, expectedHashes);
       checks.push({ name: 'files-still-candidate-after-relaunch', ...stillExpected });
+      if (busyCtx) {
+        const evidence = evaluateBusyHostEvidence({
+          beatsBeforeQuit: busyBeatsBeforeQuit,
+          beatsAfterSwap: readHeartbeatCountSafe(busyCtx.heartbeatFile),
+          workerAliveAfter: alive(busyCtx.workerChild.pid),
+          lockHolderAliveDuringSwap: alive(busyCtx.lockChild.pid),
+        });
+        checks.push(...evidence.checks);
+      }
       const passed = checks.every((c) => c.ok);
       return {
         passed,
@@ -1330,6 +1514,15 @@ export async function runOneInstallPath({
       ...(passed ? {} : collectDiagnostics()),
     };
   } finally {
+    if (busyCtx) {
+      for (const child of [busyCtx.workerChild, busyCtx.lockChild]) {
+        try {
+          child?.kill?.();
+        } catch {
+          // Helper already exited.
+        }
+      }
+    }
     const live = procsUnder(installDir).map((item) => item.pid);
     if (live.length > 0) await closeProcs(live, { timeoutMs: 30_000 });
   }
@@ -1487,6 +1680,7 @@ export async function executeSmoke(argv, deps = {}) {
               overrides.syntheticAppRoot !== undefined
                 ? overrides.syntheticAppRoot
                 : syntheticAppRoot,
+            ...(overrides.busyHost ? { busyHost: true } : {}),
             deps,
           });
         } catch (err) {
@@ -1505,6 +1699,11 @@ export async function executeSmoke(argv, deps = {}) {
       }
       if (opts.mode === 'both' || opts.mode === 'manual') {
         summary.results.push(await runPathSafely('manual-restart', 'manual'));
+      }
+      if (opts.mode === 'busy-host') {
+        summary.results.push(
+          await runPathSafely(BUSY_HOST_SCENARIO_LABEL, 'quit', { busyHost: true }),
+        );
       }
       const realPassed = summary.results.length > 0 && summary.results.every((item) => item.passed);
       const realFailureReason = realPassed
@@ -1541,6 +1740,15 @@ export async function executeSmoke(argv, deps = {}) {
             await runPathSafely('manual-restart', 'manual', {
               workDir: positiveWorkDir,
               syntheticAppRoot: positiveControlRoot,
+            }),
+          );
+        }
+        if (opts.mode === 'busy-host') {
+          positiveControlResults.push(
+            await runPathSafely(BUSY_HOST_SCENARIO_LABEL, 'quit', {
+              workDir: positiveWorkDir,
+              syntheticAppRoot: positiveControlRoot,
+              busyHost: true,
             }),
           );
         }

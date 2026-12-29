@@ -160,7 +160,6 @@ describe('paired devices hold full owner rights', () => {
         ['POST', `/api/teams/${s.team.id}/providers`, { label: 'p' }],
         ['PUT', `/api/teams/${s.team.id}/provider-order`, { order: [] }],
         ['POST', `/api/teams/${s.team.id}/providers/missing/test`, {}],
-        ['GET', `/api/teams/${s.team.id}/providers/missing/upstream-models`],
         ['POST', `/api/teams/${s.team.id}/providers/runtimes/claude-code/update`],
         ['POST', `/api/teams/${s.team.id}/mcp-connectors`, {}],
         ['PATCH', `/api/teams/${s.team.id}/routing-rules/coordinator`, { provider: 'openai' }],

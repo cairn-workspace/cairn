@@ -27,7 +27,6 @@ import { batchImportApiKeys } from '../../services/providers/batch-import.js';
 import { refreshAllRelayCatalogs } from '../../services/providers/model-liveness.js';
 import { probeProviderModels } from '../../services/providers/provider-probe-models.js';
 import {
-  listUpstreamModels,
   ProviderTestLimiter,
   testProviderConnection,
 } from '../../services/providers/provider-test.js';
@@ -256,27 +255,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
       return c.json({ desiredHarnessVersions, pushedMachines });
     })
 
-    .post('/api/teams/:id/machines/:machineId/align', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const machineId = c.req.param('machineId');
-      const target = ctx.db
-        .select({ id: machine.id, online: machine.online })
-        .from(machine)
-        .where(
-          and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)),
-        )
-        .get();
-      if (!target) throw notFound(`machine ${machineId}`);
-      const desiredHarnessVersions = getTeamDesiredHarnessVersions(ctx.db, teamId);
-      if (
-        !target.online ||
-        !ctx.machineHub.pushRuntimeReconcile(target.id, desiredHarnessVersions)
-      ) {
-        throw new HttpError(409, 'machine is offline');
-      }
-      return c.json({ ok: true as const, machineId: target.id, desiredHarnessVersions });
-    })
-
     .post('/api/teams/:id/providers', zodJson(createProviderBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
@@ -330,13 +308,6 @@ export function createProviderResourceRoutes(ctx: AppContext) {
           { ...providerTestDeps(), limiter: providerTestLimiter },
           { teamId, id, ...body },
         ),
-      );
-    })
-
-    .get('/api/teams/:id/providers/:pid/upstream-models', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(
-        await listUpstreamModels(providerTestDeps(), { teamId, id: c.req.param('pid') }),
       );
     })
 
