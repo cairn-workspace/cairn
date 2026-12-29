@@ -65,6 +65,8 @@ export function createCoordinatorDispatchRuntime(
         'sourceTodoId',
         'supersedesTodoId',
         'model',
+        'effort',
+        'thinkingLevel',
         'machineId',
         'accountId',
       ]
