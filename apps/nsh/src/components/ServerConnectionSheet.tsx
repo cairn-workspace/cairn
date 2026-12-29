@@ -15,6 +15,7 @@ import {
   signInTo,
   useOccupiedServer,
 } from "../store/app-store";
+import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 import { FormSheet, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../ui/settings-parts";
@@ -78,7 +79,7 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
         />
       </SheetCard>
       <If when={connectionError()}>
-        {(message) => <Text testID="occupied-error" role="alert" class="pt-3 text-[13px] leading-[19px] text-status-error">{message()}</Text>}
+        {(message) => <InlineError testID="occupied-error" message={message()} class="mt-3" />}
       </If>
       <SheetFooter
         testID="occupied"
