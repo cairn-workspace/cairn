@@ -703,9 +703,9 @@ impl VersionUpdater {
                         .current_dir(&root)
                         .spawn()
                 } else {
+                    write_handoff_launch_intent(&root, true).map_err(|e| e.to_string())?;
                     let bootstrap =
                         write_embedded_bootstrap_exe(&root).map_err(|e| e.to_string())?;
-                    write_handoff_launch_intent(&root, true).map_err(|e| e.to_string())?;
                     Command::new(&bootstrap)
                         .arg("--handoff")
                         .arg("--install-root")
