@@ -28,6 +28,7 @@ erDiagram
 | `integrations.ts` | GitHub connections, MCP connectors, secrets, IM bindings |
 | `helpers.ts` | Depth-1 helper session state and queueing |
 | `notifications.ts` | Notifications, web push subscriptions, delivery tracking |
+| `thread-messages.ts` | Cross-task and Coordinator-relayed message envelopes and delivery state (provenance rules in [14](./14-domain-events-and-state-catalog.md)) |
 
 Key database invariants:
 - Schema changes ship exclusively as immutable Drizzle migrations in `apps/server/drizzle/` verified by `scripts/gates/drizzle-drift-gate.mjs` and `scripts/gates/migration-main-gate.mjs`.

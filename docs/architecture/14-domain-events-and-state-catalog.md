@@ -68,6 +68,15 @@ Before the first transcript record arrives, Runners report progress using `OAR_P
 | `HelperReportDeliveryState` | `packages/shared/src/records/stream.ts` | `pending`, `delivered`, `undelivered_parent_stopped` |
 | `OarSessionKind` | `packages/shared/src/records/stream.ts` | `coordinator`, `worker`, `helper` |
 | `StreamRecordKind` | `packages/shared/src/records/stream.ts` | `lifecycle`, `user`, `assistant`, `thinking`, `tool`, `question`, `approval`, `usage`, `error`, `checkpoint`, `raw` |
+| `ThreadMessageDeliveryState` | `packages/shared/src/records/stream.ts` | `pending`, `delivered`, `rejected_stale_epoch`, `rejected_acl`, `expired` |
+
+### Cross-Thread Message Provenance
+
+Cross-task and Coordinator-relayed messages persist in `thread_message` (see schema module in [07](./07-storage-memory-and-skills.md)) keyed by a unique `clientMessageId`, recording sender session/`runEpoch`/`todoId`, target, `ownerQuoteIds`, `senderText`, `artifactRefs`, `handoffRequestId`, and `deliveryState`.
+
+- **Verified quotes only**: `ownerQuoteIds` reference owner-authored messages in the same team, verified and rendered verbatim by the server from the database inside `<cited>`. Callers can never supply raw quote strings.
+- **Untrusted sender text**: `senderText` is rendered inside an escaped `<note>` block under an untrusted provenance header; peer or Coordinator relay text never constitutes owner consent.
+- **Open reads, star writes**: Workers may call read-only `list_peer_tasks` and `read_peer_thread` (bounded, untrusted-wrapped, team-scoped) to inspect peer threads without waking them. Cross-task writes route through the Coordinator until explicitly promoted.
 
 ## Realtime Event Catalog (`packages/shared/src/protocol/sse.ts`)
 
