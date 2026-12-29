@@ -4,7 +4,7 @@ import { chiefMessage, chiefThread } from '../src/db/schema.js';
 import {
   askChiefThreadBtw,
   type BtwIsolatedAnswerRequest,
-} from '../src/services/btw/btw-side-question.js';
+} from '../src/runtime/btw/btw-side-question.js';
 import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer } from './helpers.js';
 

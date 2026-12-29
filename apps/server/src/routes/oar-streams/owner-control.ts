@@ -17,7 +17,6 @@ import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
-import { markArtifactNotesSent } from '../../services/artifacts/artifact-notes.js';
 import {
   setWorkerSessionModel,
   workerSessionModel,
@@ -56,6 +55,7 @@ import { assertProjectWritable } from '../../services/projects/project-writable.
 import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../../services/tasks/task-ship.js';
+import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody, svcOf } from '../helpers.js';
 import { answerOarSessionApproval } from './approval-bridge.js';

@@ -17,7 +17,6 @@ import { conditionalGet } from '../lib/conditional-get.js';
 import { notFound, parseWith } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { t } from '../lib/ui.js';
-import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
 import { readCompactionSummary } from '../services/conversations/compaction-summary.js';
 import { setThreadModel } from '../services/conversations/conversation-model.js';
@@ -57,6 +56,7 @@ import {
   queueTaskMessage,
 } from '../services/tasks/task-message-queue.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
+import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../system/context.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';
 import { syncApprovalSettlementToSession } from './oar-streams/approval-bridge.js';
