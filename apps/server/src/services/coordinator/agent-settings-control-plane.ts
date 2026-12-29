@@ -340,17 +340,6 @@ function sanitizeIdentityToken(raw: string | null | undefined, fallback: string)
   return cleaned === '' ? fallback : cleaned;
 }
 
-export function formatRuntimeIdentityLine(input: {
-  readonly harness?: string | null;
-  readonly machine?: string | null;
-  readonly activeAccount?: string | null;
-}): string {
-  const harness = sanitizeIdentityToken(input.harness, 'unknown');
-  const machineName = sanitizeIdentityToken(input.machine, 'local');
-  const account = sanitizeIdentityToken(input.activeAccount, 'none');
-  return `Current runtime: harness=${harness} machine=${machineName} activeAccount=${account}`;
-}
-
 export interface CoordinatorRuntimeInfo {
   readonly runtime: string;
   readonly harness: string;
@@ -565,19 +554,6 @@ export function resolveCoordinatorRuntimeInfo(
     accountId: resolvedAccountId,
     activeAccount: activeLabel ?? 'none',
   };
-}
-
-export function resolveCoordinatorRuntimeIdentity(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-  opts: { readonly runtime?: string | null } = {},
-): string {
-  const info = resolveCoordinatorRuntimeInfo(db, teamId, opts);
-  return formatRuntimeIdentityLine({
-    harness: info.harness,
-    machine: info.machine,
-    activeAccount: info.activeAccount,
-  });
 }
 
 export type AgentDispatchResult =

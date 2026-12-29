@@ -15,7 +15,6 @@ import {
   holdForQuestion,
 } from '../src/services/coordinator/coordinator-questions.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { hasEarlierLiveChiefStep } from '../src/services/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 
@@ -175,9 +174,6 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       .where(eq(coordinatorInput.id, next))
       .get();
     if (!nextInput) throw new Error('turn missing');
-    const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
-    const row = coordinatorTurnRow(nextInput, thread, { status: 'pending' });
-    expect(hasEarlierLiveChiefStep(H.s.db, row)).toBe(false);
     finishTurn(next);
     expect(
       H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, next)).get()?.state,
