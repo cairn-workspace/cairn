@@ -308,10 +308,32 @@ export function formatScheduleFailureNotice(
 
 export function notifyScheduleTarget(
   deps: ScheduleDeps & { user: UserRecord },
-  row: Pick<ScheduleRow, 'todoId' | 'chiefThreadId'>,
+  row: Pick<ScheduleRow, 'todoId' | 'chiefThreadId'> & { reportThreadId?: string | null },
   notice: ServerNotice | null,
   snippet: string | null = null,
 ): void {
+  if (row.reportThreadId != null) {
+    const reportRow = deps.db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.id, row.reportThreadId))
+      .get();
+    if (reportRow && reportRow.archivedAt === null) {
+      notifyScheduleRun(
+        deps,
+        {
+          id: reportRow.id,
+          teamId: reportRow.teamId,
+          title: reportRow.title,
+          projectId: null,
+          seqNum: null,
+        },
+        notice,
+        snippet,
+      );
+      return;
+    }
+  }
   if (row.todoId !== null) {
     const todoRow = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
     if (todoRow) notifyScheduleRun(deps, todoRow, notice, snippet);
