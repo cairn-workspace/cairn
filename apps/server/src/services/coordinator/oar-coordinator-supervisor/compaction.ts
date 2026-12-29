@@ -28,7 +28,6 @@ import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligi
 import {
   clearSessionMemoryPrefix,
   promoteSessionMemoryPrefix,
-  resetSessionMemoryDelivered,
 } from '../../memory/memory-prefix-cache.js';
 import { localMachineRow } from '../coordinator-account.js';
 import { shouldForceCoordinatorCompactionHandoff } from '../coordinator-compaction-routing.js';
@@ -231,30 +230,35 @@ export function startShadowCompaction(
     try {
       const prepared = await runWithShadowTimeout(
         (async () => {
-          scratchRef.current = await openScratchSession(state, managed, 'shadow-flush');
-          const scratch = scratchRef.current;
-          if (abortController.signal.aborted) {
+          const reroute = compactionRerouteDecision(state, managed);
+          let written: WrittenSummary | null = null;
+          let flushResult: 'done' | 'failed' = 'failed';
+          if (!reroute.currentExhausted) {
+            scratchRef.current = await openScratchSession(state, managed, 'shadow-flush');
+            const scratch = scratchRef.current;
+            if (abortController.signal.aborted) {
+              await scratch.close();
+              throw new Error('shadow compaction aborted');
+            }
+            written = await summarizeUpToNow(
+              {
+                db: state.deps.db,
+                logger: state.deps.logger,
+                summarize: (prompt) => scratch.ask(prompt),
+              },
+              managed,
+            );
+            flushResult = await flushMemory(
+              state,
+              managed,
+              scratch,
+              written === null
+                ? buildColdStartHandoff(state.deps.db, managed.teamId, managed.threadId)
+                : null,
+            );
             await scratch.close();
-            throw new Error('shadow compaction aborted');
+            scratchRef.current = null;
           }
-          const written = await summarizeUpToNow(
-            {
-              db: state.deps.db,
-              logger: state.deps.logger,
-              summarize: (prompt) => scratch.ask(prompt),
-            },
-            managed,
-          );
-          const flushResult = await flushMemory(
-            state,
-            managed,
-            scratch,
-            written === null
-              ? buildColdStartHandoff(state.deps.db, managed.teamId, managed.threadId)
-              : null,
-          );
-          await scratch.close();
-          scratchRef.current = null;
 
           if (abortController.signal.aborted || state.threads.get(managed.threadId) !== managed) {
             throw new Error('shadow compaction aborted');
@@ -273,7 +277,9 @@ export function startShadowCompaction(
             runtime: managed.runtime,
             cwd: managed.cwd,
           });
-          const fresh = resolveFreshSessionCredentials(state, managed);
+          const fresh = resolveFreshSessionCredentials(state, managed, {
+            dropStickiness: reroute.forceHandoff,
+          });
           const nextEnv = fresh.env;
           const nextAccountId = fresh.accountId;
           const nextAccountEnv = fresh.accountEnv;
@@ -417,32 +423,6 @@ export async function compactAfterOverflow(
   abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
   managed.shadowCompaction = null;
   const reroute = compactionRerouteDecision(state, managed);
-  if (
-    !reroute.forceHandoff &&
-    managed.live.harness.compaction.route === 'native' &&
-    managed.live.compact
-  ) {
-    const outcome = await managed.live.compact().catch((error: unknown) => ({
-      kind: 'failed',
-      reason: String(error),
-    }));
-    if (outcome.kind !== 'completed') {
-      state.deps.logger?.warn(
-        { event: 'oar_coordinator_native_compact_failed', threadId: managed.threadId, outcome },
-        'native compaction did not complete; continuing in a fresh session with a handoff',
-      );
-    }
-    if (outcome.kind === 'completed') {
-      managed.compactDue = false;
-      resetSessionMemoryDelivered(managed.threadId, state.deps.db);
-      noteCompaction(state, managed, {
-        route: 'native',
-        trigger: 'context_overflow',
-        flush: 'skipped_overflow',
-      });
-      return 'native';
-    }
-  }
   await reopenFreshSession(state, managed, { dropStickiness: reroute.forceHandoff });
   recordCompactionAndSchedule(state, managed, 'context_overflow');
   noteCompaction(state, managed, {
@@ -575,33 +555,13 @@ export async function compactIdleThread(
   if (state.threads.get(managed.threadId) !== managed) {
     return { route: 'handoff', trigger, flush };
   }
-  const nativeCompactFn = managed.live.compact;
-  if (
-    decideRoleCompactionRoute({
-      role: 'coordinator',
-      trigger,
-      currentExhausted: reroute.currentExhausted,
-      nativeCompactAvailable:
-        !reroute.forceHandoff && managed.live.harness.compaction.route === 'native',
-      manualCompactionSupported: Boolean(nativeCompactFn),
-    }) === 'native' &&
-    nativeCompactFn !== undefined
-  ) {
-    const outcome = await nativeCompactFn();
-    if (state.threads.get(managed.threadId) !== managed) {
-      return { route: 'native', trigger, flush };
-    }
-    if (outcome.kind === 'completed') {
-      managed.compactDue = false;
-      managed.lastContextTokens = undefined;
-      managed.lastTurnCacheRead = 0;
-      managed.lastTurnCacheWrite = 0;
-      managed.lastTurnCacheWrite1h = 0;
-      resetSessionMemoryDelivered(managed.threadId, state.deps.db);
-      recordCompactionAndSchedule(state, managed, trigger);
-      return { route: 'native', trigger, flush };
-    }
-  }
+  const route = decideRoleCompactionRoute({
+    role: 'coordinator',
+    trigger,
+    currentExhausted: reroute.currentExhausted,
+    nativeCompactAvailable: false,
+    manualCompactionSupported: false,
+  });
   if (!reroute.currentExhausted) {
     await reopenFreshSession(state, managed, { dropStickiness: reroute.forceHandoff });
   }
@@ -611,7 +571,7 @@ export async function compactIdleThread(
   managed.lastTurnCacheWrite1h = 0;
   recordCompactionAndSchedule(state, managed, trigger);
   return {
-    route: 'handoff',
+    route,
     trigger,
     flush,
   };

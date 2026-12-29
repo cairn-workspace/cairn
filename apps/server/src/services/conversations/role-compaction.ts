@@ -10,17 +10,13 @@ import { formatShadowIncrementalTurns, type ShadowIncrementalTurn } from './shad
  */
 export type RoleCompactionTrigger = 'context_threshold' | 'idle_pre_ttl' | 'account_switch';
 
-export function decideRoleCompactionRoute(input: {
+export function decideRoleCompactionRoute(_input: {
   readonly role: CompactionRole;
   readonly trigger: RoleCompactionTrigger;
   readonly currentExhausted: boolean;
   readonly nativeCompactAvailable: boolean;
   readonly manualCompactionSupported: boolean;
-}): 'native' | 'handoff' {
-  if (input.trigger === 'account_switch') return 'handoff';
-  if (!input.currentExhausted && input.nativeCompactAvailable && input.manualCompactionSupported) {
-    return 'native';
-  }
+}): 'handoff' {
   return 'handoff';
 }
 

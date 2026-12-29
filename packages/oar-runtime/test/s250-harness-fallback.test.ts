@@ -181,20 +181,20 @@ describe('s250 ① refusable optional session options degrade instead of failing
   });
 });
 
-describe('s250 ② context compaction routes by manualCompaction.kind', () => {
-  test('native only when declared supported and the live session can compact', () => {
+describe('s250 ② context compaction routes through single-source shadow handoff', () => {
+  test('always routes via shadow_compaction handoff regardless of manualCompaction declaration', () => {
     expect(
       planContextCompaction({ kind: 'supported', activeTurn: 'reject' }, { canCompact: true }),
-    ).toEqual({ route: 'native' });
+    ).toEqual({ route: 'handoff', reason: 'shadow_compaction' });
     expect(
       planContextCompaction({ kind: 'supported', activeTurn: 'queue' }, { canCompact: false }),
-    ).toMatchObject({ route: 'handoff', reason: 'session_has_no_compact' });
+    ).toEqual({ route: 'handoff', reason: 'shadow_compaction' });
     expect(
       planContextCompaction({ kind: 'unsupported', reason: 'no /compact' }, { canCompact: true }),
-    ).toMatchObject({ route: 'handoff', reason: 'unsupported: no /compact' });
-    expect(planContextCompaction(undefined, { canCompact: true })).toMatchObject({
+    ).toEqual({ route: 'handoff', reason: 'shadow_compaction' });
+    expect(planContextCompaction(undefined, { canCompact: true })).toEqual({
       route: 'handoff',
-      reason: 'unmeasured',
+      reason: 'shadow_compaction',
     });
   });
 });
@@ -243,7 +243,7 @@ describe('s250 ③ hot-switch controls degrade by session capabilities', () => {
       side_question: 'native',
       mcp: 'unavailable',
       steer: 'native',
-      compaction: 'native',
+      compaction: 'handoff',
       system_prompt: 'native',
     });
   });

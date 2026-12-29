@@ -137,7 +137,7 @@ export interface QueuedTurn {
 }
 
 export interface CoordinatorCompactionRecord {
-  readonly route: 'native' | 'handoff';
+  readonly route: 'handoff';
   readonly trigger: 'context_overflow' | 'context_threshold' | 'idle_pre_ttl';
   readonly flush: 'done' | 'failed' | 'skipped_overflow';
 }
