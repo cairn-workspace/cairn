@@ -932,9 +932,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                           above
                           accessibilityLabel={tr("taskThread.actionsLabel")}
                           items={() => [
-                            { id: "upload-files", label: tr("convMenu.files"), onPress: scopedComposer.pickFiles },
-                            { id: "upload-images", label: tr("convMenu.images"), onPress: scopedComposer.pickImages },
-                            { kind: "separator" as const },
+                            { label: tr("convMenu.files"), symbol: "doc", onSelect: scopedComposer.pickFiles },
+                            { label: tr("convMenu.images"), symbol: "photo", onSelect: scopedComposer.pickImages },
+                            { type: "separator" as const },
                             ...taskMenuItems(t(), { inTaskTab: true }),
                           ]}
                           class="h-7 w-7 rounded-full items-center justify-center shrink-0"
