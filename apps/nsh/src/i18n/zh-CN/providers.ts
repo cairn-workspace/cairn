@@ -85,6 +85,9 @@ export const zhCNProviders = {
   "question.pending": "等你回答",
   "question.replaced": "已换成新的确认",
   "question.unanswered": "没有回答",
+  "question.receiptOpenTask": "查看任务",
+  "question.receiptMerging": "正在合并",
+  "question.receiptResumed": "已继续",
 
   "quotaRecap.windowUsed": "本 {hours} 小时窗口消耗 {tokens} tokens（{count} 个任务和对话）",
   "quotaRecap.quotaLabel": "额度",

@@ -43,23 +43,34 @@ export function oarStreamStoreOf(
   return ctx.oarStreamStore;
 }
 
-export type QuotaWaitDispatchContext = Pick<
-  OarWorkerDispatchContext,
-  | 'db'
-  | 'homeDir'
-  | 'dataDir'
-  | 'oarStreamStore'
-  | 'secretBox'
-  | 'team'
-  | 'user'
-  | 'githubAppIdentity'
-  | 'hub'
-  | 'convHub'
-  | 'logger'
-  | 'oarHandoffSummarize'
-> & {
-  machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+type OptionalOneShotSupervisor = {
+  readonly oarCoordinatorSupervisor?:
+    | {
+        runOneShot(
+          req: import('../coordinator/coordinator-oneshot.js').OarOneShotRequest,
+        ): Promise<import('../coordinator/coordinator-oneshot.js').OarOneShotOutput | null>;
+      }
+    | undefined;
 };
+
+export type QuotaWaitDispatchContext = OptionalOneShotSupervisor &
+  Pick<
+    OarWorkerDispatchContext,
+    | 'db'
+    | 'homeDir'
+    | 'dataDir'
+    | 'oarStreamStore'
+    | 'secretBox'
+    | 'team'
+    | 'user'
+    | 'githubAppIdentity'
+    | 'hub'
+    | 'convHub'
+    | 'logger'
+    | 'oarHandoffSummarize'
+  > & {
+    machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  };
 
 export function oarHandoffDepsOf(
   ctx: QuotaWaitDispatchContext & { hub: TeamStreamHub; user: UserRecord },
@@ -74,7 +85,15 @@ export function oarHandoffDepsOf(
     hub: ctx.hub,
     user: ctx.user,
     summarize:
-      ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer({ db: ctx.db, box: ctx.secretBox }),
+      ctx.oarHandoffSummarize ??
+      (() => {
+        const sup = ctx.oarCoordinatorSupervisor;
+        return coordinatorHandoffSummarizer({
+          db: ctx.db,
+          box: ctx.secretBox,
+          ...(sup ? { oarOneShot: (req) => sup.runOneShot(req) } : {}),
+        });
+      })(),
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
   };
 }

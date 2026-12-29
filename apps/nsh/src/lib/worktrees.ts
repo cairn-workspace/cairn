@@ -1,4 +1,4 @@
-import { branchPrefixProblem as sharedBranchPrefixProblem } from "../../../../packages/shared/src/git-settings";
+import { branchPrefixProblem as sharedBranchPrefixProblem } from "../../../../packages/shared/src/tools/git-settings";
 import type { CairnMachine, MachineWorktree } from "../api/types";
 import { t } from "../i18n";
 

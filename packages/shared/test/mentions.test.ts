@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { derivePlaceholderTitle } from '../src/protocol/task-meta.js';
 import {
   MENTION_KINDS,
   mentionPieces,
@@ -6,8 +7,7 @@ import {
   mentionsIn,
   mentionToken,
   parseMentionLink,
-} from '../src/mentions.js';
-import { derivePlaceholderTitle } from '../src/task-meta.js';
+} from '../src/tools/mentions.js';
 
 describe('mentions in text', () => {
   test.each(MENTION_KINDS)('a %s survives being written and read back', (kind) => {

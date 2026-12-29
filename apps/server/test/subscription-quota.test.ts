@@ -711,3 +711,80 @@ test('codebuddy runner subscription account is exposed through subscription-quot
     machineName: 'Mac mini',
   });
 });
+
+test('doubao runner subscription account is exposed through subscription-quota endpoint for doubao and acp:doubao', async () => {
+  const s = bootServer();
+  const resetIso = new Date(NOW + 2 * 3_600_000).toISOString();
+  const capabilities: MachineCapabilities = {
+    mcpServers: [],
+    skills: [],
+    accounts: {
+      doubao: {
+        activeAccountId: 'db-1',
+        accounts: [
+          {
+            id: 'db-1',
+            label: 'Doubao Pro',
+            identity: 'dev@doubao.example.test',
+            plan: 'Pro',
+            state: 'signed-in',
+            paused: false,
+            usage: {
+              updatedAt: NOW - 5_000,
+              windows: [
+                {
+                  id: 'primary_5h',
+                  name: '5h Window',
+                  usedPercent: 35,
+                  resetsAt: resetIso,
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  };
+  s.db
+    .insert(machine)
+    .values({
+      id: 'm-doubao',
+      teamId: s.team.id,
+      name: 'Mac mini',
+      tokenHash: 'hash-m-doubao',
+      online: true,
+      lastSeenAt: NOW,
+      capabilities,
+    })
+    .run();
+
+  for (const runtimeId of ['doubao', 'acp:doubao']) {
+    const quota = await getSubscriptionQuota(
+      { db: s.db, box: s.secretBox, fetch: vi.fn() },
+      s.team.id,
+      'subscription',
+      runtimeId,
+      new AbortController().signal,
+      NOW,
+    );
+    expect(quota.source).toBe('vendor');
+    expect(quota.quotaStatus).toBe('available');
+    expect(quota.account).toMatchObject({
+      id: 'db-1',
+      label: 'Doubao Pro',
+      email: 'dev@doubao.example.test',
+      plan: 'Pro',
+      state: 'signed-in',
+      machineId: 'm-doubao',
+      machineName: 'Mac mini',
+    });
+    expect(quota.windows).toEqual([
+      {
+        name: 'primary_5h',
+        utilization: 0.35,
+        resetsAt: Date.parse(resetIso),
+        observedAt: NOW - 5_000,
+      },
+    ]);
+  }
+});

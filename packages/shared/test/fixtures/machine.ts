@@ -1,7 +1,7 @@
 import {
   type MachineCapabilities,
   RUNNER_PROTOCOL_VERSION,
-} from '../../src/records/machine-capabilities.js';
+} from '../../src/protocol/machine-capabilities.js';
 
 export function readyMachine<T extends object>(machine: T) {
   const { capabilities, ...fields } = machine as T & {

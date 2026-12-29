@@ -107,7 +107,7 @@ function ensureBuildPrNumber(deps: BuildDeps, row: BuildRow): BuildRow {
 
 export interface BuildSteerResult {
   conversationId: string;
-  message: { id: string; role: 'user'; content: string; createdAt: number };
+  message: { id: string; role: 'user'; content: unknown; createdAt: number };
   delivered: 'steer' | 'new-turn';
 }
 
@@ -116,7 +116,7 @@ type LiveOarSession = NonNullable<ReturnType<typeof workerSessionById>>;
 async function relayLiveOarSteer(
   deps: BuildDeps,
   conversationId: string,
-  body: { content: string; clientMessageId?: string },
+  body: { content: string; displayContent?: unknown; clientMessageId?: string },
   task: TodoRow,
   sessionRow: LiveOarSession,
   continuationOptions: BuildSteerOptions,
@@ -145,7 +145,7 @@ async function relayLiveOarSteer(
         id: human ? `human-${newRecordId()}` : newRecordId(),
         actor: human ? fencedDeps.user.displayName : (continuationOptions.actor ?? null),
         role: 'user' as const,
-        content: body.content,
+        content: body.displayContent ?? body.content,
         createdAt: now,
         origin: continuationOptions.origin ?? (human ? 'user' : 'synthetic'),
       };
@@ -339,7 +339,12 @@ async function relayLiveOarSteer(
 export async function sendBuildSteer(
   deps: BuildDeps,
   conversationId: string,
-  body: { content: string; queuedMessageId?: string; clientMessageId?: string },
+  body: {
+    content: string;
+    displayContent?: unknown;
+    queuedMessageId?: string;
+    clientMessageId?: string;
+  },
   options: BuildSteerOptions | boolean = {},
 ): Promise<BuildSteerResult> {
   const rawOptions = typeof options === 'boolean' ? { afterTurn: options } : options;
@@ -454,7 +459,7 @@ export async function sendBuildSteer(
         id: human ? `human-${newRecordId()}` : newRecordId(),
         actor: human ? fencedDeps.user.displayName : (continuationOptions.actor ?? null),
         role: 'user' as const,
-        content: body.content,
+        content: body.displayContent ?? body.content,
         createdAt: now,
         origin: continuationOptions.origin ?? (human ? 'user' : 'synthetic'),
       };

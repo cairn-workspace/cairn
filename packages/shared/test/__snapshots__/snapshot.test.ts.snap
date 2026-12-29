@@ -13408,6 +13408,13 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                             },
                           ],
                         },
+                        "roleNoteSource": {
+                          "enum": [
+                            "auto",
+                            "manual",
+                          ],
+                          "type": "string",
+                        },
                         "serviceTier": {
                           "anyOf": [
                             {
@@ -16392,21 +16399,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines",
   },
   {
-    "method": "GET",
-    "note": "multi-runner Update All batch status",
-    "path": "/api/teams/{team}/machines/runner-update-all",
-  },
-  {
-    "method": "POST",
-    "note": "trigger multi-runner Update All with graceful drain",
-    "path": "/api/teams/{team}/machines/runner-update-all",
-  },
-  {
-    "method": "POST",
-    "note": "trigger single-runner update with graceful drain",
-    "path": "/api/machines/{id}/runner-update",
-  },
-  {
     "method": "POST",
     "note": "owner-only unified runner account login relay start (returns 202 { loginId })",
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
@@ -16911,20 +16903,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   {
     "method": "POST",
     "path": "/api/teams/{id}/providers",
-  },
-  {
-    "method": "GET",
-    "note": "#1686: VAPID public-key endpoint for pushManager.subscribe applicationServerKey",
-    "path": "/api/teams/{id}/push/key",
-  },
-  {
-    "method": "POST",
-    "note": "#1686: Web Push subscription upload with shared validation and endpoint upsert",
-    "path": "/api/teams/{id}/push/subscriptions",
-  },
-  {
-    "method": "DELETE",
-    "path": "/api/teams/{id}/push/subscriptions",
   },
   {
     "method": "POST",
@@ -31460,6 +31438,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                       "type": "null",
                     },
                   ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
                 },
                 "serviceTier": {
                   "anyOf": [

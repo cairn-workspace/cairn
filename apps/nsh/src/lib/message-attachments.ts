@@ -1,13 +1,13 @@
-import { markedParagraph } from "../../../../packages/shared/src/records/reply-mark";
-import { type ReplyWidget, splitReplyWidgets } from "../../../../packages/shared/src/records/reply-widget";
+import { markedParagraph } from "../../../../packages/shared/src/protocol/reply-mark";
+import { type ReplyWidget, splitReplyWidgets } from "../../../../packages/shared/src/protocol/reply-widget";
 import {
   INLINE_IMAGE_MIME_BY_EXT,
   isImageAttachmentExt,
   parseAttachmentTokenLines,
-} from "../../../../packages/shared/src/attachment-token";
+} from "../../../../packages/shared/src/protocol/attachment-token";
 import type { Program } from "acorn";
 import { type I18nKey, t } from "../i18n";
-import { mentionsIn } from "../../../../packages/shared/src/mentions";
+import { mentionsIn } from "../../../../packages/shared/src/tools/mentions";
 import { splitUi, type UiElement } from "./reply-ui/parse";
 
 export interface MessageImage {

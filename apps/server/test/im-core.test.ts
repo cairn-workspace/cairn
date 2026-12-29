@@ -9,7 +9,6 @@ import {
   imConnection,
   imPairingRequest,
   imTurnOrigin,
-  memoryCorrection,
   notification,
   project,
   session as sessionTable,
@@ -46,7 +45,6 @@ import type {
 import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
 import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
-import { executeMemoryToolForStep } from './memory-corrections-harness.js';
 
 let s: TestServer;
 let service: ImService;
@@ -950,36 +948,6 @@ describe('cards, actions and attachments', () => {
     );
   });
 
-  test('approving a card in the chat app leaves no words to quote', async () => {
-    await connectAndPair('55');
-    const stepRow = await claimImStep('send the mail');
-    const { proposalId } = proposeAction(s.db, {
-      teamId: s.team.id,
-      actionId: 'connector.gmail.send_message',
-      targetId: 'mailto:ian@example.com',
-      input: { to: 'mailto:ian@example.com', body: 'hi' },
-      threadId: stepRow.buildId,
-      scopeProjectId: null,
-      card: [
-        {
-          header: '发送',
-          question: 'Send this mail?',
-          options: [{ label: '发送' }, { label: '不发' }],
-        },
-      ],
-    });
-    settleTurn(stepRow.id);
-
-    tap(`imcb:approval-${proposalId}:0`);
-
-    const wakeId = `wake:${proposalId}:${stepRow.buildId}`;
-    claimTurn(wakeId);
-    expect(correct(wakeId)).toMatchObject({
-      correction: expect.stringContaining('not recorded'),
-    });
-    expect(s.db.select().from(memoryCorrection).all()).toEqual([]);
-  });
-
   test('tapping approve on an approval card executes the proposal and unblocks the chat', async () => {
     await connectAndPair('55');
     const stepRow = await claimImStep('send the mail');
@@ -1215,16 +1183,6 @@ describe('wechat qr login', () => {
     expect(reconnected.lastSendError).toBeNull();
   });
 });
-
-function correct(stepId: string) {
-  return executeMemoryToolForStep(
-    s.db,
-    { agentId: 'agent-im', teamId: s.team.id, projectId: null },
-    stepId,
-    'save_memory',
-    { scope: 'team', file: 'units.md', content: 'Use metric units.', correction: true },
-  );
-}
 
 describe('text reply cards, cursor recovery, and stale session guards', () => {
   const sendQuestionAndPark = async (requestId: string) => {

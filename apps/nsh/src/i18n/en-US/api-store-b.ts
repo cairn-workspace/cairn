@@ -137,6 +137,6 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storeUi.restarting": "Restarting to update…",
   "storeUi.checkUpdateFailed": "Update check failed: {error}",
   "storeUi.upToDate": "Already up to date",
-  "storeUi.downloadedReady": "{version} is downloaded; reopen the app to update",
+  "storeUi.downloadedReady": "{version} is downloaded; click Restart now to update",
   "storeUi.relaunchUpdateFailed": "Restart to update failed: {error}",
 };

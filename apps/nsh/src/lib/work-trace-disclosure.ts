@@ -1,0 +1,91 @@
+export interface TurnTitleLabels {
+  interruptedTrace: string;
+  workFailed: string;
+  worked: string;
+  workedFor: (time: string) => string;
+  minutes: (min: number, sec: number) => string;
+}
+
+export interface MinimalWorkStep {
+  key: string;
+  kind: "thinking" | "tool" | "note";
+  tool?: string;
+}
+
+export type StepPartition<T extends MinimalWorkStep = MinimalWorkStep> =
+  | { kind: "single"; key: string; step: T }
+  | { kind: "group"; key: string; steps: T[] };
+
+export function isGroupableExplorationStep<T extends MinimalWorkStep>(
+  step: T,
+  hasMark: (step: T) => boolean,
+): boolean {
+  return step.kind === "tool" && !hasMark(step) && step.tool !== "run";
+}
+
+export function partitionSettledSteps<T extends MinimalWorkStep>(
+  steps: readonly T[],
+  hasMark: (step: T) => boolean,
+): StepPartition<T>[] {
+  const out: StepPartition<T>[] = [];
+  let buf: T[] = [];
+  const flush = () => {
+    if (buf.length >= 2) {
+      out.push({ kind: "group", key: `grp-${buf[0]!.key}`, steps: buf });
+    } else if (buf.length === 1) {
+      out.push({ kind: "single", key: buf[0]!.key, step: buf[0]! });
+    }
+    buf = [];
+  };
+  for (const step of steps) {
+    if (isGroupableExplorationStep(step, hasMark)) {
+      buf.push(step);
+    } else {
+      flush();
+      out.push({ kind: "single", key: step.key, step });
+    }
+  }
+  flush();
+  return out;
+}
+
+export function isSingleQuietStep<T extends MinimalWorkStep>(opts: {
+  settled: boolean;
+  hasHeader: boolean;
+  hasLabel: boolean;
+  sectionCount: number;
+  firstSectionHasNote: boolean;
+  firstSectionSteps: readonly T[];
+  isRemembered: (step: T) => boolean;
+  hasMark: (step: T) => boolean;
+}): boolean {
+  if (
+    !opts.settled ||
+    opts.hasHeader ||
+    opts.hasLabel ||
+    opts.sectionCount !== 1 ||
+    opts.firstSectionHasNote ||
+    opts.firstSectionSteps.length !== 1
+  ) {
+    return false;
+  }
+  const only = opts.firstSectionSteps[0]!;
+  if (opts.isRemembered(only)) return false;
+  return (
+    only.kind === "thinking" ||
+    (only.kind === "tool" && Boolean(only.tool) && isGroupableExplorationStep(only, opts.hasMark))
+  );
+}
+
+export function formatTurnTitle(
+  failed: boolean,
+  durationMs: number | undefined,
+  text: TurnTitleLabels,
+  stopped = false,
+): string {
+  if (stopped) return text.interruptedTrace;
+  if (failed) return text.workFailed;
+  if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs <= 0) return text.worked;
+  const sec = Math.max(1, Math.round(durationMs / 1000));
+  return text.workedFor(text.minutes(Math.floor(sec / 60), sec % 60));
+}

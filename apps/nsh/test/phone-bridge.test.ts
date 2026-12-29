@@ -6,7 +6,7 @@ import {
   pickAttachmentViaNativeBridge,
   probeNativeBridgeCapabilities,
   shareViaNativeBridge,
-} from "../src/mobile/phone-bridge";
+} from "../src/lib/phone-bridge";
 
 test("N-1 enables drawer edge gesture strictly at root stack depth 1 when closed", () => {
   expect(canArbitrateDrawerEdgeGesture(1, false)).toBe(true);

@@ -36,13 +36,13 @@ const SRC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../src');
 describe('@cairn/shared acyclic pure-leaf splits', () => {
   test('decouples web-imported shared modules from semver and server prompt/tool tables', () => {
     for (const rel of [
-      'desktop-shell.ts',
-      'desktop-release-constants.ts',
-      'records/machine-capabilities.ts',
-      'records/runner-protocol.ts',
-      'records/model-source.ts',
-      'records/prompt-markers.ts',
-      'chief-message-text.ts',
+      'protocol/desktop-shell.ts',
+      'protocol/desktop-release-constants.ts',
+      'protocol/machine-capabilities.ts',
+      'protocol/runner-protocol.ts',
+      'models/model-source.ts',
+      'protocol/prompt-markers.ts',
+      'protocol/chief-message-text.ts',
       'protocol/own-computer-names.ts',
       'protocol/computer-tool-constants.ts',
     ]) {
@@ -50,18 +50,21 @@ describe('@cairn/shared acyclic pure-leaf splits', () => {
       expect(src, rel).not.toMatch(/from\s+['"]semver['"]/);
     }
 
-    const chiefMessageText = readFileSync(resolve(SRC_DIR, 'chief-message-text.ts'), 'utf8');
-    expect(chiefMessageText).toContain('./records/prompt-markers.js');
-    expect(chiefMessageText).not.toContain('./records/prompts.js');
+    const chiefMessageText = readFileSync(
+      resolve(SRC_DIR, 'protocol/chief-message-text.ts'),
+      'utf8',
+    );
+    expect(chiefMessageText).toContain('./prompt-markers.js');
+    expect(chiefMessageText).not.toContain('./prompts.js');
 
-    const releaseMod = readFileSync(resolve(SRC_DIR, 'desktop-shell-release.ts'), 'utf8');
+    const releaseMod = readFileSync(resolve(SRC_DIR, 'protocol/desktop-shell-release.ts'), 'utf8');
     expect(releaseMod).not.toContain('./desktop-shell.js');
 
-    const runnerVersionMod = readFileSync(resolve(SRC_DIR, 'records/runner-version.ts'), 'utf8');
+    const runnerVersionMod = readFileSync(resolve(SRC_DIR, 'protocol/runner-version.ts'), 'utf8');
     expect(runnerVersionMod).not.toContain('./machine-capabilities.js');
 
     const modelSourceVersionMod = readFileSync(
-      resolve(SRC_DIR, 'records/model-source-version.ts'),
+      resolve(SRC_DIR, 'models/model-source-version.ts'),
       'utf8',
     );
     expect(modelSourceVersionMod).not.toContain('./model-source.js');

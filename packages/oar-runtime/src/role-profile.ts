@@ -1,4 +1,5 @@
 import type { HarnessRuntime } from '@cairn/shared';
+import { verifierDisallowedToolsForRuntime } from './adapter-helpers.js';
 import { ownedDisallowedToolsForRuntime } from './owned-capabilities.js';
 
 export const AGENT_ROLES = ['coordinator', 'worker', 'helper', 'side_chat', 'oneshot'] as const;
@@ -69,11 +70,19 @@ export function getRoleProfile(role: AgentRole): RoleProfile {
   return ROLE_PROFILES[role];
 }
 
+export interface ResolveRuntimeToolPolicyOptions {
+  readonly readOnly?: boolean;
+}
+
 export interface ResolvedRuntimeToolPolicy {
   readonly role: AgentRole;
   readonly runtime: HarnessRuntime;
   readonly toolTier: AgentToolTier;
+  readonly readOnly: boolean;
   readonly disallowedTools: readonly string[];
+  readonly sessionDisallowedTools: readonly string[] | undefined;
+  readonly preDroppedReason?: string;
+  readonly allowRefusedDisallowedTools: boolean;
 }
 
 export function resolveRuntimeToolPolicy(
@@ -81,13 +90,74 @@ export function resolveRuntimeToolPolicy(
   profile: RoleProfile,
   extraDisallowedTools?: readonly string[],
   useBuiltInRuntime = true,
+  options?: ResolveRuntimeToolPolicyOptions,
 ): ResolvedRuntimeToolPolicy {
-  const disallowed =
-    ownedDisallowedToolsForRuntime(runtime, extraDisallowedTools, useBuiltInRuntime) ?? [];
+  const readOnly = options?.readOnly === true || profile.toolTier === 'read_only';
+  if (readOnly) {
+    const verifierPlan = verifierDisallowedToolsForRuntime(
+      runtime,
+      extraDisallowedTools,
+      useBuiltInRuntime,
+    );
+    if (verifierPlan.preDroppedReason !== undefined) {
+      return {
+        role: profile.role,
+        runtime,
+        toolTier: profile.toolTier,
+        readOnly: true,
+        disallowedTools: [],
+        sessionDisallowedTools: undefined,
+        preDroppedReason: verifierPlan.preDroppedReason,
+        allowRefusedDisallowedTools: true,
+      };
+    }
+    const effective = ownedDisallowedToolsForRuntime(
+      runtime,
+      verifierPlan.disallowedTools,
+      useBuiltInRuntime,
+    );
+    return {
+      role: profile.role,
+      runtime,
+      toolTier: profile.toolTier,
+      readOnly: true,
+      disallowedTools: effective ?? [],
+      sessionDisallowedTools: effective,
+      allowRefusedDisallowedTools: true,
+    };
+  }
+  const ownedOnly = new Set(
+    ownedDisallowedToolsForRuntime(runtime, undefined, useBuiltInRuntime) ?? [],
+  );
+  const effective = ownedDisallowedToolsForRuntime(
+    runtime,
+    extraDisallowedTools,
+    useBuiltInRuntime,
+  );
+  const hasExplicitCustomExtra =
+    extraDisallowedTools?.some((tool) => !ownedOnly.has(tool)) === true;
   return {
     role: profile.role,
     runtime,
     toolTier: profile.toolTier,
-    disallowedTools: disallowed,
+    readOnly: false,
+    disallowedTools: effective ?? [],
+    sessionDisallowedTools: effective,
+    allowRefusedDisallowedTools:
+      useBuiltInRuntime && !hasExplicitCustomExtra && effective !== undefined,
   };
+}
+
+export function foldsStreamTokenUsageForRole(role: AgentRole): boolean {
+  const profile = getRoleProfile(role);
+  return profile.tracksTokenUsage && profile.toolTier !== 'control';
+}
+
+export function streamViewKindForRole(role: AgentRole): 'coordinator' | 'worker' {
+  return getRoleProfile(role).toolTier === 'control' ? 'coordinator' : 'worker';
+}
+
+export function isNonSubagentWorkspaceRole(role: AgentRole): boolean {
+  const profile = getRoleProfile(role);
+  return profile.toolTier === 'workspace' && !profile.supportsSubagents;
 }

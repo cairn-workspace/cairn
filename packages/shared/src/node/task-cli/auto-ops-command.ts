@@ -7,7 +7,7 @@ import {
   findCliApiOp,
   invokeCairnApiOp,
   listCliApiOps,
-} from '../../client-api/index.js';
+} from '../../protocol/client-api/index.js';
 import { flagBool, flagStr } from './args.js';
 import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';

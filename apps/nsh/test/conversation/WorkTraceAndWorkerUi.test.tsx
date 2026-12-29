@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { describeMcpTool, describeTool } from "../../src/lib/work-trace-tools";
-import { renderForwardedSteerText } from "../../../../packages/shared/src/records/task-request";
+import { renderForwardedSteerText } from "../../../../packages/shared/src/protocol/task-request";
 import { calledTool, groupOarRecords } from "../../src/lib/work-trace";
 import { groupTitle } from "../../src/lib/trace-text";
 

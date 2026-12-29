@@ -1,13 +1,9 @@
-import {
-  pushSubscriptionBodySchemaForHosts,
-  pushSubscriptionDeleteBodySchema,
-} from '@cairn/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { chiefThread, pushDelivery, pushSubscription, todo } from '../db/schema.js';
-import { notFound, parseWith } from '../lib/errors.js';
+import { notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { flushHeldUpdatesNow } from '../services/coordinator/holding-updates.js';
@@ -18,7 +14,7 @@ import { reconcilePendingAwayNotifications } from '../services/notifications/not
 import { CAIRN_NATIVE_HOME_LINK } from '../services/notifications/push.js';
 import { pushAlertWakeups, sendMustReachAlert } from '../services/notifications/push-alerts.js';
 import { clearClientPresence, recordClientPresence } from '../services/tasks/thread-presence.js';
-import { jsonBody, requireTeam, svcOf, zodJson } from './helpers.js';
+import { requireTeam, svcOf, zodJson } from './helpers.js';
 
 const clientPresenceBodySchema = z
   .object({
@@ -203,92 +199,6 @@ export function createPushRoutes(ctx: AppContext) {
         alertStatus: row.alertStatus,
         receivedAt: row.receivedAt,
       });
-    })
-    .get('/api/teams/:id/push/key', (c) => {
-      requireTeam(ctx, c.req.param('id'));
-      if (ctx.vapidKeys == null) {
-        return c.json({ error: 'web push not configured' }, 404);
-      }
-      return c.json({ publicKey: ctx.vapidKeys.publicKey });
-    })
-    .post('/api/teams/:id/push/subscriptions', async (c) => {
-      requireTeam(ctx, c.req.param('id'));
-      if (!allowRequest(ctx, `${ctx.user.id}:subscribe`)) {
-        return c.json({ error: 'too many push subscription requests' }, 429);
-      }
-      const body = parseWith(
-        pushSubscriptionBodySchemaForHosts(ctx.pushEndpointHosts),
-        await jsonBody(c),
-        'body',
-      );
-      const existing = ctx.db
-        .select({ userId: pushSubscription.userId, teamId: pushSubscription.teamId })
-        .from(pushSubscription)
-        .where(eq(pushSubscription.endpoint, body.endpoint))
-        .get();
-      if (
-        existing !== undefined &&
-        (existing.userId !== ctx.user.id || existing.teamId !== ctx.team.id)
-      ) {
-        return c.json({ error: 'push endpoint already belongs to another account' }, 409);
-      }
-      assertDeviceActive(c);
-      const createdAt = nowMs();
-      ctx.db
-        .insert(pushSubscription)
-        .values({
-          id: newRecordId(),
-          userId: ctx.user.id,
-          teamId: ctx.team.id,
-          endpoint: body.endpoint,
-          p256dh: body.keys.p256dh,
-          auth: body.keys.auth,
-          pairedDeviceId: pairedDeviceIdOf(c),
-          createdAt,
-        })
-        .onConflictDoUpdate({
-          target: pushSubscription.endpoint,
-          set: {
-            userId: ctx.user.id,
-            teamId: ctx.team.id,
-            p256dh: body.keys.p256dh,
-            auth: body.keys.auth,
-            pairedDeviceId: pairedDeviceIdOf(c),
-            createdAt,
-          },
-        })
-        .run();
-      const oldest = ctx.db
-        .select({ id: pushSubscription.id })
-        .from(pushSubscription)
-        .where(
-          and(eq(pushSubscription.userId, ctx.user.id), eq(pushSubscription.teamId, ctx.team.id)),
-        )
-        .orderBy(asc(pushSubscription.createdAt), sql`rowid ASC`)
-        .all()
-        .slice(0, -20);
-      for (const row of oldest) {
-        ctx.db.delete(pushSubscription).where(eq(pushSubscription.id, row.id)).run();
-      }
-      return c.json({ ok: true }, 201);
-    })
-    .delete('/api/teams/:id/push/subscriptions', zodJson(pushSubscriptionDeleteBodySchema), (c) => {
-      requireTeam(ctx, c.req.param('id'));
-      if (!allowRequest(ctx, `${ctx.user.id}:unsubscribe`)) {
-        return c.json({ error: 'too many push subscription requests' }, 429);
-      }
-      const body = c.req.valid('json');
-      ctx.db
-        .delete(pushSubscription)
-        .where(
-          and(
-            eq(pushSubscription.endpoint, body.endpoint),
-            eq(pushSubscription.userId, ctx.user.id),
-            eq(pushSubscription.teamId, ctx.team.id),
-          ),
-        )
-        .run();
-      return c.body(null, 204);
     })
     .post('/api/teams/:id/push/apns/devices', zodJson(apnsDeviceBodySchema), (c) => {
       requireTeam(ctx, c.req.param('id'));

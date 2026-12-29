@@ -3,7 +3,7 @@ import {
   PREVIEW_OPEN_LINK_TYPE,
   safePreviewOpenLinkUrl,
   withPreviewCsp,
-} from "../../../../packages/shared/src/srcdoc-html";
+} from "../../../../packages/shared/src/ui-tokens/srcdoc-html";
 
 export function outputPreviewDocument(html: string): string {
   return designSrcdoc(withPreviewCsp(html));

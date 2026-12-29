@@ -1,4 +1,5 @@
 import { clearHighlightedMessage, clearMessageJump, highlightedMessageId, pendingMessageJump } from "../lib/message-jump";
+import { resolveRunningArrival } from "../lib/running-arrival";
 import { isPhone, dockFoot} from "../lib/phone";
 import {
   cleanup,
@@ -168,7 +169,7 @@ import { StartPage, startLift } from "./StartPage";
 import { MEASURE } from "../ui/typography-tokens";
 import { createScopedComposer } from "../lib/use-scoped-composer";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
-import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
+import { liveQuickReplies } from "../../../../packages/shared/src/protocol/quick-replies";
 import { ConversationChiefTranscript } from "./ConversationChiefTranscript";
 import { ConversationOarTranscript } from "./ConversationOarTranscript";
 import { Button } from "nsh/base";
@@ -179,7 +180,7 @@ import { openTask } from "../ui/task-menu";
 import { Icon } from "../ui/icons";
 import { PendingAttachments } from "./MessageAttachments";
 import { limitSignIn } from "./TaskLimitNotice";
-import { PhoneComposer } from "../mobile/PhoneComposer";
+import { PhoneComposer } from "../features/conversation/PhoneComposer.mobile";
 import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";
@@ -943,8 +944,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (lastVoice) learnCorrections(lastVoice, words);
     const replyState = consumeDirtyReplyContext(currentDraftScope());
     const body = withOptionalQuote(quote?.text, words);
-    const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
-    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
+    const arrival: MessageArrival | undefined = isRunningNow()
+      ? resolveRunningArrival({ streamingProse: liveStreamText().length > 0, explicitMode: mode })
+      : undefined;
     scrollCtrl.onSend();
     if (quote) quotedSnippet.set(null);
     if (starting()) animateLayout("dock");
@@ -1263,6 +1265,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     hideSend={activeQuestion() !== null}
                     stopLabel={t("convPane.stopRun")}
                     onSend={() => void sendDraft()}
+                    onQueueSend={() => void sendDraft("queue")}
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
                     leading={<ComposerPlusMenu quiet={activeQuestion() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}

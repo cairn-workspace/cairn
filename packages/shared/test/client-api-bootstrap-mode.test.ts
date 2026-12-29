@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { createCairnApiClient } from '../src/client-api/client.js';
-import { CAIRN_API_OPS } from '../src/client-api/index.js';
+import { createCairnApiClient } from '../src/protocol/client-api/client.js';
+import { CAIRN_API_OPS } from '../src/protocol/client-api/index.js';
 
 describe('bootstrap.get mode parameter (#7213)', () => {
   test('omits query string by default and forwards mode=skeleton and teamId when provided', async () => {

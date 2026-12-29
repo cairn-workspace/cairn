@@ -8,7 +8,6 @@ import { githubConnection } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
 import { githubAppUserRepos } from '../../apps/server/src/lib/github.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { githubTokenOrNull } from '../../apps/server/src/services/integrations/github-connection.js';
 import {
   type GithubConnectionDeviceAttempt,
   pollGithubConnectionDevice,
@@ -16,6 +15,7 @@ import {
 } from '../../apps/server/src/services/integrations/github-connection-device.js';
 import { adoptGithubProfile } from '../../apps/server/src/services/integrations/github-profile.js';
 import { githubAuthFake } from '../../apps/server/test/fakes/github-auth.js';
+import { readConnectionTokenOrNull } from '../../apps/server/test/github-connection-helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 
 const APP = { clientId: 'Iv23shared', slug: 'cairnwright' };
@@ -97,7 +97,7 @@ export async function runGithubAuthEmulatorCase() {
     assert.equal(world.user.displayName, 'Octo Cat');
     assert.equal(world.user.avatarUrl, 'https://avatars.githubusercontent.com/u/42?v=4');
 
-    const token = await githubTokenOrNull(
+    const token = await readConnectionTokenOrNull(
       { db, box, githubFetch: globalThis.fetch },
       world.team.id,
     );
@@ -109,7 +109,7 @@ export async function runGithubAuthEmulatorCase() {
       .set({ accessTokenExpiresAt: Date.now() + 30_000 })
       .where(eq(githubConnection.teamId, world.team.id))
       .run();
-    const rotated = await githubTokenOrNull(
+    const rotated = await readConnectionTokenOrNull(
       { db, box, githubFetch: globalThis.fetch },
       world.team.id,
     );
@@ -123,7 +123,7 @@ export async function runGithubAuthEmulatorCase() {
       .where(eq(githubConnection.teamId, world.team.id))
       .run();
     assert.equal(
-      await githubTokenOrNull({ db, box, githubFetch: globalThis.fetch }, world.team.id),
+      await readConnectionTokenOrNull({ db, box, githubFetch: globalThis.fetch }, world.team.id),
       null,
     );
     assert.equal(

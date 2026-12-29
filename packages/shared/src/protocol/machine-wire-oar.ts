@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { backgroundTaskSchema } from '../background-task.js';
-import { serviceTierSchema } from '../fast-mode.js';
-import { oarApprovalDecisionSchema } from '../oar-approvals.js';
-import { recordId } from '../records/common.js';
-import { inputOriginSchema } from '../records/input-record.js';
-import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
-import { projectLandingModeSchema } from '../records/project.js';
+import { oarApprovalDecisionSchema } from '../contracts/oar-approvals.js';
+import { serviceTierSchema } from '../models/fast-mode.js';
+import { mcpConnectorToolSchema } from '../tools/mcp-connector.js';
+import { backgroundTaskSchema } from './background-task.js';
+import { recordId } from './common.js';
+import { inputOriginSchema } from './input-record.js';
+import { projectLandingModeSchema } from './project.js';
 import {
   harnessRuntimeSchema,
   helperPolicySchema,
@@ -14,7 +14,7 @@ import {
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
-} from '../records/stream.js';
+} from './stream.js';
 import { workspaceFileInstanceSchema } from './workspace-file.js';
 
 export const oarWorkerLocalWorkspaceSchema = z.object({

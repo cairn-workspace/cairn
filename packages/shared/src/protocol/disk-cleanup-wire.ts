@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { machineCleanupGroupIdSchema } from '../records/machine-capabilities.js';
 import { accountChangeRequestIdSchema } from './account-change-wire.js';
+import { machineCleanupGroupIdSchema } from './machine-capabilities.js';
 
 export const machineDiskCleanupRequestBodySchema = z.strictObject({
   groups: z.array(machineCleanupGroupIdSchema).min(1).max(8),

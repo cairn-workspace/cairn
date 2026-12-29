@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { MAX_GLOBAL_INSTRUCTIONS_BYTES } from '../records/global-instructions.js';
-import { machineSyncHealthSchema } from '../records/machine.js';
-import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
+import { MAX_GLOBAL_INSTRUCTIONS_BYTES } from '../contracts/global-instructions.js';
+import { mcpConnectorToolSchema } from '../tools/mcp-connector.js';
 import {
   MAX_COMPUTER_SKILL_FILES,
   MAX_COMPUTER_SKILLS,
   MAX_SKILL_FILE_BYTES,
   MAX_SYNC_SKILL_FILE_BYTES,
-} from '../records/skill.js';
+} from '../tools/skill.js';
+import { machineSyncHealthSchema } from './machine.js';
 
 export const machineSkillsManifestResponseSchema = z.object({
   selection: z.enum(['all', 'whitelist']),

@@ -53,5 +53,5 @@ flowchart TD
 - **运行中的产品检查（`docs/ops/production-checks.md`、`scripts/ops/verify/agent-passage.mjs`）**：合入后在隔离环境里走一遍主流程，每晚再用真实模型跑一次。
 - **宿主机 systemd 单元（`infra/systemd/AGENTS.md`、`scripts/ops/deploy/install-host-units.sh`）**：统一管理 `deploy-build` 与 `eval` 单元。
 - **备份与容灾（`docs/ops/database-backup.md`、`scripts/ops/deploy/backup-server-db.sh`）**：支持 `sqlite3 .backup`、附件同步、裸仓 bundle 与可选 Litestream 持续复制。
-- **文档站发布（`.github/workflows/site-deploy.yml`）**：构建期渲染 `pele` Mermaid SVG 后发布至 Cloudflare Pages。
+- **文档站发布（`.github/workflows/site-deploy.yml`）**：构建期渲染 `pele` Mermaid SVG 后发布至 Cloudflare Pages。官网可以在构建时保存 Stable 版本信息。Canary 会定期移除旧安装包，因此网站在下载时查询当前发布版本。安装帮助和重试沿用用户选择的平台和通道。
 

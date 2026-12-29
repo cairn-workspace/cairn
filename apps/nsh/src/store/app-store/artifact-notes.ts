@@ -1,20 +1,22 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/attachment-token";
-import { type ArtifactOfAttachment, artifactScopeOf } from "../../../../../packages/shared/src/records/artifact";
-import { type ArtifactNoteAnchor, type ArtifactNoteRecord, artifactNoteToken } from "../../../../../packages/shared/src/records/artifact-note";
+import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/protocol/attachment-token";
+import { type ArtifactOfAttachment, artifactScopeOf } from "../../../../../packages/shared/src/protocol/artifact";
+import { type ArtifactNoteAnchor, type ArtifactNoteRecord, artifactNoteToken } from "../../../../../packages/shared/src/protocol/artifact-note";
 import { createArtifactNote, deleteArtifactNote, fetchArtifactNotes, fetchArtifactOf, fetchDesignPages, updateArtifactNote, uploadAttachment } from "../../api/cairn-client";
-import { todoOfAppNoteScope } from "../../../../../packages/shared/src/records/task-app";
+import { todoOfAppNoteScope } from "../../../../../packages/shared/src/protocol/task-app";
 import type { CairnArtifact, HostConfig, PendingAttachment } from "../../api/types";
 import { t } from "../../i18n";
 import { type PersistedArtifactNoteDraft, readPersistedArtifactNoteDrafts, writePersistedArtifactNoteDrafts } from "../../lib/artifact-note-drafts";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { hostCacheKey } from "../../lib/offline-cache";
 import { notePhrase } from "../../lib/note-phrase";
+import { resolveFollowPageAction } from "../../lib/output-preview-controls";
 import { showToast } from "../../lib/toast";
 import { dataUrlToPngBytes } from "../../lib/usage-share-card";
+import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { offlineOutbox, setOutboxWithdrawnCallback } from "./outbox";
 import { activateRightTab, artifactSubtitle, mediaViewer, openArtifact, openTaskApp, pageHtml, replaceOutputPreview } from "./panels";
-import { activeTodos, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightTabs, withHost } from "./state";
+import { activeTodos, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightTabs } from "./state";
 
 export interface NoteTarget {
   scopeKey: string;
@@ -34,10 +36,12 @@ export const annotating = signal<string | null>(null);
 export const noteToOpen = signal<string | null>(null);
 export const artifactNotes = signal<readonly Drafted[]>([]);
 export const readySurfaces = signal<readonly string[]>([]);
+export const latestVersionBump = signal<Record<string, number>>({});
 const targets = signal<Record<string, NoteTarget | null>>({});
 const left = signal<readonly string[]>([]);
 const SAVING = "saving:";
 let made = 0;
+const inFlightSaves = new Set<string>();
 
 function persistUnsentDrafts(host: HostConfig | null) {
   if (!host) return;
@@ -105,6 +109,27 @@ const isAbout = (note: Pick<ArtifactNoteRecord, "scopeKey" | "fileName">, target
 
 export const markSurface = (attachmentId: string, ready: boolean) =>
   readySurfaces.update((all) => (ready ? [...new Set([...all, attachmentId])] : all.filter((id) => id !== attachmentId)));
+
+export const versionBumpKey = (scopeKey: string, fileName: string): string => `${scopeKey}\n${fileName}`;
+
+export function rememberNoteTarget(attachmentId: string, target: NoteTarget) {
+  if (!attachmentId) return;
+  const prev = untracked(targets)[attachmentId];
+  if (
+    !prev ||
+    prev.scopeKey !== target.scopeKey ||
+    prev.fileName !== target.fileName ||
+    prev.seq !== target.seq ||
+    prev.latest !== target.latest
+  ) {
+    targets.update((all) => ({ ...all, [attachmentId]: target }));
+  }
+  const key = versionBumpKey(target.scopeKey, target.fileName);
+  const known = untracked(latestVersionBump)[key] ?? 0;
+  if (target.latest > known) {
+    latestVersionBump.update((all) => ({ ...all, [key]: target.latest }));
+  }
+}
 
 const targetFrom = (found: ArtifactOfAttachment): NoteTarget => ({
   scopeKey: artifactScopeOf(found),
@@ -199,9 +224,19 @@ async function followPages(host: HostConfig) {
   });
   for (const scopeKey of new Set(open.map((entry) => entry.target.scopeKey))) {
     const pages = await filesOf(host, scopeKey);
-    for (const { tab, target } of open.filter((entry) => entry.target.scopeKey === scopeKey)) {
+    for (const { tab, artifact, target } of open.filter((entry) => entry.target.scopeKey === scopeKey)) {
       const page = pages.find((candidate) => candidate.fileName === target.fileName);
-      if (page && page.seq > target.latest) await showVersion(host, tab.id, page, scopeKey);
+      if (!page) continue;
+      const action = resolveFollowPageAction({
+        viewingSeq: target.seq,
+        latestKnownSeq: target.latest,
+        incomingSeq: page.seq,
+      });
+      if (action === "auto-advance") {
+        await showVersion(host, tab.id, page, scopeKey);
+      } else if (action === "notify-latest") {
+        rememberNoteTarget(artifact.attachmentId, { ...target, latest: page.seq });
+      }
     }
   }
 }
@@ -212,10 +247,7 @@ async function showVersion(host: HostConfig, tabId: string, page: CairnArtifact,
   if (html === null || !tab?.outputItem || hostConfig() !== host) return;
   const before = tab.outputItem.artifact.attachmentId;
   batch(() => {
-    targets.update((all) => ({
-      ...all,
-      [page.attachmentId]: { scopeKey, fileName: page.fileName, seq: page.seq, latest: page.seq },
-    }));
+    rememberNoteTarget(page.attachmentId, { scopeKey, fileName: page.fileName, seq: page.seq, latest: page.seq });
     if (annotating() === before) annotating.set(page.attachmentId);
     replaceOutputPreview(tabId, { artifact: page, id: page.id, title: page.fileName, subtitle: artifactSubtitle(page), html });
   });
@@ -249,6 +281,7 @@ export function followArtifactNotes() {
       batch(() => {
         artifactNotes.set([]);
         targets.set({});
+        latestVersionBump.set({});
         left.set([]);
         annotating.set(null);
       });
@@ -286,10 +319,12 @@ export async function addNote(target: NoteTarget, input: { anchor: ArtifactNoteA
 }
 
 async function saveNote(id: string): Promise<void> {
+  if (inFlightSaves.has(id)) return;
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   const note = artifactNotes().find((candidate) => candidate.id === id);
   if (!host || !teamId || !note?.crop) return;
+  inFlightSaves.add(id);
   patchNote(id, { error: undefined });
   try {
     const cropDataUrl = note.cropDataUrl ?? (await note.crop);
@@ -316,6 +351,8 @@ async function saveNote(id: string): Promise<void> {
   } catch (err) {
     patchNote(id, { error: errorText(err) });
     persistUnsentDrafts(host);
+  } finally {
+    inFlightSaves.delete(id);
   }
 }
 
@@ -324,8 +361,10 @@ export async function changeNote(id: string, body: string): Promise<void> {
   patchNote(id, { body });
   if (id.startsWith(SAVING)) { persistUnsentDrafts(hostConfig()); return; }
   if (before === undefined) return;
-  const kept = await withHost(t("annotate.saveFailed"), (host, teamId) => updateArtifactNote(host, teamId, id, body));
-  if (!kept) patchNote(id, { body: before });
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) { patchNote(id, { body: before }); return; }
+  enqueueOptimisticMutation(host, { kind: "update-artifact-note", teamId, noteId: id, body });
 }
 
 export async function removeNote(id: string): Promise<void> {
@@ -333,8 +372,23 @@ export async function removeNote(id: string): Promise<void> {
   artifactNotes.update((all) => all.filter((candidate) => candidate.id !== id));
   if (id.startsWith(SAVING)) { persistUnsentDrafts(hostConfig()); return; }
   if (!note) return;
-  const gone = await withHost(t("annotate.removeFailed"), (host, teamId) => deleteArtifactNote(host, teamId, id));
-  if (!gone) artifactNotes.update((all) => [...all, note]);
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) { artifactNotes.update((all) => [...all, note]); return; }
+  enqueueOptimisticMutation(host, { kind: "delete-artifact-note", teamId, noteId: id });
+}
+
+export async function flushPendingArtifactNotes(host: HostConfig): Promise<void> {
+  if (hostConfig() !== host) return;
+  const pending = artifactNotes().filter((note) => note.id.startsWith(SAVING) && typeof note.cropDataUrl === "string" && note.cropDataUrl.length > 0);
+  for (const note of pending) {
+    if (hostConfig() !== host) return;
+    await saveNote(note.id);
+  }
+}
+
+export function reloadArtifactNotes(host: HostConfig, teamId: string): Promise<void> {
+  return loadNotes(host, teamId);
 }
 
 export const retryNote = (id: string): Promise<void> => saveNote(id);

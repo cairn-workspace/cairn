@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { providerOrderBodySchema } from "../../../packages/shared/src/provider-order";
+import { providerOrderBodySchema } from "../../../packages/shared/src/models/provider-order";
 import { connectedAccountsOnHosts } from "../src/lib/accounts";
 import {
   buildProviderOrderPayload,

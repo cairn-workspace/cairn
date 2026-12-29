@@ -96,34 +96,85 @@ function runEvalCommand(args: readonly string[], io: ServerCommandIo): number {
   return result.status ?? 1;
 }
 
+function isValidDocsSearchLang(value: string): boolean {
+  const lowered = value.trim().toLowerCase();
+  return (
+    lowered === 'en' ||
+    lowered === 'en-us' ||
+    lowered === 'zh' ||
+    lowered === 'zh-cn' ||
+    lowered === 'zh-hans'
+  );
+}
+
 function runDocsSearchCommand(args: readonly string[], io: ServerCommandIo): number {
-  if (hasHelpFlag(args)) {
+  const doubleDashIdx = args.indexOf('--');
+  const optionSlice = doubleDashIdx === -1 ? args : args.slice(0, doubleDashIdx);
+  if (hasHelpFlag(optionSlice)) {
     io.writeOut(docsSearchUsage());
     return 0;
   }
   const queryParts: string[] = [];
   let lang: string | undefined;
   let limit: number | undefined;
+  let afterDoubleDash = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === undefined) continue;
-    if (arg === '--lang') {
-      lang = args[i + 1];
-      i += 1;
+    if (!afterDoubleDash && arg === '--') {
+      afterDoubleDash = true;
       continue;
     }
-    if (arg === '--limit') {
-      const parsed = Number(args[i + 1]);
-      if (Number.isFinite(parsed)) limit = parsed;
-      i += 1;
-      continue;
+    if (!afterDoubleDash) {
+      if (arg === '--lang') {
+        const next = args[i + 1];
+        if (next === undefined || next.startsWith('-')) {
+          io.writeErr(`Missing value for --lang.\n${docsSearchUsage()}`);
+          return 1;
+        }
+        if (!isValidDocsSearchLang(next)) {
+          io.writeErr(
+            `Invalid --lang value: ${next}. Supported values: en, zh.\n${docsSearchUsage()}`,
+          );
+          return 1;
+        }
+        lang = next;
+        i += 1;
+        continue;
+      }
+      if (arg === '--limit') {
+        const next = args[i + 1];
+        if (next === undefined || !/^[1-9]\d*$/.test(next.trim())) {
+          const detail = next === undefined ? '' : `: ${next}`;
+          io.writeErr(
+            `Invalid --limit value${detail}. Expected a positive integer.\n${docsSearchUsage()}`,
+          );
+          return 1;
+        }
+        const parsed = Number.parseInt(next.trim(), 10);
+        if (!Number.isSafeInteger(parsed) || parsed < 1) {
+          io.writeErr(
+            `Invalid --limit value: ${next}. Expected a positive integer.\n${docsSearchUsage()}`,
+          );
+          return 1;
+        }
+        limit = parsed;
+        i += 1;
+        continue;
+      }
+      if (arg === '--json') continue;
+      if (arg.startsWith('-')) {
+        io.writeErr(
+          `Unknown option for \`${BRAND.cliCommandName} docs-search\`: ${arg}\n${docsSearchUsage()}`,
+        );
+        return 1;
+      }
     }
-    if (arg === '--json') continue;
     queryParts.push(arg);
   }
   const query = queryParts.join(' ').trim();
   if (query === '') {
-    io.writeErr(`Usage: ${BRAND.cliCommandName} docs-search <query> [--lang en|zh] [--limit N]\n`);
+    io.writeErr(docsSearchUsage());
     return 1;
   }
   const hits = searchCairnDocs({
@@ -171,15 +222,29 @@ export function runServerCommand(args: readonly string[], io: ServerCommandIo): 
       io.writeOut(tokenUsage());
       return 0;
     }
-    return runTokenCommand(
-      { rotate: rest.includes('--rotate'), command: BRAND.cliCommandName },
-      io,
-    );
+    let rotate = false;
+    for (const arg of rest) {
+      if (arg === '--rotate') {
+        rotate = true;
+      } else {
+        io.writeErr(
+          `Unknown option for \`${BRAND.cliCommandName} token\`: ${arg}\n${tokenUsage()}`,
+        );
+        return 1;
+      }
+    }
+    return runTokenCommand({ rotate, command: BRAND.cliCommandName }, io);
   }
   if (command === 'password') {
     if (hasHelpFlag(rest)) {
       io.writeOut(passwordUsage());
       return 0;
+    }
+    if (rest.length > 0) {
+      io.writeErr(
+        `Unknown option for \`${BRAND.cliCommandName} password\`: ${rest[0]}\n${passwordUsage()}`,
+      );
+      return 1;
     }
     return runPasswordCommand({ ...io, command: BRAND.cliCommandName });
   }

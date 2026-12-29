@@ -1,21 +1,22 @@
+import { brandImages } from './site-icons.mjs';
 import { computer, tick } from './pen.mjs';
 
 export const AGENTS = [
-  { id: 'claude', name: 'Claude Code', icon: 'claude-acp', site: 'https://claude.com/product/claude-code' },
-  { id: 'codex', name: 'Codex', icon: 'codex-acp', site: 'https://openai.com/codex/' },
-  { id: 'opencode', name: 'OpenCode', icon: 'opencode', site: 'https://opencode.ai/' },
-  { id: 'pi', name: 'Pi', icon: 'pi-acp', site: 'https://pi.dev/' },
-  { id: 'devin', name: 'Devin', icon: 'devin', site: 'https://devin.ai/' },
-  { id: 'antigravity', name: 'Antigravity', icon: 'antigravity-acp', site: 'https://antigravity.google/' },
-  { id: 'cursor', name: 'Cursor', icon: 'cursor', site: 'https://cursor.com/' },
-  { id: 'kimi', name: 'Kimi Code', icon: 'kimi-code', site: 'https://www.kimi.com/code' },
-  { id: 'qwen', name: 'Qwen Code', icon: 'qwen-code', site: 'https://qwen.ai/qwencode' },
-  { id: 'grok', name: 'Grok Build', icon: 'grok-build', site: 'https://x.ai/cli' },
-  { id: 'qoder', name: 'Qoder CLI', icon: 'qoder', site: 'https://qoder.com/cli' },
-  { id: 'codebuddy', name: 'CodeBuddy Code', icon: 'codebuddy-code', site: 'https://www.codebuddy.ai/cli' },
-  { id: 'factory', name: 'Factory Droid', icon: 'factory-droid', site: 'https://factory.ai/product/cli' },
-  { id: 'muse', name: 'Muse Code', icon: 'muse-code', site: 'https://dev.meta.ai/docs/muse-code' },
-  { id: 'dsh', name: 'DeepSeek Harness', icon: 'dsh', site: 'https://github.com/deepseek-ai/deepseek-harness' },
+  { id: 'claude', name: 'Claude Code', site: 'https://claude.com/product/claude-code' },
+  { id: 'codex', name: 'Codex', site: 'https://openai.com/codex/' },
+  { id: 'opencode', name: 'OpenCode', site: 'https://opencode.ai/' },
+  { id: 'pi', name: 'Pi', site: 'https://pi.dev/' },
+  { id: 'devin', name: 'Devin', site: 'https://devin.ai/' },
+  { id: 'antigravity', name: 'Antigravity', site: 'https://antigravity.google/' },
+  { id: 'cursor', name: 'Cursor', site: 'https://cursor.com/' },
+  { id: 'kimi', name: 'Kimi Code', site: 'https://www.kimi.com/code' },
+  { id: 'qwen', name: 'Qwen Code', site: 'https://qwen.ai/qwencode' },
+  { id: 'grok', name: 'Grok Build', site: 'https://x.ai/cli' },
+  { id: 'qoder', name: 'Qoder CLI', site: 'https://qoder.com/cli' },
+  { id: 'codebuddy', name: 'CodeBuddy Code', site: 'https://www.codebuddy.ai/cli' },
+  { id: 'factory', name: 'Factory Droid', site: 'https://factory.ai/product/cli' },
+  { id: 'muse', name: 'Muse Code', site: 'https://dev.meta.ai/docs/muse-code' },
+  { id: 'dsh', name: 'DeepSeek Harness', site: 'https://github.com/deepseek-ai/deepseek-harness' },
 ];
 
 export const COMMUNITY_AGENTS = [
@@ -31,8 +32,8 @@ export const CAIRN_SCREEN = computer(AGENTS.length + 1);
 
 export function renderAgents() {
   const seats = AGENTS.map(
-    ({ name, icon, site }, i) =>
-      `<li data-name="${name}"><a href="${site}" target="_blank" rel="noopener"><span class="monitor">${computer(i + 1)}<svg aria-hidden="true" class="agent" viewBox="0 0 24 24"><use href="#a-${icon}"/></svg>${tick(i + 1)}</span>${name}</a></li>`,
+    ({ id, name, site }, i) =>
+      `<li data-name="${name}"><a href="${site}" target="_blank" rel="noopener"><span class="agent-icon"><svg aria-hidden="true" class="agent" viewBox="0 0 24 24">${brandImages(id)}</svg><svg class="meter" viewBox="0 0 66 5" aria-hidden="true"><path class="work-line" pathLength="1" d="M2 3Q34 1 64 2"/></svg>${tick(i + 1)}</span>${name}</a></li>`,
   ).join('');
   return `<ul id="catalog">${seats}</ul>`;
 }

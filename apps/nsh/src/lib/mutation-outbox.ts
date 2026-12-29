@@ -9,7 +9,9 @@ export type MutationOp =
   | { kind: "answer-approval"; sessionId: string; requestId: string; optionId: string }
   | { kind: "reorder-providers"; teamId: string; order: string[] }
   | { kind: "rename-project"; projectId: string; name: string }
-  | { kind: "move-project-group"; projectId: string; group: string | null };
+  | { kind: "move-project-group"; projectId: string; group: string | null }
+  | { kind: "update-artifact-note"; teamId: string; noteId: string; body: string }
+  | { kind: "delete-artifact-note"; teamId: string; noteId: string };
 
 export type MutationOutboxStatus = "pending" | "sending" | "failed";
 
@@ -36,6 +38,9 @@ export function mutationScopeKey(op: MutationOp): string {
   if (op.kind === "rename-project" || op.kind === "move-project-group") {
     return `project:${op.projectId}`;
   }
+  if (op.kind === "update-artifact-note" || op.kind === "delete-artifact-note") {
+    return `artifact-note:${op.noteId}`;
+  }
   return `todo:${op.todoId}`;
 }
 
@@ -55,7 +60,8 @@ export function enqueueMutationItem(
     input.op.kind === "reorder-providers" ||
     input.op.kind === "answer-approval" ||
     input.op.kind === "rename-project" ||
-    input.op.kind === "move-project-group"
+    input.op.kind === "move-project-group" ||
+    input.op.kind === "update-artifact-note"
   ) {
     let lastIdx = -1;
     for (let i = items.length - 1; i >= 0; i -= 1) {
@@ -104,6 +110,13 @@ export function enqueueMutationItem(
       (i) => i.hostKey === input.hostKey && i.scopeKey === scopeKey && i.status === "pending" && i.op.kind === input.op.kind,
     );
     if (sameIdx >= 0) return [...items];
+  }
+
+  if (input.op.kind === "delete-artifact-note") {
+    const filtered = items.filter((i) => !(i.hostKey === input.hostKey && i.scopeKey === scopeKey && i.status === "pending" && i.op.kind === "update-artifact-note"));
+    if (filtered.some((i) => i.hostKey === input.hostKey && i.scopeKey === scopeKey && i.status === "pending" && i.op.kind === "delete-artifact-note")) return filtered;
+    const delItem: MutationOutboxItem = { id: input.id, hostKey: input.hostKey, scopeKey, op: input.op, createdAt, status: "pending", error: null };
+    return [...filtered.filter((i) => i.id !== delItem.id), delItem];
   }
 
   const next: MutationOutboxItem = {

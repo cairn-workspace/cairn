@@ -1,4 +1,4 @@
-import { isChiefReplyId, isChiefStepReplyId } from "../../../../packages/shared/src/records/chief-reply-ids";
+import { isChiefReplyId, isChiefStepReplyId } from "../../../../packages/shared/src/protocol/chief-reply-ids";
 import type { CairnMessage } from "../api/types";
 import { extractMessageText } from "./format";
 

@@ -127,7 +127,7 @@ export function deriveCodeInventory(repoRoot) {
     }
   }
 
-  const streamRecordPath = path.join(rootDir, 'packages/shared/src/records/stream.ts');
+  const streamRecordPath = path.join(rootDir, 'packages/shared/src/protocol/stream.ts');
   if (fs.existsSync(streamRecordPath)) {
     const relFile = toPosixPath(path.relative(rootDir, streamRecordPath));
     const content = fs.readFileSync(streamRecordPath, 'utf8');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import siteConfig from '../../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 import {
   FALLBACK_PACKAGES,
   fetchDesktopPackages,
@@ -11,7 +11,7 @@ import {
 
 const BASE = `${siteConfig.githubRepoUrl}/releases/download/${siteConfig.desktopReleaseTag}`;
 
-test('selectPreviewPackages picks highest semver .dmg and -setup.exe and ignores updater signatures', () => {
+test('selectPreviewPackages picks latest DMGs and Windows installer and ignores updater signatures', () => {
   const assets = [
     {
       name: 'Cairn-0.1.7844-darwin-arm64.dmg',
@@ -89,6 +89,7 @@ test('selectPreviewPackages picks highest semver .dmg and -setup.exe and ignores
 
   const picked = selectPreviewPackages(assets);
   assert.equal(picked.length, 3);
+  assert.equal(picked[2].file, 'Cairn-0.1.9507-windows-x86_64-setup.exe');
   assert.deepEqual(picked[0], {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
@@ -105,17 +106,10 @@ test('selectPreviewPackages picks highest semver .dmg and -setup.exe and ignores
     sizeMb: 93,
     url: `${BASE}/Cairn-0.1.9803-darwin-x64.dmg`,
   });
-  assert.deepEqual(picked[2], {
-    system: 'win-x64',
-    label: 'Windows · x64',
-    file: 'Cairn-0.1.9507-windows-x86_64-setup.exe',
-    version: 'v0.1.9507',
-    sizeMb: 139,
-    url: `${BASE}/Cairn-0.1.9507-windows-x86_64-setup.exe`,
-  });
+
 });
 
-test('selectPreviewPackages falls back to Windows .zip when no -setup.exe asset exists', () => {
+test('selectPreviewPackages omits Windows archives', () => {
   const picked = selectPreviewPackages([
     {
       name: 'Cairn-0.1.7993-windows-x86_64.zip',
@@ -128,11 +122,10 @@ test('selectPreviewPackages falls back to Windows .zip when no -setup.exe asset 
       browser_download_url: `${BASE}/Cairn-0.1.8100-windows-x86_64.zip`,
     },
   ]);
+  assert.equal(picked.length, 3);
   assert.deepEqual(picked[0], FALLBACK_PACKAGES[0]);
   assert.deepEqual(picked[1], FALLBACK_PACKAGES[1]);
-  assert.equal(picked[2].file, 'Cairn-0.1.8100-windows-x86_64.zip');
-  assert.equal(picked[2].version, 'v0.1.8100');
-  assert.equal(picked[2].sizeMb, 150);
+  assert.deepEqual(picked[2], FALLBACK_PACKAGES[2]);
 });
 
 test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or network error', async () => {
@@ -232,5 +225,21 @@ test('selectChannelRelease resolves a single version per rolling release without
   assert.equal(release.packages[1].system, 'mac-x64');
   assert.equal(release.packages[1].available, false);
   assert.equal(release.packages[1].url, `${siteConfig.githubRepoUrl}/releases/tag/nsh-canary`);
+  assert.equal(release.packages.length, 3);
   assert.equal(release.packages[2].file, 'Cairn-0.1.9877-windows-x86_64-setup.exe');
+});
+
+test('a newer Windows asset never hides the latest Mac build in either channel', () => {
+  for (const channel of ['stable', 'canary']) {
+    const assets = [
+      { name: 'Cairn-0.1.9011-darwin-arm64.dmg' },
+      { name: 'Cairn-0.1.9012-windows-x86_64-setup.exe' },
+    ];
+    const release = selectChannelRelease(assets, channel);
+    assert.equal(release.version, 'v0.1.9011');
+    assert.equal(release.packages[0].available, true);
+    assert.equal(selectChannelRelease(assets.slice(1), channel).available, true);
+    const win = release.packages.find((pkg) => pkg.system === 'win-x64');
+    assert.equal(win?.version, 'v0.1.9012');
+  }
 });

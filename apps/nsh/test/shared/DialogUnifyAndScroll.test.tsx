@@ -1,5 +1,5 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
-import { workspaceCheckoutStreamPayload } from "../../../../packages/shared/src/records/stream-workspace-checkout";
+import { workspaceCheckoutStreamPayload } from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { createFakeTeamWs } from "../fake-team-ws";

@@ -1,4 +1,4 @@
-import { toolResultValue } from "../../../../packages/shared/src/tool-result";
+import { toolResultValue } from "../../../../packages/shared/src/tools/tool-result";
 import type { CairnMessage, CairnTodo } from "../api/types";
 import { reportedTaskOf } from "./reported-tasks";
 import { calledTool, isStoredCall, obj, str } from "./work-trace";

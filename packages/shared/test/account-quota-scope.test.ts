@@ -3,7 +3,7 @@ import {
   activeQuotaHoldUntil,
   everyQuotaGroupHeld,
   quotaGroupOfModel,
-} from '../src/account-quota-scope.js';
+} from '../src/models/account-quota-scope.js';
 
 describe('account quota scope', () => {
   it('puts CodeBuddy free models in their own group and leaves paid models unscoped', () => {

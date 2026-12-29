@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { epochMs, recordId } from '../records/common.js';
+import { epochMs, recordId } from './common.js';
 import { coordinatorWorkspaceSchema } from './coordinator-workspace.js';
 import { CAIRN_HEADERS } from './headers.js';
 import { workspaceFileInstanceSchema } from './workspace-file.js';

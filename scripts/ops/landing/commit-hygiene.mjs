@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { pushViolation } from '../../../packages/shared/src/commit-identity.ts';
+import { pushViolation } from '../../../packages/shared/src/tools/commit-identity.ts';
 import {
   commitSubjectViolation,
   taskCommitSubject,
-} from '../../../packages/shared/src/commit-subject.ts';
+} from '../../../packages/shared/src/tools/commit-subject.ts';
 import { runGit } from './integrate-slice.mjs';
 
 const POLICY = JSON.parse(

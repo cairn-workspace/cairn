@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { AUTOMATION_TEMPLATES } from "../src/data/automation-templates";
+import { AUTOMATION_TEMPLATES } from "../src/lib/automation-templates";
 import {
   automationTitle,
   cadenceCron,

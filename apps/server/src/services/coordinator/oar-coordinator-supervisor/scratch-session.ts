@@ -1,14 +1,19 @@
 import type { RawEvent } from '@cairn/oar-runtime';
 import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
-import { sql } from 'drizzle-orm';
-import { chiefTurnUsage } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
 import type { CompactionSummarize } from '../../conversations/compaction-summary.js';
 import { isRunnerVendorAccountUsable } from '../../machines/runner-account-eligibility.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
-import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
 import { localMachineRow } from '../coordinator-account.js';
-import { openCoordinatorOarSession } from '../oar-coordinator-runtime.js';
+import {
+  type OarOneShotOutput,
+  type OarOneShotRequest,
+  recordChiefTurnUsageDelta,
+} from '../coordinator-oneshot.js';
+import {
+  type CoordinatorHarnessRuntime,
+  openCoordinatorOarSession,
+} from '../oar-coordinator-runtime.js';
 import type { ManagedThreadSession, ScratchSession, SupervisorState } from './types.js';
 
 const SCRATCH_ANSWER_TIMEOUT_MS = 120_000;
@@ -29,61 +34,19 @@ export async function openScratchSession(
       else if (event.kind === 'tool_call_started') text = '';
       else if (event.kind === 'usage' && event.usage.tokens !== undefined) {
         const raw = event.usage.tokens;
-        const totals = uncachedTokenTotals({
-          input: raw.input,
-          output: raw.output,
-          cacheRead: raw.cacheRead ?? 0,
-          cacheWrite: raw.cacheWrite ?? 0,
+        recordChiefTurnUsageDelta(state.deps.db, {
+          teamId: managed.teamId,
+          threadId: managed.threadId,
+          stepId: `${created.session.id}:${purpose}`,
+          model: managed.model ?? managed.runtime,
+          accountId: managed.accountId ?? '',
+          usage: {
+            input: raw.input,
+            output: raw.output,
+            cacheRead: raw.cacheRead ?? 0,
+            cacheWrite: raw.cacheWrite ?? 0,
+          },
         });
-        const deltaIn = Math.max(0, totals.input);
-        const deltaOut = Math.max(0, totals.output);
-        const deltaCr = Math.max(0, totals.cacheRead);
-        const deltaCw = Math.max(0, totals.cacheWrite);
-        const deltaCw1h = 0;
-        if (deltaIn + deltaOut + deltaCr + deltaCw > 0) {
-          const model = managed.model ?? managed.runtime;
-          const accountId = managed.accountId ?? '';
-          const stepId = `${created.session.id}:${purpose}`;
-          const ts = nowMs();
-          upsertTokenUsageWithCost(state.deps.db, {
-            buildId: managed.threadId,
-            teamId: managed.teamId,
-            model,
-            accountId,
-            delta: { input: deltaIn, output: deltaOut, cacheRead: deltaCr, cacheWrite: deltaCw },
-          });
-          state.deps.db
-            .insert(chiefTurnUsage)
-            .values({
-              stepId,
-              threadId: managed.threadId,
-              model,
-              accountId,
-              input: deltaIn,
-              output: deltaOut,
-              cacheRead: deltaCr,
-              cacheWrite: deltaCw,
-              cacheWrite1h: deltaCw1h,
-              ttftMs: null,
-              contextTokens: null,
-              contextWindow: null,
-              compactAt: null,
-              createdAt: ts,
-              firstReportAt: ts,
-            })
-            .onConflictDoUpdate({
-              target: [chiefTurnUsage.stepId, chiefTurnUsage.model, chiefTurnUsage.accountId],
-              set: {
-                input: sql`${chiefTurnUsage.input} + ${deltaIn}`,
-                output: sql`${chiefTurnUsage.output} + ${deltaOut}`,
-                cacheRead: sql`${chiefTurnUsage.cacheRead} + ${deltaCr}`,
-                cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
-                cacheWrite1h: sql`${chiefTurnUsage.cacheWrite1h} + ${deltaCw1h}`,
-                createdAt: ts,
-              },
-            })
-            .run();
-        }
       } else if (event.kind === 'turn_ended') {
         settle?.(event.outcome.kind === 'completed' ? text.trim() : null);
       }
@@ -171,4 +134,85 @@ export function summarizeWithOwnModel(
       await scratch.close();
     }
   };
+}
+
+export async function runStandaloneOarOneShot(
+  state: SupervisorState,
+  req: OarOneShotRequest,
+): Promise<OarOneShotOutput | null> {
+  let text = '';
+  let input = 0;
+  let output = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
+  let settle: ((answer: string | null) => void) | null = null;
+  const onRawEvent = (record: RawEvent): void => {
+    if (record.kind !== 'frame' || record.agentPath.length > 0) return;
+    for (const event of record.body.events) {
+      if (event.kind === 'text_delta') text += event.text;
+      else if (event.kind === 'tool_call_started') text = '';
+      else if (event.kind === 'usage' && event.usage.tokens !== undefined) {
+        const raw = event.usage.tokens;
+        const totals = uncachedTokenTotals({
+          input: raw.input,
+          output: raw.output,
+          cacheRead: raw.cacheRead ?? 0,
+          cacheWrite: raw.cacheWrite ?? 0,
+        });
+        input += Math.max(0, totals.input);
+        output += Math.max(0, totals.output);
+        cacheRead += Math.max(0, totals.cacheRead);
+        cacheWrite += Math.max(0, totals.cacheWrite);
+      } else if (event.kind === 'turn_ended') {
+        settle?.(event.outcome.kind === 'completed' ? text.trim() : null);
+      }
+    }
+  };
+  const runtime = req.runtime as CoordinatorHarnessRuntime;
+  const created = await state.deps.store.createSessionIfAbsent({
+    teamId: req.teamId,
+    kind: 'coordinator',
+    runtime,
+    ...(req.threadId ? { parentChiefThreadId: req.threadId } : {}),
+    dispatchClientMessageId: `oneshot:${req.purpose}:${nowMs()}`,
+  });
+  const live = await openCoordinatorOarSession({
+    sessionId: created.session.id,
+    runtime,
+    registry: state.registry,
+    store: state.deps.store,
+    lifecycleStore: state.lifecycleStore,
+    cwd: process.cwd(),
+    model: req.modelId,
+    mcpServers: [],
+    forceFreshNativeSession: true,
+    onRawEvent,
+    onProviderFailure: () => settle?.(null),
+  });
+  const timeoutMs = req.timeoutMs ?? SCRATCH_ANSWER_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const answer = new Promise<string | null>((resolve) => {
+      settle = resolve;
+      timer = setTimeout(() => resolve(null), timeoutMs);
+      timer.unref?.();
+    });
+    const combinedPrompt = req.systemPrompt
+      ? `${req.systemPrompt}
+
+${req.prompt}`
+      : req.prompt;
+    const outcome = await live.prompt(combinedPrompt);
+    const finalText = outcome.kind === 'rejected' ? null : await answer;
+    if (finalText === null || finalText.trim() === '') return null;
+    const hasUsage = input + output + cacheRead + cacheWrite > 0;
+    return {
+      text: finalText,
+      ...(hasUsage ? { usage: { input, output, cacheRead, cacheWrite } } : {}),
+    };
+  } finally {
+    clearTimeout(timer);
+    settle = null;
+    await live.dispose().catch(() => {});
+  }
 }

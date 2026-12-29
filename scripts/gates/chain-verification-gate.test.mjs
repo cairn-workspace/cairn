@@ -57,7 +57,7 @@ test('all 8 chains match expected positive paths and ignore unrelated or test-on
     ['packages/shared/src/coordination/protocol.ts', 'core-agent-chain'],
     ['packages/oar-runtime/src/mcp-bridge.ts', 'core-agent-chain'],
     ['apps/server/src/services/machines/account-pool-routing.ts', 'account-pool-routing'],
-    ['packages/shared/src/account-quota-scope.ts', 'account-pool-routing'],
+    ['packages/shared/src/models/account-quota-scope.ts', 'account-pool-routing'],
     ['apps/daemon/src/runner.ts', 'daemon-oar-runtime'],
     ['packages/oar-runtime/src/session.ts', 'daemon-oar-runtime'],
     ['apps/server/src/services/oar/session-compaction.ts', 'daemon-oar-runtime'],

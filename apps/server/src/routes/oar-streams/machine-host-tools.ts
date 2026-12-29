@@ -17,10 +17,7 @@ import { chiefMessage, oarSessionFollowup, session, todo } from '../../db/schema
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../services/actions/action-proposals.js';
-import {
-  bindWorkerQuestionAttachments,
-  resolveQuestionAttachments,
-} from '../../services/conversations/question-attachments.js';
+import { resolveQuestionAttachments } from '../../services/conversations/question-attachments.js';
 import {
   chiefQuestionWakeups,
   publishQuestion,
@@ -216,19 +213,17 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       sessionId: bound.id,
       parentChiefThreadId: bound.parentChiefThreadId,
       createdAt: cardCreatedAt,
+      skipSanitize: true,
       record: {
         kind: 'ask_user',
         requestId: body.requestId,
         questions: resolvedAttachments.questions,
+        ...(resolvedAttachments.attachments.length > 0
+          ? { attachments: resolvedAttachments.attachments }
+          : {}),
         ...(body.provenance !== undefined ? { provenance: body.provenance } : {}),
         ...(body.askedFor !== undefined ? { askedFor: body.askedFor } : {}),
       },
-    });
-    bindWorkerQuestionAttachments(controlDeps, {
-      threadId: forwarded.threadId,
-      requestId: forwarded.requestId,
-      resolved: resolvedAttachments,
-      createdAt: cardCreatedAt,
     });
     await store.updateSessionStatus({
       sessionId: bound.id,

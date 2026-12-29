@@ -386,6 +386,9 @@ const appUpdateApi: AppUpdateApi = {
         const staged = await VersionUpdater.stageAndActivate(root, version, "", 20_000);
         return { generation: staged.generation };
       }
+      if (typeof VersionUpdater.verifyDownloadedArchive === "function") {
+        await VersionUpdater.verifyDownloadedArchive();
+      }
       return { generation: version };
     },
     launchStaged: async (input) => {
