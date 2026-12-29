@@ -1,4 +1,3 @@
-import { createECDH, randomBytes } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as webpush from 'web-push';
 
@@ -177,17 +176,10 @@ test('push subscription eviction above 20 uses deterministic (createdAt, rowid) 
     ])
     .run();
 
-  const ecdh = createECDH('prime256v1');
-  ecdh.generateKeys();
-  const validKeys = {
-    p256dh: ecdh.getPublicKey().toString('base64url'),
-    auth: randomBytes(16).toString('base64url'),
-  };
-
   for (let i = 0; i < 19; i++) {
-    const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/push/subscriptions`, {
-      endpoint: `https://fcm.googleapis.com/fcm/send/batch-${i}`,
-      keys: validKeys,
+    const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/push/apns/devices`, {
+      deviceToken: i.toString(16).padStart(64, '0'),
+      environment: 'production',
     });
     expect(res.status).toBe(201);
   }

@@ -13,6 +13,12 @@ export interface PairCommandIo {
 }
 
 export function runPairCommand(args: readonly string[], io: PairCommandIo): number {
+  if (args.includes('--help') || args.includes('-h')) {
+    io.writeOut(
+      `Usage: ${BRAND.cliCommandName} pair [--json]\n\nGenerate a one-time pairing code for a device.\n`,
+    );
+    return 0;
+  }
   let json = false;
   for (const arg of args) {
     if (arg === '--json') {

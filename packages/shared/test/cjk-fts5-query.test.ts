@@ -6,7 +6,7 @@ import {
   extractSearchQueryTokens,
   stemEnglishWord,
   tokenizeSearchIndexTerms,
-} from '../src/search/cjk-fts5.js';
+} from '../src/tools/cjk-fts5.js';
 
 describe('extractSearchQueryTokens', () => {
   test('filters English and CJK stopwords while prioritizing numbers and long identifiers', () => {

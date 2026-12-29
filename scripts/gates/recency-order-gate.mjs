@@ -233,6 +233,9 @@ if (isEntrypoint) {
     console.log(result.message);
   } else {
     console.error(result.message);
+    console.error(
+      `[recency-order-gate] See apps/nsh/AGENTS.md; re-run \`node scripts/gates/recency-order-gate.mjs\``,
+    );
     process.exit(result.code);
   }
 }

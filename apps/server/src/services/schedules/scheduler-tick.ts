@@ -14,7 +14,6 @@ import { sweepOverlongChiefTurns } from '../coordinator/coordinator-turns.js';
 import { fireDueChiefWakes, sweepAbandonedChiefSteps } from '../coordinator/service.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from '../machines/machines.js';
 import { sweepOfflineRunners } from '../machines/runner-offline.js';
-import { purgeExpiredMemoryVersions } from '../memory/memory.js';
 import { sweepIdleChiefUnread } from '../notifications/notifications.js';
 import { sweepPendingPushAlerts } from '../notifications/push-alerts.js';
 import { expireStalledStops } from '../oar/oar-stop-timeout.js';
@@ -197,7 +196,6 @@ export function createTickRunner(
           now,
         );
         sweepIdleComposerDrafts(deps.db, now);
-        purgeExpiredMemoryVersions(deps.db, now);
         advanceGc();
         sweepStepSessions(
           { db: deps.db, attachmentsDir: gc.attachmentsDir, logger: gc.logger },

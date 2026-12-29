@@ -446,10 +446,21 @@ export function findCandidateTestsForFile(repoRoot, relFile) {
 
   const escaped = baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exactRe = new RegExp(`^${escaped}\\.(?:test|spec)\\.[cm]?[jt]sx?$`);
+  const parentDir = path.basename(path.dirname(relUnderSrc));
+  const parentEscaped = parentDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parentExactRe =
+    parentDir !== '.' && parentDir !== '' && !GENERIC_PARENT_DIRS.has(parentDir)
+      ? new RegExp(`^${parentEscaped}\\.(?:test|spec)\\.[cm]?[jt]sx?$`)
+      : null;
+  const rank = (rel) => {
+    const name = path.basename(rel);
+    if (exactRe.test(name)) return 0;
+    if (parentExactRe?.test(name)) return 1;
+    return 2;
+  };
   matches.sort((a, b) => {
-    const aExact = exactRe.test(path.basename(a)) ? 0 : 1;
-    const bExact = exactRe.test(path.basename(b)) ? 0 : 1;
-    if (aExact !== bExact) return aExact - bExact;
+    const diff = rank(a) - rank(b);
+    if (diff !== 0) return diff;
     return a.localeCompare(b);
   });
   return { pkgDir, tests: matches.slice(0, 3) };

@@ -601,6 +601,18 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Checkout workflow release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .ci-release-tools
+          sparse-checkout: |
+            apps/nsh/nsh.json
+            scripts/release/verify-windows-installer-acceptance.mjs
+            scripts/release/verify-windows-update-smoke.mjs
+          sparse-checkout-cone-mode: false
+
       - name: Install nsh (sha256-verified)
         shell: bash
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
@@ -620,7 +632,7 @@ jobs:
           shopt -s nullglob
           SETUPS=(dist/candidate-windows/Cairn-"$BUILD_VERSION"-windows-*-setup.exe)
           test "${#SETUPS[@]}" -ge 1 || { echo "::error::candidate Windows setup.exe not found"; exit 1; }
-          node scripts/release/verify-windows-installer-acceptance.mjs \
+          node .ci-release-tools/scripts/release/verify-windows-installer-acceptance.mjs \
             --setup-exe "${SETUPS[0]}" \
             --work-dir "$RUNNER_TEMP/win-inno-acceptance" \
             --expect-version "$BUILD_VERSION"
@@ -674,8 +686,8 @@ jobs:
           PREVIOUS_ZIP: ${{ steps.previous.outputs.previous_zip }}
           SKIP_REASON: ${{ steps.previous.outputs.skip_reason }}
           PREVIOUS_VERSION: ${{ steps.previous.outputs.previous_version }}
-          # First published build containing #7909 (canary run 52298220438, commit 4cb22511, BUILD_VERSION 0.1.9999)
-          WINDOWS_SELF_UPDATE_FLOOR: '0.1.9999'
+          # First build containing #8233 Windows manual-restart handoff fix (commit 42e1721e, BUILD_VERSION 0.1.10150)
+          WINDOWS_SELF_UPDATE_FLOOR: '0.1.10150'
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/nsh:$PATH"
@@ -695,7 +707,7 @@ jobs:
           test "${#CANDIDATES[@]}" -ge 1 || { echo "::error::candidate Windows zip not found"; exit 1; }
           CANDIDATE_ZIP="${CANDIDATES[0]}"
           if [ -n "$PREVIOUS_ZIP" ]; then
-            node scripts/release/verify-windows-update-smoke.mjs \
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
               --candidate-zip "$CANDIDATE_ZIP" \
               --previous-zip "$PREVIOUS_ZIP" \
               --previous-version "$PREVIOUS_VERSION" \
@@ -706,7 +718,7 @@ jobs:
               --mode both
           else
             test -n "$SKIP_REASON"
-            node scripts/release/verify-windows-update-smoke.mjs \
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
               --candidate-zip "$CANDIDATE_ZIP" \
               --key-file "$KEY_FILE" \
               --entry apps/nsh \
@@ -716,7 +728,7 @@ jobs:
           fi
           BUSY_WORK="$RUNNER_TEMP/win-upgrade-smoke-busy-host"
           if [ -n "$PREVIOUS_ZIP" ]; then
-            node scripts/release/verify-windows-update-smoke.mjs \
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
               --candidate-zip "$CANDIDATE_ZIP" \
               --previous-zip "$PREVIOUS_ZIP" \
               --previous-version "$PREVIOUS_VERSION" \
@@ -727,7 +739,7 @@ jobs:
               --mode busy-host
           else
             test -n "$SKIP_REASON"
-            node scripts/release/verify-windows-update-smoke.mjs \
+            node .ci-release-tools/scripts/release/verify-windows-update-smoke.mjs \
               --candidate-zip "$CANDIDATE_ZIP" \
               --key-file "$KEY_FILE" \
               --entry apps/nsh \

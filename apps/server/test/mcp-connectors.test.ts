@@ -18,7 +18,7 @@ import {
   refreshMcpConnectorToken,
   updateMcpConnector,
 } from '../src/services/integrations/mcp-servers.js';
-import { stepConnectorEndpoints } from '../src/services/integrations/mcp-servers-runtime.js';
+import { connectorEndpointBySlug } from '../src/services/integrations/mcp-servers-runtime.js';
 import { createPublicOAuthFetch } from '../src/services/integrations/mcp-servers-store.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req } from './helpers.js';
@@ -55,16 +55,6 @@ function fakeMcp(
     return transport.handleRequest(request);
   }) as typeof globalThis.fetch;
   return { fetch: mcpFetch, seen };
-}
-
-function substitutePasteSecrets(
-  value: string,
-  secretValues: Readonly<Record<string, string>>,
-): string {
-  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => {
-    const key = (a ?? b) as string;
-    return secretValues[key] ?? m;
-  });
 }
 
 const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', family: 4 }];
@@ -125,58 +115,6 @@ describe('MCP connectors', () => {
       expect(body).not.toContain('QUERY-SECRET');
     }
     expect(s.db.select().from(mcpConnector).get()?.valuesCipher).not.toContain('tok-SECRET-1');
-  });
-
-  test('a pasted bearer can be hydrated from parse-paste secretValues and create probes the real token', async () => {
-    const token = 'test-token';
-    const mcp = fakeMcp({ token });
-    const { s, base } = boot(mcp.fetch);
-    const paste = JSON.stringify({
-      mcpServers: {
-        Acme: {
-          url: 'https://mcp.acme.test/mcp',
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      },
-    });
-    const parsedRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-servers/parse-paste`, {
-      input: paste,
-    });
-    expect(parsedRes.status).toBe(200);
-    const parsedBody = (await parsedRes.json()) as {
-      parsed: {
-        primary: {
-          name: string;
-          slug: string;
-          url: string;
-          headers?: Record<string, string>;
-        };
-      };
-      secretValues?: Record<string, string>;
-    };
-    expect(parsedBody.parsed.primary.headers?.Authorization).toBe('Bearer $' + '{MCP_API_KEY}');
-    expect(parsedBody.secretValues).toEqual({ MCP_API_KEY: token });
-    const headers = Object.fromEntries(
-      Object.entries(parsedBody.parsed.primary.headers ?? {}).map(([name, value]) => [
-        name,
-        substitutePasteSecrets(value, parsedBody.secretValues ?? {}),
-      ]),
-    );
-    expect(headers.Authorization).toBe(`Bearer ${token}`);
-
-    const created = await req(s.app, 'POST', base, {
-      kind: 'custom',
-      slug: parsedBody.parsed.primary.slug,
-      label: parsedBody.parsed.primary.name,
-      url: parsedBody.parsed.primary.url,
-      headers,
-    });
-    expect(created.status).toBe(201);
-    expect(await created.json()).toMatchObject({ status: 'connected', slug: 'acme' });
-    expect(mcp.seen.some((r) => r.headers.authorization === `Bearer ${token}`)).toBe(true);
-    expect(mcp.seen.every((r) => r.headers.authorization !== 'Bearer $' + '{MCP_API_KEY}')).toBe(
-      true,
-    );
   });
 
   test('PATCH replacing a rejected bearer re-probes the same connector instead of conflicting on slug', async () => {
@@ -812,19 +750,16 @@ describe('MCP connector OAuth', () => {
     await t.callback({ code: 'code-ok', state: started.state, iss: AS });
     const refreshes = () =>
       t.world.tokenRequests.filter((p) => p.get('grant_type') === 'refresh_token').length;
-    const fresh = await stepConnectorEndpoints(t.deps, t.s.team.id, ['linear']);
-    expect(fresh.mcpConnectors?.[0]?.headers).toEqual({ Authorization: 'Bearer at-1' });
+    const fresh = await connectorEndpointBySlug(t.deps, t.s.team.id, 'linear');
+    expect(fresh?.headers).toEqual({ Authorization: 'Bearer at-1' });
     expect(refreshes()).toBe(0);
     t.expire(Date.now() + 5 * 60_000);
     const both = await Promise.all([
-      stepConnectorEndpoints(t.deps, t.s.team.id, ['linear']),
-      stepConnectorEndpoints(t.deps, t.s.team.id, ['Linear']),
+      connectorEndpointBySlug(t.deps, t.s.team.id, 'linear'),
+      connectorEndpointBySlug(t.deps, t.s.team.id, 'linear'),
     ]);
     expect(refreshes()).toBe(1);
-    expect(both.map((r) => r.mcpConnectors?.[0]?.headers?.Authorization)).toEqual([
-      'Bearer at-2',
-      'Bearer at-2',
-    ]);
+    expect(both.map((r) => r?.headers?.Authorization)).toEqual(['Bearer at-2', 'Bearer at-2']);
   });
 
   test('the step token keeps a still-valid token when the refresh hangs and withholds an expired one it cannot refresh', async () => {
@@ -834,9 +769,9 @@ describe('MCP connector OAuth', () => {
     hanging.expire(Date.now() + 5 * 60_000);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      const pending = stepConnectorEndpoints(hanging.deps, hanging.s.team.id, ['linear']);
+      const pending = connectorEndpointBySlug(hanging.deps, hanging.s.team.id, 'linear');
       await vi.advanceTimersByTimeAsync(5_000);
-      expect((await pending).mcpConnectors?.[0]?.headers).toEqual({
+      expect((await pending)?.headers).toEqual({
         Authorization: 'Bearer at-1',
       });
     } finally {
@@ -847,9 +782,7 @@ describe('MCP connector OAuth', () => {
     const again = await rejected.start(linearStart);
     await rejected.callback({ code: 'code-ok', state: again.state, iss: AS });
     rejected.expire();
-    expect(await stepConnectorEndpoints(rejected.deps, rejected.s.team.id, ['linear'])).toEqual({
-      withheldMcp: ['linear'],
-    });
+    expect(await connectorEndpointBySlug(rejected.deps, rejected.s.team.id, 'linear')).toBeNull();
     expect(rejected.row()).toMatchObject({
       status: 'needs_auth',
       statusReason: 'refresh_rejected',
@@ -1220,13 +1153,13 @@ describe('GitHub connector device sign-in', () => {
     const firstGrant = [...t.world.gh.grants.values()][0];
     t.expireAccess();
     const pending = [
-      stepConnectorEndpoints(t.deps, t.s.team.id, ['github']),
-      stepConnectorEndpoints(t.deps, t.s.team.id, ['github']),
+      connectorEndpointBySlug(t.deps, t.s.team.id, 'github'),
+      connectorEndpointBySlug(t.deps, t.s.team.id, 'github'),
     ];
     release();
     const both = await Promise.all(pending);
     const rotated = t.world.latestAccess();
-    expect(both.map((r) => r.mcpConnectors?.[0]?.headers)).toEqual([
+    expect(both.map((r) => r?.headers)).toEqual([
       { Authorization: `Bearer ${rotated}` },
       { Authorization: `Bearer ${rotated}` },
     ]);
@@ -1256,9 +1189,7 @@ describe('GitHub connector device sign-in', () => {
       await checkMcpConnector(bad.deps, bad.s.team.id, bad.githubRow()?.id ?? ''),
     ).toMatchObject({ status: 'needs_auth', statusReason: 'reconnect' });
     expect(bad.connection()?.disconnectedReason).not.toBeNull();
-    expect(await stepConnectorEndpoints(bad.deps, bad.s.team.id, ['github'])).toEqual({
-      withheldMcp: ['github'],
-    });
+    expect(await connectorEndpointBySlug(bad.deps, bad.s.team.id, 'github')).toBeNull();
 
     const rotated = bootGithub();
     await rotated.connect();
@@ -1285,16 +1216,14 @@ describe('GitHub connector device sign-in', () => {
     await t.connect({ connectorId: connector.id });
     const rotated = t.world.latestAccess();
     expect(rotated).not.toBe(first);
-    const delivered = await stepConnectorEndpoints(t.deps, t.s.team.id, ['github']);
-    expect(delivered.mcpConnectors?.[0]?.headers).toEqual({
+    const delivered = await connectorEndpointBySlug(t.deps, t.s.team.id, 'github');
+    expect(delivered?.headers).toEqual({
       Authorization: `Bearer ${rotated}`,
     });
     expect((await t.call('DELETE', `/api/teams/${t.s.team.id}/github/connection`)).status).toBe(
       204,
     );
-    expect(await stepConnectorEndpoints(t.deps, t.s.team.id, ['github'])).toEqual({
-      withheldMcp: ['github'],
-    });
+    expect(await connectorEndpointBySlug(t.deps, t.s.team.id, 'github')).toBeNull();
     expect(await checkMcpConnector(t.deps, t.s.team.id, connector.id)).toMatchObject({
       status: 'needs_auth',
     });

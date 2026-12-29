@@ -487,6 +487,9 @@ const SILENT_NO_OP_RE = /zero progress and no terminal outcome|silent no-op roun
 
 const ACP_STARTUP_TIMEOUT_RE = /^ACP initialization timed out\b/;
 
+const RUNTIME_EXITED_RE =
+  /\bruntime exited\b(?:\s+(?:unexpectedly|before completion))?|\bprocess exited unexpectedly\b/i;
+
 const ACP_SETUP_REJECTED_RE =
   /^ACP \S+(?: \([^)]*\))? failed \(protocolVersion [^)]*\): (?:Invalid params|Invalid request|Method not found|Parse error|Protocol version mismatch)\b/;
 
@@ -775,6 +778,14 @@ export function classifyRetryFailure(
     };
   }
 
+  if (RUNTIME_EXITED_RE.test(trimmed)) {
+    return {
+      failureClass: 'transient',
+      reasonCode: 'runtime_exited',
+      retryAfterMs: null,
+      resetAt: null,
+    };
+  }
   if (containsAny(lower, RUNNER_DISCONNECT_MARKS)) {
     return {
       failureClass: 'transient',
@@ -821,7 +832,7 @@ function rateLimitTiming(
 }
 
 const ACP_HISTORY_ONLY_SESSION_RE =
-  /history[- ]only|stop_unconfirmed|execution could not be confirmed stopped/i;
+  /history[- ]only|stop_unconfirmed|execution could not be confirmed stopped|descendant cleanup could not be verified/i;
 
 export function isAcpHistoryOnlySessionError(message: string | undefined | null): boolean {
   if (typeof message !== 'string' || message.trim() === '') return false;

@@ -1242,4 +1242,78 @@ describe('a worker session keeps one open card when it asks again', () => {
     await cutOff;
     expect(openCards(s, threadId)).toEqual([]);
   });
+
+  test('ask_user binds resolved attachments atomically on the first SSE announce without a partial publish', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const { token, threadId, sessionId } = workerInProject(s, 'tw-dev-atomic-att');
+    const attId = 'att_atomic_1';
+    const attKey = `${s.team.id}/${attId}.html`;
+    s.db
+      .insert(attachment)
+      .values({
+        id: attId,
+        teamId: s.team.id,
+        fileName: 'mockup.html',
+        mimeType: 'text/html',
+        sizeBytes: 128,
+        storageKey: attKey,
+        status: 'ready',
+        createdBy: s.user.id,
+        grantId: 'grant-atomic-1',
+        scope: 'deliverable',
+        createdAt: nowMs(),
+      })
+      .run();
+
+    const published: Array<{ id: string; content: string }> = [];
+    const unsubscribe = s.convHub.subscribe(threadId, {
+      send: async (ev) => {
+        const msg =
+          'type' in ev && ev.type === 'message' && 'message' in ev
+            ? (ev.message as { id?: string; content?: string })
+            : null;
+        if (msg?.id === 'req-atomic-att-1' && typeof msg.content === 'string') {
+          published.push({ id: msg.id, content: msg.content });
+        }
+      },
+    });
+
+    const pending = s.app.request('/api/machine/oar/questions', {
+      method: 'POST',
+      headers: headers(token),
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        requestId: 'req-atomic-att-1',
+        attachmentIds: [attId],
+        questions: [
+          {
+            header: 'Mockup',
+            question: `Approve [mockup.html](attachment:${attKey})?`,
+            options: [{ label: 'Ship it' }],
+          },
+        ],
+      }),
+    });
+
+    await until(() => published.length >= 1);
+    await new Promise((r) => setTimeout(r, 30));
+    unsubscribe();
+
+    expect(published).toHaveLength(1);
+    const firstPayload = askQuestionContentOf(published[0]!.content);
+    expect(firstPayload?.attachments?.map((a) => a.attachmentId)).toEqual([attId]);
+    expect(firstPayload?.questions[0]?.question).toContain(`(attachment:${attId})`);
+
+    const answerRes = await s.app.request(
+      `/api/teams/${s.team.id}/chief/threads/${threadId}/questions/req-atomic-att-1/answer`,
+      {
+        method: 'POST',
+        headers: ownerJson,
+        body: JSON.stringify({ answers: [{ header: 'Mockup', choices: ['Ship it'] }] }),
+      },
+    );
+    expect(answerRes.status).toBe(200);
+    expect((await pending).status).toBe(200);
+  });
 });

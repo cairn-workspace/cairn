@@ -1,4 +1,4 @@
-import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
+import type { AnimatedValue, ContextMenuEvent, JSX, ViewRef, ViewStyle } from "nsh";
 import { Canvas, type CanvasRenderingContext2D, Image, platform, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnContextUsage, CairnTodo } from "../api/types";
@@ -312,9 +312,10 @@ export function PanelToggleButton(props: {
   return props.tooltip ? <NativeTooltip text={props.tooltip} keys={props.tooltipKeys} placement={props.tooltipPlacement} testID={props.tooltipTestID}>{btn}</NativeTooltip> : btn;
 }
 
-export function GlassPillGroup(props: { children?: JSX.Element; class?: string }) {
+export function GlassPillGroup(props: { children?: JSX.Element; class?: string; surfaceRef?: (ref: ViewRef) => void }) {
   return (
     <View
+      ref={props.surfaceRef}
       style={glassCapsuleStyle}
       class={`h-9 flex-row items-center px-1 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >

@@ -528,12 +528,13 @@ export async function openAttachment(item: Attachment, among: readonly Attachmen
   mediaViewer.set({ items, index: Math.max(0, items.findIndex((i) => i.attachmentId === item.attachmentId)) });
 }
 
-const MARKDOWN_PANEL_MIN_WIDTH = 480;
+const OUTPUT_PREVIEW_PANEL_MIN_WIDTH = 480;
 
 function openOutputPreview(item: OutputPreviewItem, index?: number) {
-  const needsWideMarkdown = !isPhone && item.markdown !== undefined && rightWidth() < MARKDOWN_PANEL_MIN_WIDTH;
+  const needsWidePreview = !isPhone && rightWidth() < OUTPUT_PREVIEW_PANEL_MIN_WIDTH;
   const existing = rightTabs().find((t) => t.kind === "output-preview" && t.outputItem?.id === item.id);
   if (existing) {
+    if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
     batch(() => {
       if (
         existing.outputItem?.html !== item.html ||
@@ -542,15 +543,16 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
       ) {
         replaceOutputPreview(existing.id, item);
       }
-      if (needsWideMarkdown) rightWidth.set(MARKDOWN_PANEL_MIN_WIDTH);
+      if (needsWidePreview) rightWidth.set(OUTPUT_PREVIEW_PANEL_MIN_WIDTH);
       activeRightTabId.set(existing.id);
       markRightTabVisited(existing.id);
       rightOpen.set(true);
     });
     return;
   }
+  if (rightOpen() && needsWidePreview) animateLayout("fold", PANEL_SLIDE_MS);
   batch(() => {
-    if (needsWideMarkdown) rightWidth.set(MARKDOWN_PANEL_MIN_WIDTH);
+    if (needsWidePreview) rightWidth.set(OUTPUT_PREVIEW_PANEL_MIN_WIDTH);
     insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
   });
 }

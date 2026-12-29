@@ -97,3 +97,59 @@ test("todo archive, delete, unread clear, and unknown/project events route prope
   const projectUpdated = applyTeamEventPatch(boot, { type: "project.updated", projectId: "p1" });
   expect(projectUpdated.handled).toBe(false);
 });
+
+test("machine_presence online transition schedules bootstrap refresh when facets include online or machine owns model sources", () => {
+  const offlineBoot: CairnBootstrap = {
+    ...baseBootstrap(),
+    machines: [{ id: "m1", name: "win-pc", online: false, offlineReason: "connection_lost" }],
+    modelSources: {
+      sources: [
+        {
+          runtime: "acp",
+          provider: "acp:doubao",
+          installed: true,
+          machineId: "m1",
+          runnable: false,
+          models: [{ id: "doubao-pro", name: "Doubao Pro" }],
+        },
+      ],
+    },
+    routingSettings: {
+      rules: [],
+      ruleIssues: [{ use: "coordinator", reason: "machine_offline" }],
+    },
+  };
+
+  const cameOnlineWithFacet = applyTeamEventPatch(offlineBoot, {
+    type: "machine_presence",
+    machineId: "m1",
+    online: true,
+    offlineReason: null,
+    facets: ["online"],
+  });
+  expect(cameOnlineWithFacet.handled).toBe(true);
+  expect(cameOnlineWithFacet.changed).toBe(true);
+  expect(cameOnlineWithFacet.next?.machines[0]?.online).toBe(true);
+  expect(cameOnlineWithFacet.refreshBootstrap).toBe(true);
+
+  const cameOnlineWithoutFacet = applyTeamEventPatch(offlineBoot, {
+    type: "machine_presence",
+    machineId: "m1",
+    online: true,
+    offlineReason: null,
+  });
+  expect(cameOnlineWithoutFacet.handled).toBe(true);
+  expect(cameOnlineWithoutFacet.changed).toBe(true);
+  expect(cameOnlineWithoutFacet.refreshBootstrap).toBe(true);
+
+  const steadyOnline = applyTeamEventPatch(cameOnlineWithFacet.next, {
+    type: "machine_presence",
+    machineId: "m1",
+    online: true,
+    offlineReason: null,
+    facets: ["online"],
+  });
+  expect(steadyOnline.handled).toBe(true);
+  expect(steadyOnline.changed).toBe(false);
+  expect(steadyOnline.refreshBootstrap).toBeUndefined();
+});

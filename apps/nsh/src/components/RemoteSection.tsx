@@ -1,29 +1,46 @@
-import { confirmThen } from "./GeneralSection";
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
+  createPairingCode,
   hostConfig,
   loadSettingsSection,
-  settingsCache,
   removeDevice,
+  removeSavedHost,
+  savedHosts,
+  settingsCache,
+  switchingHostId,
+  switchToSavedHost,
 } from "../store/app-store";
-import { FoldChevron } from "../ui/fold-chevron";
-import { DeviceMark } from "../ui/icons";
 import { CopyButton } from "../ui/copy-button";
 import { InlineError } from "../ui/feedback";
+import { FoldChevron } from "../ui/fold-chevron";
+import { DeviceMark } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
-import { SettingsGroup, SettingsRow } from "../ui/primitives";
+import { LocalBadge, MacButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
 import { RowMenuButton } from "../ui/settings-parts";
+import { confirmThen } from "./GeneralSection";
 import { RemoteAccessGuideSheet } from "./RemoteAccessGuideSheet";
+import { openServerConnectionSheet } from "./ServerConnectionSheet";
 
 export const relayGuideOpen = signal(false);
 
 export function RemoteSection() {
   const showWebSessions = signal(false);
   const entry = () => settingsCache().remote;
+  const here = () => hostConfig()?.source === "this-computer";
+
+  const isCurrentSavedHost = (item: { id: string; url: string | null; source: string }) => {
+    const active = hostConfig();
+    if (!active) return false;
+    if (active.source === "this-computer" || item.source === "this-computer") {
+      return active.source === item.source;
+    }
+    return active.id === item.id || active.url.replace(/\/+$/, "") === (item.url ?? "").replace(/\/+$/, "");
+  };
+
   const routes = () => {
     const raw = (entry()?.data as { routes?: Record<string, unknown> } | undefined)?.routes;
     if (!raw || typeof raw !== "object") return [];
@@ -73,6 +90,83 @@ export function RemoteSection() {
         />
       </If>
 
+      <SettingsGroup title={t("settings.remote.serverGroup")}>
+        <View testID="connection-current-server" class="min-h-[52px] flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0">
+          <View class="flex-1 min-w-0 gap-0.5">
+            <View class="flex-row items-center gap-2">
+              <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                {here() ? t("settings.account.dataLocal") : t("settings.remote.currentServer")}
+              </Text>
+              <If when={here()}>
+                <LocalBadge />
+              </If>
+            </View>
+            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {here() ? t("settings.account.dataLocalDesc") : (hostConfig()?.url ?? t("settings.account.disconnected"))}
+            </Text>
+          </View>
+          <View class="flex-row items-center gap-2 shrink-0">
+            <If when={here()}>
+              <MacButton
+                testID="move-to-server-btn"
+                label={t("settings.account.moveBtn")}
+                onPress={() => openServerConnectionSheet("move")}
+              />
+            </If>
+            <MacButton
+              testID="switch-server-btn"
+              label={t("settings.account.switchBtn")}
+              onPress={() => openServerConnectionSheet("switch")}
+            />
+          </View>
+        </View>
+        <If when={savedHosts().length > 1}>
+          <View testID="saved-hosts-list">
+            <Each of={savedHosts()} key={(h) => h.id}>
+              {(item) => {
+                const current = () => isCurrentSavedHost(item());
+                return (
+                  <View
+                    testID={`saved-host-${item().id}`}
+                    class="min-h-[46px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0"
+                  >
+                    <StatusDot tone={current() ? "running" : "neutral"} size={7} />
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                        {item().name}
+                      </Text>
+                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {item().source === "this-computer" ? t("settings.account.savedLocal") : item().url}
+                      </Text>
+                    </View>
+                    <If when={current()}>
+                      <Text class="text-[12px] text-muted-foreground">{t("settings.account.current")}</Text>
+                    </If>
+                    <If when={!current()}>
+                      <View class="flex-row items-center gap-2 shrink-0">
+                        <MacButton
+                          testID={`switch-saved-host-${item().id}`}
+                          label={t("settings.account.switch")}
+                          busy={switchingHostId() === item().id}
+                          disabled={switchingHostId() !== null && switchingHostId() !== item().id}
+                          onPress={() => void switchToSavedHost(item().id)}
+                        />
+                        <MacButton
+                          testID={`remove-saved-host-${item().id}`}
+                          label={t("settings.account.remove")}
+                          disabled={switchingHostId() !== null}
+                          onPress={() => void removeSavedHost(item().id)}
+                        />
+                      </View>
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </SettingsGroup>
+
       <SettingsGroup title={t("settings.remote.routesGroup")}>
         <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows inGroup label={t("settings.remote.loadingRoutes")} count={1} icon={false} />
@@ -87,11 +181,25 @@ export function RemoteSection() {
             </SettingsRow>
           )}
         </Each>
+        <SettingsRow label={t("settings.remote.guideRow")} description={t("settings.remote.guideRowDesc")}>
+          <MacButton
+            testID="remote-access-guide-btn"
+            label={t("settings.remote.relayMenuLabel")}
+            onPress={() => relayGuideOpen.set(true)}
+          />
+        </SettingsRow>
       </SettingsGroup>
 
       <RemoteAccessGuideSheet open={relayGuideOpen()} onClose={() => relayGuideOpen.set(false)} />
 
       <SettingsGroup title={entry()?.data ? t("settings.remote.pairedGroupCount", { count: presented().devices.length }) : t("settings.remote.pairedGroup")}>
+        <SettingsRow label={t("settings.remote.addDeviceRow")} description={t("settings.remote.addDeviceDesc")}>
+          <MacButton
+            testID="remote-add-device-btn"
+            label={t("settings.remote.pairMenuLabel")}
+            onPress={() => void createPairingCode()}
+          />
+        </SettingsRow>
         <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows inGroup label={t("settings.remote.loadingDevices")} count={2} />
         </If>
@@ -170,4 +278,3 @@ export function RemoteSection() {
     </View>
   );
 }
-

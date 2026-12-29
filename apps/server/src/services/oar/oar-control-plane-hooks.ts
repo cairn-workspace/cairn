@@ -1,5 +1,6 @@
 import {
   ASK_USER_QUESTION_KIND,
+  type AskUserAttachment,
   type AskUserQuestion,
   type AskUserQuestionContent,
   formatAskUserAnswerText,
@@ -20,6 +21,7 @@ import { chief, chiefMessage, chiefThread, notification, session, todo } from '.
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import * as workerPrompts from '../../prompts/worker.js';
+import { mergeQuestionAttachments } from '../conversations/question-attachments.js';
 import {
   closeTaskCardsForSession,
   openWorkerCard,
@@ -61,6 +63,7 @@ export interface OarQuestionStreamRecord {
   questions: readonly AskUserQuestion[];
   provenance?: string;
   askedFor?: readonly string[];
+  attachments?: readonly AskUserAttachment[];
 }
 
 export interface OarQuestionForwardResult {
@@ -123,6 +126,7 @@ export function forwardOarQuestion(
     sessionId?: string;
     parentChiefThreadId?: string | null;
     createdAt?: number;
+    skipSanitize?: boolean;
   },
 ): OarQuestionForwardResult {
   const { record } = input;
@@ -156,9 +160,18 @@ export function forwardOarQuestion(
   if (elsewhere !== undefined && elsewhere.archivedAt !== null) {
     const archivedContent = readQuestion(deps.db, elsewhere.threadId, record.requestId);
     if (archivedContent !== null && archivedContent.status === 'pending') {
+      const merged = mergeQuestionAttachments(archivedContent.attachments, record.attachments);
+      const nextContent: AskUserQuestionContent = {
+        ...archivedContent,
+        ...(merged.length > 0 ? { attachments: merged } : {}),
+      };
       deps.db
         .update(chiefMessage)
-        .set({ threadId: thread.id, projectId: thread.projectId ?? null })
+        .set({
+          threadId: thread.id,
+          projectId: thread.projectId ?? null,
+          ...(merged.length > 0 ? { content: JSON.stringify(nextContent) } : {}),
+        })
         .where(eq(chiefMessage.id, record.requestId))
         .run();
       announceQuestion(deps, thread.id, record.requestId);
@@ -166,12 +179,15 @@ export function forwardOarQuestion(
         threadId: thread.id,
         requestId: record.requestId,
         created: true,
-        content: archivedContent,
+        content: nextContent,
         answeredByCoordinator: false,
       };
     }
   }
-  const questions = sanitizeAskUserQuestions(stripUnsafeRecommendations(record.questions));
+  const questions =
+    input.skipSanitize === true
+      ? [...record.questions]
+      : sanitizeAskUserQuestions(stripUnsafeRecommendations(record.questions));
   const open =
     input.sessionId === undefined
       ? null
@@ -182,7 +198,12 @@ export function forwardOarQuestion(
         });
   if (open !== null) {
     const { parkedAt: _parkedAt, ...held } = open.content;
-    const content: AskUserQuestionContent = { ...held, questions };
+    const merged = mergeQuestionAttachments(held.attachments, record.attachments);
+    const content: AskUserQuestionContent = {
+      ...held,
+      questions,
+      ...(merged.length > 0 ? { attachments: merged } : {}),
+    };
     reaskWorkerCard(deps, {
       threadId: thread.id,
       requestId: open.id,
@@ -209,6 +230,7 @@ export function forwardOarQuestion(
           .from(todo)
           .where(eq(todo.latestBuildId, input.sessionId))
           .get();
+  const attachments = mergeQuestionAttachments(undefined, record.attachments);
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: record.requestId,
@@ -223,6 +245,7 @@ export function forwardOarQuestion(
         ? [`${OAR_QUESTION_SESSION_PREFIX}${input.sessionId}`]
         : []),
     ],
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
   const inserted = deps.db
     .insert(chiefMessage)

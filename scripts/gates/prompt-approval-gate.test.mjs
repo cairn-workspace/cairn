@@ -8,6 +8,7 @@ import {
   APPROVAL_LABEL,
   evaluatePromptApproval,
   isPromptApprovalPath,
+  isSafeCiTuningOnlyDiff,
   runPromptApprovalGate,
 } from './prompt-approval-gate.mjs';
 
@@ -132,6 +133,10 @@ test('only the registry directories and the gate script are protected, matched b
     'apps/server/src/prompts/coordinator-wakes.ts',
     'apps/server/src/services/coordinator/coordinator-inputs.ts',
     'apps/server/src/services/oar/oar-control-plane-hooks.ts',
+    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'packages/oar-runtime/src/mcp-tool-economy.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
   ]) {
     assert.equal(isPromptApprovalPath(path), true, path);
   }
@@ -254,16 +259,125 @@ test('the gate fails closed when the labels cannot be read or the pull request i
   assert.equal(unknown.code, 2);
 });
 
-test('the merge queue run is skipped because the pull request run already enforced the label', () => {
+test('merge_group passes without API calls when no protected files changed', (t) => {
+  const { dir, base } = repoWithChange(t, (d) => write(d, 'README.md', 'updated\n'));
   const outcome = quietRun({
-    rootDir: REPO_ROOT,
+    rootDir: dir,
+    baseRef: base,
     eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: () => {
+      throw new Error('commits API must not be called');
+    },
     fetchLabels: () => {
       throw new Error('labels must not be read');
     },
   });
-  assert.equal(outcome.code, 0);
-  assert.equal(outcome.skipped, true);
+  assert.equal(outcome.code, 0, outcome.output);
+});
+
+test('merge_group fails when a PR touching protected files lost its approved label', (t) => {
+  const { dir, base } = repoWithChange(t, (d) =>
+    write(d, 'packages/shared/src/prompts/task.ts', "export const A = 'unapproved';\n"),
+  );
+  const headSha = git(dir, ['rev-parse', 'HEAD']);
+  const askedCommits = [];
+  const askedLabels = [];
+  const outcome = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: (args) => {
+      askedCommits.push(args);
+      return ['8294'];
+    },
+    fetchLabels: (args) => {
+      askedLabels.push(args);
+      return ['agent:gemini-web'];
+    },
+  });
+  assert.equal(outcome.code, 1, outcome.output);
+  assert.deepEqual(askedCommits, [{ repo: 'o/r', sha: headSha }]);
+  assert.deepEqual(askedLabels, [{ repo: 'o/r', prNumber: '8294' }]);
+  assert.match(outcome.output, /#8294/);
+  assert.match(outcome.output, /packages\/shared\/src\/prompts\/task\.ts/);
+});
+
+test('merge_group passes when every PR touching protected files holds approved and ignores unrelated PRs in the batch', (t) => {
+  const { dir, base } = repoWithChange(t, (d) =>
+    write(d, 'apps/server/src/prompts/worker.ts', "export const B = 'approved';\n"),
+  );
+  const protectedSha = git(dir, ['rev-parse', 'HEAD']);
+  write(dir, 'README.md', 'unrelated batch PR\n');
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'docs: unrelated (#9002)']);
+  const askedLabels = [];
+  const outcome = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: ({ sha }) => (sha === protectedSha ? ['9001'] : ['9002']),
+    fetchLabels: ({ prNumber }) => {
+      askedLabels.push(prNumber);
+      return prNumber === '9001' ? [APPROVAL_LABEL] : [];
+    },
+  });
+  assert.equal(outcome.code, 0, outcome.output);
+  assert.deepEqual(askedLabels, ['9001']);
+});
+
+test('merge_group resolves synthetic squash commit subject (#N) when commits API returns empty and still enforces live labels', (t) => {
+  const { dir, base } = repoWithChange(t, (d) => {
+    write(d, 'apps/server/src/prompts/worker.ts', "export const B = 'squash';\n");
+  });
+  git(dir, ['commit', '--amend', '-m', 'fix(prompts): update worker prompt (#8331)']);
+  const blocked = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: () => [],
+    fetchLabels: () => [],
+  });
+  assert.equal(blocked.code, 1, blocked.output);
+  assert.match(blocked.output, /#8331/);
+
+  const allowed = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: () => [],
+    fetchLabels: ({ prNumber }) => (prNumber === '8331' ? [APPROVAL_LABEL] : []),
+  });
+  assert.equal(allowed.code, 0, allowed.output);
+});
+
+test('merge_group fails closed when commit PR cannot be resolved or repo is missing', (t) => {
+  const { dir, base } = repoWithChange(t, (d) =>
+    write(d, 'apps/server/src/prompts/worker.ts', "export const B = 'orphan';\n"),
+  );
+  const unresolvable = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'merge_group',
+    repo: 'o/r',
+    fetchCommitPulls: () => [],
+    fetchLabels: () => [APPROVAL_LABEL],
+  });
+  assert.equal(unresolvable.code, 2, unresolvable.output);
+
+  const missingRepo = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'merge_group',
+    repo: '',
+    fetchCommitPulls: () => ['8331'],
+    fetchLabels: () => [APPROVAL_LABEL],
+  });
+  assert.equal(missingRepo.code, 2, missingRepo.output);
 });
 
 test('ci runs the gate on every pull request in verify-core and runs this test in ops-tests', () => {
@@ -273,7 +387,10 @@ test('ci runs the gate on every pull request in verify-core and runs this test i
     .split('\n      - name: ')
     .find((s) => s.startsWith('Prompt approval gate'));
   assert.ok(step, 'verify-core has a Prompt approval gate step');
-  assert.match(step, /if: github\.event_name == 'pull_request'\n/);
+  assert.match(
+    step,
+    /if: github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\n/,
+  );
   assert.match(step, /PREPUSH_BASE_SHA: \$\{\{ needs\.changes\.outputs\.base-sha \}\}/);
   assert.match(step, /PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}/);
   assert.match(step, /GH_TOKEN: \$\{\{ github\.token \}\}/);
@@ -281,4 +398,51 @@ test('ci runs the gate on every pull request in verify-core and runs this test i
   assert.match(verifyCore, /pull-requests: read/);
   const opsTests = ci.split('\n  ops-tests:\n')[1]?.split(/\n {2}[a-z][\w-]*:\n/)[0] ?? '';
   assert.match(opsTests, /scripts\/gates\/prompt-approval-gate\.test\.mjs/);
+});
+
+test('isSafeCiTuningOnlyDiff allows strictly shard/cache key edits and rejects logic/permission edits', () => {
+  const shardOnlyDiff = [
+    'diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml',
+    '--- a/.github/workflows/ci.yml',
+    '+++ b/.github/workflows/ci.yml',
+    '@@ -590 +590 @@',
+    '-        shard: [1, 2, 3, 4]',
+    '+        shard: [1, 2, 3, 4, 5, 6]',
+  ].join('\n');
+  assert.equal(isSafeCiTuningOnlyDiff(shardOnlyDiff), true);
+
+  const cacheOnlyDiff = [
+    '--- a/.github/workflows/ci.yml',
+    '+++ b/.github/workflows/ci.yml',
+    '-          key: nsh-release-old',
+    '+          key: nsh-release-new',
+    '+          restore-keys: |',
+    '+            - nsh-release-linux',
+  ].join('\n');
+  assert.equal(isSafeCiTuningOnlyDiff(cacheOnlyDiff), true);
+
+  const dangerousDiff = [
+    '--- a/.github/workflows/ci.yml',
+    '+++ b/.github/workflows/ci.yml',
+    '-        shard: [1, 2, 3, 4]',
+    '+        shard: [1, 2, 3, 4, 5, 6]',
+    '+      permissions: write-all',
+  ].join('\n');
+  assert.equal(isSafeCiTuningOnlyDiff(dangerousDiff), false);
+
+  assert.equal(isSafeCiTuningOnlyDiff(''), false);
+});
+
+test('protects apps/nsh/src/lib/platform/capabilities.ts via owner approved label', () => {
+  assert.equal(isPromptApprovalPath('apps/nsh/src/lib/platform/capabilities.ts'), true);
+  const blocked = evaluatePromptApproval({
+    changedFiles: ['apps/nsh/src/lib/platform/capabilities.ts'],
+    labels: [],
+  });
+  assert.equal(blocked.ok, false);
+  const allowed = evaluatePromptApproval({
+    changedFiles: ['apps/nsh/src/lib/platform/capabilities.ts'],
+    labels: [APPROVAL_LABEL],
+  });
+  assert.equal(allowed.ok, true);
 });

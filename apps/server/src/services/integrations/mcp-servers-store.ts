@@ -34,7 +34,7 @@ import {
 } from './connector-url-safety.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
-import { assertSafeStdioCommand } from './mcp-paste-parser.js';
+import { assertSafeStdioCommand } from './mcp-paste-shell.js';
 
 export type GithubConnectorTarget =
   { kind: 'new'; slug: string } | { kind: 'reconnect'; connectorId: string; authRevision: number };

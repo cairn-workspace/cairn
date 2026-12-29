@@ -123,8 +123,14 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
     own.map((path) => relative(APP, path)),
     [],
   );
-  for (const page of ['ConversationPane', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
+  for (const page of ['TranscriptList', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
     assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
+  }
+  for (const surface of ['ConversationPane', 'TaskThreadTab', 'SideChatTab']) {
+    assert.match(
+      readFileSync(join(APP, `src/components/${surface}.tsx`), 'utf8'),
+      /<TranscriptList/,
+    );
   }
 });
 
@@ -931,4 +937,157 @@ test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
   assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
+});
+test('OutputPreview keeps one AnnotatedPage, wires RightToolbar viewport/menu actions, and forbids source view (#8267)', () => {
+  const preview = readFileSync(join(APP, 'src/components/OutputPreview.tsx'), 'utf8');
+  const rightPanel = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const annotatedPage = readFileSync(join(APP, 'src/components/AnnotatedPage.tsx'), 'utf8');
+  assert.equal((preview.match(/<AnnotatedPage\b/g) ?? []).length, 1);
+  assert.match(preview, /onPage=\{\(ref\) => registerPreviewPage\(props\.tab\.id, ref\)\}/);
+  assert.match(preview, /testID="preview-version-picker"/);
+  assert.match(preview, /testID="preview-compare-toggle"/);
+  assert.match(preview, /testID="preview-restore-version"/);
+  assert.match(preview, /output-preview-mobile-frame/);
+  assert.match(preview, /resolvePreviewBarDensity/);
+  assert.match(preview, /animateLayout\("fold"/);
+  assert.doesNotMatch(preview, /源码|sourceCode|viewSource/i);
+  assert.match(annotatedPage, /if \(source === lastSource\) return;/);
+
+  assert.match(rightPanel, /testID="right-viewport-btn"/);
+  assert.match(rightPanel, /testID="right-output-menu"/);
+  assert.match(rightPanel, /activeHtmlPreviewTab\(\) \? TOOLBAR_ACTION_PX \* 2 : 0/);
+  assert.match(rightPanel, /const CHROME_SLIDE\b/);
+});
+
+test('ANNOTATE_LAYER renders teardrop pins, pin-hover reverse target highlight, and frosted tooltip cards (#8267)', async () => {
+  const { ANNOTATE_LAYER } = await import('../../apps/nsh/src/lib/annotate-page.ts');
+  const windowListeners = new Map();
+  let stageNode = null;
+  const makeNode = (tag = 'div') => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      offsetWidth: 0,
+      offsetHeight: 0,
+      style: {},
+      children: [],
+      attrs: {},
+      appendChild(child) {
+        this.children.push(child);
+        if (this.tagName === 'SHADOW' && child.tagName === 'DIV') stageNode = child;
+      },
+      setAttribute(name, val) {
+        this.attrs[name] = val;
+      },
+      getAttribute(name) {
+        return this.attrs[name] ?? null;
+      },
+      attachShadow() {
+        return makeNode('shadow');
+      },
+    };
+    return node;
+  };
+  const collect = (node, out = []) => {
+    if (!node) return out;
+    out.push(node);
+    for (const child of node.children ?? []) collect(child, out);
+    return out;
+  };
+  const host = makeNode('cairn-annotate');
+  const doc = {
+    documentElement: makeNode('html'),
+    querySelector: () => null,
+    createElement: (tag) => (tag === 'cairn-annotate' ? host : makeNode(tag)),
+    addEventListener() {},
+  };
+  const win = {
+    innerWidth: 800,
+    innerHeight: 600,
+    scrollX: 0,
+    scrollY: 0,
+    nsh: { postMessage() {} },
+    postMessage() {},
+    addEventListener(type, fn) {
+      const list = windowListeners.get(type) ?? [];
+      list.push(fn);
+      windowListeners.set(type, list);
+    },
+  };
+  const emitWindow = (type, ev) => {
+    for (const fn of windowListeners.get(type) ?? []) fn(ev);
+  };
+
+  new Function(
+    'window',
+    'document',
+    'innerWidth',
+    'innerHeight',
+    'requestAnimationFrame',
+    ANNOTATE_LAYER,
+  )(win, doc, 800, 600, (cb) => cb());
+
+  const anchor = {
+    kind: 'element',
+    selector: 'button.cta',
+    elementId: '',
+    label: 'button',
+    name: 'Submit',
+    text: 'Submit',
+    state: [],
+  };
+  emitWindow('message', {
+    data: {
+      type: 'cairn:annotate',
+      state: {
+        on: true,
+        next: 2,
+        picking: null,
+        editing: null,
+        reveal: null,
+        pins: [{ id: 'n1', n: 1, status: 'draft', body: 'Make rounder', anchor }],
+        words: {
+          roles: { button: 'Button' },
+          block: 'Block',
+          sent: 'Sent',
+          handled: 'Done',
+          draft: 'Draft',
+          editHint: 'Click to edit',
+        },
+      },
+    },
+  });
+  emitWindow('message', {
+    data: {
+      type: 'od:comment-located',
+      requestId: 'cairn:annotate',
+      pageState: [],
+      results: [{ id: 'n1', position: { x: 100, y: 120, width: 120, height: 40 } }],
+    },
+  });
+
+  const pinNode = collect(stageNode).find((el) => el.getAttribute('data-pin') === 'n1');
+  assert.ok(pinNode, 'draft pin should be rendered');
+  assert.match(pinNode.className, /\bpin\b.*\bdraft\b/);
+
+  emitWindow('mousemove', {
+    target: host,
+    composedPath: () => [pinNode, host],
+    stopImmediatePropagation() {},
+  });
+
+  const rendered = collect(stageNode);
+  assert.ok(
+    rendered.some((el) => /\bbox\b.*\bpinned\b/.test(el.className)),
+    'hovering a pin should highlight its anchored element',
+  );
+  assert.ok(rendered.some((el) => el.className === 'tip-head'));
+  assert.ok(
+    rendered.some((el) => el.className === 'tip-body' && el.textContent === 'Make rounder'),
+  );
+  assert.ok(
+    rendered.some((el) => el.className === 'tip-foot' && el.textContent === 'Click to edit'),
+  );
 });

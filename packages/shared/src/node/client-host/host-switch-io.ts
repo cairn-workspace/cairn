@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { z } from 'zod';
-import { redactDeviceTokens } from '../../client-host/host-switch-schema.js';
+import { redactDeviceTokens } from '../../protocol/host-switch-schema.js';
 
 export function readValidatedJsonFile<T>(
   filePath: string,

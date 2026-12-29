@@ -6,13 +6,14 @@ import { showToast } from "../../lib/toast";
 import { clearHostCache, hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView } from "../../lib/offline-cache";
 import { persistBootstrapCache, resetBootstrapCachePersistence } from "./offline-cache";
 import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
+import { flushPendingArtifactNotes, reloadArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
 import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
 import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, pendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -304,7 +305,7 @@ export async function signOutHost() {
     sessionSyncState.loadingToken = null;
     messages.set([]);
     oarRecords.set([]);
-    pendingAttachments.set([]);
+    clearAllPendingAttachments();
     pendingMachineEnrollments.set([]);
     dismissedEnrollmentIds.set({});
     enrollmentError.set(null);
@@ -481,7 +482,7 @@ export async function connect(chosen?: SavedHostEntry) {
     void flushOfflineOutboxForHost(cfg);
     setMutationOutboxCallbacks({
       onFlushed: (item) => {
-        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group") {
+        if (item.op.kind !== "rename-project" && item.op.kind !== "move-project-group" && item.op.kind !== "update-artifact-note" && item.op.kind !== "delete-artifact-note") {
           scheduleBootstrapRefresh();
         }
       },
@@ -499,6 +500,11 @@ export async function connect(chosen?: SavedHostEntry) {
           void refreshBootstrapQuiet();
           return;
         }
+        if (item.op.kind === "update-artifact-note" || item.op.kind === "delete-artifact-note") {
+          showToast(item.op.kind === "update-artifact-note" ? t("annotate.saveFailed") : t("annotate.removeFailed"), { tone: "error" });
+          void reloadArtifactNotes(cfg, item.op.teamId);
+          return;
+        }
         showToast(
           item.op.kind === "rename-todo"
             ? t("ui.taskMenu.renameFailed")
@@ -513,6 +519,7 @@ export async function connect(chosen?: SavedHostEntry) {
       },
     });
     void flushMutationOutboxForHost(cfg);
+    void flushPendingArtifactNotes(cfg);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
     if (host.source === "this-computer" || host.runsTasksHere) {

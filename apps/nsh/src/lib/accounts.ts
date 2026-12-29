@@ -1,31 +1,60 @@
+import type { ModelFamilyQuotaGroup } from "../../../../packages/shared/src/account-quota-scope";
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
+  accountVendorOfProvider,
   accountVendorReportsQuota,
   idOfAccountIdIdentity,
   isAccountVendor,
-  PROVIDER_SOLD_BY,
+  providerAliasesOf,
+  providerSourceOfVendor,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { formatQuotaPercent, formatQuotaResetAbsolute, formatQuotaResetCountdown } from "./format";
 
-const VENDOR_OF_SOURCE: Record<string, string> = {
-  "acp:doubao": "doubao",
-  "claude-code": "claude",
-  "openai-codex": "codex",
-  "github-copilot": "copilot",
-  grok: "xai",
-};
-
-const SOURCE_OF_VENDOR: Record<string, string> = { doubao: "acp:doubao", xai: "grok", copilot: "github-copilot" };
-
 export function accountVendorOf(source: string): string | null {
-  const vendor = VENDOR_OF_SOURCE[source] ?? source;
-  return isAccountVendor(vendor) ? vendor : null;
+  return accountVendorOfProvider(source);
 }
 
-export const sourceOfVendor = (vendor: string) => SOURCE_OF_VENDOR[vendor] ?? vendor;
+export const sourceOfVendor = (vendor: string) => providerSourceOfVendor(vendor);
+
+export function selectRunnerAccountHosts(
+  machines: readonly CairnMachine[] | null | undefined,
+  serverHostId: string,
+): CairnMachine[] {
+  return (machines ?? []).filter((host) => host.id !== serverHostId);
+}
+
+export function selectOnlineAccountHosts(
+  machines: readonly CairnMachine[] | null | undefined,
+  serverHostId: string,
+): CairnMachine[] {
+  return selectRunnerAccountHosts(machines, serverHostId).filter((host) => Boolean(host.online));
+}
+
+export function selectAccountDisplayHosts(
+  machines: readonly CairnMachine[] | null | undefined,
+  serverHost: CairnMachine | null,
+  serverHostId: string,
+): CairnMachine[] {
+  const runnerHosts = selectRunnerAccountHosts(machines, serverHostId);
+  const hasServerAccounts =
+    serverHost !== null &&
+    Object.values(serverHost.capabilities?.accounts ?? {}).some((slot) => Boolean(slot && slot.accounts.length > 0));
+  return [...runnerHosts, ...(hasServerAccounts && serverHost ? [serverHost] : [])];
+}
+
+export function selectAccountHostById(
+  machines: readonly CairnMachine[],
+  serverHost: CairnMachine | null,
+  hostId: string | null,
+): CairnMachine | null {
+  if (!hostId) return null;
+  const direct = machines.find((machine) => machine.id === hostId);
+  if (direct) return direct;
+  return serverHost?.id === hostId ? serverHost : null;
+}
 
 export interface HostAccounts {
   host: CairnMachine;
@@ -62,8 +91,7 @@ export function isUnconnectedVendorSource(
   configuredProviderKeys: ReadonlySet<string>,
   hosts: readonly CairnMachine[],
 ): boolean {
-  const canonical = PROVIDER_SOLD_BY[sourceKey] ?? sourceKey;
-  const vendor = accountVendorOf(canonical);
+  const vendor = accountVendorOf(sourceKey);
   if (!vendor || configuredProviderKeys.has(sourceKey)) return false;
   return accountsOnHosts(hosts, vendor).length > 0 && connectedAccountsOnHosts(hosts, vendor).length === 0;
 }
@@ -72,11 +100,9 @@ export function isNonRunnableModelSource(
   sourceKey: string,
   catalog: readonly { key: string; runnable?: boolean }[],
 ): boolean {
-  const aliases = new Set<string>([sourceKey]);
-  if (sourceKey === "claude-code") aliases.add("claude");
-  else if (sourceKey === "claude") aliases.add("claude-code");
+  const aliases = new Set<string>(providerAliasesOf(sourceKey));
   const matches = catalog.filter(
-    (g) => g.key !== "favorites" && g.key !== "auto" && aliases.has(g.key),
+    (g) => g.key !== "favorites" && g.key !== "auto" && aliases.has(g.key.trim().toLowerCase()),
   );
   return matches.length > 0 && matches.every((g) => g.runnable !== true);
 }
@@ -187,7 +213,7 @@ function hasResetPassed(w: MachineAccountWindow, now: number): boolean {
   return Number.isFinite(ms) && ms > 0 && ms <= now;
 }
 
-export type AccountQuotaPoolId = "gemini" | "3p";
+export type AccountQuotaPoolId = ModelFamilyQuotaGroup;
 
 interface QuotaWindowEntry {
   line: QuotaLine;
@@ -592,4 +618,40 @@ export function removeAccountDescriptionKey(
   return account.hostLogin && !DIRECTORY_ISOLATED_ACCOUNT_VENDORS.has(canonical)
     ? "accountParts.removeDescriptionHostLogin"
     : "accountParts.removeDescriptionLocal";
+}
+
+export type DoubaoEmptyModelsReason =
+  | { kind: "probe-error"; detail: string | null }
+  | { kind: "needs-web-quota" }
+  | { kind: "empty" };
+
+export function doubaoEmptyModelsReason(
+  hosts: readonly CairnMachine[],
+  now: number = Date.now(),
+): DoubaoEmptyModelsReason {
+  const connected = connectedAccountsOnHosts(hosts, "doubao");
+  const candidateHosts = connected.length > 0 ? connected.map((c) => c.host) : hosts;
+  for (const host of candidateHosts) {
+    const acpAgent = host.capabilities?.acp?.agents?.find((agent) => agent.id === "doubao");
+    if (acpAgent) {
+      const err = acpAgent.error?.trim() || null;
+      if (acpAgent.status !== "available" || err) {
+        return { kind: "probe-error", detail: err };
+      }
+    }
+    const runtimeEntry = host.capabilities?.runtimes?.find((entry) => entry.runtime === "doubao");
+    const runtimeErr = runtimeEntry?.error?.trim() || null;
+    if (runtimeErr) {
+      return { kind: "probe-error", detail: runtimeErr };
+    }
+  }
+  for (const { slot } of connected) {
+    for (const account of slot.accounts) {
+      const quota = accountQuotaBodyModel(account, true, now, "doubao");
+      if (quota.kind === "notice" && quota.noticeKind === "webAuth") {
+        return { kind: "needs-web-quota" };
+      }
+    }
+  }
+  return { kind: "empty" };
 }

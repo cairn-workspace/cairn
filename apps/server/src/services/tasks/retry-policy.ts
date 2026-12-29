@@ -21,7 +21,7 @@ import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { isLiveOarSessionStatus, workerSessionForTodo } from './queued-send.js';
 
 export { RETRY_PARKED_MARK };
@@ -252,7 +252,7 @@ export function automaticRetryOwed(db: Db, buildRow: RetryBuildSlice): boolean {
   } else if (failureNeedsHuman(buildRow.errorMessage ?? '', buildRow.failureCode)) {
     return false;
   }
-  if (pendingWorkerQuestions(db, buildRow.id).length > 0) return false;
+  if (hasPendingTaskCard(db, buildRow.id)) return false;
   const direct = db.select().from(session).where(eq(session.id, buildRow.id)).get();
   if (direct !== undefined && isLiveOarSessionStatus(direct.status)) return false;
   if (buildRow.todoId !== undefined) {

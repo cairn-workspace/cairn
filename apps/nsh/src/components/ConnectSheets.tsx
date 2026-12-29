@@ -405,12 +405,15 @@ function InstructionsSheet() {
   );
 }
 
+import { ServerConnectionSheet } from "./ServerConnectionSheet";
+
 export function ConnectSheets() {
   return (
     <>
       <SecretSheet />
       <SecretValueSheet />
       <PairingSheet />
+      <ServerConnectionSheet />
       <SlackSheet />
       <WechatSheet />
       <InstructionsSheet />

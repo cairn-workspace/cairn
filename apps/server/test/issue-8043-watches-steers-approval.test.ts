@@ -105,7 +105,7 @@ describe('issue #8043 regressions', () => {
           id: 'project.archive',
           input: { projectId: p2 },
           actor: 'user',
-          surface: 'web',
+          surface: 'app',
           teamId: srv.team.id,
         },
       );

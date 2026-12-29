@@ -322,7 +322,10 @@ describe('M2b F9: query amplification remediation across tasks, ownership, messa
     );
 
     const pendingQuestionQueries = queries.filter(
-      (q) => /from\s+"?message"?\b/i.test(q.sql) && /json_extract/i.test(q.sql),
+      (q) =>
+        /from\s+"?chief_message"?\b/i.test(q.sql) &&
+        /json_extract/i.test(q.sql) &&
+        !/forwardedFrom/i.test(q.sql),
     );
     const watchWakeQueries = queries.filter(
       (q) =>

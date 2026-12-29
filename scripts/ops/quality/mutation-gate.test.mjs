@@ -196,3 +196,37 @@ it('findTypeOnlyLineNumbers includes continuation lines after type equals', () =
   assert.equal(typeLines.has(2), true);
   assert.equal(typeLines.has(3), false);
 });
+
+it('findCandidateTestsForFile prioritizes exact parent-dir test match ahead of hyphenated siblings', () => {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mutation-gate-parent-exact-'));
+  try {
+    fs.mkdirSync(path.join(repoRoot, 'packages/shared/src/node/task-cli'), { recursive: true });
+    fs.mkdirSync(path.join(repoRoot, 'packages/shared/test'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoRoot, 'packages/shared/src/node/task-cli/commands.ts'),
+      'export const x = 1;\n',
+    );
+    for (const name of [
+      'task-cli-args.test.ts',
+      'task-cli-controls.test.ts',
+      'task-cli-parity.test.ts',
+      'task-cli.test.ts',
+    ]) {
+      fs.writeFileSync(path.join(repoRoot, 'packages/shared/test', name), 'export {};\n');
+    }
+    const found = findCandidateTestsForFile(
+      repoRoot,
+      'packages/shared/src/node/task-cli/commands.ts',
+    );
+    assert.deepEqual(found, {
+      pkgDir: 'packages/shared',
+      tests: [
+        'test/task-cli.test.ts',
+        'test/task-cli-args.test.ts',
+        'test/task-cli-controls.test.ts',
+      ],
+    });
+  } finally {
+    fs.rmSync(repoRoot, { recursive: true, force: true });
+  }
+});

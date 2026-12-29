@@ -508,7 +508,7 @@ export function SelectionCommentOverlay(props: {
     if (selectionQuote()?.source === target.source) selectionQuote.set(null);
     const ok = props.onSend
       ? await props.onSend(target.text, note)
-      : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`);
+      : await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`, undefined, undefined, { includeComposerAttachments: false });
     if (!ok && !untracked(commentTarget)) {
       commentTarget.set(target);
       commentEditor.setText(note);

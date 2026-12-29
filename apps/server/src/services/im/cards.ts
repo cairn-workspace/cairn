@@ -1,5 +1,5 @@
 import type { Locale, ServerTextKey } from '@cairn/shared';
-import { decisionOfOption, serverText, taskShipConflictReasonSchema } from '@cairn/shared';
+import { serverText, taskShipConflictReasonSchema } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
@@ -10,19 +10,15 @@ import {
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
-import {
-  answerProposal,
-  dispatchActionWakes,
-  type ProposalStatus,
-} from '../actions/action-proposals.js';
+import type { ProposalStatus } from '../actions/action-proposals.js';
 import {
   askQuestionContentOf,
   proposalIdOfCard,
-  publishQuestion,
 } from '../coordinator/coordinator-question-store.js';
-import { answerChiefQuestion, type ChiefDeps } from '../coordinator/service.js';
+import { settleInteractionCard } from '../coordinator/interaction-card-settlement.js';
+import type { ChiefDeps } from '../coordinator/service.js';
+import type { OarApprovalSettlement } from '../oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import { answerForwardedCard } from '../tasks/thread-message.js';
 import type { ImSendScope } from './delivery.js';
 import { imCallback } from './formatting.js';
 import type { ImInboundAction, ImLiveSession, ImOutboundMessage } from './types.js';
@@ -42,6 +38,7 @@ export interface ImCardHandlerDeps {
     reposDir: string;
     dataDir?: string;
     oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
+    syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
   };
   imLocale(): Locale;
   live: Map<string, ImLiveSession>;
@@ -199,131 +196,82 @@ export function createImCardHandler(ctx: ImCardHandlerDeps) {
     const option = content.questions[0]?.options[parsed.optionIndex];
     if (option === undefined) return;
     const chat = { chatKey: action.chat.key };
-    const proposalId = proposalIdOfCard(content);
-    if (proposalId !== null) {
-      try {
-        const result = answerProposal(
-          { ...deps, reposDir: deps.reposDir },
-          {
-            proposalId,
-            teamId: row.teamId,
-            decision: decisionOfOption(option),
-            decidedBy: `im:${action.sender.id}`,
-            viaCard: true,
-            interactive: 'im',
-          },
-        );
+    const isProposalCard = proposalIdOfCard(content) !== null;
+    void settleInteractionCard(deps, {
+      kind: 'question',
+      action: 'answer',
+      teamId: row.teamId,
+      threadId: card.threadId,
+      requestId: parsed.requestId,
+      answers: [{ header: content.questions[0]?.header ?? '', choices: [option.label] }],
+      decidedBy: `im:${action.sender.id}`,
+      interactive: 'im',
+      onSettled: (result) => {
         settleCardUi(
           connId,
           action,
           serverText(ctx.imLocale(), 'im_card_selected', { option: option.label }),
         );
-        ctx.enqueueSend(
-          connId,
-          {
-            ...chat,
-            text:
-              result.status === 'pending'
-                ? serverText(ctx.imLocale(), 'im_card_processed_period')
-                : serverText(ctx.imLocale(), PROPOSAL_ENDING_KEYS[result.status]),
-          },
-          { kind: 'imConnection', id: connId, dedupe: `card-done:${parsed.requestId}` },
-        );
-      } catch (error) {
-        if (error instanceof HttpError) {
-          settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
+        if (result.kind === 'proposal') {
           ctx.enqueueSend(
             connId,
-            { ...chat, text: serverText(ctx.imLocale(), 'im_card_approval_gone') },
-            { kind: 'imConnection', id: connId, dedupe: `card-fail:${parsed.requestId}` },
+            {
+              ...chat,
+              text:
+                result.status === 'pending'
+                  ? serverText(ctx.imLocale(), 'im_card_processed_period')
+                  : serverText(ctx.imLocale(), PROPOSAL_ENDING_KEYS[result.status]),
+            },
+            { kind: 'imConnection', id: connId, dedupe: `card-done:${parsed.requestId}` },
           );
+          const wake = deps.db
+            .select({ id: coordinatorInput.id })
+            .from(coordinatorInput)
+            .where(eq(coordinatorInput.id, `wake:${result.proposalId}:${card.threadId}`))
+            .get();
+          if (wake !== undefined) ctx.attachOrigin(connId, action, card.threadId, wake.id);
           return;
         }
-        throw error;
-      } finally {
-        publishQuestion(deps, card.threadId, parsed.requestId);
-        dispatchActionWakes(deps);
-      }
-      const wake = deps.db
-        .select({ id: coordinatorInput.id })
-        .from(coordinatorInput)
-        .where(eq(coordinatorInput.id, `wake:${proposalId}:${card.threadId}`))
-        .get();
-      if (wake !== undefined) ctx.attachOrigin(connId, action, card.threadId, wake.id);
-      return;
-    }
-    if (content.forwardedFrom !== undefined) {
-      void answerForwardedCard(deps, row.teamId, {
-        threadId: card.threadId,
-        requestId: parsed.requestId,
-        answers: [{ header: content.questions[0]?.header ?? '', choices: [option.label] }],
-      })
-        .then(() => {
-          settleCardUi(
-            connId,
-            action,
-            serverText(ctx.imLocale(), 'im_card_selected', { option: option.label }),
-          );
-        })
-        .catch((error: unknown) => {
-          if (!(error instanceof HttpError)) return;
-          settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
-          ctx.enqueueSend(
-            connId,
-            { ...chat, text: serverText(ctx.imLocale(), 'im_card_already_handled') },
-            { kind: 'imConnection', id: connId, dedupe: `card-fail:${parsed.requestId}` },
-          );
-        });
-      return;
-    }
-    try {
-      answerChiefQuestion(deps, row.teamId, {
-        threadId: card.threadId,
-        requestId: parsed.requestId,
-        answers: [{ header: content.questions[0]?.header ?? '', choices: [option.label] }],
-      });
-      settleCardUi(
-        connId,
-        action,
-        serverText(ctx.imLocale(), 'im_card_selected', { option: option.label }),
-      );
-    } catch (error) {
-      if (error instanceof HttpError) {
-        const mergeRefused = taskShipConflictReasonSchema.safeParse(error.reason).success;
-        if (!mergeRefused) {
-          settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
+        if (result.kind === 'chief_question') {
+          const resumed = deps.db
+            .select({ id: coordinatorInput.id })
+            .from(coordinatorInput)
+            .where(
+              and(
+                eq(coordinatorInput.threadId, card.threadId),
+                eq(coordinatorInput.state, 'pending'),
+                sql`exists (select 1 from json_each(${coordinatorInput.ownerMessageIds}) where value = ${parsed.requestId})`,
+              ),
+            )
+            .get();
+          if (resumed !== undefined) ctx.attachOrigin(connId, action, card.threadId, resumed.id);
         }
-        ctx.enqueueSend(
-          connId,
-          {
-            ...chat,
-            text: mergeRefused
+      },
+    }).catch((error: unknown) => {
+      if (!(error instanceof HttpError)) return;
+      const mergeRefused =
+        !isProposalCard && taskShipConflictReasonSchema.safeParse(error.reason).success;
+      if (!mergeRefused) {
+        settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
+      }
+      ctx.enqueueSend(
+        connId,
+        {
+          ...chat,
+          text: isProposalCard
+            ? serverText(ctx.imLocale(), 'im_card_approval_gone')
+            : mergeRefused
               ? error.message
               : serverText(ctx.imLocale(), 'im_card_already_handled'),
-          },
-          {
-            kind: 'imConnection',
-            id: connId,
-            dedupe: mergeRefused
-              ? `merge-refused:${parsed.requestId}:${newRecordId()}`
-              : `card-fail:${parsed.requestId}`,
-          },
-        );
-        return;
-      }
-      throw error;
-    }
-    const resumed = deps.db
-      .select({ id: coordinatorInput.id })
-      .from(coordinatorInput)
-      .where(
-        and(
-          eq(coordinatorInput.threadId, card.threadId),
-          eq(coordinatorInput.state, 'pending'),
-          sql`exists (select 1 from json_each(${coordinatorInput.ownerMessageIds}) where value = ${parsed.requestId})`,
-        ),
-      )
-      .get();
-    if (resumed !== undefined) ctx.attachOrigin(connId, action, card.threadId, resumed.id);
+        },
+        {
+          kind: 'imConnection',
+          id: connId,
+          dedupe: mergeRefused
+            ? `merge-refused:${parsed.requestId}:${newRecordId()}`
+            : `card-fail:${parsed.requestId}`,
+        },
+      );
+    });
   };
 }

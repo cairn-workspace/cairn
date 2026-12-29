@@ -14,10 +14,6 @@ export {
   refreshMcpConnectorToken,
 } from './mcp-servers-oauth.js';
 export {
-  type ParseAndProbeMcpPasteResult,
-  parseAndProbeMcpPaste,
-} from './mcp-servers-probe.js';
-export {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
   callConnectorTool,
   connectorEndpointBySlug,

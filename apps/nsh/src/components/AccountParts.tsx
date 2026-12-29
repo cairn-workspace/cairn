@@ -11,6 +11,9 @@ import {
   type AccountQuotaSlot,
   type QuotaLine,
   removeAccountDescriptionKey,
+  selectAccountDisplayHosts,
+  selectOnlineAccountHosts,
+  selectRunnerAccountHosts,
 } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
@@ -34,11 +37,11 @@ export const hostTitle = (host: CairnMachine) =>
   host.id === SERVER_HOST_ID ? t("addProvider.webLogin") : deviceName(host);
 
 export function accountHosts(): CairnMachine[] {
-  return (bootstrapData()?.machines ?? []).filter((host) => host.id !== SERVER_HOST_ID);
+  return selectRunnerAccountHosts(bootstrapData()?.machines, SERVER_HOST_ID);
 }
 
 export function onlineAccountHosts(): CairnMachine[] {
-  return accountHosts().filter((host) => Boolean(host.online));
+  return selectOnlineAccountHosts(bootstrapData()?.machines, SERVER_HOST_ID);
 }
 
 export function webOAuthHost(vendor: string): CairnMachine | null {
@@ -48,11 +51,7 @@ export function webOAuthHost(vendor: string): CairnMachine | null {
 }
 
 export function accountDisplayHosts(): CairnMachine[] {
-  const server = serverAccountHost();
-  const hasServerAccounts =
-    server !== null &&
-    Object.values(server.capabilities?.accounts ?? {}).some((slot) => Boolean(slot && slot.accounts.length > 0));
-  return [...accountHosts(), ...(hasServerAccounts && server ? [server] : [])];
+  return selectAccountDisplayHosts(bootstrapData()?.machines, serverAccountHost(), SERVER_HOST_ID);
 }
 
 export function signInItems(vendor: string, window: LoginSheetWindow, onStart?: () => void) {

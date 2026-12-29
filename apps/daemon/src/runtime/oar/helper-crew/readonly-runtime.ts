@@ -1,9 +1,9 @@
 import type { SubagentsOptions } from '@cairn/oar-runtime';
 import {
+  getRoleProfile,
   type Runtime,
+  resolveRuntimeToolPolicy,
   UnsupportedOptionError,
-  VERIFIER_READONLY_TOOLS,
-  verifierDisallowedToolsForRuntime,
 } from '@cairn/oar-runtime';
 import type { HarnessRuntime } from '@cairn/shared';
 import { type HelperMcpMountConfig, startHelperMcpBridge } from './mcp-mount.js';
@@ -76,8 +76,10 @@ export function wrapRuntimesForReadOnlyHelpers(
             mounted !== undefined && Object.keys(mounted.extraEnv).length > 0
               ? { ...cleanedEnv, ...mounted.extraEnv }
               : cleanedEnv;
+          const { disallowedTools: inheritedDisallowedTools, ...sessionOptsWithoutDisallowed } =
+            sessionOpts;
           const baseOpts = {
-            ...sessionOpts,
+            ...sessionOptsWithoutDisallowed,
             ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
             ...(mounted !== undefined
               ? { mcpServers: [...(sessionOpts.mcpServers ?? []), mounted.server] }
@@ -91,24 +93,30 @@ export function wrapRuntimesForReadOnlyHelpers(
               throw error;
             }
           };
-          if (!isSharedReadOnly) {
-            return openWithCleanup(baseOpts);
-          }
-          const plan = verifierDisallowedToolsForRuntime(
+          const policy = resolveRuntimeToolPolicy(
             id as HarnessRuntime,
-            VERIFIER_READONLY_TOOLS,
+            getRoleProfile('helper'),
+            inheritedDisallowedTools,
             true,
+            { readOnly: isSharedReadOnly },
           );
-          if (plan.disallowedTools === undefined || plan.disallowedTools.length === 0) {
+          if (
+            policy.sessionDisallowedTools === undefined ||
+            policy.sessionDisallowedTools.length === 0
+          ) {
             return openWithCleanup(baseOpts);
           }
           try {
             return await inner.session(installation, {
               ...baseOpts,
-              disallowedTools: plan.disallowedTools,
+              disallowedTools: [...policy.sessionDisallowedTools],
             });
           } catch (error) {
-            if (error instanceof UnsupportedOptionError && error.option === 'disallowedTools') {
+            if (
+              policy.allowRefusedDisallowedTools &&
+              error instanceof UnsupportedOptionError &&
+              error.option === 'disallowedTools'
+            ) {
               return openWithCleanup(baseOpts);
             }
             if (mounted !== undefined) await mounted.close().catch(() => {});
@@ -130,14 +138,13 @@ export function buildHelperSpawnOptions(params: {
   readonly nameOverride?: string;
 }): HelperSpawnOptions {
   const { input, workspaceMode, targetCwd, depth, parentSessionId, nameOverride } = params;
-  const disallowedPlan =
-    workspaceMode === 'shared'
-      ? verifierDisallowedToolsForRuntime(
-          input.runtime as HarnessRuntime,
-          VERIFIER_READONLY_TOOLS,
-          true,
-        )
-      : undefined;
+  const policy = resolveRuntimeToolPolicy(
+    input.runtime as HarnessRuntime,
+    getRoleProfile('helper'),
+    undefined,
+    true,
+    { readOnly: workspaceMode === 'shared' },
+  );
   const effectiveTask =
     workspaceMode === 'shared'
       ? `${SHARED_READONLY_HELPER_CONSTRAINT}\n\n${input.task}`
@@ -152,8 +159,8 @@ export function buildHelperSpawnOptions(params: {
       CAIRN_PARENT_SESSION_ID: parentSessionId,
       ...(workspaceMode === 'shared' ? { [SHARED_READONLY_ENV_KEY]: '1' } : {}),
     },
-    ...(disallowedPlan?.disallowedTools !== undefined
-      ? { disallowedTools: disallowedPlan.disallowedTools }
+    ...(policy.sessionDisallowedTools !== undefined
+      ? { disallowedTools: [...policy.sessionDisallowedTools] }
       : {}),
     ...(resolvedName !== undefined ? { name: resolvedName } : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),

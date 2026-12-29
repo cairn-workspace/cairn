@@ -26,6 +26,7 @@ export function PageView(props: {
   html?: string;
   url?: string;
   scrollable?: boolean;
+  zoomable?: boolean;
   onHeight?: (height: number) => void;
   onLoad?: () => void;
   bare?: boolean;
@@ -40,6 +41,7 @@ export function PageView(props: {
         {...(props.url !== undefined ? { src: props.url, allowNavigation: ["localhost"] } : { html: outputPreviewDocument(props.html ?? ""), allowNavigation: [] })}
         incognito
         scrollable={props.scrollable}
+        zoomable={props.zoomable}
         injectedJavaScriptBeforeContentLoaded={props.url !== undefined ? OUTPUT_PREVIEW_BRIDGE + APP_LINK_BRIDGE : OUTPUT_PREVIEW_BRIDGE}
         injectedJavaScript={props.annotatable ? ANNOTATE_LAYER : props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
         ref={(page: WebViewRef) => props.pageRef?.(page)}

@@ -2,7 +2,7 @@ import { colorScheme, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../api/types";
-import { AUTOMATION_TEMPLATES, type AutomationGroup, type AutomationTemplate } from "../data/automation-templates";
+import { AUTOMATION_TEMPLATES, type AutomationGroup, type AutomationTemplate } from "../lib/automation-templates";
 import { t, type I18nKey } from "../i18n";
 import {
   automationTitle,

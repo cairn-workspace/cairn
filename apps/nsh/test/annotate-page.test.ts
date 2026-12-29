@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { ANNOTATE_LAYER, annotationEvent, annotationHandshakeMessage } from "../src/lib/annotate-page";
+import { ANNOTATE_LAYER, annotationEvent, annotationHandshakeMessage, hostRectForViewport } from "../src/lib/annotate-page";
 import {
   INITIAL_ANNOTATION_SURFACE,
   isAnnotationSurfaceReady,
@@ -111,4 +111,41 @@ test("ANNOTATE_LAYER embeds fail-closed init guard, handshake probes, and SPA ro
   expect(ANNOTATE_LAYER).toContain("kind: 'ready'");
   expect(ANNOTATE_LAYER).toContain("window.addEventListener('popstate', locate)");
   expect(ANNOTATE_LAYER).toContain("window.addEventListener('hashchange', locate)");
+});
+
+test("ANNOTATE_LAYER aligns host-frame rects with visualViewport scale/offset and re-locates on visualViewport resize/scroll", () => {
+  expect(ANNOTATE_LAYER).toContain("var vv = window.visualViewport");
+  expect(ANNOTATE_LAYER).toContain("(r.x - ox) * s");
+  expect(ANNOTATE_LAYER).toContain("(r.y - oy) * s");
+  expect(ANNOTATE_LAYER).toContain("window.visualViewport.addEventListener('resize', locate)");
+  expect(ANNOTATE_LAYER).toContain("window.visualViewport.addEventListener('scroll', locate)");
+  expect(ANNOTATE_LAYER).toContain("14px 14px 14px 3px");
+  expect(ANNOTATE_LAYER).toContain("backdrop-filter");
+  expect(ANNOTATE_LAYER).toContain(".box.pinned");
+  expect(ANNOTATE_LAYER).toContain("tag-role");
+  expect(ANNOTATE_LAYER).toContain("tag-name");
+  expect(ANNOTATE_LAYER).toContain("tip-head");
+  expect(ANNOTATE_LAYER).toContain("tip-body");
+  expect(ANNOTATE_LAYER).toContain("tip-foot");
+
+  const raw = { x: 110, y: 80, width: 40, height: 20 };
+  expect(hostRectForViewport(raw, null)).toEqual(raw);
+  expect(hostRectForViewport(raw, { scale: 0, offsetLeft: 10, offsetTop: 10 })).toEqual({
+    x: 100,
+    y: 70,
+    width: 40,
+    height: 20,
+  });
+  expect(hostRectForViewport(raw, { scale: 2, offsetLeft: 50, offsetTop: 30 })).toEqual({
+    x: 120,
+    y: 100,
+    width: 80,
+    height: 40,
+  });
+  expect(hostRectForViewport(raw, { scale: 1.5, offsetLeft: 10, offsetTop: 20 })).toEqual({
+    x: 150,
+    y: 90,
+    width: 60,
+    height: 30,
+  });
 });

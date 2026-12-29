@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isSessionMissingRpcError } from '../src/acp/wire-helpers.js';
 import { startHttpHostToolsBridge } from '../src/mcp.js';
 import { classifyOarFailureClass } from '../src/stream-mapper.js';
 
@@ -11,6 +12,10 @@ describe('ACP history-only failure classification and MCP tool-call budget', () 
       }),
     ).toBe('runtime_exited');
     expect(classifyOarFailureClass({ reason: 'stop_unconfirmed' })).toBe('runtime_exited');
+    const winCleanup =
+      'Descendant cleanup could not be verified: before_cancel windows: timeout (1004 ms); before_cancel windows: timeout (1002 ms); before_cancel windows: timeout (1002 ms)';
+    expect(classifyOarFailureClass({ reason: winCleanup })).toBe('runtime_exited');
+    expect(isSessionMissingRpcError(new Error(winCleanup))).toBe(true);
   });
 
   it('returns an MCP error result before hitting a host runtime hard timeout', async () => {

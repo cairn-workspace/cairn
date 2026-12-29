@@ -163,3 +163,22 @@ test("uses the latest switched lifecycle record over initial session account and
   expect(state.rateLimited).toBe(false);
 });
 
+test("resolves aliased runtime names via shared canonical vendor selector", () => {
+  const state = resolveTaskAccountState({
+    session: {
+      id: "sess-alias",
+      runtime: "claude-code",
+      status: "active",
+      machineId: "m1",
+    },
+    todo,
+    machines: [onlineMachine],
+    serverHost: null,
+    records: [],
+  });
+
+  expect(state.vendor).toBe("claude");
+  expect(state.status).toBe("switchable");
+  expect(state.otherAccounts.map((a) => a.id)).toEqual(["acc-2"]);
+});
+

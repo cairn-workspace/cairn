@@ -15,7 +15,7 @@ export function isExternalActionClass(
 export const ACTION_SCOPES = ['team', 'project'] as const;
 export type ActionScope = (typeof ACTION_SCOPES)[number];
 
-export const ACTION_SURFACES = ['web', 'coordinator', 'mcp', 'cli'] as const;
+export const ACTION_SURFACES = ['app', 'coordinator', 'mcp', 'cli'] as const;
 export type ActionSurface = (typeof ACTION_SURFACES)[number];
 
 export const ACTION_PROPOSAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -63,7 +63,7 @@ export const projectArchiveAction = projectAction({
   class: 'free',
   standingGrant: false,
   inverse: 'project.unarchive',
-  surfaces: ['web', 'coordinator'],
+  surfaces: ['app', 'coordinator'],
   targetOf: (input) => input.projectId,
 });
 
@@ -76,7 +76,7 @@ export const projectUnarchiveAction = projectAction({
   class: 'free',
   standingGrant: false,
   inverse: 'project.archive',
-  surfaces: ['web', 'coordinator'],
+  surfaces: ['app', 'coordinator'],
   targetOf: (input) => input.projectId,
 });
 
@@ -89,7 +89,7 @@ export const projectDeleteAction = projectAction({
   class: 'confirm-once',
   standingGrant: false,
   inverse: null,
-  surfaces: ['web', 'coordinator'],
+  surfaces: ['app', 'coordinator'],
   targetOf: (input) => input.projectId,
 });
 

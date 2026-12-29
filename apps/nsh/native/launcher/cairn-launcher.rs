@@ -44,6 +44,19 @@ fn resolve_launch_intent(file_text: Option<&str>, fallback: bool) -> bool {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn consume_handoff_launch_intent(install_root: &Path, fallback: bool) -> bool {
+    let intent_path = install_root.join("state").join("handoff-launch");
+    let text = fs::read_to_string(&intent_path).ok();
+    let _ = fs::remove_file(&intent_path);
+    resolve_launch_intent(text.as_deref(), fallback)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn boot_watch_timed_out(launched_at_unix_ms: u64, now_ms: u64, timeout_ms: u64) -> bool {
+    now_ms.saturating_sub(launched_at_unix_ms) > timeout_ms
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn invalid_data(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg)
 }
@@ -506,17 +519,22 @@ mod win {
         }
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
         fs::write(&tmp, content)?;
-        for attempt in 0..8 {
+        for attempt in 0..12 {
             match fs::rename(&tmp, path) {
                 Ok(()) => return Ok(()),
                 Err(err)
                     if cfg!(windows)
-                        && err.kind() == io::ErrorKind::PermissionDenied
-                        && attempt < 7 =>
+                        && (err.kind() == io::ErrorKind::PermissionDenied
+                            || matches!(err.raw_os_error(), Some(5 | 32 | 33)))
+                        && attempt < 11 =>
                 {
-                    thread::sleep(Duration::from_millis(50));
+                    let delay_ms = (((attempt as u64) + 1) * 50).min(250);
+                    thread::sleep(Duration::from_millis(delay_ms));
                 }
-                Err(err) => return Err(err),
+                Err(err) => {
+                    let _ = fs::remove_file(&tmp);
+                    return Err(err);
+                }
             }
         }
         Ok(())
@@ -530,7 +548,7 @@ mod win {
         started_at_unix_ms: u64,
     }
 
-    fn load_boot_watch(root: &Path, current_gen: &str) -> Option<BootWatch> {
+    fn load_boot_watch(root: &Path, current_gen: &str, launched_at_unix_ms: u64) -> Option<BootWatch> {
         let text = fs::read_to_string(root.join("state/pending-boot.json")).ok()?;
         let candidate = extract_json_string(&text, "candidate")?;
         let rollback_to = extract_json_string(&text, "rollbackTo")?;
@@ -548,8 +566,7 @@ mod win {
             rollback_to,
             timeout_ms,
             archive_path,
-            started_at_unix_ms: extract_json_u64(&text, "startedAtUnixMs")
-                .unwrap_or_else(now_unix_ms),
+            started_at_unix_ms: launched_at_unix_ms,
         })
     }
 
@@ -586,7 +603,7 @@ mod win {
             };
             CHILD_PID.store(child.id(), Ordering::Relaxed);
             let job = unsafe { create_job_for_child(child.as_raw_handle() as *mut c_void) };
-            let mut watch = load_boot_watch(&root, &current_gen);
+            let mut watch = load_boot_watch(&root, &current_gen, now_unix_ms());
             let pending_path = root.join("state/pending-boot.json");
 
             loop {
@@ -611,8 +628,7 @@ mod win {
                     }
                     None => {
                         if let Some(w) = &watch {
-                            let elapsed = now_unix_ms().saturating_sub(w.started_at_unix_ms);
-                            if elapsed > w.timeout_ms {
+                            if boot_watch_timed_out(w.started_at_unix_ms, now_unix_ms(), w.timeout_ms) {
                                 let _ = child.kill();
                                 let _ = child.wait();
                                 rollback_pointer(&root, w, "boot-health-timeout")?;
@@ -672,7 +688,8 @@ mod win {
             return 7;
         }
         retire_old_flat_local(&root);
-        if launch_after
+        let should_launch = consume_handoff_launch_intent(&root, launch_after);
+        if should_launch
             && Command::new(&target_outer)
                 .current_dir(&root)
                 .spawn()
@@ -865,5 +882,25 @@ mod tests {
         assert!(!resolve_launch_intent(Some("0"), true));
         assert!(resolve_launch_intent(None, true));
         assert!(!resolve_launch_intent(None, false));
+
+        let dir = std::env::temp_dir().join(format!(
+            "cairn-handoff-intent-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        fs::create_dir_all(dir.join("state")).unwrap();
+        fs::write(dir.join("state/handoff-launch"), "1\n").unwrap();
+        assert!(consume_handoff_launch_intent(&dir, false));
+        assert!(!dir.join("state/handoff-launch").exists());
+        assert!(!consume_handoff_launch_intent(&dir, false));
+        assert!(consume_handoff_launch_intent(&dir, true));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn boot_watch_timeout_measures_from_candidate_launch_time() {
+        assert!(!boot_watch_timed_out(100_000, 105_000, 20_000));
+        assert!(!boot_watch_timed_out(100_000, 120_000, 20_000));
+        assert!(boot_watch_timed_out(100_000, 120_001, 20_000));
     }
 }

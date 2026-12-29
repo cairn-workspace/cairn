@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import type { CreateProjectBody, ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import {
+  agentMemory,
   build,
   chief,
   chiefThread,
@@ -22,7 +23,6 @@ import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForProject } from '../coordinator/watch-store.js';
 import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/github-connection.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
-import { moveProjectMemoriesToTeam } from '../memory/memory.js';
 import { retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
@@ -205,7 +205,7 @@ export function deleteProjectInTx(
       tx.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
     }
   }
-  moveProjectMemoriesToTeam(tx, id);
+  tx.delete(agentMemory).where(eq(agentMemory.projectId, id)).run();
   const ftsTable = tx.get<{ name: string }>(
     sql`select name from sqlite_master where type = 'table' and name = 'memory_fts'`,
   );

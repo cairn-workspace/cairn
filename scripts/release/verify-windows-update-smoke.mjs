@@ -1729,7 +1729,21 @@ export async function runOneInstallPath({
         () => {
           const comparison = checkActiveInstallPayload(installDir, expectedHashes);
           const running = procsUnder(installDir);
-          return comparison.ok && running.length >= 1 ? { running } : null;
+          if (!comparison.ok || running.length < 1) return null;
+          if (comparison.mode === 'versioned-generation') {
+            if (alive(started.pid) || running.some((item) => Number(item?.pid) === started.pid)) {
+              return null;
+            }
+            const relaunchedApp = running.filter(
+              (item) =>
+                Number(item?.pid) !== started.pid &&
+                !/^\.bootstrap-outer-/i.test(
+                  String(item?.exeName ?? path.basename(String(item?.exePath ?? ''))),
+                ),
+            );
+            if (relaunchedApp.length < 1) return null;
+          }
+          return { running };
         },
         {
           timeoutMs: timeouts.relaunchMs,
@@ -1742,8 +1756,8 @@ export async function runOneInstallPath({
       const comparison = checkActiveInstallPayload(installDir, expectedHashes);
       checks.push({
         name: 'manual-install-swapped-and-relaunched',
-        ok: false,
         ...comparison,
+        ok: false,
         error: err.message,
       });
     }
@@ -1751,11 +1765,14 @@ export async function runOneInstallPath({
     await sleepFn(timeouts.healthyRunMs);
     const stillRunning = procsUnder(installDir);
     const stillExpected = checkActiveInstallPayload(installDir, expectedHashes);
+    const versionedHealth =
+      stillExpected.mode === 'versioned-generation'
+        ? readVersionedHealthCommit(installDir, stillExpected.generation)
+        : null;
     const manualHealthOk =
       stillRunning.length >= 1 &&
       stillExpected.ok &&
-      (stillExpected.mode !== 'versioned-generation' ||
-        readVersionedHealthCommit(installDir, stillExpected.generation).committed);
+      (stillExpected.mode !== 'versioned-generation' || Boolean(versionedHealth?.committed));
     checks.push({
       name: 'manual-updated-version-healthy',
       ok: manualHealthOk,
@@ -1763,7 +1780,13 @@ export async function runOneInstallPath({
       missingCount: stillExpected.missing.length,
       mismatchedCount: stillExpected.mismatched.length,
       ...(stillExpected.mode === 'versioned-generation'
-        ? { mode: stillExpected.mode, generation: stillExpected.generation }
+        ? {
+            mode: stillExpected.mode,
+            generation: stillExpected.generation,
+            committed: versionedHealth?.committed ?? false,
+            pendingBootExists: versionedHealth?.pendingBootExists ?? null,
+            outcome: versionedHealth?.outcome ?? null,
+          }
         : {}),
     });
     const closeResult = await closeProcs(collectClosePids(stillRunning.map((item) => item.pid)), {

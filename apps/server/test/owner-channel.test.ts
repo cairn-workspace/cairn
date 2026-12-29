@@ -20,7 +20,7 @@ const noted: ActionEntry = {
   class: 'confirm-once',
   standingGrant: false,
   inverse: null,
-  surfaces: ['web', 'coordinator'],
+  surfaces: ['app', 'coordinator'],
   targetOf: (input) => (input as { projectId: string }).projectId,
 };
 

@@ -38,8 +38,6 @@ import {
   enqueueOarWorkerFollowup,
   grantWorkerAttachments,
 } from '../oar/oar-worker-dispatch.js';
-import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
-import { settleQuestionAnswers, settleWorkerReply } from '../oar/worker-questions.js';
 import { projectOfTodo } from '../projects/git.js';
 import {
   BuildContinuationPhaseError,
@@ -143,8 +141,6 @@ async function relayLiveOarSteer(
       claimClientMessage(fencedDeps.db, conversationId, body.clientMessageId);
       const now = nowMs();
       const human = continuationOptions.human ?? deps.steerOptions?.human ?? false;
-      if (continuationOptions.answer !== undefined)
-        settleQuestionAnswers(fencedDeps, conversationId, [continuationOptions.answer]);
       const messageRow = {
         id: human ? `human-${newRecordId()}` : newRecordId(),
         actor: human ? fencedDeps.user.displayName : (continuationOptions.actor ?? null),
@@ -161,7 +157,7 @@ async function relayLiveOarSteer(
         externalClientMessageId(continuationOptions.sseClientMessageId, body.clientMessageId),
       );
       const grantsHumanAttachments = messageRow.origin === 'user';
-      const grantText = continuationOptions.answer?.grantText ?? body.content;
+      const grantText = body.content;
       if (grantsHumanAttachments)
         addUserMessageAttachmentGrants(fencedDeps.db, task.id, task.teamId, grantText);
       const startsNextTurn =
@@ -446,11 +442,14 @@ export async function sendBuildSteer(
       }
       const now = nowMs();
       const human = continuationOptions.human ?? deps.steerOptions?.human ?? false;
-      if (continuationOptions.answer !== undefined)
-        settleQuestionAnswers(fencedDeps, conversationId, [continuationOptions.answer]);
       const answered =
-        continuationOptions.answer !== undefined ||
-        (human && settleWorkerReply(fencedDeps, conversationId, body.content) > 0);
+        human &&
+        closeTaskCardsForSession(
+          fencedDeps,
+          conversationId,
+          'The owner replied directly in the task thread.',
+          { includeParked: true, cancelKind: 'superseded_by_message' },
+        ) > 0;
       const messageRow = {
         id: human ? `human-${newRecordId()}` : newRecordId(),
         actor: human ? fencedDeps.user.displayName : (continuationOptions.actor ?? null),
@@ -510,7 +509,7 @@ export async function sendBuildSteer(
       completeClientMessage(fencedDeps.db, conversationId, body.clientMessageId, result);
       continuationOptions.beforeCommit?.();
       if (todoRow) {
-        const grantText = continuationOptions.answer?.grantText ?? body.content;
+        const grantText = body.content;
         const grantsHumanAttachments =
           !continuationOptions.schedule && messageRow.origin === 'user';
         if (grantsHumanAttachments)
@@ -606,7 +605,7 @@ export async function sendBuildSteer(
             content: JSON.stringify({ kind: 'schedule-wake', stepId: continuationStepId }),
             createdAt: wake.at,
           });
-          cancelPendingWorkerQuestions(
+          closeTaskCardsForSession(
             fencedDeps,
             conversationId,
             'A new scheduled run started before an answer.',

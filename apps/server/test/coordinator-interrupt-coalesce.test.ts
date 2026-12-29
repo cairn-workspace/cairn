@@ -534,7 +534,10 @@ describe('Coordinator interrupt ordering and back-to-back coalescing', () => {
       body: {
         type: 'assistant',
         native: {},
-        events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+        events: [
+          { kind: 'text_delta', text: 'Applied both tweaks.' },
+          { kind: 'turn_ended', outcome: { kind: 'completed' } },
+        ],
       },
     });
     await turnPromise;

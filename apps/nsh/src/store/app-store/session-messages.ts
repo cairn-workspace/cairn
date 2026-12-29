@@ -8,7 +8,7 @@ import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, pendingAttachments, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
 import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -155,14 +155,22 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
   });
 }
 
+export interface SubmitMessageOptions {
+  deferQuestions?: boolean;
+  includeComposerAttachments?: boolean;
+}
+
 export async function submitMessageToTarget(
   targetView: ActiveView,
   raw: string,
   arrival?: MessageArrival,
   replyUiContext?: string | null,
-  opts?: { deferQuestions?: boolean },
+  opts?: SubmitMessageOptions,
 ): Promise<boolean> {
-  const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
+  const includeComposerAttachments = opts?.includeComposerAttachments ?? true;
+  const notes = includeComposerAttachments
+    ? pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []))
+    : [];
   const sent = await deliverMessage(raw, arrival, notes, replyUiContext, targetView, opts);
   if (sent && notes.length > 0) notesLeft(notes);
   return sent;
@@ -172,7 +180,7 @@ export async function submitMessage(
   raw: string,
   arrival?: MessageArrival,
   replyUiContext?: string | null,
-  opts?: { deferQuestions?: boolean },
+  opts?: SubmitMessageOptions,
 ): Promise<boolean> {
   return submitMessageToTarget(activeView(), raw, arrival, replyUiContext, opts);
 }
@@ -183,33 +191,25 @@ async function deliverMessage(
   noteIds: readonly string[] = [],
   replyUiContext?: string | null,
   targetView: ActiveView = activeView(),
-  opts?: { deferQuestions?: boolean },
+  opts?: SubmitMessageOptions,
 ): Promise<boolean> {
   const cleanReplyUiContext = replyUiContext?.trim() || undefined;
   const deferQuestions = opts?.deferQuestions === true;
-  const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
-  const attTokens = readyAtts.map((a) => a.token!).join("\n");
-  const trimmed = raw.trim();
-  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
-  if (!content) return false;
-  if (pendingAttachments().some((a) => a.error)) {
-    showToast(t("storeSessions.uploadFailedBeforeSend"));
-    return false;
-  }
-  if (pendingAttachments().some((a) => a.uploading)) {
-    showToast(t("storeSessions.waitUpload"));
-    return false;
-  }
+  const includeComposerAttachments = opts?.includeComposerAttachments ?? true;
   const host = hostConfig();
   if (!host) return false;
-
-  const takenAttachments = pendingAttachments();
-  const restoreAttachments = () => {
-    if (takenAttachments.length > 0 && pendingAttachments().length === 0) {
-      pendingAttachments.set(takenAttachments);
-    }
-  };
-  if (takenAttachments.length > 0) pendingAttachments.set([]);
+  let content: string;
+  let restoreAttachments: () => void;
+  if (includeComposerAttachments) {
+    const prepared = prepareScopedAttachmentsForSend(MAIN_ATTACHMENT_SCOPE, raw);
+    if (!prepared.ok) return false;
+    content = prepared.content;
+    restoreAttachments = prepared.restore;
+  } else {
+    content = raw.trim();
+    if (!content) return false;
+    restoreAttachments = () => {};
+  }
 
   const v = targetView;
   const isActiveView = sameView(v, activeView());

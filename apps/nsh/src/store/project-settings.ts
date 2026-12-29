@@ -17,7 +17,7 @@ function replaceProject(projectId: string, next: Partial<CairnProject>) {
   );
 }
 
-async function saveProjectDetailsResult(projectId: string, patch: PatchProjectInput): Promise<HostActionResult> {
+export async function saveProjectDetailsResult(projectId: string, patch: PatchProjectInput): Promise<HostActionResult> {
   const host = hostConfig();
   if (!host) return { ok: false, error: t("storeProjSet.notSaved", { message: "" }) };
   try {
@@ -68,14 +68,13 @@ export async function loadArchivedProjects() {
   }
 }
 
-export async function archiveProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+export async function archiveProjectResult(project: Pick<CairnProject, "id" | "name">): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return;
+  if (!host) return { ok: false, error: t("storeProjSet.archiveFailed", { name: project.name, message: "" }) };
   try {
     await setProjectArchived(host, project.id, true);
   } catch (err) {
-    showToast(t("storeProjSet.archiveFailed", { name: project.name, message: reason(err) }), { tone: "error" });
-    return;
+    return { ok: false, error: t("storeProjSet.archiveFailed", { name: project.name, message: reason(err) }) };
   }
   batch(() => {
     const view = activeView();
@@ -87,32 +86,50 @@ export async function archiveProject(project: Pick<CairnProject, "id" | "name">)
     action: { label: t("storeProjSet.undo"), testID: "project-archive-undo", onPress: () => void restoreProject(project) },
   });
   await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
+  return { ok: true };
 }
 
-export async function restoreProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+export async function archiveProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+  const res = await archiveProjectResult(project);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+}
+
+export async function restoreProjectResult(project: Pick<CairnProject, "id" | "name">): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return;
+  if (!host) return { ok: false, error: t("storeProjSet.restoreFailed", { name: project.name, message: "" }) };
   try {
     await setProjectArchived(host, project.id, false);
   } catch (err) {
-    showToast(t("storeProjSet.restoreFailed", { name: project.name, message: reason(err) }), { tone: "error" });
-    return;
+    return { ok: false, error: t("storeProjSet.restoreFailed", { name: project.name, message: reason(err) }) };
   }
   showToast(t("storeProjSet.restored", { name: project.name }), { tone: "ok" });
   await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
+  return { ok: true };
 }
 
-export async function deleteProjectPermanently(project: Pick<CairnProject, "id" | "name">): Promise<boolean> {
+export async function restoreProject(project: Pick<CairnProject, "id" | "name">): Promise<void> {
+  const res = await restoreProjectResult(project);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+}
+
+export async function deleteProjectPermanentlyResult(
+  project: Pick<CairnProject, "id" | "name">,
+): Promise<HostActionResult> {
   const host = hostConfig();
-  if (!host) return false;
+  if (!host) return { ok: false, error: t("storeProjSet.deleteFailed", { name: project.name, message: "" }) };
   try {
     await deleteProject(host, project.id);
   } catch (err) {
-    showToast(t("storeProjSet.deleteFailed", { name: project.name, message: reason(err) }), { tone: "error" });
-    return false;
+    return { ok: false, error: t("storeProjSet.deleteFailed", { name: project.name, message: reason(err) }) };
   }
   archivedProjects.update((list) => list.filter((p) => p.id !== project.id));
   showToast(t("storeProjSet.deleted", { name: project.name }), { tone: "ok" });
   await Promise.all([refreshBootstrapQuiet(), loadArchivedProjects()]);
-  return true;
+  return { ok: true };
+}
+
+export async function deleteProjectPermanently(project: Pick<CairnProject, "id" | "name">): Promise<boolean> {
+  const res = await deleteProjectPermanentlyResult(project);
+  if (!res.ok) showToast(res.error, { tone: "error" });
+  return res.ok;
 }

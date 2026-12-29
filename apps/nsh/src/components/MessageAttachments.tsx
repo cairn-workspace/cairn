@@ -9,9 +9,9 @@ import { fitImage } from "../lib/image-layout";
 import { notifyTranscriptMediaLoaded } from "../lib/transcript-follow";
 import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
 import { mentionsAsText } from "../lib/mentions";
-import { type Output } from "../lib/outputs";
+import { dispatchOpenOutput, type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
-import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
+import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openReplyFile, openTaskApp, pageHtml, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { CopyButton, MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
@@ -153,11 +153,7 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
 }
 
 export function openOutput(output: Output) {
-  if (output.artifact) {
-    void openArtifact(output.artifact);
-    return;
-  }
-  if (output.item) void openAttachment(output.item);
+  dispatchOpenOutput(output, { openTaskApp, openArtifact, openReplyFile, openAttachment });
 }
 
 export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
@@ -378,7 +374,7 @@ function FileTile(props: { name: string; ext: string; detail: string; busy: bool
   );
 }
 
-function PendingTile(props: { file: PendingAttachment }) {
+function PendingTile(props: { file: PendingAttachment; scope?: string }) {
   const ext = () => extOf(props.file.fileName);
   const failed = () => Boolean(props.file.error);
   const image = () =>
@@ -393,7 +389,7 @@ function PendingTile(props: { file: PendingAttachment }) {
   };
   const note = () => (props.file.note ? { ...props.file, note: props.file.note } : null);
   const press = () => {
-    if (failed()) return void retryPendingAttachment(props.file.id);
+    if (failed()) return void retryPendingAttachment(props.file.id, props.scope);
     if (props.file.note) return openPendingNote(props.file);
     const ready = item();
     if (ready) void openAttachment(ready);
@@ -428,7 +424,7 @@ function PendingTile(props: { file: PendingAttachment }) {
       <Button
         testID={`remove-${props.file.id}`}
         accessibilityLabel={t("attachments.removeNamed", { name: props.file.fileName })}
-        onPress={() => removePendingAttachment(props.file.id)}
+        onPress={() => removePendingAttachment(props.file.id, props.scope)}
         style={{ position: "absolute", top: -REMOVE_OVERHANG, right: -REMOVE_OVERHANG, boxShadow: REMOVE_SHADOW }}
         class={`h-5 w-5 items-center justify-center rounded-full bg-background focus-visible:opacity-100 active:bg-muted ${failed() ? "" : "opacity-0 group-hover:opacity-100"}`}
       >
@@ -438,12 +434,12 @@ function PendingTile(props: { file: PendingAttachment }) {
   );
 }
 
-export function PendingAttachments(props: { files: readonly PendingAttachment[] }) {
+export function PendingAttachments(props: { files: readonly PendingAttachment[]; scope?: string; testID?: string }) {
   let row: ScrollRef | undefined;
   let known = untracked(() => props.files.length);
   return (
     <AppScroll
-      testID="pending-attachments"
+      testID={props.testID ?? "pending-attachments"}
       ref={(r: ScrollRef) => {
         row = r;
       }}
@@ -462,7 +458,7 @@ export function PendingAttachments(props: { files: readonly PendingAttachment[] 
         }}
       >
         <Each of={props.files} key={(file) => file.id}>
-          {(file) => <PendingTile file={file()} />}
+          {(file) => <PendingTile file={file()} scope={props.scope} />}
         </Each>
       </View>
     </AppScroll>
