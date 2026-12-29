@@ -12,10 +12,15 @@ const DEDUP_PATTERNS = [
   /^(codeql-overlay-base-database-\d+-[0-9a-f]+-[a-z-]+?)-\d/,
   /^(nsh-screenshots-[^-]+-[^-]+)-/,
   /^(nsh-release-[^-]+-[^-]+)-/,
+  /^(nsh-cross-os-[^-]+-[^-]+)-/,
   /^(playwright-(?:chromium|debs)-[^-]+)-/,
 ];
 
-const PROTECTED_MAIN_PATTERNS = [/^(nsh-build-[^-]+)-/, /^(node-cache-[^-]+-[^-]+)/];
+const PROTECTED_MAIN_PATTERNS = [
+  /^(nsh-build-[^-]+)-/,
+  /^(nsh-release-[^-]+-[^-]+)-/,
+  /^(node-cache-[^-]+-[^-]+)/,
+];
 
 function matchGroup(key, patterns) {
   for (const pattern of patterns) {
