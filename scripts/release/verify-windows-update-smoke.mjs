@@ -1093,15 +1093,14 @@ export function prepareStampedManifestEntry({
 
 export const BUSY_HOST_SCENARIO_LABEL = 'quit-with-busy-host';
 
-export function buildBusyHostWorkerSpec({ runtimeDir, heartbeatFile, iterations = 160, env = process.env }) {
+export function buildBusyHostWorkerSpec({
+  runtimeDir,
+  heartbeatFile,
+  iterations = 160,
+  env = process.env,
+}) {
   const systemRoot = env.SystemRoot || 'C:\\Windows';
-  const command = path.join(
-    systemRoot,
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe',
-  );
+  const command = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const escapedHeartbeat = String(heartbeatFile).replace(/'/g, "''");
   const script = [
     `for ($i = 0; $i -lt ${iterations}; $i++) {`,

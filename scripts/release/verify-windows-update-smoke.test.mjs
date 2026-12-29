@@ -20,8 +20,8 @@ import {
   buildBusyHostWorkerSpec,
   buildGracefulCloseAttempts,
   buildIsolatedChildEnv,
-  buildTeardownTaskkillArgs,
   buildLeftoverLockSpec,
+  buildTeardownTaskkillArgs,
   buildUiInvokePowerShell,
   classifyUpgradeGateOutcome,
   compareInstallToExpected,
@@ -42,13 +42,13 @@ import {
   parseSmokeArgs,
   parseWindowsProcessJson,
   prepareStampedManifestEntry,
-  setupBusyHostScenario,
   prepareSyntheticPreviousAppRoot,
   readLogTailSafe,
   resolveTarBinary,
   rewriteUpdaterConfigForLocalManifest,
   runOneInstallPath,
   runUiAutomationInvoke,
+  setupBusyHostScenario,
   summarizeUiaOutput,
 } from './verify-windows-update-smoke.mjs';
 
@@ -1197,20 +1197,20 @@ test('executeSmoke signs with stamped candidate-version entry and rejects manife
   );
 });
 
-
 test('parseSmokeArgs accepts --mode busy-host and still rejects unknown modes', () => {
   const base = [
-    '--candidate-zip', '/tmp/candidate.zip',
-    '--previous-zip', '/tmp/previous.zip',
-    '--key-file', '/tmp/key',
-    '--work-dir', '/tmp/w-busy',
+    '--candidate-zip',
+    '/tmp/candidate.zip',
+    '--previous-zip',
+    '/tmp/previous.zip',
+    '--key-file',
+    '/tmp/key',
+    '--work-dir',
+    '/tmp/w-busy',
   ];
   const parsed = parseSmokeArgs([...base, '--mode', 'busy-host']);
   assert.equal(parsed.mode, 'busy-host');
-  assert.throws(
-    () => parseSmokeArgs([...base, '--mode', 'busy']),
-    /Invalid --mode/,
-  );
+  assert.throws(() => parseSmokeArgs([...base, '--mode', 'busy']), /Invalid --mode/);
 });
 
 test('busy-host pure helpers build pinned Windows commands and evaluate evidence strictly', () => {
@@ -1280,7 +1280,9 @@ test('setupBusyHostScenario places workers outside install and seeds leftover st
         options,
         killed: false,
         on() {},
-        kill() { this.killed = true; },
+        kill() {
+          this.killed = true;
+        },
       };
       spawned.push(child);
       return child;
@@ -1321,11 +1323,16 @@ test('executeSmoke busy-host mode dispatches single busy scenario and passes', a
     const calls = [];
     const summary = await executeSmoke(
       [
-        '--candidate-zip', candidateZip,
-        '--previous-zip', previousZip,
-        '--key-file', path.join(dir, 'key'),
-        '--work-dir', path.join(dir, 'work'),
-        '--mode', 'busy-host',
+        '--candidate-zip',
+        candidateZip,
+        '--previous-zip',
+        previousZip,
+        '--key-file',
+        path.join(dir, 'key'),
+        '--work-dir',
+        path.join(dir, 'work'),
+        '--mode',
+        'busy-host',
       ],
       {
         extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
@@ -1342,9 +1349,7 @@ test('executeSmoke busy-host mode dispatches single busy scenario and passes', a
     );
     assert.equal(summary.passed, true, JSON.stringify(summary));
     assert.equal(summary.results.length, 1);
-    assert.deepEqual(calls, [
-      { label: 'quit-with-busy-host', action: 'quit', busyHost: true },
-    ]);
+    assert.deepEqual(calls, [{ label: 'quit-with-busy-host', action: 'quit', busyHost: true }]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1361,12 +1366,18 @@ test('executeSmoke busy-host pre-floor failure runs same-scenario positive contr
     const calls = [];
     const summary = await executeSmoke(
       [
-        '--candidate-zip', candidateZip,
-        '--previous-zip', previousZip,
-        '--key-file', path.join(dir, 'key'),
-        '--work-dir', path.join(dir, 'work'),
-        '--mode', 'busy-host',
-        '--require-previous-floor', '0.1.9999',
+        '--candidate-zip',
+        candidateZip,
+        '--previous-zip',
+        previousZip,
+        '--key-file',
+        path.join(dir, 'key'),
+        '--work-dir',
+        path.join(dir, 'work'),
+        '--mode',
+        'busy-host',
+        '--require-previous-floor',
+        '0.1.9999',
       ],
       {
         extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
@@ -1377,7 +1388,8 @@ test('executeSmoke busy-host pre-floor failure runs same-scenario positive contr
         cleanupProcesses: async () => {},
         runOneInstallPath: async (args) => {
           calls.push(args);
-          const isSynthetic = Boolean(args.syntheticAppRoot) || args.opts.workDir.includes('positive-control');
+          const isSynthetic =
+            Boolean(args.syntheticAppRoot) || args.opts.workDir.includes('positive-control');
           return {
             label: args.label,
             passed: isSynthetic,
@@ -1408,12 +1420,18 @@ test('executeSmoke busy-host fails closed when candidate positive control also f
     writeFileSync(path.join(dir, 'key'), 'secret');
     const summary = await executeSmoke(
       [
-        '--candidate-zip', candidateZip,
-        '--previous-zip', previousZip,
-        '--key-file', path.join(dir, 'key'),
-        '--work-dir', path.join(dir, 'work'),
-        '--mode', 'busy-host',
-        '--require-previous-floor', '0.1.9999',
+        '--candidate-zip',
+        candidateZip,
+        '--previous-zip',
+        previousZip,
+        '--key-file',
+        path.join(dir, 'key'),
+        '--work-dir',
+        path.join(dir, 'work'),
+        '--mode',
+        'busy-host',
+        '--require-previous-floor',
+        '0.1.9999',
       ],
       {
         extractZip: (_zip, destDir) => writeAppFixture(path.join(destDir, 'app'), 'new'),
