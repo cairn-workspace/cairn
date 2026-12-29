@@ -9,7 +9,7 @@ import type { HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, withHost, messages, settledQuestions, recentSettledReceipts } from "./state";
 import { closeTaskTabByTodoId } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
-import { refreshBootstrapQuiet, selectView } from "./sessions";
+import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView } from "./sessions";
 
 function restoreTodo(todoId: string, title: string) {
   const host = hostConfig();
@@ -127,8 +127,9 @@ async function settleQuestion(
   settled: SettledQuestion,
   failure: string,
   send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>,
+  explicitThreadId?: string,
 ) {
-  const threadId = currentConversationId();
+  const threadId = explicitThreadId ?? currentConversationId();
   if (!threadId) return;
   const card = messages()
     .map((m) => questionCardOf(m.content))
@@ -174,12 +175,24 @@ async function settleQuestion(
   await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
 }
 
-export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
-  return settleQuestion(requestId, { answers }, t("storeSessions.submitFailed"), (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[], threadId?: string) {
+  return settleQuestion(
+    requestId,
+    { answers },
+    t("storeSessions.submitFailed"),
+    (host, teamId, tid) => answerChiefQuestion(host, teamId, tid, requestId, answers),
+    threadId,
+  );
 }
 
-export function dismissQuestion(requestId: string) {
-  return settleQuestion(requestId, "dismissed", t("storeSessions.skipQuestionFailed"), (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+export function dismissQuestion(requestId: string, threadId?: string) {
+  return settleQuestion(
+    requestId,
+    "dismissed",
+    t("storeSessions.skipQuestionFailed"),
+    (host, teamId, tid) => cancelChiefQuestion(host, teamId, tid, requestId),
+    threadId,
+  );
 }
 
 export async function saveSecret(requestId: string, value: string): Promise<{ rejected: boolean; reason: string } | null> {

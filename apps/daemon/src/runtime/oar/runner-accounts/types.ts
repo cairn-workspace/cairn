@@ -1,6 +1,7 @@
 import type { AvailableInstallation, Runtime } from '@botiverse/oar';
 import {
   claudeRuntime,
+  type DoubaoUsageDeps,
   doubaoRuntime,
   type OpencodeAuthProbeResult,
   resolveOarHarnessRuntime,
@@ -78,6 +79,8 @@ export interface RunnerAccountsManagerOptions {
   readonly now?: () => number;
   readonly log?: (line: string) => void;
   readonly catalogCache?: ProviderCatalogCache;
+  readonly doubaoUsageDeps?: DoubaoUsageDeps;
+  readonly doubaoWebPollIntervalMs?: number;
 }
 
 export const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
@@ -90,9 +93,15 @@ export interface UsageProbeOutcome {
   readonly detail?: string;
 }
 
+export interface AccountChangeEvent {
+  readonly kind: 'mutation' | 'retry' | 'progressive';
+  readonly vendor?: RunnerAccountVendor;
+}
+
 export interface AccountSnapshotOptions {
   readonly forceRefresh?: boolean;
   readonly manualRefresh?: boolean;
+  readonly vendors?: readonly RunnerAccountVendor[];
   readonly onUsageOutcome?: (outcome: UsageProbeOutcome) => void;
 }
 

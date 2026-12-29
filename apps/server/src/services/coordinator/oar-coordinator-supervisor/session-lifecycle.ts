@@ -65,6 +65,7 @@ import {
   toolSnapshotPath,
   writeToolSnapshot,
 } from './prompts.js';
+import { runManagedTitleRefine } from './title-oneshot.js';
 import type {
   CoordinatorSessionInput,
   CoordinatorTurnInput,
@@ -104,8 +105,11 @@ export function mountMcpServers(
     | 'turnId'
     | 'turnProjectId'
     | 'turnAbortSignal'
+    | 'runtimeBinding'
   > & { readonly projectId: string | null; readonly socketDirectory: string },
 ): Promise<CoordinatorMcpMount> {
+  const threadIdForTitle =
+    typeof input.threadId === 'string' && input.threadId !== '' ? input.threadId : null;
   return mountCoordinatorMcpServers({
     db: state.deps.db,
     store: state.deps.store,
@@ -129,6 +133,15 @@ export function mountMcpServers(
       ? { connectorBroker: state.deps.connectorBroker }
       : {}),
     ...(state.deps.onMcpToolCall !== undefined ? { onMcpToolCall: state.deps.onMcpToolCall } : {}),
+    ...(threadIdForTitle !== null
+      ? {
+          refineTaskTitle: async (requestText, options) => {
+            const managed = state.threads.get(threadIdForTitle);
+            if (managed === undefined || state.disposingAll) return null;
+            return runManagedTitleRefine(state, managed, requestText, options);
+          },
+        }
+      : {}),
     ...input,
   });
 }
@@ -518,6 +531,23 @@ export async function openManagedSession(
     turnId: () => turnIdRef.current,
     turnProjectId: () => turnProjectIdRef.current,
     turnAbortSignal: () => turnAbortControllerRef.current?.signal,
+    runtimeBinding: () => {
+      const liveManaged = state.threads.get(input.threadId);
+      if (liveManaged !== undefined) {
+        return {
+          runtime: liveManaged.runtime,
+          model: liveManaged.model,
+          accountId: liveManaged.accountId,
+          machineId: liveManaged.accountMachineId,
+        };
+      }
+      return {
+        runtime,
+        model: wireModel,
+        accountId: account.kind === 'selected' ? account.account.id : undefined,
+        machineId: account.kind === 'selected' ? account.machineId : undefined,
+      };
+    },
   });
 
   const threadRawListeners = new Set<(record: RawEvent) => void>();
@@ -617,7 +647,11 @@ export async function openManagedSession(
       credentialFingerprint,
       toolsFingerprint,
       ...(account.kind === 'selected'
-        ? { accountId: account.account.id, accountEnv: account.env }
+        ? {
+            accountId: account.account.id,
+            accountMachineId: account.machineId,
+            accountEnv: account.env,
+          }
         : {}),
       ...(piEnv !== undefined ? { env: piEnv } : {}),
       ...(turnLockFile !== undefined ? { turnLockFile } : {}),
@@ -676,6 +710,7 @@ export function resolveFreshSessionCredentials(
 ): {
   readonly env: Record<string, string> | undefined;
   readonly accountId: string | undefined;
+  readonly accountMachineId: string | undefined;
   readonly accountEnv: Record<string, string> | undefined;
   readonly credentialFingerprint: string;
 } {
@@ -701,11 +736,13 @@ export function resolveFreshSessionCredentials(
   }
   let account: ReturnType<typeof selectAccount> | undefined;
   let accountId = managed.accountId;
+  let accountMachineId = managed.accountMachineId;
   let accountEnv = managed.accountEnv;
   if (managed.runtime !== 'pi') {
     account = selectAccount(state, managed, managed.runtime, managed.model, options);
     if (account.kind === 'selected') {
       accountId = account.account.id;
+      accountMachineId = account.machineId;
       accountEnv = assertCoordinatorAccountLaunchEnv(account);
       moveThreadToAccount(
         state,
@@ -724,7 +761,7 @@ export function resolveFreshSessionCredentials(
     managed.teamId,
     account,
   ).credentialFingerprint;
-  return { env, accountId, accountEnv, credentialFingerprint };
+  return { env, accountId, accountMachineId, accountEnv, credentialFingerprint };
 }
 
 export async function openFreshManagedLiveSession(
@@ -793,6 +830,7 @@ export async function reopenFreshSession(
   const fresh = resolveFreshSessionCredentials(state, managed, options);
   managed.env = fresh.env;
   managed.accountId = fresh.accountId;
+  managed.accountMachineId = fresh.accountMachineId;
   managed.accountEnv = fresh.accountEnv;
   managed.credentialFingerprint = fresh.credentialFingerprint;
   try {

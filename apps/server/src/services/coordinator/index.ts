@@ -1,12 +1,12 @@
 import { join } from 'node:path';
-import { classifyQuietNoop, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
+import { isChiefSideThreadId, redactSecrets } from '@cairn/shared';
 import {
   type PromptCacheAuditEntry,
   type PromptCacheAuditSummary,
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, desc, eq, isNull, notLike } from 'drizzle-orm';
-import { chiefThread, coordinatorInput, project } from '../../db/schema.js';
+import { and, desc, eq, inArray, isNull, notLike } from 'drizzle-orm';
+import { chiefThread, coordinatorInput, project, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
@@ -34,9 +34,14 @@ import {
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
 import { pendingQuestionInThread } from './coordinator-question-store.js';
-import { storeQuickReplies } from './coordinator-quick-replies.js';
+import {
+  recordQuickRepliesOmitted,
+  recordQuickRepliesTailDrop,
+  storeQuickReplies,
+} from './coordinator-quick-replies.js';
 import { coordinatorRouteVerdict } from './coordinator-route.js';
 import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
+import { parseChiefTrigger } from './coordinator-store.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
 import { hasQueuedChiefInput, placeWaitedMessagesLast } from './coordinator-turns.js';
 import { scrubProviderError } from './credentials.js';
@@ -45,7 +50,6 @@ import {
   coordinatorRuntimeBlock,
   createPrewarmUnavailableGuard,
 } from './host-runtime-block.js';
-import { beginTurnOwnerNotifications, drainTurnOwnerNotifications } from './notify-owner.js';
 import type { CoordinatorMcpToolEvent } from './oar-coordinator-mcp.js';
 import {
   type CoordinatorRuntimeRegistry,
@@ -54,6 +58,7 @@ import {
 import { DEFAULT_COORDINATOR_IDLE_CLOSE_MS } from './oar-coordinator-supervisor/idle-eviction.js';
 import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { restrictedTurnKind } from './report-turn.js';
+import { planOwnerTurnDelivery, readTurnOutcome, recordAbsentTurnOutcome } from './turn-outcome.js';
 import { renderWakeState } from './wake-state.js';
 
 const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
@@ -253,32 +258,23 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
       const turnProjectId = stepScopeProjectId(row) ?? projectId;
       placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
-      beginTurnOwnerNotifications(db, row.buildId);
       const turnStartedAt = nowMs();
-      let explicitOwnerNotices: string[] = [];
-      let result: Awaited<ReturnType<typeof supervisor.runTurn>>;
-      try {
-        result = await supervisor.runTurn({
-          teamId,
-          threadId: row.buildId,
-          kind,
-          prompt: renderWakeState(db, row.prompt ?? '', { threadId: row.buildId, stepId: row.id }),
-          ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
-            ? { ownerMessageIds: row.ownerMessageIds }
-            : {}),
-          messageId: row.id,
-          projectId: turnProjectId,
-          ...(unseenWakeBeforeRun || kind === 'automation_wake'
-            ? { suppressTextStream: true }
-            : {}),
-          ...(runtime !== undefined ? { runtime } : {}),
-          ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
-          ...(formattedModel !== undefined ? { model: formattedModel } : {}),
-          effort: effort ?? null,
-        });
-      } finally {
-        explicitOwnerNotices = drainTurnOwnerNotifications(db, row.buildId);
-      }
+      const result: Awaited<ReturnType<typeof supervisor.runTurn>> = await supervisor.runTurn({
+        teamId,
+        threadId: row.buildId,
+        kind,
+        prompt: renderWakeState(db, row.prompt ?? '', { threadId: row.buildId, stepId: row.id }),
+        ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
+          ? { ownerMessageIds: row.ownerMessageIds }
+          : {}),
+        messageId: row.id,
+        projectId: turnProjectId,
+        ...(unseenWakeBeforeRun || kind === 'automation_wake' ? { suppressTextStream: true } : {}),
+        ...(runtime !== undefined ? { runtime } : {}),
+        ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
+        ...(formattedModel !== undefined ? { model: formattedModel } : {}),
+        effort: effort ?? null,
+      });
 
       if (closing) return;
 
@@ -290,47 +286,39 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         const { settledRow, mergedOwners } = resolveSettledRow(txDeps.db, row);
         const settledDirectUserTurn = kind === 'user' || mergedOwners.length > 0;
         const explicitNotifyOnly = kind === 'automation_wake' && !settledDirectUserTurn;
-        const effectiveRawText = explicitNotifyOnly
-          ? explicitOwnerNotices.join('\n\n').trim()
-          : result.assistantText.trim();
-        const noop = explicitNotifyOnly
-          ? {
-              kind: effectiveRawText === '' ? ('noop' as const) : ('reply' as const),
-              suppress: effectiveRawText === '',
-            }
-          : classifyQuietNoop({
-              text: result.assistantText,
-              isDirectUserTurn: settledDirectUserTurn,
-            });
-        const buildCombinedAssistantText = (trailingText: string): string =>
-          explicitNotifyOnly
-            ? trailingText
-            : sealedSegments.length === 0
-              ? trailingText
-              : [
-                  ...sealedSegments,
-                  ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
-                ].join('\n\n');
-        combinedAssistantText = buildCombinedAssistantText(
-          explicitNotifyOnly ? effectiveRawText : result.assistantText,
-        );
+        const turnOutcome = readTurnOutcome(txDeps.db, row.id);
+        const hasQuestionCard =
+          pendingQuestionInThread(txDeps.db, row.buildId, { sinceCreatedAt: turnStartedAt }) !==
+          null;
+        const plan = planOwnerTurnDelivery({
+          outcomeKind: turnOutcome?.kind ?? null,
+          outcomeText: turnOutcome?.text ?? null,
+          resultStatus: result.status,
+          assistantText: result.assistantText,
+          settledDirectUserTurn,
+          explicitNotifyOnly,
+          failureWake: parseChiefTrigger(settledRow.prompt) === 'failed',
+          hasOwnerQuestion: hasQuestionCard,
+        });
+        if (plan.recordAbsentNone) {
+          recordAbsentTurnOutcome({ db: txDeps.db, turnId: row.id, threadId: row.buildId });
+        }
+        combinedAssistantText = plan.historyText;
         const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);
-        if (
-          !noop.suppress &&
-          !unseenWakeAfterRun &&
-          result.status === 'completed' &&
-          effectiveRawText !== ''
-        ) {
+        if (plan.deliver && !unseenWakeAfterRun) {
           const scopeProjectId = stepScopeProjectId(settledRow);
           const answerText = markEscapedOutputsInReply(
             normalizeTeamCoordinatorTaskLinks(
               txDeps.db,
               teamId,
-              effectiveRawText,
+              plan.text,
               scopeProjectId ?? projectId,
             ),
           );
-          combinedAssistantText = buildCombinedAssistantText(answerText);
+          combinedAssistantText =
+            plan.fromClosingTool || plan.fallbackFailClosed || sealedSegments.length === 0
+              ? answerText
+              : [...sealedSegments, answerText].join('\n\n');
           const fileSource = resolveCoordinatorReplyFileSource(
             txDeps.db,
             store,
@@ -365,10 +353,25 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             scopeProjectId,
             fileSource,
           });
+          const referencedTodoIds = [
+            ...new Set(
+              [...answerText.matchAll(/\(todo:([^)\s]+)\)/g)]
+                .map((m) => m[1] ?? '')
+                .filter(Boolean),
+            ),
+          ];
+          const relaysNeedsInputDecision =
+            referencedTodoIds.length > 0 &&
+            txDeps.db
+              .select({ id: todo.id })
+              .from(todo)
+              .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
+              .get() !== undefined;
           if (
             !explicitNotifyOnly &&
-            pendingQuestionInThread(txDeps.db, row.buildId, { sinceCreatedAt: turnStartedAt }) ===
-              null
+            !hasQuestionCard &&
+            !plan.fallbackFailClosed &&
+            !relaysNeedsInputDecision
           ) {
             if (result.suggestedReplies !== undefined) {
               storeQuickReplies(
@@ -379,16 +382,14 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 { minCreatedAt: replyCreatedAt },
               );
             } else if ((result.droppedSuggestedRepliesCount ?? 0) > 0) {
-              logger.warn(
-                {
-                  threadId: row.buildId,
-                  stepId: row.id,
-                  rawCount: result.droppedSuggestedRepliesCount,
-                  afterLanguageCount: 0,
-                  reason: 'sanitized_in_tail_parser',
-                },
-                'coordinator suggested replies dropped after filtering',
+              recordQuickRepliesTailDrop(
+                logger,
+                row.buildId,
+                row.id,
+                result.droppedSuggestedRepliesCount ?? 0,
               );
+            } else if (result.status === 'completed' && answerText.trim().length > 0) {
+              recordQuickRepliesOmitted(logger, row.buildId, row.id, answerText.trim().length);
             }
           }
         }

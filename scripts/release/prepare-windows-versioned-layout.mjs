@@ -155,6 +155,55 @@ export function findResourceCompiler(env = process.env, io = {}) {
   throw new Error(`Windows SDK rc.exe not found under ${roots.join(', ')}`);
 }
 
+function resourceCompilerIncludeDirs(rcExe, env, existsFn) {
+  const isWinPath = /\\/.test(rcExe) || /^[A-Za-z]:/.test(rcExe);
+  const p = isWinPath ? path.win32 : path;
+  const normKey = (s) => (isWinPath ? s.toLowerCase() : s);
+  const seen = new Set();
+  const dirs = [];
+  const pushDir = (raw) => {
+    const clean = String(raw ?? '')
+      .trim()
+      .replace(/[\\/]+$/, '');
+    if (!clean) return;
+    const key = normKey(clean);
+    if (seen.has(key)) return;
+    if (existsFn(clean)) {
+      seen.add(key);
+      dirs.push(clean);
+    }
+  };
+
+  // Standard layout: <sdk>/bin/<version>/x64/rc.exe -> <sdk>/Include/<version>/{um,shared,ucrt}
+  const rcDir = p.dirname(rcExe);
+  const versionDir = p.dirname(rcDir);
+  const binRoot = p.dirname(versionDir);
+  const sdkRoot = p.dirname(binRoot);
+  const sdkVersion = p.basename(versionDir);
+  if (p.basename(binRoot).toLowerCase() === 'bin' && /^\d+\.\d+/.test(sdkVersion)) {
+    for (const sub of ['um', 'shared', 'ucrt']) {
+      pushDir(p.join(sdkRoot, 'Include', sdkVersion, sub));
+    }
+  }
+
+  const envVersion = String(env.WindowsSdkVersion || '')
+    .trim()
+    .replace(/[\\/]+$/, '');
+  if (dirs.length === 0 && envVersion) {
+    const includeRoot = p.basename(binRoot).toLowerCase() === 'bin' ? sdkRoot : rcDir;
+    for (const sub of ['um', 'shared', 'ucrt']) {
+      pushDir(p.join(includeRoot, 'Include', envVersion, sub));
+    }
+  }
+
+  // Also honor explicit INCLUDE entries (semicolon-separated on Windows)
+  const envInclude = String(env.INCLUDE || '');
+  if (envInclude) {
+    for (const part of envInclude.split(/[;]+/)) pushDir(part);
+  }
+  return dirs;
+}
+
 function normalizeCompare(p, caseInsensitive) {
   const norm = path.resolve(p);
   return caseInsensitive ? norm.toLowerCase() : norm;
@@ -204,7 +253,13 @@ export function compileOuterLauncher({ version, outExe, deps = {} } = {}) {
     const run = deps.execFileSync ?? execFileSync;
     const rcExe = deps.rcExe ?? findResourceCompiler();
     const rustc = deps.rustc ?? 'rustc';
-    runTool(run, rcExe, ['/nologo', '/fo', resPath, rcPath]);
+    const includeDirs = resourceCompilerIncludeDirs(
+      rcExe,
+      deps.env ?? process.env,
+      deps.existsSync ?? fs.existsSync,
+    );
+    const includeArgs = includeDirs.map((dir) => `/i${dir}`);
+    runTool(run, rcExe, ['/nologo', ...includeArgs, '/fo', resPath, rcPath]);
     fs.mkdirSync(path.dirname(outExe), { recursive: true });
     runTool(run, rustc, [
       '--edition',

@@ -11,6 +11,7 @@ import type { Db } from '../../db/client.js';
 import { session, todo, todoRun } from '../../db/schema.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { firstActiveWatchThreadIdForTodo } from '../coordinator/watch-store.js';
 import { closeOarWorkerCardsForSession } from '../oar/oar-control-plane-hooks.js';
 import { expireStoppingSession, STOP_ACK_TIMEOUT_MS } from '../oar/oar-stop-timeout.js';
 import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js';
@@ -293,6 +294,10 @@ function stopLiveOarSession(
   if (sessionRow === undefined) return false;
   stopOarWorker(deps, sessionRow, by.reason);
   const { machineHub: _machineHub, ...todoDeps } = deps;
+  const fallbackWatchThreadId =
+    by.actor === 'person' && sessionRow.parentChiefThreadId === null
+      ? firstActiveWatchThreadIdForTodo(deps.db, todoRow.teamId, todoRow.id)
+      : null;
   if (
     options.settleTaskPhase &&
     todoRow.phase !== 'done' &&
@@ -306,7 +311,7 @@ function stopLiveOarSession(
     notifyCoordinatorOfStoppedWorker(todoDeps, {
       todoId: todoRow.id,
       sessionId: sessionRow.id,
-      parentChiefThreadId: sessionRow.parentChiefThreadId,
+      parentChiefThreadId: sessionRow.parentChiefThreadId ?? fallbackWatchThreadId,
       reason: by.reason,
     });
   }

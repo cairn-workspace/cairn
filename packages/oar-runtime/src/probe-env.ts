@@ -1,6 +1,8 @@
 const BASE_PROBE_SAFE_ENV: Readonly<Record<string, string>> = Object.freeze({
+  BROWSER: 'false',
   CAIRN_PROBE_NO_MCP: '1',
   MCP_DISABLED: '1',
+  NO_BROWSER: '1',
 });
 
 const RUNTIME_PROBE_SAFE_ENV: Readonly<Record<string, Readonly<Record<string, string>>>> =

@@ -1,4 +1,4 @@
-import { Clipboard, View, type ViewRef } from "nsh";
+import { Clipboard, computed, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
 import { t } from "../i18n";
 import { codeCardOf, isCardMessage, projectCreateCardOf } from "../lib/code-card";
@@ -71,6 +71,23 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
       focusComposer();
     },
   );
+  const blockedIds = computed(() => {
+    const queued = props.queuedChiefIds();
+    const out = new Set<string>();
+    for (const m of props.visibleMessages()) {
+      if (
+        queued.has(m.id) ||
+        extractRunnerOfflineNotice(m.content) ||
+        extractAccountSwitchedNotice(m.content) ||
+        extractQuotaExhaustedNotice(m.content) ||
+        extractCompactionNotice(m.content) ||
+        turnFailureOf(m.content)
+      ) {
+        out.add(m.id);
+      }
+    }
+    return out;
+  });
   return (
     <If when={!props.isOarView()}>
       <If when={messagesLoading()}>
@@ -99,26 +116,17 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
         <Each of={props.visibleMessages()} key={(m) => m.id}>
           {(msg, idx) => {
             const isUser = () => msg().role === "user";
-            const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
-            const workSteps = () => extractMessageWorkSteps(msg());
-            const qBlock = () => {
+            const text = computed(() => extractMessageText(isUser() ? msg().content : visibleReply(msg().content)));
+            const workSteps = computed(() => extractMessageWorkSteps(msg()));
+            const qBlock = computed(() => {
               const card = questionCardOf(msg().content);
               return card && settledCard(card, settledQuestions().get(card.requestId));
-            };
-            const takeoverCard = () => (isUser() ? null : takeoverCardOf(msg().content, msg().id));
-            const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
-            const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
-            const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
-            const compactionNotice = () => extractCompactionNotice(msg().content);
-            const isBlocked = (m: typeof msg extends () => infer T ? T : never) =>
-              Boolean(
-                props.queuedChiefIds().has(m.id) ||
-                  extractRunnerOfflineNotice(m.content) ||
-                  extractAccountSwitchedNotice(m.content) ||
-                  extractQuotaExhaustedNotice(m.content) ||
-                  extractCompactionNotice(m.content) ||
-                  turnFailureOf(m.content),
-              );
+            });
+            const takeoverCard = computed(() => (isUser() ? null : takeoverCardOf(msg().content, msg().id)));
+            const offlineNotice = computed(() => extractRunnerOfflineNotice(msg().content));
+            const switchedNotice = computed(() => extractAccountSwitchedNotice(msg().content));
+            const exhaustedNotice = computed(() => extractQuotaExhaustedNotice(msg().content));
+            const compactionNotice = computed(() => extractCompactionNotice(msg().content));
             const prevMsg = () => props.visibleMessages()[idx() - 1];
             const nextMsg = () => props.visibleMessages()[idx() + 1];
             const hasBeforeDivider = () => {
@@ -150,12 +158,13 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             const groupedPrev = () => {
               const prev = prevMsg();
               if (!prev) return false;
+              const blocked = blockedIds();
               return isGroupedUserPair(
                 { role: prev.role, at: prev.createdAt },
                 { role: msg().role, at: msg().createdAt },
                 {
-                  prevBlocked: isBlocked(prev),
-                  currBlocked: isBlocked(msg()),
+                  prevBlocked: blocked.has(prev.id),
+                  currBlocked: blocked.has(msg().id),
                   hasIntervening: hasBeforeDivider(),
                 },
               );
@@ -163,12 +172,13 @@ export function ConversationChiefTranscript(props: ConversationChiefTranscriptPr
             const groupedNext = () => {
               const next = nextMsg();
               if (!next) return false;
+              const blocked = blockedIds();
               return isGroupedUserPair(
                 { role: msg().role, at: msg().createdAt },
                 { role: next.role, at: next.createdAt },
                 {
-                  prevBlocked: isBlocked(msg()),
-                  currBlocked: isBlocked(next),
+                  prevBlocked: blocked.has(msg().id),
+                  currBlocked: blocked.has(next.id),
                   hasIntervening: hasAfterDivider(),
                 },
               );

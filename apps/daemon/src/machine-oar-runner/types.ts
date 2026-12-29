@@ -12,7 +12,7 @@ import type { StdioMcpChecker } from '../mcp-checks.js';
 import type { MobileBridge } from '../mobile/mobile-bridge.js';
 import type { FetchOarWorkerCredential } from '../oar-runtime-env.js';
 import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
-import type { RunnerAccountsManager } from '../runtime/oar/runner-accounts.js';
+import type { RunnerAccountsManager, RunnerAccountVendor } from '../runtime/oar/runner-accounts.js';
 import type { createAgySessionlessOperations } from '../runtime/oar/sessionless.js';
 import type {
   OarWorkerMachineStreamHandle,
@@ -102,9 +102,14 @@ export interface OarMachineRunnerHandle {
   ): Promise<void>;
 }
 
+export interface AccountProbeDirtyOptions {
+  readonly vendors?: readonly RunnerAccountVendor[];
+  readonly force?: boolean;
+}
+
 export interface CachedAccountProber {
   readonly probe: (onLateResolve?: () => void) => Promise<MachineCapabilities['accounts']>;
-  readonly markDirty: () => void;
+  readonly markDirty: (options?: AccountProbeDirtyOptions) => void;
   readonly syncObserved?: () => void;
 }
 

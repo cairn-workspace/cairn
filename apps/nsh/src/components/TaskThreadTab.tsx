@@ -29,7 +29,7 @@ import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } fr
 import { mentionsAsText } from "../lib/mentions";
 import { isGroupedUserPair, shouldShowChiefTimeDivider } from "../lib/message-grouping";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
-import { answerFor } from "../lib/pending-question";
+import { answerFor, pendingQuestionsForTask } from "../lib/pending-question";
 import { approvalCard } from "../lib/approval";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
@@ -56,13 +56,16 @@ import {
 } from "../lib/work-trace";
 import {
   allTodos,
+  answerQuestion,
   answerTaskApproval,
   bootstrapData,
+  dismissQuestion,
   ensureTodoDetail,
   traceLocale,
   hostConfig,
   loadTaskModel,
   mediaViewer,
+  messages,
   modelMetaOf,
   onboardingOpen,
   searchOpen,
@@ -116,7 +119,7 @@ import { TaskBeforeLogSection, coordinatorOriginProps } from "./TaskOriginLink";
 import { WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
-  const todo = () => allTodos().find((t) => t.id === props.todoId);
+  const todo = computed(() => allTodos().find((t) => t.id === props.todoId));
   effect(() => {
     const id = props.todoId;
     const sessionId = todo()?.oarSessionId ?? null;
@@ -132,18 +135,20 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
   const groupedOar = computed(() => groupOarRecords(thread().records, running()));
-  const checkoutBranch = () => taskCheckoutBranch(thread().records);
-  const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
-  const unechoedInputs = () =>
-    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
-  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), props.todoId);
-  const queuedOarInputs = () => {
+  const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
+  const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
+  const unechoedInputs = computed(() =>
+    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId),
+  );
+  const offlineWorkerMessages = computed(() => outboxForWorker(hostConfig(), props.todoId));
+  const queuedOarInputs = computed(() => {
     const sid = todo()?.oarSessionId;
     const session = thread().session;
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
-  };
-  const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
+  });
+  const hasEarlier = computed(() => (thread().records[0]?.globalSeq ?? 1) > 1);
   const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
+  const firstUserIdx = computed(() => visibleMessages().findIndex((m) => m.role === "user"));
   const taskReplies = computed(() =>
     isOar()
       ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
@@ -212,22 +217,57 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   });
   cleanup(() => draftManager.dispose());
 
-  const askedApproval = computed(
-    () =>
-      helper()
-        ? null
-        : (groupedOar().findLast(
-            (row) => row.approval && !row.approval.answered && !settledQuestions().has(row.approval.requestId),
-          )?.approval ?? null),
-    { equals: (a, b) => a?.requestId === b?.requestId },
+  const pendingApprovals = computed(() =>
+    helper()
+      ? []
+      : groupedOar().flatMap((row) =>
+          row.approval && !row.approval.answered && !settledQuestions().has(row.approval.requestId)
+            ? [row.approval]
+            : [],
+        ),
   );
+  const askedApproval = computed(() => pendingApprovals().at(-1) ?? null, {
+    equals: (a, b) => a?.requestId === b?.requestId,
+  });
+  const pendingTaskQueue = computed(() => {
+    const current = todo();
+    if (helper() || !current) return [];
+    return pendingQuestionsForTask({
+      todo: current,
+      messages: messages(),
+      bootstrap: bootstrapData(),
+      settled: settledQuestions(),
+    });
+  });
+  const pendingTaskCard = computed(() => pendingTaskQueue()[0] ?? null, {
+    equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
+  });
+  const taskQueuedCount = () => {
+    const ask = askedApproval();
+    if (ask) {
+      const seen = new Set<string>([ask.requestId]);
+      for (const one of pendingApprovals()) seen.add(one.requestId);
+      for (const item of pendingTaskQueue()) seen.add(item.card.requestId);
+      return Math.max(0, seen.size - 1);
+    }
+    return Math.max(0, pendingTaskQueue().length - 1);
+  };
   const taskQuestion = computed<QuestionSession | null>(() => {
     const ask = askedApproval();
-    if (!ask) return null;
-    return createQuestionSession(approvalCard(ask, tr("approval.title")), async (answers) => {
-      const option = ask.options.find((one) => one.label === answers[0]?.choices?.[0]);
-      if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
-    });
+    if (ask) {
+      return createQuestionSession(approvalCard(ask, tr("approval.title")), async (answers) => {
+        const option = ask.options.find((one) => one.label === answers[0]?.choices?.[0]);
+        if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
+      });
+    }
+    const pending = pendingTaskCard();
+    if (!pending) return null;
+    return createQuestionSession(
+      pending.card,
+      (answers) => answerQuestion(pending.card.requestId, answers, pending.threadId),
+      () => dismissQuestion(pending.card.requestId, pending.threadId),
+      { onStartRevise: () => composer.editor.focus(), readDraft: () => untracked(composer.text) },
+    );
   });
   const activeTaskQuestion = () => {
     const session = taskQuestion();
@@ -429,9 +469,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const taskPlaceholder = () =>
     voice.active()
       ? tr("convPane.placeholderListening")
-      : activeTaskQuestion()
-        ? tr("approval.placeholder")
-        : tr("taskThread.placeholder");
+      : activeTaskQuestion()?.reviseLabel()
+        ? tr("convPane.placeholderRevise")
+        : activeTaskQuestion()
+          ? askedApproval()
+            ? tr("approval.placeholder")
+            : tr("convPane.placeholderQuestionOptions")
+          : tr("taskThread.placeholder");
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
       draft: mentionsAsText(composer.text()),
@@ -453,7 +497,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
 
   const canSend = () => composer.text().trim().length > 0;
   const ownSelection = () => (selectionQuote()?.source === selectionSource ? selectionQuote() : null);
-  const overlayOpen = () => Boolean(settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
+  const overlayOpen = () => Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
   const focusTaskComposer = () => {
     if (!helper()) composer.editor.focus();
   };
@@ -486,17 +530,19 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       focusComposer: focusTaskComposer,
       appendText: appendTaskComposer,
       activeQuestion: () => {
+        if (props.active === false) return null;
         const session = activeTaskQuestion();
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
         const typed = composer.text();
         const canSubmit = Boolean(
-          answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
+          session.reviseLabel() !== null ||
+            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
         );
         return {
           busy: session.busy(),
           typing: typed.trim().length > 0,
-          canDismiss: session.canDismiss(),
+          canDismiss: session.canDismiss() || session.reviseLabel() !== null,
           canSubmit,
           optionCount: prompt.options.length,
           answer: () => answerTaskQuestion(session),
@@ -625,7 +671,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     <Each of={visibleMessages()} key={(m) => m.id}>
                       {(msg, idx) => {
                         const isUser = () => msg().role === "user";
-                        const firstUserIdx = () => visibleMessages().findIndex((m) => m.role === "user");
                         const isCoordMsg = () => {
                           if (!isUser()) return false;
                           const origin = msg().origin;
@@ -635,8 +680,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                           if (origin === "user") return false;
                           return idx() === firstUserIdx() && taskOrigin() !== null;
                         };
-                        const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
-                        const workSteps = () => extractMessageWorkSteps(msg());
+                        const text = computed(() => extractMessageText(isUser() ? msg().content : visibleReply(msg().content)));
+                        const workSteps = computed(() => extractMessageWorkSteps(msg()));
                         const prevMsg = () => visibleMessages()[idx() - 1];
                         const nextMsg = () => visibleMessages()[idx() + 1];
                         const showDivider = () => {
@@ -741,6 +786,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                             typing={composer.text().trim().length > 0}
                             composerFocused={composer.editor.isFocused}
                             live={props.active !== false && activeTaskQuestion() !== null}
+                            inTaskView
+                            queuedCount={taskQueuedCount()}
                             onAnswer={() => answerTaskQuestion(session())}
                             onReturnToOptions={() => composer.editor.blur()}
                           />
@@ -790,6 +837,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       <NativeTooltip
                         text={tr("taskThread.actionsLabel")}
                         testID="tooltip-task-thread-menu"
+                        class="shrink-0"
                       >
                         <MenuButton
                           testID="task-thread-menu-btn"

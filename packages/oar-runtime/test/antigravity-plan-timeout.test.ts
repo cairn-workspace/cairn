@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,18 @@ const tempDirs: string[] = [];
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+function seedAgyToken(dir: string): void {
+  const tokenDir = join(dir, '.gemini', 'antigravity-cli');
+  mkdirSync(tokenDir, { recursive: true });
+  writeFileSync(
+    join(tokenDir, 'antigravity-oauth-token'),
+    JSON.stringify({
+      token: { refresh_token: 'rt-timeout-test' },
+      id_token_email: 't@example.invalid',
+    }),
+  );
+}
 
 function writeFakeAgyCli(dir: string, initializeDelayMs: number): string {
   const scriptPath = join(dir, 'fake-agy.mjs');
@@ -51,6 +63,7 @@ describe('probeAntigravityLocalPlan timeout budget', () => {
   it('allows a real-world ~5.5s ACP tier lookup to finish instead of clamping at 5s', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-plan-timeout-'));
     tempDirs.push(dir);
+    seedAgyToken(dir);
     const cmd = writeFakeAgyCli(dir, 5_500);
 
     const plan = await probeAntigravityLocalPlan(cmd, { HOME: dir }, { timeoutMs: 12_000 });
@@ -60,6 +73,7 @@ describe('probeAntigravityLocalPlan timeout budget', () => {
   it('still bounds default timeout above 5s without hanging on a silent child', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-plan-hang-'));
     tempDirs.push(dir);
+    seedAgyToken(dir);
     const scriptPath = join(dir, 'silent-agy.mjs');
     writeFileSync(scriptPath, `#!${process.execPath}\nprocess.stdin.on("data", () => {});\n`, {
       mode: 0o755,
@@ -78,6 +92,7 @@ describe('probeAntigravityLocalPlan timeout budget', () => {
   it('never emits unhandled EPIPE when the child closes stdin before replying on stdout', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-epipe-'));
     tempDirs.push(dir);
+    seedAgyToken(dir);
     const scriptPath = join(dir, 'close-stdin-reply.mjs');
     const body = `#!${process.execPath}
 import fs from 'node:fs';

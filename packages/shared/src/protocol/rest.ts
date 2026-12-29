@@ -58,7 +58,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/api/teams/{id}/accounts/quota/ensure-fresh',
-    note: 'owner-only fan-out asking connected runners to ensure Antigravity account quota freshness via the event refresher (returns 202 { ok, dispatched, machineIds })',
+    note: 'owner-only fan-out asking connected runners to ensure Antigravity and Doubao account quota freshness via the event refresher (optional vendor antigravity|doubao; omitted fans out to both) (returns 202 { ok, dispatched, machineIds })',
   },
   {
     method: 'GET',
@@ -191,11 +191,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/teams/{id}/mcp-connectors/composio/connect',
     note: 'connect or initiate OAuth for a Composio toolkit',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/mcp-connectors/composio/{cid}/complete',
-    note: 'complete Composio OAuth and verify connector tools',
   },
   { method: 'GET', path: '/api/teams/{id}/models' },
   { method: 'GET', path: '/api/teams/{id}/model-routing' },

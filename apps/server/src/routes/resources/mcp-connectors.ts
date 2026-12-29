@@ -4,8 +4,6 @@ import {
   composioKeyBodySchema,
   createMcpConnectorBodySchema,
   importLocalMcpBodySchema,
-  mcpOAuthRelayCancelBodySchema,
-  mcpOAuthRelayCompleteBodySchema,
   nonBlankText,
   patchMcpConnectorBodySchema,
   REMOTE_MCP_DIRECTORY,
@@ -24,7 +22,6 @@ import {
   verifyComposioKey,
 } from '../../services/integrations/composio.js';
 import {
-  completeComposioApp,
   connectComposioApp,
   listComposioApps,
   removeComposioApp,
@@ -35,7 +32,6 @@ import {
   bindGithubConnector,
   cancelGithubConnectorDevice,
   githubConnectorAvailability,
-  githubConnectorInstalled,
   githubConnectorTarget,
   pollGithubConnectorDevice,
   startGithubConnectorDevice,
@@ -53,13 +49,7 @@ import {
   toConnectorRecord,
   updateMcpConnector,
 } from '../../services/integrations/mcp-servers.js';
-import {
-  cancelMcpOAuthRelay,
-  completeMcpOAuthRelay,
-  getMcpOAuthRelayStatus,
-  startMcpConnectorAuthorize,
-  startMcpOAuthRelay,
-} from '../../services/providers/oauth.js';
+import { startMcpConnectorAuthorize } from '../../services/providers/oauth.js';
 import { jsonBody, requestOrigin, requireTeam, zodJson } from '../helpers.js';
 import {
   composioDepsOf,
@@ -67,7 +57,6 @@ import {
   mcpDepsOf,
   oauthDepsOf,
   refreshConnectorIconsOf,
-  relayCallerKeyOf,
 } from './deps.js';
 
 export function createMcpConnectorResourceRoutes(ctx: AppContext) {
@@ -144,11 +133,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
       return c.json(await connectComposioApp(composioDeps(), teamId, body));
     })
 
-    .post('/api/teams/:id/mcp-connectors/composio/:cid/complete', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(await completeComposioApp(composioDeps(), teamId, c.req.param('cid')));
-    })
-
     .get('/api/teams/:id/mcp-connectors', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       refreshConnectorIcons();
@@ -222,55 +206,9 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
           body,
         }),
       );
-    })
-
-    .post('/api/teams/:id/mcp-connectors/oauth/relay/start', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
-      return c.json(
-        await startMcpOAuthRelay(oauthDeps(), {
-          teamId,
-          callerKey: relayCallerKeyOf(ctx, c),
-          body,
-        }),
-      );
     });
 
   const relayAndGithub = new Hono()
-    .get('/api/teams/:id/mcp-connectors/oauth/relay/:flowId', (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(
-        getMcpOAuthRelayStatus(oauthDeps(), {
-          teamId,
-          callerKey: relayCallerKeyOf(ctx, c),
-          flowId: c.req.param('flowId'),
-        }),
-      );
-    })
-
-    .post('/api/teams/:id/mcp-connectors/oauth/relay/complete', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(mcpOAuthRelayCompleteBodySchema, await jsonBody(c), 'body');
-      return c.json(
-        await completeMcpOAuthRelay(oauthDeps(), {
-          teamId,
-          callerKey: relayCallerKeyOf(ctx, c),
-          flowId: body.flowId,
-          query: body.query,
-        }),
-      );
-    })
-
-    .post('/api/teams/:id/mcp-connectors/oauth/relay/cancel', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      const body = parseWith(mcpOAuthRelayCancelBodySchema, await jsonBody(c), 'body');
-      cancelMcpOAuthRelay(oauthDeps(), {
-        teamId,
-        callerKey: relayCallerKeyOf(ctx, c),
-        flowId: body.flowId,
-      });
-      return c.body(null, 204);
-    })
 
     .get('/api/teams/:id/mcp-connectors/github', conditionalGet(), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -327,18 +265,6 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
         attemptId: c.req.param('attempt'),
       });
       return c.body(null, 204);
-    })
-
-    .post('/api/teams/:id/mcp-connectors/:cid/github/installations', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json({
-        installed: await githubConnectorInstalled(mcpDeps(), teamId, c.req.param('cid')),
-      });
-    })
-
-    .post('/api/teams/:id/mcp-connectors/:cid/check', async (c) => {
-      const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(await checkMcpConnector(mcpDeps(), teamId, c.req.param('cid')));
     });
 
   return new Hono().route('/', core).route('/', relayAndGithub);

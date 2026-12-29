@@ -690,6 +690,39 @@ test('RightTabPill activates synchronously on press down without FILL.idle fade 
   );
 });
 
+test('SegmentButton uses instant hover styling without FILL.idle fade lag', () => {
+  const text = readFileSync(join(APP, 'src/ui/option-row.tsx'), 'utf8');
+  const start = text.indexOf('export function SegmentButton(');
+  assert.ok(start >= 0, 'SegmentButton definition must exist in option-row.tsx');
+  const end = text.indexOf('\nconst SEGMENT_SLIDE', start);
+  const block = text.slice(start, end > start ? end : text.length);
+  assert.equal(
+    /\bFILL\.idle\b/.test(block),
+    false,
+    'SegmentButton must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
+  );
+  assert.match(block, /hover:bg-foreground\/\[0\.055\]/);
+});
+
+test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPanelTargetGeometry is retired', () => {
+  const text = readFileSync(join(APP, 'src/components/RightPanel.tsx'), 'utf8');
+  const toolbarStart = text.indexOf('export function RightToolbar(');
+  const trackStart = text.indexOf('function RightTabTrack(');
+  const panelStart = text.indexOf('export function RightPanel(');
+  assert.ok(toolbarStart >= 0, 'RightToolbar missing');
+  assert.ok(trackStart > toolbarStart, 'RightTabTrack must follow RightToolbar');
+  assert.ok(panelStart > trackStart, 'RightPanel must follow RightTabTrack');
+
+  const toolbarBlock = text.slice(toolbarStart, trackStart);
+  const panelBlock = text.slice(panelStart);
+  assert.equal(toolbarBlock.includes('right-tab-track'), false);
+  assert.equal(toolbarBlock.includes('RightTabTrack'), false);
+  assert.equal(panelBlock.includes('<RightTabTrack'), true);
+
+  const layoutText = readFileSync(join(APP, 'src/lib/window-layout.ts'), 'utf8');
+  assert.equal(layoutText.includes('rightPanelTargetGeometry'), false);
+});
+
 test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving skips hidden sheets', () => {
   const sheet = readFileSync(join(APP, 'src/ui/app-sheet.tsx'), 'utf8');
   assert.equal(sheet.includes('closeOnEscape'), false);

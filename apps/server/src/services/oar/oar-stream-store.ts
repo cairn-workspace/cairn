@@ -5,7 +5,6 @@ import {
   fdatasyncSync,
   mkdirSync,
   openSync,
-  readFileSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -41,6 +40,10 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { recordWorkerUsageMinute } from '../providers/worker-usage-minutes.js';
+import {
+  readCachedOarSessionMetadata,
+  seedOarSessionMetadataCache,
+} from './oar-session-meta-cache.js';
 import { OarStreamCache } from './oar-stream-cache.js';
 import {
   consumeWorkerUsageRecord,
@@ -58,7 +61,6 @@ import {
   type OarSessionStreamMetadata,
   type OarStreamAppendResult,
   type OpeningSessionFailureReason,
-  oarSessionStreamMetadataSchema,
   type ReconciledOpeningSession,
   type ReconcileOpeningSessionsInput,
   type SessionRow,
@@ -79,7 +81,6 @@ export {
   type OarSessionStreamMetadata,
   type OarStreamAppendResult,
   type OpeningSessionFailureReason,
-  oarSessionStreamMetadataSchema,
   oarStreamPath,
   type ReconciledOpeningSession,
   type ReconcileOpeningSessionsInput,
@@ -236,6 +237,12 @@ export class OarStreamStore implements RecordStream {
     const filters = [eq(session.teamId, input.teamId)];
     if (input.kind !== undefined) filters.push(eq(session.kind, input.kind));
     if (input.status !== undefined) filters.push(eq(session.status, input.status));
+    if (input.parentSessionId !== undefined) {
+      filters.push(eq(session.parentSessionId, input.parentSessionId));
+    }
+    if (input.parentChiefThreadId !== undefined) {
+      filters.push(eq(session.parentChiefThreadId, input.parentChiefThreadId));
+    }
     return this.deps.db
       .select()
       .from(session)
@@ -715,24 +722,17 @@ export class OarStreamStore implements RecordStream {
   writeSessionMetadata(sessionId: string, metadata: OarSessionStreamMetadata): void {
     this.requireSession(sessionId);
     const path = this.metadataPath(sessionId);
-    writeFileSync(path, `${JSON.stringify(redactSecrets(metadata).value)}\n`, {
+    const redacted = redactSecrets(metadata).value;
+    writeFileSync(path, `${JSON.stringify(redacted)}\n`, {
       encoding: 'utf8',
       mode: 0o600,
     });
     chmodSync(path, 0o600);
+    seedOarSessionMetadataCache(path, redacted);
   }
 
   readSessionMetadata(sessionId: string): OarSessionStreamMetadata | null {
-    const path = this.metadataPath(sessionId);
-    if (!existsSync(path)) return null;
-    try {
-      const parsed = oarSessionStreamMetadataSchema.safeParse(
-        JSON.parse(readFileSync(path, 'utf8')) as unknown,
-      );
-      return parsed.success ? parsed.data : null;
-    } catch {
-      return null;
-    }
+    return readCachedOarSessionMetadata(this.metadataPath(sessionId));
   }
 
   async writeCheckpoint(input: WriteStreamCheckpointInput): Promise<StreamViewCheckpoint> {

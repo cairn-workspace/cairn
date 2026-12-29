@@ -37,6 +37,7 @@ import {
   extractZip,
   findUpdaterConfigPath,
   intervalsCoverFull,
+  launchApp,
   locatePackagedAppRoot,
   mergeIntervals,
   parseHttpRange,
@@ -1478,4 +1479,25 @@ test('busy-host helper lifetimes never expire inside a worst-case upgrade window
     false,
     'short 160-iteration budgets (which expired mid-smoke) must be rejected',
   );
+});
+
+test('launchApp seeds close-on-quit storage.json into isolated profile before spawning', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cairn-launch-seed-'));
+  try {
+    const cwdDir = path.join(dir, 'cwd');
+    const launched = launchApp(process.execPath, {
+      workDir: cwdDir,
+      logPath: path.join(dir, 'logs', 'app.log'),
+    });
+    assert.equal(typeof launched.pid, 'number');
+    const cfg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'apps/nsh/nsh.json'), 'utf8'));
+    const appData = path.join(cwdDir, 'profile', 'Roaming');
+    const storageFile = path.join(appData, cfg.id, 'storage.json');
+    assert.ok(existsSync(storageFile), `expected pre-launch storage.json at ${storageFile}`);
+    const parsed = JSON.parse(readFileSync(storageFile, 'utf8'));
+    assert.equal(parsed['cairn.close-behavior.v1'], 'quit');
+  } finally {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

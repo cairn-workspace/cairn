@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { todo } from '../src/db/schema.js';
+import { chiefMessage, chiefThread, session as sessionTable, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { sweepWaitingTaskTests } from '../src/services/projects/main-catch-up.js';
@@ -55,6 +55,67 @@ describe('a waiting task whose branch is already in main', () => {
     sweepWaitingTaskTests(oarWorkerDispatchOf(t.srv.ctx), nowMs());
     await t.answerTestMerge({ status: 'contained', baseSha: MAIN_A }, from);
     await expect.poll(() => t.task().phase).toBe('done');
+  });
+
+  test('settles eligible needs_input without parked question, but spares prior-landed needs_input discussions', async () => {
+    const t = await board();
+    t.srv.db
+      .update(todo)
+      .set({ phase: 'needs_input', hasChanges: true })
+      .where(eq(todo.id, 'todo_box'))
+      .run();
+    const from = t.sent.length;
+    sweepWaitingTaskTests(oarWorkerDispatchOf(t.srv.ctx), nowMs());
+    await t.answerTestMerge({ status: 'contained', baseSha: MAIN_A }, from);
+    await expect.poll(() => t.task().phase).toBe('done');
+
+    const t2 = await board();
+    t2.srv.db
+      .update(todo)
+      .set({ phase: 'needs_input', hasChanges: true })
+      .where(eq(todo.id, 'todo_box'))
+      .run();
+    t2.srv.db
+      .update(sessionTable)
+      .set({ ship: { state: 'shipped', target: 'main', headSha: MAIN_A, at: nowMs() } })
+      .where(eq(sessionTable.id, 'sess_box'))
+      .run();
+    const from2 = t2.sent.length;
+    sweepWaitingTaskTests(oarWorkerDispatchOf(t2.srv.ctx), nowMs() + 6 * 60_000);
+    expect(t2.sent.slice(from2).some((e) => e.type === 'workspace.test_merge')).toBe(false);
+    expect(t2.task().phase).toBe('needs_input');
+
+    const t3 = await board();
+    t3.srv.db
+      .update(todo)
+      .set({ phase: 'needs_input', hasChanges: true })
+      .where(eq(todo.id, 'todo_box'))
+      .run();
+    const coordThreadId = t3.srv.db.select().from(chiefThread).all()[0]?.id ?? '';
+    if (!coordThreadId) throw new Error('expected seeded chiefThread');
+    t3.srv.db
+      .insert(chiefMessage)
+      .values({
+        id: 'parked-q-box',
+        threadId: coordThreadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: 'ask_user_question',
+          requestId: 'parked-q-box',
+          status: 'pending',
+          parkedAt: nowMs(),
+          questions: [{ header: 'Design', question: 'Which option?', options: [{ label: 'A' }] }],
+          answers: null,
+          askedFor: ['oar-question-session:sess_box'],
+        }),
+        projectId: null,
+        createdAt: nowMs(),
+      })
+      .run();
+    const from3 = t3.sent.length;
+    sweepWaitingTaskTests(oarWorkerDispatchOf(t3.srv.ctx), nowMs() + 12 * 60_000);
+    expect(t3.sent.slice(from3).some((e) => e.type === 'workspace.test_merge')).toBe(false);
+    expect(t3.task().phase).toBe('needs_input');
   });
 });
 

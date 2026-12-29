@@ -154,6 +154,7 @@ export interface CairnTodo {
   projectId?: string | null;
   section?: string | null;
   phase?: string | null;
+  mode?: "plan" | "execute" | "lookup" | null;
   latestBuildId?: string | null;
   oarSessionId?: string | null;
   archivedAt?: string | number | null;
@@ -371,6 +372,35 @@ export interface CairnTeam {
   automaticAccountSwitching?: boolean;
 }
 
+export interface CairnBootstrapTaskTodoEntry {
+  kind: "todo";
+  id: string;
+  question?: {
+    requestId: string;
+    threadId: string;
+    projectId: string | null;
+    text: string;
+    content?: unknown;
+  };
+  [k: string]: unknown;
+}
+
+export interface CairnBootstrapTaskQuestionEntry {
+  kind: "question";
+  requestId: string;
+  threadId: string;
+  projectId: string | null;
+  title: string;
+  section: "needs_input";
+  createdAt: number;
+  content: unknown;
+  [k: string]: unknown;
+}
+
+export type CairnBootstrapTaskEntry =
+  | CairnBootstrapTaskTodoEntry
+  | CairnBootstrapTaskQuestionEntry;
+
 export interface CairnBootstrap {
   teamId: string;
   gitSettings?: GitSettings | null;
@@ -379,6 +409,7 @@ export interface CairnBootstrap {
   teams?: CairnTeam[];
   projects: CairnProject[];
   todos: CairnTodo[];
+  tasks?: { entries: CairnBootstrapTaskEntry[] } | null;
   prs?: CairnThreadPr[];
   archivedTodos?: CairnTodo[];
   machines: CairnMachine[];
@@ -615,6 +646,7 @@ export interface OutputPreviewItem {
   title: string;
   subtitle: string;
   html: string;
+  markdown?: string;
 }
 
 export interface ModelCatalogItem {

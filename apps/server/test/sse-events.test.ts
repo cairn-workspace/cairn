@@ -111,7 +111,7 @@ describe('SSE follow protocol and session registry', () => {
     const encode = vi.fn(() => ({ type: 'ping' }));
     hub.publish('team', () => ({ toJSON: encode }));
     expect(encode).toHaveBeenCalledTimes(1);
-    const publication = { toJSON: encode };
+    const publication = { toJSON: encode, teamSeq: 1 };
     expect(first.send).toHaveBeenCalledWith(publication, '{"type":"ping"}');
     expect(second.send).toHaveBeenCalledWith(publication, '{"type":"ping"}');
   });
@@ -137,7 +137,7 @@ describe('SSE follow protocol and session registry', () => {
     hub.publishBuildDoc('team', build);
 
     expect(projectOfBuildTodo).toHaveBeenCalledExactlyOnceWith('team', 'todo-a');
-    const expected = { type: 'build', v: 1, doc: build, projectId: 'project-a' };
+    const expected = { type: 'build', v: 1, doc: build, projectId: 'project-a', teamSeq: 1 };
     expect(send).toHaveBeenCalledWith(expected, JSON.stringify(expected));
   });
 

@@ -177,7 +177,7 @@ export function Icon(props: { name: string; size?: IconSize; tone?: BrandToneKey
     return resolveIconRender(props.name, { ink });
   };
   const s = () => props.size ?? 16;
-  return <Mark src={resolved().src} style={{ width: s(), height: s() }} />;
+  return <Mark src={resolved().src} style={{ width: s(), height: s(), flexShrink: 0 }} />;
 }
 
 const GAUGE_TICKS = 23;
@@ -631,7 +631,7 @@ function BrandIcon(props: { brand: BrandRef; size: number; ink?: BrandToneKey })
     brandUri(props.brand, colorScheme() === "dark") ??
     brandUri({ kind: "mark", key: "box" }, colorScheme() === "dark");
   const ink = () => (props.ink && props.brand.kind !== "harness" ? { tintColor: resolveToneColor(props.ink) } : {});
-  return <Mark src={src()!} style={{ width: props.size, height: props.size, ...ink() }} />;
+  return <Mark src={src()!} style={{ width: props.size, height: props.size, flexShrink: 0, ...ink() }} />;
 }
 
 export function ModelMark(props: { provider?: string | null; modelId: string; size?: number; ink?: BrandToneKey }) {

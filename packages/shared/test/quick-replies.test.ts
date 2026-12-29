@@ -80,6 +80,19 @@ describe('sanitizeQuickReplies', () => {
     });
   });
 
+  it('preserves reversible archive suggestions while still dropping destructive actions', () => {
+    expect(
+      sanitizeQuickReplies(['把已完成的任务归档', 'Archive completed tasks', '删除这个项目']),
+    ).toEqual({
+      ok: true,
+      replies: ['把已完成的任务归档', 'Archive completed tasks'],
+    });
+    expect(sanitizeQuickReplies(['归档这条任务'])).toEqual({
+      ok: true,
+      replies: ['归档这条任务'],
+    });
+  });
+
   it('drops a reply that confirms an irreversible action and keeps the rest', () => {
     expect(sanitizeQuickReplies(['继续看 README', '删除这个项目', 'Merge it'])).toEqual({
       ok: true,

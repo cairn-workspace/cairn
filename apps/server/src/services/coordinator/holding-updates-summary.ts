@@ -55,7 +55,7 @@ export function formatHeldUpdatesSummary(input: {
   const refClause = refs ? ` (${refs})` : '';
   const markClause =
     needsYou > 0
-      ? ` Wrap the sentence needing the owner decision in ${MARK_OPEN}...${MARK_CLOSE} and append a ${REPLIES_TAIL_OPEN}[...]${REPLIES_TAIL_CLOSE} tail matching that choice.`
+      ? ` Wrap the sentence needing the owner decision in ${MARK_OPEN}...${MARK_CLOSE} and call \`ask_user\` if the owner must pick an option (never append ${REPLIES_TAIL_OPEN}[...]${REPLIES_TAIL_CLOSE} for decisions).`
       : '';
   if (ordered.length >= 4) {
     return `[holding_updates:summary reason=${input.reason} total=${ordered.length} done=${done} failed=${failed} still_working=${working} needs_you=${needsYou}] Deliver compact heading-free status lines in priority order (Needs you, Failed, Done, Still working in the owner's language, omitting empty groups), embedding every task via its [title](todo:id) link${refClause} with no markdown ## section headings.${markClause}`;
@@ -183,6 +183,7 @@ export function classifyBatchItemsFromDb(
         phase: todo.phase,
         latestBuildId: todo.latestBuildId,
         archivedAt: todo.archivedAt,
+        supersededBy: todo.supersededBy,
         projectId: todo.projectId,
         projectRowId: project.id,
         projectArchivedAt: project.archivedAt,
@@ -191,7 +192,7 @@ export function classifyBatchItemsFromDb(
       .leftJoin(project, eq(project.id, todo.projectId))
       .where(inArray(todo.id, allTodoIds))
       .all()) {
-      if (row.archivedAt !== null || row.phase === 'closed') continue;
+      if (row.archivedAt !== null || row.phase === 'closed' || row.supersededBy !== null) continue;
       if (row.projectId !== null && (row.projectRowId === null || row.projectArchivedAt !== null)) {
         continue;
       }
@@ -245,7 +246,7 @@ export function classifyBatchItemsFromDb(
   for (const watchedId of watchedTodoIds) {
     if (seen.has(watchedId)) continue;
     const row = todosById.get(watchedId);
-    if (row === undefined) continue;
+    if (row === undefined || row.phase === 'stopped') continue;
     if (row.phase === 'needs_input' || row.phase === 'waiting_merge') {
       items.push({
         todoId: row.id,

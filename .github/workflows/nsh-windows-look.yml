@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   look:
+    if: github.event_name == 'workflow_dispatch' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'windows-look'))
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:

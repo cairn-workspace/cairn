@@ -237,6 +237,7 @@ describe('pre-park Antigravity quota narrow probe', () => {
         teamId: s.team.id,
         machineIds: [m1],
         accountIds: ['x2', 'x2'],
+        vendor: 'antigravity',
         trigger: 'tray_open',
       }),
     ).toEqual({ ok: true, dispatched: 1, machineIds: [m1] });

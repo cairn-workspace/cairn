@@ -1,6 +1,8 @@
 import { expect, test } from "nsh/test";
 import type { CairnTodo } from "../src/api/types";
 import { rowDetail, taskStanding, taskTone } from "../src/lib/task-standing";
+import { bootstrapData } from "../src/store/app-store/state";
+import { tasksBySection } from "../src/store/app-store/projects";
 
 const todo = (over: Partial<CairnTodo>): CairnTodo => ({ id: "t", title: "修复登录", ...over }) as CairnTodo;
 
@@ -24,4 +26,68 @@ test("a row in the task list names its project and leaves out what its heading a
   expect(rowDetail(todo({ phase: "failed", section: "failed", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 1 小时前");
   expect(rowDetail(todo({ phase: "done", section: "resolved", lastRunAt: hourAgo }), "")).toBe("1 小时前");
   expect(rowDetail(todo({ phase: "building", section: "working" }), "")).toBe("运行中");
+});
+
+test("archived todos use done tone, closed standing, omit redundant standing, and age from archivedAt", () => {
+  const twoHoursAgo = Date.now() - 2 * 3_600_000 - 60_000;
+  const twoDaysAgo = Date.now() - 2 * 86_400_000 - 60_000;
+  const archivedFromWorking = todo({
+    phase: "building",
+    section: "working",
+    archivedAt: twoHoursAgo,
+    lastRunAt: twoDaysAgo,
+    waitingOn: { on: "machine", retryAt: null },
+  });
+  expect(taskTone(archivedFromWorking)).toBe("done");
+  expect(taskTone(todo({ phase: "failed", section: "failed", archivedAt: twoHoursAgo }))).toBe("done");
+  expect(taskStanding(archivedFromWorking)).toBe("已归档");
+  expect(rowDetail(archivedFromWorking, "cairn")).toBe("cairn · 2 小时前");
+  expect(rowDetail(archivedFromWorking, "")).toBe("2 小时前");
+
+  const fallbackToLastRun = todo({
+    phase: "done",
+    section: "archived",
+    archivedAt: null,
+    lastRunAt: twoHoursAgo,
+    phaseAt: twoDaysAgo,
+  });
+  expect(rowDetail(fallbackToLastRun, "cairn")).toBe("cairn · 2 小时前");
+
+  const fallbackToPhaseAt = todo({
+    phase: "done",
+    section: "archived",
+    archivedAt: null,
+    lastRunAt: null,
+    phaseAt: twoHoursAgo,
+  });
+  expect(rowDetail(fallbackToPhaseAt, "")).toBe("2 小时前");
+});
+
+test("tasksBySection sorts archived tasks by archivedAt descending before lastRunAt", () => {
+  const prev = bootstrapData();
+  try {
+    bootstrapData.set({
+      projects: [],
+      todos: [],
+      archivedTodos: [
+        todo({
+          id: "older-archive-newer-run",
+          archivedAt: "2026-12-20T01:00:00Z",
+          lastRunAt: "2026-12-28T12:00:00Z",
+        }),
+        todo({
+          id: "newer-archive-older-run",
+          archivedAt: "2026-12-28T10:00:00Z",
+          lastRunAt: "2026-12-01T00:00:00Z",
+        }),
+      ],
+    } as never);
+    const archivedSection = tasksBySection().find((s) => s.id === "archived");
+    expect(archivedSection?.items.map((item) => item.id)).toEqual([
+      "newer-archive-older-run",
+      "older-archive-newer-run",
+    ]);
+  } finally {
+    bootstrapData.set(prev);
+  }
 });

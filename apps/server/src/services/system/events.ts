@@ -25,6 +25,7 @@ interface TeamSubscriber {
 
 export class TeamStreamHub {
   private readonly byTeam = new Map<string, Map<TeamSubscriber, string | undefined>>();
+  private readonly seqByTeam = new Map<string, number>();
 
   constructor(
     private readonly projectOfBuildTodo?: (teamId: string, todoId: string) => string | undefined,
@@ -45,6 +46,10 @@ export class TeamStreamHub {
 
   subscriberCount(teamId: string): number {
     return this.byTeam.get(teamId)?.size ?? 0;
+  }
+
+  currentSeq(teamId: string): number {
+    return this.seqByTeam.get(teamId) ?? 0;
   }
 
   publishTodoDoc(teamId: string, doc: TodoRecord): void {
@@ -86,9 +91,11 @@ export class TeamStreamHub {
   }
 
   publish(teamId: string, frame: () => object): void {
+    const teamSeq = (this.seqByTeam.get(teamId) ?? 0) + 1;
+    this.seqByTeam.set(teamId, teamSeq);
     const set = this.byTeam.get(teamId);
     if (!set) return;
-    const payload = frame();
+    const payload = { ...frame(), teamSeq };
     const encoded = JSON.stringify(payload);
     for (const conn of set.keys()) void conn.send(payload, encoded);
   }
