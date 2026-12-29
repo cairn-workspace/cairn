@@ -320,7 +320,10 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
               expire_time: Math.floor(Date.now() / 1000) + 120,
             },
           }),
-          { status: 200, headers: { 'set-cookie': 'passport_csrf_token=csrf-abc; Domain=.doubao.com; Path=/' } },
+          {
+            status: 200,
+            headers: { 'set-cookie': 'passport_csrf_token=csrf-abc; Domain=.doubao.com; Path=/' },
+          },
         );
       }
       if (url.startsWith(DOUBAO_QR_CHECK_URL)) {
@@ -348,9 +351,9 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     expect(sawGetHeaders?.get('referer')).toContain('doubao.com');
     expect(sawCheckHeaders?.get('cookie')).toContain('passport_csrf_token=csrf-abc');
     expect(sawCheckHeaders?.get('user-agent')).toContain('Mozilla/5.0');
-    expect(readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))?.cookie).toContain(
-      'sessionid=real-session-id',
-    );
+    expect(
+      readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))?.cookie,
+    ).toContain('sessionid=real-session-id');
   });
 
   it('refuses to persist csrf-only cookies as a confirmed session', async () => {
@@ -359,7 +362,13 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
       const url = String(input);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         return new Response(
-          JSON.stringify({ data: { error_code: 0, token: 'tok-csrf', qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==' } }),
+          JSON.stringify({
+            data: {
+              error_code: 0,
+              token: 'tok-csrf',
+              qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
+            },
+          }),
           { status: 200, headers: { 'set-cookie': 'passport_csrf_token=only-csrf; Path=/' } },
         );
       }
@@ -389,7 +398,13 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
       seenUrls.push(url);
       if (url.startsWith(DOUBAO_QR_GET_URL)) {
         return new Response(
-          JSON.stringify({ data: { error_code: 0, token: 'tok-redir', qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==' } }),
+          JSON.stringify({
+            data: {
+              error_code: 0,
+              token: 'tok-redir',
+              qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
+            },
+          }),
           { status: 200, headers: { 'set-cookie': 'passport_csrf_token=csrf-redir; Path=/' } },
         );
       }
@@ -423,17 +438,21 @@ describe('doubao multi-pool usage and web QR auth (#6383)', () => {
     expect(res.kind).toBe('logged_in');
     expect(sawRedirectCookie).toContain('passport_csrf_token=csrf-redir');
     expect(seenUrls.some((u) => u.includes('evil.example.com'))).toBe(false);
-    expect(readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))?.cookie).toContain(
-      'sessionid=redirect-sid',
-    );
+    expect(
+      readDoubaoWebSession(resolveDoubaoWebSessionPath({ CAIRN_HOME: dir }))?.cookie,
+    ).toContain('sessionid=redirect-sid');
   });
 
   it('surfaces upstream error_code description such as 非法应用 in failure detail', async () => {
-    const fetchMock = vi.fn(async () =>
-      new Response(
-        JSON.stringify({ data: { error_code: 22, description: '非法应用', captcha: '' }, message: 'error' }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      ),
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: { error_code: 22, description: '非法应用', captcha: '' },
+            message: 'error',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
     );
     const res = await startDoubaoWebQrLogin(
       { pollIntervalMs: 1, timeoutMs: 5_000 },
