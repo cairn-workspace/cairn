@@ -1,4 +1,4 @@
-import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/records/artifact-note";
+import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/protocol/artifact-note";
 
 const ANNOTATE = "cairn:annotate";
 

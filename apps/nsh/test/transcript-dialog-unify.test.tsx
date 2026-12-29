@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import { workspaceCheckoutStreamPayload } from "../../../packages/shared/src/records/stream-workspace-checkout";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/records/stream";
+import { workspaceCheckoutStreamPayload } from "../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../packages/shared/src/protocol/stream";
 import {
   oarEntryGroupState,
   shouldShowChiefTimeDivider,

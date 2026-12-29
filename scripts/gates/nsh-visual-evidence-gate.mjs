@@ -9,7 +9,7 @@ const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
 const UI_PATH_RE = /^apps\/nsh\/(?:src\/.+|App\.tsx)$/;
 const INTERACTIVE_UI_PATH_RE =
-  /^apps\/nsh\/(?:src\/(?:components|ui|mobile)\/.+|src\/App\.tsx|App\.tsx)$/;
+  /^apps\/nsh\/(?:src\/(?:components|features|ui|mobile)\/.+|src\/App\.tsx|App\.tsx)$/;
 const NON_INTERACTIVE_PR_TITLE_RE = /^(?:arch|chore|docs|refactor|test)(?:\([^)]*\))?!?:/i;
 const TEST_FILE_RE = /(?:^|\/)__tests__\/|\.(?:test|spec)\.[^/]+$/i;
 const STYLE_FILE_RE =

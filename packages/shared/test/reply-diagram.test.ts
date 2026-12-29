@@ -3,7 +3,7 @@ import {
   diagramSource,
   mermaidFencesOf,
   replyDiagramFileName,
-} from '../src/records/reply-diagram.js';
+} from '../src/protocol/reply-diagram.js';
 
 describe('diagramSource', () => {
   test('normalizes CRLF, trims blank edge lines, and removes common indentation', () => {

@@ -5,7 +5,7 @@ import {
   HARNESS_AUTO_UPDATE_DISABLE_ENV,
   harnessDriftForRuntime,
   normalizeHarnessVersion,
-} from '../src/harness-desired-state.js';
+} from '../src/contracts/harness-desired-state.js';
 
 const SHA_A = 'a'.repeat(64);
 const SHA_B = 'b'.repeat(64);

@@ -4,8 +4,8 @@ import {
   type OwnBrowserSetup,
   ownBrowserSetupOf,
 } from "../../../../packages/shared/src/protocol/own-browser";
-import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
-import { toolResultText } from "../../../../packages/shared/src/tool-result";
+import { unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
+import { toolResultText } from "../../../../packages/shared/src/tools/tool-result";
 import type { CairnMessage } from "../api/types";
 import { t } from "../i18n";
 

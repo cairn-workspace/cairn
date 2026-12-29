@@ -1,5 +1,5 @@
-import { PREVIEW_OPEN_LINK_TYPE } from "../../../../packages/shared/src/srcdoc-html";
-import type { TaskApp, TaskAppFailure } from "../../../../packages/shared/src/records/task-app";
+import { PREVIEW_OPEN_LINK_TYPE } from "../../../../packages/shared/src/ui-tokens/srcdoc-html";
+import type { TaskApp, TaskAppFailure } from "../../../../packages/shared/src/protocol/task-app";
 import { t } from "../i18n";
 import { PROJECT_COLOR_NAMES, type ProjectColorName } from "./project-colors";
 

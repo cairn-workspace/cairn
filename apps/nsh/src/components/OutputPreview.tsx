@@ -5,7 +5,7 @@ import { batch, cleanup, computed, effect, signal, Text, untracked, View, type W
 import { Button } from "nsh/base";
 import { type MenuItem, pickSavePath } from "nsh/desktop";
 import { Share } from "nsh-extra";
-import type { DesignVersionRecord } from "../../../../packages/shared/src/records/design";
+import type { DesignVersionRecord } from "../../../../packages/shared/src/protocol/design";
 import { fetchDesignVersions, restoreDesignVersion } from "../api/cairn-client";
 import type { OutputPreviewItem, RightPanelTab } from "../api/types";
 import { t } from "../i18n";

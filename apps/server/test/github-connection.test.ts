@@ -5,9 +5,9 @@ import { githubConnection } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import {
   deleteGithubConnection,
-  openGithubToken,
   upsertGithubConnection,
 } from '../src/services/integrations/github-connection.js';
+import { openStoredGithubToken } from './github-connection-helpers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const TOKEN = 'ghp_super_secret_token_value';
@@ -100,7 +100,7 @@ describe('github_connection DAO (reauth overwrite / disconnect deletes the row)'
       expect(row?.scope).toBe('repo');
       expect(typeof row?.createdAt).toBe('number');
       expect(JSON.stringify(row)).not.toContain(TOKEN);
-      expect(openGithubToken(depsOf(s), s.team.id)).toBe(TOKEN);
+      expect(openStoredGithubToken(depsOf(s), s.team.id)).toBe(TOKEN);
     } finally {
       s.dispose();
     }
@@ -117,7 +117,7 @@ describe('github_connection DAO (reauth overwrite / disconnect deletes the row)'
         .where(eq(githubConnection.teamId, s.team.id))
         .all();
       expect(rows).toHaveLength(1);
-      expect(openGithubToken(depsOf(s), s.team.id)).toBe('ghp_second_token');
+      expect(openStoredGithubToken(depsOf(s), s.team.id)).toBe('ghp_second_token');
       expect(rows[0]?.login).toBe('octo2');
       expect(rows[0]?.scope).toBe('repo read:org');
     } finally {
@@ -130,7 +130,7 @@ describe('github_connection DAO (reauth overwrite / disconnect deletes the row)'
     try {
       seedConnection(s);
       expect(deleteGithubConnection(depsOf(s), s.team.id)).toBe(true);
-      expect(openGithubToken(depsOf(s), s.team.id)).toBeNull();
+      expect(openStoredGithubToken(depsOf(s), s.team.id)).toBeNull();
       expect(deleteGithubConnection(depsOf(s), s.team.id)).toBe(false);
     } finally {
       s.dispose();
@@ -140,7 +140,7 @@ describe('github_connection DAO (reauth overwrite / disconnect deletes the row)'
   test('open with no row -> null (not-connected semantics, data surface behind the proxy endpoint 404)', () => {
     const s = bootServer();
     try {
-      expect(openGithubToken(depsOf(s), s.team.id)).toBeNull();
+      expect(openStoredGithubToken(depsOf(s), s.team.id)).toBeNull();
     } finally {
       s.dispose();
     }

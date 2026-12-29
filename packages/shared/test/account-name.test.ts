@@ -5,7 +5,7 @@ import {
   extractJwtAccountName,
   sanitizeAccountName,
   subscriptionDisplayName,
-} from '../src/account-name.js';
+} from '../src/models/account-name.js';
 
 function makeJwt(payload: unknown): string {
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');

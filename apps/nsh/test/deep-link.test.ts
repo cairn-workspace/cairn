@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { buildRelayPairingLink } from "../../../packages/shared/src/e2ee-relay/relay-protocol";
+import { buildRelayPairingLink } from "../../../packages/shared/src/protocol/e2ee-relay/relay-protocol";
 import {
   formatAuthErrorMessage,
   parseDeepLink,

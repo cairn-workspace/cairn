@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { recordId } from '../records/common.js';
 import type { RemoteToolDef } from './chief-tools.js';
+import { recordId } from './common.js';
 import { TOOL_NAMES } from './tool-names.js';
 
 export const CREATE_PROJECT_TOOL = TOOL_NAMES.createProject;

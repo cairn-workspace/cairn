@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { mergeAccountOrder } from '../src/records/runner-accounts.js';
+import { mergeAccountOrder } from '../src/models/runner-accounts.js';
 
 describe('mergeAccountOrder', () => {
   test('deduplicates requested ids, drops unknown ids, and appends remaining known accounts in prior order', () => {

@@ -6,7 +6,7 @@ import {
   runnerPlatformKey,
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
-} from '../src/desktop-shell-release.js';
+} from '../src/protocol/desktop-shell-release.js';
 
 const SHA256_A = 'a'.repeat(64);
 const SHA256_B = 'b'.repeat(64);

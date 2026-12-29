@@ -1,7 +1,7 @@
-import { attachmentPath } from "../../../../packages/shared/src/client-api/index";
-import type { ArtifactOfAttachment } from "../../../../packages/shared/src/records/artifact";
-import type { DesignVersionRecord } from "../../../../packages/shared/src/records/design";
-import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/records/artifact-note";
+import { attachmentPath } from "../../../../packages/shared/src/protocol/client-api/index";
+import type { ArtifactOfAttachment } from "../../../../packages/shared/src/protocol/artifact";
+import type { DesignVersionRecord } from "../../../../packages/shared/src/protocol/design";
+import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/protocol/artifact-note";
 import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../packages/shared/src/protocol/project-create-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
@@ -22,7 +22,7 @@ import type {
   MessageArrival,
   ProjectBranchesResponse,
 } from "./types";
-import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/records/task-app";
+import type { TaskApp, TaskAppAction, TaskAppOutput } from "../../../../packages/shared/src/protocol/task-app";
 import { requestError } from "../lib/request-error";
 import type { SearchResponse } from "../../../../packages/shared/src/protocol/search";
 import { CONVERSATION_SEND_TIMEOUT_MS, nshApiClient } from "./http";

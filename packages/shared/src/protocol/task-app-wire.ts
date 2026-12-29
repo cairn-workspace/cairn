@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { epochMs, recordId } from '../records/common.js';
-import { taskAppOfferSchema, taskAppOutputSchema } from '../records/task-app.js';
 import { accountChangeRequestIdSchema } from './account-change-wire.js';
+import { epochMs, recordId } from './common.js';
+import { taskAppOfferSchema, taskAppOutputSchema } from './task-app.js';
 
 export const machineAppStartEventSchema = z.object({
   type: z.literal('machine.app.start'),

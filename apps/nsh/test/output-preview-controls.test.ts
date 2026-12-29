@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { DesignVersionRecord } from "../../../packages/shared/src/records/design";
+import type { DesignVersionRecord } from "../../../packages/shared/src/protocol/design";
 import {
   buildPrintableHtml,
   computeMobilePreviewFrame,

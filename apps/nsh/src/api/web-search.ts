@@ -1,8 +1,8 @@
-import type { WebSearchConfigResponse, WebSearchTestBody, WebSearchTestResponse, WebSearchUpdateBody } from "../../../../packages/shared/src/web-search";
+import type { WebSearchConfigResponse, WebSearchTestBody, WebSearchTestResponse, WebSearchUpdateBody } from "../../../../packages/shared/src/tools/web-search";
 import { cairnFetch } from "./http";
 import type { HostConfig } from "./types";
 
-export type { WebProvider, WebSearchConfigResponse, WebSearchProviderStatus, WebSearchUpdateBody } from "../../../../packages/shared/src/web-search";
+export type { WebProvider, WebSearchConfigResponse, WebSearchProviderStatus, WebSearchUpdateBody } from "../../../../packages/shared/src/tools/web-search";
 
 const path = (teamId: string) => `/api/teams/${encodeURIComponent(teamId)}/web-search`;
 

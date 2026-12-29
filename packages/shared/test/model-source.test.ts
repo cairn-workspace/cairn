@@ -6,7 +6,7 @@ import {
   modelSourceSchema,
   modelSourcesEnvelopeSchema,
   parseClaudeCodeModelSource,
-} from '../src/records/model-source.js';
+} from '../src/models/model-source.js';
 
 describe('parseClaudeCodeModelSource', () => {
   test('model + env slot parsing (mid-segment lowercasing, non-slot keys skipped)', () => {

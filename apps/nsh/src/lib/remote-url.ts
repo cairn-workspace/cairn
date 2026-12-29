@@ -1,4 +1,4 @@
-import type { RemoteRoute, TailscaleAccess } from "../../../../packages/shared/src/remote-access";
+import type { RemoteRoute, TailscaleAccess } from "../../../../packages/shared/src/tools/remote-access";
 import { t } from "../i18n";
 
 export type RunnerInstallOriginSource = "host" | "tailscale" | "tailnet" | "lan";

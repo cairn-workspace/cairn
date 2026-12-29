@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { OAR_MANAGED_HARNESSES } from '../src/oar-harnesses.js';
+import { OAR_MANAGED_HARNESSES } from '../src/contracts/oar-harnesses.js';
 
 test('the website lists exactly the agents Cairn has adapters for', async () => {
   const listing = new URL('../../../site/src/lib/agents.mjs', import.meta.url).href;

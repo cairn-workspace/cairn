@@ -5,7 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { GATE_JS_TS_EXT_RE, GATE_SKIP_DIRS } from '../lib/gate-scope.mjs';
 
 const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, '../..');
-const HARNESS_CATALOG_REL = 'packages/shared/src/oar-harnesses.ts';
+const HARNESS_CATALOG_REL = 'packages/shared/src/contracts/oar-harnesses.ts';
 const SCAN_ROOTS = ['apps', 'packages', 'scripts'];
 const ALLOWED_ADAPTER_PREFIXES = ['packages/oar-runtime/src/'];
 
@@ -101,7 +101,7 @@ const HARNESS_HOME_LITERAL_RE = new RegExp(
 
 const EXCLUDED_FILES = new Set([
   'scripts/gates/oar-boundary-gate.mjs',
-  'packages/shared/src/antigravity-local.ts',
+  'packages/shared/src/models/antigravity-local.ts',
 ]);
 
 function toPosix(rel) {

@@ -2,7 +2,7 @@ import { LITERAL_TEXT } from "../ui/literal-text";
 import { fieldWidth } from "../lib/phone";
 import { cleanup, colorScheme, openUrl, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
-import { WEB_SEARCH_PROVIDER_META } from "../../../../packages/shared/src/web-search";
+import { WEB_SEARCH_PROVIDER_META } from "../../../../packages/shared/src/tools/web-search";
 import type { WebProvider, WebSearchProviderStatus } from "../api/web-search";
 import { t, type I18nKey } from "../i18n";
 import { showToast } from "../lib/toast";

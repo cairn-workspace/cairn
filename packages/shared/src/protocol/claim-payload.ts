@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { blockerHandoffSchema } from '../blocker-handoff-record.js';
-import { recordId } from '../records/common.js';
-import { PROJECT_REPO_KINDS } from '../records/project.js';
-import { stepRecordSchema } from '../records/step.js';
-import { taskRequestSchema } from '../records/task-request.js';
-import { taskDecisionSchema } from '../records/todo.js';
+import { blockerHandoffSchema } from './blocker-handoff-record.js';
 import { remoteToolDefSchema } from './chief-tools.js';
+import { recordId } from './common.js';
+import { PROJECT_REPO_KINDS } from './project.js';
+import { stepRecordSchema } from './step.js';
+import { taskRequestSchema } from './task-request.js';
+import { taskDecisionSchema } from './todo.js';
 
 export const CLAIM_PAYLOAD_VERSION = 1 as const;
 export const claimPayloadVersionSchema = z.literal(CLAIM_PAYLOAD_VERSION);

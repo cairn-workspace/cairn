@@ -51,7 +51,7 @@ describe('unicode-text-matching-gate', () => {
     ].join('\n');
 
     const violations = findAsciiTextMatchingViolations(
-      'packages/shared/src/records/connector-directory.ts',
+      'packages/shared/src/tools/connector-directory.ts',
       sample,
     );
 
@@ -60,7 +60,10 @@ describe('unicode-text-matching-gate', () => {
 
   it('skips explicitly allowlisted identifier files', () => {
     const sample = 'const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, "-");';
-    const violations = findAsciiTextMatchingViolations('packages/shared/src/repo-ref.ts', sample);
+    const violations = findAsciiTextMatchingViolations(
+      'packages/shared/src/tools/repo-ref.ts',
+      sample,
+    );
     assert.deepEqual(violations, []);
   });
 
@@ -78,7 +81,7 @@ describe('unicode-text-matching-gate', () => {
       false,
     );
     assert.equal(
-      ALLOWLISTED_IDENTIFIER_FILES.has('packages/shared/src/records/connector-directory.ts'),
+      ALLOWLISTED_IDENTIFIER_FILES.has('packages/shared/src/tools/connector-directory.ts'),
       false,
     );
   });

@@ -1,4 +1,4 @@
-import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import siteConfig from '../../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 
 const REPO = siteConfig.githubRepoSlug;
 const STABLE_TAG = siteConfig.desktopReleaseTag;

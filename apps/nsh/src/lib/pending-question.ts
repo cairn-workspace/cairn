@@ -1,4 +1,4 @@
-import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt } from "../../../../packages/shared/src/attachment-token";
+import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt } from "../../../../packages/shared/src/protocol/attachment-token";
 import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces, mentionToken } from "./mentions";
 import type { Attachment } from "./message-attachments";

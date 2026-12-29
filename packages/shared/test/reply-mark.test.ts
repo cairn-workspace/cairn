@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { markedParagraph, streamingWithMarks, withoutMarks } from '../src/records/reply-mark.js';
+import { markedParagraph, streamingWithMarks, withoutMarks } from '../src/protocol/reply-mark.js';
 
 describe('the marked sentence of a reply', () => {
   test('is found with the paragraph it is in', () => {

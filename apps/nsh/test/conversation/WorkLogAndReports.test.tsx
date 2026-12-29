@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { expect, test } from "nsh/test";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/protocol/stream";
 import type { CairnMessage, OarStreamRecord } from "../../src/api/types";
 import { isPureSystemNoise } from "../../src/lib/format";
 import { placeReportedTasks } from "../../src/lib/reported-tasks";
@@ -200,6 +200,9 @@ test("conversation renders reported-back task cards and pressing opens the task 
   await app.press("trace-turn");
   await app.waitFor("work-thought-row");
   expect(app.shows("work-thought-icon")).toBe(false);
+  await app.waitFor("trace-group");
+  expect(app.texts().join(" ")).toContain("Read 3 files, search memory and list tasks");
+  await app.press("trace-group");
   await app.waitFor("work-tool-description");
   expect(app.shows("work-tool-duration")).toBe(false);
   expect(app.shows("work-tool-mark")).toBe(false);

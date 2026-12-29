@@ -2,18 +2,18 @@ import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
 import { sortArchivedTodosDesc, sortTodosByRecencyDesc, sortTodosForQueue } from "../../lib/recency-order";
 import { showToast } from "../../lib/toast";
-import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
+import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/ui-tokens/sidebar-project-order";
 import {
   DEFAULT_SIDEBAR_GROUP,
   nextNewGroupName,
   normalizeInlineRename,
   planGroupDissolve,
   planGroupRename,
-} from "../../../../../packages/shared/src/sidebar-groups";
+} from "../../../../../packages/shared/src/ui-tokens/sidebar-groups";
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/sidebar-task-tree";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { openSettings } from "./settings";

@@ -1,7 +1,7 @@
 import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
 import { t } from "../i18n";
 import { Button, Checkbox, Input } from "nsh/base";
-import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
+import { parseAttachmentTokenLines } from "../../../../packages/shared/src/protocol/attachment-token";
 import { attachmentOf } from "../lib/message-attachments";
 import { type InlineUiBundle, tableOf, type UiItem, type UiView } from "../lib/reply-ui/element";
 import { diffWords, wordDiff } from "../lib/reply-ui/word-diff";

@@ -6,7 +6,7 @@ import {
   contextTokensOf,
   isBackendRuntimeId,
   WORKER_COMPACT_AT,
-} from '../src/agent-backend.js';
+} from '../src/models/agent-backend.js';
 
 describe('agent-backend', () => {
   it('computes compactAt thresholds across context window tiers and exact boundaries', () => {

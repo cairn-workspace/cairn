@@ -2,7 +2,7 @@ import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
 import {
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-} from "../../../../packages/shared/src/records/stream";
+} from "../../../../packages/shared/src/protocol/stream";
 import type { OarStreamRecord } from "../../src/api/types";
 import { open } from "../open-app";
 import { clearFullStepCache, stepTruncationSummary } from "../../src/lib/step-full-text";

@@ -101,7 +101,7 @@ function toolNamesIn(text: string): string[] {
 const PROMPT_SOURCES = [
   'src/services/coordinator/wakes.ts',
   'src/services/coordinator/messages.ts',
-  '../../packages/shared/src/coordinator-responsiveness.ts',
+  '../../packages/shared/src/contracts/coordinator-responsiveness.ts',
 ];
 
 describe('every tool a Coordinator prompt names is on the Coordinator tool surface', () => {

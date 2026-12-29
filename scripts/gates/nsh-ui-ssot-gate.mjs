@@ -6,7 +6,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_REPO_ROOT = resolve(HERE, '..', '..');
 export const DEFAULT_BASELINE_PATH = join(HERE, 'nsh-ui-ssot-baseline.json');
 
-const SCAN_DIRS = ['apps/nsh/src/components', 'apps/nsh/src/mobile'];
+const SCAN_DIRS = ['apps/nsh/src/components', 'apps/nsh/src/features', 'apps/nsh/src/mobile'];
 const SSOT_EXEMPT_PREFIX = 'apps/nsh/src/ui/';
 const PATTERNS = [
   { name: 'role-alert', regex: /\brole\s*=\s*["']alert["']/g },

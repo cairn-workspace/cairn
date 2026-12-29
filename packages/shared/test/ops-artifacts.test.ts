@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { createCairnApiClient } from '../src/client-api/client.js';
-import { ARTIFACT_NOTE_API_OPS } from '../src/client-api/ops-artifacts.js';
+import { createCairnApiClient } from '../src/protocol/client-api/client.js';
+import { ARTIFACT_NOTE_API_OPS } from '../src/protocol/client-api/ops-artifacts.js';
 
 function getOp(id: string) {
   const op = ARTIFACT_NOTE_API_OPS.find((entry) => entry.id === id);

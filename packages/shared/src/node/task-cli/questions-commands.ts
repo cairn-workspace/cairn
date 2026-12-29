@@ -1,10 +1,10 @@
-import { createCairnApiClient } from '../../client-api/index.js';
+import { createCairnApiClient } from '../../protocol/client-api/index.js';
 import {
   ACTION_PROPOSAL_CARD_MARKER,
   OAR_QUESTION_SESSION_PREFIX,
   OAR_SESSION_PREFIX,
 } from '../../protocol/markers.js';
-import { ASK_USER_QUESTION_KIND } from '../../records/message.js';
+import { ASK_USER_QUESTION_KIND } from '../../protocol/message.js';
 import { flagStr } from './args.js';
 import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
