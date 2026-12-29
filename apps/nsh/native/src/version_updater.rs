@@ -18,8 +18,8 @@ use nsh_updater::install::Installation;
 use crate::version_migration::{activate_generation, stage_generation};
 use crate::version_store::{
     BootDecision, BootSignal, CurrentPointer, PendingBoot, UpdateOutcome, UpdateResultRecord,
-    begin_pending_boot, format_generation_id, plan_boot_decision, read_pointer,
-    should_back_off_auto_retry, write_pointer_atomic,
+    begin_pending_boot, format_generation_id, is_transient_windows_lock_error,
+    plan_boot_decision, read_pointer, should_back_off_auto_retry, write_pointer_atomic,
 };
 
 const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
@@ -108,7 +108,7 @@ fn write_atomic_text(path: &Path, content: &str) -> io::Result<()> {
             Ok(()) => return Ok(()),
             Err(err)
                 if cfg!(windows)
-                    && err.kind() == io::ErrorKind::PermissionDenied
+                    && is_transient_windows_lock_error(&err)
                     && attempt < 7 =>
             {
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -534,8 +534,7 @@ fn is_versioned_outer_installed(install_root: &Path) -> bool {
         .is_file()
 }
 
-fn write_embedded_bootstrap_exe(install_root: &Path) -> io::Result<PathBuf> {
-    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cairn-outer-launcher.exe"));
+fn write_embedded_bootstrap_exe_bytes(install_root: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     if bytes.is_empty() {
         return Err(invalid_data(
             "embedded outer launcher is empty on non-Windows builds",
@@ -543,9 +542,23 @@ fn write_embedded_bootstrap_exe(install_root: &Path) -> io::Result<PathBuf> {
     }
     let dir = install_root.join("state");
     fs::create_dir_all(&dir)?;
-    let out = dir.join(format!(".bootstrap-outer-{}.exe", std::process::id()));
-    fs::write(&out, bytes)?;
+    let out = dir.join(format!(
+        ".bootstrap-outer-{}-{}.exe",
+        std::process::id(),
+        next_scratch_seq()
+    ));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&out)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
     Ok(out)
+}
+
+fn write_embedded_bootstrap_exe(install_root: &Path) -> io::Result<PathBuf> {
+    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cairn-outer-launcher.exe"));
+    write_embedded_bootstrap_exe_bytes(install_root, bytes)
 }
 
 fn backoff_matches(
@@ -1251,5 +1264,20 @@ mod tests {
         assert_eq!(next_handoff_intent(Some("0"), true), "1");
         assert_eq!(next_handoff_intent(Some("1"), false), "1");
         assert_eq!(next_handoff_intent(Some("1"), true), "1");
+    }
+
+    #[test]
+    fn embedded_bootstrap_exe_uses_distinct_paths_across_consecutive_calls() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-bootstrap-distinct-{}-{}",
+            std::process::id(),
+            next_scratch_seq()
+        ));
+        let first = write_embedded_bootstrap_exe_bytes(&root, b"MZ-first").unwrap();
+        let second = write_embedded_bootstrap_exe_bytes(&root, b"MZ-second").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(fs::read(&first).unwrap(), b"MZ-first");
+        assert_eq!(fs::read(&second).unwrap(), b"MZ-second");
+        fs::remove_dir_all(&root).unwrap();
     }
 }
