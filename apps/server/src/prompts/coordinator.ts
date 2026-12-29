@@ -18,11 +18,19 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (no HTML/images).',
 ].join('\n');
 
+export const TURN_CLOSING_PROMPT = [
+  '## Turn closing',
+  'Every turn ends by calling one closing tool: reply_to_owner to speak to the owner, or no_action_needed when nothing should be sent to the owner. Both are MCP tools on the cairn server—if they are not already in your direct tool list, load them by name with your tool-search / find-tools tool and then call them.',
+  "When you call reply_to_owner, put the complete owner-facing message (in the owner's language) in its text argument—do not leave that message only as loose assistant text outside the tool. Keep <mark>…</mark> around a single owner decision sentence when present; do not put <replies> markup inside reply_to_owner text.",
+  'For no_action_needed choose the true reason: nothing_new, already_reported, internal_only (for example after internal steer_task or memory_write), or ignored_untrusted. Never output <noop/>.',
+  'Call the closing tool only after every other tool action you need in this turn is done. When ask_user presents a question card to the owner, do not also call a closing tool—the question card closes that turn.',
+].join('\n');
+
 export const SUGGESTED_REPLIES_PROMPT = [
   '## Suggested replies',
   `End a substantive answer with one last line: ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE}. It holds 1–${QUICK_REPLIES_MAX} messages the user is likely to send next; Cairn takes the line out and shows them as buttons that send the text as is.`,
   'Decide by the answer you just wrote. Add the line whenever it explains, compares, recommends, plans, walks through steps, diagnoses, or reports a result or the state of work.',
-  'Write no such line in these cases only: greetings, thanks and acknowledgements; an answer that gives a single fact, number, date, conversion or yes/no in one or two sentences, even when interesting follow-ups exist; a one-line confirmation of a dispatch or a saved note; `<noop/>`; after `ask_user`.',
+  'Write no such line in these cases only: greetings, thanks and acknowledgements; an answer that gives a single fact, number, date, conversion or yes/no in one or two sentences, even when interesting follow-ups exist; a one-line confirmation of a dispatch or a saved note; a silent turn; after `ask_user`; or any turn you close by calling reply_to_owner (for reply_to_owner, put only the reply body in its text argument and write no answer text outside the tool).',
   `Each one is a whole message in the user's own voice and language, tied to a detail of this answer, different in intent from the others, at most ${QUICK_REPLY_MAX_CHARS} characters, with no placeholder to fill in. Never offer deleting, merging or anything else that cannot be undone.`,
 ].join('\n');
 
@@ -35,7 +43,7 @@ export const MARKED_SENTENCE_PROMPT = [
 export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
   '[memory_flush]',
   'This conversation is about to continue in a fresh session that will only see a short handoff.',
-  'Save every durable fact, decision or owner preference that is not yet in MEMORY.md with `memory_write`, then reply exactly `<noop/>`.',
+  'Save every durable fact, decision or owner preference that is not yet in MEMORY.md with `memory_write`, then call no_action_needed with reason "internal_only".',
 ].join('\n');
 
 export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [

@@ -45,6 +45,7 @@ import {
 import { settleChiefActiveRun } from './coordinator-turns.js';
 import { directThreadMessagesSinceLastTurn, extractText, getChiefThread } from './helpers.js';
 import { turnForcesOutboundApproval } from './report-turn.js';
+import { readTurnOutcomeKind } from './turn-outcome.js';
 
 type ChiefStepTrigger =
   { trigger: 'user' } | { trigger: ChiefWakeKind | 'wake'; provenance: string };
@@ -224,6 +225,7 @@ export function promoteSilentResultReply(
   },
 ): void {
   if (parseChiefTrigger(stepRow.prompt) !== 'settle') return;
+  if (readTurnOutcomeKind(deps.db, stepRow.id) !== null) return;
   const since = stepRow.claimedAt ?? stepRow.createdAt;
   const rows = deps.db
     .select()
