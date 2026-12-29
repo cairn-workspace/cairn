@@ -1,7 +1,9 @@
 ------------------------ MODULE OarFollowupLifecycle ------------------------
 EXTENDS Naturals, Sequences, FiniteSets
 
-CONSTANTS Messages, MaxEpoch
+\* Negative controls (Mut): "refuseOfflineSend", "doubleExecOnDuplicateSend", "skipCoordNotifyOnFail".
+
+CONSTANTS Messages, MaxEpoch, Mut
 
 States == {
   "opening",
@@ -81,13 +83,21 @@ HasInFlightFollowup ==
 OwnerSend(m) ==
   /\ IF inbox[m] /= "unsent"
      THEN \* Duplicate / retry with same clientMessageId: strictly idempotent
-       /\ UNCHANGED vars
+       IF Mut = "doubleExecOnDuplicateSend"
+       THEN /\ promptExecCount' = [promptExecCount EXCEPT ![m] = IF @ < 2 THEN @ + 1 ELSE 2]
+            /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
+                           inbox, inboxEpoch, userStreamCount, refusedCount, coordNotifiedEpoch>>
+       ELSE /\ UNCHANGED vars
      ELSE IF ~runnerOnline
      THEN \* Runner offline in ANY state: persist queued_offline + emit user & waiting lifecycle records once
-       /\ inbox' = [inbox EXCEPT ![m] = "queued_offline"]
-       /\ userStreamCount' = [userStreamCount EXCEPT ![m] = @ + 1]
-       /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
-                      inboxEpoch, promptExecCount, refusedCount, coordNotifiedEpoch>>
+       IF Mut = "refuseOfflineSend"
+       THEN /\ refusedCount' = 1
+            /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
+                           inbox, inboxEpoch, userStreamCount, promptExecCount, coordNotifiedEpoch>>
+       ELSE /\ inbox' = [inbox EXCEPT ![m] = "queued_offline"]
+            /\ userStreamCount' = [userStreamCount EXCEPT ![m] = @ + 1]
+            /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
+                           inboxEpoch, promptExecCount, refusedCount, coordNotifiedEpoch>>
      ELSE IF serverState \in LiveStates
      THEN \* Live session on connected runner: relay oar.worker.input in current epoch
        /\ inbox' = [inbox EXCEPT ![m] = "relayed"]
@@ -230,7 +240,7 @@ RunnerTurnFail ==
   /\ runnerPhase' = "none"
   /\ runnerEpoch' = 0
   /\ inbox' = [m \in Messages |-> IF inbox[m] = "resuming" /\ inboxEpoch[m] = serverEpoch THEN "delivered" ELSE inbox[m]]
-  /\ coordNotifiedEpoch' = serverEpoch
+  /\ coordNotifiedEpoch' = IF Mut = "skipCoordNotifyOnFail" THEN coordNotifiedEpoch ELSE serverEpoch
   /\ UNCHANGED <<serverEpoch, runnerOnline, inboxEpoch, userStreamCount, promptExecCount, refusedCount>>
 
 RunnerRateLimited ==
