@@ -192,6 +192,82 @@ export function rewriteUpdaterConfigForLocalManifest(config, baseUrl) {
   };
 }
 
+export const CLOSE_BEHAVIOR_STORAGE_KEY = 'cairn.close-behavior.v1';
+
+const SMOKE_SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SMOKE_REPO_ROOT = path.resolve(SMOKE_SCRIPT_DIR, '..', '..');
+
+export function readNshAppFolderNames(readFileImpl = (p) => fs.readFileSync(p, 'utf8')) {
+  try {
+    const cfg = JSON.parse(readFileImpl(path.join(SMOKE_REPO_ROOT, 'apps', 'nsh', 'nsh.json')));
+    return [cfg?.id, cfg?.name].filter((v) => typeof v === 'string' && v.trim());
+  } catch {
+    return ['Cairn'];
+  }
+}
+
+export function buildQuitOnCloseStoragePaths({ workDir, env, appFolders }) {
+  if (typeof workDir !== 'string' || !workDir.trim()) {
+    throw new Error('workDir is required for quit-on-close storage seed');
+  }
+  const workRoot = path.resolve(workDir);
+  if (workRoot === path.parse(workRoot).root) {
+    throw new Error('workDir must not be a filesystem root');
+  }
+  const profileRoots = [
+    env?.APPDATA,
+    env?.LOCALAPPDATA,
+    env?.USERPROFILE ? path.join(env.USERPROFILE, 'AppData', 'Roaming') : null,
+  ].filter((r) => typeof r === 'string' && r.trim() !== '');
+  const folders = [
+    ...new Set(
+      (appFolders ?? [])
+        .map((f) => String(f ?? '').trim())
+        .filter((f) => f && f !== '.' && f !== '..' && !/[\\/]/.test(f)),
+    ),
+  ];
+  const files = [];
+  const seen = new Set();
+  for (const root of profileRoots) {
+    for (const folder of folders) {
+      const dir = path.resolve(root, folder);
+      const file = path.join(dir, 'storage.json');
+      if (!isInsideDir(workRoot, file)) {
+        throw new Error(`Refusing storage seed path outside workDir: ${file}`);
+      }
+      const key = file.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        files.push(file);
+      }
+    }
+  }
+  return files;
+}
+
+export function seedQuitOnCloseStorage({ workDir, env, appFolders }) {
+  // Validate every target path before writing anything so no partial writes escape workDir.
+  const files = buildQuitOnCloseStoragePaths({ workDir, env, appFolders });
+  for (const file of files) {
+    let existing = {};
+    if (fs.existsSync(file)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) existing = parsed;
+      } catch {
+        existing = {};
+      }
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...existing, [CLOSE_BEHAVIOR_STORAGE_KEY]: 'quit' }),
+      'utf8',
+    );
+  }
+  return files;
+}
+
 export function buildIsolatedChildEnv(workDir, baseEnv = process.env) {
   const profile = path.join(path.resolve(workDir), 'profile');
   const appData = path.join(profile, 'Roaming');
@@ -756,9 +832,23 @@ export function prepareSyntheticPreviousAppRoot(candidateAppRoot, targetRoot, ve
 export function launchApp(exePath, { workDir, logPath }) {
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
   const logFd = fs.openSync(logPath, 'a');
+  const resolvedWork = path.resolve(workDir);
+  const env = {
+    ...buildIsolatedChildEnv(resolvedWork),
+    USERPROFILE: path.join(resolvedWork, 'user-profile'),
+    HOME: path.join(resolvedWork, 'user-profile'),
+  };
+  // NSH defaults to close-to-tray (setQuitMode("explicit")), where WM_CLOSE hides the window
+  // instead of quitting. Seed close-on-quit in the isolated Storage profile so WM_CLOSE runs
+  // Application.quit() (triggering NSH's real quit / installOnQuit path, never a force-kill).
+  seedQuitOnCloseStorage({
+    workDir: resolvedWork,
+    env,
+    appFolders: readNshAppFolderNames(),
+  });
   const child = spawn(exePath, [], {
-    cwd: path.resolve(workDir),
-    env: buildIsolatedChildEnv(workDir),
+    cwd: resolvedWork,
+    env,
     stdio: ['ignore', logFd, logFd],
     windowsHide: false,
     detached: false,
@@ -1550,7 +1640,17 @@ export async function runCandidateOnlyCheck({
   });
   await sleepFn(DEFAULT_TIMEOUTS.candidateLaunchMs);
   const isAlive = alive(started.pid);
-  const closeResult = await closeProcs([started.pid], { timeoutMs: 60_000 });
+  let closePids = [started.pid];
+  try {
+    const procsUnder = deps.findProcessesUnder ?? ((dir) => findProcessesUnder(dir));
+    const extra = procsUnder(installDir)
+      .map((p) => Number(p?.pid))
+      .filter((n) => Number.isInteger(n) && n > 0 && n !== process.pid);
+    closePids = [...new Set([started.pid, ...extra])];
+  } catch {
+    // Fall back to launched PID if enumeration fails.
+  }
+  const closeResult = await closeProcs(closePids, { timeoutMs: 60_000 });
   return {
     passed: isAlive && closeResult.allExited,
     label: 'candidate-only',
