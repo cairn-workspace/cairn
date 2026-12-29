@@ -68,7 +68,7 @@ test("MarkerText stays visible and persistent across sidebar drag resize without
   expect(app.shows("marker-text")).toBe(true);
 });
 
-test("dragging sidebar to 180px keeps it open and hides search below 210px, then restores search when widened", async () => {
+test("dragging sidebar stops at 220px with all 4 top buttons and single-line disk card", async () => {
   const app = await open("App.tsx", {
     platform: "macos",
     width: 1280,
@@ -79,26 +79,31 @@ test("dragging sidebar to 180px keeps it open and hides search below 210px, then
 
   await app.waitFor("sidebar-collapse-btn");
   await app.waitFor("sidebar-search-btn");
+  await app.waitFor("disk-card");
   await app.drag("调整面板宽度", { x: -120 });
   await app.wait(220);
   expect(app.shows("sidebar")).toBe(true);
+  expect(app.shows("sidebar-search-btn")).toBe(true);
   const narrowSidebar = app.layout("sidebar")!;
+  const collapseBtn = app.layout("sidebar-collapse-btn")!;
   const narrowActions = app.layout("sidebar-actions")!;
-  expect(narrowSidebar.width).toBeGreaterThanOrEqual(178);
-  expect(narrowSidebar.width).toBeLessThanOrEqual(205);
-  expect(app.shows("sidebar-search-btn")).toBe(false);
+  const diskCard = app.layout("disk-card")!;
+  expect(narrowSidebar.width).toBeGreaterThanOrEqual(218);
+  expect(narrowSidebar.width).toBeLessThanOrEqual(228);
+  expect(narrowActions.x).toBeGreaterThan(collapseBtn.x + collapseBtn.width);
   expect(narrowSidebar.x + narrowSidebar.width - (narrowActions.x + narrowActions.width)).toBeGreaterThanOrEqual(8);
-  await capture(app, "panel-after-left-narrow");
+  expect(diskCard.height).toBeLessThanOrEqual(92);
+  await capture(app, "panel-after-left-220");
 
   await app.drag("调整面板宽度", { x: 80 });
   await app.wait(220);
   const restoredSidebar = app.layout("sidebar")!;
-  expect(restoredSidebar.width).toBeGreaterThanOrEqual(220);
+  expect(restoredSidebar.width).toBeGreaterThanOrEqual(260);
   expect(app.shows("sidebar-search-btn")).toBe(true);
   await capture(app, "panel-after-left-restored");
 });
 
-test("right-tab-track stays flush inside RightPanel when widening, narrowing to 220px, expanding without sidebar, and collapsing", async () => {
+test("right-tab-track stays flush inside RightPanel when widening, narrowing to 280px, expanding without sidebar, and collapsing", async () => {
   const app = await open("App.tsx", {
     platform: "macos",
     width: 1280,
@@ -135,10 +140,10 @@ test("right-tab-track stays flush inside RightPanel when widening, narrowing to 
   await app.wait(260);
   const narrowPanel = app.layout("right-panel")!;
   const narrowTrack = app.layout("right-tab-track")!;
-  expect(narrowPanel.width).toBeGreaterThanOrEqual(218);
-  expect(narrowPanel.width).toBeLessThanOrEqual(230);
+  expect(narrowPanel.width).toBeGreaterThanOrEqual(278);
+  expect(narrowPanel.width).toBeLessThanOrEqual(288);
   expect(Math.abs(narrowTrack.x - (narrowPanel.x + 10))).toBeLessThanOrEqual(2);
-  await capture(app, "panel-after-right-narrow");
+  await capture(app, "panel-after-right-280");
 
   await app.press("sidebar-collapse-btn");
   await app.wait(260);
@@ -152,4 +157,86 @@ test("right-tab-track stays flush inside RightPanel when widening, narrowing to 
   await app.press("right-close-btn");
   await app.wait(260);
   expect(app.shows("right-panel")).toBe(false);
+});
+
+test("at 280px right width, long model names truncate cleanly without clipping send or mic buttons", async () => {
+  const app = await open("App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: {
+      ...NETWORK,
+      "GET *api/oar/sessions/*/model*": {
+        status: 200,
+        body: { next: { provider: "anthropic", modelId: "claude-sonnet-5-5", thinkingLevel: "high" } },
+      },
+    },
+  });
+
+  await app.waitFor("right-toggle-btn");
+  await app.press("sidebar-collapse-btn");
+  await app.wait(260);
+  await app.press("right-toggle-btn");
+  await app.waitFor("right-panel");
+  await app.wait(260);
+
+  await app.drag("调整面板宽度", { x: 200 });
+  await app.wait(220);
+  const panel = app.layout("right-panel")!;
+  expect(panel.width).toBeGreaterThanOrEqual(278);
+  expect(panel.width).toBeLessThanOrEqual(288);
+
+  await app.waitFor("task-row-t-merge");
+  await app.press("task-row-t-merge");
+  await app.waitFor("task-thread-composer-bar");
+  await app.waitFor("task-model-picker-trigger");
+  await app.waitFor("task-thread-send-btn");
+  await app.waitFor("task-thread-menu-btn");
+  await app.wait(300);
+
+  const taskBar = app.layout("task-thread-composer-bar")!;
+  const taskMenu = app.layout("task-thread-menu-btn")!;
+  const taskPicker = app.layout("task-model-picker-trigger")!;
+  const taskSend = app.layout("task-thread-send-btn")!;
+  expect(taskSend.x + taskSend.width).toBeLessThanOrEqual(taskBar.x + taskBar.width + 1);
+  expect(taskSend.x + taskSend.width).toBeLessThanOrEqual(panel.x + panel.width);
+  expect(taskPicker.x).toBeGreaterThanOrEqual(taskMenu.x + taskMenu.width - 1);
+  if (app.shows("task-thread-mic-btn")) {
+    const taskMic = app.layout("task-thread-mic-btn")!;
+    expect(taskMic.x + taskMic.width).toBeLessThanOrEqual(taskSend.x + 1);
+    expect(taskPicker.x + taskPicker.width).toBeLessThanOrEqual(taskMic.x + 1);
+  } else {
+    expect(taskPicker.x + taskPicker.width).toBeLessThanOrEqual(taskSend.x + 1);
+  }
+  await capture(app, "panel-after-task-thread-280");
+
+  await app.keyboard.press("mod+t");
+  await app.waitFor("new-tab-option-side-chat");
+  await app.press("new-tab-option-side-chat");
+  await app.waitFor("side-chat-composer-bar");
+  await app.waitFor("side-chat-model-picker-trigger");
+  await app.waitFor("side-chat-send-btn");
+  await app.wait(220);
+
+  const sideBar = app.layout("side-chat-composer-bar")!;
+  const sidePicker = app.layout("side-chat-model-picker-trigger")!;
+  const sideSend = app.layout("side-chat-send-btn")!;
+  expect(sideSend.x + sideSend.width).toBeLessThanOrEqual(sideBar.x + sideBar.width + 1);
+  expect(sideSend.x + sideSend.width).toBeLessThanOrEqual(panel.x + panel.width);
+  if (app.shows("side-chat-mic-btn")) {
+    const sideMic = app.layout("side-chat-mic-btn")!;
+    expect(sideMic.x + sideMic.width).toBeLessThanOrEqual(sideSend.x + 1);
+    expect(sidePicker.x + sidePicker.width).toBeLessThanOrEqual(sideMic.x + 1);
+  } else {
+    expect(sidePicker.x + sidePicker.width).toBeLessThanOrEqual(sideSend.x + 1);
+  }
+  await capture(app, "panel-after-side-chat-280");
+
+  await app.keyboard.press("mod+t");
+  await app.waitFor("new-tab-option-computers");
+  await app.press("new-tab-option-computers");
+  await app.waitFor("computer-machine-m1");
+  await app.wait(220);
+  await capture(app, "panel-after-computers-280");
 });

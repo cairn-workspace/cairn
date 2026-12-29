@@ -13,3 +13,7 @@ test("MarkerText strokeKey stays stable across width/x reflows and panelResizing
 test("rightPanelTargetGeometry is retired in favor of embedded RightTabTrack layout", () => {
   expect("rightPanelTargetGeometry" in windowLayout).toBe(false);
 });
+
+test("showSidebarSearchButton is retired now that sidebar min width is 220px", () => {
+  expect("showSidebarSearchButton" in windowLayout).toBe(false);
+});

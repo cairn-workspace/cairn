@@ -32,14 +32,13 @@ export interface ModelsSplitLayout {
   readonly providerListWidth: number;
 }
 
-const BASE_SIDEBAR_MIN = 180;
+const BASE_SIDEBAR_MIN = 220;
 const BASE_SIDEBAR_MAX = 420;
 const BASE_CENTER_MIN = 320;
-const BASE_RIGHT_MIN = 220;
+const BASE_RIGHT_MIN = 280;
 const BASE_RIGHT_MAX = 760;
 const PANEL_DIVIDER_TOTAL = 4;
 
-export const SIDEBAR_SEARCH_HIDE_BELOW_PX = 210;
 export const OUTPUTS_SINGLE_COL_BELOW_PX = 280;
 
 export function zoomSurfaceStyle(zoom: number): ZoomSurfaceStyle | undefined {
@@ -97,10 +96,6 @@ export function mainWindowPanelBounds(
     Math.min(BASE_RIGHT_MAX, Math.floor(containerWidth * 0.62)),
   );
   return { sidebarMin, sidebarMax, centerMin, rightMin, rightMax };
-}
-
-export function showSidebarSearchButton(sidebarOpen: boolean, sidebarWidth: number): boolean {
-  return sidebarOpen && Number.isFinite(sidebarWidth) && sidebarWidth >= SIDEBAR_SEARCH_HIDE_BELOW_PX;
 }
 
 export function outputsGridColumns(
