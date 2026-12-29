@@ -16,7 +16,6 @@
     "GET /api/teams/:id/mcp-connectors/oauth/relay/:flowId",
     "GET /api/teams/:id/memories/autodream/snapshots",
     "GET /api/teams/:id/memory-edits/current",
-    "GET /api/teams/:id/providers/:pid/upstream-models",
     "GET /api/teams/:id/push/key",
     "GET /api/teams/:id/push/test/:deliveryId",
     "GET /api/teams/:id/subscription-models/:vendor",
