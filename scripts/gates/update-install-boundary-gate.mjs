@@ -342,6 +342,9 @@ function main() {
     console.error(`  ${v.file} [${v.rule}] ${v.message}`);
   }
   if (result.scope.error) console.error(result.scope.error);
+  console.error(
+    `[${GATE_NAME}] See docs/architecture/09-clients-realtime-and-local-first.md; re-run \`node scripts/gates/update-install-boundary-gate.mjs\``,
+  );
   process.exit(result.code);
 }
 
