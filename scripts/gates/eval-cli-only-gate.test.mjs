@@ -55,6 +55,14 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
       join(tmp, 'eval/suites/reply-drawing/model.ts'),
       'export const call = () => runDoubaoPrompt({});',
     );
+    writeFileSync(
+      join(tmp, 'eval/suites/memory/http-model.ts'),
+      'export const call = () => runDoubaoPrompt({});',
+    );
+    writeFileSync(
+      join(tmp, 'eval/harness/cli-model.ts'),
+      'export async function runDoubaoPrompt() {}',
+    );
     writeFileSync(join(tmp, 'eval/suites/reply-drawing/runner.ts'), 'runBehaviorCase();');
     writeFileSync(
       join(tmp, 'eval/suites/unclosed-monitor/runner.ts'),
@@ -77,6 +85,8 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     assert.ok(res.violations.some((v) => v.includes('--mode synthetic')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/coordinator/runner.ts')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/reply-drawing/model.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/memory/http-model.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/harness/cli-model.ts')));
     assert.ok(
       res.violations.some(
         (v) => v.includes('eval/suites/unclosed-monitor/') && v.includes('createEvalChainMonitor'),

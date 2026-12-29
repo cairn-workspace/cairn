@@ -9,6 +9,7 @@ import {
   searchMemoryFts,
   writeMemoryDocumentAtomic,
 } from '../../../apps/server/src/services/memory/memory-files.js';
+import { type EvalAcpRuntime, runEvalAcpScratchPrompt } from '../../harness/acp-coordinator.js';
 import { isClaudeModelSpec, isDoubaoModelSpec } from '../../harness/cli-model.js';
 import { loadMemoryCases } from './datasets/index.js';
 import {
@@ -182,13 +183,80 @@ export function runRetrievalOnlyCase(testCase: MemoryEvalCase): MemoryCaseGrade 
   };
 }
 
+async function runMemoryScratchPrompt(options: {
+  explicitModel?: string;
+  fallbackModel: string | null;
+  prompt: string;
+  acpRuntime?: EvalAcpRuntime;
+  retryDelayMs?: number;
+}): Promise<{
+  model: string;
+  actualModel: string;
+  provider: string;
+  answer: string;
+  fellBack: boolean;
+}> {
+  const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  const runSingle = async (
+    modelSpec: string | undefined,
+  ): Promise<{ model: string; provider: string; answer: string }> => {
+    const resolved = modelSpec ?? process.env.CAIRN_EVAL_MODEL ?? DEFAULT_FALLBACK_MODEL;
+    if (options.acpRuntime !== undefined || isDoubaoModelSpec(resolved)) {
+      const res = await runEvalAcpScratchPrompt({
+        modelSpec: resolved,
+        prompt: options.prompt,
+        timeoutMs: 120_000,
+        ...(options.acpRuntime !== undefined ? { acpRuntime: options.acpRuntime } : {}),
+      });
+      return { model: resolved, provider: 'oar-acp', answer: res.text.trim() };
+    }
+    const out = await askModelWithFallback({
+      explicitModel: resolved,
+      fallbackModel: null,
+      prompt: options.prompt,
+      retryDelayMs,
+      maxRetries: 0,
+    });
+    return { model: out.actualModel, provider: out.provider, answer: out.answer };
+  };
+  const runWithRetry = async (
+    modelSpec: string | undefined,
+  ): Promise<{ model: string; provider: string; answer: string }> => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await runSingle(modelSpec);
+      } catch (error) {
+        if (attempt >= 1 || !isFallbackEligibleError(error)) throw error;
+        if (retryDelayMs > 0) await new Promise((r) => setTimeout(r, retryDelayMs));
+      }
+    }
+  };
+  try {
+    const res = await runWithRetry(options.explicitModel);
+    return { ...res, actualModel: res.model, fellBack: false };
+  } catch (error) {
+    const fallback = options.fallbackModel;
+    if (
+      fallback === null ||
+      fallback === options.explicitModel ||
+      !isFallbackEligibleError(error)
+    ) {
+      throw error;
+    }
+    const res = await runWithRetry(fallback);
+    return { ...res, actualModel: res.model, fellBack: true };
+  }
+}
+
 export async function executeMemoryCase(options: {
   testCase: MemoryEvalCase;
   mode: MemoryEvalMode;
   explicitModel?: string;
   fallbackModel: string | null;
+  acpRuntime?: EvalAcpRuntime;
+  retryDelayMs?: number;
 }): Promise<{ grade: MemoryCaseGrade; model: string; provider: string; fellBack: boolean }> {
-  const { testCase, mode, explicitModel, fallbackModel } = options;
+  const { testCase, mode, explicitModel, fallbackModel, acpRuntime, retryDelayMs } = options;
   const startedAt = Date.now();
   if (mode === 'retrieval-only') {
     if (isReadDimension(testCase.dimension)) {
@@ -255,7 +323,13 @@ export async function executeMemoryCase(options: {
       const res = await runCompactionRetentionReal({
         testCase,
         summarize: async (prompt) => {
-          const out = await askModelWithFallback({ explicitModel, fallbackModel, prompt });
+          const out = await runMemoryScratchPrompt({
+            ...(explicitModel !== undefined ? { explicitModel } : {}),
+            fallbackModel,
+            prompt,
+            ...(acpRuntime !== undefined ? { acpRuntime } : {}),
+            ...(retryDelayMs !== undefined ? { retryDelayMs } : {}),
+          });
           actualModel = out.actualModel;
           provider = out.provider;
           fellBack = fellBack || out.fellBack;
@@ -290,7 +364,13 @@ export async function executeMemoryCase(options: {
       const res = await runWriteCurationReal({
         testCase,
         curate: async (prompt) => {
-          const out = await askModelWithFallback({ explicitModel, fallbackModel, prompt });
+          const out = await runMemoryScratchPrompt({
+            ...(explicitModel !== undefined ? { explicitModel } : {}),
+            fallbackModel,
+            prompt,
+            ...(acpRuntime !== undefined ? { acpRuntime } : {}),
+            ...(retryDelayMs !== undefined ? { retryDelayMs } : {}),
+          });
           actualModel = out.actualModel;
           provider = out.provider;
           fellBack = fellBack || out.fellBack;
