@@ -10,7 +10,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chief, chiefThread, coordinatorInput, machine, provider, todo } from '../../db/schema.js';
+import { chief, chiefThread, coordinatorInput, machine, provider } from '../../db/schema.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
 import { modelKey } from '../providers/model-fallback.js';
 import {
@@ -38,17 +38,10 @@ import {
 } from './helpers.js';
 import { getThreadHoldingUpdates } from './holding-updates.js';
 import { coordinatorRuntimeBlock } from './host-runtime-block.js';
-import { filterActiveWatches } from './watch-store.js';
+import { refreshActiveWatches } from './watch-store.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
-  return filterActiveWatches(deps.db, watches).map((w) => {
-    const todoRow = deps.db
-      .select({ phase: todo.phase })
-      .from(todo)
-      .where(eq(todo.id, w.todoId))
-      .get();
-    return todoRow ? { ...w, phase: todoRow.phase } : w;
-  });
+  return refreshActiveWatches(deps.db, watches);
 }
 
 function machineByIdWithSnapshot(

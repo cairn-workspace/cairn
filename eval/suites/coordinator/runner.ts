@@ -60,6 +60,12 @@ import {
 } from '../memory/http-model.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
 import {
+  collectCoordinatorTurnFailure,
+  formatCoordinatorTurnIncompleteReason,
+  mergeCoordinatorToolCalls,
+  NATIVE_ACP_TOOL_CALL_ID_PREFIX,
+} from './observed-calls.js';
+import {
   type BehaviorCase,
   type BehaviorFamily,
   type BehaviorObservation,
@@ -1260,6 +1266,16 @@ export async function runBehaviorCase(
     const projectMap = seedCaseWorld(s, testCase);
     const seededTodoIds = new Set(testCase.seed.todos.map((t) => t.id));
     const store = oarStreamStoreOf(s.ctx);
+    const coordinatorTurnErrors: string[] = [];
+    const turnErrorCaptureLogger: CoordinatorLogger = {
+      info: (obj, message) => logger.info(obj, message),
+      warn: (obj, message) => logger.warn(obj, message),
+      error: (obj, message) => {
+        const turnErr = collectCoordinatorTurnFailure(message, obj);
+        if (turnErr !== null) coordinatorTurnErrors.push(turnErr);
+        logger.error(obj, message);
+      },
+    };
     coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -1288,7 +1304,7 @@ export async function runBehaviorCase(
           ...(event.isError ? { isError: true as const } : {}),
         });
       },
-      logger,
+      logger: turnErrorCaptureLogger,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
       stopPollMs: 50,
@@ -1568,6 +1584,7 @@ export async function runBehaviorCase(
 
     const laneCalls = lane.observedCalls?.();
     const rowCalls: ObservedToolCall[] = [];
+    const rowNativeCalls: ObservedToolCall[] = [];
     const replyTexts: string[] = [];
     const askQuestions: string[] = [];
 
@@ -1598,6 +1615,27 @@ export async function runBehaviorCase(
               call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
                 ? (call.arguments as Record<string, unknown>)
                 : {};
+            if (call.id.startsWith(NATIVE_ACP_TOOL_CALL_ID_PREFIX)) {
+              let nativeArgs: Record<string, unknown> = rawArgs;
+              if (typeof call.arguments === 'string') {
+                try {
+                  const decoded: unknown = JSON.parse(call.arguments);
+                  nativeArgs =
+                    decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded)
+                      ? (decoded as Record<string, unknown>)
+                      : {};
+                } catch {
+                  nativeArgs = {};
+                }
+              }
+              rowNativeCalls.push({
+                name: call.name,
+                arguments: nativeArgs,
+                ...(resultText !== undefined ? { result: resultText.slice(0, 1500) } : {}),
+                ...(call.isError === true ? { isError: true as const } : {}),
+              });
+              continue;
+            }
             const unwrapped = unwrapObservedToolCall(call.name, rawArgs);
             rowCalls.push({
               name: unwrapped.name,
@@ -1624,8 +1662,11 @@ export async function runBehaviorCase(
       todosAfter.flatMap((t) => (t.latestBuildId !== null ? [[t.latestBuildId, t] as const] : [])),
     );
     const todoById = new Map(todosAfter.map((t) => [t.id, t] as const));
-    const toolCalls = (
-      observedMcpCalls.length > 0 ? observedMcpCalls : (laneCalls ?? rowCalls)
+    const toolCalls = mergeCoordinatorToolCalls(
+      observedMcpCalls,
+      laneCalls,
+      rowCalls,
+      rowNativeCalls,
     ).map((call): ObservedToolCall => {
       const sessionId = call.arguments.sessionId;
       const todoId = call.arguments.todoId;
@@ -1698,6 +1739,7 @@ export async function runBehaviorCase(
     const incompleteReason =
       followUpProblem ??
       machineReplyProblem ??
+      formatCoordinatorTurnIncompleteReason(coordinatorTurnErrors) ??
       (bridgeError !== undefined ? `bridge_error:${bridgeError.slice(0, 160)}` : undefined) ??
       (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
         ? 'shim_envelope_broken'

@@ -26,6 +26,8 @@ export const enUSApiStoreA: Record<keyof typeof zhCNApiStoreA, string> = {
   "appUpdate.restartingBtn": "Restarting…",
   "appUpdate.failedWithError": "Update failed: {error}",
   "appUpdate.failed": "Update failed",
+  "appUpdate.rolledBackStatus": "Update rolled back to the previous version ({reason}); click to retry",
+  "appUpdate.lastFailedStatus": "Last update did not complete ({reason}); click to retry",
   "appUpdate.retry": "Retry",
   "appUpdate.checkEllipsis": "Check for updates…",
   "appUpdate.relaunchDidNotRestart": "App did not restart after install; please retry or restart Cairn manually.",
