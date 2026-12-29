@@ -7,7 +7,6 @@
     "apps/nsh/src/components/GeneralSection.tsx": 1,
     "apps/nsh/src/components/RememberedStepRow.tsx": 1,
     "apps/nsh/src/components/Sidebar.tsx": 1,
-    "apps/nsh/src/components/SignInForm.tsx": 1,
     "apps/nsh/src/features/tasks/PhoneMake.mobile.tsx": 1,
     "apps/nsh/src/features/shell/PhoneSessionsSheet.mobile.tsx": 1
   }

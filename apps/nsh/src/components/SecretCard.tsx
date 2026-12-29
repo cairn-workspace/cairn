@@ -4,6 +4,8 @@ import { Button, Input } from "nsh/base";
 import { t } from "../i18n";
 import { secretReceipt, type SecretCardContent, secretTitle } from "../lib/secret-card";
 import { bootstrapData, declineSecret, saveSecret } from "../store/app-store";
+import { useFallibleAction } from "../ui/fallible-action";
+import { InlineError } from "../ui/feedback";
 import { FieldFrame } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { CardActionPill, InlineActionCard } from "../ui/action-card";
@@ -63,8 +65,10 @@ function Receipt(props: { card: SecretCardContent; folding: boolean; onReopen: (
 export function SecretCard(props: { card: SecretCardContent; onView?: (view: ViewRef | undefined) => void }) {
   const value = signal("");
   const shown = signal(false);
-  const busy = signal<"save" | "decline" | null>(null);
-  const problem = signal("");
+  const action = useFallibleAction<"save" | "decline">({ resetOn: () => props.card.requestId });
+  const lastAction = signal<"save" | "decline" | null>(null);
+  const busy = () => action.pendingKey();
+  const problem = () => action.error() ?? "";
   const moved = signal(false);
   const reopened = signal(false);
   const asking = () => reopened() || props.card.status === "waiting";
@@ -76,7 +80,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
   let field: InputRef | undefined;
   const put = (next: string) => {
     value.set(next);
-    problem.set("");
+    action.clearError();
     moved.set(false);
   };
   let wasAsking = untracked(asking);
@@ -87,7 +91,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     untracked(() => {
       if (!reduceMotion()) frame?.animateLayout(FOLD);
       if (now) {
-        busy.set(null);
+        action.clearError();
         answered.set(props.card.status !== "waiting");
         formShown.set(true);
         void form.play({ keyframes: { opacity: [0, 1] }, duration: FOLD_MS - CLEAR_MS, delay: CLEAR_MS / 2, easing: "easeOut" });
@@ -96,7 +100,6 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
       void form.play({ keyframes: { opacity: [0] }, duration: CLEAR_MS, easing: "easeOut" }).then(({ finished }) => {
         if (!finished || asking()) return;
         formShown.set(false);
-        busy.set(null);
         put("");
         shown.set(false);
       });
@@ -116,14 +119,18 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     failed.rejected ? t("secretCard.rejected", { label: props.card.label }) : t("secretCard.saveFailed", { reason: failed.reason });
   const save = async () => {
     const typed = value().trim();
-    if (!typed || busy()) return;
-    problem.set("");
+    if (!typed || action.pending()) return;
     moved.set(false);
-    busy.set("save");
-    const failed = await saveSecret(props.card.requestId, typed);
-    if (failed) {
-      busy.set(null);
-      problem.set(refusal(failed));
+    lastAction.set("save");
+    const ok = await action.run(
+      async () => {
+        const failed = await saveSecret(props.card.requestId, typed);
+        if (failed) return { ok: false, error: refusal(failed) };
+        return { ok: true };
+      },
+      { key: "save" },
+    );
+    if (!ok) {
       setTimeout(() => {
         field?.focus();
         field?.setSelection(0, value().length);
@@ -133,14 +140,14 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     reopened.set(false);
   };
   const leave = async () => {
-    if (busy()) return;
+    if (action.pending()) return;
     if (reopened()) {
+      action.clearError();
       reopened.set(false);
       return;
     }
-    busy.set("decline");
-    await declineSecret(props.card.requestId);
-    if (asking()) busy.set(null);
+    lastAction.set("decline");
+    await action.run(() => declineSecret(props.card.requestId), { key: "decline" });
   };
   const project = () => bootstrapData()?.projects.find((p) => p.id === props.card.projectId)?.name;
   const note = () => {
@@ -211,10 +218,21 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               <Icon name={shown() ? "eye-off" : "eye"} size={16} tone="muted" />
             </Button>
           </FieldFrame>
+          <If when={action.error()}>
+            {(err) => (
+              <InlineError
+                testID="secret-error"
+                compact
+                message={err()}
+                onRetry={() => void (lastAction() === "save" ? save() : leave())}
+                onDismiss={action.clearError}
+              />
+            )}
+          </If>
           <View class="flex-row items-center gap-1.5">
-            <Icon name={problem() ? "x-circle" : "lock"} size={12} tone={problem() ? "error" : "muted"} />
-            <Text testID="secret-note" role={problem() ? "alert" : undefined} class={`min-w-0 flex-1 text-[12px] leading-[17px] ${problem() ? "text-status-error" : "text-muted-foreground"}`}>
-              {problem() || note()}
+            <Icon name="lock" size={12} tone="muted" />
+            <Text testID="secret-note" class="min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground">
+              {note()}
             </Text>
             <CardActionPill
               testID="secret-decline"
