@@ -360,7 +360,7 @@ export function ownerFollowupTextOf(
 export function directTerminalPhase(
   deps: OarWorkerTodoSyncDeps,
   record: TodoRecord,
-  to: 'needs_input' | 'waiting_merge' | 'done' | 'failed' | 'stopped',
+  to: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | 'failed' | 'stopped',
 ): TodoRecord | null {
   const at = nowMs();
   writeTodoPhase(deps.db, {

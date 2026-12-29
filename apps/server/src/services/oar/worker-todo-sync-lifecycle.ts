@@ -16,8 +16,15 @@ import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import { findMatchingGithubPrUrl } from '../../lib/github-pr-url.js';
 import { nowMs } from '../../lib/ids.js';
-import { hasPendingParkedOarQuestion } from '../coordinator/coordinator-question-store.js';
+import {
+  closeTaskCardsForSession,
+  hasPendingParkedOarQuestion,
+} from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
+import {
+  hasWatchingCoordinator,
+  wakeWatchingThreadsForWorkerCompletion,
+} from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import {
   type ReconcileStaleMemoryHintsResult,
@@ -77,6 +84,7 @@ import {
   type OarWorkerTerminalStatus,
   type OarWorkerTodoSyncDeps,
   ownerFollowupTextOf,
+  receiptLandedOnBase,
   recordsForEpoch,
   type SurfacedDeliverable,
   wakeThreadOf,
@@ -316,12 +324,14 @@ async function syncOarWorkerTodoStatusInner(
       }
       return settled;
     }
+    const baseBranch = baseBranchOf(deps.db, currentRecord.projectId);
     const unmerged = hasUnmergedRepoChanges({
       latestReceipt,
       settledShip,
       hasRecordedChanges: currentRecord.hasChanges,
-      baseBranch: baseBranchOf(deps.db, currentRecord.projectId),
+      baseBranch,
     });
+    const landedOnBase = receiptLandedOnBase(gitReceipt, baseBranch, latestRecord.hasChanges);
     const handBack = parseWorkerHandBack(result);
     if (handBack?.scope === 'whole') {
       return settleWorkerFailed(deps, {
@@ -338,8 +348,24 @@ async function syncOarWorkerTodoStatusInner(
         phase: 'failed',
       });
     }
-    const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
-      parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'confirm' | 'done' | 'building' | null =
+      parseWorkerNeedsOwner(result) !== null
+        ? 'needs_input'
+        : unmerged
+          ? 'waiting_merge'
+          : settledShip?.state === 'shipped' ||
+              currentRecord.hasChanges ||
+              landedOnBase ||
+              currentRecord.phase === 'waiting_merge'
+            ? 'done'
+            : currentRecord.mode === 'plan' ||
+                deps.quietWakes === true ||
+                (sessionRow.parentChiefThreadId === null &&
+                  !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
+              ? 'confirm'
+              : currentRecord.phase === 'needs_input'
+                ? 'building'
+                : null;
     let effectiveResult = result;
     let effectiveSurfaced = surfaced;
     let effectiveInspected = inspectedDeliverables;
@@ -415,7 +441,7 @@ async function syncOarWorkerTodoStatusInner(
           .run();
       }
     }
-    if (currentRecord.phase !== completedPhase) {
+    if (completedPhase !== null && currentRecord.phase !== completedPhase) {
       if (canTransitionPhase(currentRecord.phase, completedPhase)) {
         setTodoPhase(
           deps,
@@ -460,10 +486,19 @@ async function syncOarWorkerTodoStatusInner(
       ),
       scopeProjectId: record.projectId,
     });
+    if (completedPhase === null && deps.quietWakes !== true) {
+      wakeWatchingThreadsForWorkerCompletion(deps, currentRecord, threadId);
+    }
     return getTodo(deps, record.id);
   }
 
   if (status === 'disposed') {
+    closeTaskCardsForSession(
+      { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+      sessionRow.id,
+      'The worker stopped before this question was answered.',
+      { cancelKind: 'task_ended' },
+    );
     clearMainCatchUp(deps, sessionRow.id);
     if (catchingUp) endMergeTurn(deps, sessionRow.id);
     if (canTransitionPhase(record.phase, 'stopped')) {
@@ -552,6 +587,12 @@ function settleWorkerFailed(
   },
 ): TodoRecord | null {
   const { record, currentRecord, threadId } = input;
+  closeTaskCardsForSession(
+    { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+    input.sessionId,
+    'The worker ended before this question was answered.',
+    { cancelKind: 'task_ended' },
+  );
   const { stepId: wakeStepId } = wakeUnlessQuiet(deps, threadId, {
     todoId: record.id,
     sessionId: input.sessionId,
@@ -590,6 +631,12 @@ export function markReconciledWorkerTodoFailed(
   deps: { db: Db; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
   sessionId: string,
 ): void {
+  closeTaskCardsForSession(
+    { db: deps.db },
+    sessionId,
+    'The worker failed while opening before this question was answered.',
+    { cancelKind: 'task_ended' },
+  );
   const row = linkedTodo(deps.db, sessionId);
   if (row === undefined || row.phase === 'failed' || isEndedPhase(row.phase)) return;
   writeTodoPhase(deps.db, {

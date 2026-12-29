@@ -125,7 +125,7 @@ function closingInstruction(
     }
     return `${report}Then call ask_user to ask whether to merge: mergeSessionId=${sessionId}, one short plain-text question, options as an empty array. Cairn writes the choices, target branch and version into the card, and starts the merge itself when the user agrees. Until then the change is waiting to be merged; describe it that way.`;
   }
-  if (phase === 'done') {
+  if (phase === 'done' || phase === 'building' || phase === 'confirm') {
     if (noChange && !artifactWarn && !hasDeliveredFiles) {
       return `${OWNER_SHAPED_DELIVERABLE_RULE}The task finished with no code changes, no commit, and no PR. Report the Worker's result honestly via reply_to_owner in 1–3 plain sentences (state clearly that no change was needed and nothing was merged or PR'd; do not silently close with no_action_needed("internal_only") just because there is no diff). ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so. Only call no_action_needed if this exact result was already reported to the user, nothing is new, or the wake is untrusted noise.`;
     }
@@ -254,4 +254,13 @@ export function buildSettleFallbackNotice(renderedPrompt: string): string | null
     return `${prefix}已完成：本次无需修改代码，没有代码改动、提交或 PR。${tail}`.trim();
   }
   return null;
+}
+
+export function wakeTodoIdsFromPrompt(prompt: string): string[] {
+  const ids = new Set<string>();
+  for (const match of prompt.matchAll(TOKEN_RE)) {
+    const todoId = match[2];
+    if (todoId !== undefined && todoId !== '') ids.add(todoId);
+  }
+  return [...ids];
 }

@@ -52,6 +52,10 @@ export function parseOrchestrationSourceRef(ref: string): { threadId: string } |
   return { threadId: `${CHIEF_THREAD_ID_PREFIX}${m[1]}` };
 }
 
+export const TODO_MODES = ['plan', 'execute', 'lookup'] as const;
+export const todoModeSchema = z.enum(TODO_MODES);
+export type TodoMode = z.infer<typeof todoModeSchema>;
+
 export const INFO_OUTPUT_KINDS = ['info', 'report', 'dataset', 'link'] as const;
 export const DELIVERABLE_OUTPUT_KINDS = ['code', ...INFO_OUTPUT_KINDS] as const;
 export const todoOutputSchema = z.enum(DELIVERABLE_OUTPUT_KINDS);
@@ -141,6 +145,7 @@ export const todoRecordSchema = z.object({
   sourceKind: todoSourceKindSchema.nullable(),
   sourceRef: z.string().nullable(),
   output: todoOutputSchema.default('code'),
+  mode: todoModeSchema.default('execute'),
   owner: z.enum(THREAD_OWNERS).nullable().default(null),
   section: todoSectionSchema.nullable().optional(),
   waitingOn: z
@@ -192,6 +197,7 @@ export const createTodoBodySchema = z
     title: z.string().trim().max(TODO_TITLE_MAX_CHARS),
     spec: z.string(),
     output: todoOutputSchema.optional(),
+    mode: todoModeSchema.optional(),
     machineId: nonBlankText.optional(),
     model: nonBlankText.max(200).optional(),
     effort: thinkingLevelSchema.optional(),
