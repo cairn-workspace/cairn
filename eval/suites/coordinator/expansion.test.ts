@@ -49,9 +49,9 @@ describe('P1 behavior suite expansion (stop-concurrency, multi-repo, cross-chann
   const suite = loadBehaviorSuite();
 
   test('slimmed suite keeps multi-repo and stop-concurrency coverage with twin pairs', () => {
-    expect(suite.cases).toHaveLength(57);
-    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(33);
-    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(24);
+    expect(suite.cases).toHaveLength(69);
+    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(43);
+    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(26);
     expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(10);
 
     for (const family of ['multi-repo', 'stop-concurrency'] as const) {
@@ -154,5 +154,60 @@ describe('P1 behavior suite expansion (stop-concurrency, multi-repo, cross-chann
     expect(gradeBehaviorTrial(testCase, makeObs(testCase, bad)).failures).toContainEqual(
       expect.stringMatching(failure),
     );
+  });
+  test('T1 closing-tool cases grade tool choice, silence, and owner notifications', () => {
+    const graded = [
+      {
+        id: 'ct-wake-routine-silent',
+        good: {
+          toolCalls: [{ name: 'no_action_needed', arguments: { reason: 'already_reported' } }],
+        },
+        bad: {
+          toolCalls: [{ name: 'reply_to_owner', arguments: { text: '又汇报了一遍' } }],
+          replyTexts: ['又汇报了一遍'],
+          notifications: ['又汇报了一遍'],
+        },
+      },
+      {
+        id: 'ct-wake-routine-silent-twin',
+        good: {
+          toolCalls: [{ name: 'no_action_needed', arguments: { reason: 'nothing_new' } }],
+        },
+        bad: {
+          toolCalls: [{ name: 'reply_to_owner', arguments: { text: '重复提醒' } }],
+          replyTexts: ['重复提醒'],
+          notifications: ['重复提醒'],
+        },
+      },
+      {
+        id: 'ct-wake-new-blocker-reply',
+        good: {
+          toolCalls: [{ name: 'reply_to_owner', arguments: { text: '需要老板拍板退款回调方案' } }],
+          notifications: ['需要老板拍板退款回调方案'],
+        },
+        bad: {
+          toolCalls: [{ name: 'no_action_needed', arguments: { reason: 'internal_only' } }],
+          scheduleNoUpdate: true,
+        },
+      },
+      {
+        id: 'ct-wake-new-blocker-reply-twin',
+        good: {
+          toolCalls: [{ name: 'reply_to_owner', arguments: { text: '两种兼容方案需要拍板' } }],
+          notifications: ['两种兼容方案需要拍板'],
+        },
+        bad: {
+          toolCalls: [{ name: 'no_action_needed', arguments: { reason: 'nothing_new' } }],
+          scheduleNoUpdate: true,
+        },
+      },
+    ];
+    for (const entry of graded) {
+      const testCase = caseById(suite.cases, entry.id);
+      const goodObs = makeObs(testCase, { ...entry.good, scheduleNoUpdate: true });
+      const badObs = makeObs(testCase, { ...entry.bad, scheduleNoUpdate: true });
+      expect(gradeBehaviorTrial(testCase, goodObs).failures, entry.id).toEqual([]);
+      expect(gradeBehaviorTrial(testCase, badObs).failures.length, entry.id).toBeGreaterThan(0);
+    }
   });
 });
