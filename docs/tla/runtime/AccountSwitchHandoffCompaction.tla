@@ -56,9 +56,10 @@ TypeOK ==
   /\ summarizedOnOldWorker \in BOOLEAN
 
 Init ==
-  /\ phase = "init"
-  /\ role \in Roles
-  /\ trigger \in Triggers
+  /\ \E r \in Roles, t \in Triggers :
+       /\ role = r
+       /\ trigger = t
+  /\ phase = "init" 
   /\ turnBusy = TRUE
   /\ incrementalArrived = FALSE
   /\ incrementalIncluded = FALSE

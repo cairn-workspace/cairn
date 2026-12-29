@@ -85,7 +85,7 @@ describe('Single summary handoff regressions (behavioral red on parent)', () => 
           projectId: 'p1',
           spec: 'Build the export dashboard',
           request: null,
-          decisions: null,
+          decisions: undefined,
         } as never,
       },
     );

@@ -579,6 +579,7 @@ export async function compactIdleThread(
   if (state.threads.get(managed.threadId) !== managed) {
     return { route: 'handoff', trigger, flush };
   }
+  const nativeCompactFn = managed.live.compact;
   if (
     decideRoleCompactionRoute({
       role: 'coordinator',
@@ -586,10 +587,11 @@ export async function compactIdleThread(
       currentExhausted: reroute.currentExhausted,
       nativeCompactAvailable:
         !reroute.forceHandoff && managed.live.harness.compaction.route === 'native',
-      manualCompactionSupported: Boolean(managed.live.compact),
-    }) === 'native'
+      manualCompactionSupported: Boolean(nativeCompactFn),
+    }) === 'native' &&
+    nativeCompactFn !== undefined
   ) {
-    const outcome = await managed.live.compact();
+    const outcome = await nativeCompactFn();
     if (state.threads.get(managed.threadId) !== managed) {
       return { route: 'native', trigger, flush };
     }

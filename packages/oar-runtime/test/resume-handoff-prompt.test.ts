@@ -181,7 +181,7 @@ describe('account-switch native resume continuation prompt', () => {
 
     const userOrigin = await runScenario({
       mode: 'direct',
-      promptOrigin: { kind: 'user' },
+      promptOrigin: { kind: 'automation', source: 'manual' },
       prompt: 'Owner follow-up: also check billing',
     });
     expect(userOrigin.resumed.prompts).toEqual(['Owner follow-up: also check billing']);
