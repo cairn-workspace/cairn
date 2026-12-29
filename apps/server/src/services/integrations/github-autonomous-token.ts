@@ -1,3 +1,4 @@
+import type { FetchLike } from '../../lib/fetch-type.js';
 import type {
   AppToken,
   AppTokenReason,
@@ -5,7 +6,7 @@ import type {
   UserToken,
 } from '../../lib/github-token.js';
 import { unattributed } from '../../lib/github-token.js';
-import { appTokenOrNull } from './github-app-token.js';
+import { type AppTokenPolicy, appTokenOrNull } from './github-app-token.js';
 import {
   type GithubTokenDeps,
   type GithubTokenReason,
@@ -16,6 +17,49 @@ import {
 export type GithubReadTokenAccess =
   { token: AppToken | UserToken; reason: null } | { token: null; reason: GithubTokenReason };
 
+export interface GithubAppOnlyTokenDeps {
+  readonly githubAppTokenSocket?: string | null | undefined;
+  readonly githubFetch?: FetchLike | undefined;
+  readonly fetchImpl?: FetchLike | undefined;
+}
+
+function appTokenDepsOf(
+  deps: GithubAppOnlyTokenDeps,
+  onReason?: (failure: { owner: string; repo: string; reason: AppTokenReason }) => void,
+) {
+  const fetchImpl = deps.fetchImpl ?? deps.githubFetch;
+  return {
+    config: {
+      githubAppTokenSocket:
+        deps.githubAppTokenSocket === undefined ? null : deps.githubAppTokenSocket,
+    },
+    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+    ...(onReason !== undefined ? { onReason } : {}),
+  };
+}
+
+export function githubAppOnlyToken(
+  deps: GithubAppOnlyTokenDeps,
+  repo: { owner: string; repo: string },
+  options?: {
+    readonly force?: boolean;
+    readonly minimumValidityMs?: number;
+    readonly policy?: AppTokenPolicy;
+    readonly onReason?: (reason: AppTokenReason) => void;
+  },
+): Promise<AppToken | null> {
+  return appTokenOrNull(
+    appTokenDepsOf(
+      deps,
+      options?.onReason ? ({ reason }) => options.onReason?.(reason) : undefined,
+    ),
+    repo,
+    options?.force ?? false,
+    options?.minimumValidityMs ?? 300_000,
+    options?.policy ?? 'server-write',
+  );
+}
+
 async function writeToken(
   deps: GithubTokenDeps,
   teamId: string,
@@ -25,22 +69,14 @@ async function writeToken(
   options?: { forceUserRefresh?: boolean },
 ): Promise<AutonomousToken | null> {
   let reason: AppTokenReason = 'app-token-unavailable';
-  const app = await appTokenOrNull(
-    {
-      config: {
-        githubAppTokenSocket:
-          deps.githubAppTokenSocket === undefined ? null : deps.githubAppTokenSocket,
-      },
-      ...(deps.githubFetch ? { fetchImpl: deps.githubFetch } : {}),
-      onReason: (failure) => {
-        reason = failure.reason;
-      },
-    },
-    repo,
+  const app = await githubAppOnlyToken(deps, repo, {
     force,
     minimumValidityMs,
-    'server-write',
-  );
+    policy: 'server-write',
+    onReason: (nextReason) => {
+      reason = nextReason;
+    },
+  });
   if (app !== null) return app;
   const user = await userTokenOrNull(deps, teamId, {
     minimumValidityMs,
@@ -60,22 +96,12 @@ export async function githubReadTokenAccess(
   repo: { owner: string; repo: string },
   onAppReason?: (reason: AppTokenReason) => void,
 ): Promise<GithubReadTokenAccess> {
-  const app = await appTokenOrNull(
-    {
-      config: {
-        githubAppTokenSocket:
-          deps.githubAppTokenSocket === undefined ? null : deps.githubAppTokenSocket,
-      },
-      ...(deps.githubFetch ? { fetchImpl: deps.githubFetch } : {}),
-      ...(onAppReason
-        ? { onReason: ({ reason }: { reason: AppTokenReason }) => onAppReason(reason) }
-        : {}),
-    },
-    repo,
-    false,
-    300_000,
-    'server-read',
-  );
+  const app = await githubAppOnlyToken(deps, repo, {
+    force: false,
+    minimumValidityMs: 300_000,
+    policy: 'server-read',
+    ...(onAppReason !== undefined ? { onReason: onAppReason } : {}),
+  });
   if (app !== null) return { token: app, reason: null };
   const user = await teamUserToken(deps, teamId);
   return 'token' in user

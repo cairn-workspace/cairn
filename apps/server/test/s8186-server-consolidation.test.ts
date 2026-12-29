@@ -9,6 +9,7 @@ import {
 } from '../src/services/coordinator/coordinator-store.js';
 import * as taskListMod from '../src/services/coordinator/coordinator-task-list.js';
 import * as threadSearchMod from '../src/services/coordinator/thread-search-index.js';
+import * as githubAuthMod from '../src/services/integrations/github-autonomous-token.js';
 import * as buildsMod from '../src/services/tasks/builds.js';
 import * as taskQueueMod from '../src/services/tasks/task-message-queue.js';
 import * as todosMod from '../src/services/tasks/todos.js';
@@ -129,5 +130,22 @@ describe('Issue #8186 server consolidation invariants', () => {
     expect(tickSrc).not.toContain('sweepZombieQueuedTodos');
     const convSrc = readFileSync(join(SERVER_SRC, 'routes/conversations.ts'), 'utf8');
     expect(convSrc).not.toContain('readQueuedMessages');
+    expect('deliverQueuedMessage' in taskQueueMod).toBe(false);
+    expect('cancelQueuedMessage' in taskQueueMod).toBe(false);
+    expect('editQueuedMessage' in taskQueueMod).toBe(false);
+    const coordSrc = readFileSync(join(SERVER_SRC, 'routes/coordinator.ts'), 'utf8');
+    expect(coordSrc).not.toContain('deliverQueuedMessage');
+    expect(coordSrc).not.toContain('cancelQueuedMessage');
+    expect(coordSrc).not.toContain('editQueuedMessage');
+  });
+
+  test('routes GitHub App token minting through unified github-autonomous-token helper', () => {
+    expect(typeof (githubAuthMod as Record<string, unknown>).githubAppOnlyToken).toBe('function');
+    const approvalSrc = readFileSync(
+      join(SERVER_SRC, 'services/integrations/pr-protected-approval.ts'),
+      'utf8',
+    );
+    expect(approvalSrc).toContain('./github-autonomous-token.js');
+    expect(approvalSrc).not.toContain('./github-app-token.js');
   });
 });

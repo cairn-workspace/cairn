@@ -90,27 +90,3 @@ export async function queueTaskMessage(
     ),
   );
 }
-
-export async function deliverQueuedMessage(
-  _deps: BuildDeps,
-  _conversationId: string,
-  _messageId: string,
-  _steer: boolean,
-): Promise<{ conversationId: string }> {
-  throw new HttpError(409, 'Queued message was already delivered');
-}
-
-export function cancelQueuedMessage(deps: BuildDeps, conversationId: string, messageId: string) {
-  void deps;
-  void messageId;
-  return { conversationId };
-}
-
-export function editQueuedMessage(
-  _deps: BuildDeps,
-  _conversationId: string,
-  _messageId: string,
-  _content: string,
-) {
-  throw new HttpError(409, 'Queued message was already delivered');
-}
