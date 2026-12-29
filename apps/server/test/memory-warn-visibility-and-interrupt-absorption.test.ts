@@ -5,6 +5,7 @@ import type {
   DeliverResult,
   RawEvent,
   Runtime,
+  Session,
   SessionOptions,
 } from '@cairn/oar-runtime';
 import { workStateOfPhase } from '@cairn/shared';
@@ -33,7 +34,30 @@ import { listTasks } from '../src/services/tasks/tasks.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-8335';
-const ACCEPTED = { kind: 'accepted' } as unknown as ControlOutcome;
+const ACCEPTED: ControlOutcome = {
+  kind: 'accepted',
+  seq: 0,
+  requestId: 'fake-req',
+  request: {
+    kind: 'request',
+    id: 'fake-req',
+    direction: 'toRuntime',
+    sessionId: 'fake-sd-1',
+    agentPath: [],
+    seq: 0,
+    receivedAt: 0,
+    body: { kind: 'goal_read' },
+  },
+  response: {
+    kind: 'response',
+    requestId: 'fake-req',
+    sessionId: 'fake-sd-1',
+    agentPath: [],
+    seq: 1,
+    receivedAt: 0,
+    body: { kind: 'accepted' },
+  },
+};
 const disposables: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
@@ -193,19 +217,37 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
       resolvePrompted = r;
     });
 
-    const runtime = {
-      async installation() {
-        return { kind: 'available', version: '1.0.0' } as unknown as AvailableInstallation;
+    const baseRuntime = createCoordinatorRuntimeRegistry().get('pi');
+    const runtime: Runtime = {
+      ...baseRuntime,
+      async installation(): Promise<AvailableInstallation> {
+        return {
+          kind: 'available',
+          via: 'executable',
+          command: '/bin/fake',
+          version: '1.0.0',
+        };
       },
-      async session(_i: AvailableInstallation, opts: SessionOptions) {
+      async session(_i: AvailableInstallation, opts: SessionOptions): Promise<Session> {
         const sessionId = opts.resume ?? 'fake-sd-1';
         let seqN = 0;
         const obs = new Set<(r: RawEvent) => void>();
         const emit = (r: RawEvent) => {
           for (const fn of obs) fn(r);
         };
-        return {
+        const fakeSession: Session = {
           id: sessionId,
+          placement: null,
+          capabilities: { queue: { durable: false }, attribution: 'none', images: false },
+          queue: async () => ACCEPTED,
+          events: () => () => {},
+          model: () => ({ seq: 0, value: null }),
+          effort: () => ({ seq: 0, value: null }),
+          serviceTier: () => ({ seq: 0, value: null }),
+          usage: () => ({ seq: 0, value: { total: null } }),
+          contextUsage: () => ({ seq: 0, value: null }),
+          steerOrQueue: async () => ({ landed: 'steered', result: ACCEPTED }),
+          graph: () => ({ nodes: [], edges: [] }),
           rawEvents(fn: (r: RawEvent) => void) {
             obs.add(fn);
             return () => obs.delete(fn);
@@ -217,18 +259,21 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
             resolvePrompted();
             return Promise.resolve(ACCEPTED);
           },
-          deliver(input: string) {
+          deliver(input: string): Promise<DeliverResult> {
             delivered.push(input);
             return Promise.resolve({
               landed: 'prompted',
               inputId: 'in-1',
-              result: { kind: 'accepted' },
-            } as DeliverResult);
+              result: ACCEPTED,
+            });
           },
           async dispose() {},
           steer: async () => ACCEPTED,
           records: () => [],
-          status: () => ({ value: { kind: 'running', sinceSeq: 0 } }),
+          status: () => ({
+            seq: 0,
+            value: { kind: 'running', sinceSeq: 0, phase: 'thinking', lastEventAt: 0 },
+          }),
           abort: async () => {
             emit({
               kind: 'frame',
@@ -245,8 +290,9 @@ describe('#8335 non-blocking WARN(2) dispatch, zero Coordinator WARN disclosure,
             return ACCEPTED;
           },
         };
+        return fakeSession;
       },
-    } as unknown as Runtime;
+    };
 
     const streamsDir = join(s.dataDir, 'streams');
     const store = new OarStreamStore({ db: s.db, streamsDir });
