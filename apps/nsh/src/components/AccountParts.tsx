@@ -304,6 +304,36 @@ function AccountQuotaRowSlot(props: {
 }
 
 
+export function beginDoubaoWebQuotaSync(opts: {
+  hostId: string;
+  hostName: string;
+  accountId?: string;
+  label?: string;
+  window?: LoginSheetWindow;
+}) {
+  const window = opts.window ?? "settings";
+  const current = accountLogin();
+  if (
+    current &&
+    current.window === window &&
+    current.hostId === opts.hostId &&
+    current.vendor === "doubao" &&
+    current.mode === "web_quota" &&
+    (current.status.state === "starting" || current.status.state === "scan")
+  ) {
+    return;
+  }
+  void beginAccountLogin({
+    hostId: opts.hostId,
+    hostName: opts.hostName,
+    vendor: "doubao",
+    window,
+    mode: "web_quota",
+    ...(opts.accountId !== undefined ? { accountId: opts.accountId } : {}),
+    ...(opts.label !== undefined ? { label: opts.label } : {}),
+  });
+}
+
 function extraRowIndices(count: number): number[] {
   return Array.from({ length: Math.max(0, count) }, (_, i) => i);
 }
@@ -339,6 +369,7 @@ export function AccountQuotaBodyContent(props: {
       return t("accountParts.quotaCooldown", { seconds: m.retryAfterSec ?? 0 });
     }
     if (m.noticeKind === "failed") return t("accountParts.quotaSyncFailed");
+    if (m.noticeKind === "webAuth") return t("accountParts.quotaWebAuth");
     return t("accountParts.quotaIdle");
   };
   const tooltipText = () => {
@@ -388,14 +419,36 @@ export function AccountQuotaBodyContent(props: {
         </If>
         <If when={kind() === "notice"}>
           <View class={`flex-col ${props.gapClass ?? ""}`}>
-            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+            <View
+              class="flex-row shrink-0 items-center justify-between gap-1.5"
+              style={{ height: QUOTA_ROW_HEIGHT_PX }}
+            >
               <Text
                 testID={`account-quota-notice-${props.accountId}`}
-                class="text-[11px] text-muted-foreground"
+                class="min-w-0 flex-1 text-[11px] text-muted-foreground"
                 style={{ numberOfLines: 1 }}
               >
                 {noticeText()}
               </Text>
+              <If when={props.vendor === "doubao"}>
+                <Button
+                  testID={`account-quota-web-login-${props.accountId}`}
+                  onPress={() =>
+                    beginDoubaoWebQuotaSync({
+                      hostId: props.hostId,
+                      hostName: props.hostName,
+                      accountId: props.accountId,
+                      window: props.window ?? "settings",
+                    })
+                  }
+                  class="shrink-0 flex-row items-center rounded-[4px] px-1 hover:bg-foreground/[0.055]"
+                  style={{ height: QUOTA_ROW_HEIGHT_PX }}
+                >
+                  <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
+                    {t("accountParts.quotaWebAction")}
+                  </Text>
+                </Button>
+              </If>
             </View>
             <Each of={extraRowIndices(Math.max(0, slotCount() - 1))} key={(i) => i}>
               {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}

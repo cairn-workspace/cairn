@@ -67,6 +67,7 @@ import {
   AccountQuotaBodyContent,
   AccountStatusTag,
   accountDisplayHosts,
+  beginDoubaoWebQuotaSync,
   DetectedAccountImportRow,
   hostTitle,
   removeAccount,
@@ -104,9 +105,16 @@ const sources = computed<Source[]>(() => {
   };
   for (const group of modelCatalog()) {
     if (group.key === "favorites" || group.key === "auto") continue;
-    if (group.runnable !== true || group.models.length === 0) continue;
+    if (group.models.length === 0) continue;
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
     if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
+    // Vendor sources with connected accounts still show their catalog models when the
+    // source is temporarily non-runnable: ModelLine already renders the unavailable badge
+    // instead of hiding every model behind a misleading empty-offers placeholder line.
+    if (group.runnable !== true) {
+      const v = accountVendorOf(key);
+      if (!v || connectedAccountsOnHosts(hosts, v).length === 0) continue;
+    }
     const label = providerName(group.key, group.label);
     const source = sourceOf(key, key === group.key ? label : providerName(key));
     source.offers.push({ key: group.key, label, models: group.models });
@@ -370,6 +378,22 @@ function AccountRow(props: {
                   initial: info().primary,
                 }),
             },
+            ...(props.vendor === "doubao"
+              ? [
+                  {
+                    label: t("models.actionWebQuotaSync"),
+                    disabled: !props.host.online,
+                    onSelect: () =>
+                      beginDoubaoWebQuotaSync({
+                        hostId: props.host.id,
+                        hostName: hostTitle(props.host),
+                        accountId: props.account.id,
+                        label: info().primary,
+                        window: "settings",
+                      }),
+                  },
+                ]
+              : []),
             {
               label: t("models.actionRelogin"),
               disabled: !props.host.online,
@@ -787,8 +811,28 @@ export function ModelsSection() {
               <If when={current()}>
                 {(source) => (
                   <>
-                    <If when={source().offers.length === 0}>
+                    <If when={source().offers.length === 0 && source().vendor !== "doubao"}>
                       <EmptyLine testID="models-empty-offers" text={t("models.emptyOffers")} />
+                    </If>
+                    <If when={source().offers.length === 0 && source().vendor === "doubao"}>
+                      <View class="flex-col items-center gap-2.5 py-4">
+                        <Text class="text-center text-[12px] text-muted-foreground">
+                          {t("models.doubaoModelsNeedQuota")}
+                        </Text>
+                        <MacButton
+                          testID="models-doubao-empty-scan"
+                          label={t("accountParts.quotaWebAction")}
+                          onPress={() => {
+                            const h = connectedAccountsOnHosts(accountDisplayHosts(), "doubao")[0]?.host;
+                            if (!h) return;
+                            beginDoubaoWebQuotaSync({
+                              hostId: h.id,
+                              hostName: hostTitle(h),
+                              window: "settings",
+                            });
+                          }}
+                        />
+                      </View>
                     </If>
                     <Each of={source().offers} key={(o) => o.key}>
                       {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}
