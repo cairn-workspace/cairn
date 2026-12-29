@@ -347,3 +347,39 @@ test("transient 5xx probes outbox status and settles as queued instead of showin
   expect(app.texts().some((line) => line.includes(t("feedback.queuedTitle")))).toBe(true);
   expect(Math.abs(app.layout("feedback-sheet-confirm")!.y - beforeY)).toBeLessThanOrEqual(1);
 });
+
+test("mod+enter submits feedback while the multiline message input is focused (#8214)", async () => {
+  const bodies: Array<{ reportId?: string; message?: string; includeLogs?: boolean }> = [];
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: {
+      ...NETWORK,
+      "POST *api/feedback": (req) => {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : {}) as (typeof bodies)[number];
+        bodies.push(body);
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            id: "cairn-workspace/cairn#8214",
+            reportId: body.reportId,
+            status: "sent",
+            issueUrl: "https://github.com/cairn-workspace/cairn/issues/8214",
+            issueNumber: 8214,
+          },
+        };
+      },
+    },
+  });
+
+  await openMenuAndSheet(app);
+  await app.type("feedback-message", "Shortcut submit test from focused multiline input");
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("feedback-settled", { timeout: 15000 });
+  expect(bodies.length).toBe(1);
+  expect(bodies[0]?.message).toBe("Shortcut submit test from focused multiline input");
+});
