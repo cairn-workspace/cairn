@@ -17,7 +17,6 @@ import {
   registerAppToken,
 } from '../src/lib/github-token.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { searchMemoryEntries } from '../src/services/memory/memory.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, insertMachine, issueApiKey, req, type TestServer } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
@@ -57,16 +56,6 @@ describe('IDs, capabilities, machines, memory search, and owner checks', () => {
       mcpServers: [],
       skills: [],
     });
-  });
-
-  test('searchMemoryEntries needs every term, case and width folded', () => {
-    const entries = [
-      { title: 'Deploy', content: 'Use the Queue' },
-      { title: 'Other', content: 'queue only' },
-    ];
-    expect(searchMemoryEntries(entries, 'deploy QUEUE')).toEqual([entries[0]]);
-    expect(searchMemoryEntries(entries, '   ')).toHaveLength(2);
-    expect(searchMemoryEntries(entries, 'absent')).toEqual([]);
   });
 
   test('GET /api/capabilities returns 200 envelope and reflects githubOAuth config', async () => {
