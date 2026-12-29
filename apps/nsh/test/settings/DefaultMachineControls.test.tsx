@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { open } from "../open-app";
 
 async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, name: string) {
   try {
