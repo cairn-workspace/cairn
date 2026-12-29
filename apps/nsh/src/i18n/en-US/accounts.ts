@@ -47,6 +47,9 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "accountParts.remove": "Remove",
   "accountParts.quotaLeft": "{left}%",
   "accountParts.quotaSyncing": "Syncing quota…",
+  "accountParts.quotaCooldown": "Cooldown · retry in {seconds}s",
+  "accountParts.quotaSyncFailed": "Quota sync didn't complete",
+  "accountParts.quotaIdle": "Quota not synced yet",
   "accountParts.quotaReauthHint": "Quota syncs automatically after sign-in",
 
   "models.unselected": "Not selected",

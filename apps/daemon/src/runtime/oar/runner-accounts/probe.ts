@@ -410,7 +410,6 @@ export async function probeRunnerAccount(
     vendor === 'antigravity' &&
     !ctx.disableHostProbes &&
     state === 'signed-in' &&
-    plan === undefined &&
     instAvailable
   ) {
     const command = (inst as { command?: unknown }).command;
@@ -421,7 +420,7 @@ export async function probeRunnerAccount(
         plan = cached.plan;
       } else {
         const probedPlan = await probeAntigravityLocalPlan(command, probeEnv, {
-          timeoutMs: Math.min(ctx.probeTimeoutMs, 4_000),
+          timeoutMs: 12_000,
         });
         if (probedPlan !== undefined) {
           plan = probedPlan;
