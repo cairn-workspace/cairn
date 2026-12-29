@@ -34,6 +34,7 @@ import { quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
+  handleCompleteTask,
   handleShipTask,
   handleSteerTask,
   handleStopTask,
@@ -56,6 +57,7 @@ import { planTaskTitle, scheduleAsyncTaskTitleRefine } from './task-title.js';
 export {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
+  handleCompleteTask,
   handleShipTask,
   handleSteerTask,
   handleStopTask,

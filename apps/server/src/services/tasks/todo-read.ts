@@ -689,6 +689,7 @@ function todoRecordOf(
     sourceKind: row.sourceKind,
     sourceRef: row.sourceRef,
     output: row.output,
+    mode: row.mode,
     owner: ownership?.owner ?? null,
     section: mergingOrQueued(row, ship)
       ? 'working'

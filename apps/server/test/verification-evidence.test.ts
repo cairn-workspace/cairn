@@ -302,6 +302,7 @@ describe('verification-evidence', () => {
       sourceKind: null,
       sourceRef: null,
       output: 'code',
+      mode: 'execute',
       owner: null,
       spec: 'Add pagination',
       phaseAt: 1,

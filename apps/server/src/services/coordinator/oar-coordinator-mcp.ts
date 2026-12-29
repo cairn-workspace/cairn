@@ -33,6 +33,7 @@ import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
   DISPATCH_SCOPE_TOOL_PROPERTIES,
+  handleCompleteTask,
   handleDispatchTask,
   handleShipTask,
   handleSteerTask,
@@ -296,6 +297,22 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleStopTask(deps, dispatchRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.completeTask,
+      description:
+        'Mark a task done after verifying there are no unmerged changes, no open ask_user or approval cards, and (for plan-mode tasks) a verified ownerQuote from the current turn.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          summary: { type: 'string' },
+          ownerQuote: { type: 'string' },
+        },
+        required: ['todoId', 'summary'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleCompleteTask(deps, dispatchRuntime, args),
     },
     {
       name: TOOL_NAMES.inspectTask,

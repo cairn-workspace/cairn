@@ -2,6 +2,7 @@ import type {
   Phase,
   RouteOverride,
   TaskRequest,
+  TodoMode,
   TodoOutputKind,
   TodoRecord,
   TodoSection,
@@ -301,6 +302,7 @@ export function createAutonomousTodo(
     issueState?: 'open' | 'closed';
     orchestration?: { threadId: string };
     output?: TodoOutputKind;
+    mode?: TodoMode;
     userSpecAttachmentIds?: string[];
     request?: TaskRequest;
     orderFirst?: boolean;
@@ -371,6 +373,7 @@ export function createAutonomousTodo(
             : null),
         issueState: input.issueState ?? null,
         output: input.output ?? 'code',
+        mode: input.mode ?? 'execute',
         ...(input.userSpecAttachmentIds !== undefined
           ? { userSpecAttachmentIds: input.userSpecAttachmentIds }
           : {}),

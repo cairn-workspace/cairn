@@ -60,7 +60,11 @@ import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { restrictedTurnKind } from './report-turn.js';
 import { planOwnerTurnDelivery, readTurnOutcome, recordAbsentTurnOutcome } from './turn-outcome.js';
 import { renderUserTurnRoutingContext } from './user-turn-routing.js';
-import { buildSettleFallbackNotice, renderWakeState } from './wake-state.js';
+import {
+  buildSettleFallbackNotice,
+  fallbackUnresolvedWakeTodosToConfirm,
+  renderWakeState,
+} from './wake-state.js';
 
 const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
 
@@ -316,6 +320,17 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         });
         if (plan.recordAbsentNone) {
           recordAbsentTurnOutcome({ db: txDeps.db, turnId: row.id, threadId: row.buildId });
+        }
+        if (kind === 'worker_completion') {
+          const fallbackTodoIds = fallbackUnresolvedWakeTodosToConfirm({
+            db: txDeps.db,
+            prompt: renderedWakePrompt,
+            outcomeKind: turnOutcome?.kind ?? null,
+            resultStatus: result.status,
+          });
+          for (const fallbackTodoId of fallbackTodoIds) {
+            txDeps.hub?.publish(teamId, () => ({ type: 'todo.updated', todoId: fallbackTodoId }));
+          }
         }
         combinedAssistantText = plan.historyText;
         const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);
