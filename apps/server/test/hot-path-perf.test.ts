@@ -2,8 +2,8 @@ import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   newChiefThreadId,
-  oarSessionListResponseSchema,
   type OarSessionStatus,
+  oarSessionListResponseSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -125,9 +125,7 @@ function insertWorkerTodoWithMeta(
       model: opts.model,
       accountId: 'acct-1',
       serviceTier: 'fast',
-      ...(opts.sessionStatus === 'opening'
-        ? { preparing: { step: 'worktree', since: now } }
-        : {}),
+      ...(opts.sessionStatus === 'opening' ? { preparing: { step: 'worktree', since: now } } : {}),
     }),
   );
   return metaPath;
@@ -195,7 +193,7 @@ describe('server hot-path performance contracts (#8106)', () => {
     // Mutating .meta.json on disk invalidates via stat fingerprint and reflects the new model.
     writeFileSync(
       activeMetaPath,
-      JSON.stringify({ model: 'gpt-5.4-updated', preparing: { step: 'setup', since: now } }),
+      JSON.stringify({ model: 'gpt-5.4-updated', preparing: { step: 'dependencies', since: now } }),
     );
     const future = new Date(Date.now() + 5_000);
     utimesSync(activeMetaPath, future, future);
@@ -203,7 +201,7 @@ describe('server hot-path performance contracts (#8106)', () => {
     const third = toTodoRecords(deps, rows, now + 2000);
     expect(third.find((t) => t.id === 'todo-1')?.execution).toMatchObject({
       modelId: 'gpt-5.4-updated',
-      preparing: { step: 'setup' },
+      preparing: { step: 'dependencies' },
     });
     expect(fsProbe.metaReads('sess-active-1')).toBe(1);
     expect(fsProbe.metaReads('sess-done-2')).toBe(0);
@@ -295,7 +293,9 @@ describe('server hot-path performance contracts (#8106)', () => {
     );
     expect(coordRes.status).toBe(200);
     const coordBody = oarSessionListResponseSchema.parse(await coordRes.json());
-    expect(coordBody.sessions.map((item) => item.id).sort()).toEqual([coordA1.id, coordA2.id].sort());
+    expect(coordBody.sessions.map((item) => item.id).sort()).toEqual(
+      [coordA1.id, coordA2.id].sort(),
+    );
 
     // Parent worker session filtering + single readSessionMetadata call per row + metadata preserved.
     const readMetaSpy = vi.spyOn(OarStreamStore.prototype, 'readSessionMetadata');
@@ -389,9 +389,6 @@ describe('server hot-path performance contracts (#8106)', () => {
         id: 'proj-parity',
         teamId: s.team.id,
         name: 'Parity',
-        slug: 'parity',
-        createdAt: now,
-        updatedAt: now,
       })
       .run();
     const projectThreadId = newChiefThreadId(newUuidv7());
@@ -435,9 +432,14 @@ describe('server hot-path performance contracts (#8106)', () => {
         watches: [
           {
             todoId: 'todo-watched-1',
+            projectId: 'proj-parity',
+            seqNum: 1,
+            title: 'Watched task',
+            projectName: 'Parity',
             phase: 'building',
-            addedAt: now,
+            createdAt: now,
             threadId: coordThreadId,
+            threadTitle: 'Coordinator',
             reason: 'tracking',
           },
         ],
@@ -481,9 +483,7 @@ describe('server hot-path performance contracts (#8106)', () => {
     expect(orchestrationQueries).toBe(1);
 
     // Exact semantic parity against dedicated GET /api/teams/:id/chief endpoints.
-    const directTeamChief = await (
-      await s.app.request(`/api/teams/${s.team.id}/chief`)
-    ).json();
+    const directTeamChief = await (await s.app.request(`/api/teams/${s.team.id}/chief`)).json();
     const directCoordChief = await (
       await s.app.request(`/api/teams/${s.team.id}/chief?threadId=${coordThreadId}`)
     ).json();

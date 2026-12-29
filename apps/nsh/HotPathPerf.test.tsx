@@ -1,6 +1,7 @@
 import { LayoutAnimation, Storage } from "nsh";
 import { expect, test } from "nsh/test";
 import type { CairnBootstrap, CairnTodo } from "./src/api/types";
+import { oarEntryGroupState, type OarGroupableEntry } from "./src/lib/message-grouping";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import {
   activeRightTabId,
@@ -215,5 +216,21 @@ test("app requests parent-filtered /api/oar/sessions and skips redundant storage
     expect(bootstrapWrites.length).toBe(writesAfterConnect);
   } finally {
     Storage.setItem = origSetItem;
+  }
+});
+
+test("oarEntryGroupState with precomputed firstUserIdx matches default behavior across turns", () => {
+  const entries: OarGroupableEntry[] = [
+    { kind: "work", at: BASE_AT },
+    { kind: "user", at: BASE_AT + 1_000 },
+    { kind: "user", at: BASE_AT + 2_000 },
+    { kind: "work", at: BASE_AT + 3_000, durationMs: 2_000 },
+    { kind: "assistant", at: BASE_AT + 5_000 },
+    { kind: "user", at: BASE_AT + 600_000 },
+  ];
+  const firstUserIdx = entries.findIndex((e) => e.kind === "user");
+  for (let i = 0; i < entries.length; i += 1) {
+    expect(oarEntryGroupState(entries, i, true, firstUserIdx)).toEqual(oarEntryGroupState(entries, i, true));
+    expect(oarEntryGroupState(entries, i, false, firstUserIdx)).toEqual(oarEntryGroupState(entries, i, false));
   }
 });

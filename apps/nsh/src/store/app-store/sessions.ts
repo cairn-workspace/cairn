@@ -5,7 +5,7 @@ import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { deliverNativeNotification, extractNotificationDelivery, type NotificationDeliveryLike, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
-import { hostCacheKey, preserveBootstrapHydratedDetails, writeCachedBootstrap, writeSavedActiveView } from "../../lib/offline-cache";
+import { hostCacheKey, preserveBootstrapHydratedDetails, writeSavedActiveView } from "../../lib/offline-cache";
 import { flushOfflineOutboxForHost } from "./outbox";
 import { flushMutationOutboxForHost } from "./mutation-outbox";
 import { batch, Notifications, signal } from "nsh";
@@ -23,7 +23,8 @@ import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRight
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
-import { showWorkspace } from "./workspace-moves";
+import { persistBootstrapCache } from "./offline-cache";
+import { runQuietWorkspaceUpdate, showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { advanceLatestAssistantMessage, onSessionSwitch } from "../../lib/reply-ui/memory";
 import { createOarWsMultiplexer, type OarWsMultiplexer, registerHostOarMultiplexer, unregisterHostOarMultiplexer } from "../../lib/oar-ws-multiplexer";
@@ -105,8 +106,8 @@ function startBootstrapFlight(host: HostConfig) {
       const snapshot = await fetchBootstrapIfChanged(host, bootstrapEtagByHost.get(cacheKey) ?? null);
       if (snapshot.status === "unchanged") continue;
       if (snapshot.etag !== null) bootstrapEtagByHost.set(cacheKey, snapshot.etag);
-      setWorkspaceData(snapshot.data);
-      writeCachedBootstrap(cacheKey, snapshot.data);
+      runQuietWorkspaceUpdate(() => setWorkspaceData(snapshot.data));
+      void persistBootstrapCache(cacheKey, snapshot.data);
     } while (bootstrapAgain);
   })();
   bootstrapFlight = flight.finally(() => {

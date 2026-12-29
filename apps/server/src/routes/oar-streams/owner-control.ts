@@ -70,8 +70,8 @@ function withOarSessionMetadata<T extends { id: string; runtime: HarnessRuntime 
   store: ReturnType<typeof oarStreamStoreOf>,
   row: T,
 ) {
-  const withAccount = withOarSessionAccount(store, row);
   const meta = store.readSessionMetadata(row.id);
+  const withAccount = withOarSessionAccount(store, row, meta);
   if (meta?.serviceTier === undefined) return withAccount;
   return {
     ...withAccount,
@@ -83,14 +83,22 @@ function withOarSessionMetadata<T extends { id: string; runtime: HarnessRuntime 
 export function createOwnerOarControlRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/oar/sessions', async (c) => {
-      reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       const query = parseWith(oarSessionListQuerySchema, c.req.query(), 'query');
+      if (query.kind === undefined || query.kind === 'worker') {
+        reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
+      }
       const store = oarStreamStoreOf(ctx);
       const sessions = (
         await store.listSessions({
           teamId: ctx.team.id,
           ...(query.kind !== undefined ? { kind: query.kind } : {}),
           ...(query.status !== undefined ? { status: query.status } : {}),
+          ...(query.parentSessionId !== undefined
+            ? { parentSessionId: query.parentSessionId }
+            : {}),
+          ...(query.parentChiefThreadId !== undefined
+            ? { parentChiefThreadId: query.parentChiefThreadId }
+            : {}),
           limit: query.limit,
         })
       ).map((s) => withOarSessionMetadata(store, s));
