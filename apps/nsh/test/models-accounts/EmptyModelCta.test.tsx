@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import { open } from "./test/open-app";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { open } from "../open-app";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
 const EMPTY_BOOTSTRAP = {
   teamId: "team-demo",
@@ -63,7 +63,7 @@ const CONFIGURED_BOOTSTRAP = {
 };
 
 function startApp(bootstrap: unknown) {
-  return open("./App.tsx", {
+  return open("../../App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,

@@ -1,8 +1,8 @@
 import { type OpenOptions, expect, test } from "nsh/test";
-import { setLocale, t } from "./src/i18n";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { assertStableAcrossTransition } from "./test/assert-layout-stability";
-import { open } from "./test/open-app";
+import { setLocale, t } from "../../src/i18n";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { assertStableAcrossTransition } from "../assert-layout-stability";
+import { open } from "../open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -194,7 +194,7 @@ function makeBootstrap() {
 }
 
 async function openApp(network: Network = {}) {
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
     width: 1200,

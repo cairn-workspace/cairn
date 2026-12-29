@@ -1,8 +1,8 @@
 import { expect, test, type OpenOptions, type StubResponse } from "nsh/test";
-import { setLocale } from "./src/i18n";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { assertStableAcrossTransition, type LayoutRect } from "./test/assert-layout-stability";
-import { open } from "./test/open-app";
+import { setLocale } from "../../src/i18n";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { assertStableAcrossTransition, type LayoutRect } from "../assert-layout-stability";
+import { open } from "../open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 type AppHandle = Awaited<ReturnType<typeof open>>;
@@ -124,7 +124,7 @@ function makeBootstrap(probe: TestAccount) {
 async function openPoolApp(probe: TestAccount, extraNetwork: Network = {}) {
   let current = makeBootstrap(probe);
   const pendingFrames: string[] = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
     width: 1200,

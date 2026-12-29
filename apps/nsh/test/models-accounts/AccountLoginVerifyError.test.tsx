@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
-import { open } from "./test/open-app";
-import { parseAccountLoginError } from "./src/lib/account-login-error";
-import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { open } from "../open-app";
+import { parseAccountLoginError } from "../../src/lib/account-login-error";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
 const VERIFY_URL =
   "https://accounts.google.com/v3/signin/continue?plt=AKgnsbu8ZLvmF4toY1ni9uUiP1Nts8GeHRzlgBw4yzxrbzUS5gufwDDKP4ECwDrRHeDep39EX0fni7-vUzgABbLxjSptVXkx2rszxCVvaylQNbHbC5Xnqot4Ick8tOi1UC07RvGEqoiz&continue=https://developers.google.com/gemini-code-assist/auth/auth_success_gemini&sarp=1&scc=1&flowName=GlifWebSignIn&authuser";
@@ -25,7 +25,7 @@ test("parseAccountLoginError extracts verification URL cleanly without raw URL s
 });
 
 test("AccountLoginSheet renders selectable error text, open button, and copy button on verification failure", async () => {
-  const app = await open("./App.tsx", {
+  const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1200,
     height: 820,
