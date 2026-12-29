@@ -244,4 +244,85 @@ describe('runTaskCliCommand unit flows', () => {
     expect(ndjsonLines[0]).toMatchObject({ id: 'm2', role: 'assistant', content: 'LGTM' });
     expect(logsErr).toBe('');
   });
+
+  test('ls --all returns both active and archived tasks deduplicated by id (#8237)', async () => {
+    const requestedUrls: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      const parsed = new URL(url);
+      if (parsed.pathname === '/api/todos' && parsed.searchParams.get('archived') === '1') {
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'todo_dup',
+              projectId: 'proj_1',
+              title: 'Active and archived dup',
+              phase: 'done',
+            },
+            { id: 'todo_arch', projectId: 'proj_1', title: 'Archived task', phase: 'done' },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (parsed.pathname === '/api/todos') {
+        return new Response(
+          JSON.stringify([
+            { id: 'todo_active', projectId: 'proj_1', title: 'Active task', phase: 'todo' },
+            {
+              id: 'todo_dup',
+              projectId: 'proj_1',
+              title: 'Active and archived dup',
+              phase: 'todo',
+            },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    let allOut = '';
+    const allCode = await runTaskCliCommand(
+      ['--host', '127.0.0.1:8787', 'ls', '--all', '--section', 'inbox', '--json'],
+      {
+        command: 'cairn',
+        env: {},
+        fetchImpl: fakeFetch,
+        writeOut: (s) => {
+          allOut += s;
+        },
+        writeErr: () => {},
+      },
+    );
+    expect(allCode).toBe(0);
+    const allParsed = JSON.parse(allOut) as { tasks: Array<{ id: string }> };
+    expect(allParsed.tasks.map((t) => t.id)).toEqual(['todo_active', 'todo_dup', 'todo_arch']);
+    expect(
+      requestedUrls.some(
+        (u) => u.includes('/api/todos?section=inbox') && !u.includes('archived=1'),
+      ),
+    ).toBe(true);
+    expect(requestedUrls.some((u) => u.includes('archived=1') && u.includes('section=inbox'))).toBe(
+      true,
+    );
+
+    requestedUrls.length = 0;
+    let activeOut = '';
+    const activeCode = await runTaskCliCommand(['--host', '127.0.0.1:8787', 'ls', '--json'], {
+      command: 'cairn',
+      env: {},
+      fetchImpl: fakeFetch,
+      writeOut: (s) => {
+        activeOut += s;
+      },
+      writeErr: () => {},
+    });
+    expect(activeCode).toBe(0);
+    const activeParsed = JSON.parse(activeOut) as { tasks: Array<{ id: string }> };
+    expect(activeParsed.tasks.map((t) => t.id)).toEqual(['todo_active', 'todo_dup']);
+    expect(requestedUrls).toHaveLength(1);
+    expect(requestedUrls[0]).not.toContain('archived=1');
+  });
 });
