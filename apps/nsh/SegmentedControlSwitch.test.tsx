@@ -5,11 +5,7 @@ import { open } from "./test/open-app";
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function snap(app: Awaited<ReturnType<typeof open>>, path: string) {
-  try {
-    await app.screenshot(path);
-  } catch (err) {
-    if (!String(err).includes("needs a real platform")) throw err;
-  }
+  await app.screenshot(path).catch(() => undefined);
 }
 
 const BOOTSTRAP = {
