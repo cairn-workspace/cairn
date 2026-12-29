@@ -65,6 +65,12 @@ Every harness in `OAR_HARNESS_CATALOG` (`packages/shared/src/oar-harnesses.ts`) 
 4. **Host-tools open readiness gate (`adapter-host-tools-readiness.ts`, `mcp.ts`, `adapter-lifecycle-open.ts`)**: Before sending any business `session/prompt` on a session backed by the Unix-socket `hostToolsBridge`, `ensureHostToolsReadyAfterOpen` verifies that `tools/list` completed before the open/resume RPC resolved (`lastToolsListCompletedAt() <= openResolvedAt`). Because `agy` returns `session/resume` success after a 10s MCP preload timeout and permanently omits late-arriving MCP servers from the session tool table, an unready open is disposed and reopened once; if still unready, no business prompt is sent, a `host_tools_unavailable` lifecycle event (`reason: 'mcp_preload_not_ready'`) is recorded, and `HostToolsUnavailableError` fails the run as retryable `runtime_exited`.
 3. **Type C (`eager_needs_search`, all other MCP-capable harnesses)**: `buildEconomyToolsList` deterministically lists all L1 built-in tools (`alwaysLoad: true`) directly and places L2 deferred Connector tools behind `mcp_search_tools` / `mcp_call_tool` whenever `>= 1` L2 tool exists (emitting zero search meta-tools when zero L2 tools exist).
 
+L1 pinning is curated per role, never a blanket `alwaysLoad: true` map over every built-in:
+
+- **Coordinator**: L1 pins at most 16 core orchestration built-ins (defined explicitly in code by a named core tool set). Settings control-plane tools, history/docs/thread search helpers, and other low-frequency management tools are L2 (`alwaysLoad: false`).
+- **Helpers**: only `call_helper`, `wait_helpers`, `merge_helper`, and `list_helpers` are L1; `send_helper`, `answer_helper`, `stop_helper`, and `list_helper_options` are L2, and invalid-argument errors include valid runtime/model options inline where practical.
+- **Reachability and ACL**: L2 discovery indexes deferred host built-ins as well as external Connectors, and `allowedTools`, `readOnly`, and `allowedSecretNames` ACLs are enforced identically on `tools/list` and `tools/call` regardless of whether a tool is L1 or L2.
+
 Role-scoped Cairn MCP server names (`cairn-coordinator`, `cairn-worker`, `cairn-helper`, `cairn-helper-ro`, plus legacy `cairn`) are centralized in `CAIRN_MCP_SERVER_NAMES` and `isCairnMcpServerName()` in `packages/shared/src/tool-call.ts` so trace parsers and tool-call unwrappers recognize every role surface from one SSOT.
 
 ## Coordinator ACP Tool Policy

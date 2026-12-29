@@ -96,7 +96,7 @@ stateDiagram-v2
 ## Role-Scoped MCP Access & Two-Tier Tool Loading
 
 - **Server naming topology (Option A)**: Each role mounts one distinct gateway (`cairn-coordinator`, `cairn-worker`, `cairn-helper` for `worktree` Helpers, `cairn-helper-ro` for `shared` Helpers), matched uniformly via `isCairnMcpServerName()` in `packages/shared/src/tool-call.ts`.
-- **Two-tier loading (zero Settings UI)**: 100% of Cairn built-in tools across Coordinator, Worker (including `read_mention`, `send_later`, `subscribe_pr`, `watch_url`, `unwatch_url`, `helperTools`, and `machineHostTools`), and Helper are pinned to **L1** (`alwaysLoad: true`); 100% of external Connectors (HTTP and local stdio) are **L2** (`alwaysLoad: false`).
+- **Two-tier loading (zero Settings UI)**: Only the curated core orchestration set per role is pinned to **L1** (`alwaysLoad: true`); low-frequency Coordinator control-plane and search tools and non-core Helper management tools use **L2** discovery alongside external Connectors (HTTP and local stdio). L1 pinning budgets and ACL invariants follow the single owning contract in [05. OAR Runtime & Harness Boundary](./05-oar-runtime-and-harnesses.md).
 - **Role invariants**: Coordinator receives read-only HTTP Connectors only; Worker receives full read/write HTTP + stdio Connectors; depth-1 Helpers reuse the parent Worker stdio pool without spawning duplicate processes, enforce `readOnly` ACL on both `tools/list` and `tools/call` for `shared` mode, and never inherit `helperTools` or owner-card tools (`ask_user`, `request_approval`, `offer_app`).
 
 ## Failure & Recovery Guarantees
