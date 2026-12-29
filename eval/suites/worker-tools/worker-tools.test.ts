@@ -16,7 +16,11 @@ import {
   buildEvalWorkerPrompt,
   parseAcpStreamRecords,
 } from './real-cli-acp.js';
-import { createRealCliDriverSession, isTransientCliError } from './real-cli-driver.js';
+import {
+  createRealCliDriverSession,
+  isTransientCliError,
+  waitForEvalRunnerOnline,
+} from './real-cli-driver.js';
 import { extractShimExecutables, prepareRealCliSandboxGuards } from './real-cli-shims.js';
 import {
   DEFAULT_FALLBACK_MODEL,
@@ -625,6 +629,25 @@ describe('eval/worker-tools benchmark suite', () => {
       cleanupTempSandbox(sb);
       await session.close();
     }
+  });
+
+  test('waitForEvalRunnerOnline waits through transient disconnect and returns false on timeout', async () => {
+    let checks = 0;
+    const reconnected = await waitForEvalRunnerOnline(
+      () => {
+        checks += 1;
+        return checks >= 3;
+      },
+      { timeoutMs: 200, pollMs: 1, sleepImpl: async () => {} },
+    );
+    expect(reconnected).toBe(true);
+    expect(checks).toBe(3);
+
+    const timedOut = await waitForEvalRunnerOnline(() => false, {
+      timeoutMs: 10,
+      pollMs: 2,
+    });
+    expect(timedOut).toBe(false);
   });
 
   test('buildDefaultEvalAcpAgentConfig derives Doubao ACP args from ACP_AUTO_DETECT_PRESETS', () => {

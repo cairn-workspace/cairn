@@ -73,6 +73,21 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
+export async function waitForEvalRunnerOnline(
+  isConnected: () => boolean,
+  opts?: { timeoutMs?: number; pollMs?: number; sleepImpl?: (ms: number) => Promise<void> },
+): Promise<boolean> {
+  const timeoutMs = opts?.timeoutMs ?? 5_000;
+  const pollMs = opts?.pollMs ?? 25;
+  const sleepFn = opts?.sleepImpl ?? sleep;
+  const deadline = Date.now() + timeoutMs;
+  while (!isConnected()) {
+    if (Date.now() >= deadline) return false;
+    await sleepFn(pollMs);
+  }
+  return true;
+}
+
 export async function createRealCliDriverSession(
   options: RealCliDriverOptions = {},
 ): Promise<RealCliDriverSession> {
@@ -344,12 +359,11 @@ export async function createRealCliDriverSession(
       },
     });
 
-    const connectDeadline = Date.now() + 5_000;
-    while (!driver.server.machineHub.isConnected(machineId)) {
-      if (Date.now() >= connectDeadline) {
-        throw new Error(`Timed out waiting for eval daemon ${machineId} SSE stream to connect`);
-      }
-      await sleep(25);
+    const connectedAtBoot = await waitForEvalRunnerOnline(() =>
+      driver.server.machineHub.isConnected(machineId),
+    );
+    if (!connectedAtBoot) {
+      throw new Error(`Timed out waiting for eval daemon ${machineId} SSE stream to connect`);
     }
 
     const runTrial: WorkerToolDriver = async (
@@ -413,12 +427,48 @@ export async function createRealCliDriverSession(
         monitor.recordStage('cli_command_sent');
         pending.cairnTaskId = cairnTaskId;
 
-        const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(driver.server.ctx), {
-          prompt: ctx.testCase.prompt,
-          projectId,
-          machineId,
-          clientMessageId: `eval-${cairnTaskId}`,
-        });
+        const runnerOnline = await waitForEvalRunnerOnline(
+          () => driver.server.machineHub.isConnected(machineId),
+          { timeoutMs: 10_000 },
+        );
+        if (!runnerOnline) {
+          resolveTodoLinked();
+          const chainTrace = monitor.finalizeAndAssert({
+            requiredStages: ['cli_driver_boot', 'cli_command_sent'],
+          });
+          return {
+            finalResponse: '',
+            toolCalls: [],
+            actualModel: model,
+            cairnTaskId,
+            durationMs: Date.now() - started,
+            infraError: `eval daemon ${machineId} did not reconnect before worker dispatch`,
+            chainTrace,
+          };
+        }
+        let dispatched: Awaited<ReturnType<typeof dispatchOarWorker>>;
+        try {
+          dispatched = await dispatchOarWorker(oarWorkerDispatchOf(driver.server.ctx), {
+            prompt: ctx.testCase.prompt,
+            projectId,
+            machineId,
+            clientMessageId: `eval-${cairnTaskId}`,
+          });
+        } catch (dispatchErr) {
+          resolveTodoLinked();
+          const chainTrace = monitor.finalizeAndAssert({
+            requiredStages: ['cli_driver_boot', 'cli_command_sent'],
+          });
+          return {
+            finalResponse: '',
+            toolCalls: [],
+            actualModel: model,
+            cairnTaskId,
+            durationMs: Date.now() - started,
+            infraError: `dispatchOarWorker failed: ${dispatchErr instanceof Error ? dispatchErr.message : String(dispatchErr)}`,
+            chainTrace,
+          };
+        }
         driver.server.db
           .update(todoTable)
           .set({ latestBuildId: dispatched.workerSessionId, phase: 'building' })
