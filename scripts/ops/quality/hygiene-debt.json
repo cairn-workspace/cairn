@@ -36,14 +36,7 @@
       "githubTokenOrNull",
       "openGithubToken"
     ],
-    "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
-    "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
     "apps/server/src/services/memory/memory-files.ts": ["reconcileMemoryFts", "searchMemoryFts"],
-    "apps/server/src/services/memory/memory.ts": [
-      "injectMemories",
-      "memoriesInScope",
-      "saveMemoryEntry"
-    ],
     "apps/server/src/services/notifications/push.ts": ["pushToUserSafely"],
     "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
     "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [
