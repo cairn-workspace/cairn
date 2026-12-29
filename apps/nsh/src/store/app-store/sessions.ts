@@ -15,7 +15,8 @@ import { connectTeamStream, fetchBootstrapIfChanged, followStreamConversations, 
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { resolveDefaultMachineId } from "./machines";
+import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -68,6 +69,10 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
   }
   const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;
   showWorkspace(nextData);
+  if (nextData) {
+    const resolvedMachine = resolveDefaultMachineId(nextData, selectedMachineId());
+    if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
+  }
   if (!data || activeView().kind === "coordinator" || !selectedModelChoice()) syncModelChoiceFromBootstrap(data, activeView());
   if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();

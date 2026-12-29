@@ -35,6 +35,8 @@ import {
   checkAppUpdate,
   relaunchIntoUpdate,
   selectedMachineId,
+  setDefaultMachine,
+  settingDefaultMachineId,
   selectView,
   refreshBootstrapQuiet,
   switchMachineAccount,
@@ -352,11 +354,12 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                     </If>
                     <If when={!isDefault()}>
                       <MacButton
-                       
                         testID={`place-set-default-${m().id}`}
                         label={t("sidebar.setDefault")}
+                        busy={settingDefaultMachineId() === m().id}
+                        disabled={Boolean(settingDefaultMachineId())}
                         onPress={() => {
-                          selectedMachineId.set(m().id);
+                          void setDefaultMachine(m().id);
                         }}
                       />
                     </If>

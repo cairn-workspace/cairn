@@ -10,7 +10,7 @@ import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } fro
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
 import { requestQuotaEnsureFresh } from "./quota-ensure";
 import { updateTaskThreadSession } from "./task-threads";
@@ -447,6 +447,51 @@ export function toggleTrayPopover(
     return;
   }
   openTrayPopover(bounds);
+}
+
+export function resolveDefaultMachineId(
+  data: { defaultMachineId?: string | null; machines: ReadonlyArray<{ id: string; online?: boolean }> },
+  current: string | null,
+): string | null {
+  if (data.defaultMachineId && data.machines.some((m) => m.id === data.defaultMachineId)) {
+    return data.defaultMachineId;
+  }
+  if (current && data.machines.some((m) => m.id === current)) {
+    return current;
+  }
+  const fallback = data.machines.find((m) => m.online) ?? data.machines[0];
+  return fallback?.id ?? null;
+}
+
+export async function setDefaultMachine(machineId: string): Promise<boolean> {
+  if (settingDefaultMachineId()) return false;
+  const host = hostConfig();
+  const data = bootstrapData();
+  if (!host || !data) return false;
+  const target = data.machines.find((m) => m.id === machineId);
+  if (!target) return false;
+  if (data.defaultMachineId === machineId && selectedMachineId() === machineId) return true;
+  const prevSelected = selectedMachineId();
+  const prevBootstrapDefault = data.defaultMachineId ?? null;
+  const applyDefault = (nextId: string | null) => {
+    selectedMachineId.set(nextId);
+    const cur = bootstrapData();
+    if (!cur) return;
+    bootstrapData.set({ ...cur, defaultMachineId: nextId });
+  };
+  settingDefaultMachineId.set(machineId);
+  applyDefault(machineId);
+  try {
+    await patchMachine(host, machineId, { isDefault: true });
+    showToast(t("storeMachines.setDefaultDone", { name: target.name || target.hostname || target.id }));
+    return true;
+  } catch {
+    applyDefault(prevBootstrapDefault ?? prevSelected);
+    showToast(t("storeMachines.setDefaultFailed"));
+    return false;
+  } finally {
+    settingDefaultMachineId.set(null);
+  }
 }
 
 export async function toggleMachineAcceptDispatch(machineId: string) {
