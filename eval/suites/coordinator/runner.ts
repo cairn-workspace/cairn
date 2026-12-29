@@ -1237,7 +1237,10 @@ export async function runBehaviorCase(
     }
     const teamId = s.team.id;
     const acpRoute = useDirectAcp
-      ? seedDoubaoAcpCoordinatorRoute(s, modelLabel, { dataDir: driver.homeDir })
+      ? seedDoubaoAcpCoordinatorRoute(s, modelLabel, {
+          acpHomeDir: driver.homeDir,
+          serverDataDir: s.dataDir,
+        })
       : null;
     if (!useDirectAcp) {
       seedBrokeredRoute(s, teamId, {

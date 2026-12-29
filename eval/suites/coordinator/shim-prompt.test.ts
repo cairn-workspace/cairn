@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, machine as machineTable } from '../../../apps/server/src/db/schema.js';
 import {
@@ -7,6 +8,7 @@ import {
 import { bootServer, insertMachine } from '../../../apps/server/test/helpers.js';
 import {
   normalizeDoubaoAcpModelId,
+  runEvalAcpScratchPrompt,
   seedDoubaoAcpCoordinatorRoute,
   seedPriorMessagesForColdStart,
 } from '../../harness/acp-coordinator.js';
@@ -45,10 +47,19 @@ describe('OAR ACP coordinator eval routing (#7207)', () => {
   test('seedDoubaoAcpCoordinatorRoute does not add phantom local machines when none exist', () => {
     const s = bootServer();
     try {
+      const acpHomeDir = join(s.dataDir, '..', 'acp-home');
       const route = seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
-        dataDir: s.dataDir,
+        acpHomeDir,
+        serverDataDir: s.dataDir,
         effort: 'medium',
       });
+      expect(route.acpHomeDir).toBe(acpHomeDir);
+      expect(() =>
+        seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
+          acpHomeDir: s.dataDir,
+          serverDataDir: s.dataDir,
+        }),
+      ).toThrow(/separate from serverDataDir/);
       expect(route.modelId).toBe('person-deepseek-v4-1-flash-261017');
       expect(route.effort).toBe('medium');
       expect(s.db.select().from(machineTable).all()).toHaveLength(0);
@@ -75,7 +86,8 @@ describe('OAR ACP coordinator eval routing (#7207)', () => {
       expect(beforeCaps.runnerProtocolVersion).toBeTypeOf('number');
 
       seedDoubaoAcpCoordinatorRoute(s, 'doubao/person-deepseek-v4-1-flash-261017', {
-        dataDir: s.dataDir,
+        acpHomeDir: join(s.dataDir, '..', 'acp-home'),
+        serverDataDir: s.dataDir,
       });
       for (const machineId of [localId, remoteId]) {
         const row = s.db
@@ -117,6 +129,43 @@ describe('OAR ACP coordinator eval routing (#7207)', () => {
     } finally {
       s.dispose();
     }
+  });
+
+  test('runEvalAcpScratchPrompt executes a prompt through injected ACP runtime and disposes session', async () => {
+    let disposed = false;
+    let capturedModel = '';
+    const res = await runEvalAcpScratchPrompt({
+      modelSpec: 'doubao/person-deepseek-v4-1-flash-261017',
+      prompt: 'return ok',
+      acpRuntime: {
+        openSession: async (openOpts) => {
+          capturedModel = openOpts.model ?? '';
+          return {
+            agentId: openOpts.agentId,
+            sessionId: 'scratch-1',
+            agentPid: undefined,
+            capabilities: { images: false },
+            prompt: async () => {
+              openOpts.events.onRecord({
+                at: Date.now(),
+                kind: 'assistant',
+                payload: { source: 'acp', event: 'text_delta', text: 'ok-from-acp' },
+              });
+              return { status: 'completed', stopReason: 'end_turn' };
+            },
+            setModel: async () => ({ ok: true as const }),
+            setEffort: async () => ({ ok: true as const }),
+            abort: async () => {},
+            dispose: async () => {
+              disposed = true;
+            },
+          };
+        },
+      },
+    });
+    expect(capturedModel).toBe('person-deepseek-v4-1-flash-261017');
+    expect(res.text).toBe('ok-from-acp');
+    expect(disposed).toBe(true);
   });
 });
 

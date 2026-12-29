@@ -17,9 +17,6 @@ const ALLOWED_EVAL_TOP_LEVEL_DIRS = new Set([
 
 const WORKER_SANDBOX_SUITES = ['worker-tools', 'self-evolution'];
 
-// Temporary single-file exception tracked by issue #7672 until memory write-curation & compaction-retention move onto OAR/ACP.
-const LEGACY_DOUBAO_PROMPT_EXCEPTIONS = new Set(['eval/suites/memory/http-model.ts']);
-
 function walkEvalSuiteCodeFiles(dir, rootDir) {
   const out = [];
   if (!existsSync(dir)) return out;
@@ -164,15 +161,11 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
     }
   }
 
-  if (existsSync(suitesDir)) {
-    for (const file of walkEvalSuiteCodeFiles(suitesDir, rootDir)) {
+  for (const dir of [suitesDir, join(evalRoot, 'harness')]) {
+    if (!existsSync(dir)) continue;
+    for (const file of walkEvalSuiteCodeFiles(dir, rootDir)) {
       const text = readFileSync(file.abs, 'utf8');
-      if (/\bDOUBAO_SHIM_SYSTEM_PROMPT\b/.test(text)) {
-        violations.push(
-          `${file.rel} must route Doubao through packages/oar-runtime ACP instead of a parallel text JSON shim (#7207).`,
-        );
-      }
-      if (/\brunDoubaoPrompt\b/.test(text) && !LEGACY_DOUBAO_PROMPT_EXCEPTIONS.has(file.rel)) {
+      if (/\bDOUBAO_SHIM_SYSTEM_PROMPT\b/.test(text) || /\brunDoubaoPrompt\b/.test(text)) {
         violations.push(
           `${file.rel} must route Doubao through packages/oar-runtime ACP instead of a parallel text JSON shim (#7207).`,
         );
