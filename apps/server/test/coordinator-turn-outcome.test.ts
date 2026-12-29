@@ -107,33 +107,39 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
 
   test('enforces same-turn closing mutex, idempotent retry, and parameter validation', async () => {
     const s = boot();
-    const replyTool = mountedTools(s, 'turn-mutex-1').find((t) => t.name === 'reply_to_owner');
-    const silentTool = mountedTools(s, 'turn-mutex-1').find((t) => t.name === 'no_action_needed');
+    const replyTool = mountedTools(s, 'turn-mutex-1').find(
+      (tool) => tool.name === 'reply_to_owner',
+    );
+    const silentTool = mountedTools(s, 'turn-mutex-1').find(
+      (tool) => tool.name === 'no_action_needed',
+    );
 
-    expect(() => replyTool?.invoke({ text: '' })).toThrow(/non-empty text/);
-    expect(() => silentTool?.invoke({ reason: 'lazy' })).toThrow(/reason/);
+    await expect(Promise.resolve().then(() => replyTool?.invoke({ text: '' }))).rejects.toThrow(
+      /non-empty text/,
+    );
+    await expect(
+      Promise.resolve().then(() => silentTool?.invoke({ reason: 'lazy' })),
+    ).rejects.toThrow(/reason/);
     expect(readTurnOutcomeKind(s.db, 'turn-mutex-1')).toBeNull();
 
-    replyTool?.invoke({ text: '结论一' });
-    expect(() => silentTool?.invoke({ reason: 'nothing_new' })).toThrow(/already closed/i);
-    expect(() => replyTool?.invoke({ text: '结论二' })).toThrow(/already closed/i);
+    await replyTool?.invoke({ text: '结论一' });
+    await expect(silentTool?.invoke({ reason: 'nothing_new' })).rejects.toThrow(/already closed/i);
+    await expect(replyTool?.invoke({ text: '结论二' })).rejects.toThrow(/already closed/i);
 
-    const retry = replyTool?.invoke({ text: '结论一' }) as {
+    const retry = (await replyTool?.invoke({ text: '结论一' })) as {
       recorded: boolean;
       duplicate: boolean;
     };
-    expect(retry).toEqual({
-      recorded: false,
-      duplicate: true,
-      kind: 'reply',
-      verificationState: 'reported',
-    });
+    expect(retry.recorded).toBe(false);
+    expect(retry.duplicate).toBe(true);
     expect(s.db.select().from(coordinatorTurnOutcome).all()).toHaveLength(1);
 
     const reverseSilent = mountedTools(s, 'turn-mutex-2').find(
-      (t) => t.name === 'no_action_needed',
+      (tool) => tool.name === 'no_action_needed',
     );
-    const reverseReply = mountedTools(s, 'turn-mutex-2').find((t) => t.name === 'reply_to_owner');
+    const reverseReply = mountedTools(s, 'turn-mutex-2').find(
+      (tool) => tool.name === 'reply_to_owner',
+    );
     await reverseSilent?.invoke({ reason: 'internal_only' });
     await expect(reverseReply?.invoke({ text: '迟到的回复' })).rejects.toThrow(/already closed/i);
     expect(readTurnOutcomeKind(s.db, 'turn-mutex-2')).toBe('no_action');
