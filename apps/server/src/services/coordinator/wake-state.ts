@@ -95,7 +95,7 @@ function closingInstruction(
   existingMergeCardId: string | null = null,
 ): string {
   const warnPrefix = artifactWarn
-    ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file. If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use steer_task if the right file is still missing. `
+    ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file (or missing verification evidence). If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use steer_task if the right file is still missing. `
     : '';
   if (phase === 'done' && landed) {
     if (artifactWarn) {
@@ -169,14 +169,15 @@ export function renderWakeState(
             todoId: row.id,
           });
           const artifactWarn =
-            deliverables.length > 0 &&
-            evaluateWorkerArtifactCheck({
-              title: row.title,
-              requestText: requestTextOfTodo(row),
-              spec: row.spec,
-              deliverables,
-              hasChanges: row.hasChanges,
-            }).status === 'warn';
+            content.includes(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`) ||
+            (deliverables.length > 0 &&
+              evaluateWorkerArtifactCheck({
+                title: row.title,
+                requestText: requestTextOfTodo(row),
+                spec: row.spec,
+                deliverables,
+                hasChanges: row.hasChanges,
+              }).status === 'warn');
           const mergeRequest = recordedMergeRequest(db, meta?.threadId, row.mergeRequestMessageId);
           const existingMergeCardId =
             row.phase === 'waiting_merge'
