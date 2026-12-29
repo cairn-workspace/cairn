@@ -45,7 +45,6 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/chief/threads/{tid}/btw',
   'POST /api/todos/{id}/btw',
   'GET /api/todos/{id}/recap',
-  'GET /api/oar/runtimes/antigravity',
   'GET /api/oar/sessions',
   'GET /api/oar/sessions/{id}',
   'GET /api/oar/sessions/{id}/events',

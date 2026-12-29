@@ -14,6 +14,7 @@ import { detachThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
 import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedCoordinator, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
+import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
 
 export type PhoneRootTab = "chat" | "tasks" | "tabs";
 
@@ -386,6 +387,7 @@ const appUpdate = createAppUpdateController(
     installOnQuit: () => installOnQuit(),
   },
   (next) => {
+    const prevPhase = appUpdateState().phase;
     if (next.phase !== "failed") appUpdateManualFailure.set(false);
     if ((next.phase === "downloading" || next.phase === "ready") && next.version) {
       const notesZh = nonEmptyNotes(next.notesZh);
@@ -412,6 +414,16 @@ const appUpdate = createAppUpdateController(
     }
     if (next.phase === "failed" && next.version !== null) appUpdateManualFailure.set(true);
     appUpdateState.set(next);
+    if (next.phase === "failed" && prevPhase !== "failed") {
+      const detail = next.error ?? "unknown update error";
+      if (!/abort|cancelled by user/i.test(detail)) {
+        void notifyClientTechnicalFailure({
+          source: "update",
+          errorSummary: next.version ? `Update to ${next.version} failed: ${detail}` : `App update failed: ${detail}`,
+          technicalDetail: detail,
+        });
+      }
+    }
   },
   { relaunchWatchdogMs: DEFAULT_RELAUNCH_WATCHDOG_MS },
 );

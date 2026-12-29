@@ -16,17 +16,19 @@ const FAKE_AGY = `
 const fs = require('node:fs');
 const path = require('node:path');
 const home = process.env.HOME;
-fs.appendFileSync(process.env.FAKE_AGY_CALLS, JSON.stringify({ args: process.argv.slice(2), home, gemini: process.env.GEMINI_HOME }) + '\\n');
-const tokenFile = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token-unified');
-const token = fs.existsSync(tokenFile) ? JSON.parse(fs.readFileSync(tokenFile, 'utf8')) : null;
+fs.appendFileSync(process.env.FAKE_AGY_CALLS, JSON.stringify({ args: process.argv.slice(2), home, gemini: process.env.GEMINI_HOME, force: process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE || null }) + '\\n');
+const tokenFile = path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+const token = process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === '1' && fs.existsSync(tokenFile) ? JSON.parse(fs.readFileSync(tokenFile, 'utf8')) : null;
+const hasRefreshToken = token !== null && token.token && typeof token.token.refresh_token === 'string' && token.token.refresh_token.length > 0;
 const args = process.argv.slice(2);
 if (args[0] === '--help') { console.log('Usage of agy:\\n  acp   Start the Agent Client Protocol (ACP) stdio server'); process.exit(0); }
 if (args[0] === '--version') { console.log('1.6.0'); process.exit(0); }
 if (args[0] === 'models') {
-  if (!token) { console.error('Please sign in to view available models.'); process.exit(1); }
+  if (!hasRefreshToken) { console.error('Please sign in to view available models.'); process.exit(1); }
   console.log('gemini-4-neon'); process.exit(0);
 }
 if (args[0] === '-p' && args[1] === '/usage') {
+  if (!hasRefreshToken) { process.stderr.write('Waiting for authentication (timeout 60s)...\\n'); setTimeout(() => process.exit(1), 30000); return; }
   const left = token.fake_left;
   console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [
     { name: 'Gemini Models', buckets: [{ id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: left }] },
@@ -35,6 +37,7 @@ if (args[0] === '-p' && args[1] === '/usage') {
   process.exit(0);
 }
 if (args[0] === 'acp') {
+  if (!hasRefreshToken) { console.error('Please sign in'); process.exit(1); }
   const rl = require('node:readline').createInterface({ input: process.stdin });
   rl.on('line', (line) => {
     if (!line.trim()) return;
@@ -73,8 +76,17 @@ describe('Antigravity holds two accounts on one machine', () => {
       const cli = join(runnerHome, 'accounts', 'antigravity', id, '.gemini', 'antigravity-cli');
       mkdirSync(cli, { recursive: true });
       writeFileSync(
-        join(cli, 'antigravity-oauth-token-unified'),
-        JSON.stringify({ id_token_email: email, fake_left: left }),
+        join(cli, 'antigravity-oauth-token'),
+        JSON.stringify({
+          id_token_email: email,
+          fake_left: left,
+          token: {
+            access_token: `at-${id}`,
+            refresh_token: `rt-${id}`,
+            token_type: 'Bearer',
+            expiry: '2026-12-30T00:00:00Z',
+          },
+        }),
       );
     }
 
@@ -92,7 +104,15 @@ describe('Antigravity holds two accounts on one machine', () => {
     const seen = readFileSync(calls, 'utf8')
       .trim()
       .split('\n')
-      .map((line) => JSON.parse(line) as { args: string[]; home: string; gemini: string })
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            args: string[];
+            home: string;
+            gemini: string;
+            force: string | null;
+          },
+      )
       .filter((call) => call.gemini !== undefined);
     const usageHomes = new Set(seen.filter((c) => c.args[0] === '-p').map((c) => c.home));
     expect(usageHomes.size).toBe(2);
@@ -100,6 +120,7 @@ describe('Antigravity holds two accounts on one machine', () => {
       expect(call.home).not.toBe(realHome);
       expect(call.home.startsWith(join(runnerHome, 'accounts', 'antigravity'))).toBe(true);
       expect(call.gemini).toBe(join(call.home, '.gemini'));
+      expect(call.force).toBe('1');
     }
   });
 });
