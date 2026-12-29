@@ -3,6 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  createAtomicFileTokenStore,
+  createDefaultDeviceTokenStore,
+  createHostSwitchController,
+  createMacOsKeychainTokenStore,
+  type HostSwitchProgressEvent,
+  type KeychainCommandRunner,
+  loadHostFile,
+  saveHostFileAtomic,
+} from '../src/node/client-host/host-switch.js';
+import {
   addRemoteHost,
   bootSteps,
   createDefaultPersistedHosts,
@@ -18,16 +28,6 @@ import {
   validateRemoteHostInput,
   validateRemoteUrl,
 } from '../src/protocol/host-switch-schema.js';
-import {
-  createAtomicFileTokenStore,
-  createDefaultDeviceTokenStore,
-  createHostSwitchController,
-  createMacOsKeychainTokenStore,
-  type HostSwitchProgressEvent,
-  type KeychainCommandRunner,
-  loadHostFile,
-  saveHostFileAtomic,
-} from '../src/node/client-host/host-switch.js';
 
 const tempDirs: string[] = [];
 

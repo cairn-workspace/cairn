@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { remoteHostSchema } from '../src/protocol/host-switch-schema.js';
 import {
   buildHostPairingLink,
   buildRelayPairingLink,
@@ -26,6 +25,7 @@ import {
   NoiseNKResponder,
   NoiseReplayError,
 } from '../src/node/e2ee-relay/noise-nk.js';
+import { remoteHostSchema } from '../src/protocol/host-switch-schema.js';
 
 function mustFrame(frames: Uint8Array[], idx = 0): Uint8Array {
   const f = frames[idx];
