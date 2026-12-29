@@ -406,6 +406,19 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
       assistantText: '任务 #1 失败了：boom。',
     });
     expect(explainedPlan).toMatchObject({ deliver: true, text: '任务 #1 失败了：boom。' });
+    // Explicit recorded reply_to_owner survives trailing model failure after tool success.
+    const postToolFailPlan = planOwnerTurnDelivery({
+      ...base,
+      resultStatus: 'failed',
+      assistantText: '',
+      outcomeKind: 'reply',
+      outcomeText: '已录好的老板回复',
+    });
+    expect(postToolFailPlan).toMatchObject({
+      deliver: true,
+      text: '已录好的老板回复',
+      fromClosingTool: true,
+    });
     // Same failure wake closed explicitly via no_action_needed emits zero notices.
     const silentPlan = planOwnerTurnDelivery({
       ...base,

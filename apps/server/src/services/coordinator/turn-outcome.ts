@@ -324,7 +324,7 @@ export function planOwnerTurnDelivery(input: OwnerTurnDeliveryPlanInput): OwnerT
   }
   if (structuredReplyText !== '') {
     return {
-      deliver: input.resultStatus === 'completed',
+      deliver: true,
       text: structuredReplyText,
       historyText: structuredReplyText,
       recordAbsentNone: false,
