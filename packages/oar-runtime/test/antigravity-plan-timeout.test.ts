@@ -75,36 +75,43 @@ describe('probeAntigravityLocalPlan timeout budget', () => {
     expect(elapsed).toBeLessThan(9_000);
   }, 15_000);
 
-  it('never emits unhandled EPIPE when the child closes stdin or exits before reading initialize', async () => {
-    for (const mode of ['close-stdin-hold-open', 'close-stdin-after-tick']) {
-      const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-epipe-'));
-      tempDirs.push(dir);
-      const scriptPath = join(dir, `${mode}.mjs`);
-      const body =
-        mode === 'close-stdin-hold-open'
-          ? `#!${process.execPath}\nprocess.stdin.destroy();\nsetTimeout(() => process.exit(0), 400);\n`
-          : `#!${process.execPath}\nprocess.stdin.destroy();\nsetTimeout(() => process.exit(0), 15);\n`;
-      writeFileSync(scriptPath, body, { mode: 0o755 });
-      chmodSync(scriptPath, 0o755);
+  it('never emits unhandled EPIPE when the child closes stdin before replying on stdout', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-agy-epipe-'));
+    tempDirs.push(dir);
+    const scriptPath = join(dir, 'close-stdin-reply.mjs');
+    const body = `#!${process.execPath}
+import fs from 'node:fs';
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buf += chunk;
+  if (buf.includes('initialize')) {
+    buf = '';
+    try { fs.closeSync(0); } catch {}
+    fs.writeSync(1, JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      result: { agentCapabilities: { _meta: { antigravity: { tier: true } } } },
+    }) + '\\n');
+    setTimeout(() => process.exit(0), 800);
+  }
+});
+`;
+    writeFileSync(scriptPath, body, { mode: 0o755 });
+    chmodSync(scriptPath, 0o755);
 
-      const uncaught: unknown[] = [];
-      const onUncaught = (err: unknown) => {
-        uncaught.push(err);
-      };
-      process.on('uncaughtException', onUncaught);
-      try {
-        const plan = await probeAntigravityLocalPlan(
-          scriptPath,
-          { HOME: dir },
-          { timeoutMs: 2_000 },
-        );
-        expect(plan).toBeUndefined();
-        // Allow late async EPIPE callbacks (which land after exit) to flush.
-        await new Promise((r) => setTimeout(r, 120));
-        expect(uncaught).toEqual([]);
-      } finally {
-        process.off('uncaughtException', onUncaught);
-      }
+    const uncaught: unknown[] = [];
+    const onUncaught = (err: unknown) => {
+      uncaught.push(err);
+    };
+    process.on('uncaughtException', onUncaught);
+    try {
+      const plan = await probeAntigravityLocalPlan(scriptPath, { HOME: dir }, { timeoutMs: 4_000 });
+      expect(plan).toBeUndefined();
+      await new Promise((r) => setTimeout(r, 150));
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off('uncaughtException', onUncaught);
     }
   }, 10_000);
 });
