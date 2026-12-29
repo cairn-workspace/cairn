@@ -26,7 +26,7 @@ import {
   publishEnrollmentsChanged,
   rejectEnrollment,
 } from '../../services/machines/machine-enrollment.js';
-import { deleteMachineRecord, revokeMachineToken } from '../../services/machines/machine-revoke.js';
+import { deleteMachineRecord } from '../../services/machines/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
 import { search } from '../../services/memory/search.js';
 import { probeGuiSession } from '../../services/projects/fs-pick.js';
@@ -213,15 +213,6 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       if (isCurrentDefault && nextDefaultId !== null) {
         ctx.machineHub.wake(row.teamId);
       }
-      return c.body(null, 204);
-    })
-
-    .post('/api/machines/:id/revoke', (c) => {
-      const id = c.req.param('id');
-      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-      if (!row) throw notFound(`machine ${id}`);
-      requireTeam(ctx, row.teamId);
-      revokeMachineToken(ctx, id);
       return c.body(null, 204);
     })
 
