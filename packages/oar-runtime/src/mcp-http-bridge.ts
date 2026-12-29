@@ -10,6 +10,7 @@ import {
 } from './mcp-codemode.js';
 import type { HostToolDefinition, HostToolsSessionAcl } from './mcp-host-helpers.js';
 import * as hostHelpers from './mcp-host-helpers.js';
+import { type HostResourcesInput, startHttpMcpFacade } from './mcp-http-proxy.js';
 import {
   McpResultGate,
   McpResultGateError,
@@ -26,17 +27,22 @@ import {
   searchToolsBm25f,
   type ToolEconomyOptions,
 } from './mcp-tool-economy.js';
+import { CAIRN_BUILTIN_SKILL_RESOURCES } from './skills/index.js';
 
 export interface HttpHostToolsBridge {
   readonly server: McpServer;
   readonly serverName: string;
   readonly tools: readonly HostToolDefinition[];
+  readonly resources: HostResourcesInput;
   setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
+  resetOpenReadiness(): void;
+  lastToolsListCompletedAt(): number | null;
   close(): Promise<void>;
 }
 
 export interface StartHttpHostToolsBridgeOptions {
   readonly tools: readonly HostToolDefinition[];
+  readonly resources?: HostResourcesInput;
   readonly instructions?: string;
   readonly serverName?: string;
   readonly clientName?: string;
@@ -215,7 +221,18 @@ export async function startHttpHostToolsBridge(
       ? { instructions: options.instructions }
       : {}),
   });
+  const resources: HostResourcesInput = options.resources ?? CAIRN_BUILTIN_SKILL_RESOURCES;
+  if (served.server.type !== 'http') {
+    await served.close().catch(() => {});
+    throw new Error('serveMcpTools did not return an http McpServer');
+  }
+  const facade = await startHttpMcpFacade({
+    upstreamUrl: served.server.url,
+    expectedAuthorization: served.server.headers?.Authorization,
+    resources,
+  });
   if (options.signal?.aborted) {
+    await facade.close().catch(() => {});
     await served.close().catch(() => {});
     throw options.signal.reason instanceof Error
       ? options.signal.reason
@@ -223,20 +240,27 @@ export async function startHttpHostToolsBridge(
   }
   let closed = false;
   return {
-    server: served.server,
+    server: { ...served.server, url: facade.url },
     serverName,
     get tools() {
       return currentTools;
     },
+    resources,
     async setTools(nextTools: readonly HostToolDefinition[]): Promise<void> {
       hostHelpers.describeTools(nextTools);
       currentTools = [...nextTools];
       if (!closed) served.setTools(buildOarTools());
     },
+    resetOpenReadiness(): void {
+      facade.resetOpenReadiness();
+    },
+    lastToolsListCompletedAt(): number | null {
+      return facade.lastToolsListCompletedAt();
+    },
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
-      await served.close();
+      await Promise.allSettled([facade.close(), served.close()]);
     },
   };
 }
