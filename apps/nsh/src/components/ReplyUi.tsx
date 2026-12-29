@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import { Button, Checkbox, Input } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
 import { attachmentOf } from "../lib/message-attachments";
-import { tableOf, type UiItem, type UiView } from "../lib/reply-ui/element";
+import { type InlineUiBundle, tableOf, type UiItem, type UiView } from "../lib/reply-ui/element";
 import { diffWords, wordDiff } from "../lib/reply-ui/word-diff";
 import { APPEAR_MS, Appear } from "../ui/appear";
 import { FIELD_FOCUS } from "../ui/fields";
@@ -16,6 +16,8 @@ import { FILL, HOVER_FADE, READING } from "../ui/surface-tokens";
 import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
+import { markdownDocumentOf } from "./ConversationFind";
+import { InlineUiPart, REPLY_UI_TONE_FILLS, REPLY_UI_TONES, replyUiToneOf } from "./InlineReplyUi";
 import { BarChart, LineChart, Ranges, ReplyDrawing } from "./ReplyCharts";
 import { AttachmentImage } from "./MessageAttachments";
 
@@ -28,21 +30,28 @@ const PILL_IDLE = `border ${LINE} ${FILL.idle} active:bg-foreground/[0.14]`;
 const PILL_GHOST = `${FILL.idle} active:bg-foreground/[0.12]`;
 const PILL_FULL = `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
 
-const TONES: Record<string, string> = {
-  good: "text-status-running",
-  warning: "text-status-waiting",
-  bad: "text-status-error",
-};
-const TONE_FILLS: Record<string, string> = {
-  good: "bg-status-running-soft",
-  warning: "bg-status-waiting-soft",
-  bad: "bg-status-error-soft",
-};
+const TONES = REPLY_UI_TONES;
+const TONE_FILLS = REPLY_UI_TONE_FILLS;
+const toneOf = replyUiToneOf;
 
-const toneOf = (view: UiView) => ({ green: "good", success: "good", yellow: "warning", red: "bad", error: "bad" })[view.words("tone")] ?? view.words("tone");
-
-function Words(props: { text: string; class?: string; style?: TextStyle }) {
-  return <MarkdownBody markdown={props.text} class={`${READING} text-foreground ${props.class ?? ""}`} style={props.style} />;
+function Words(props: { text: string; inlineUi?: InlineUiBundle; class?: string; style?: TextStyle }) {
+  const doc = () => (props.inlineUi ? markdownDocumentOf(props.text, undefined, props.inlineUi, props.inlineUi.scope) : undefined);
+  return (
+    <MarkdownBody
+      document={doc()}
+      markdown={doc() ? undefined : props.text}
+      renderCustom={
+        props.inlineUi
+          ? (node) =>
+              node.name === "inline-ui" ? (
+                <InlineUiPart node={node.data as import("../lib/reply-ui/parse").UiElement} scope={props.inlineUi!.scope} />
+              ) : null
+          : undefined
+      }
+      class={`${READING} text-foreground ${props.class ?? ""}`}
+      style={props.style}
+    />
+  );
 }
 
 function Items(props: { items: UiItem[]; inRow?: boolean }) {
@@ -52,9 +61,15 @@ function Items(props: { items: UiItem[]; inRow?: boolean }) {
         <If
           when={item().kind === "element" ? (item() as Extract<UiItem, { kind: "element" }>).element : null}
           else={
-            <If when={!props.inRow} else={<Text class={`shrink ${READING} text-foreground`}>{(item() as { text?: string }).text ?? ""}</Text>}>
-              <Words text={(item() as { text?: string }).text ?? ""} />
-            </If>
+            (() => {
+              const textItem = () => item() as Extract<UiItem, { kind: "text" }>;
+              const richRow = () => Boolean(textItem().inlineUi) || /<[a-z]/i.test(textItem().text ?? "");
+              return (
+                <If when={!props.inRow || richRow()} else={<Text class={`shrink ${READING} text-foreground`}>{textItem().text ?? ""}</Text>}>
+                  <Words text={textItem().text ?? ""} inlineUi={textItem().inlineUi} class={props.inRow ? "shrink" : undefined} />
+                </If>
+              );
+            })()
           }
         >
           {(view) => (
@@ -117,11 +132,33 @@ const alignOf = (view: UiView) => ({ center: "text-center", right: "text-right",
 
 const PlainText: Part = (props) => {
   const quiet = () => props.view.flag("muted") || props.view.node.name === "small";
+  const textClass = () =>
+    `${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`;
+  const items = () => props.view.items();
   return (
-    <MarkdownBody
-      markdown={props.view.text()}
-      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
-    />
+    <If
+      when={items().some((item) => item.kind === "text" && item.inlineUi) || items().some((item) => item.kind === "element")}
+      else={<MarkdownBody markdown={props.view.text()} class={textClass()} />}
+    >
+      <View class="w-full" style={{ gap: 6 }}>
+        <Each of={items()} key={(item) => item.key}>
+          {(item) => (
+            <If
+              when={item().kind === "element" ? (item() as Extract<UiItem, { kind: "element" }>).element : null}
+              else={
+                <Words
+                  text={(item() as Extract<UiItem, { kind: "text" }>).text}
+                  inlineUi={(item() as Extract<UiItem, { kind: "text" }>).inlineUi}
+                  class={textClass()}
+                />
+              }
+            >
+              {(view) => <UiPart view={view()} />}
+            </If>
+          )}
+        </Each>
+      </View>
+    </If>
   );
 };
 

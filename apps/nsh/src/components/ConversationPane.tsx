@@ -69,7 +69,7 @@ import {
   latestTurnReplyKey,
   registerTranscriptMediaLoad,
 } from "../lib/transcript-follow";
-import { scrollReplyTopIntoView } from "../lib/transcript-pane";
+import { createTranscriptUserScrollHandlers, scrollReplyTopIntoView } from "../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../lib/transcript-quote";
 import { registerTraceScrollHold } from "../lib/trace-scroll-hold";
 import {
@@ -369,15 +369,29 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let mediaTimer: ReturnType<typeof setTimeout> | undefined;
   let replyAnchorTimer: ReturnType<typeof setTimeout> | undefined;
   const endFollower = createEndFollower(
-    () => scrollRef?.scrollToEnd({ animated: false }),
-    () => scrollCtrl.mode() === "bottom" && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held,
+    () => followBottom(false),
+    () => {
+      const snap = scrollCtrl.snapshot();
+      return snap.mode === "bottom" && snap.pinned && !snap.held && !snap.userDragging;
+    },
   );
-  cleanup(() => {
+  const cancelFollowTimers = () => {
     clearTimeout(settleTimer);
     clearTimeout(followTimer);
+    endFollower.cancel();
+  };
+  const followBottom = (animated = false) => {
+    scrollCtrl.noteProgrammaticScrollToEnd();
+    scrollRef?.scrollToEnd({ animated });
+  };
+  const userScrollHandlers = createTranscriptUserScrollHandlers({
+    ctrl: scrollCtrl,
+    onCancelFollow: cancelFollowTimers,
+  });
+  cleanup(() => {
+    cancelFollowTimers();
     clearTimeout(mediaTimer);
     clearTimeout(replyAnchorTimer);
-    endFollower.cancel();
   });
   let lastComposerHeight = 68;
   let lastSpacerWidth = -1;
@@ -398,6 +412,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         const cur = scrollCtrl.snapshot();
         return cur.pinned && !cur.held && cur.anchoredReplyKey === replyKey;
       },
+      onBeforeScroll: (targetY) => scrollCtrl.noteProgrammaticScrollTo(targetY),
     });
     if (reachedTop && scrollCtrl.snapshot().anchoredReplyKey === replyKey) {
       scrollCtrl.markReplyAnchorSettled(true);
@@ -462,11 +477,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     prevTailCount = 0;
     lastSpacerTop = 0;
     assistantViews.clear();
-    clearTimeout(followTimer);
+    cancelFollowTimers();
     clearTimeout(mediaTimer);
     clearTimeout(replyAnchorTimer);
     mediaResized = false;
-    endFollower.cancel();
     const jumpingHere = untracked(pendingMessageJump)?.viewKey === viewKeyOf(v);
     if (!jumpingHere) clearHighlightedMessage();
     scrollCtrl.setMode(v.kind === "worker" || Boolean(untracked(helperView)) ? "top-of-reply" : "bottom");
@@ -525,19 +539,17 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       earlierError: Boolean(earlierError()),
       running: isRunningNow(),
     });
-    if (res.cancelEndFollow) endFollower.cancel();
-    if (res.grewWhilePinnedBottom) scrollRef?.scrollToEnd({ animated: false });
+    if (res.cancelEndFollow) cancelFollowTimers();
+    if (res.grewWhilePinnedBottom) followBottom(false);
     if (res.triggerAutoLoad) triggerEarlierLoad(false);
   };
 
   const holdStill = () => {
     scrollCtrl.onTraceHold();
     mediaResized = false;
-    clearTimeout(settleTimer);
-    clearTimeout(followTimer);
+    cancelFollowTimers();
     clearTimeout(mediaTimer);
     clearTimeout(replyAnchorTimer);
-    endFollower.cancel();
   };
   cleanup(registerTraceScrollHold(holdStill));
   cleanup(
@@ -573,12 +585,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       if (shouldAnchorReplyTop && latestKey) {
         clearTimeout(replyAnchorTimer);
         replyAnchorTimer = setTimeout(() => void anchorReplyTop(latestKey), 60);
-      } else if (!latestKey && items.length > 0 && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+      } else if (
+        !latestKey &&
+        items.length > 0 &&
+        scrollCtrl.snapshot().pinned &&
+        !scrollCtrl.snapshot().held &&
+        !scrollCtrl.snapshot().userDragging
+      ) {
         clearTimeout(followTimer);
         followTimer = setTimeout(() => {
           const snap = scrollCtrl.snapshot();
-          if (snap.pinned && !snap.held && scrollCtrl.mode() === "top-of-reply") {
-            scrollRef?.scrollToEnd({ animated: false });
+          if (snap.pinned && !snap.held && !snap.userDragging && scrollCtrl.mode() === "top-of-reply") {
+            followBottom(false);
           }
         }, 60);
       }
@@ -592,7 +610,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (streaming > 0 || count > prevTailCount) answerSettling = false;
     prevTailCount = count + streaming;
     const snap = scrollCtrl.snapshot();
-    if (!snap.pinned || snap.held) return;
+    if (!snap.pinned || snap.held || snap.userDragging) return;
     scrollCtrl.beginSettling();
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
@@ -601,8 +619,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     clearTimeout(followTimer);
     followTimer = setTimeout(() => {
       const cur = scrollCtrl.snapshot();
-      if (!cur.pinned || cur.held || cur.mode !== "bottom") return;
-      scrollRef?.scrollToEnd({ animated: !isInitial && streaming === 0 });
+      if (!cur.pinned || cur.held || cur.userDragging || cur.mode !== "bottom") return;
+      followBottom(!isInitial && streaming === 0);
     }, 60);
   });
 
@@ -930,7 +948,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const before = endAt(lastSpacerTop);
     if (untracked(composerHeight) !== height) composerHeight.set(height);
     const snap = scrollCtrl.snapshot();
-    if (cardShown() && snap.pinned && !snap.held) easePage(endAt(lastSpacerTop) - before);
+    if (cardShown() && snap.pinned && !snap.held && !snap.userDragging) easePage(endAt(lastSpacerTop) - before);
   };
   effect(() => {
     const session = question();
@@ -1051,6 +1069,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       onLayout={(e) => {
         if (untracked(paneWidth) !== e.bounds.size.width) paneWidth.set(e.bounds.size.width);
         if (untracked(paneHeight) !== e.bounds.size.height) paneHeight.set(e.bounds.size.height);
+        scrollCtrl.noteViewportHeight(e.bounds.size.height);
       }}
     >
       <ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />
@@ -1063,6 +1082,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
+        onWheel={userScrollHandlers.onWheel}
+        onScrollBarDrag={userScrollHandlers.onScrollBarDrag}
+        onScrollDragStart={userScrollHandlers.onScrollDragStart}
+        onScrollDragEnd={userScrollHandlers.onScrollDragEnd}
         contentClass={`w-full ${MEASURE.conversation} self-center ${isPhone ? "px-4" : "px-10"} pb-5 gap-7`}
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
@@ -1149,12 +1172,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               snap.mode === "bottom" &&
               snap.pinned &&
               !snap.held &&
+              !snap.userDragging &&
               inSight &&
               !composerResized &&
               !widthResized &&
               (answerSettling || isRunningNow())
             ) {
-              scrollRef?.scrollToEnd({ animated: false });
+              followBottom(false);
               if (liveStreamText().length === 0) easePage(scrolled);
               return;
             }
@@ -1206,7 +1230,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           onPress={() => {
             scrollCtrl.onJumpToLatest();
             farFromLatest.set(false);
-            scrollRef?.scrollToEnd({ animated: true });
+            followBottom(true);
           }}
         >
           <If when={secretAbove() ? secretWanted() : null}>

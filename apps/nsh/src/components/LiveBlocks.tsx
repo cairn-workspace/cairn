@@ -1,4 +1,4 @@
-import { colorScheme, openUrl, signal, Text, token, View, WebView, type WebViewRef } from "nsh";
+import { cleanup, colorScheme, effect, openUrl, signal, Text, token, untracked, View, WebView, type WebViewRef } from "nsh";
 import { ANNOTATE_LAYER } from "../lib/annotate-page";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
@@ -12,7 +12,7 @@ import {
   PAGE_HEIGHT_BRIDGE,
 } from "../lib/output-preview";
 import { APP_LINK_BRIDGE } from "../lib/task-app";
-import { widgetDocument } from "../lib/widget";
+import { streamingWidgetHtml, widgetDocument } from "../lib/widget";
 import { openDiagram, openWidget, showToast, widgetHeights } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Icon } from "../ui/icons";
@@ -126,47 +126,98 @@ const widgetColors = () => ({
 });
 
 const WIDGET_HEIGHT = { initial: 240, max: 1600 };
+const WIDGET_STREAM_THROTTLE_MS = 220;
 
 export function WidgetBlock(props: { widget: { title: string; html: string; closed: boolean }; streaming: boolean }) {
+  const initialHtml = untracked(() =>
+    props.widget.closed || !props.streaming ? props.widget.html : streamingWidgetHtml(props.widget.html),
+  );
+  const renderedHtml = signal<string | null>(initialHtml);
   const measured = signal<number | null>(widgetHeights.of(props.widget.html) ?? null);
   const loaded = signal(false);
-  const page = (opened = false) => widgetDocument(props.widget.html, widgetColors(), colorScheme() === "dark", opened);
+  let throttleTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastPushAt = 0;
+
+  effect(() => {
+    const raw = props.widget.html;
+    const closed = props.widget.closed;
+    const streaming = props.streaming;
+    const next = closed || !streaming ? raw : streamingWidgetHtml(raw);
+    clearTimeout(throttleTimer);
+    if (next === untracked(renderedHtml)) return;
+    if (closed || !streaming || lastPushAt === 0 || Date.now() - lastPushAt >= WIDGET_STREAM_THROTTLE_MS) {
+      throttleTimer = setTimeout(() => {
+        lastPushAt = Date.now();
+        renderedHtml.set(next);
+      }, 0);
+      return;
+    }
+    const waitMs = Math.max(16, WIDGET_STREAM_THROTTLE_MS - (Date.now() - lastPushAt));
+    throttleTimer = setTimeout(() => {
+      lastPushAt = Date.now();
+      renderedHtml.set(next);
+    }, waitMs);
+  });
+  cleanup(() => clearTimeout(throttleTimer));
+
+  const page = (source: string, opened = false) => widgetDocument(source, widgetColors(), colorScheme() === "dark", opened);
+  const settled = () => props.widget.closed || !props.streaming;
   const height = () => Math.min(measured() ?? WIDGET_HEIGHT.initial, WIDGET_HEIGHT.max);
   return (
-    <If when={props.widget.closed || !props.streaming}>
-      <View testID="widget-block" accessibilityLabel={props.widget.title || undefined} class="group w-full">
-        <View style={{ height: height(), opacity: loaded() && measured() !== null ? 1 : 0 }}>
-          <PageView
-            testID="widget-view"
-            bare
-            html={page()}
-            scrollable={(measured() ?? 0) > WIDGET_HEIGHT.max}
-            onHeight={(next) => {
-              void widgetHeights.keep(props.widget.html, next);
-              measured.set(next);
-            }}
-            onLoad={() => loaded.set(true)}
-          />
-        </View>
-        <If when={!loaded()}>
-          <View testID="widget-loading" class="gap-2.5 py-1" style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
-            <Skeleton width={220} height={14} radius={5} />
-            <Skeleton width={340} height={14} radius={5} />
+    <View testID="widget-block" accessibilityLabel={props.widget.title || undefined} class="group w-full">
+      <If when={renderedHtml()}>
+        {(source) => (
+          <View style={{ height: height(), opacity: loaded() && measured() !== null ? 1 : 0 }}>
+            <PageView
+              testID="widget-view"
+              bare
+              html={page(source())}
+              scrollable={(measured() ?? 0) > WIDGET_HEIGHT.max}
+              onHeight={(next) => {
+                if (settled()) {
+                  void widgetHeights.keep(props.widget.html, next);
+                  measured.set(next);
+                  return;
+                }
+                const prev = untracked(measured);
+                measured.set(prev === null ? next : Math.max(prev, next));
+              }}
+              onLoad={() => {
+                if (!untracked(loaded)) loaded.set(true);
+              }}
+            />
           </View>
-        </If>
+        )}
+      </If>
+      <If when={renderedHtml() === null || !loaded()}>
+        <View
+          testID="widget-loading"
+          class="gap-2.5 py-1"
+          style={renderedHtml() !== null ? { position: "absolute", top: 0, left: 0, right: 0 } : undefined}
+        >
+          <If when={props.widget.title}>
+            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {props.widget.title}
+            </Text>
+          </If>
+          <Skeleton width={220} height={14} radius={5} />
+          <Skeleton width={340} height={14} radius={5} />
+        </View>
+      </If>
+      <If when={settled()}>
         <View class="mt-1 h-6 flex-row items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
           <CopyButton testID="widget-copy" text={() => props.widget.html} label={t("liveBlocks.copyWidget")} copiedLabel={t("liveBlocks.copied")} />
           <Button
             testID="widget-open"
             accessibilityLabel={t("liveBlocks.openRight")}
-            onPress={() => openWidget(props.widget.title, page(true))}
+            onPress={() => openWidget(props.widget.title, page(props.widget.html, true))}
             class="h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
           >
             <Icon name="maximize" size={16} tone="muted" />
           </Button>
         </View>
-      </View>
-    </If>
+      </If>
+    </View>
   );
 }
 

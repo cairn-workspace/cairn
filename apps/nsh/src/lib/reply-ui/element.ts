@@ -2,11 +2,26 @@ import type { Program } from "acorn";
 import { callUi, isUiValue, type Scope, type UiHost, runScripts, valueOf } from "./evaluate";
 import { readUiBlock, type UiElement, type UiNode } from "./parse";
 
+export interface InlineUiBundle {
+  scheme: string;
+  nodes: UiElement[];
+  scope: Scope;
+}
+
 export type UiItem =
-  | { kind: "text"; key: string; text: string }
+  | { kind: "text"; key: string; text: string; inlineUi?: InlineUiBundle }
   | { kind: "element"; key: string; element: UiView };
 
-const INLINE: Record<string, string> = { b: "**", strong: "**", em: "*", i: "*", code: "`" };
+const INLINE: Record<string, string> = { b: "**", strong: "**", em: "*", i: "*", code: "`", del: "~~", s: "~~" };
+const INLINE_HTML = new Set(["small", "mark", "u", "sub", "sup"]);
+const INLINE_UI_NAMES = new Set(["Badge", "Button", "Text"]);
+
+let elementInlineSeq = 0;
+
+const escapeInlineLabel = (raw: string): string =>
+  raw.replace(/\\/g, "\\\\").replace(/\]/g, "\\]").replace(/\[/g, "\\[").replace(/\r?\n/g, " ");
+const escapeAttr = (raw: string): string =>
+  raw.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const ALIASES: Record<string, string> = {
   div: "Stack",
@@ -14,8 +29,6 @@ const ALIASES: Record<string, string> = {
   Box: "Stack",
   Fragment: "Stack",
   p: "Text",
-  span: "Text",
-  small: "Text",
   h1: "Title",
   h2: "Title",
   h3: "Title",
@@ -102,10 +115,44 @@ export class UiView {
   items(): UiItem[] {
     const items: UiItem[] = [];
     let words = "";
+    let inlineScheme: string | null = null;
+    let inlineNodes: UiElement[] = [];
+    const inlineContainer = this.name !== "Row" && this.name !== "Columns";
+    const hasTextSibling = this.name === "Text" || this.node.children.some((child) => {
+      if (child.type === "text") return child.value.trim().length > 0;
+      if (child.type === "expr") {
+        const value = valueOf(child.ast, this.scope);
+        return isWord(value) && String(value).trim().length > 0;
+      }
+      if (child.type === "element") {
+        return child.name === "span" || child.name === "a" || Boolean(INLINE[child.name]) || INLINE_HTML.has(child.name);
+      }
+      return false;
+    });
     const flush = () => {
       const text = dedent(words);
-      if (text) items.push({ kind: "text", key: `t${items.length}`, text });
+      if (text) {
+        const bundle: InlineUiBundle | undefined =
+          inlineScheme && inlineNodes.length > 0
+            ? { scheme: inlineScheme, nodes: inlineNodes, scope: this.scope }
+            : undefined;
+        items.push({ kind: "text", key: `t${items.length}`, text, ...(bundle ? { inlineUi: bundle } : {}) });
+      }
       words = "";
+      inlineScheme = null;
+      inlineNodes = [];
+    };
+    const inlineHtmlOf = (node: UiElement, scope: Scope): string => {
+      const inner = new UiView(node, scope, this.arriving).items().map((item) => (item.kind === "text" ? item.text : item.element.text())).join(" ");
+      if (node.name === "span") {
+        const style = new UiView(node, scope, this.arriving).words("style");
+        return style ? `<span style="${escapeAttr(style)}">${inner}</span>` : inner;
+      }
+      if (node.name === "a") {
+        const href = new UiView(node, scope, this.arriving).words("href");
+        return href ? `[${escapeInlineLabel(inner)}](${href})` : inner;
+      }
+      return `<${node.name}>${inner}</${node.name}>`;
     };
     const addNode = (node: UiElement, scope: Scope, key: string) => {
       const mark = INLINE[node.name];
@@ -115,6 +162,19 @@ export class UiView {
       }
       if (node.name === "br") {
         words += "\n";
+        return;
+      }
+      if (node.name === "span" || node.name === "a" || INLINE_HTML.has(node.name)) {
+        words += inlineHtmlOf(node, scope);
+        return;
+      }
+      if (inlineContainer && hasTextSibling && INLINE_UI_NAMES.has(node.name) && (node.name !== "Text" || this.name === "Text")) {
+        if (!inlineScheme) inlineScheme = `cairn-inline-ui-el-${++elementInlineSeq}`;
+        const view = new UiView(node, scope, this.arriving);
+        const label = view.text() || view.words("label") || node.name;
+        const idx = inlineNodes.length;
+        inlineNodes.push(node);
+        words += `[${escapeInlineLabel(label)}](${inlineScheme}:${idx})`;
         return;
       }
       flush();
@@ -180,6 +240,8 @@ function viewAsText(view: UiView): string {
   switch (view.name) {
     case "Title":
       return `**${view.text()}**`;
+    case "Badge":
+      return view.text() || view.words("label");
     case "Stat":
       return `${view.words("label")}：${view.words("value")}${view.words("detail") ? `（${view.words("detail")}）` : ""}`;
     case "Table": {

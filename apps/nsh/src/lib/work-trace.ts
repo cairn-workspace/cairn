@@ -106,6 +106,7 @@ export interface TraceItem {
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner";
   approval?: ApprovalAsk;
+  streaming?: boolean;
 }
 export function obj(x: unknown): Data {
   return x && typeof x === "object" && !Array.isArray(x) ? (x as Data) : {};
@@ -709,7 +710,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const rows: TraceItem[] = [];
   for (const item of out) {
     if (item.kind === "assistant") {
-      item.text = ownerWordsOfReply(item.text, active && item === out.at(-1));
+      const liveAssistant = active && !settled && item === out.at(-1);
+      item.text = ownerWordsOfReply(item.text, liveAssistant);
+      if (liveAssistant) item.streaming = true;
       if (!item.text.trim()) continue;
     }
     if (item.kind !== "work") {

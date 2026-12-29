@@ -6,6 +6,7 @@ const BAR_WIDTH = 16;
 
 export interface AppScrollProps extends ScrollProps {
   fadeEdges?: boolean | number;
+  onScrollBarDrag?: (e: { offset: number; prevOffset: number }) => void;
 }
 
 export function AppScroll(props: AppScrollProps) {
@@ -36,7 +37,7 @@ export function AppScroll(props: AppScrollProps) {
     );
   const resolvedContentClass = () => (fadeLength() > 0 ? undefined : props.contentClass);
   if (!hasNativeControls || props.horizontal) {
-    const { fadeEdges: _fadeEdges, ...scrollProps } = props;
+    const { fadeEdges: _fadeEdges, onScrollBarDrag: _onScrollBarDrag, ...scrollProps } = props;
     return (
       <Scroll
         {...scrollProps}
@@ -66,11 +67,18 @@ export function AppScroll(props: AppScrollProps) {
         contentClass={resolvedContentClass()}
         fadingEdgeLength={props.fadingEdgeLength}
         scrollbar={false}
+        keyboardShouldPersistTaps={props.keyboardShouldPersistTaps}
         onLayout={(e) => {
           const next = along(e.bounds.size); if (untracked(viewHeight) !== next) viewHeight.set(next);
           props.onLayout?.(e);
         }}
         onScroll={handleScroll}
+        onWheel={props.onWheel}
+        onScrollDragStart={props.onScrollDragStart}
+        onScrollDragEnd={props.onScrollDragEnd}
+        onMomentumStart={props.onMomentumStart}
+        onMomentumEnd={props.onMomentumEnd}
+        onScrollEnd={props.onScrollEnd}
       >
         {content()}
       </Scroll>
@@ -79,7 +87,11 @@ export function AppScroll(props: AppScrollProps) {
         extent={extent()}
         offset={offset()}
         inset={(props.scrollbarInset as { top?: number } | undefined)?.top ?? 0}
-        onDrag={(e) => view?.scrollTo({ y: e.offset, animated: false })}
+        onDrag={(e) => {
+          const prevOffset = untracked(offset);
+          props.onScrollBarDrag?.({ offset: e.offset, prevOffset });
+          view?.scrollTo({ y: e.offset, animated: false });
+        }}
       />
     </View>
   );

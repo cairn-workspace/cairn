@@ -160,6 +160,7 @@ export function SideChatTab(props: { scope?: string }) {
       earlierError: false,
       running: loading(),
     }),
+    onCancelFollow: () => clearTimeout(replyAnchorTimer),
   });
 
   effect(() => {
@@ -170,11 +171,20 @@ export function SideChatTab(props: { scope?: string }) {
     if (shouldAnchorReplyTop && key) {
       clearTimeout(replyAnchorTimer);
       replyAnchorTimer = setTimeout(() => void scroller.anchorReplyTop(key), 60);
-    } else if (!key && list.length > 0 && scrollCtrl.snapshot().pinned && !scrollCtrl.snapshot().held) {
+    } else if (
+      !key &&
+      list.length > 0 &&
+      scrollCtrl.snapshot().pinned &&
+      !scrollCtrl.snapshot().held &&
+      !scrollCtrl.snapshot().userDragging
+    ) {
       clearTimeout(replyAnchorTimer);
       replyAnchorTimer = setTimeout(() => {
         const snap = scrollCtrl.snapshot();
-        if (snap.pinned && !snap.held) scrollRef?.scrollToEnd({ animated: false });
+        if (snap.pinned && !snap.held && !snap.userDragging) {
+          scrollCtrl.noteProgrammaticScrollToEnd();
+          scrollRef?.scrollToEnd({ animated: false });
+        }
       }, 60);
     }
   });
@@ -226,6 +236,7 @@ export function SideChatTab(props: { scope?: string }) {
         }}
         onLayout={(e) => {
           pane.onLayout(e.bounds.size.width);
+          scrollCtrl.noteViewportHeight(e.bounds.size.height);
         }}
         class="flex-1"
       >
@@ -237,6 +248,10 @@ export function SideChatTab(props: { scope?: string }) {
             scrollRef = ref;
           }}
           onScroll={scroller.onScroll}
+          onWheel={scroller.onWheel}
+          onScrollBarDrag={scroller.onScrollBarDrag}
+          onScrollDragStart={scroller.onScrollDragStart}
+          onScrollDragEnd={scroller.onScrollDragEnd}
           contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
           contentStyle={{ paddingTop: 8 }}
         >
@@ -274,6 +289,7 @@ export function SideChatTab(props: { scope?: string }) {
                           text={answer()}
                           msgId={`side-chat-${turn().id}`}
                           at={turn().createdAt}
+                          streaming={turn().loading}
                           drawnPages={turnPages()}
                         />
                       </View>

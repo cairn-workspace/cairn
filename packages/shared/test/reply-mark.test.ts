@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { markedParagraph, withoutMarks } from '../src/records/reply-mark.js';
+import { markedParagraph, streamingWithMarks, withoutMarks } from '../src/records/reply-mark.js';
 
 describe('the marked sentence of a reply', () => {
   test('is found with the paragraph it is in', () => {
@@ -37,5 +37,15 @@ describe('the marked sentence of a reply', () => {
     expect(withoutMarks('要<mark>收')).toBe('要收');
     expect(withoutMarks('要<mar')).toBe('要');
     expect(withoutMarks('1 < 2，`<mark>`')).toBe('1 < 2，`<mark>`');
+  });
+
+  test('keeps mark highlight continuous while streaming without flashing partial tags', () => {
+    expect(streamingWithMarks('前文 <ma')).toBe('前文 ');
+    expect(streamingWithMarks('前文 <mark>')).toBe('前文 ');
+    expect(streamingWithMarks('前文 <mark>重点')).toBe('前文 <mark>重点</mark>');
+    expect(streamingWithMarks('前文 <mark>重点</ma')).toBe('前文 <mark>重点</mark>');
+    expect(streamingWithMarks('前文 <mark>重点</mark> 后文')).toBe('前文 <mark>重点</mark> 后文');
+    expect(streamingWithMarks('前文 <mark>一\n\n二')).toBe('前文 一\n\n二');
+    expect(streamingWithMarks('代码 `<mark>未闭合` 正文')).toBe('代码 `<mark>未闭合` 正文');
   });
 });
