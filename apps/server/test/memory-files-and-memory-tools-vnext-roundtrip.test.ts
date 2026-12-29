@@ -244,4 +244,41 @@ describe('memory closed-loop round-trip under 8KB MCP gate', () => {
       ),
     ).rejects.toThrowError(HttpError);
   });
+  test('memory_search returns bounded-scan and abstention guidance across search, list, and read', async () => {
+    const { tool } = setup();
+    const memoryWrite = tool('memory_write');
+    const memorySearch = tool('memory_search');
+    await Promise.resolve(
+      memoryWrite.invoke({
+        action: 'create',
+        path: 'memory/build-host.md',
+        content: '# Build Host\n- host: build-01.internal\n- ram: 64GB\n',
+      }),
+    );
+
+    const miss = (await Promise.resolve(
+      memorySearch.invoke({ action: 'search', query: 'unrecorded-serial-token' }),
+    )) as { results: unknown[]; hint?: string };
+    expect(miss.results).toHaveLength(0);
+    expect(miss.hint).toContain('stop searching');
+
+    const hit = (await Promise.resolve(
+      memorySearch.invoke({ action: 'search', query: 'build-01.internal' }),
+    )) as { results: unknown[]; guidance?: string };
+    expect(hit.results.length).toBeGreaterThan(0);
+    expect(hit.guidance).toContain('do not quote');
+
+    const listed = (await Promise.resolve(memorySearch.invoke({ action: 'list' }))) as {
+      documents: unknown[];
+      guidance?: string;
+    };
+    expect(listed.documents.length).toBeGreaterThan(0);
+    expect(listed.guidance).toContain('1-2 documents');
+
+    const read = (await Promise.resolve(
+      memorySearch.invoke({ action: 'read', path: 'memory/build-host.md' }),
+    )) as { content: string; guidance?: string };
+    expect(read.content).toContain('64GB');
+    expect(read.guidance).toContain('Answer only the specific fact asked');
+  });
 });
