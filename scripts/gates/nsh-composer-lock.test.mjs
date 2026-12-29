@@ -30,6 +30,7 @@ test('every message box on the desktop is the one shared composer', () => {
     'src/components/ConversationPane.tsx',
     'src/components/InlineComposer.tsx',
     'src/components/SideChatTab.tsx',
+    'src/components/StageCoordinatorPortal.tsx',
     'src/components/TaskThreadTab.tsx',
   ]);
   assert.deepEqual(filesWith(/<InlineComposer\b/), [

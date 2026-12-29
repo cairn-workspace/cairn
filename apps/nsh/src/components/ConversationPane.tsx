@@ -32,7 +32,6 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
-import { answerFor } from "../lib/pending-question";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows } from "../lib/composer-layout";
@@ -148,7 +147,12 @@ import {
   createManagedComposer,
   focusComposer,
   isComposerFocused,
-  modelPickerOpen, ComposerQuoteChip, ModelPickerPopover, SelectionCommentOverlay} from "./ConversationComposer";
+  modelPickerOpen,
+  toWindowQuestionControls,
+  ComposerQuoteChip,
+  ModelPickerPopover,
+  SelectionCommentOverlay,
+} from "./ConversationComposer";
 import { ConversationTopBar, ComposerPlusMenu} from "./ConversationMenus";
 import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSuggestions";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -1005,33 +1009,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       focusComposer,
       appendText: appendToComposer,
       pasteFiles: (paste) => uploadPastedFiles(paste),
-      activeQuestion: () => {
-        const session = activeQuestion();
-        if (!session) return null;
-        const prompt = session.card.questions[session.step()]!;
-        const typed = draft();
-        const canSubmit = Boolean(
-          session.reviseLabel() !== null ||
-            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted() }),
-        );
-        return {
-          busy: session.busy(),
-          typing: typed.trim().length > 0,
-          canDismiss: session.canDismiss() || session.reviseLabel() !== null,
-          canSubmit,
-          optionCount: prompt.options.length,
-          answer: () => answerWithDraft(session),
-          dismiss: () => session.dismiss(),
-          move: (by) => {
-            composer.editor.blur();
-            session.move(by);
-          },
-          pick: (idx) => {
-            composer.editor.blur();
-            session.pick(idx);
-          },
-        };
-      },
+      activeQuestion: () =>
+        toWindowQuestionControls(activeQuestion(), draft(), () => composer.editor.blur(), answerWithDraft),
     }),
   );
 

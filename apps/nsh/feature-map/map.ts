@@ -515,6 +515,26 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneSettings.tsx"],
   },
   {
+    id: "stage-coordinator-portal",
+    title: "放大阅读态总管灵动舱",
+    after: "panel-tasks",
+    enter: [{ press: "right-expand-btn" }],
+    shows: "stage-portal-composer",
+    also: ["stage-portal-history-pill"],
+    optional: [
+      "stage-portal-tail-popover",
+      "stage-plus-popover",
+      "stage-portal-compact-pill",
+      "stage-portal-whisper",
+    ],
+    use: "Liquid Glass Coordinator dock over expanded HTML previews, TaskApp tabs, and MediaViewer. Auto-morphs to a slim pill on scroll down when no pin guard holds; hover, click, scroll up, or `⌘L` expands it. `⇧⌘L` toggles the floating conversation tail, and `Esc` dismisses layers in LIFO order.",
+    code: [
+      "src/components/StageCoordinatorPortal.tsx",
+      "src/lib/stage-portal.ts",
+      "src/lib/stage-portal-actions.ts",
+    ],
+  },
+  {
     id: "phone-settings-page", title: "手机 → 设置的一页", on: "phone", after: "phone-settings", enter: [{ press: "settings-nav-general" }], shows: "settings-page",
     use: "The same page as on the desktop; `phone-back` returns to the list.",
     code: ["src/mobile/PhoneSettings.tsx", "src/components/SettingsWindow.tsx"],

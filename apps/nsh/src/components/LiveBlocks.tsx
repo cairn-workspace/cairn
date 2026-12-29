@@ -10,7 +10,10 @@ import {
   outputPreviewDocument,
   outputPreviewLinkFromMessage,
   PAGE_HEIGHT_BRIDGE,
+  stagePointerDownFromMessage,
+  stageScrollFromMessage,
 } from "../lib/output-preview";
+import { notifyStageCanvasPress, notifyStageScroll } from "../lib/stage-portal";
 import { APP_LINK_BRIDGE } from "../lib/task-app";
 import { widgetDocument } from "../lib/widget";
 import { openDiagram, openWidget, showToast, widgetHeights } from "../store/app-store";
@@ -44,6 +47,9 @@ export function PageView(props: {
         onMessage={(e) => {
           const height = measuredPageHeight(e.data);
           if (height !== null) return props.onHeight?.(height);
+          const scroll = stageScrollFromMessage(e.data);
+          if (scroll !== null) return notifyStageScroll(scroll);
+          if (stagePointerDownFromMessage(e.data)) return notifyStageCanvasPress();
           const url = outputPreviewLinkFromMessage(e.data);
           if (!url) return props.onAnnotate?.(e.data);
           void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
