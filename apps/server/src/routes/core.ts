@@ -21,7 +21,6 @@ import {
   policyUseSchema,
   putTopModelsBodySchema,
   routeUseSchema,
-  serverUpdateRequestBodySchema,
   streamConversationsBodySchema,
   type TeamMember,
 } from '@cairn/shared';
@@ -109,10 +108,7 @@ import {
 } from '../services/system/host-migration.js';
 import { createPasswordAttempts } from '../services/system/owner-password.js';
 import { readServerDrainStatus } from '../services/system/server-drain-status.js';
-import {
-  buildServerVersionResponse,
-  requestHostUpdate,
-} from '../services/system/server-version.js';
+import { buildServerVersionResponse } from '../services/system/server-version.js';
 import { conversationTeamId } from '../services/tasks/tool-guards.js';
 import type { AppContext } from '../system/context.js';
 import { jsonBody, requireTeam, SESSION_COOKIE, zodJson, zodQuery } from './helpers.js';
@@ -476,19 +472,6 @@ export function createCoreRoutes(ctx: AppContext) {
           latestRelease: ctx.releaseWatcher?.latestRelease() ?? null,
         }),
       );
-    })
-    .post('/api/server/update', async (c) => {
-      c.header('cache-control', 'no-store');
-      const raw = await jsonBody(c);
-      const body = parseWith(serverUpdateRequestBodySchema, raw ?? {}, 'body');
-      const result = await requestHostUpdate({
-        homeDir: ctx.homeDir,
-        targetVersion: body.targetVersion,
-        force: body.force,
-        origin: 'manual',
-        hostUpdate: ctx.hostUpdate,
-      });
-      return c.json(result, result.accepted ? 202 : 200);
     })
     .get('/api/server/host-migration/status', (c) => {
       c.header('cache-control', 'no-store');

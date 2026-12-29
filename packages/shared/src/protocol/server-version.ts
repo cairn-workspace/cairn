@@ -75,15 +75,6 @@ export const serverVersionV2ResponseSchema = serverVersionResponseSchema.extend(
 });
 export type ServerVersionV2Response = z.infer<typeof serverVersionV2ResponseSchema>;
 
-export const serverUpdateRequestBodySchema = z.strictObject({
-  targetVersion: z
-    .string()
-    .refine((value) => semver.valid(value) === value, 'not a semver version')
-    .optional(),
-  force: z.boolean().optional(),
-});
-export type ServerUpdateRequestBody = z.infer<typeof serverUpdateRequestBodySchema>;
-
 export const serverUpdateResponseSchema = z.strictObject({
   accepted: z.boolean(),
   updater: serverUpdateStatusSchema,

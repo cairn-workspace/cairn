@@ -21,7 +21,6 @@
     "POST /api/oar/sessions/:id/ship",
     "POST /api/oar/sessions/:id/side-question",
     "POST /api/server/host-migration/export",
-    "POST /api/server/update",
     "POST /api/teams/:id/chief/threads/:tid/handoff",
     "POST /api/teams/:id/chief/threads/:tid/side-question",
     "POST /api/teams/:id/github/connection/device",
