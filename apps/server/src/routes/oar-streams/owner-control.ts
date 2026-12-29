@@ -15,7 +15,7 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { session, todo } from '../../db/schema.js';
+import { todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import {
   setWorkerSessionModel,
@@ -51,6 +51,7 @@ import {
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
 } from '../../services/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import { assertProjectWritable } from '../../services/projects/project-writable.js';
 import { withOarSessionAccount } from '../../services/providers/automatic-account-switch.js';
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
@@ -349,16 +350,14 @@ async function stopOarSessionByOwner(
     row.kind === 'worker'
       ? cascadeStopHelpersForParent(ctx.db, sessionId, now).stoppedHelperIds.length
       : 0;
-  ctx.db
-    .update(session)
-    .set({
-      status: row.kind === 'helper' ? 'interrupted' : 'failed',
-      queuedAt: null,
-      closedAt: now,
-      updatedAt: now,
-    })
-    .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
-    .run();
+  writeSessionStatus(ctx.db, {
+    sessionId,
+    teamId: ctx.team.id,
+    status: row.kind === 'helper' ? 'interrupted' : 'failed',
+    closedAt: now,
+    updatedAt: now,
+    extra: { queuedAt: null },
+  });
   if (row.kind === 'helper' && row.parentSessionId !== null) {
     recordHelperReport(ctx.db, {
       teamId: ctx.team.id,

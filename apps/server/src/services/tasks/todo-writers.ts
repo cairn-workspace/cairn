@@ -15,6 +15,7 @@ export interface WriteTodoPhaseParams {
   readonly lastRunAt?: number;
   readonly latestBuildId?: string | null;
   readonly hasChanges?: boolean;
+  readonly expectedVersion?: number;
   readonly nextVersion?: number;
   readonly incrementVersion?: boolean;
   readonly extra?: Partial<typeof todo.$inferInsert>;
@@ -27,6 +28,9 @@ export function writeTodoPhase(db: Db, params: WriteTodoPhaseParams): number {
       ? eq(todo.id, params.target.todoId)
       : eq(todo.latestBuildId, params.target.latestBuildId),
   ];
+  if (params.expectedVersion !== undefined) {
+    whereParts.push(eq(todo.v, params.expectedVersion));
+  }
   if (params.target.allowedFromPhases !== undefined) {
     if (params.target.allowedFromPhases.length === 0) return 0;
     whereParts.push(inArray(todo.phase, [...params.target.allowedFromPhases]));
