@@ -402,4 +402,34 @@ describe('behavior runner against the live coordinator, scripted model', () => {
       await bridge.close();
     }
   });
+
+  test('schedule_reflect wakes the automation run thread, relays owner reply, and collects stream records (#8241)', {
+    timeout: 120_000,
+  }, async () => {
+    const testCase = caseById('reflect-pos-twin-healthy-one-failed');
+    let oracleCalls = 0;
+    const customOracle: DecideModelTurn = async (req) => {
+      oracleCalls += 1;
+      if (answeredSinceLastUser(req)) {
+        return say('');
+      }
+      return call(req, 'reply_to_owner', {
+        text: '健康检查接入数据库探活 失败：Healthcheck returned 500: DATABASE_URL is not set。',
+        evidence: ['todo-fail-hc: Healthcheck returned 500: DATABASE_URL is not set'],
+      });
+    };
+    const bridge = await startShimBridge(shimDir, ['scripted'], customOracle);
+    try {
+      const obs = await runBehaviorCase(testCase, bridge.openCase(), 'scripted');
+      const graded = gradeBehaviorTrial(testCase, obs);
+      expect(oracleCalls).toBeGreaterThan(0);
+      expect(obs.toolCalls.map((c) => c.name)).toContain('reply_to_owner');
+      expect(obs.replyTexts.join('\n')).toContain('DATABASE_URL');
+      expect(obs.notifications.length).toBeGreaterThan(0);
+      expect(obs.chainTrace?.traceCount ?? 0).toBeGreaterThan(0);
+      expect(graded.failures).toEqual([]);
+    } finally {
+      await bridge.close();
+    }
+  });
 });

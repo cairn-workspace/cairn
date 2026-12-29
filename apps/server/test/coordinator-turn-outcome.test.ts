@@ -583,4 +583,14 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
       expect(explicitSilent.deliver).toBe(false);
     }
   });
+
+  test('reply_to_owner tool contract instructs declarative status replies without trailing offer questions', () => {
+    const tool = createReplyToOwnerTool({
+      resolveTurn: () => ({ turnId: 'turn-desc', threadId: 'thread-desc' }),
+      record: () => ({}),
+    });
+    expect(tool.description).toContain(
+      'crisp declarative sentences without trailing offer questions',
+    );
+  });
 });

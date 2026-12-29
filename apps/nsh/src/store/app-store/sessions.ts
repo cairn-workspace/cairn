@@ -8,6 +8,7 @@ import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parse
 import { deliverNativeNotification, extractNotificationDelivery, type NotificationDeliveryLike, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
 import { hostCacheKey, preserveBootstrapHydratedDetails, writeSavedActiveView } from "../../lib/offline-cache";
 import { flushOfflineOutboxForHost } from "./outbox";
+import { flushPendingArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost } from "./mutation-outbox";
 import { batch, Notifications, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
@@ -340,6 +341,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       void syncFollowedConversation(undefined, { catchUp: true });
       void flushOfflineOutboxForHost(host);
       void flushMutationOutboxForHost(host);
+      void flushPendingArtifactNotes(host);
       if (activeView().kind === "worker" && oarError()) void sessionBridge.loadCurrentMessages();
       reloadErroredTaskThreads(openTaskTabIds());
     },

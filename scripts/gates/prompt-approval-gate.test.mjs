@@ -133,6 +133,10 @@ test('only the registry directories and the gate script are protected, matched b
     'apps/server/src/prompts/coordinator-wakes.ts',
     'apps/server/src/services/coordinator/coordinator-inputs.ts',
     'apps/server/src/services/oar/oar-control-plane-hooks.ts',
+    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'packages/oar-runtime/src/mcp-tool-economy.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
+    'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
   ]) {
     assert.equal(isPromptApprovalPath(path), true, path);
   }
@@ -315,4 +319,18 @@ test('isSafeCiTuningOnlyDiff allows strictly shard/cache key edits and rejects l
   assert.equal(isSafeCiTuningOnlyDiff(dangerousDiff), false);
 
   assert.equal(isSafeCiTuningOnlyDiff(''), false);
+});
+
+test('protects apps/nsh/src/lib/platform/capabilities.ts via owner approved label', () => {
+  assert.equal(isPromptApprovalPath('apps/nsh/src/lib/platform/capabilities.ts'), true);
+  const blocked = evaluatePromptApproval({
+    changedFiles: ['apps/nsh/src/lib/platform/capabilities.ts'],
+    labels: [],
+  });
+  assert.equal(blocked.ok, false);
+  const allowed = evaluatePromptApproval({
+    changedFiles: ['apps/nsh/src/lib/platform/capabilities.ts'],
+    labels: [APPROVAL_LABEL],
+  });
+  assert.equal(allowed.ok, true);
 });

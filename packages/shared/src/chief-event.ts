@@ -1,4 +1,4 @@
-import { WAKE_EVENT_HEADER_RE } from './protocol/prompt-protocol-markers.js';
+import { WAKE_EVENT_HEADER_RE } from './protocol/markers.js';
 import { findHistoryMarker } from './records/history-marker.js';
 import { thirdPartyFenceAt } from './records/prompts.js';
 

@@ -1,9 +1,9 @@
-import { antigravityQuotaGroupOfModel } from '@cairn/shared';
+import { antigravityQuotaGroupOfModel, type ModelFamilyQuotaGroup } from '@cairn/shared';
 import type { AcpStreamRecordPart } from './acp/translate.js';
 
 export const MIN_QUOTA_SIGNAL_COOLDOWN_MS = 60_000;
 
-export type NormalizedQuotaGroup = 'gemini' | '3p' | 'default';
+export type NormalizedQuotaGroup = ModelFamilyQuotaGroup | 'default';
 
 export interface NormalizedQuotaSignal {
   readonly kind: 'rate_limited';

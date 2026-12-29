@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { AGENTS } from '../lib/agents.mjs';
 import { dispatch } from './dispatch.js';
 import { errand } from './errand.js';
 
 test('the first dispatch follows the drawing and keeps working through reverse scroll', () => {
-  const queue = dispatch(12);
+  const queue = dispatch(12, AGENTS.length);
   queue.step(16, 0.6);
   const job = queue.jobs()[0];
   assert.equal(queue.travel(job), 0.6);
@@ -43,12 +44,20 @@ test('sketch timing is staggered across columns, reversible and frame rate indep
   assert.ok(Math.abs(follow(follow(0, 1, 16), 1, 16) - follow(0, 1, 32)) < 1e-6);
 });
 
-test('the sketches sit on the page and the example has no send affordance', () => {
+test('the sketches sit directly on the page', () => {
+  const css = readFileSync(new URL('../styles/home.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.story\{[^}]*border:/);
+});
+
+test('footer art leaves the agent task progress lines in flow', () => {
   const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
-  const example = read('../components/home-template.html')
-    .split('<p class="example">')[1]
-    .split('</p>')[0];
-  assert.doesNotMatch(example, /<svg|button|input/);
-  assert.match(example, /<u>/);
-  assert.doesNotMatch(read('../styles/home.css'), /\.story\{[^}]*border:/);
+  assert.doesNotMatch(read('../styles/home.css'), /(?:^|[,\n])\s*\.trail\s*\{/);
+  assert.doesNotMatch(read('./scroll.js'), /querySelectorAll\('\.trail'\)/);
+});
+
+test('only the signature underline responds to hover with motion enabled', () => {
+  const css = readFileSync(new URL('../styles/home.css', import.meta.url), 'utf8');
+  assert.match(css, /@media[^{}]*hover:hover[^{}]*prefers-reduced-motion:no-preference[^{}]*\{[^@]*html:not\(\.paused\) \.signature:hover>path\{transform:scaleX/);
+  const script = readFileSync(new URL('./home.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(script, /closing\.addEventListener\('pointermove'/);
 });

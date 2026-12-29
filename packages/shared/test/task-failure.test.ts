@@ -812,6 +812,14 @@ const DAEMON_CODED: readonly { text: string; code: StepFailureCode }[] = [
     text: 'agent session ended with zero progress and no terminal outcome (silent no-op round)',
     code: 'silent_no_op',
   },
+  {
+    text: 'Runtime exited unexpectedly (exit code 137) before the task reported a result',
+    code: 'runtime_exited',
+  },
+  {
+    text: 'the codex runtime exited before completion (1): boom',
+    code: 'runtime_exited',
+  },
 ];
 
 describe('one failure classifier', () => {

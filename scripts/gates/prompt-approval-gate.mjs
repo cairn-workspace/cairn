@@ -21,9 +21,14 @@ const PROTECTED_FILES = [
   'apps/nsh/src/components/InlineComposer.tsx',
   'apps/nsh/src/ui/composer-editor.tsx',
   'apps/nsh/src/lib/composer-layout.ts',
+  'apps/nsh/src/lib/platform/capabilities.ts',
   'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
   'apps/server/src/services/coordinator/coordinator-inputs.ts',
   'apps/server/src/services/oar/oar-control-plane-hooks.ts',
+  'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+  'packages/oar-runtime/src/mcp-tool-economy.ts',
+  'apps/daemon/src/runtime/oar/runner-accounts/login.ts',
+  'apps/daemon/src/runtime/oar/runner-accounts/probe.ts',
 ];
 
 export function isPromptApprovalPath(filePath) {
@@ -156,7 +161,9 @@ export function runPromptApprovalGate({
     log(`[prompt-approval-gate] PASS (${result.reason}; files=${result.protectedFiles.length})`);
     return { code: 0, ok: true, result };
   }
-  error(`[prompt-approval-gate] FAIL: ${result.reason}`);
+  error(
+    `[prompt-approval-gate] FAIL: ${result.reason} (see docs/ops/prompts.md; re-run \`node scripts/gates/prompt-approval-gate.mjs\`)`,
+  );
   return { code: 1, ok: false, result };
 }
 

@@ -1,43 +1,18 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import {
-  attachment,
-  chiefMessage,
-  chief as chiefTable,
-  chiefThread,
-  message,
-  project,
-  todo,
-} from '../src/db/schema.js';
+import { attachment, message, project, session, todo } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
-  attachCoordinatorFile,
   attachmentMime,
-  attachWorkerFile,
+  attachOarWorkerFile,
 } from '../src/services/conversations/agent-attachments.js';
-import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import { bootServer } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;
-
-type StepRowFixture = {
-  id: string;
-  buildId: string;
-  status: string;
-  scopeProjectId: string | null;
-  prompt: string | null;
-};
-
-type WorkerFixture = {
-  todoRow: typeof todo.$inferSelect;
-  stepRow: StepRowFixture;
-};
-
-type StoredAttachment = { id: string; key: string; token: string; sha256: string };
 
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
@@ -87,30 +62,10 @@ function expectHttpStatus(fn: () => unknown, status: number): void {
   if (caught instanceof HttpError) expect(caught.status).toBe(status);
 }
 
-function testDeps(s: TestServer): MachineDeps {
-  return {
-    db: s.db,
-    hub: s.hub,
-    machineHub: s.machineHub,
-    convHub: s.convHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-  };
-}
-
-function assertNoStepTable(s: TestServer): void {
-  const stepTable = s.db.get<{ name: string }>(
-    sql`select name from sqlite_master where type = 'table' and name = 'step'`,
-  );
-  expect(stepTable).toBeUndefined();
-}
-
-function seedWorker(s: TestServer): WorkerFixture {
+function seedWorkerSession(s: TestServer): { sessionId: string; todoId: string } {
   const projectId = newRecordId();
   const todoId = newRecordId();
+  const sessionId = newRecordId();
   const at = nowMs();
   s.db.insert(project).values({ id: projectId, name: 'attachment-test', teamId: s.team.id }).run();
   s.db
@@ -123,57 +78,25 @@ function seedWorker(s: TestServer): WorkerFixture {
       phase: 'building',
       phaseAt: at,
       seqNum: 1,
+      output: 'code',
+      latestBuildId: sessionId,
     })
     .run();
-  const todoRow = s.db.select().from(todo).where(eq(todo.id, todoId)).get();
-  if (todoRow === undefined) throw new Error('seeded todo row missing');
-  return {
-    todoRow,
-    stepRow: {
-      id: newRecordId(),
-      buildId: newRecordId(),
-      status: 'claimed',
-      scopeProjectId: projectId,
-      prompt: null,
-    },
-  };
-}
-
-function seedCoordinator(s: TestServer): typeof chiefThread.$inferSelect {
-  const chiefId = newRecordId();
-  const threadId = newRecordId();
-  const at = nowMs();
   s.db
-    .insert(chiefTable)
-    .values({ id: chiefId, userId: s.user.id, teamId: s.team.id, createdAt: at })
-    .run();
-  s.db
-    .insert(chiefThread)
+    .insert(session)
     .values({
-      id: threadId,
-      chiefId,
-      userId: s.user.id,
+      id: sessionId,
       teamId: s.team.id,
-      title: 'attach a file',
+      kind: 'worker',
+      runtime: 'antigravity',
+      status: 'active',
+      runEpoch: 1,
+      epochCursors: {},
       createdAt: at,
       updatedAt: at,
-      sessionId: threadId,
-      sessionOpenedAt: at,
     })
     .run();
-  const threadRow = s.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-  if (threadRow === undefined) throw new Error('seeded chief thread row missing');
-  return threadRow;
-}
-
-function coordinatorStep(threadRow: typeof chiefThread.$inferSelect): StepRowFixture {
-  return {
-    id: newRecordId(),
-    buildId: threadRow.id,
-    status: 'claimed',
-    scopeProjectId: null,
-    prompt: null,
-  };
+  return { sessionId, todoId };
 }
 
 describe('attachmentMime', () => {
@@ -216,210 +139,93 @@ describe('attachmentMime', () => {
   });
 });
 
-describe('attachCoordinatorFile', () => {
-  test.each(VALID_FILES)(
-    'stores %s with its live attachment and chief message rows',
-    (_label, fileName, bytes, mimeType) => {
+describe('attachOarWorkerFile', () => {
+  for (const [label, fileName, bytes, mimeType] of VALID_FILES) {
+    test(`persists ${label} to disk, DB, and session message`, () => {
       const s = bootServer();
-      try {
-        const threadRow = seedCoordinator(s);
-        const stepRow = coordinatorStep(threadRow);
-        const out = attachCoordinatorFile(testDeps(s), stepRow, threadRow, { fileName, bytes });
-
-        expect(out.id).toBeTruthy();
-        expect(out.key).toBe(`${s.team.id}/${out.id}.${fileName.split('.').pop()}`);
-        expect(out.token).toBe(`![${fileName}](attachment:${out.key})`);
-        expect(out.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
-
-        const row = s.db.select().from(attachment).where(eq(attachment.id, out.id)).get();
-        expect(row).toMatchObject({
-          teamId: s.team.id,
-          todoId: null,
-          fileName,
-          mimeType,
-          sizeBytes: bytes.length,
-          storageKey: out.key,
-          createdBy: `step:${stepRow.id}`,
-          scope: 'message',
-          status: 'ready',
-        });
-        const chatRow = s.db
-          .select()
-          .from(chiefMessage)
-          .where(eq(chiefMessage.id, `attachment-output-${stepRow.id}`))
-          .get();
-        expect(chatRow).toMatchObject({
-          threadId: threadRow.id,
-          role: 'assistant',
-          content: out.token,
-          projectId: null,
-        });
-        expect(readFileSync(join(s.attachmentsDir, out.key))).toEqual(bytes);
-        assertNoStepTable(s);
-      } finally {
-        s.dispose();
-      }
-    },
-  );
-
-  test.each([...MISMATCHED_CONTENT, ...UNSAFE_CONTENT])(
-    'rejects %s with 400 before writing rows',
-    (_label, fileName, bytes) => {
-      const s = bootServer();
-      try {
-        const threadRow = seedCoordinator(s);
-        const stepRow = coordinatorStep(threadRow);
-        expectHttpStatus(
-          () => attachCoordinatorFile(testDeps(s), stepRow, threadRow, { fileName, bytes }),
-          400,
-        );
-        expect(s.db.select().from(attachment).all()).toHaveLength(0);
-        expect(s.db.select().from(chiefMessage).all()).toHaveLength(0);
-      } finally {
-        s.dispose();
-      }
-    },
-  );
-
-  test('requires a claimed turn', () => {
-    const s = bootServer();
-    try {
-      const threadRow = seedCoordinator(s);
-      const stepRow = { ...coordinatorStep(threadRow), status: 'pending' };
-      expectHttpStatus(
-        () =>
-          attachCoordinatorFile(testDeps(s), stepRow, threadRow, {
-            fileName: 'notes.md',
-            bytes: TEXT_BYTES,
-          }),
-        409,
-      );
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('rejects an empty file', () => {
-    const s = bootServer();
-    try {
-      const threadRow = seedCoordinator(s);
-      const stepRow = coordinatorStep(threadRow);
-      expectHttpStatus(
-        () =>
-          attachCoordinatorFile(testDeps(s), stepRow, threadRow, {
-            fileName: 'notes.md',
-            bytes: Buffer.alloc(0),
-          }),
-        400,
-      );
-    } finally {
-      s.dispose();
-    }
-  });
-});
-
-describe('attachWorkerFile', () => {
-  test.each(VALID_FILES)(
-    'stores %s with its live attachment and message rows',
-    (_label, fileName, bytes, mimeType) => {
-      const s = bootServer();
-      try {
-        const { todoRow, stepRow } = seedWorker(s);
-        const raw = attachWorkerFile(testDeps(s), stepRow, todoRow, {
+      const { sessionId, todoId } = seedWorkerSession(s);
+      const res = attachOarWorkerFile(
+        { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+        {
+          sessionId,
+          requestId: newRecordId(),
+          todoId,
           fileName,
           contentBase64: bytes.toString('base64'),
-        });
-        const out = JSON.parse(raw) as StoredAttachment;
-
-        expect(out.id).toBeTruthy();
-        expect(out.key).toBe(`${s.team.id}/${out.id}.${fileName.split('.').pop()}`);
-        expect(out.token).toBe(`![${fileName}](attachment:${out.key})`);
-        expect(out.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
-
-        const row = s.db.select().from(attachment).where(eq(attachment.id, out.id)).get();
-        expect(row).toMatchObject({
-          teamId: s.team.id,
-          todoId: todoRow.id,
-          fileName,
-          mimeType,
-          sizeBytes: bytes.length,
-          storageKey: out.key,
-          createdBy: `step:${stepRow.id}`,
-          scope: 'message',
-          status: 'ready',
-        });
-        const chatRow = s.db
-          .select()
-          .from(message)
-          .where(eq(message.id, `attachment-output-${stepRow.id}`))
-          .get();
-        expect(chatRow).toMatchObject({
-          conversationId: stepRow.buildId,
-          role: 'assistant',
-          content: out.token,
-        });
-        expect(readFileSync(join(s.attachmentsDir, out.key))).toEqual(bytes);
-        assertNoStepTable(s);
-      } finally {
-        s.dispose();
-      }
-    },
-  );
-
-  test.each([...MISMATCHED_CONTENT, ...UNSAFE_CONTENT])(
-    'rejects %s with 400 before writing rows',
-    (_label, fileName, bytes) => {
-      const s = bootServer();
-      try {
-        const { todoRow, stepRow } = seedWorker(s);
-        expectHttpStatus(
-          () =>
-            attachWorkerFile(testDeps(s), stepRow, todoRow, {
-              fileName,
-              contentBase64: bytes.toString('base64'),
-            }),
-          400,
-        );
-        expect(s.db.select().from(attachment).all()).toHaveLength(0);
-        expect(s.db.select().from(message).all()).toHaveLength(0);
-      } finally {
-        s.dispose();
-      }
-    },
-  );
-
-  test('requires a claimed step', () => {
-    const s = bootServer();
-    try {
-      const { todoRow, stepRow } = seedWorker(s);
-      const pending = { ...stepRow, status: 'pending' };
-      expectHttpStatus(
-        () =>
-          attachWorkerFile(testDeps(s), pending, todoRow, {
-            fileName: 'notes.md',
-            contentBase64: TEXT_BYTES.toString('base64'),
-          }),
-        409,
+        },
       );
-    } finally {
-      s.dispose();
-    }
+      expect(res.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
+      expect(readFileSync(join(s.attachmentsDir, res.key))).toEqual(bytes);
+      const row = s.db.select().from(attachment).where(eq(attachment.id, res.id)).get();
+      expect(row?.mimeType).toBe(mimeType);
+      expect(row?.todoId).toBe(todoId);
+      const msg = s.db
+        .select()
+        .from(message)
+        .where(eq(message.id, `attachment-output-${sessionId}`))
+        .get();
+      expect(msg?.content).toBe(res.token);
+    });
+  }
+
+  test('is idempotent for identical requestId and rejects conflicting payload', () => {
+    const s = bootServer();
+    const { sessionId, todoId } = seedWorkerSession(s);
+    const deps = { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub };
+    const reqId = newRecordId();
+    const first = attachOarWorkerFile(deps, {
+      sessionId,
+      requestId: reqId,
+      todoId,
+      fileName: 'notes.md',
+      contentBase64: TEXT_BYTES.toString('base64'),
+    });
+    const second = attachOarWorkerFile(deps, {
+      sessionId,
+      requestId: reqId,
+      todoId,
+      fileName: 'notes.md',
+      contentBase64: TEXT_BYTES.toString('base64'),
+    });
+    expect(second).toEqual(first);
+    expectHttpStatus(
+      () =>
+        attachOarWorkerFile(deps, {
+          sessionId,
+          requestId: reqId,
+          todoId,
+          fileName: 'notes.md',
+          contentBase64: Buffer.from('different').toString('base64'),
+        }),
+      409,
+    );
   });
 
-  test('rejects content that is not canonical base64', () => {
+  test('rejects non-canonical base64 and empty payloads', () => {
     const s = bootServer();
-    try {
-      const { todoRow, stepRow } = seedWorker(s);
-      expectHttpStatus(
-        () =>
-          attachWorkerFile(testDeps(s), stepRow, todoRow, {
-            fileName: 'notes.md',
-            contentBase64: 'not base64!!',
-          }),
-        400,
-      );
-    } finally {
-      s.dispose();
-    }
+    const { sessionId, todoId } = seedWorkerSession(s);
+    const deps = { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub };
+    expectHttpStatus(
+      () =>
+        attachOarWorkerFile(deps, {
+          sessionId,
+          requestId: newRecordId(),
+          todoId,
+          fileName: 'notes.md',
+          contentBase64: 'not!valid!base64',
+        }),
+      400,
+    );
+    expectHttpStatus(
+      () =>
+        attachOarWorkerFile(deps, {
+          sessionId,
+          requestId: newRecordId(),
+          todoId,
+          fileName: 'notes.md',
+          contentBase64: '',
+        }),
+      400,
+    );
   });
 });

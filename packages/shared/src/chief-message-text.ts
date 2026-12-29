@@ -1,8 +1,5 @@
 import { API_ERROR_PREFIX_RE } from './patterns.js';
-import {
-  IM_WAKE_PROVENANCE_RE,
-  WAKE_MARKER_PREFIX_RE,
-} from './protocol/prompt-protocol-markers.js';
+import { IM_WAKE_PROVENANCE_RE, WAKE_MARKER_PREFIX_RE } from './protocol/markers.js';
 import { type ChiefNoticeContent, chiefNoticeContentSchema } from './records/message.js';
 import { orchestratedTodoIdOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './records/prompt-markers.js';
 import { stripSkillRouteSection } from './skill-route.js';

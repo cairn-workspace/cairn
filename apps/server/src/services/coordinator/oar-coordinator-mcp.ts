@@ -56,6 +56,7 @@ import {
   handleMemorySearch,
   handleMemoryWrite,
   handleUpdateProject,
+  handleUpdateTopModelNote,
   readThreadTool,
   searchHistoryTool,
 } from './oar-coordinator-mcp-query.js';
@@ -111,6 +112,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.listTasks,
   TOOL_NAMES.archiveTodos,
   TOOL_NAMES.listModels,
+  TOOL_NAMES.updateTopModelNote,
   TOOL_NAMES.listMachines,
   TOOL_NAMES.getRuntimeInfo,
   TOOL_NAMES.createProject,
@@ -142,7 +144,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner; returns at once, so end your turn for Cairn to wake you on completion. Route each task (find prior ones via list_tasks, includeArchived: true for archived): unarchived with a Worker session (running or finished) -> steer_task; never started -> dispatch_task with todoId; archived -> dispatch_task with sourceTodoId (inherits its requirement and decisions into a linked new task); bare dispatch_task is only for genuinely independent new deliverables (distinct title per parallel task). If a multi-project thread and the owner name no project, ask via ask_user rather than guessing. An @-named app (`[name](app:<slug>)`) reaches the Worker; for read-only questions use its connector_<slug>__* tools yourself.',
+        'Delegate a repo, coding, prototyping, or verification task asynchronously to a fresh isolated Worker on an online Runner; returns at once, so end your turn to wake on completion. Route via list_tasks (includeArchived: true): unarchived with session -> steer_task; never started -> dispatch_task(todoId); archived -> dispatch_task with sourceTodoId; bare dispatch_task only for genuinely independent new deliverables. If multi-project thread names no project, call ask_user instead of guessing. For broad/underspecified refactors on a known project, dispatch one read-only research/audit/scope Worker first (title/briefing: 只读调研/摸底/方案 or research/audit/plan). An @-named app reaches the Worker; for read-only questions use connector_<slug>__*.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -403,6 +405,35 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleListModels(deps, args),
+    },
+    {
+      name: TOOL_NAMES.updateTopModelNote,
+      description:
+        'Update ONLY the concise roleNote of an existing favorite model in Team Top Models. Cannot add, remove, or reorder favorites, and never overwrites a manually edited roleNote.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          model: {
+            type: 'string',
+            description: 'Existing favorite model reference as "provider/modelId".',
+          },
+          provider: {
+            type: 'string',
+            description: 'Optional provider ID when not passing model as "provider/modelId".',
+          },
+          modelId: {
+            type: 'string',
+            description: 'Optional model ID when not passing model as "provider/modelId".',
+          },
+          roleNote: {
+            type: 'string',
+            description: 'Concise note describing when to pick this favorite model.',
+          },
+        },
+        required: ['roleNote'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleUpdateTopModelNote(deps, args),
     },
     {
       name: TOOL_NAMES.listMachines,
