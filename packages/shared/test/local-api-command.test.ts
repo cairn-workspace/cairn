@@ -71,6 +71,27 @@ describe('runLocalApiCommand', () => {
     expect(err).toContain(`${ENV_VARS.localApi}=0`);
   });
 
+  test('help flags and help subcommand print usage to stdout and exit 0 without a running server', async () => {
+    const dir = tempDir('local-api-cmd-help-');
+    for (const args of [['--help'], ['-h'], ['help'], ['status', '--help']]) {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(args, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(code, args.join(' ')).toBe(0);
+      expect(out, args.join(' ')).toContain('cairn local-api status [--json]');
+      expect(err, args.join(' ')).toBe('');
+    }
+  });
+
   test('usage block names the command the caller invoked', async () => {
     let err = '';
     const code = await runLocalApiCommand([], {
