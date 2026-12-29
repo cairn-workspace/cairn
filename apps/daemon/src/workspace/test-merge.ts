@@ -4,7 +4,7 @@ import {
   type WorkspaceTestMergeResult,
   type WorkspaceTestMergeSource,
 } from '@cairn/shared';
-import { gitFailureMessage, machineGitEnv, runGit } from './git.js';
+import { gitFailureMessage, machineGitEnv, runGit } from './git/index.js';
 
 const FETCH_TIMEOUT_MS = 120_000;
 const READ_TIMEOUT_MS = 30_000;

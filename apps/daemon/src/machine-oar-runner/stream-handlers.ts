@@ -13,7 +13,6 @@ import {
   createAgentBrowserManaged,
   createChromeManaged,
 } from '../backend/agent-browser-managed.js';
-import { clearBaseBranchGuard } from '../base-branch-guard.js';
 import {
   type AgentBrowserInstall,
   ensureAgentBrowserSession,
@@ -46,12 +45,13 @@ import type { StatePaths } from '../state.js';
 import type { TaskApps } from '../task-apps.js';
 import type { SpeechLibrary } from '../transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
+import { clearBaseBranchGuard } from '../workspace/base-branch-guard.js';
 import { runDiskCleanup } from '../workspace/disk-cleanup.js';
+import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace/file-read.js';
+import type { WorkspaceManager } from '../workspace/index.js';
+import { testMergeWorkspace } from '../workspace/test-merge.js';
 import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
-import type { WorkspaceManager } from '../workspace.js';
-import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
-import { testMergeWorkspace } from '../workspace-test-merge.js';
 import { runAccountChange } from './account-change-helper.js';
 import type { PresenceController } from './presence.js';
 import {

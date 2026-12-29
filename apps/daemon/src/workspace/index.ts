@@ -14,16 +14,16 @@ import {
   type WorktreeOps,
   type WorktreePrepareInput,
 } from '@cairn/shared';
-import { gitPrim, withGitNetRetries } from './git.js';
-import type { DaemonLogger } from './log.js';
+import type { DaemonLogger } from '../log.js';
+import { gitPrim, withGitNetRetries } from './git/index.js';
 import {
   DEFAULT_ORPHAN_SWEEP_TTL_MS,
   isReadonlyExportDir,
   KEEP_LOG_DEDUP_MS,
   repoLabel,
   SCRATCH_MARKER,
-} from './workspace/paths.js';
-import { prepareWorktreeWorkspace } from './workspace/prepare.js';
+} from './paths.js';
+import { prepareWorktreeWorkspace } from './prepare.js';
 import {
   cleanupOrphanWorkspaces,
   listCachedProjectIds,
@@ -34,8 +34,8 @@ import {
   reclaimArchivedProjectRepos,
   reclaimFinishedWorkspaces,
   removeStaleWorktree,
-} from './workspace/reclaim.js';
-import { commitWorktreeAll, mergeWorktreeDefaultBranch } from './workspace/setup-env.js';
+} from './reclaim.js';
+import { commitWorktreeAll, mergeWorktreeDefaultBranch } from './setup-env.js';
 
 export {
   DEFAULT_ORPHAN_SWEEP_TTL_MS,

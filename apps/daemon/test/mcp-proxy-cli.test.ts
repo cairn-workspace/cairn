@@ -21,7 +21,7 @@ describe('mcp-proxy CLI & runner steady-state fingerprint polling', () => {
   });
 
   it('forwards stdio JSON-RPC requests to POST /api/machine/mcp-proxy/:slug and handles JSON + SSE + Mcp-Session-Id', async () => {
-    const { runStdioMcpProxyCli } = await import('../src/mcp-proxy-cli.js');
+    const { runStdioMcpProxyCli } = await import('../src/sync/mcp-proxy-cli.js');
     const home = mkdtempSync(join(tmpdir(), 'cairn-mcp-proxy-'));
     const token = 'a'.repeat(64);
     writeFileSync(

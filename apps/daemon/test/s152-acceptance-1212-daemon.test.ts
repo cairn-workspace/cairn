@@ -2,7 +2,6 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { machineAccountsCapabilitiesSchema, workspaceFileInstanceSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit } from '../src/git.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import {
@@ -11,6 +10,7 @@ import {
 } from '../src/runtime/oar/runner-accounts.js';
 import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
+import { commitEnv, runGit } from '../src/workspace/git/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';

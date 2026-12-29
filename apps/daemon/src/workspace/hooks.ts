@@ -10,9 +10,9 @@ import {
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
-import { childEnv } from './child-env.js';
-import { gitCredentialEnv } from './git.js';
-import { ProcessTree } from './process-tree.js';
+import { childEnv } from '../child-env.js';
+import { ProcessTree } from '../process-tree.js';
+import { gitCredentialEnv } from './git/index.js';
 
 export const HOOK_OUTPUT_CHAR_LIMIT = 100_000;
 const HOOK_TREE_ENV = 'CAIRN_HOOK_TREE';

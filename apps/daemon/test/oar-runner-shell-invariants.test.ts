@@ -70,8 +70,8 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['createTaskSleepPrevention'],
   },
   {
-    rel: 'git.ts',
-    load: () => import('../src/git.js'),
+    rel: 'workspace/git/index.ts',
+    load: () => import('../src/workspace/git/index.js'),
     symbols: ['runGit', 'runGitOk', 'landGitSquash'],
   },
   {

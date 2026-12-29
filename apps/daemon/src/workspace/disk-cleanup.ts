@@ -1,11 +1,11 @@
 import { existsSync, lstatSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { MachineCleanupGroup, MachineCleanupGroupId } from '@cairn/shared';
-import { gitPrim } from '../git.js';
 import { STRUCTURED_ERROR_LOG_FILENAME } from '../log.js';
 import type { StatePaths } from '../state.js';
-import type { WorkspaceManager } from '../workspace.js';
-import { projectDepsTemplateDir } from '../workspace-deps-template.js';
+import { projectDepsTemplateDir } from './deps-template.js';
+import { gitPrim } from './git/index.js';
+import type { WorkspaceManager } from './index.js';
 import { CONV_DIR_PATTERN, isScratchDir, isWorktreeDir } from './paths.js';
 import { measureDirectoryBytesLowPriority, type WorktreeSizeCache } from './worktree-catalog.js';
 

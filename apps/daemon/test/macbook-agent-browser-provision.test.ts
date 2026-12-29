@@ -15,7 +15,7 @@ import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
-import { WorkspaceDiskGuard, workspaceDiskReading } from '../src/workspace-disk.js';
+import { WorkspaceDiskGuard, workspaceDiskReading } from '../src/workspace/disk.js';
 
 const tempDirs: string[] = [];
 

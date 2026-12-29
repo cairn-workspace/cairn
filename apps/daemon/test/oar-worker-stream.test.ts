@@ -23,7 +23,7 @@ import {
 import { normalizeOarComputerCall } from '../src/runtime/oar/worker-stream-events.js';
 import { statePaths } from '../src/state.js';
 import { DAEMON_VERSION } from '../src/version.js';
-import { createWorkspaceFileService } from '../src/workspace-file-read.js';
+import { createWorkspaceFileService } from '../src/workspace/file-read.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const DISPATCH: MachineOarWorkerEvent = {

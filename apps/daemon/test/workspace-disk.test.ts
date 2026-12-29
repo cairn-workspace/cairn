@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { diskVolumeOf, workspaceDiskReading } from '../src/workspace-disk.js';
+import { diskVolumeOf, workspaceDiskReading } from '../src/workspace/disk.js';
 
 describe('the disk that holds the workspaces', () => {
   const dirs: string[] = [];

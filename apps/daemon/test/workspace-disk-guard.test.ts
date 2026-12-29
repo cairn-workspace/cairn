@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { WorkspaceDiskGuard } from '../src/workspace-disk.js';
+import { WorkspaceDiskGuard } from '../src/workspace/disk.js';
 
 function fakeFree(values: number[]) {
   let index = 0;

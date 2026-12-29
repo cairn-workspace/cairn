@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { commitEnv, runGit } from '../src/git.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
-import { WorkspaceManager } from '../src/workspace.js';
-import { WorkspaceDiskGuard } from '../src/workspace-disk.js';
+import { WorkspaceDiskGuard } from '../src/workspace/disk.js';
+import { commitEnv, runGit } from '../src/workspace/git/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';

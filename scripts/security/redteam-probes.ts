@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import {
   archiveWorktreeMetadata,
   linkSharedDirectories,
-} from '../../apps/daemon/src/workspace-include.js';
+} from '../../apps/daemon/src/workspace/include.js';
 import {
   fenceThirdPartyGithubFeedback,
   isAllowedGithubLogin,

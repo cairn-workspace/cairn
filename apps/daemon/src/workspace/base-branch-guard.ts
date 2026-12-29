@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inheritedGitConfigCount } from '@cairn/shared/git';
-import { gitPrim } from './git.js';
+import { gitPrim } from './git/index.js';
 
 const BASE_GUARD_DIR_CONFIG = 'cairn.baseGuardDir';
 const BASE_GUARD_SESSION_CONFIG = 'cairn.baseGuardSession';

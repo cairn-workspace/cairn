@@ -27,7 +27,7 @@ import {
   workspaceFilePathSchema,
   workspaceFileResultSchema,
 } from '@cairn/shared';
-import { ensurePrivateDir } from './private-fs.js';
+import { ensurePrivateDir } from '../private-fs.js';
 
 const INSTANCE_AAD = Buffer.from('cairn.workspace-file.instance.v1');
 const ENCRYPTION_KEY_LABEL = 'cairn.workspace-file.encryption-key.v1';

@@ -7,7 +7,7 @@ import {
   TASK_BRANCH_PREFIX,
   taskBranchPrefixOf,
 } from '@cairn/shared';
-import { commitEnv, gitPrim, runGit, runGitOk } from '../git.js';
+import { commitEnv, gitPrim, runGit, runGitOk } from '../git/index.js';
 import type { CustomShipOutcome } from './custom-ship.js';
 
 import { META_TIMEOUT_MS, runRemoteGit } from './remote-git.js';

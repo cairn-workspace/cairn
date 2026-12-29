@@ -2,8 +2,8 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { removeSkillEntryInRoot } from '../src/skills-mcp-sync/skills-directory.js';
-import { convergeSkillsAndMcp } from '../src/skills-mcp-sync.js';
+import { convergeSkillsAndMcp } from '../src/sync/index.js';
+import { removeSkillEntryInRoot } from '../src/sync/skills-directory.js';
 
 const skill = {
   id: 'sk-host-notes',

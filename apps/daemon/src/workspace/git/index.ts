@@ -14,15 +14,15 @@ import {
   isTaskOwnedBranch,
   runGit,
   runGitOk,
-} from './git/exec.js';
-import { gitInspectPrim } from './git/inspect.js';
+} from './exec.js';
+import { gitInspectPrim } from './inspect.js';
 import {
   gitPublishPrim,
   landGitSquash,
   rebaseBranchOntoPublishedTip,
   rebaseCommitterEnv,
-} from './git/publish.js';
-import { bindGitWorktreeDispatch, gitWorktreePrim } from './git/worktree.js';
+} from './publish.js';
+import { bindGitWorktreeDispatch, gitWorktreePrim } from './worktree.js';
 
 export {
   commitEnv,

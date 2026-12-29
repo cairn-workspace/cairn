@@ -54,7 +54,6 @@ import { migrateLegacyRunnerWrapper } from './legacy-wrapper.js';
 import { createDaemonLogger } from './log.js';
 import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine-enroll.js';
 import { connectOarMachineRunner, type OarMachineRunnerOptions } from './machine-oar-runner.js';
-import { runStdioMcpProxyCli } from './mcp-proxy-cli.js';
 import { browseLanCairnHosts } from './mdns-discovery.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
@@ -80,6 +79,7 @@ import {
   startRunner,
   stopRunner,
 } from './supervisor.js';
+import { runStdioMcpProxyCli } from './sync/mcp-proxy-cli.js';
 import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './transcribe/speech-worker.js';
 import { runSelfUpdateBootstrap } from './updater/bootstrap.js';
 import {

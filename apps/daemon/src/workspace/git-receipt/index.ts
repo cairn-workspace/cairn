@@ -4,18 +4,15 @@ import {
   type StreamAppendRequest,
   type StreamRecordInput,
 } from '@cairn/shared';
-import { MachineApiError } from './machine-client.js';
-import {
-  buildWorkspaceGitReceipt,
-  type WorkspaceGitReceiptInput,
-} from './oar-git-receipt/build-receipt.js';
-import type { ActiveWorkspaceShipContext } from './oar-git-receipt/custom-ship.js';
-import { errorDetail, receiptOf } from './oar-git-receipt/remote-git.js';
+import { MachineApiError } from '../../machine-client.js';
+import { buildWorkspaceGitReceipt, type WorkspaceGitReceiptInput } from './build-receipt.js';
+import type { ActiveWorkspaceShipContext } from './custom-ship.js';
+import { errorDetail, receiptOf } from './remote-git.js';
 import {
   isWorktreeClean,
   LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
   listRemoteHeadRefs,
-} from './oar-git-receipt/remote-landing.js';
+} from './remote-landing.js';
 
 export type { ActiveWorkspaceShipContext };
 export { isWorktreeClean, LOCAL_OWNER_DIRTY_SHIP_REFUSAL, listRemoteHeadRefs };
