@@ -166,22 +166,34 @@ describe('Antigravity quota truth regressions (red on parent)', () => {
   });
 
   test('failed probe exposes non-refreshing quotaSync with lastError and bounded nextRetryAt', async () => {
+    let mode: 'reject' | 'hang' = 'reject';
     const h = makeEventHarness({
       accountIds: ['a1'],
       usageProbeTimeoutMs: 500,
-      accountUsage: async () => await new Promise<never>(() => {}),
+      accountUsage: async () => {
+        if (mode === 'reject') throw new Error('cli failed immediately');
+        return await new Promise<never>(() => {});
+      },
     });
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
-    const inflightSync = h.getSync('a1');
-    expect(inflightSync?.refreshing).toBe(true);
     await h.refresher.whenIdle();
 
-    const after = h.getSync('a1');
-    expect(after).toBeDefined();
-    expect(after?.refreshing).toBe(false);
-    expect(after?.lastError).toBe('timeout');
-    expect(after?.nextRetryAt).toBeDefined();
-    expect((after?.nextRetryAt ?? 0) - T0).toBeLessThanOrEqual(120_000);
+    const afterReject = h.getSync('a1');
+    expect(afterReject).toBeDefined();
+    expect(afterReject?.refreshing).toBe(false);
+    expect(afterReject?.lastError).toBe('failed');
+    expect(afterReject?.nextRetryAt).toBeDefined();
+    expect((afterReject?.nextRetryAt ?? 0) - T0).toBeLessThanOrEqual(120_000);
+
+    await h.advance(61_000);
+    mode = 'hang';
+    h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
+    expect(h.getSync('a1')?.refreshing).toBe(true);
+    await h.advance(600);
+    await h.refresher.whenIdle();
+    const afterTimeout = h.getSync('a1');
+    expect(afterTimeout?.refreshing).toBe(false);
+    expect(afterTimeout?.lastError).toBe('timeout');
     h.dispose();
   });
 
@@ -312,6 +324,7 @@ describe('Antigravity quota truth regressions (red on parent)', () => {
   });
 
   test('manager snapshots attach quotaSync to Antigravity accounts and reset clears persisted lastPlan', async () => {
+    vi.useRealTimers();
     const home = mkdtempSync(join(tmpdir(), 'cairn-quota-truth-mgr-'));
     tempDirs.push(home);
     const manager = new RunnerAccountsManager({
@@ -341,6 +354,7 @@ describe('Antigravity quota truth regressions (red on parent)', () => {
     });
     expect(meta.lastPlan).toBe('Antigravity Starter Quota');
 
+    await manager.snapshot({ forceRefresh: true });
     const snapshot = manager.cachedSnapshot();
     const entry = snapshot.antigravity?.accounts.find((e) => e.id === 'acct-starter');
     expect(entry?.quotaSync).toBeDefined();

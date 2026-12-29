@@ -654,12 +654,10 @@ export class EventQuotaRefresher {
     ) {
       const nowMs = this.nowMs();
       const presentIds = new Set(probedWindows.map((w) => w.id).filter(Boolean));
-      const presentPeriods = new Set(
-        probedWindows.map((w) => `${w.scope?.name ?? ''}:${w.durationMs ?? ''}`),
-      );
+      const presentNames = new Set(probedWindows.map((w) => w.name).filter(Boolean));
       const keptMissing = prevRecord.usage.windows.filter((w) => {
         if (w.id && presentIds.has(w.id)) return false;
-        if (presentPeriods.has(`${w.scope?.name ?? ''}:${w.durationMs ?? ''}`)) return false;
+        if (!w.id && w.name && presentNames.has(w.name)) return false;
         if (w.resetsAt !== undefined) {
           const resetMs = Date.parse(w.resetsAt);
           if (Number.isFinite(resetMs) && resetMs <= nowMs) return false;

@@ -332,7 +332,7 @@ describe('EventQuotaRefresher narrow event gate', () => {
     h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
     await h.refresher.whenIdle();
     expect(usageFn).toHaveBeenCalledTimes(4);
-    await h.advance(239_000);
+    await h.advance(299_000);
     expect(
       h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
     ).toEqual([]);
