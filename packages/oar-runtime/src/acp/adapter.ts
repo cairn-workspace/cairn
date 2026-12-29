@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os';
 import type { InputImage, McpServer } from '@botiverse/oar';
 import { isAcpHistoryOnlySessionError } from '@cairn/shared';
+import { createQuotaSignalTurnNormalizer } from '../quota-signal-normalizer.js';
 import { SessionNotFoundError, UnsupportedOptionError } from '../runtimes.js';
 import {
   cleanupNewEmptyAntigravityBrainDirs,
@@ -165,6 +166,9 @@ function connectAcpAgent(args: {
     args.toolPermissionPolicy !== undefined
       ? buildAcpWriteDenySandboxProfile(args.cwd, args.toolPermissionPolicy)
       : null;
+  const quotaTurnNormalizer = createQuotaSignalTurnNormalizer({
+    vendor: args.agent.id,
+  });
   return new AcpProcess(
     {
       command: writeSandboxProfile !== null ? '/usr/bin/sandbox-exec' : args.agent.command,
@@ -205,15 +209,17 @@ function connectAcpAgent(args: {
           agentId: args.agent.id,
           runtimeSessionId: runtimeSessionId() ?? 'unopened',
         });
+        const normalized = quotaTurnNormalizer.processRecord(record);
+        if (normalized === null) return;
         if (
           args.shared.turnInFlight &&
-          record.kind === 'usage' &&
-          isLooseRecord(record.payload) &&
-          isLooseRecord(record.payload.tokens)
+          normalized.kind === 'usage' &&
+          isLooseRecord(normalized.payload) &&
+          isLooseRecord(normalized.payload.tokens)
         ) {
           args.shared.sawTurnUsageTokens = true;
         }
-        args.onRecord(record);
+        args.onRecord(normalized);
       },
       onUnparseableLine: (line) => {
         args.onRecord({
