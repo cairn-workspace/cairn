@@ -67,6 +67,7 @@ import {
   type AutomationsInput,
   bool,
   type CoordinatorMcpDeps,
+  findTeamProjectByIdOrName,
   type MemorySearchHandler,
   type MemorySearchInput,
   type MemoryWriteHandler,
@@ -540,7 +541,11 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
   const sinceHours = num(args, 'sinceHours');
   const limit = num(args, 'limit');
   const cursor = str(args, 'cursor');
-  const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+  const rawProjectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+  const projectId =
+    rawProjectId !== undefined
+      ? (findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)?.id ?? rawProjectId)
+      : undefined;
   return listCoordinatorTasks(
     { db: deps.db, store: deps.store },
     {
