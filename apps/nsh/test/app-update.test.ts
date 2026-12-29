@@ -1103,8 +1103,9 @@ test("resolveNextUpdateRetryDelayMs follows bounded short backoff sequence", () 
 });
 
 test("createUpdateCheckScheduler schedules fast backoff retries after transient failures and resets on recovery", () => {
-  type TimerEntry = { id: number; delayMs: number; fn: () => void; cleared: boolean; interval: boolean };
-  let nextId = 1;
+  type TimerEntry = { delayMs: number; fn: () => void; cleared: boolean; interval: boolean };
+  const timeouts = new Map<ReturnType<typeof setTimeout>, TimerEntry>();
+  const intervals = new Map<ReturnType<typeof setInterval>, TimerEntry>();
   const timers: TimerEntry[] = [];
   let checks = 0;
 
@@ -1115,70 +1116,83 @@ test("createUpdateCheckScheduler schedules fast backoff retries after transient 
       checks += 1;
     },
     setTimeoutFn: (fn, delayMs) => {
-      const entry: TimerEntry = { id: nextId++, delayMs: delayMs ?? 0, fn, cleared: false, interval: false };
+      const handle = setTimeout(() => {}, 60_000);
+      const entry: TimerEntry = { delayMs: delayMs ?? 0, fn, cleared: false, interval: false };
+      timeouts.set(handle, entry);
       timers.push(entry);
-      return entry.id as unknown as ReturnType<typeof setTimeout>;
+      return handle;
     },
     clearTimeoutFn: (id) => {
-      const found = timers.find((entry) => entry.id === (id as unknown as number));
+      if (id === undefined) return;
+      const found = timeouts.get(id);
       if (found) found.cleared = true;
+      clearTimeout(id);
     },
     setIntervalFn: (fn, delayMs) => {
-      const entry: TimerEntry = { id: nextId++, delayMs: delayMs ?? 0, fn, cleared: false, interval: true };
+      const handle = setInterval(() => {}, 60_000);
+      const entry: TimerEntry = { delayMs: delayMs ?? 0, fn, cleared: false, interval: true };
+      intervals.set(handle, entry);
       timers.push(entry);
-      return entry.id as unknown as ReturnType<typeof setInterval>;
+      return handle;
     },
     clearIntervalFn: (id) => {
-      const found = timers.find((entry) => entry.id === (id as unknown as number));
+      if (id === undefined) return;
+      const found = intervals.get(id);
       if (found) found.cleared = true;
+      clearInterval(id);
     },
   });
 
-  scheduler.start();
-  expect(timers.filter((entry) => !entry.interval).map((entry) => entry.delayMs)).toEqual([5_000]);
-  expect(timers.filter((entry) => entry.interval).map((entry) => entry.delayMs)).toEqual([15 * 60 * 1000]);
+  try {
+    scheduler.start();
+    expect(timers.filter((entry) => !entry.interval).map((entry) => entry.delayMs)).toEqual([5_000]);
+    expect(timers.filter((entry) => entry.interval).map((entry) => entry.delayMs)).toEqual([15 * 60 * 1000]);
 
-  const transientFailure = {
-    phase: "failed" as const,
-    version: null,
-    error: "Update check timed out for GitHub Releases after 15000ms",
-  };
-  expect(scheduler.noteCheckOutcome(transientFailure)).toBe(15_000);
-  const retry1 = timers[timers.length - 1];
-  expect(retry1?.delayMs).toBe(15_000);
-  retry1?.fn();
-  expect(checks).toBe(1);
-
-  expect(scheduler.noteCheckOutcome(transientFailure)).toBe(30_000);
-  expect(scheduler.noteCheckOutcome(transientFailure)).toBe(60_000);
-  expect(scheduler.noteCheckOutcome(transientFailure)).toBeNull();
-
-  expect(
-    scheduler.noteCheckOutcome({
-      phase: "idle",
+    const transientFailure = {
+      phase: "failed" as const,
       version: null,
-      error: null,
-    }),
-  ).toBeNull();
-  expect(scheduler.noteCheckOutcome(transientFailure)).toBe(15_000);
-
-  expect(
-    scheduler.noteCheckOutcome({
-      phase: "failed",
-      version: null,
-      error: "Ed25519 signature verification failed",
-    }),
-  ).toBeNull();
-  expect(
-    scheduler.noteCheckOutcome({
-      phase: "failed",
-      version: "0.2.0",
       error: "Update check timed out for GitHub Releases after 15000ms",
-    }),
-  ).toBeNull();
+    };
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(15_000);
+    const retry1 = timers[timers.length - 1];
+    expect(retry1?.delayMs).toBe(15_000);
+    retry1?.fn();
+    expect(checks).toBe(1);
 
-  scheduler.stop();
-  expect(timers.every((entry) => entry.cleared || entry === retry1)).toBe(true);
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(30_000);
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(60_000);
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBeNull();
+
+    expect(
+      scheduler.noteCheckOutcome({
+        phase: "idle",
+        version: null,
+        error: null,
+      }),
+    ).toBeNull();
+    expect(scheduler.noteCheckOutcome(transientFailure)).toBe(15_000);
+
+    expect(
+      scheduler.noteCheckOutcome({
+        phase: "failed",
+        version: null,
+        error: "Ed25519 signature verification failed",
+      }),
+    ).toBeNull();
+    expect(
+      scheduler.noteCheckOutcome({
+        phase: "failed",
+        version: "0.2.0",
+        error: "Update check timed out for GitHub Releases after 15000ms",
+      }),
+    ).toBeNull();
+
+    scheduler.stop();
+    expect(timers.every((entry) => entry.cleared || entry === retry1)).toBe(true);
+  } finally {
+    for (const handle of timeouts.keys()) clearTimeout(handle);
+    for (const handle of intervals.keys()) clearInterval(handle);
+  }
 });
 
 test("resolveUpdateCheckTimeoutMs keeps fast 8s mirror failover and gives final fallback 20s", () => {
