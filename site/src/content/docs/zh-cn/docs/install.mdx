@@ -1,21 +1,21 @@
 ---
 title: 安装
-description: 安装桌面应用，或自己跑 Cairn 服务端，并弄清数据放在哪。
+description: 在 Mac 上安装 Cairn，连接 iPhone，或在 Linux 上部署服务端。
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-能用原生桌面应用就先用它，客户端、Coordinator、数据库和一台执行机都在里面。想让服务端住在 Linux 机器上，或没有桌面也一直开着，再自己跑。
+在 Mac 上安装 Cairn，就有了客户端、服务端和一台执行机。想让服务端全天在线，也可以把它部署到 Linux 服务器上。要在 iPhone 上查看进度，请参阅[安装与配对](/zh-cn/docs/remote-access/#接上手机)。
 
 ## 桌面应用与独立服务端的区别
 
-| 对比维度 | 桌面应用（macOS / Windows） | 独立服务端（Linux / 无界面主机） |
+| 对比维度 | 桌面应用（macOS） | 独立服务端（Linux / 无界面主机） |
 |---|---|---|
 | **包含组件** | 原生客户端、内置服务端与本机执行机 | 仅控制面服务端（需另行连接执行机） |
-| **安装方式** | 一行脚本或直接下载 DMG / EXE 安装包 | 克隆仓库使用 Node.js 22/24 LTS + pnpm，或用 Docker |
+| **安装方式** | 一行脚本或直接下载 DMG 安装包 | 克隆仓库使用 Node.js 22/24 LTS + pnpm，或用 Docker |
 | **使用入口** | 自带原生桌面窗口与菜单栏 / 托盘图标 | 用 Cairn 桌面应用连接该主机，或通过已配对客户端访问 |
 | **升级方式** | 应用内自动检查并更新 | 拉取最新源码重启或重建容器镜像 |
-| **适用场景** | macOS / Windows 日常主力开发 | 7×24 运行的 Linux 服务器、家庭主机或 VPS |
+| **适用场景** | macOS 日常主力开发 | 7×24 运行的 Linux 服务器、家庭主机或 VPS |
 
 ## 让 Agent 帮你安装（推荐）
 
@@ -24,7 +24,6 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 ```text
 帮我在这台电脑上安装 Cairn：
 - macOS：运行 https://cairne.org/install.sh，装完打开 Cairn.app。
-- Windows：运行 https://cairne.org/install.ps1，装完启动 Cairn.exe。
 ```
 
 ## 终端安装
@@ -41,26 +40,34 @@ curl -fsSL https://cairne.org/install.sh | sh
 brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
 ```
 
-**Windows**
-
-```powershell
-irm https://cairne.org/install.ps1 | iex
-```
-
 ## 桌面应用（直接下载）
 
-到 [Stable 发布页](https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable)下载。
+在[下载区](/zh-cn/#download)选择适合你电脑的版本。
 
-| 系统 | 文件 | 怎么装 |
-|---|---|---|
-| **macOS 13+**，Apple 芯片 / Intel | `-darwin-arm64.dmg` / `-darwin-x64.dmg` | 拖进“应用程序”，再从那里打开。 |
-| **Windows**，x64 | `-windows-x86_64-setup.exe` | 运行安装程序（也提供便携/更新用 `.zip`）。 |
+### Windows
+
+Windows x64 默认下载 Canary，修复发布后就能试用。想用更稳定的版本，可以切换到 Stable。
+
+1. 双击文件名以 `-windows-x86_64-setup.exe` 结尾的安装包。
+2. 选择安装位置，按提示完成安装。
+3. 打开 Cairn，连接你常用的账号。
+
+[反馈 Windows 版问题](https://github.com/cairn-workspace/cairn/issues/new?template=bug_report.md)时，请附上 Windows 和 Cairn 的版本号，以及重现问题的步骤。
+
+### Mac
+
+Cairn 支持 macOS 13 及以上版本，默认下载 Stable。在苹果菜单中选择“关于本机”，查看你的 Mac 用的是哪款芯片。
+
+- **Apple 芯片** 选择 `-darwin-arm64.dmg`，也可以试用 Canary。
+- **Intel 处理器** 选择 Stable 的 `-darwin-x64.dmg`。
+
+打开下载的磁盘映像，将 Cairn 拖到“应用程序”文件夹，再从那里打开。
 
 Mac 应用尚未公证，浏览器直接下载的 DMG 在 macOS Sequoia 及以上首次打开会被拦下。可执行 `xattr -cr /Applications/Cairn.app`，或到 **系统设置 → 隐私与安全性** 点 **仍要打开**。
 
 不需要 Node.js，不需要另装 agent 程序，也不用注册我们的账号。应用会让你以所有者身份登录，并自己更新，见[桌面应用](/zh-cn/docs/desktop-app/)。
 
-**Linux** 目前没有现成的桌面应用。可以按下面的方法自托管服务端，桌面端使用 macOS 或 Windows 原生客户端。
+**Linux** 仅提供服务端。部署完成后，用 Mac 版 Cairn 连接。
 
 ## 第一次打开
 

@@ -35,11 +35,11 @@ const SNAPSHOT = '20261210T123456789Z';
 const REPO_ROOT = posix.resolve(import.meta.dirname, '../../..');
 
 function machineCapabilitiesPath(repoRoot) {
-  return posix.join(repoRoot, 'packages/shared/src/records/machine-capabilities.ts');
+  return posix.join(repoRoot, 'packages/shared/src/protocol/machine-capabilities.ts');
 }
 
 function runnerProtocolPath(repoRoot) {
-  return posix.join(repoRoot, 'packages/shared/src/records/runner-protocol.ts');
+  return posix.join(repoRoot, 'packages/shared/src/protocol/runner-protocol.ts');
 }
 
 const RUNNER_PROTOCOL_SOURCE = realReadFileSync(runnerProtocolPath(REPO_ROOT), 'utf8');

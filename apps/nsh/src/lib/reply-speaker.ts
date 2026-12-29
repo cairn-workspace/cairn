@@ -2,7 +2,7 @@ import { mkdir, unlink, writeFile } from "fs/promises";
 import { AudioPlayer, signal, untracked } from "nsh";
 import { homedir } from "os";
 import type { VoiceCloudTtsProvider } from "../../../../packages/shared/src/protocol/voice-wire";
-import { extractSpokenSummary } from "../../../../packages/shared/src/voice-summary";
+import { extractSpokenSummary } from "../../../../packages/shared/src/protocol/voice-summary";
 import type { HostConfig } from "../api/types";
 import { speakReply } from "../api/voice";
 import { isSpokenId, spokenAnswers, spokenMessageId } from "./spoken-message";

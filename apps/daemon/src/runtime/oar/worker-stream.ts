@@ -112,13 +112,21 @@ async function interruptibleSleep(
   sleep: (ms: number) => Promise<void>,
 ): Promise<void> {
   if (signal.aborted) return;
-  await Promise.race([
-    sleep(ms),
-    new Promise<void>((resolve) => {
-      if (signal.aborted) resolve();
-      else signal.addEventListener('abort', () => resolve(), { once: true });
-    }),
-  ]);
+  let onAbort: (() => void) | undefined;
+  try {
+    await Promise.race([
+      sleep(ms),
+      new Promise<void>((resolve) => {
+        onAbort = () => resolve();
+        if (signal.aborted) resolve();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort !== undefined) {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
 }
 
 async function runReconnectingStream(options: {

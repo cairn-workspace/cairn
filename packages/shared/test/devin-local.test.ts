@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { compareVersions } from '../src/antigravity-local.js';
+import { compareVersions } from '../src/models/antigravity-local.js';
 import {
   devinAuthCredentialsPaths,
   devinAuthEnv,
   devinKeyFromToml,
   isDevinApiToken,
-} from '../src/devin-local.js';
+} from '../src/models/devin-local.js';
 
 describe('devinKeyFromToml', () => {
   test('pulls the double-quoted key', () => {

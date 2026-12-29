@@ -1,0 +1,31 @@
+---
+import { productPictures } from '../lib/product.mjs';
+const zh = Astro.locals.starlightRoute.lang.startsWith('zh');
+---
+
+<figure>
+  <div set:html={productPictures(zh ? 'zh' : 'en', { compact: false })} />
+  <figcaption>
+    {zh ? 'Cairn 思考时，你可以继续发消息。' : 'Send another message while Cairn is thinking.'}
+  </figcaption>
+</figure>
+
+<style>
+  figure { margin: 1.5rem 0 2rem; }
+  figure div {
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    overflow: hidden;
+    position: relative;
+    aspect-ratio: 1088 / 660;
+  }
+  figure :global(img) { width: 100%; display: block; margin: 0; }
+  :global(html[data-theme="dark"]) figure :global(.for-light),
+  :global(html:not([data-theme="dark"])) figure :global(.for-dark) { display: none; }
+  figcaption { margin-top: .7rem; font-size: .875rem; color: var(--ink-3); }
+  @media (max-width: 740px) {
+    /* Keep the active conversation and composer in view on phones. */
+    figure div { aspect-ratio: 1.18; }
+    figure :global(img) { position: absolute; bottom: 0; left: -53%; width: 216%; max-width: none; }
+  }
+</style>

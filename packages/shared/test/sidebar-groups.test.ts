@@ -7,7 +7,7 @@ import {
   normalizeInlineRename,
   planGroupDissolve,
   planGroupRename,
-} from '../src/sidebar-groups.js';
+} from '../src/ui-tokens/sidebar-groups.js';
 
 describe('sidebar-groups', () => {
   it('normalizes inline rename input and rejects empty or unchanged names', () => {

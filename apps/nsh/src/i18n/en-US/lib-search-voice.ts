@@ -88,8 +88,6 @@ export const enUSLibSearchVoice: Record<keyof typeof zhCNLibSearchVoice, string>
   "standing.elapsedMin": "{min}m",
   "standing.elapsedMinSec": "{min}m {sec}s",
   "standing.mergeConflict": "Cannot merge into base branch",
-  "standing.mergeQueuedAhead": "Queued to merge ({ahead} ahead)",
-  "standing.mergeQueued": "Queued to merge",
   "standing.mergeShipping": "Merging",
   "standing.mergeFailed": "Merge failed",
   "standing.waitingMachine": "Waiting for runner",

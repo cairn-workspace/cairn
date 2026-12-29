@@ -1,7 +1,7 @@
 import { cleanup, effect, Image, type JSX, openUrl, signal, Text, untracked, View, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
-import { isTaskAppLive, type TaskApp, type TaskAppStep } from "../../../../packages/shared/src/records/task-app";
+import { isTaskAppLive, type TaskApp, type TaskAppStep } from "../../../../packages/shared/src/protocol/task-app";
 import { fetchTodoAppOutput } from "../api/cairn-client";
 import { t } from "../i18n";
 import { PROJECT_COLOR_VALUES } from "../lib/project-colors";

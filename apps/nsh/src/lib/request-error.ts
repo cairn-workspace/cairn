@@ -1,4 +1,4 @@
-import { COORDINATOR_NOT_READY } from "../../../../packages/shared/src/records/chief";
+import { COORDINATOR_NOT_READY } from "../../../../packages/shared/src/protocol/chief";
 import { t } from "../i18n";
 import { hostLabel } from "./sign-in";
 

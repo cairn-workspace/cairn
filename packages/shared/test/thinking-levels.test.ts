@@ -12,7 +12,7 @@ import {
   devinWireModelAtEffort,
   distinctThinkingLevels,
   normalizeThinkingLevels,
-} from '../src/thinking-levels.js';
+} from '../src/models/thinking-levels.js';
 
 const FULL = ['low', 'medium', 'high', 'xhigh', 'max'];
 

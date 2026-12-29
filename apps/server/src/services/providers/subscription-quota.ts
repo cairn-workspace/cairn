@@ -31,6 +31,8 @@ const SUBSCRIPTION_RUNTIME_TO_VENDOR: Readonly<Record<string, AccountVendor>> = 
   codebuddy: 'codebuddy',
   codex: 'codex',
   devin: 'devin',
+  doubao: 'doubao',
+  'acp:doubao': 'doubao',
   opencode: 'opencode',
   cursor: 'cursor',
   qwen: 'qwen',

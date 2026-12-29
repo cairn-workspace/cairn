@@ -2,7 +2,7 @@ import { colorScheme, effect, keyboardFrame, reduceMotion, safeArea, Text, View 
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import type { VoiceInput } from "../lib/voice-input";
-import { computeKeyboardSpringSync, configureKeyboardSpringAnimation } from "../mobile/phone-voice-bridge";
+import { computeKeyboardSpringSync, configureKeyboardSpringAnimation } from "../lib/phone-voice-bridge";
 import { pickAndUploadFiles } from "../store/app-store";
 import { GlassFill } from "../ui/glass-fill";
 import { Icon } from "../ui/icons";

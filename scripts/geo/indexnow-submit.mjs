@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import siteConfig from '../../packages/shared/src/ui-tokens/site-config.json' with { type: 'json' };
 
 export const INDEXNOW_HOST = siteConfig.siteHost;
 export const INDEXNOW_KEY = siteConfig.indexNowKey;

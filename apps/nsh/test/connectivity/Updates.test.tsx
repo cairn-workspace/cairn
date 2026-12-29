@@ -147,6 +147,7 @@ function generationBridgeMocks(overrides: Record<string, unknown> = {}) {
     "VersionUpdater.markBootHealthy": async () => false,
     "VersionUpdater.lastUpdateResultJson": () => "",
     "VersionUpdater.shouldBackOff": () => false,
+    "VersionUpdater.verifyDownloadedArchive": async () => "/tmp/updates/delta-test.tar",
     ...overrides,
   };
 }
@@ -697,6 +698,50 @@ test("rolled-back update outcome is shown directly on the Settings update row wi
     const text = app.texts().join(" ");
     expect(text).toContain("candidate-exited-before-healthy");
     expect(text).toContain("点击重试");
+  } finally {
+    setLocale(previousLocale);
+  }
+});
+
+test("ready update hides stale previous failure outcome in Settings General", async () => {
+  const previousLocale = getLocale();
+  try {
+    setLocale("zh-CN");
+    const record = JSON.stringify({
+      outcome: "failed",
+      generation: "0.1.10168",
+      phase: "stage",
+      reason: "no complete downloaded update archive",
+      osErrorCode: null,
+      archivePath: "/tmp/updates/delta-abc.tar",
+      recordedAtUnixMs: 1_700_000_000_000,
+    });
+    const app = await openApp("../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 820,
+      storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+      modules: {
+        os: { homedir: () => "/nobody" },
+        "cairn/native": generationBridgeMocks({
+          "VersionUpdater.lastUpdateResultJson": () => record,
+        }),
+        "nsh/updater": {
+          checkForUpdate: async () => ({ version: "0.1.10168", notes: "修复更新", canInstall: true }),
+          downloadUpdate: async () => {},
+        },
+      },
+      network: UPDATE_NETWORK,
+    });
+    await app.waitFor("sidebar");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("settings-nav-general");
+    await app.press("settings-nav-general");
+    await app.waitFor("check-update-btn");
+    await app.waitUntil(() => app.texts().join(" ").includes("新版本 0.1.10168"), { timeout: 5000 });
+    const text = app.texts().join(" ");
+    expect(text).not.toContain("no complete downloaded update archive");
+    expect(text).not.toContain("上次更新未完成");
   } finally {
     setLocale(previousLocale);
   }

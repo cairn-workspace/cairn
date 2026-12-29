@@ -19,7 +19,7 @@ import { Spinner } from "../ui/loading";
 import { SHEET_INPUT } from "../ui/fields";
 import { MacButton } from "../ui/primitives";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
-import { accountVendorReportsQuota, isAccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
+import { accountVendorReportsQuota, isAccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
 
 const WAITING: Record<"starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled", I18nKey | null> = {
   starting: "accountLogin.state.starting",

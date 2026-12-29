@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { epochMs, recordId } from '../records/common.js';
+import { epochMs, recordId } from './common.js';
 
 export const COMPUTER_SCREEN_CAP_TTL_MS = 5 * 60_000;
 export const AGENT_BROWSER_IDLE_HANDBACK_MS = 5 * 60_000;

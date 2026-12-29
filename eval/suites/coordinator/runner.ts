@@ -6,13 +6,14 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  chiefAutomationThreadId,
   liveQuickReplies,
   type MachineStreamEvent,
   type OarSessionStatus,
   type StreamRecordInput,
   toolCallRecordSchema,
 } from '@cairn/shared';
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import {
   agentMemory,
   chiefMessage,
@@ -1317,7 +1318,9 @@ export async function runBehaviorCase(
       streamIdleTimeoutMs: MODEL_CALL_TIMEOUT_MS + 20_000,
     });
     const live = coordinator;
-    const activeRun = (tid = threadId) =>
+    let runThreadId = '';
+    const executionThreadId = () => runThreadId || threadId;
+    const activeRun = (tid = executionThreadId()) =>
       s.db
         .select({ activeRun: chiefThread.activeRun })
         .from(chiefThread)
@@ -1331,7 +1334,7 @@ export async function runBehaviorCase(
         .where(eq(coordinatorInput.threadId, tid))
         .all()
         .some((row) => row.state === 'pending');
-    const settle = async (running: Promise<void>, tid = threadId) => {
+    const settle = async (running: Promise<void>, tid = executionThreadId()) => {
       await running;
       const deadline = Date.now() + 120_000;
       let quietPolls = 0;
@@ -1454,6 +1457,7 @@ export async function runBehaviorCase(
       const now = Date.now();
       threadId = mainThreadId;
       const schedId = `sched-${now}`;
+      runThreadId = chiefAutomationThreadId(schedId);
       s.db
         .insert(scheduleTable)
         .values({
@@ -1548,8 +1552,10 @@ export async function runBehaviorCase(
       );
     }
 
-    liveCoordinators.set(threadId, live);
-    live.wake(threadId);
+    const wakeThreadId = executionThreadId();
+    liveCoordinators.set(wakeThreadId, live);
+    if (wakeThreadId !== threadId) liveCoordinators.set(threadId, live);
+    live.wake(wakeThreadId);
     let running = live.idle();
     let followUpProblem: string | undefined;
     for (const followUp of testCase.followUps) {
@@ -1582,7 +1588,7 @@ export async function runBehaviorCase(
       s.db
         .select({ sessionId: chiefThread.sessionId })
         .from(chiefThread)
-        .where(eq(chiefThread.id, threadId))
+        .where(eq(chiefThread.id, wakeThreadId))
         .get()?.sessionId ?? '';
     if (threadSessionId !== '') {
       monitor.recordStreamRecords(store.readAll(threadSessionId));
@@ -1596,6 +1602,15 @@ export async function runBehaviorCase(
       .orderBy(asc(chiefMessage.createdAt))
       .all()
       .filter((row) => !historyMessageIds.has(row.id));
+    const runMsgs =
+      wakeThreadId !== threadId
+        ? s.db
+            .select()
+            .from(chiefMessage)
+            .where(eq(chiefMessage.threadId, wakeThreadId))
+            .orderBy(asc(chiefMessage.createdAt))
+            .all()
+        : [];
 
     const laneCalls = lane.observedCalls?.();
     const rowCalls: ObservedToolCall[] = [];
@@ -1603,7 +1618,8 @@ export async function runBehaviorCase(
     const replyTexts: string[] = [];
     const askQuestions: string[] = [];
 
-    for (const row of msgs) {
+    for (const row of [...msgs, ...runMsgs]) {
+      const isOwnerThreadRow = row.threadId === threadId;
       const c = row.content as Record<string, unknown> | string | null;
       if (typeof c === 'string') {
         try {
@@ -1613,7 +1629,7 @@ export async function runBehaviorCase(
             continue;
           }
         } catch {}
-        if (row.role === 'assistant') {
+        if (isOwnerThreadRow && row.role === 'assistant') {
           const txt = extractText(c)?.trim();
           if (txt) replyTexts.push(txt);
         }
@@ -1665,7 +1681,7 @@ export async function runBehaviorCase(
           askQuestions.push(JSON.stringify(c.questions));
           continue;
         }
-        if (row.role === 'assistant') {
+        if (isOwnerThreadRow && row.role === 'assistant') {
           const txt = extractText(c)?.trim();
           if (txt) replyTexts.push(txt);
         }
@@ -1735,10 +1751,11 @@ export async function runBehaviorCase(
         };
       });
 
+    const usageThreadIds = wakeThreadId !== threadId ? [threadId, wakeThreadId] : [threadId];
     const usageRows = s.db
       .select()
       .from(chiefTurnUsage)
-      .where(eq(chiefTurnUsage.threadId, threadId))
+      .where(inArray(chiefTurnUsage.threadId, usageThreadIds))
       .all();
     const tokens = usageRows.reduce((sum, u) => sum + u.input + u.output, 0);
     const scheduleNoUpdate = !toolCalls.some(

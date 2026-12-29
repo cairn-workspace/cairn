@@ -81,3 +81,27 @@ test('README hero stills match the homepage window dimensions from the shared Pr
     }
   }
 });
+
+test('the website opens and closes the same registration incident in both languages', async () => {
+  const { registrationStory } = await import('./registration-story.mjs');
+  const { zhCNScene } = await import('../../apps/nsh/src/i18n/zh-CN/scene.ts');
+  const { enUSScene } = await import('../../apps/nsh/src/i18n/en-US/scene.ts');
+  for (const [original, locale, topic] of [
+    [zhCNScene, 'zh-CN', /注册/],
+    [enUSScene, 'en-US', /sign.up/i],
+  ]) {
+    const script = registrationStory(original, locale);
+    assert.deepEqual(Object.keys(script), Object.keys(original));
+    for (const [key, text] of Object.entries(script)) {
+      assert.ok(text.length, key);
+      assert.doesNotMatch(text, /杭州|Boston|高铁|trains/i);
+      const tokens = (line) => line.match(/{\w+}/g)?.sort() ?? [];
+      assert.deepEqual(tokens(text), tokens(original[key]), key);
+    }
+    for (const key of ['scene.earlierReply', 'scene.ask', 'scene.answer.lead']) {
+      assert.match(script[key], topic);
+    }
+    assert.equal(script['scene.answer.stops'].split('|').length, 9);
+    assert.notEqual(script['scene.ask'], original['scene.ask']);
+  }
+});

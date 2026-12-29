@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, rmSync } from 'node:fs';
 // biome-ignore lint/style/noRestrictedImports: @cairn/shared/git is the sole simple-git seam per OAR vNext §10.5.3
 import { type SimpleGit, type SimpleGitOptions, simpleGit } from 'simple-git';
+import type { CompareFile } from '../contracts/merge-gate.js';
+import { RETRY_PARKED_MARK } from '../protocol/task-failure.js';
 import type {
   BoundGitCredentials,
   CommitIdentity,
@@ -11,10 +13,8 @@ import type {
   GitOps,
   GitRefInfo,
   GitTreeEntry,
-} from '../git-ops.js';
-import type { CompareFile } from '../records/merge-gate.js';
-import { sleep } from '../sleep.js';
-import { RETRY_PARKED_MARK } from '../task-failure.js';
+} from '../tools/git-ops.js';
+import { sleep } from '../tools/sleep.js';
 
 const META_TIMEOUT_MS = 15_000;
 const TIMEOUT_KILL_GRACE_MS = 2_000;

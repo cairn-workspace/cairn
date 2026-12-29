@@ -1,7 +1,7 @@
 import {
   ACCOUNT_ROUTING_MODES,
   type AccountRoutingMode,
-} from "../../../../packages/shared/src/records/account-weight";
+} from "../../../../packages/shared/src/models/account-weight";
 import { t } from "../i18n";
 import { setVendorPolicyMode, vendorPolicyState } from "../store/account-switching";
 import { accountDisplayHosts } from "./AccountParts";

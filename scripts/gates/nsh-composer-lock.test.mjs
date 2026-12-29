@@ -18,7 +18,11 @@ function sources(dir) {
 
 const filesWith = (pattern) =>
   sources(join(APP, 'src'))
-    .filter((path) => !relative(APP, path).startsWith('src/mobile/'))
+    .filter(
+      (path) =>
+        !relative(APP, path).startsWith('src/mobile/') &&
+        !relative(APP, path).endsWith('.mobile.tsx'),
+    )
     .filter((path) => pattern.test(readFileSync(path, 'utf8')))
     .map((path) => relative(APP, path))
     .sort();

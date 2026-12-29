@@ -1,6 +1,6 @@
 import { type Bounds, cleanup, computed, effect, keymap, signal, Text, untracked, View, type ViewRef, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
-import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/records/artifact-note";
+import type { ArtifactNoteAnchor } from "../../../../packages/shared/src/protocol/artifact-note";
 import { t } from "../i18n";
 import {
   ANNOTATION_HANDSHAKE_TIMEOUT_MS,

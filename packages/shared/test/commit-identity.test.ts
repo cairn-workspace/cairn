@@ -10,7 +10,7 @@ import {
   localCommitIdentity,
   localCommitViolation,
   pushViolation,
-} from '../src/commit-identity.js';
+} from '../src/tools/commit-identity.js';
 
 const policy = JSON.parse(
   readFileSync(new URL('../commit-identity.json', import.meta.url), 'utf8'),

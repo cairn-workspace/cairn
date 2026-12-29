@@ -4,7 +4,7 @@ import {
   accountSyncSchema,
   accountVendorSchema,
   claudeAuthorizeUrlSchema,
-} from '../records/runner-accounts.js';
+} from '../models/runner-accounts.js';
 
 export const ACCOUNT_SYNC_MIN_RUNNER_PROTOCOL = 7;
 

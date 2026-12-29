@@ -28,3 +28,11 @@ test('every agent on the homepage opens its own website', () => {
   assert.deepEqual(links.map(([, href]) => href), all.map(({ site }) => site));
   assert.equal(new Set(all.map(({ site }) => site)).size, all.length);
 });
+
+test('both changelogs separate current channel links from dated notes and share a product screenshot', () => {
+  for (const dir of ['', 'zh-cn/']) {
+    const page = readFileSync(new URL(`../content/docs/${dir}changelog.mdx`, import.meta.url), 'utf8');
+    assert.ok(page.split('<Release date=')[0].includes('<ReleaseChannels'));
+    assert.equal(page.match(/<ReleasePreview/g)?.length, 1);
+  }
+});

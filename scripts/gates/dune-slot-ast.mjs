@@ -3,10 +3,10 @@ import { parseSync } from 'oxc-parser';
 const DUNE_ROLE_LITERALS = new Set(['coordinator', 'worker', 'helper', 'side_chat', 'oneshot']);
 
 export const SINGLE_WRITER_OWNERS = {
-  'todo.phase': 'apps/server/src/services/tasks/todos.ts',
+  'todo.phase': 'apps/server/src/services/tasks/todo-writers.ts',
   'chief.watches': 'apps/server/src/services/coordinator/watch-store.ts',
   plannedScopes: 'apps/server/src/services/oar/worker-scope-leases.ts',
-  deleteTodo: 'apps/server/src/services/tasks/todos.ts',
+  deleteTodo: 'apps/server/src/services/tasks/todo-writers.ts',
   deleteProject: 'apps/server/src/services/projects/projects.ts',
 };
 

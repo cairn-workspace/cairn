@@ -2,8 +2,8 @@ import { randomBytes, scryptSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { BRAND, ENV_VARS } from '../brand.js';
-import { OWNER_PASSWORD_MIN_CHARS } from '../remote-access.js';
+import { OWNER_PASSWORD_MIN_CHARS } from '../tools/remote-access.js';
+import { BRAND, ENV_VARS } from '../ui-tokens/brand.js';
 import { timingSafeBytesEqual } from './timing-safe.js';
 
 export const OWNER_PASSWORD_FILE_NAME = 'owner-password.json';

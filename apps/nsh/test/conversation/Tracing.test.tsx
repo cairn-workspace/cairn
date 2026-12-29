@@ -1,5 +1,5 @@
 import { expect, type OpenOptions, type StubRequest, test } from "nsh/test";
-import type { TracingSettings } from "../../../../packages/shared/src/tracing-settings";
+import type { TracingSettings } from "../../../../packages/shared/src/tools/tracing-settings";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 

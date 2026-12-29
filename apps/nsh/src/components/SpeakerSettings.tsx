@@ -1,7 +1,7 @@
 import { cleanup, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import type { VoiceCloudTtsProvider, VoiceStatusResponse } from "../../../../packages/shared/src/protocol/voice-wire";
-import type { MachineTtsModel } from "../../../../packages/shared/src/records/machine-capabilities";
+import type { MachineTtsModel } from "../../../../packages/shared/src/protocol/machine-capabilities";
 import { createSecret, deleteSecret, fetchSettingsSectionData, updateSecretValue } from "../api/settings-and-integrations";
 import type { CairnMachine } from "../api/types";
 import { fetchVoiceStatus } from "../api/voice";

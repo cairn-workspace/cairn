@@ -4,11 +4,7 @@
     "apps/server/src/db/client.ts": ["createDb", "openMemoryDb", "warmMemoryDbImage"],
     "apps/server/src/lib/secret-box.ts": ["createEphemeralSecretBox"],
     "apps/server/src/routes/helpers.ts": ["verifyGitBasicAuth"],
-    "apps/server/src/runtime-otel.ts": ["emitCompactionSpan", "flushRuntimeOtel"],
-    "apps/server/src/services/conversations/agent-attachments.ts": [
-      "attachCoordinatorFile",
-      "attachWorkerFile"
-    ],
+    "apps/server/src/runtime-otel.ts": ["flushRuntimeOtel"],
     "apps/server/src/services/coordinator/agent-settings-control-plane.ts": [
       "resolveCoordinatorRuntimeIdentity"
     ],
@@ -17,14 +13,11 @@
       "readHistory"
     ],
     "apps/server/src/services/coordinator/coordinator-inputs.ts": [
-      "coordinatorInputIsLive",
       "coordinatorInputs",
-      "prepareCoordinatorInput",
       "pullCoordinatorInput",
       "queueCoordinatorInput",
       "releaseCoordinatorInput",
-      "stoppedCoordinatorTurns",
-      "traceDeliveredSteer"
+      "stoppedCoordinatorTurns"
     ],
     "apps/server/src/services/coordinator/coordinator-turns.ts": [
       "hasEarlierLiveChiefStep",
@@ -40,15 +33,7 @@
       "githubTokenOrNull",
       "openGithubToken"
     ],
-    "apps/server/src/services/memory/memory-documents.ts": ["appendMemoryIndex"],
-    "apps/server/src/services/memory/memory-edit.ts": ["executeMemoryEditTool"],
     "apps/server/src/services/memory/memory-files.ts": ["reconcileMemoryFts", "searchMemoryFts"],
-    "apps/server/src/services/memory/memory.ts": [
-      "injectMemories",
-      "memoriesInScope",
-      "saveMemoryEntry"
-    ],
-    "apps/server/src/services/memory/subdir-agents-lazyload.ts": ["withSubdirAgentsLazyLoad"],
     "apps/server/src/services/notifications/push.ts": ["pushToUserSafely"],
     "apps/server/src/services/oar/oar-worker-wake-coalesce.ts": ["clearWorkerWakeCoalesceTimers"],
     "apps/server/src/services/oar/worker-dispatch-followup-store.ts": [

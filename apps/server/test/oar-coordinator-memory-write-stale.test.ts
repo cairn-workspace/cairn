@@ -1,9 +1,11 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { ensureMemoryIndex } from '../src/services/memory/memory.js';
-import { readMemoryDocument } from '../src/services/memory/memory-files.js';
-import { executeMemoryWriteTool } from '../src/services/memory/memory-tools-vnext.js';
+import { readMemoryDocument, replaceMemoryDocument } from '../src/services/memory/memory-files.js';
+import {
+  executeMemoryWriteTool,
+  memoryDocumentStableId,
+} from '../src/services/memory/memory-tools-vnext.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, req } from './helpers.js';
 
@@ -67,11 +69,11 @@ function setup() {
 describe('coordinator memory_write version check', () => {
   test('a coordinator rewrite that drops an owner-written line conflicts and leaves it on disk', async () => {
     const { s, scope, tool, readDocument } = setup();
-    const index = ensureMemoryIndex(s.db, {
-      agentId: s.team.id,
-      teamId: s.team.id,
-      projectId: null,
-    });
+    replaceMemoryDocument(
+      { db: s.db, dataDir: s.ctx.dataDir },
+      { scope, relPath: 'MEMORY.md', content: '' },
+    );
+    const index = { id: memoryDocumentStableId(scope, 'MEMORY.md') };
     const ownerContent = '- 不要直接推 main';
     const patch = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/memories/${index.id}`, {
       content: ownerContent,

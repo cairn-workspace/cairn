@@ -37,8 +37,15 @@ const SUPERSEDED_DOC_PENALTY = 2.5;
 const NON_AUTHORITATIVE_DOC_PENALTY = 1.4;
 const BRIDGE_BOOST_WEIGHT = 1.6;
 const PROJECT_BOOST_SCORE = 1.25;
+const TEMPORAL_ANCHOR_BOOST_SCORE = 0.85;
 // Keep strictly below PROJECT_BOOST_SCORE (1.25) so scoped project docs always outrank team docs.
 const MAX_RECENCY_BOOST_SCORE = 1.0;
+
+const RELATIVE_TEMPORAL_QUERY_RE =
+  /(?:\b(?:before|after|prior\s+to|earlier(?:\s+than)?|later(?:\s+than)?|following|preceding|between|chronolog(?:y|ical)|timeline|sequence)\b|之前|之后|以前|以后|早于|晚于|先后|时间线)/i;
+
+const CALENDAR_MONTH_TOKEN_RE =
+  /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)$/;
 
 const GENERIC_QUERY_WORDS = new Set([
   'current',
@@ -451,6 +458,10 @@ export function searchMemoryFts(
   const candidates = [...byDocKey.values()];
   const queryTokens = extractSearchQueryTokens(input.query);
   const entityTokens = extractQueryEntityTokens(input.query);
+  const isRelativeTemporalQuery = RELATIVE_TEMPORAL_QUERY_RE.test(input.query);
+  const temporalMonthTokens = isRelativeTemporalQuery
+    ? queryTokens.filter((tok) => CALENDAR_MONTH_TOKEN_RE.test(tok))
+    : [];
   const queryTokenWeights = queryTokens.map((tok) => ({
     tok,
     stem: stemEnglishWord(tok),
@@ -486,19 +497,23 @@ export function searchMemoryFts(
     const supersededPenalty = superseded ? SUPERSEDED_DOC_PENALTY : 0;
     const nonAuth = !superseded && isNonAuthoritativeMemoryDoc(row.content, input.query);
     const nonAuthPenalty = nonAuth ? NON_AUTHORITATIVE_DOC_PENALTY : 0;
-    const temporalPeriodBoost =
-      temporalRelation && matchesTemporalPeriod(docTokens, temporalPeriodTokens, row.content)
-        ? TEMPORAL_PERIOD_BOOST_SCORE
-        : 0;
+    const temporalAnchorMatch =
+      !superseded &&
+      !nonAuth &&
+      ((temporalMonthTokens.length > 0 && temporalMonthTokens.some((tok) => docTokens.has(tok))) ||
+        (temporalRelation && matchesTemporalPeriod(docTokens, temporalPeriodTokens, row.content)));
+    const temporalBoost = temporalAnchorMatch
+      ? Math.max(TEMPORAL_ANCHOR_BOOST_SCORE, TEMPORAL_PERIOD_BOOST_SCORE)
+      : 0;
     const baseScore =
       normRank -
       projectBoost -
       coverageBoost -
       titleBoost -
-      temporalPeriodBoost +
+      temporalBoost +
       supersededPenalty +
       nonAuthPenalty;
-    return { row, coverage, superseded, nonAuth, baseScore };
+    return { row, coverage, superseded, nonAuth, temporalAnchorMatch, baseScore };
   };
 
   const preScored = candidates.map(preScoreCandidate);
@@ -516,6 +531,7 @@ export function searchMemoryFts(
     coverage,
     superseded,
     nonAuth,
+    temporalAnchorMatch,
     baseScore,
   }: ReturnType<typeof preScoreCandidate>) => {
     const ageDays = temporalRelation
@@ -528,6 +544,7 @@ export function searchMemoryFts(
       superseded,
       nonAuth,
       bridgeLinked: false,
+      temporalAnchorMatch,
     };
   };
 
@@ -615,6 +632,7 @@ export function searchMemoryFts(
           entry.bridgeLinked ||
           entry.coverage >= first.coverage * 0.5 ||
           (entry.superseded && entry.coverage >= 0.5) ||
+          entry.temporalAnchorMatch ||
           entry.row.score <= first.row.score * 0.55,
       )
     : scored;

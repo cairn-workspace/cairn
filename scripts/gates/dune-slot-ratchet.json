@@ -1,5 +1,5 @@
 {
-  "maxExceptions": 26,
+  "maxExceptions": 14,
   "exceptions": [
     {
       "rule": "role-bypass",
@@ -11,27 +11,6 @@
     {
       "rule": "role-bypass",
       "filePath": "apps/server/src/services/oar/oar-session-handoff.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "role-bypass",
-      "filePath": "apps/server/src/services/oar/oar-stream-cache.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "role-bypass",
-      "filePath": "apps/server/src/services/oar/oar-stream-store-types.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "role-bypass",
-      "filePath": "apps/server/src/services/oar/oar-stream-store.ts",
       "approvedRef": "baseline#8181",
       "expiresAt": "2027-06-30",
       "reason": "pre-existing legacy path frozen by monotonic ratchet"
@@ -93,13 +72,6 @@
       "reason": "pre-existing legacy path frozen by monotonic ratchet"
     },
     {
-      "rule": "single-writer:deleteTodo",
-      "filePath": "apps/server/src/services/projects/projects.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
       "rule": "single-writer:todo.phase",
       "filePath": "apps/server/src/services/coordinator/oar-coordinator-mcp-task-control.ts",
       "approvedRef": "baseline#8181",
@@ -115,13 +87,6 @@
     },
     {
       "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/oar/oar-session-handoff.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
       "filePath": "apps/server/src/services/oar/worker-dispatch-followup-relay.ts",
       "approvedRef": "baseline#8181",
       "expiresAt": "2027-06-30",
@@ -130,55 +95,6 @@
     {
       "rule": "single-writer:todo.phase",
       "filePath": "apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/oar/worker-scope-dispatch.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/oar/worker-todo-sync-lifecycle.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/oar/worker-todo-sync-state.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/projects/main-catch-up.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/schedules/scheduler-fire.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/tasks/build-stop.ts",
-      "approvedRef": "baseline#8181",
-      "expiresAt": "2027-06-30",
-      "reason": "pre-existing legacy path frozen by monotonic ratchet"
-    },
-    {
-      "rule": "single-writer:todo.phase",
-      "filePath": "apps/server/src/services/tasks/task-ship.ts",
       "approvedRef": "baseline#8181",
       "expiresAt": "2027-06-30",
       "reason": "pre-existing legacy path frozen by monotonic ratchet"

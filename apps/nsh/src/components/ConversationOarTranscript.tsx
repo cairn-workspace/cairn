@@ -38,6 +38,8 @@ import { OfflineOutboxList } from "./OfflineOutboxList";
 import { TaskAppCards } from "./TaskApp";
 import { TaskLimitNotice } from "./TaskLimitNotice";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
+import { extractChangedFiles, extractTurnOutputs } from "../lib/turn-summary";
+import { FilesChangedCard, TurnOutputsCard } from "../features/conversation/TurnSummaryCards";
 import { anchorTaskArtifacts } from "../lib/task-artifact-anchors";
 import { PageCard } from "./MessageAttachments";
 import { traceText } from "./WorkTrace";
@@ -150,6 +152,16 @@ export function OarTranscript(props: OarTranscriptProps) {
                   const prev = props.groupedOar()[idx() - 1];
                   return prev?.kind === "work" ? prev.tokenUsage : undefined;
                 });
+                const prevChangedFiles = computed(() => {
+                  if (item().kind !== "assistant" || item().streaming || item().state === "stopped") return [];
+                  const prev = props.groupedOar()[idx() - 1];
+                  return prev?.kind === "work" ? extractChangedFiles(prev.steps ?? []) : [];
+                });
+                const prevTurnOutputs = computed(() => {
+                  if (item().kind !== "assistant" || item().streaming || item().state === "stopped") return [];
+                  const prev = props.groupedOar()[idx() - 1];
+                  return prev?.kind === "work" ? extractTurnOutputs(prev.steps ?? []) : [];
+                });
                 const group = computed(() =>
                   oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx()),
                 );
@@ -171,6 +183,12 @@ export function OarTranscript(props: OarTranscriptProps) {
                       groupState={group()}
                       coordinatorOrigin={props.taskOrigin()}
                     />
+                    <If when={prevChangedFiles().length > 0}>
+                      <FilesChangedCard files={prevChangedFiles()} />
+                    </If>
+                    <If when={prevTurnOutputs().length > 0}>
+                      <TurnOutputsCard outputs={prevTurnOutputs()} />
+                    </If>
                     <TaskFirstRequestMeta show={() => group().isFirstUser} branch={props.checkoutBranch} />
                     <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
                       <View class="w-full gap-2 pr-6">

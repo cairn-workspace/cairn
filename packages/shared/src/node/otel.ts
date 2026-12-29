@@ -21,8 +21,8 @@ import {
   type SpanProcessor,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
-import type { StepOtelContext } from '../otel-context.js';
-import { publicUrl } from '../public-url.js';
+import type { StepOtelContext } from '../tools/otel-context.js';
+import { publicUrl } from '../tools/public-url.js';
 
 export type { StepOtelContext };
 

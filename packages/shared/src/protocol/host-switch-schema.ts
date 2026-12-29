@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { hostTransportEndpointSchema } from '../e2ee-relay/transport-race.js';
-import { isLoopbackHost } from '../loopback.js';
-import { DEVICE_TOKEN_PREFIX } from '../remote-access.js';
+import { isLoopbackHost } from '../tools/loopback.js';
+import { DEVICE_TOKEN_PREFIX } from '../tools/remote-access.js';
+import { hostTransportEndpointSchema } from './e2ee-relay/transport-race.js';
 
 export const LOCAL_HOST_ID = 'local';
 export const HOST_FILE_NAME = 'cairn-host.json';

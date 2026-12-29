@@ -1,14 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
 import {
   createStreamViewCheckpointAccumulator,
   foldStreamViewCheckpointRecord,
   materializeStreamViewCheckpointState,
   snapshotStreamViewCheckpointState,
-} from '../../packages/shared/src/records/stream.js';
+} from '@cairn/shared';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
 import {
   computeLeakSlopeMbPerCycle,
   dedupStreamFrames,

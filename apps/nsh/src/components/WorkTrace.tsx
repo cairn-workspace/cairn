@@ -13,7 +13,8 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { READING } from "../ui/surface-tokens";
-import { MEASURE, TYPE } from "../ui/typography-tokens";
+import { isSingleQuietStep, partitionSettledSteps } from "../lib/work-trace-disclosure";
+import { MEASURE, TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 import { isRememberedStep } from "../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
@@ -411,13 +412,13 @@ function ImageStepGrid(props: { paths: string[] }) {
   );
 }
 
-function StepRows(props: { steps: WorkStep[]; active: boolean; live?: () => boolean }) {
+function StepRows(props: { steps: WorkStep[]; active: boolean; live?: () => boolean; onToggle?: (open: boolean) => void }) {
   return (
     <View>
       <Each of={props.steps} key={(s) => s.key}>
         {(s) => (
           <Appear fresh={props.live?.() ?? false}>
-            <StepRow step={s()} active={props.active} />
+            <StepRow step={s()} active={props.active} onToggle={props.onToggle} />
           </Appear>
         )}
       </Each>
@@ -433,8 +434,53 @@ interface GroupLook {
   onToggle: (open: boolean) => void;
 }
 
+function ActivityGroupGlyph(props: { steps: WorkStep[] }) {
+  const icons = () => {
+    const out: string[] = [];
+    for (const s of props.steps) {
+      const name = s.kind === "tool" ? s.icon : "sparkles";
+      if (out.at(-1) !== name) out.push(name);
+    }
+    return out.slice(-2);
+  };
+  return (
+    <>
+      <If when={icons().length === 1}>
+        <View testID="trace-group-glyph" class="shrink-0">
+          <Icon name={icons()[0]!} size={15} tone="muted" />
+        </View>
+      </If>
+      <If when={icons().length >= 2}>
+        <View testID="trace-group-glyph" class="relative h-[18px] w-[20px] shrink-0">
+          <View class="absolute left-0 top-0 opacity-50">
+            <Icon name={icons()[0]!} size={12} tone="muted" />
+          </View>
+          <View class="absolute left-[6px] top-[4px] rounded-[4px] bg-background p-[1px]">
+            <Icon name={icons()[1]!} size={12} tone="muted" />
+          </View>
+        </View>
+      </If>
+    </>
+  );
+}
+
+function StepCountBadge(props: { count: number }) {
+  return (
+    <If when={props.count > 1}>
+      <Text
+        testID="trace-group-count"
+        class="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 py-[1px] font-mono text-[11px] text-muted-foreground"
+        style={TABULAR_STYLE}
+      >
+        {String(props.count)}
+      </Text>
+    </If>
+  );
+}
+
 function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
   const inner = signal(false);
+  const toolCount = () => props.steps.filter((s) => s.kind === "tool").length;
   return (
     <TraceDisclosure
       testID="trace-group"
@@ -446,8 +492,9 @@ function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
       }}
       content={<StepRows steps={props.steps} active={props.active} live={props.live} />}
     >
+      <ActivityGroupGlyph steps={props.steps} />
       <If when={props.current}>
-        <ShimmerText testID="trace-current-step" class={`${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
+        <ShimmerText testID="trace-current-step" class={`shrink ${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
           {stepLine(props.steps.at(-1)!, traceLocale())}
         </ShimmerText>
       </If>
@@ -456,19 +503,47 @@ function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
           {props.stopped ? traceText().attempted : groupTitle(props.steps, props.active, traceLocale())}
         </Text>
       </If>
+      <StepCountBadge count={toolCount()} />
     </TraceDisclosure>
   );
 }
 
-function StepList(props: GroupLook & { steps: WorkStep[]; flat: boolean }) {
+function StepList(props: GroupLook & { steps: WorkStep[]; flat: boolean; nestedGroups?: boolean }) {
   return (
     <If when={props.flat} else={<TraceGroup {...props} />}>
-      <StepRows steps={props.steps} active={props.active} />
+      <If
+        when={props.nestedGroups !== false}
+        else={<StepRows steps={props.steps} active={props.active} live={props.live} onToggle={props.onToggle} />}
+      >
+        <View class="gap-0.5">
+          <Each of={partitionSettledSteps(props.steps, (step) => Boolean(stepMark(step)))} key={(entry) => entry.key}>
+            {(entry) => (
+              <>
+                <If when={entry().kind === "single"}>
+                  <StepRow
+                    step={(entry() as { kind: "single"; step: WorkStep }).step}
+                    active={props.active}
+                    onToggle={props.onToggle}
+                  />
+                </If>
+                <If when={entry().kind === "group"}>
+                  <TraceGroup
+                    {...props}
+                    steps={(entry() as { kind: "group"; steps: WorkStep[] }).steps}
+                  />
+                </If>
+              </>
+            )}
+          </Each>
+        </View>
+      </If>
     </If>
   );
 }
 
-function TraceGroupWithImages(props: GroupLook & { steps: WorkStep[]; flat: boolean; dedupImageNames?: ReadonlySet<string> }) {
+function TraceGroupWithImages(
+  props: GroupLook & { steps: WorkStep[]; flat: boolean; nestedGroups?: boolean; dedupImageNames?: ReadonlySet<string> },
+) {
   const ranHere = () => selfMachineId() !== null && currentTodo()?.execution?.machineId === selfMachineId();
   const allImgs = () => (ranHere() ? props.steps.map(stepImagePath).filter((x): x is string => x?.startsWith("/") === true) : []);
   const shownImgs = () => {
@@ -527,23 +602,42 @@ export function WorkTraceDisclosure(props: {
   const flat = signal(false);
   const peeking = signal(false);
   const active = () => props.state === "active";
+  const isStopped = () => props.state === "stopped";
   let shown = false;
+  let wasActive = untracked(active);
   const showing = setTimeout(() => {
     shown = true;
   });
   cleanup(() => clearTimeout(showing));
   const live = () => shown && untracked(active);
   effect(() => {
-    if (!active()) return;
-    if (untracked(flat)) queueMicrotask(() => { if (untracked(active)) flat.set(false); });
-    const nextOuter = peeking() || !onlyRow();
-    if (untracked(outer) !== nextOuter) queueMicrotask(() => { if (untracked(active)) outer.set(nextOuter); });
+    if (active()) {
+      wasActive = true;
+      if (untracked(flat)) queueMicrotask(() => { if (untracked(active)) flat.set(false); });
+      const nextOuter = peeking() || !onlyRow();
+      if (untracked(outer) !== nextOuter) queueMicrotask(() => { if (untracked(active)) outer.set(nextOuter); });
+      return;
+    }
+    if (wasActive) {
+      wasActive = false;
+      if (!untracked(peeking)) {
+        holdTraceScroll();
+        animateLayout("ease");
+        queueMicrotask(() => {
+          if (!untracked(active) && !untracked(peeking)) {
+            outer.set(false);
+            flat.set(false);
+          }
+        });
+      }
+    }
   });
-  const settled = () => !active() && props.state !== "stopped";
+  const settled = () => !active() && !isStopped();
   const didWork = () => props.steps.some((s) => s.kind !== "thinking");
   const remembered = () => (settled() ? props.steps.filter(isRememberedStep) : []);
   const hidden = (step: WorkStep) =>
-    settled() && didWork() && (isRememberedStep(step) || (step.kind === "thinking" && step.detail.trim() === ""));
+    (settled() && didWork() && isRememberedStep(step)) ||
+    (didWork() && step.kind === "thinking" && !step.underway && step.detail.trim() === "");
   const sections = computed(() => {
     const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
@@ -556,11 +650,31 @@ export function WorkTraceDisclosure(props: {
     return blocks.filter((block) => block.note || block.steps.length > 0);
   });
   const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
-  const title = () => props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale());
-
-  const pinned = () => active() || props.state === "stopped" || (props.state !== "failed" && props.steps.length > 0 && !didWork());
+  const singleQuietStep = () =>
+    isSingleQuietStep({
+      settled: settled(),
+      hasHeader: Boolean(props.header),
+      hasLabel: Boolean(props.label),
+      sectionCount: sections().length,
+      firstSectionHasNote: Boolean(sections()[0]?.note),
+      firstSectionSteps: sections()[0]?.steps ?? [],
+      isRemembered: isRememberedStep,
+      hasMark: (step) => Boolean(stepMark(step)),
+    });
+  const title = () =>
+    props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale(), isStopped());
+  const pinned = () =>
+    active() || isStopped() || (props.state !== "failed" && props.steps.length > 0 && !didWork());
   return (
     <If when={active() || props.steps.length > 0 || Boolean(props.header)}>
+      <If
+        when={!singleQuietStep()}
+        else={
+          <View testID={props.testID ?? "oar-work-group"} class={`w-full ${MEASURE.workTrace}`}>
+            <StepRow step={sections()[0]!.steps[0]!} active={false} />
+          </View>
+        }
+      >
       <View testID={props.testID ?? "oar-work-group"} class={`w-full ${MEASURE.workTrace}`}>
         <TraceDisclosure
           testID={props.triggerTestID ?? "trace-turn"}
@@ -573,12 +687,12 @@ export function WorkTraceDisclosure(props: {
             outer.update((v) => !v);
           }}
           content={
-            <View class={props.header ? "gap-2" : "gap-4"}>
+            <View class={props.header ? "gap-2" : "gap-3"}>
               <If when={props.header}>{props.header}</If>
               <Each of={sections()} key={(x) => x.key}>
                 {(section) => (
                   <Appear fresh={live()}>
-                  <View class="gap-4">
+                  <View class="gap-3">
                     <If when={Boolean(section().note)}>
                       <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
                     </If>
@@ -589,13 +703,14 @@ export function WorkTraceDisclosure(props: {
                       <TraceGroupWithImages
                         steps={section().steps}
                         flat={flat() && !active()}
+                        nestedGroups={!props.label && !props.header}
                         active={active()}
                         current={active() && section().key === sections().at(-1)?.key}
                         onToggle={(open) => peeking.set(open)}
                         live={live}
                         dedupImageNames={props.dedupImageNames}
                         stopped={
-                          props.state === "stopped" &&
+                          isStopped() &&
                           section().steps.some((t) => t.status === "stopped")
                         }
                       />
@@ -610,7 +725,7 @@ export function WorkTraceDisclosure(props: {
             </View>
           }
         >
-          <Text class={ROW_LABEL}>{title()}</Text>
+          <Text class={`${ROW_LABEL} ${isStopped() ? "opacity-60 group-hover:opacity-100" : ""}`}>{title()}</Text>
         </TraceDisclosure>
         <If when={remembered().length > 0}>
           <View class="pt-2">
@@ -620,6 +735,7 @@ export function WorkTraceDisclosure(props: {
           </View>
         </If>
       </View>
+      </If>
     </If>
   );
 }

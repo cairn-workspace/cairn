@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { describe, expect, test, vi } from 'vitest';
 import {
   type OarWorkerMachineStreamClient,
@@ -124,5 +125,32 @@ describe('worker-stream reconnect backoff', () => {
     }
 
     expect(sleeps).toEqual([1_000, 2_000, 4_000]);
+  });
+
+  test('removes abort listeners after each reconnect backoff sleep without leaking', async () => {
+    const controller = new AbortController();
+    let attempt = 0;
+    let maxListeners = 0;
+
+    const client = createBaseClient(async (streamSignal) => {
+      attempt += 1;
+      maxListeners = Math.max(maxListeners, getEventListeners(streamSignal, 'abort').length);
+      if (attempt <= 20) {
+        throw new Error('connect ECONNREFUSED');
+      }
+      controller.abort();
+    });
+
+    const handle = startOarWorkerMachineStream({
+      client,
+      signal: controller.signal,
+      initialBackoffMs: 1,
+      maxBackoffMs: 4,
+      sleep: async () => {},
+    });
+    await handle.done;
+
+    expect(attempt).toBe(21);
+    expect(maxListeners).toBe(0);
   });
 });

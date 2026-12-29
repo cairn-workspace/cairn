@@ -1,6 +1,6 @@
 import "../App";
 import { keymap } from "nsh";
-import type { ArtifactNoteAnchor } from "../../../packages/shared/src/records/artifact-note";
+import type { ArtifactNoteAnchor } from "../../../packages/shared/src/protocol/artifact-note";
 import { addNote, annotating, changeNote, noteTargetOf } from "../src/store/app-store";
 
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

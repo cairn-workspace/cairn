@@ -2,9 +2,12 @@ import { describe, expect, test } from 'vitest';
 import { createHostToolsKernel } from '../src/host-tools-kernel.js';
 import {
   AGENT_ROLES,
+  foldsStreamTokenUsageForRole,
   getRoleProfile,
+  isNonSubagentWorkspaceRole,
   ROLE_PROFILES,
   resolveRuntimeToolPolicy,
+  streamViewKindForRole,
 } from '../src/role-profile.js';
 
 describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
@@ -23,9 +26,51 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
     expect(coordPolicy.disallowedTools).toContain('custom_blocked');
     expect(coordPolicy.disallowedTools).toContain('CronCreate');
 
+    expect(coordPolicy.allowRefusedDisallowedTools).toBe(false);
+
     const helperPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('helper'));
     expect(helperPolicy.disallowedTools).toContain('CronCreate');
     expect(helperPolicy.role).toBe('helper');
+    expect(helperPolicy.readOnly).toBe(false);
+    expect(helperPolicy.allowRefusedDisallowedTools).toBe(true);
+
+    const idempotentHelperPolicy = resolveRuntimeToolPolicy(
+      'claude',
+      getRoleProfile('helper'),
+      helperPolicy.sessionDisallowedTools,
+    );
+    expect(idempotentHelperPolicy.allowRefusedDisallowedTools).toBe(true);
+
+    const sideChatPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('side_chat'));
+    expect(sideChatPolicy.readOnly).toBe(true);
+    expect(sideChatPolicy.disallowedTools).toContain('Write');
+    expect(sideChatPolicy.disallowedTools).toContain('CronCreate');
+    expect(sideChatPolicy.allowRefusedDisallowedTools).toBe(true);
+
+    const agyReadOnly = resolveRuntimeToolPolicy(
+      'antigravity',
+      getRoleProfile('worker'),
+      undefined,
+      true,
+      { readOnly: true },
+    );
+    expect(agyReadOnly.readOnly).toBe(true);
+    expect(agyReadOnly.sessionDisallowedTools).toBeUndefined();
+    expect(agyReadOnly.disallowedTools).toEqual([]);
+    expect(agyReadOnly.preDroppedReason).toBeDefined();
+    expect(agyReadOnly.allowRefusedDisallowedTools).toBe(true);
+
+    expect(foldsStreamTokenUsageForRole('coordinator')).toBe(false);
+    expect(foldsStreamTokenUsageForRole('worker')).toBe(true);
+    expect(foldsStreamTokenUsageForRole('helper')).toBe(true);
+    expect(foldsStreamTokenUsageForRole('side_chat')).toBe(true);
+    expect(foldsStreamTokenUsageForRole('oneshot')).toBe(true);
+    expect(streamViewKindForRole('coordinator')).toBe('coordinator');
+    expect(streamViewKindForRole('worker')).toBe('worker');
+    expect(streamViewKindForRole('helper')).toBe('worker');
+    expect(isNonSubagentWorkspaceRole('helper')).toBe(true);
+    expect(isNonSubagentWorkspaceRole('worker')).toBe(false);
+    expect(isNonSubagentWorkspaceRole('coordinator')).toBe(false);
   });
 
   test('HostToolsKernel provides uniform tools, resources, allowlist filtering, and resetOpenReadiness across Unix and HTTP', async () => {

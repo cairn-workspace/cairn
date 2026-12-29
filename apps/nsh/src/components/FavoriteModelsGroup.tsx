@@ -1,6 +1,6 @@
 import { signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
-import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/models/model-display";
 import { t } from "../i18n";
 import {
   mergeKeptFavoriteRows,

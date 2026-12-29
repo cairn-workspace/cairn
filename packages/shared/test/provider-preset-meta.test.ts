@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { PROVIDER_PRESET_DEFAULTS } from '../src/records/provider-preset-data.js';
+import { PROVIDER_PRESET_DEFAULTS } from '../src/models/provider-preset-data.js';
 import {
   OAUTH_FAMILIES,
   PROVIDER_CODEX_PRESET,
@@ -12,10 +12,10 @@ import {
   PROVIDER_PRESET_LABELS,
   PROVIDER_PRESET_META,
   PROVIDER_XAI_PRESET,
-} from '../src/records/provider-preset-meta.js';
+} from '../src/models/provider-preset-meta.js';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const META_ENTRY = resolve(PACKAGE_ROOT, 'src/records/provider-preset-meta.ts');
+const META_ENTRY = resolve(PACKAGE_ROOT, 'src/models/provider-preset-meta.ts');
 const REL_SPECIFIER_RE =
   /(?:export|import)(?!\s+type\b)\s+(?:[^'"]*?\s+from\s+)?['"](\.[^'"]+)['"]/g;
 const PI_AI_SPECIFIER_RE =
@@ -81,7 +81,7 @@ describe('provider-preset-meta browser-safe entrypoint', () => {
     const pkg = JSON.parse(readFileSync(resolve(PACKAGE_ROOT, 'package.json'), 'utf8')) as {
       exports: Record<string, string>;
     };
-    expect(pkg.exports['./provider-preset-meta']).toBe('./src/records/provider-preset-meta.ts');
+    expect(pkg.exports['./provider-preset-meta']).toBe('./src/models/provider-preset-meta.ts');
     expect(PROVIDER_PRESET_IDS.length).toBeGreaterThan(0);
     expect(Object.keys(PROVIDER_PRESET_LABELS).length).toBe(PROVIDER_PRESET_IDS.length);
     expect(Object.keys(PROVIDER_PRESET_GROUP).length).toBe(PROVIDER_PRESET_IDS.length);

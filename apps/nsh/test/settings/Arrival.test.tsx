@@ -80,7 +80,7 @@ test("ShortcutsSheet lists Enter to interrupt and Cmd+Enter to queue", () => {
   expect(modEnterItem).toBeDefined();
 });
 
-test("Coordinator composer sends arrival interrupt on Enter and arrival queue on Cmd+Enter while running", async () => {
+test("Coordinator composer sends arrival steer on Enter before prose and arrival queue on Cmd+Enter while running", async () => {
   const sent: Record<string, unknown>[] = [];
   const app = await startApp({
     "POST *api/conversations/coord-1/messages": (req) => {
@@ -105,7 +105,7 @@ test("Coordinator composer sends arrival interrupt on Enter and arrival queue on
   await app.type("composer-input", "先停一下改用方案二");
   await app.keyboard.press("enter");
   await app.waitUntil(() => sent.length === 1);
-  expect(sent[0]?.arrival).toBe("interrupt");
+  expect(sent[0]?.arrival).toBe("steer");
 
   await app.type("composer-input", "写完再补充测试");
   await app.keyboard.press("mod+enter");

@@ -1,16 +1,9 @@
 import { type AskUserQuestion, oarSessionCreator } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
 import { attachment as attachmentTable } from '../src/db/schema.js';
-import { newRecordId, nowMs } from '../src/lib/ids.js';
-import {
-  bindWorkerQuestionAttachments,
-  resolveQuestionAttachments,
-} from '../src/services/conversations/question-attachments.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+import { newRecordId } from '../src/lib/ids.js';
+import { resolveQuestionAttachments } from '../src/services/conversations/question-attachments.js';
+import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];
@@ -113,34 +106,40 @@ describe('ask_user incremental attachments per round', () => {
     expect(deduped.attachments.map((a) => a.attachmentId)).toEqual([v2.id]);
     expect(deduped.attachments[0]?.attachmentId).not.toBe(v1.id);
 
-    const chiefDeps = { db: srv.db, hub: srv.hub, user: srv.user };
-    const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, srv.team.id)).id;
-    createOrGetQuestion(chiefDeps, {
-      threadId,
-      requestId: 'req-replay-clean',
-      questions: [makeQuestion('Initial')],
-      askedFor: [],
-      attachments: [
-        {
-          attachmentId: v1.id,
-          key: v1.storageKey,
-          label: 'mock.html',
-          ext: 'html',
-          mimeType: 'text/html',
-        },
-      ],
+    const deps = { db: srv.db, hub: srv.hub, convHub: srv.convHub, user: srv.user };
+    const initial = forwardOarQuestion(deps, {
+      teamId: srv.team.id,
+      sessionId,
       skipSanitize: true,
-    });
-
-    const replayed = bindWorkerQuestionAttachments(chiefDeps, {
-      threadId,
-      requestId: 'req-replay-clean',
-      createdAt: nowMs(),
-      resolved: {
-        questions: [makeQuestion('Updated with no auto files in window')],
-        attachments: [],
+      record: {
+        kind: 'ask_user',
+        requestId: 'req-replay-v1',
+        questions: [makeQuestion('Initial')],
+        attachments: [
+          {
+            attachmentId: v1.id,
+            key: v1.storageKey,
+            label: 'mock.html',
+            ext: 'html',
+            mimeType: 'text/html',
+          },
+        ],
       },
     });
-    expect(replayed?.attachments).toBeUndefined();
+    expect(initial.content.attachments?.map((a) => a.attachmentId)).toEqual([v1.id]);
+
+    const reasked = forwardOarQuestion(deps, {
+      teamId: srv.team.id,
+      sessionId,
+      skipSanitize: true,
+      record: {
+        kind: 'ask_user',
+        requestId: 'req-replay-v2',
+        questions: [makeQuestion('Updated with newer mock.html')],
+        attachments: deduped.attachments,
+      },
+    });
+    expect(reasked.requestId).toBe(initial.requestId);
+    expect(reasked.content.attachments?.map((a) => a.attachmentId)).toEqual([v2.id]);
   });
 });

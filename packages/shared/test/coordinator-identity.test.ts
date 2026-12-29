@@ -8,7 +8,7 @@ import {
   coordinatorToolSourceId,
   parseCoordinatorConversationKey,
   parseCoordinatorTextSourceId,
-} from '../src/coordinator-identity.js';
+} from '../src/contracts/coordinator-identity.js';
 
 test('conversation keys preserve the exact native ID inside one store namespace', () => {
   expect(parseCoordinatorConversationKey(coordinatorConversationKey('store_one', '42'))).toEqual({

@@ -24,7 +24,7 @@ import { modelMentionId } from "../ui/mention-icon";
 import { SHORTCUTS } from "../lib/shortcuts";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton, SegmentedControl } from "../ui/option-row";
-import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/records/model-display";
+import { isFreeModel, stripFreeModelLabel } from "../../../../packages/shared/src/models/model-display";
 import { MacButton, NativePopover, NativePressButton, Tag } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";

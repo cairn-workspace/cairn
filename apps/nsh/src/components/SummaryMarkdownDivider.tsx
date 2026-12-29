@@ -1,7 +1,7 @@
 import { createAnimatedValue, Easing, effect, type JSX, reduceMotion, signal, Text, View } from "nsh";
 import { Button, Collapsible } from "nsh/base";
-import { formatCompactionSummaryMarkdown } from "../../../../packages/shared/src/records/account-policy";
-import type { CompactionRowContent, CompactionSummaryView } from "../../../../packages/shared/src/records/message";
+import { formatCompactionSummaryMarkdown } from "../../../../packages/shared/src/models/account-policy";
+import type { CompactionRowContent, CompactionSummaryView } from "../../../../packages/shared/src/protocol/message";
 import { fetchCompactionSummary } from "../api/cairn-client";
 import { getLocale, t } from "../i18n";
 import { compactionHeadline } from "../lib/format";

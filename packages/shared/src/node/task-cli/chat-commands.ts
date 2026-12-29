@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createCairnApiClient } from '../../client-api/index.js';
+import { createCairnApiClient } from '../../protocol/client-api/index.js';
 import { flagBool, flagStr, parsePositiveInt } from './args.js';
 import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';

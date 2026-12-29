@@ -9,13 +9,13 @@ import {
   streamViewCheckpointSchema,
   streamWriteCheckpointRequestSchema,
   streamWsClientMessageSchema,
-} from '../src/records/stream.js';
+} from '../src/protocol/stream.js';
 import {
   formatWorkspaceCheckoutLine,
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
   workspaceCheckoutStreamPayload,
-} from '../src/records/stream-workspace-checkout.js';
+} from '../src/protocol/stream-workspace-checkout.js';
 
 describe('OAR stream contracts', () => {
   test('wire contracts cover session creation, checkpoint writes, HTTP routes, and WS client messages', () => {

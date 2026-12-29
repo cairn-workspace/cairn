@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { MAIL_EVENT_LINE_PREFIX, mailSharedTranscript } from '../src/records/prompts.js';
-import { taskShipSchema } from '../src/records/stream.js';
+import { MAIL_EVENT_LINE_PREFIX, mailSharedTranscript } from '../src/protocol/prompts.js';
+import { taskShipSchema } from '../src/protocol/stream.js';
 import {
   classifyRetryFailure,
   classifyStepFailure,
   RETRY_PARKED_MARK,
-} from '../src/task-failure.js';
+} from '../src/protocol/task-failure.js';
 
 describe('issue #6360 structured error codes and shared prefixes', () => {
   test('taskShipSchema accepts structured reasonCode', () => {

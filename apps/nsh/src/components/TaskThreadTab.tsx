@@ -27,6 +27,7 @@ import {
 import { lastSentConversationText, lastSentOarText } from "../lib/composer-recall";
 import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { mentionsAsText } from "../lib/mentions";
+import { resolveRunningArrival } from "../lib/running-arrival";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../lib/window-shortcuts";
 import { answerFor, pendingQuestionsForTask, sameQuestionCard } from "../lib/pending-question";
 import { approvalCard } from "../lib/approval";
@@ -333,7 +334,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       return;
     }
     const body = withOptionalQuote(quote?.text, words);
-    const arrival: MessageArrival | undefined = running() ? (mode ?? "steer") : undefined;
+    const workerStreamingProse = () => {
+      const last = groupedOar().at(-1);
+      return last?.kind === "assistant" && last?.streaming === true;
+    };
+    const arrival: MessageArrival | undefined = running()
+      ? resolveRunningArrival({ streamingProse: workerStreamingProse(), explicitMode: mode })
+      : undefined;
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
     sendingWords = words;
@@ -746,6 +753,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     hideSend={activeTaskQuestion() !== null}
                     stopLabel={tr("taskThread.stopLabel")}
                     onSend={() => void sendDraft()}
+                    onQueueSend={() => void sendDraft("queue")}
                     onStop={() => void stopTaskThreadRun(props.todoId)}
                     header={
                       <>

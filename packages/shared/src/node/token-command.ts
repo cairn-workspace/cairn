@@ -6,8 +6,8 @@ import {
   ACCESS_TOKEN_FILE_NAME,
   formatAccessTokenFile,
   parseAccessTokenFile,
-} from '../access-token-file.js';
-import { BRAND, ENV_VARS } from '../brand.js';
+} from '../tools/access-token-file.js';
+import { BRAND, ENV_VARS } from '../ui-tokens/brand.js';
 
 export interface TokenCommandIo {
   env: NodeJS.ProcessEnv;

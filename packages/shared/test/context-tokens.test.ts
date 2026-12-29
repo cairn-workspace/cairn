@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { contextTokensOf } from '../src/agent-backend.js';
+import { contextTokensOf } from '../src/models/agent-backend.js';
 
 describe('contextTokensOf', () => {
   test('sums input, output, cacheRead and cacheWrite', () => {

@@ -8,7 +8,7 @@ import {
   PROVIDER_PRESET_META,
   type PresetGroup,
   type ProviderApi,
-} from "../../../../packages/shared/src/records/provider-preset-meta";
+} from "../../../../packages/shared/src/models/provider-preset-meta";
 import { type LocalProbe, type LocalServerKind, localServerRoot, probeLocalModels } from "../api/cairn-client";
 import { savedThisComputer } from "../api/this-computer";
 import { t } from "../i18n";
