@@ -93,7 +93,7 @@ test("answering a parked merge confirmation card appends a bottom receipt with t
   });
   const app = await scenario.open();
   await app.waitFor("question-panel");
-  await app.screenshot("dist/nsh-screenshots/merge-card-before.png").catch(() => {});
+  if (await app.screenshot("dist/nsh-screenshots/merge-card-before.png").then(() => true, () => false)) await new Promise((r) => setTimeout(r, 1200));
   const hitsBefore = scenario.bootstrapHits();
   await app.press("question-option-1");
   await app.waitUntil(() => !app.shows("question-panel"));
@@ -103,7 +103,7 @@ test("answering a parked merge confirmation card appends a bottom receipt with t
   const text = app.texts().join(" ");
   expect(text).toContain("Ship merge receipt");
   expect(text).toContain("Merge to main");
-  await app.screenshot("dist/nsh-screenshots/merge-card-after.png").catch(() => {});
+  if (await app.screenshot("dist/nsh-screenshots/merge-card-after.png").then(() => true, () => false)) await new Promise((r) => setTimeout(r, 1200));
 });
 
 test("answering a worker ask_user card appends a bottom receipt with task link and refreshes bootstrap", async () => {
@@ -142,7 +142,7 @@ test("answering a worker ask_user card appends a bottom receipt with task link a
   expect(app.shows("settled-receipt-task-ask-worker-1")).toBe(true);
   expect(app.texts().join(" ")).toContain("Deploy staging worker");
   expect(app.texts().join(" ")).toContain("Continue");
-  await app.screenshot("dist/nsh-screenshots/worker-card-after.png").catch(() => {});
+  if (await app.screenshot("dist/nsh-screenshots/worker-card-after.png").then(() => true, () => false)) await new Promise((r) => setTimeout(r, 1200));
 });
 
 test("answering a coordinator ask_user card leaves a visible bottom receipt and refreshes bootstrap", async () => {
