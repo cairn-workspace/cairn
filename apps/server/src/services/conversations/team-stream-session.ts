@@ -40,7 +40,14 @@ export function startTeamStreamSession(ctx: AppContext, target: TeamStreamTarget
     void conn.send(TEAM_STREAM_PING);
   }, ctx.pingIntervalMs);
   const unbindDevice = deviceStreamsOf(ctx.db).bind(deviceId, abort);
-  void conn.send(JSON.stringify({ type: 'hello', connectionId, followRevision: true }));
+  void conn.send(
+    JSON.stringify({
+      type: 'hello',
+      connectionId,
+      followRevision: true,
+      teamSeq: ctx.hub.currentSeq(teamId),
+    }),
+  );
   void conn.send(TEAM_STREAM_PING);
   return () => {
     clearInterval(timer);

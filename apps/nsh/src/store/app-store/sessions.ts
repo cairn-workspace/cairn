@@ -1,6 +1,7 @@
 import { t } from "../../i18n";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
+import { applyTeamEventPatch, createTeamSeqTracker } from "../../lib/bootstrap-patch";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
@@ -306,6 +307,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
   }
   stopLiveStream();
   const link = createLiveLink(() => void sessionBridge.connect(hostConfig() ?? undefined));
+  const seqTracker = createTeamSeqTracker();
   let wsOpen = false;
   let handle: ReturnType<typeof connectTeamStream> | null = null;
   const mux = createOarWsMultiplexer({
@@ -331,8 +333,10 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       if (activeStream?.link !== link) return;
       mux.handleOarExpired(sessionId);
     },
-    onHello: (connId) => {
+    onHello: (connId, teamSeq) => {
       streamConnectionId = connId;
+      const { shouldResync } = seqTracker.onHello(teamSeq);
+      if (shouldResync) scheduleBootstrapRefresh();
       void syncFollowedConversation(undefined, { catchUp: true });
       void flushOfflineOutboxForHost(host);
       void flushMutationOutboxForHost(host);
@@ -391,9 +395,18 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onNotification: (ev) => {
       showNotification(ev.notification as NotificationRecordLike | undefined, extractNotificationDelivery(ev));
+      const patched = applyTeamEventPatch(bootstrapData(), ev);
+      if (patched.handled) {
+        if (patched.changed && patched.next) {
+          runQuietWorkspaceUpdate(() => setWorkspaceData(patched.next, { syncConversation: false }));
+        }
+        return;
+      }
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {
+      const seqStatus = seqTracker.observe(event.teamSeq);
+      if (seqStatus === "stale") return;
       if (event.type === SSE_EVENT_TYPES.sessionUpdated) {
         scheduleChildrenRefresh(host);
         refreshCurrentOarSession(host);
@@ -403,6 +416,17 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {
         void applyAuthOutcomeRoute(oauthOutcome);
+        return;
+      }
+      if (seqStatus === "gap") {
+        scheduleBootstrapRefresh();
+        return;
+      }
+      const patched = applyTeamEventPatch(bootstrapData(), event);
+      if (patched.handled) {
+        if (patched.changed && patched.next) {
+          runQuietWorkspaceUpdate(() => setWorkspaceData(patched.next, { syncConversation: false }));
+        }
         return;
       }
       scheduleBootstrapRefresh();

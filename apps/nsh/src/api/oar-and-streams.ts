@@ -206,7 +206,7 @@ export function setThreadModel(
 
 export interface TeamStreamHandlers {
   onStatus?: (connected: boolean) => void;
-  onHello?: (connectionId: string) => void;
+  onHello?: (connectionId: string, teamSeq?: number) => void;
   onConversationEvent?: (conversationId: string, event: Record<string, unknown>) => void;
   onNotification?: (event: Record<string, unknown>) => void;
   onTeamEvent?: (event: Record<string, unknown>) => void;
@@ -261,7 +261,7 @@ export function connectTeamStream(
 
   const dispatchEvent = (ev: Record<string, unknown>) => {
     if (ev.type === "hello" && typeof ev.connectionId === "string") {
-      handlers.onHello?.(ev.connectionId);
+      handlers.onHello?.(ev.connectionId, typeof ev.teamSeq === "number" ? ev.teamSeq : undefined);
     } else if (
       ev.type === "conversation" &&
       typeof ev.conversationId === "string" &&
