@@ -5,12 +5,18 @@ export interface ObservedCallLike {
   readonly arguments: Record<string, unknown>;
 }
 
-export function mergeCoordinatorToolCalls<T extends ObservedCallLike, N extends ObservedCallLike>(
+export function mergeCoordinatorToolCalls<
+  T extends ObservedCallLike,
+  L extends ObservedCallLike,
+  R extends ObservedCallLike,
+  N extends ObservedCallLike,
+>(
   observedMcpCalls: readonly T[],
-  laneCalls: readonly T[] | undefined,
-  rowMcpCalls: readonly T[],
+  laneCalls: readonly L[] | undefined,
+  rowMcpCalls: readonly R[],
   rowNativeCalls: readonly N[],
-): Array<T | N> {
-  const base = observedMcpCalls.length > 0 ? observedMcpCalls : (laneCalls ?? rowMcpCalls);
+): Array<T | L | R | N> {
+  const base: Array<T | L | R> =
+    observedMcpCalls.length > 0 ? observedMcpCalls : (laneCalls ?? rowMcpCalls);
   return [...base, ...rowNativeCalls];
 }
