@@ -60,12 +60,12 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     expect(tools.find((tool) => tool.name === 'no_action_needed')?.alwaysLoad).toBe(true);
   });
 
-  test('reply_to_owner and no_action_needed write structured outcomes without blocking on missing evidence', () => {
+  test('reply_to_owner and no_action_needed write structured outcomes without blocking on missing evidence', async () => {
     const s = boot();
     const replyTool = mountedTools(s, 'turn-reply-a').find((t) => t.name === 'reply_to_owner');
     const silentTool = mountedTools(s, 'turn-silent-a').find((t) => t.name === 'no_action_needed');
 
-    const replyResult = replyTool?.invoke({ text: '支付接口的回归已经跑完。' }) as {
+    const replyResult = (await replyTool?.invoke({ text: '支付接口的回归已经跑完。' })) as {
       recorded: boolean;
       kind: string;
       verificationState: string;
@@ -77,7 +77,7 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     expect(replyResult.guidance).toBeTruthy();
     expect(readTurnOutcomeKind(s.db, 'turn-reply-a')).toBe('reply');
 
-    const silentResult = silentTool?.invoke({ reason: 'nothing_new' }) as {
+    const silentResult = (await silentTool?.invoke({ reason: 'nothing_new' })) as {
       recorded: boolean;
       kind: string;
       reason: string;
@@ -91,9 +91,9 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
 
     for (const reason of NO_ACTION_REASONS) {
       const tid = `turn-reason-${reason}`;
-      const out = mountedTools(s, tid)
+      const out = (await mountedTools(s, tid)
         .find((t) => t.name === 'no_action_needed')
-        ?.invoke({ reason, evidence: ['probe: exit 0'] }) as { recorded: boolean };
+        ?.invoke({ reason, evidence: ['probe: exit 0'] })) as { recorded: boolean };
       expect(out.recorded).toBe(true);
       const row = s.db
         .select()
@@ -105,7 +105,7 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
     }
   });
 
-  test('enforces same-turn closing mutex, idempotent retry, and parameter validation', () => {
+  test('enforces same-turn closing mutex, idempotent retry, and parameter validation', async () => {
     const s = boot();
     const replyTool = mountedTools(s, 'turn-mutex-1').find((t) => t.name === 'reply_to_owner');
     const silentTool = mountedTools(s, 'turn-mutex-1').find((t) => t.name === 'no_action_needed');
@@ -134,8 +134,8 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
       (t) => t.name === 'no_action_needed',
     );
     const reverseReply = mountedTools(s, 'turn-mutex-2').find((t) => t.name === 'reply_to_owner');
-    reverseSilent?.invoke({ reason: 'internal_only' });
-    expect(() => reverseReply?.invoke({ text: '迟到的回复' })).toThrow(/already closed/i);
+    await reverseSilent?.invoke({ reason: 'internal_only' });
+    await expect(reverseReply?.invoke({ text: '迟到的回复' })).rejects.toThrow(/already closed/i);
     expect(readTurnOutcomeKind(s.db, 'turn-mutex-2')).toBe('no_action');
 
     const factoryTool = createReplyToOwnerTool({
@@ -146,8 +146,12 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
       resolveTurn: () => ({ turnId: null, threadId: null }),
       record: () => ({}),
     });
-    expect(() => factoryTool.invoke({ text: 'hi' })).toThrow(/turn context/);
-    expect(() => silentFactoryTool.invoke({ reason: 'nothing_new' })).toThrow(/turn context/);
+    await expect(Promise.resolve().then(() => factoryTool.invoke({ text: 'hi' }))).rejects.toThrow(
+      /turn context/,
+    );
+    await expect(
+      Promise.resolve().then(() => silentFactoryTool.invoke({ reason: 'nothing_new' })),
+    ).rejects.toThrow(/turn context/);
   });
 
   test('readTurnOutcomeKind reads live SQLite without stale process cache, and reducer honors closure', () => {

@@ -364,7 +364,7 @@ describe('OAR Coordinator Supervisor', () => {
       prompt: 'Worker finished build',
     });
     expect(wakeResult.assistantText).toContain('[worker_completion]');
-    expect(wakeResult.assistantText).toContain('<noop/>');
+    expect(wakeResult.assistantText).toContain('no_action_needed');
   });
 
   test('mounts all 8 Coordinator MCP tools over 0600 Unix socket and invokes them end-to-end via cairn-oar-mcp-bridge', async () => {
@@ -2163,7 +2163,7 @@ describe('OAR Coordinator Supervisor', () => {
     let notifyRunThreadId = '';
     let alertTurnIdForTool: string | null = null;
     const fake = createFakeOarRuntime({
-      onPrompt: (_input, emit, { sessionId, seq }) => {
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
         turnIndex += 1;
         if (turnIndex === 2 && alertTurnIdForTool !== null) {
           const replyTool = buildCoordinatorMcpTools({
@@ -2181,7 +2181,7 @@ describe('OAR Coordinator Supervisor', () => {
             dataDir: s.dataDir,
             attachmentsDir: s.dataDir,
           }).find((tool) => tool.name === 'reply_to_owner');
-          replyTool?.invoke({ text: 'Runner mac-mini went offline.' });
+          await replyTool?.invoke({ text: 'Runner mac-mini went offline.' });
         }
         emit({
           kind: 'frame',
@@ -2301,7 +2301,7 @@ describe('OAR Coordinator Supervisor', () => {
     let runThreadId = '';
     let targetTurnId: string | null = null;
     const fake = createFakeOarRuntime({
-      onPrompt: (_input, emit, { sessionId, seq }) => {
+      onPrompt: async (_input, emit, { sessionId, seq }) => {
         if (targetTurnId !== null) {
           const silentTool = buildCoordinatorMcpTools({
             db: s.db,
@@ -2318,7 +2318,7 @@ describe('OAR Coordinator Supervisor', () => {
             dataDir: s.dataDir,
             attachmentsDir: s.dataDir,
           }).find((tool) => tool.name === 'no_action_needed');
-          silentTool?.invoke({ reason: 'nothing_new' });
+          await silentTool?.invoke({ reason: 'nothing_new' });
         }
         emit({
           kind: 'frame',
