@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { NETWORK, SIGNED_IN } from "../../feature-map/world";
+import { BOOTSTRAP, NETWORK, SIGNED_IN } from "../../feature-map/world";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
@@ -8,7 +8,7 @@ const HOST = "https://cairn.test";
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"><rect width="90" height="60" fill="#c8553d"/></svg>';
 
 async function openOutputs(reply: string) {
-  const bootstrap = (NETWORK as any)["GET *api/bootstrap"].body;
+  const bootstrap = BOOTSTRAP;
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
@@ -30,7 +30,7 @@ async function openOutputs(reply: string) {
           latestGlobalSeq: 1,
         },
       },
-    } as any,
+    },
   });
   await app.waitFor("composer-input");
   await app.keyboard.press("alt+shift+mod+o");
