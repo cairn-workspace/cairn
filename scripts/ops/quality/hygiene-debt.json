@@ -13,14 +13,11 @@
       "readHistory"
     ],
     "apps/server/src/services/coordinator/coordinator-inputs.ts": [
-      "coordinatorInputIsLive",
       "coordinatorInputs",
-      "prepareCoordinatorInput",
       "pullCoordinatorInput",
       "queueCoordinatorInput",
       "releaseCoordinatorInput",
-      "stoppedCoordinatorTurns",
-      "traceDeliveredSteer"
+      "stoppedCoordinatorTurns"
     ],
     "apps/server/src/services/coordinator/coordinator-turns.ts": [
       "hasEarlierLiveChiefStep",
