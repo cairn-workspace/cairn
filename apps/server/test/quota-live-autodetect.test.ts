@@ -104,6 +104,21 @@ function insertGithubProject(s: TestServer, name = 'cairn'): string {
   return id;
 }
 
+function insertLocalProject(s: TestServer, name = 'cairn-local'): string {
+  const id = `proj-${Math.random().toString(36).slice(2, 10)}`;
+  s.db
+    .insert(projectTable)
+    .values({
+      id,
+      name,
+      teamId: s.team.id,
+      repoKind: 'local',
+      localPath: '/tmp/cairn-local-queue-test',
+    })
+    .run();
+  return id;
+}
+
 describe('live runner quota auto-detection and merge-queue needs_input sync', () => {
   test('unattributed team-wide antigravity usage_limit row never blocks eligible runner or Coordinator dispatch_task', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
@@ -359,7 +374,7 @@ describe('live runner quota auto-detection and merge-queue needs_input sync', ()
   test('startOarSessionShip and advanceMergeQueues move needs_input queued tasks to waiting_merge', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
-    const projectId = insertGithubProject(s);
+    const projectId = insertLocalProject(s);
     const now = nowMs();
     const runner = addRunner(s, 'mac-mini', antigravityCaps('acct-mac', 'signed-in'));
 
@@ -427,9 +442,9 @@ describe('live runner quota auto-detection and merge-queue needs_input sync', ()
       prompt: 'Fix report zoom',
       projectId,
       workspace: {
-        repoKind: 'github',
+        repoKind: 'local',
         projectId,
-        cloneUrl: 'https://github.com/acme/cairn.git',
+        localPath: '/tmp/cairn-local-queue-test',
         baseBranch: 'main',
       },
     });

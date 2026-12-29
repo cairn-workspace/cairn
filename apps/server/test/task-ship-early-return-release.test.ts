@@ -6,7 +6,7 @@ import { continueMergeAfterCatchUp } from '../src/services/tasks/task-ship.js';
 import { board, CLEAN_A } from './task-merge-harness.js';
 
 async function twoWaiting() {
-  const t = await board();
+  const t = await board({ repoKind: 'local' });
   await t.seedTask('note', 2);
   return t;
 }

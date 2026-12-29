@@ -11,6 +11,7 @@ import {
   CAIRN_COORDINATOR_MCP_SERVER_NAME,
   CREATE_PROJECT_TOOL_DEF,
   MEMORY_TOOL_CATALOG,
+  THINKING_LEVELS,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
@@ -180,6 +181,18 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; call `list_models` first if unsure of the exact model ID, or omit to use the 1st available model in 常用模型. A model the owner named with @, `[name](model:<provider/modelId>)`, always wins; when several are named, dispatch once per model.',
           },
+          effort: {
+            type: 'string',
+            enum: [...THINKING_LEVELS],
+            description:
+              'Optional reasoning effort / thinking level override (alias of `thinkingLevel`). Omit to preserve the selected model’s favorite default thinking level.',
+          },
+          thinkingLevel: {
+            type: 'string',
+            enum: [...THINKING_LEVELS],
+            description:
+              'Optional thinking level override (alias of `effort`). Omit to preserve the selected model’s favorite default thinking level.',
+          },
           accountId: {
             type: 'string',
             description:
@@ -301,7 +314,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of team tasks (todoId, sessionId, link [title](todo:<id>) for citations, status group, machine online state, archived flag, last activity, newest first) plus online computers; call before machine_* tools, when the owner refers to a task, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
+        'Read-only list of team tasks (todoId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, totalCount, and explicit window metadata; call before machine_* tools, when the owner refers to a task, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {

@@ -1,11 +1,15 @@
 import {
+  devinSweVariant,
   neutralizeIssueAttachmentTokens,
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
   type TaskDecision,
   type TaskSegment,
+  THINKING_LEVELS,
+  type ThinkingLevel,
   TOOL_NAMES,
+  thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { chiefThread, machine } from '../../db/schema.js';
@@ -19,6 +23,7 @@ import {
 import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
 import {
   listLiveModelCatalog,
+  readTopModels,
   resolveTopModelRef,
   validateLiveModelRef,
 } from '../providers/top-models.js';
@@ -66,6 +71,64 @@ export const DISPATCH_SCOPE_TOOL_PROPERTIES = {
     description: 'Optional repo-relative paths/prefixes to reserve against colliding workers.',
   },
 } as const;
+
+function normalizeThinkingLevelArg(
+  raw: string | undefined,
+  paramName: string,
+): ThinkingLevel | undefined {
+  if (raw === undefined) return undefined;
+  const normalized = raw.trim().toLowerCase() === 'none' ? 'off' : raw.trim().toLowerCase();
+  const parsed = thinkingLevelSchema.safeParse(normalized);
+  if (!parsed.success) {
+    throw new HttpError(
+      400,
+      `Invalid ${paramName} "${raw}". Valid values: ${THINKING_LEVELS.join(', ')}.`,
+    );
+  }
+  return parsed.data;
+}
+
+function parseExplicitThinkingLevel(args: Record<string, unknown>): ThinkingLevel | undefined {
+  const effort = normalizeThinkingLevelArg(str(args, 'effort'), 'effort');
+  const thinkingLevel = normalizeThinkingLevelArg(str(args, 'thinkingLevel'), 'thinkingLevel');
+  if (effort !== undefined && thinkingLevel !== undefined && effort !== thinkingLevel) {
+    throw new HttpError(
+      400,
+      `effort ("${effort}") and thinkingLevel ("${thinkingLevel}") conflict; pass only one or matching values.`,
+    );
+  }
+  return effort ?? thinkingLevel;
+}
+
+function normalizeProviderAlias(providerId: string): string {
+  const trimmed = providerId.trim();
+  return trimmed === 'claude' ? 'claude-code' : trimmed;
+}
+
+function canonicalModelId(providerId: string, modelId: string): string {
+  return providerId === 'devin' ? (devinSweVariant(modelId)?.baseId ?? modelId) : modelId;
+}
+
+function sameModelRef(
+  a: { readonly provider: string; readonly modelId: string } | null | undefined,
+  b: { readonly provider: string; readonly modelId: string } | null | undefined,
+): boolean {
+  if (a == null || b == null) return false;
+  const provA = normalizeProviderAlias(a.provider);
+  const provB = normalizeProviderAlias(b.provider);
+  return (
+    provA === provB && canonicalModelId(provA, a.modelId) === canonicalModelId(provB, b.modelId)
+  );
+}
+
+function favoriteThinkingLevelForModel(
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'>,
+  ref: { readonly provider: string; readonly modelId: string },
+): ThinkingLevel | null {
+  const topModels = readTopModels(deps.db, deps.teamId).models ?? [];
+  const matched = topModels.find((item) => sameModelRef(item, ref));
+  return matched?.thinkingLevel ?? null;
+}
 
 export async function handleDispatchTask(
   deps: CoordinatorMcpDeps,
@@ -146,7 +209,16 @@ async function dispatchTask(
   const explicitMachineId = str(args, 'machineId');
   const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
   const modelArg = str(args, 'model');
+  const explicitThinkingLevel = parseExplicitThinkingLevel(args);
   const ownerModel = modelNamedByOwner(deps, modelArg, machineId);
+  const ownerModelWithThinking =
+    ownerModel !== null
+      ? {
+          ...ownerModel,
+          thinkingLevel:
+            explicitThinkingLevel ?? favoriteThinkingLevelForModel(deps, ownerModel) ?? null,
+        }
+      : null;
   if (args.start === false) {
     if (targetTodoRow !== null) {
       throw new HttpError(
@@ -160,6 +232,22 @@ async function dispatchTask(
         'start: false records a task without starting it; use sourceTodoId instead of supersedesTodoId.',
       );
     }
+    const recordedModel =
+      ownerModelWithThinking ??
+      (modelArg !== undefined
+        ? (() => {
+            const resolved = resolveTopModelRef(deps.db, deps.teamId, modelArg, {
+              ...(machineId !== undefined ? { machineId } : {}),
+            });
+            return resolved === null
+              ? null
+              : {
+                  ...resolved,
+                  thinkingLevel:
+                    explicitThinkingLevel ?? favoriteThinkingLevelForModel(deps, resolved) ?? null,
+                };
+          })()
+        : null);
     if (lineageTodoRow !== null) {
       const turnOrigin = resolveDispatchTodoOrigin(
         deps,
@@ -171,7 +259,7 @@ async function dispatchTask(
         { rawPrompt, rawBriefing, turnOrigin },
       );
       return recordTodoWithoutStarting(deps, {
-        model: ownerModel,
+        model: recordedModel,
         prompt: resolved.storedPrompt,
         title: title ?? lineageTodoRow.title,
         projectId: str(args, 'projectId') ?? lineageTodoRow.projectId ?? undefined,
@@ -197,7 +285,7 @@ async function dispatchTask(
             }
           : turnOrigin;
       return recordTodoWithoutStarting(deps, {
-        model: ownerModel,
+        model: recordedModel,
         prompt: renderTaskText(mergedOrigin.request ?? substantiveTurnRequest),
         title,
         projectId: str(args, 'projectId'),
@@ -209,7 +297,7 @@ async function dispatchTask(
       throw new HttpError(400, 'start: false needs a prompt or briefing to record.');
     }
     return recordTodoWithoutStarting(deps, {
-      model: ownerModel,
+      model: recordedModel,
       prompt: recordPrompt,
       title,
       projectId: str(args, 'projectId'),
@@ -272,6 +360,7 @@ async function dispatchTask(
       ? {
           provider: targetTodoRow.routeOverride.model.provider,
           modelId: targetTodoRow.routeOverride.model.modelId,
+          thinkingLevel: targetTodoRow.routeOverride.model.thinkingLevel ?? null,
         }
       : null;
   if (inheritedModel !== null) {
@@ -296,7 +385,34 @@ async function dispatchTask(
       }
     }
   }
-  const effectiveRouteModel = parsedModel ?? inheritedModel;
+  const resolvedParsedThinkingLevel: ThinkingLevel | null =
+    parsedModel !== null
+      ? (explicitThinkingLevel ??
+        favoriteThinkingLevelForModel(deps, parsedModel) ??
+        (sameModelRef(targetTodoRow?.routeOverride?.model, parsedModel)
+          ? (targetTodoRow?.routeOverride?.model?.thinkingLevel ?? null)
+          : null))
+      : null;
+  const effectiveThinkingLevel: ThinkingLevel | null =
+    parsedModel !== null
+      ? resolvedParsedThinkingLevel
+      : inheritedModel !== null
+        ? (explicitThinkingLevel ?? inheritedModel.thinkingLevel ?? null)
+        : (explicitThinkingLevel ?? null);
+  const effectiveRouteModel =
+    parsedModel !== null
+      ? {
+          provider: parsedModel.provider,
+          modelId: parsedModel.modelId,
+          thinkingLevel: resolvedParsedThinkingLevel,
+        }
+      : inheritedModel !== null
+        ? {
+            provider: inheritedModel.provider,
+            modelId: inheritedModel.modelId,
+            thinkingLevel: effectiveThinkingLevel,
+          }
+        : null;
   const requiredCapabilities =
     targetTodoRow?.routeOverride?.requiredCapabilities ??
     lineageTodoRow?.routeOverride?.requiredCapabilities;
@@ -423,6 +539,7 @@ async function dispatchTask(
     ...(accountId !== undefined ? { accountId } : {}),
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
     ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
+    ...(explicitThinkingLevel !== undefined ? { overrideEffort: explicitThinkingLevel } : {}),
     ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
     ...(helperPolicy !== undefined ? { helperPolicy } : {}),
     ...(issueId !== undefined ? { issueId } : {}),
@@ -433,7 +550,9 @@ async function dispatchTask(
     ...(grantAttachmentIds.length > 0 ? { grantAttachmentIds } : {}),
   });
   const routeOverrideUpdate: RouteOverride | undefined =
-    explicitMachineId !== undefined || parsedModel !== null
+    explicitMachineId !== undefined ||
+    parsedModel !== null ||
+    (inheritedModel !== null && explicitThinkingLevel !== undefined)
       ? {
           ...(targetTodoRow?.routeOverride ?? {}),
           ...(explicitMachineId !== undefined && dispatched.machineId !== null
@@ -444,10 +563,18 @@ async function dispatchTask(
                 model: {
                   provider: parsedModel.provider,
                   modelId: parsedModel.modelId,
-                  thinkingLevel: null,
+                  thinkingLevel: resolvedParsedThinkingLevel,
                 },
               }
-            : {}),
+            : inheritedModel !== null && explicitThinkingLevel !== undefined
+              ? {
+                  model: {
+                    provider: inheritedModel.provider,
+                    modelId: inheritedModel.modelId,
+                    thinkingLevel: explicitThinkingLevel,
+                  },
+                }
+              : {}),
         }
       : undefined;
   const linkedTodo = linkWorkerTodoAndWatch(deps, {
@@ -545,6 +672,9 @@ async function dispatchTask(
     ...todoResult,
     ...(resolvedMachineName !== null ? { machineName: resolvedMachineName } : {}),
     ...(parsedModel !== null ? { model: `${parsedModel.provider}/${parsedModel.modelId}` } : {}),
+    ...(effectiveThinkingLevel !== null
+      ? { effort: effectiveThinkingLevel, thinkingLevel: effectiveThinkingLevel }
+      : {}),
     asyncDispatch: true,
     summary: deduplicated ? dedupSummary : plain.summary,
     note: deduplicated ? dedupNote : plain.note,

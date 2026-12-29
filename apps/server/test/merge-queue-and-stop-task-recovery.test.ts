@@ -16,7 +16,7 @@ const INTERNAL_JARGON =
 
 describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner catalog filtering', () => {
   test('archived or dead shipping sessions self-heal on advanceMergeQueues and unblock queued merges', async () => {
-    const t = await board();
+    const t = await board({ repoKind: 'local' });
     await t.seedTask('note', 2);
     await t.seedTask('chip', 3);
 

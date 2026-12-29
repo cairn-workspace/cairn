@@ -38,6 +38,7 @@ import {
   isMerging,
   type MergeQueueEntry,
   mergeQueueEntries,
+  serializesMergeQueue,
   shippingCanProgress,
 } from './merge-queue.js';
 import { toTodoRecord } from './todo-read.js';
@@ -120,10 +121,10 @@ export function buildDefaultShipPrompt(input: {
     `Ship the changes on branch \`${input.taskBranch}\` into base branch \`${input.baseBranch}\`:`,
     `1. Commit any uncommitted task changes in your current worktree. Each commit subject must say what the change does (for example \`fix(web): stop ghost hover cards\`), never a copied brief header such as \`[Forwarded verbatim from the owner]\`, and keeps the commit identity already configured in your environment.`,
     `2. Run \`git fetch origin\`. If \`origin/${input.baseBranch}\` has commits ahead of HEAD (\`git rev-list --count HEAD..origin/${input.baseBranch}\` > 0), rebase onto \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, and rerun the tests your change touched.`,
-    `3. Push HEAD directly to the base branch without force: \`git push --no-force origin HEAD:refs/heads/${input.baseBranch}\`. This is an explicit owner Ship action—run this direct push yourself; do not divert to a separate push-queue or CI-queue script unless a custom project ship instruction asks for it.`,
-    `4. If that push is rejected because \`${input.baseBranch}\` moved after your fetch (git reports \`non-fast-forward\` or \`fetch first\`), go back to step 2: fetch again, rebase onto the new \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, rerun the tests your change touched, and push again. Repeat until the push lands.`,
-    `5. Only if the remote rejects pushing to \`${input.baseBranch}\` for a protection (protected branch, required reviews or failing required checks), never because \`${input.baseBranch}\` moved, push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open a pull request when the forge allows (and print its URL), and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
-    `6. After a push to \`${input.baseBranch}\` lands, follow the CI runs of that commit with the forge's own CLI until they finish, then check the change where the project deploys when the repository says how. Report each result, including what failed or could not be checked.`,
+    `3. Check whether \`${input.baseBranch}\` uses a GitHub Merge Queue, branch protection, or PR-required ruleset (or a documented repository landing workflow) before attempting any direct push. If a Merge Queue, branch protection, or PR workflow applies, do NOT push directly to \`${input.baseBranch}\`: push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open or update a pull request targeting \`${input.baseBranch}\`, enqueue it in the Merge Queue / enable auto-merge (\`gh pr merge --auto\`) when configured, and print the PR URL.`,
+    `4. Only when \`${input.baseBranch}\` is unprotected and accepts direct pushes, push HEAD directly without force: \`git push --no-force origin HEAD:refs/heads/${input.baseBranch}\`. If that push is rejected because \`${input.baseBranch}\` moved after your fetch (git reports \`non-fast-forward\` or \`fetch first\`), go back to step 2: fetch again, rebase onto the new \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, rerun the tests your change touched, and push again. Repeat until the push lands.`,
+    `5. If a direct push to \`${input.baseBranch}\` is rejected by a protection (protected branch, Merge Queue, required reviews or failing required checks), never because \`${input.baseBranch}\` moved, push the task branch \`${input.taskBranch}\` without force (reconciling diverged \`origin/${input.taskBranch}\` with \`git merge -s ours origin/${input.taskBranch}\` first if needed), open a pull request targeting \`${input.baseBranch}\` (enqueuing via \`gh pr merge --auto\` if the repo enables Merge Queue / auto-merge), print its URL, and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
+    `6. After a direct push lands or a PR/Merge Queue entry is queued, follow the CI runs or merge queue status with the forge's own CLI until settled, then check the change where the project deploys when the repository says how. Report each result, including what failed or could not be checked.`,
     `7. Never force-push.`,
   ].join('\n');
 }
@@ -477,6 +478,7 @@ function advanceMergeQueue(deps: OarWorkerDispatchDeps, projectId: string): void
     entries
       .filter(
         (entry) =>
+          serializesMergeQueue(entry) &&
           entry.ship.state === 'shipping' &&
           shippingCanProgress(entry) &&
           entry.status !== 'rate_limited' &&
@@ -500,8 +502,9 @@ function advanceMergeQueue(deps: OarWorkerDispatchDeps, projectId: string): void
       publishLinkedTodoForSession(deps.db, deps.hub, entry.sessionId);
     }
     if (!connected(entry)) continue;
-    if (holding.has(entry.target) || started.has(entry.target)) continue;
-    if (startQueueTurn(deps, entry.sessionId)) started.add(entry.target);
+    const serialize = serializesMergeQueue(entry);
+    if (serialize && (holding.has(entry.target) || started.has(entry.target))) continue;
+    if (startQueueTurn(deps, entry.sessionId) && serialize) started.add(entry.target);
   }
 }
 

@@ -9,7 +9,7 @@ import { board, CLEAN_A, CONFLICT_A, conflictAt, type Sent } from './task-merge-
 const MAIN_AFTER_BOX = 'c'.repeat(40);
 
 async function twoWaiting(opts: Parameters<typeof board>[0] = {}) {
-  const t = await board(opts);
+  const t = await board({ repoKind: 'local', ...opts });
   await t.seedTask('note', 2);
   return t;
 }
@@ -101,7 +101,7 @@ describe('merges of one project and base run one at a time', () => {
   });
 
   test('a merging task whose runner goes offline lets the next one go; a queued task waits on its offline runner', async () => {
-    const t = await board();
+    const t = await board({ repoKind: 'local' });
     await t.seedTask('note', 2, 'b');
     await t.seedTask('chip', 3, 'a');
     await t.catchUpThenAnswer();
@@ -120,27 +120,24 @@ describe('merges of one project and base run one at a time', () => {
     expect(t.task('chip').ship).toMatchObject({ state: 'queued' });
   });
 
-  test('a project that lands through its own ship instruction waits in the same line, and each turn runs that instruction', async () => {
+  test('a GitHub project with a custom ship instruction runs ship turns concurrently without Cairn serial queueing', async () => {
     const t = await twoWaiting({
+      repoKind: 'github',
       shipInstruction: 'Run node scripts/ship.mjs, which queues landings.',
     });
     const from = t.sent.length;
     expect((await t.pressMerge('box')).status).toBe(202);
-    await t.answerTestMerge(CLEAN_A, from, 'box');
-    await expect.poll(() => t.frameAt(2, 'box')?.clientMessageId).toMatch(/^ship-/);
-    expect(JSON.stringify(t.frameAt(2, 'box'))).toContain('scripts/ship.mjs');
-
     expect((await t.pressMerge('note')).status).toBe(202);
     expect(t.task('note')).toMatchObject({
       section: 'working',
-      ship: { state: 'queued', target: 'main', ahead: 1 },
+      ship: { state: 'shipping', target: 'main' },
     });
-    expect(t.testMergeRequest(from, 'note')).toBeUndefined();
 
-    const landed = t.sent.length;
-    await t.finishShip(2, 'box');
-    await t.answerTestMerge({ status: 'clean', baseSha: MAIN_AFTER_BOX }, landed, 'note');
+    await t.answerTestMerge(CLEAN_A, from, 'box');
+    await t.answerTestMerge(CLEAN_A, from, 'note');
+    await expect.poll(() => t.frameAt(2, 'box')?.clientMessageId).toMatch(/^ship-/);
     await expect.poll(() => t.frameAt(2, 'note')?.clientMessageId).toMatch(/^ship-/);
+    expect(JSON.stringify(t.frameAt(2, 'box'))).toContain('scripts/ship.mjs');
     expect(JSON.stringify(t.frameAt(2, 'note'))).toContain('scripts/ship.mjs');
   });
 
