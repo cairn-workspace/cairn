@@ -2,7 +2,6 @@ import {
   ASK_USER_CARD_MAX_ATTACHMENTS,
   type AskUserAttachment,
   type AskUserQuestion,
-  type AskUserQuestionContent,
   extractInlineAttachmentRefs,
   isImageAttachmentExt,
   redactSecrets,
@@ -11,15 +10,8 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { attachment, chiefMessage, designVersion } from '../../db/schema.js';
+import { attachment, designVersion } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { nowMs } from '../../lib/ids.js';
-import {
-  publishQuestion,
-  readQuestion,
-  type StoreDeps,
-  writeQuestion,
-} from '../coordinator/coordinator-question-store.js';
 import { listSessionDeliverables } from '../oar/worker-artifact-check.js';
 
 interface CandidateRow {
@@ -298,38 +290,4 @@ export function mergeQuestionAttachments(
     }
   }
   return merged;
-}
-
-export function bindWorkerQuestionAttachments(
-  deps: StoreDeps,
-  input: {
-    threadId: string;
-    requestId: string;
-    resolved: ResolvedQuestionAttachments;
-    createdAt: number;
-  },
-): AskUserQuestionContent | null {
-  const current = readQuestion(deps.db, input.threadId, input.requestId);
-  if (current === null) return null;
-  const merged = mergeQuestionAttachments(current.attachments, input.resolved.attachments);
-  const nextContent: AskUserQuestionContent = {
-    ...current,
-    questions: input.resolved.questions,
-    ...(merged.length > 0 ? { attachments: merged } : {}),
-  };
-  const row = deps.db
-    .select({ projectId: chiefMessage.projectId })
-    .from(chiefMessage)
-    .where(and(eq(chiefMessage.id, input.requestId), eq(chiefMessage.threadId, input.threadId)))
-    .get();
-  writeQuestion(
-    deps.db,
-    input.threadId,
-    input.requestId,
-    nextContent,
-    input.createdAt || nowMs(),
-    row?.projectId ?? null,
-  );
-  publishQuestion(deps, input.threadId, input.requestId);
-  return nextContent;
 }
