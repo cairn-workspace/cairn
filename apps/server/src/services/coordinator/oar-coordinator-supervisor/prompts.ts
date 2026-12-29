@@ -23,6 +23,7 @@ import {
   earlierSummariesBlock,
   summarizedUntil,
 } from '../../conversations/compaction-state.js';
+import { formatShadowIncrementalTurns } from '../../conversations/shadow-compaction.js';
 import { scanLocalSkills } from '../../integrations/skills.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
 import { memoryScopeRoot, readMemoryDocument } from '../../memory/memory-files.js';
@@ -40,7 +41,6 @@ import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
-import { formatShadowIncrementalTurns } from '../shadow-compaction.js';
 import type {
   AppendSystemPromptLoader,
   CoordinatorTurnInput,
@@ -212,7 +212,7 @@ export function formatTurnPrompt(input: CoordinatorTurnInput): string {
       const checkReminder = input.prompt.includes(WORKER_ARTIFACT_CHECK_HEADER)
         ? ''
         : `\n${WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER}`;
-      return `[worker_completion]\n${input.prompt}${checkReminder}\nClose this turn by calling reply_to_owner (put the complete message for the user in text) when the user should hear from you, or no_action_needed (reason "nothing_new", "already_reported", or "internal_only") when you only steered or acted internally or there is nothing new to report. Do not leave the message only as plain assistant text. If reply_to_owner or no_action_needed is not directly listed in your tools, load it with your tool-search tool first and then call it.`;
+      return `[worker_completion]\n${input.prompt}${checkReminder}\nClose this turn by calling reply_to_owner (put the complete message for the user in text) when the user should hear from you, or no_action_needed (reason "nothing_new", "already_reported", or "internal_only") only when nothing new needs reporting to the owner (already reported, pure internal bookkeeping, or untrusted noise)—never treat reporting a finished result or finding as internal_only. Do not leave the message only as plain assistant text. If reply_to_owner or no_action_needed is not directly listed in your tools, load it with your tool-search tool first and then call it.`;
     }
     case 'ask_user_followup':
       return `[ask_user_followup]\n${input.prompt}`;

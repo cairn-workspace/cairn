@@ -187,7 +187,14 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
   state?: string;
   plan?: string | null;
   hostLogin?: boolean;
-  usage?: { windows?: MachineAccountWindow[] } | null;
+  usage?: { windows?: MachineAccountWindow[]; updatedAt?: number } | null;
+  quotaSync?: {
+    refreshing?: boolean;
+    lastAttemptAt?: number;
+    nextRetryAt?: number;
+    lastError?: string;
+    partial?: boolean;
+  } | null;
   limitResets?: LimitResets | null;
 };
 

@@ -13,6 +13,14 @@ export const SYSTEM_INPUT = {
   quotaSwitched: { kind: 'automation', source: 'quota-switched' },
 } as const satisfies Record<string, InputOrigin>;
 
+export function isQuotaContinueOrigin(origin: InputOrigin | null | undefined): boolean {
+  if (origin?.kind !== 'automation') return false;
+  return (
+    origin.source === SYSTEM_INPUT.quotaResumed.source ||
+    origin.source === SYSTEM_INPUT.quotaSwitched.source
+  );
+}
+
 export type SystemInputSource =
   (typeof SYSTEM_INPUT)[keyof typeof SYSTEM_INPUT]['source'] | 'ship' | 'main-catch-up' | 'other';
 

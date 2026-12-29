@@ -36,9 +36,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       expect(dispatchTool?.description).toContain(
         'only for genuinely independent new deliverables',
       );
-      expect(dispatchTool?.description).toContain(
-        'dispatch_task with sourceTodoId for a lineage handoff',
-      );
+      expect(dispatchTool?.description).toContain('dispatch_task with sourceTodoId');
       expect(dispatchTool?.description).not.toContain(
         'default for every new or post-completion deliverable',
       );
@@ -82,6 +80,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('file paths');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`steer_task`');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('new goals -> `dispatch_task`');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('new goals -> `dispatch_task`');
   });
 });
