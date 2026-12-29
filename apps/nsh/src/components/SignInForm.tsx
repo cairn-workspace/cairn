@@ -1,5 +1,5 @@
 import { LITERAL_TEXT } from "../ui/literal-text";
-import { type InputRef, type JSX, platform, signal, Text, View } from "nsh";
+import { effect, type InputRef, type JSX, platform, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
 import { connectionError, pairingBusy, type SignIn } from "../store/app-store";
@@ -44,6 +44,7 @@ function Field(props: { label: string; children?: JSX.Element }) {
 
 export function SignInForm(props: {
   url?: string;
+  onUrlChange?: (url: string) => void;
   label: string;
   buttonClass?: string;
   onSubmit: (signIn: SignIn) => Promise<boolean>;
@@ -52,6 +53,12 @@ export function SignInForm(props: {
   const wayId = signal<SignInWay>("password");
   const way = () => signInWays().find((w) => w.id === wayId())!;
   const server = signal(props.url ?? "");
+  effect(() => {
+    const external = props.url;
+    if (external !== undefined && external !== untracked(server)) {
+      server.set(external);
+    }
+  });
   const returning = server().length > 0;
   const secrets = signal<Record<SignInWay, string>>({ password: "", code: "", token: "" });
   const secret = () => secrets()[wayId()];
@@ -92,7 +99,7 @@ export function SignInForm(props: {
         serverField = r;
       }}
       value={server()}
-      onChange={(e) => server.set(e.value)}
+      onChange={(e) => { server.set(e.value); props.onUrlChange?.(e.value); }}
       placeholder="cairn.example.com"
       submitBehavior="submit"
       onSubmit={() => void submit()}

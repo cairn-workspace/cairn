@@ -44,7 +44,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "tracing", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -311,7 +311,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/components/SettingsWindow.tsx", "src/lib/app-update.ts"],
   },
   {
-    id: "switch-server", title: "切换服务器", after: "settings-general", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
+    id: "switch-server", title: "切换服务器", after: "settings-remote", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/components/SettingsWindow.tsx", "src/components/SignInForm.tsx"],
   },
   {
@@ -451,7 +451,7 @@ export const FEATURES: readonly Feature[] = [
     id: "connect-wechat", title: "连接微信", given: "nothing-connected", after: "settings-im", window: "settings", enter: [{ press: "im-connect-wechat" }], shows: "wechat-sheet",
     use: "Scan the code with WeChat; an expired one is replaced with a button.", code: ["src/components/ConnectSheets.tsx"],
   },
-  settings("remote", "远程访问", "pairing-new", "Addresses of this server and the paired devices.", ["src/components/SettingsWindow.tsx", "src/lib/paired-devices.ts"]),
+  settings("remote", "连接与迁移", "pairing-new", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/components/RemoteSection.tsx", "src/components/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
     id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "配对新设备" }], shows: "pairing-sheet",
     use: "A one-time code for the other device.", code: ["src/components/ConnectSheets.tsx"],

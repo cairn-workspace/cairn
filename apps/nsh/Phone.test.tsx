@@ -167,7 +167,7 @@ test("settings usage/models sections open as pages", async () => {
 });
 
 test("settings machines/skills/apps/automations sections open as pages", async () => {
-  await verifyPrimarySettings(["machines", "skills", "apps", "automations"]);
+  await verifyPrimarySettings(["machines", "remote", "skills", "apps", "automations"]);
 });
 
 test("settings advanced voice section opens as page", async () => {
@@ -178,8 +178,8 @@ test("settings advanced git/web-search sections open as pages", async () => {
   await verifyAdvancedSettings(["git", "web-search"]);
 });
 
-test("settings advanced im/remote/secrets sections open as pages", async () => {
-  await verifyAdvancedSettings(["im", "remote", "secrets"]);
+test("settings advanced im/secrets sections open as pages", async () => {
+  await verifyAdvancedSettings(["im", "secrets"]);
 });
 
 test("a phone without a server asks for one", async () => {

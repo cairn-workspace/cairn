@@ -9,12 +9,13 @@ import {
 } from "../src/lib/settings-nav";
 
 describe("settings-nav grouping", () => {
-  test("splits the settings pages into 8 primary (including automations), Advanced itself and 7 advanced pages", () => {
+  test("splits the settings pages into 9 primary (including remote & automations), Advanced itself and 6 advanced pages", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.id)).toEqual([
       "general",
       "projects",
       "models",
       "machines",
+      "remote",
       "apps",
       "skills",
       "automations",
@@ -23,7 +24,6 @@ describe("settings-nav grouping", () => {
     expect(ADVANCED_NAV_ITEMS.map((item) => item.id)).toEqual([
       "web-search",
       "im",
-      "remote",
       "secrets",
       "voice",
       "tracing",
@@ -48,10 +48,10 @@ describe("settings-nav grouping", () => {
   });
 
   test("filters primary and advanced items by label, group title, and keywords", () => {
-    const byKeyword = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "远程访问", "Advanced");
+    const byKeyword = filterSettingsNavItems(PRIMARY_NAV_ITEMS, "远程访问");
     expect(byKeyword.map((item) => item.id)).toContain("remote");
     const byGroup = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "advanced", "Advanced");
-    expect(byGroup).toHaveLength(7);
+    expect(byGroup).toHaveLength(6);
     const byAutoKeyword = filterSettingsNavItems(PRIMARY_NAV_ITEMS, "cron");
     expect(byAutoKeyword.map((item) => item.id)).toContain("automations");
   });

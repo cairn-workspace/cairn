@@ -234,7 +234,7 @@ test("an address nobody answers at is named, and a token is checked before it re
   });
   await app.waitFor("Coordinator");
   await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
+  await app.press("settings-nav-remote");
   await app.press("switch-server-btn");
   await app.press("pairing-mode-token");
   await app.type("pairing-url-input", "other.test");
