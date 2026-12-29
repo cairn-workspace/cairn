@@ -132,7 +132,9 @@ const isEntrypoint =
 if (isEntrypoint) {
   const videoPath = process.argv[2];
   if (!videoPath) {
-    console.error('Usage: node scripts/gates/ui-flicker-detector.mjs <video-path>');
+    console.error(
+      'Usage: node scripts/gates/ui-flicker-detector.mjs <video-path> (see docs/ops/verification-3-layer.md)',
+    );
     process.exit(2);
   }
   const report = analyzeVideoFileWithFfmpeg(videoPath);

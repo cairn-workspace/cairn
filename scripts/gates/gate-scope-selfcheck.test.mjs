@@ -251,6 +251,7 @@ test('every check in scripts/gates and scripts/testing is wired into .github/wor
     'scripts/gates/issue-fields-gate.mjs',
     'scripts/gates/nsh-i18n-gate.mjs',
     'scripts/gates/pull-request-texts.mjs',
+    'scripts/gates/ui-flicker-detector.mjs',
     'scripts/testing/clock-skew-preload.mjs',
     'scripts/testing/fake-stack-scripts.mjs',
     'scripts/testing/heavy-slots.mjs',
